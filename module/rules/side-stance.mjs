@@ -5,7 +5,7 @@ import { feintAttackTarget } from "./feint-bonus.mjs";
 import { stable } from "./equal.mjs";
 export function sideStanceRows(system) {
   const rows = system.sideStanceFeints ?? [];
-  if (!Array.isArray(rows)) throw Error(loc`Review the recorded Side Stance benefits.`);
+  if (!Array.isArray(rows)) throw Error(loc`Review the Side Stance benefits.`);
   const seen = new Set();
   for (const r of rows) {
     if (
@@ -26,7 +26,7 @@ export function sideStanceRows(system) {
       (r.receiptUuid != null && (typeof r.receiptUuid !== "string" || !r.receiptUuid)) ||
       (r.receiptUuid && !r.usedBy)
     )
-      throw Error(loc`Review the recorded Side Stance benefits.`);
+      throw Error(loc`Review the Side Stance benefits.`);
     seen.add(r.sourceMessage);
   }
   return rows;
@@ -60,7 +60,7 @@ export function sideStanceGrantPlan(system, settlement, feint) {
     const { usedBy, receiptUuid, ...facts } = existing,
       { usedBy: _u, receiptUuid: _r, ...expected } = record;
     if (stable(facts) !== stable(expected))
-      throw Error(loc`The recorded Side Stance Feint changed; ask the GC to review its source.`);
+      throw Error(loc`The Side Stance Feint changed; ask the GC to review its source.`);
     return { existing: true, record: existing };
   }
   sideStanceRows({ sideStanceFeints: [record] });

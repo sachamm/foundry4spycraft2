@@ -187,6 +187,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("actor choice workflow spends no dice, survives derivation, excludes temporary choices from permanent/class prerequisites and supports cancellation/replacement", async () => {
   posts = [];
   const a = new SpycraftActor();

@@ -170,6 +170,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("actor dispatch retains each automatic source and rejects feat/rank changes before posting", async () => {
   for (const row of mapping) {
     const a = new SpycraftActor();

@@ -977,7 +977,7 @@ export function consoleContext() {
     status: {
       // Player requests waiting for this GC's Allow, so none sits unseen in a busy chat log.
       requests: game.user?.isGM ? pendingRequests() : 0,
-      mission: m.name || loc`No mission recorded`,
+      mission: m.name || loc`No mission logged`,
       missionState: m.active ? loc`active` : m.ended ? loc`ended` : loc`not started`,
       // The scene's kind, not the campaign's era: "period" reads as the decade in a Historical campaign.
       scene: m.scenesPlayed
@@ -1007,7 +1007,7 @@ export function consoleContext() {
       // What is still open is said first, since ending the mission settles XP on what is ticked now.
       objectives: (open =>
         !m.objectives.length
-          ? loc`No objectives recorded`
+          ? loc`No objectives logged`
           : !open
             ? loc`Every objective is completed`
             : open === 1
@@ -1164,6 +1164,8 @@ export function consoleContext() {
             : [],
           unrolled: combatNow.turns.filter(c => !Number.isFinite(c.initiative) && !c.isDefeated).length,
           // The NPC Initiative buttons are off, with the reason, when no NPC is waiting for a roll.
+          // How many NPCs the Initiative buttons roll for; with none left the buttons give way to a status line.
+          npcWaiting: combatNow.turns.filter(npcWithoutCount).length,
           npcRollBlocked: combatNow.turns.some(npcWithoutCount)
             ? ""
             : loc`Every NPC in this fight already has an Initiative Count.`,

@@ -106,7 +106,7 @@ test("the compulsory skill die stays tied to its check and validates its source 
   assert.equal(checkBonusBoostPlan(system, message, { bonusPoolId: "grant" }).blocked, true);
   assert.equal(possessedActionDice(system).total, 2);
   system.bonusActionDice.grant.die = 13;
-  assert.throws(() => possessedActionDice(system), /recorded dice/);
+  assert.throws(() => possessedActionDice(system), /logged dice/);
   system.bonusActionDice.grant.die = 10;
   system.bonusPoolChecks = {};
   assert.throws(() => possessedActionDice(system), /missing check/);

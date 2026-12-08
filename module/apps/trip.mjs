@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { responseOwnSize } from "../rules/trip.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -6,7 +7,7 @@ export function tripDefenseContent(key, actor) {
   if (key !== "acrobatics") return "";
   const esc = foundry.utils.escapeHTML;
   return (
-    `<details><summary>${loc`Resist Trip (ordinary incoming action)`}</summary><p>${loc`Choose Resist Trip above: Acrobatics/DEX, Armor Check Penalty and action error+1. Equilibrium Mastery adds its current Covert-count dodge bonus unless you are vulnerable. Only the larger participant gains +4 per Size category. Other character options replacing the response require their separate rules.`}</p><p>${loc`My current Size:`} ` +
+    `<details><summary>${loc`Resist Trip (ordinary incoming action)`}</summary><p>${loc`Choose Resist Trip above: Acrobatics (Dex) with armor check penalty and error range +1. Equilibrium Mastery adds its dodge bonus unless you are vulnerable; the larger side gains +4 per Size category.`}</p><p>${loc`My current Size:`} ` +
     esc(responseOwnSize(actor?.system) ?? loc`GC review`) +
     `</p><label>${loc`Attacking character`} <select name="tripOpponentUuid"><option value="">${loc`Unrecorded attacker (manual outcomes)`}</option>` +
     attackCharacterTargetChoices()
@@ -20,7 +21,28 @@ export function tripDefenseContent(key, actor) {
           "</option>"
       )
       .join("") +
-    `</select></label><label>${loc`Unrecorded attacker name`} <input name="tripOpponentName" maxlength="200" /></label><label><input name="tripAdjacent" type="checkbox" /> ${loc`The attacker is adjacent`}</label><label>${loc`My Size categories minus the attacker’s`} <input name="tripSizeDifference" type="number" min="-11" max="1" step="1" value="0" /></label><label><input data-sc2-agreed name="tripIncomingConfirmed" type="checkbox" /> ${loc`The GC confirms a legal incoming Trip, participants, adjacency and Size difference`}</label><p>${loc`For reciprocal recorded characters, finish both cards and use Main’s Trip outcomes. A winning attacking critical earns one Trip final attack at−4. An original critical defensive win earns Main’s Counter-Trip; the second Trip never grants a third. Unrecorded opponents and weapon-quality variants remain separate.`}</p></details>`
+    fieldsMarkup([
+      raw(`</select></label>`),
+      { text: "tripOpponentName", label: loc`Unrecorded attacker name`, maxlength: 200 },
+      { check: "tripAdjacent", label: loc`The attacker is adjacent` },
+      {
+        number: "tripSizeDifference",
+        label: loc`My Size categories minus the attacker’s`,
+        min: -11,
+        max: 1,
+        step: 1,
+        value: 0
+      },
+      {
+        check: "tripIncomingConfirmed",
+        label: loc`The GC confirms a legal incoming Trip, participants, adjacency and Size difference`,
+        agreed: true
+      },
+      {
+        note: loc`Finish both cards, then use Main’s Trip outcomes. A critical attacking win earns a final attack at −4; a critical defensive win earns a Counter-Trip. A second Trip never grants a third.`
+      },
+      raw(`</details>`)
+    ])
   );
 }
 

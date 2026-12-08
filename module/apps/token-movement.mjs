@@ -106,7 +106,7 @@ export async function recordTokenMovement(token, movement) {
       const now = context(token);
       if (!now || now.key !== key || now.own.id !== c.own.id)
         throw Error(
-          loc`The turn changed before movement could be recorded. Review the completed movement and action marks with the GC.`
+          loc`The turn changed before movement could be logged. Review the completed movement and action marks with the GC.`
         );
       const state = tokenMovementState(token),
         prior = state.receipts[movement.id] ?? 0;

@@ -123,6 +123,7 @@ globalThis.game = { user: { isGM: true }, i18n: { localize: s => s }, settings: 
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function actor() {
   const a = new SpycraftActor();
   Object.assign(a, {

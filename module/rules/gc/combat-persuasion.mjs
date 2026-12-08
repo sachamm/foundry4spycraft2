@@ -27,7 +27,7 @@ export function combatPersuasionAttempt(
   if (record?.winner) throw Error(loc`This NPC has already been persuaded to join a side in this combat.`);
   if (!participants.includes(actorUuid)) throw Error(loc`Choose an acting character in this combat.`);
   const side = sides.find(row => row.actorUuid === actorUuid)?.side;
-  if (!side) throw Error(loc`The acting character has no recorded side. The GC must review the combat sides.`);
+  if (!side) throw Error(loc`The acting character has no logged side. The GC must review the combat sides.`);
   const key = persuasionKey(side);
   if (record?.attempts?.[key]) throw Error(loc`This side has already used its persuasion attempt in this combat.`);
   if (dispositionGrade(grade).id !== grade) throw Error(loc`Review the NPC's disposition before persuading it.`);

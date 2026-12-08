@@ -80,7 +80,7 @@ export function fendMovementPlan(
   const state = stanceMovementState({ ...system, worldTime: timing.worldTime }, timing.combat);
   if (!Number.isFinite(totalFeet) || totalFeet !== state.feet + 5)
     throw Error(
-      loc`The new completed round total must add exactly 5 ft to its current recorded total; do not repeat the move.`
+      loc`The new completed round total must add exactly 5 ft to its current logged total; do not repeat the move.`
     );
   const record = stanceMovementReviewPlan(
     { ...system, worldTime: timing.worldTime },

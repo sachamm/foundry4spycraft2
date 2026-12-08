@@ -147,6 +147,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const input = { check: "repair", brightIdea: true };
 function reset() {
   periods = { session: "s" };

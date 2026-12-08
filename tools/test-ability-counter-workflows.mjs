@@ -97,6 +97,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const { configureAbilityCounter, resetCustomAbilityPeriod } = await import("../module/apps/ability-counters.mjs");
 const { restoreUpdate } = await import("../module/apps/undo.mjs");
 function reset() {

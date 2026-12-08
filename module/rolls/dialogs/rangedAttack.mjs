@@ -7,16 +7,12 @@
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { FIRE_MODES } from "../../rules/firearms.mjs";
-import { aimMarked } from "../../rules/combat-actions.mjs";
+import { aimMarked, aimTargetOf } from "../../rules/combat-actions.mjs";
 import { esc } from "../../html.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 import { sniperWeapon } from "../../rules/sniper.mjs";
 
-/** The target this attack is aimed at: the one named, else the single token targeted. */
-export const aimTargetOf = options => {
-  const targets = [...(globalThis.game?.user?.targets ?? [])];
-  return options?.targetActorUuid || (targets.length === 1 ? (targets[0].actor?.uuid ?? "") : "");
-};
+export { aimTargetOf };
 import { loc } from "../../i18n.mjs";
 
 function limitedChoice(choices, id, label) {

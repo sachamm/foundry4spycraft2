@@ -1,0 +1,122 @@
+/**
+ * Dialogs the skill-rolls actor methods open when called without input. They live in the app layer and register
+ * with module/documents/actor/prompts.mjs, so the document mixin keeps only the rules and the persistence.
+ */
+import { optionsMarkup, raw } from "../dialog-kit.mjs";
+import { systemDialog } from "../dialog-theme.mjs";
+import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
+import { loc } from "../../i18n.mjs";
+import { rollPipeline } from "../../rolls/index.mjs";
+import { restoreChoices } from "../remembered-choices.mjs";
+import { enhanceSkillDialog } from "../skill-dialog-ux.mjs";
+import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
+
+registerActorPrompts({
+  "skill-rolls.rollSkill": (
+    actor,
+    { skill, validate, abilities, choices, esc, key, options, restraintRollSource, memoryKey, checks }
+  ) =>
+    systemDialog.input({
+      window: { title: skill.name },
+      position: { width: 560 },
+      rejectClose: false,
+      validate,
+      ok: { label: loc`Roll check` },
+      render: (event, dialog) => {
+        if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
+        enhanceSkillDialog(event, dialog, checks);
+        // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
+        if (options.draft) restoreDraft(dialog?.element ?? event?.target, options.draft);
+      },
+      content: rollPipeline.dialog({
+        dialog: "skill",
+        actor: actor,
+        abilities,
+        choices,
+        esc,
+        key,
+        combatPersuasion: options.combatPersuasion,
+        restraintRollSource,
+        skill
+      })
+    }),
+  "skill-rolls.useFinalDeduction": (actor, { study, esc }) =>
+    systemDialog.input({
+      window: { title: loc`Final Deduction study` },
+      rejectClose: false,
+      content: optionsMarkup({
+        fields: [
+          {
+            note: raw(
+              loc`${study ? loc`Continue ${esc(study.target)} after ${study.rounds} completed full rounds. Interruptions within this session preserve progress.` : loc`Begin one special-character study this session. First observe the target for at least one round in person or by audio/visual recording.`} Each confirmation records one additional completed full round. The GC supplies all revelations; ties and final ordering belong to the GC.`
+            )
+          },
+          raw(
+            `<label>${loc`Target special character`} <input name="target" value="${esc(study?.target ?? "")}" ${study ? "readonly" : ""} required /></label>`
+          ),
+          raw(
+            study
+              ? ""
+              : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`
+          ),
+          {
+            check: "fullRoundConfirmed",
+            label: loc`I completed another full round studying this target`,
+            required: true
+          },
+          raw(
+            (study?.rounds ?? 0) >= 4
+              ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>`
+              : ""
+          )
+        ]
+      })
+    }),
+  "skill-rolls.useGlobalSearch": (actor, { source }) =>
+    systemDialog.input({
+      window: { title: loc`Record completed Global Search` },
+      rejectClose: false,
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Complete ${source.hoursPerLevel} hours × target level while taking only free actions, then record this use. The GC supplies the city or 20-mile × 20-mile area.`
+          },
+          { text: "target", label: loc`Target special character`, required: true },
+          { number: "targetLevel", label: loc`GC-supplied target level`, min: 1, step: 1, required: true },
+          { number: "hoursCompleted", label: loc`Hours completed`, min: 0, step: "any", required: true },
+          { check: "specialCharacterConfirmed", label: loc`The target is a special character` },
+          {
+            check: "onlyFreeActionsConfirmed",
+            label: loc`I performed no other non-free actions during the required search time`
+          }
+        ]
+      })
+    }),
+  "skill-rolls.useLittleDetails": actor =>
+    systemDialog.input({
+      window: { title: loc`Little Details` },
+      rejectClose: false,
+      content: optionsMarkup({
+        fields: [
+          raw(
+            `<label>${loc`Free action`} <select name="action"><option value="smash">${loc`Athletics/Smash`}</option><option value="disarm">${loc`Disarm`}</option><option value="feint">${loc`Feint`}</option><option value="tire">${loc`Tire`}</option></select></label>`
+          ),
+          { text: "target", label: loc`Target / note` },
+          { number: "modifier", label: loc`Smash situational modifier`, value: 0 },
+          {
+            check: "actionLegalConfirmed",
+            label: loc`Normal target/action requirements are satisfied; spend the free action`
+          },
+          {
+            note: loc`Consumes one session use and this round’s allowance. Disarm/Feint/Tire resolution remains at the table. Smash rolls normally, including skill cap/error and any applicable conditions.`
+          }
+        ]
+      })
+    }),
+  "skill-rolls.rollKnowledge": (actor, { esc }) =>
+    systemDialog.input({
+      window: { title: loc`Knowledge` },
+      rejectClose: false,
+      content: rollPipeline.dialog({ dialog: "knowledge", actor: actor, esc })
+    })
+});

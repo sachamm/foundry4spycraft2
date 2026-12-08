@@ -231,13 +231,13 @@ test("a published bookkeeping receipt survives lost posting and final-stamp fail
   };
   try {
     assert.equal(await recordFendMovement(a), null);
-    assert.match(content, /Recorded — review only/);
+    assert.match(content, /Logged — review only/);
     assert.equal(a.system.stanceRoundMovement.feet, 15);
   } finally {
     foundry.applications.api.DialogV2.input = dialog;
   }
 });
-test("a missing unpublished movement receipt can be recorded after the move without resetting a later total, while missing published receipts require review", async () => {
+test("a missing unpublished movement receipt can be logged after the move without resetting a later total, while missing published receipts require review", async () => {
   const { a, m } = await finish(),
     create = ChatMessage.create;
   ChatMessage.create = async () => {
@@ -398,7 +398,7 @@ test("published movement receipts preserve original secret visibility and a dama
   assert.equal(r.blind, true);
   assert.deepEqual(r.whisper, ["gc"]);
   r.flags.spycraft2.fendMovement.movement.distanceFeet = 10;
-  await assert.rejects(move(a, m), /receipt changed/);
+  await assert.rejects(move(a, m), /card changed/);
   assert.equal(a.system.stanceRoundMovement.feet, 5);
 });
 test("Fend can be declared through a genuine earned Trip final-attack control, retaining the ordinary private final lease and shared limit", async () => {

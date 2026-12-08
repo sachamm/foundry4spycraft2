@@ -8,6 +8,7 @@ import { attackBreakdown } from "../module/rules/bonus-breakdown.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import "./fixtures/fatigue-actor.mjs";
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 foundry.utils.escapeHTML = String;
 game.user = { isGM: true, targets: new Set() };
 const system = () => ({

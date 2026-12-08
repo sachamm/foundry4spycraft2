@@ -162,6 +162,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor parses distance/Size, uses trusted current combat and ignores forged Speed/Count/maximum data", async () => {
   liveClock = clock();
   hook = async () => {};

@@ -149,7 +149,7 @@ export async function editOrganization(id = null) {
 export async function linkOrganizationNpc(id, actor) {
   requireGC();
   const org = getOrganizations()[id];
-  if (!org) return refuse(loc`That organization is no longer recorded. Add it again from the console.`);
+  if (!org) return refuse(loc`That organization is no longer logged. Add it again from the console.`);
   if (actor?.type !== "npc") return refuse(loc`Only an NPC can be linked to an organization.`);
   const npcs = org.npcs ?? [];
   if (npcs.some(entry => entry.uuid === actor.uuid)) {
@@ -189,7 +189,7 @@ export async function removeOrganization(id) {
 export async function organizationCard(id) {
   requireGC();
   const org = getOrganizations()[id];
-  if (!org) return refuse(loc`That organization is no longer recorded. Add it again from the console.`);
+  if (!org) return refuse(loc`That organization is no longer logged. Add it again from the console.`);
   const { review, lines, benefits, goalDice } = organizationSummary(org);
   const cover = (who, b) =>
     b.coverIdentity || b.legalImmunity

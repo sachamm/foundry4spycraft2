@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "../dialog-kit.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /**
  * GC action dice spent straight from an NPC's roll card.
@@ -225,7 +226,22 @@ export async function gcActivateThreat(message, actor, options = {}) {
             : !(Number.isInteger(Number(values.baseCost)) && Number(values.baseCost) >= 1)
               ? { reason: loc`Enter the base cost as a whole number of 1 or more.`, field: "baseCost" }
               : "",
-      content: `<div class="spycraft2-roll-options">${check.coverAwaiting?.basis.directHits === 0 ? `<p>${loc`Critical target: ${check.coverAwaiting.criticalName}. This critical does not transfer to the protected character.`}</p>` : ""}${choices.length ? `<label>${loc`GC-confirmed critical effect`} <select name="preset" required><option value="">${loc`Choose…`}</option>${choices.map(c => `<option value="${esc(c.id)}"${fits?.id === c.id ? " selected" : ""}>${esc(c.label)} (${c.cost})</option>`).join("")}</select></label>` : `<label>${loc`GC-confirmed effect`} <textarea name="effect" required></textarea></label><label>${loc`Base cost in action dice`} <input name="baseCost" type="number" min="1" step="1" value="1" required /></label>`}<p class="hint">${loc`The GC's action dice pay the final cost after applicable discounts and target-role adjustments. An attack Triumph includes a one-die critical; activate it before rolling damage.`}</p></div>`
+      content: `<div class="spycraft2-roll-options">${
+        check.coverAwaiting?.basis.directHits === 0
+          ? fieldsMarkup([
+              {
+                note: loc`Critical target: ${check.coverAwaiting.criticalName}. This critical does not transfer to the protected character.`
+              }
+            ])
+          : ""
+      }${
+        choices.length
+          ? `<label>${loc`GC-confirmed critical effect`} <select name="preset" required><option value="">${loc`Choose…`}</option>${choices.map(c => `<option value="${esc(c.id)}"${fits?.id === c.id ? " selected" : ""}>${esc(c.label)} (${c.cost})</option>`).join("")}</select></label>`
+          : fieldsMarkup([
+              raw(`<label>${loc`GC-confirmed effect`} <textarea name="effect" required></textarea></label>`),
+              { number: "baseCost", label: loc`Base cost in action dice`, min: 1, step: 1, value: 1, required: true }
+            ])
+      }<p class="hint">${loc`The GC's action dice pay the final cost after applicable discounts and target-role adjustments. An attack Triumph includes a one-die critical; activate it before rolling damage.`}</p></div>`
     });
     if (!input) return null;
   }

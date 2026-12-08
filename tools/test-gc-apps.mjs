@@ -96,10 +96,10 @@ globalThis.foundry = {
     },
     api: {
       DialogV2: {
-        input: async () => {
+        input: async options => {
           if (!dialogAnswers.length) throw new Error("Unexpected dialog");
           const answer = dialogAnswers.shift();
-          return typeof answer === "function" ? answer() : answer;
+          return typeof answer === "function" ? answer(options) : answer;
         },
         confirm: async () => {
           const answer = confirmAnswers.length ? confirmAnswers.shift() : true;
@@ -617,7 +617,7 @@ test("NPC ordinary Grapple records proficiency time, error and Size without inve
   assert.equal(untrained.options.skillTiming.policy, "additive-one-reduction");
 });
 
-test("NPC named Grapple applies second-hold, Mute, conversion and armor penalties with recorded evidence", async () => {
+test("NPC named Grapple applies second-hold, Mute, conversion and armor penalties with logged evidence", async () => {
   const oldArmor = guard.system.armor;
   guard.system.armor = { check: -3 };
   const roll = await npc.rollNpcSkill(guard, {
@@ -771,9 +771,10 @@ test("the GC boost API refuses passive and fixed-result NPC cards before payment
     assert.deepEqual([...settings], before);
   }
 });
-test("a GC boost refreshes an NPC miss against its recorded Defense and preserves a declined error", async () => {
+test("a GC boost refreshes an NPC miss against its Defense and preserves a declined error", async () => {
   const { gcBoostCard } = await import("../module/apps/gc/npc-card-dice.mjs");
   const { ActorOutcomes } = await import("../module/documents/actor/outcomes.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   const previous = {
     confirm: guard.confirmCheckOutcome,
     sync: guard.syncRollErrorEffect,
@@ -1216,6 +1217,20 @@ test("the GC must press twice to skip an untouched player's turn", async () => {
   }
 });
 
+test("an untouched NPC's turn asks twice too, the same as a player's (XG41-04)", async () => {
+  const { nextTurnAllowed } = await import("../module/apps/gc/console-turn.mjs");
+  const fight = makeCombat([["idle-npc", guard, 30, false]]),
+    previous = game.messages;
+  fight.id = "untouched-npc";
+  game.messages = [];
+  try {
+    assert.equal(nextTurnAllowed(fight), false);
+    assert.equal(nextTurnAllowed(fight), true);
+  } finally {
+    game.messages = previous;
+  }
+});
+
 test("Next turn skips a second turn created by a triggered Ready without skipping the next round", async () => {
   const Guarded = combat.fluidCombatClass(
     class {
@@ -1253,7 +1268,7 @@ test("fluid initiative: record events, immediate actions, end-of-round applicati
   const [hero, mook, villain] = ["c-a1", "c-guard", "c-boss"].map(id => fight.combatants.get(id));
   await combat.recordFluidEvent(hero, "aim");
   await combat.recordFluidEvent(hero, "finalAttack", { times: 2 });
-  assert.equal(hero.initiative, 22, "recorded modifiers wait for the end of the round");
+  assert.equal(hero.initiative, 22, "logged modifiers wait for the end of the round");
   assert.equal((await combat.recordFluidEvent(hero, "delay", { times: 3 })).count, 19);
   await assert.rejects(() => combat.recordFluidEvent(hero, "press"), /25 or higher/);
   assert.equal((await combat.recordFluidEvent(villain, "press")).count, 25);
@@ -1336,7 +1351,7 @@ test("fluid initiative: Delay uses up the round's limit, and a mistaken event ca
     hero.flags.spycraft2.fluid.modifiers.map(entry => entry.id),
     ["finalAttack"]
   );
-  await assert.rejects(() => combat.removeFluidEvent(hero, 5), /no longer recorded/);
+  await assert.rejects(() => combat.removeFluidEvent(hero, 5), /no longer logged/);
   await combat.applyEndOfRound(fight, 1);
   assert.equal(hero.initiative, 20, "8 Counts went to Delay, so only 2 of the 6 lost to final attacks still apply");
   assert.match(combat.fluidPreviewLine("delay", { count: 22, immediate: true }), /at once/);
@@ -1593,6 +1608,740 @@ test("a Dramatic Conflict runs start to finish through the tracker", async () =>
   answer({ action: "remove", lead: 0 });
   await conflicts.manageConflict(id);
   assert.equal(conflicts.conflictRows().length, 0);
+});
+
+test("chained chases go front to back, and a crash ends a pair", async () => {
+  answer(
+    { type: "chase", name: "Front", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const front = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Rear", predator: "Police", prey: "Agents", chainBehind: front },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const rear = await conflicts.startConflictDialog();
+  assert.deepEqual(state.getConflicts()[front].chain, { group: front, order: 0 });
+  assert.deepEqual(state.getConflicts()[rear].chain, { group: front, order: 1 });
+  assert.equal(state.getConflicts()[rear].room, "close", "a chase without vehicles still keeps its room");
+  assert.equal(await conflicts.advanceConflict(rear), null, "the rear pair waits for the front pair");
+  assert.equal(state.getConflicts()[rear].step, "strategies");
+  answer({ action: "crash-prey", lead: 5 });
+  await conflicts.manageConflict(front);
+  const ended = state.getConflicts()[front];
+  assert.deepEqual([ended.winner, ended.crashed, ended.step], ["predator", "prey", "ended"]);
+  assert.ok(messages.some(message => /Roll Courier's crash: 1d4 lethal on foot/.test(message.content)));
+  assert.match(lastMessage(), /Agents \(predator\) wins/);
+  answer({ strategy: "redline", confirmOther: false });
+  await conflicts.advanceConflict(rear);
+  assert.equal(state.getConflicts()[rear].predator.strategy, "redline", "a finished pair no longer holds the chain");
+  for (const id of [front, rear]) {
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
+test("a participant who crashes in one chained pair is out of every pair of the chain", async () => {
+  answer(
+    { type: "chase", name: "Front", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const front = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Rear", predator: "Police", prey: "Agents", chainBehind: front },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const rear = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Agents's crash/.test(message.content)).length;
+  const before = crashRolls();
+  answer({ action: "crash-predator", lead: 5 });
+  await conflicts.manageConflict(front);
+  const ahead = state.getConflicts()[front],
+    behind = state.getConflicts()[rear];
+  assert.deepEqual([ahead.winner, ahead.crashed], ["prey", "predator"]);
+  assert.deepEqual([behind.winner, behind.crashed, behind.step], ["predator", "prey", "ended"]);
+  assert.equal(crashRolls(), before + 1, "the crash damage is rolled once");
+  assert.ok(messages.some(message => /Agents crashed in Front and is out of this chase too/.test(message.content)));
+  for (const id of [front, rear]) {
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
+test("a crash that fails part-way through the chain finishes from Next step without a second roll", async () => {
+  answer(
+    { type: "chase", name: "Front", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const front = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Rear", predator: "Police", prey: "Agents", chainBehind: front },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const rear = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Agents's crash/.test(message.content)).length;
+  const before = crashRolls();
+  const create = ChatMessage.create;
+  let failed = false;
+  ChatMessage.create = async data => {
+    if (!failed && /out of this chase too/.test(data.content ?? "")) {
+      failed = true;
+      throw new Error("chat lost");
+    }
+    return create(data);
+  };
+  try {
+    answer({ action: "crash-predator", lead: 5 });
+    await conflicts.manageConflict(front).catch(() => null);
+  } finally {
+    ChatMessage.create = create;
+  }
+  assert.ok(failed);
+  assert.deepEqual(state.getConflicts()[front].chainCrash, { side: "predator" }, "the unfinished reach is kept");
+  // Before Next step, a crash of the same participant chosen from Manage on a pair the crash has not yet reached
+  // lands the owed crash there instead, and rolls nothing new.
+  await state.saveConflict(rear, { ...state.getConflicts()[rear], winner: null, crashed: null, step: "strategies" });
+  answer({ action: "crash-prey", lead: 5 });
+  await conflicts.manageConflict(rear).catch(() => null);
+  assert.equal(crashRolls(), before + 1, "no second crash roll from Manage");
+  assert.equal(state.getConflicts()[front].chainCrash, undefined);
+  assert.deepEqual([state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed], ["predator", "prey"]);
+  await state.saveConflict(front, { ...state.getConflicts()[front], chainCrash: { side: "predator" } });
+  assert.equal(conflicts.conflictRows().find(entry => entry.id === front).canAdvance, true);
+  // The other pair was saved as ended before its announcement failed; Next step on any pair finishes the rest.
+  await conflicts.advanceConflict(rear);
+  assert.equal(state.getConflicts()[front].chainCrash, undefined);
+  assert.deepEqual([state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed], ["predator", "prey"]);
+  assert.equal(crashRolls(), before + 1, "the crash damage is rolled once");
+  assert.equal(conflicts.conflictRows().find(entry => entry.id === front).canAdvance, false);
+  // A marker left before any pair was reached is carried through the chain the same way.
+  await state.saveConflict(rear, { ...state.getConflicts()[rear], winner: null, crashed: null, step: "strategies" });
+  await state.saveConflict(front, { ...state.getConflicts()[front], chainCrash: { side: "predator" } });
+  await conflicts.advanceConflict(front);
+  assert.deepEqual([state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed], ["predator", "prey"]);
+  assert.equal(state.getConflicts()[front].chainCrash, undefined);
+  assert.equal(crashRolls(), before + 1);
+  // Nor can another Manage change on an unreached pair (a concession) win it for the crashed participant first.
+  await state.saveConflict(rear, { ...state.getConflicts()[rear], winner: null, crashed: null, step: "strategies" });
+  await state.saveConflict(front, { ...state.getConflicts()[front], chainCrash: { side: "predator" } });
+  answer({ action: "concedePredator", lead: 5 });
+  await conflicts.manageConflict(rear);
+  assert.deepEqual(
+    [state.getConflicts()[rear].winner, state.getConflicts()[rear].crashed],
+    ["predator", "prey"],
+    "the owed crash lands and the concession is refused"
+  );
+  assert.equal(state.getConflicts()[front].chainCrash, undefined);
+  assert.equal(crashRolls(), before + 1);
+  for (const id of [front, rear]) {
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
+test("a Manage change submitted after another GC ended the chase is refused, not saved over it", async () => {
+  answer(
+    { type: "chase", name: "Held room", predator: "Agents", prey: "Courier", room: "tight" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  let opened = false,
+    release;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(async () => {
+    opened = true;
+    await gate;
+    return { action: "room", room: "open", lead: 5 };
+  });
+  const held = conflicts.manageConflict(id);
+  while (!opened) await new Promise(resolve => setTimeout(resolve, 0));
+  answer({ action: "crash-prey", lead: 5 });
+  await conflicts.manageConflict(id);
+  const ended = state.getConflicts()[id];
+  assert.equal(ended.winner, "predator");
+  release();
+  await held;
+  assert.deepEqual(state.getConflicts()[id], ended, "the held room change does not bring the chase back");
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("a Strategy held while another GC changes the Room from Manage is refused and keeps the new Room", async () => {
+  answer(
+    { type: "chase", name: "Held step", predator: "Agents", prey: "Courier", room: "close" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  let opened = false,
+    release;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(async () => {
+    opened = true;
+    await gate;
+    return { strategy: "redline", confirmOther: false };
+  });
+  const held = conflicts.advanceConflict(id);
+  while (!opened) await new Promise(resolve => setTimeout(resolve, 0));
+  answer({ action: "room", room: "tight", lead: 5 });
+  await conflicts.manageConflict(id);
+  const changed = state.getConflicts()[id];
+  assert.equal(changed.room, "tight");
+  release();
+  await held;
+  assert.deepEqual(state.getConflicts()[id], changed, "the held Strategy does not restore the old Room");
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("a chase rated by hand can still change its Maneuvering Room from Manage", async () => {
+  answer(
+    { type: "chase", name: "Hand rated", predator: "Agents", prey: "Courier", room: "tight" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  assert.equal(state.getConflicts()[id].chase, undefined);
+  let content = "";
+  answer(async dialog => {
+    content = JSON.stringify(dialog ?? {});
+    return { action: "room", room: "open", lead: 5 };
+  });
+  await conflicts.manageConflict(id);
+  assert.match(content, /name=\\"room\\"/, "Manage shows the room field");
+  assert.doesNotMatch(content, /smashSide/, "no Smash without chase participants");
+  assert.equal(state.getConflicts()[id].room, "open");
+  assert.match(lastMessage(), /Maneuvering Room/);
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("an interrupted crash resumes from Next step without rolling its damage twice", async () => {
+  answer(
+    { type: "chase", name: "Bridge", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  // The crash's damage step fails: the end is saved with the crash still owed and marked as started.
+  const create = ChatMessage.create;
+  ChatMessage.create = async data =>
+    /Roll Courier's crash/.test(data.content) ? Promise.reject(new Error("chat offline")) : create(data);
+  answer({ action: "crash-prey", lead: 5 });
+  await assert.rejects(conflicts.manageConflict(id), /chat offline/);
+  ChatMessage.create = create;
+  let saved = state.getConflicts()[id];
+  assert.deepEqual([saved.winner, saved.step, saved.pendingCrash?.started], ["predator", "ended", true]);
+  assert.equal(conflicts.conflictRows().find(row => row.id === id).canAdvance, true);
+  const before = crashRolls();
+  await conflicts.advanceConflict(id);
+  saved = state.getConflicts()[id];
+  assert.equal(saved.pendingCrash, undefined);
+  assert.equal(saved.crashed, "prey");
+  assert.equal(crashRolls(), before, "a started crash is not rolled again");
+  assert.ok(messages.some(message => /crash was interrupted after its damage roll began/.test(message.content)));
+  assert.match(lastMessage(), /Agents \(predator\) wins/);
+  assert.equal(conflicts.conflictRows().find(row => row.id === id).canAdvance, false);
+  // A crash owed but never started (the failure came before it) is rolled when resumed, once.
+  await state.saveConflict(id, {
+    ...saved,
+    winner: "prey",
+    pendingCrash: { side: "prey", note: "Courier gets away, but Bail Out! ends the escape in a crash." }
+  });
+  await conflicts.advanceConflict(id);
+  assert.equal(crashRolls(), before + 1);
+  assert.equal(state.getConflicts()[id].pendingCrash, undefined);
+  assert.equal(state.getConflicts()[id].winner, "prey", "the crash does not take the win away");
+  assert.ok(messages.some(message => /Bail Out! ends the escape in a crash/.test(message.content)));
+  await conflicts.advanceConflict(id);
+  assert.equal(crashRolls(), before + 1, "a finished crash is not repeated");
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("a winning Bail Out! keeps its victory and its owed crash through an interrupted Advantages step", async () => {
+  const rules = await import("../module/rules/gc/conflict.mjs");
+  const fast = { Acceleration: 10, Turning: 10 };
+  const atAdvantages = (lead = 5, predatorWins = false) => {
+    let c = rules.startConflict("chase", {
+      lead,
+      predator: { name: "Hunters", ratings: fast, feats: [] },
+      prey: { name: "Runner", ratings: fast, feats: ["Bail Out!"] }
+    });
+    c = rules.chooseStrategy(c, "predator", "attack-run", { confirmOther: true });
+    c = rules.chooseStrategy(c, "prey", "long-gone", { confirmOther: true });
+    const results = predatorWins
+      ? { predator: { result: 12 }, prey: { result: 10 } }
+      : { predator: { result: 10 }, prey: { result: 12 } };
+    return { ...rules.resolveCheck(c, results), name: "Rooftops" };
+  };
+  const crashRolls = () => messages.filter(message => /Roll Runner's crash/.test(message.content)).length;
+  const create = ChatMessage.create;
+  const failOn = pattern => {
+    ChatMessage.create = async data =>
+      pattern.test(data.content) ? Promise.reject(new Error("chat offline")) : create(data);
+  };
+  for (const [label, pattern, started] of [
+    ["the Advantages announcement", /Victory\. Lead/, false],
+    ["the crash damage", /Roll Runner's crash/, true]
+  ]) {
+    const id = `bail-${label.replace(/\W+/g, "-")}`;
+    await state.saveConflict(id, atAdvantages());
+    failOn(pattern);
+    answer({ "pick-victory": 1, leadShift: "" });
+    // The tracker reports the failure to the GC (a plain error is shown as a refusal) instead of throwing.
+    assert.equal(await conflicts.advanceConflict(id), false, label);
+    ChatMessage.create = create;
+    const saved = state.getConflicts()[id];
+    assert.deepEqual(
+      [saved.winner, saved.step, saved.pendingCrash?.side, !!saved.pendingCrash?.started],
+      ["prey", "ended", "prey", started],
+      label
+    );
+    const before = crashRolls();
+    await conflicts.advanceConflict(id);
+    const done = state.getConflicts()[id];
+    assert.deepEqual([done.winner, done.crashed, done.pendingCrash], ["prey", "prey", undefined], label);
+    // Failing before the damage began rolls it on resume; failing during it asks the GC to check the chat instead.
+    assert.equal(crashRolls(), before + (started ? 0 : 1), label);
+    assert.match(lastMessage(), /Runner \(prey\) wins/, label);
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+  // Two GCs open the Advantages dialog; the second submits only after the first has finished the victory and crash.
+  await state.saveConflict("bail-stale", atAdvantages());
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(
+    async () => {
+      await gate;
+      return { "pick-victory": 1, leadShift: "" };
+    },
+    { "pick-victory": 1, leadShift: "" }
+  );
+  const stale = conflicts.advanceConflict("bail-stale");
+  const rollsBefore = crashRolls();
+  await conflicts.advanceConflict("bail-stale");
+  const finished = state.getConflicts()["bail-stale"];
+  assert.deepEqual([finished.winner, finished.crashed, finished.pendingCrash], ["prey", "prey", undefined]);
+  assert.equal(crashRolls(), rollsBefore + 1);
+  release();
+  await stale;
+  assert.deepEqual(state.getConflicts()["bail-stale"], finished, "the stale dialog changes nothing");
+  assert.equal(crashRolls(), rollsBefore + 1, "and does not re-arm the crash");
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict("bail-stale");
+  // A critical ends the chase at the opposed check itself: the Bail Out! crash is still owed and rolled once.
+  {
+    let c = rules.startConflict("chase", {
+      lead: 1,
+      predator: { name: "Hunters", ratings: fast, feats: [] },
+      prey: { name: "Runner", ratings: fast, feats: ["Bail Out!"] }
+    });
+    c = rules.chooseStrategy(c, "predator", "redline", { confirmOther: true });
+    c = rules.chooseStrategy(c, "prey", "long-gone", { confirmOther: true });
+    await state.saveConflict("bail-critical", { ...c, name: "Rooftops" });
+    const rolled = crashRolls();
+    answer({ predator: 12, predatorCritical: "success", prey: 10, preyCritical: "", tieWinner: "" });
+    await conflicts.advanceConflict("bail-critical");
+    const ended = state.getConflicts()["bail-critical"];
+    assert.deepEqual([ended.winner, ended.crashed, ended.pendingCrash], ["predator", "prey", undefined]);
+    assert.equal(crashRolls(), rolled + 1);
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict("bail-critical");
+  }
+  // Caught in the Bail Out! round: the Predator's win stands and the Prey still crashes, once.
+  await state.saveConflict("bail-caught", atAdvantages(1, true));
+  const before = crashRolls();
+  answer({ "pick-lead": 1, leadShift: "" });
+  await conflicts.advanceConflict("bail-caught");
+  const caught = state.getConflicts()["bail-caught"];
+  assert.deepEqual([caught.winner, caught.crashed, caught.pendingCrash], ["predator", "prey", undefined]);
+  assert.equal(crashRolls(), before + 1);
+  assert.ok(
+    messages.some(message => /Runner loses, and Bail Out! still ends the round in a crash/.test(message.content))
+  );
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict("bail-caught");
+});
+
+test("two GCs resuming the same owed crash at once roll it once", async () => {
+  const owed = () => ({
+    ...state.getConflicts()[id],
+    winner: "predator",
+    step: "ended",
+    pendingCrash: { side: "prey", note: "Courier crashes and is out of the chase." }
+  });
+  answer(
+    { type: "chase", name: "Overpass", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  // Two calls on this client (two clicks, or the end of a step and a click) overlap.
+  await state.saveConflict(id, owed());
+  let before = crashRolls();
+  const results = await Promise.all([conflicts.advanceConflict(id), conflicts.advanceConflict(id)]);
+  assert.equal(crashRolls(), before + 1);
+  assert.equal(results.filter(result => result?.crashed === "prey").length, 1, "only one call announces the end");
+  assert.equal(state.getConflicts()[id].pendingCrash, undefined);
+  // Two other GC clients both hand the crash to the lead GC, whose client takes them one at a time.
+  CONFIG.queries ??= {};
+  conflicts.registerCrashQuery();
+  const users = game.users,
+    self = game.user;
+  game.users = {
+    activeGM: {
+      id: "lead",
+      query: (name, data) => {
+        game.user = { isGM: true, id: "lead" };
+        try {
+          return CONFIG.queries[name](structuredClone(data), { user: { isGM: true, id: "gm" } });
+        } finally {
+          game.user = self;
+        }
+      }
+    }
+  };
+  try {
+    await state.saveConflict(id, owed());
+    before = crashRolls();
+    const remote = await Promise.all([conflicts.runPendingCrash(id), conflicts.runPendingCrash(id)]);
+    assert.equal(crashRolls(), before + 1);
+    assert.deepEqual(remote.map(result => result.ran).sort(), [false, true]);
+    assert.deepEqual(await conflicts.answerCrashQuery({ id }, { user: { isGM: false, id: "player" } }), {
+      error: "Only a GC can resolve a conflict's crash."
+    });
+  } finally {
+    game.users = users;
+    game.user = self;
+  }
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("two GCs choosing a crash from Manage at once record and roll it once", async () => {
+  answer(
+    { type: "chase", name: "Underpass", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll Courier's crash/.test(message.content)).length;
+  const before = crashRolls();
+  answer({ action: "crash-prey", lead: 5 }, { action: "crash-prey", lead: 5 });
+  const results = await Promise.all([conflicts.manageConflict(id), conflicts.manageConflict(id)]);
+  assert.equal(crashRolls(), before + 1);
+  assert.equal(results.filter(result => result?.crashed === "prey").length, 1);
+  const saved = state.getConflicts()[id];
+  assert.deepEqual([saved.winner, saved.crashed, saved.pendingCrash], ["predator", "prey", undefined]);
+  // A crash chosen later from a view opened before the end changes nothing.
+  answer({ action: "crash-predator", lead: 5 });
+  await conflicts.manageConflict(id);
+  assert.equal(state.getConflicts()[id].winner, "predator");
+  assert.equal(crashRolls(), before + 1);
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("a crash chosen from Manage is refused when the roles swapped while the dialog was open", async () => {
+  answer(
+    { type: "chase", name: "Ring road", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll (Courier|Agents)'s crash/.test(message.content)).length;
+  const before = crashRolls();
+  let opened = false,
+    release;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(async () => {
+    opened = true;
+    await gate;
+    return { action: "crash-prey", lead: 5 };
+  });
+  const held = conflicts.manageConflict(id);
+  while (!opened) await new Promise(resolve => setTimeout(resolve, 0));
+  // Another GC's Swap lands while this dialog still shows the Courier as Prey.
+  const open = state.getConflicts()[id];
+  await state.saveConflict(id, {
+    ...open,
+    predator: open.prey,
+    prey: open.predator,
+    swapped: (open.swapped ?? 0) + 1
+  });
+  const swapped = state.getConflicts()[id];
+  release();
+  await held;
+  assert.deepEqual(state.getConflicts()[id], swapped, "the stale crash choice changes nothing");
+  assert.equal(crashRolls(), before);
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("a vehicle in two chained pairs pays one round of fuel, not two", async () => {
+  answer(
+    { type: "chase", name: "Bridge A", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const first = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Bridge B", predator: "Courier", prey: "Runner" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const second = await conflicts.startConflictDialog();
+  const vehicle = name => ({
+    name,
+    type: "vehicle",
+    uuid: `Actor.${name}`,
+    charges: 0,
+    system: { fuel: { empty: false }, fuelUsed: 0 },
+    async update(change) {
+      this.charges++;
+      this.system.fuelUsed = change["system.fuelUsed"];
+    }
+  });
+  const cars = { "Actor.car": vehicle("car"), "Actor.van": vehicle("van"), "Actor.bike": vehicle("bike") };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => cars[uuid] ?? previous?.(uuid) ?? null;
+  try {
+    const owe = (id, predator, prey) =>
+      state.saveConflict(id, {
+        ...state.getConflicts()[id],
+        chain: { group: "g1" },
+        chase: { ...(state.getConflicts()[id].chase ?? {}), predator, prey },
+        pendingFuel: { round: 2, sides: ["predator", "prey"] }
+      });
+    // The van chases the bike in one pair and flees the car in the next.
+    await owe(first, "Actor.car", "Actor.van");
+    await owe(second, "Actor.van", "Actor.bike");
+    await Promise.all([conflicts.settleFuel(first), conflicts.settleFuel(second)]);
+    assert.deepEqual(
+      Object.values(cars).map(car => car.charges),
+      [1, 1, 1],
+      "each vehicle is charged once for the round"
+    );
+    assert.equal(state.getConflicts()[first].pendingFuel, undefined);
+    assert.equal(state.getConflicts()[second].pendingFuel, undefined);
+    // The next round charges the shared van again, once.
+    await owe(first, "Actor.car", "Actor.van");
+    await state.saveConflict(first, {
+      ...state.getConflicts()[first],
+      pendingFuel: { round: 3, sides: ["predator", "prey"] }
+    });
+    await conflicts.settleFuel(first);
+    assert.equal(cars["Actor.van"].charges, 2);
+  } finally {
+    await state.saveConflict(first, null);
+    await state.saveConflict(second, null);
+    if (previous) globalThis.fromUuidSync = previous;
+    else delete globalThis.fromUuidSync;
+  }
+});
+
+test("a shared vehicle's unconfirmed or handed-off fuel charge in one chained pair is not charged by the next", async () => {
+  answer(
+    { type: "chase", name: "Pier A", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const first = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Pier B", predator: "Courier", prey: "Runner" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const second = await conflicts.startConflictDialog();
+  const vehicle = name => ({
+    name,
+    type: "vehicle",
+    uuid: `Actor.${name}`,
+    charges: 0,
+    system: { fuel: { empty: false }, fuelUsed: 0 },
+    async update(change) {
+      this.charges++;
+      this.system.fuelUsed = change["system.fuelUsed"];
+    }
+  });
+  const cars = { "Actor.car": vehicle("car"), "Actor.van": vehicle("van"), "Actor.bike": vehicle("bike") };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => cars[uuid] ?? previous?.(uuid) ?? null;
+  try {
+    const owe = (id, predator, prey, pendingFuel) =>
+      state.saveConflict(id, {
+        ...state.getConflicts()[id],
+        chain: { group: "g2" },
+        chase: { ...(state.getConflicts()[id].chase ?? {}), predator, prey },
+        pendingFuel
+      });
+    // The van's charge in the first pair began and its answer was lost: the second pair leaves the van alone.
+    await owe(first, "Actor.car", "Actor.van", { round: 2, sides: ["prey"], started: "prey" });
+    await owe(second, "Actor.van", "Actor.bike", { round: 2, sides: ["predator", "prey"] });
+    await conflicts.settleFuel(second);
+    assert.deepEqual([cars["Actor.van"].charges, cars["Actor.bike"].charges], [0, 1]);
+    // The first pair hands the van to the GC to check, and records it as settled for the round.
+    await conflicts.settleFuel(first);
+    assert.match(lastMessage(), /Courier's fuel for round 2 was interrupted/);
+    assert.deepEqual(state.getConflicts()[first].fuelCharged, { round: 2, actors: ["Actor.van"] });
+    // A handoff made first is a receipt too: the next pair does not charge the van for that round.
+    await owe(first, "Actor.car", "Actor.van", { round: 3, sides: ["prey"], started: "prey" });
+    await conflicts.settleFuel(first);
+    await owe(second, "Actor.van", "Actor.bike", { round: 3, sides: ["predator", "prey"] });
+    await conflicts.settleFuel(second);
+    assert.deepEqual([cars["Actor.van"].charges, cars["Actor.bike"].charges], [0, 2]);
+  } finally {
+    await state.saveConflict(first, null);
+    await state.saveConflict(second, null);
+    if (previous) globalThis.fromUuidSync = previous;
+    else delete globalThis.fromUuidSync;
+  }
+});
+
+test("a Strategy or new round chosen while another GC ends the chase does not bring it back", async () => {
+  answer(
+    { type: "chase", name: "Causeway", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  let release,
+    opened = false;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(async () => {
+    opened = true;
+    await gate;
+    return { strategy: "redline", confirmOther: false };
+  });
+  const held = conflicts.advanceConflict(id);
+  while (!opened) await new Promise(resolve => setTimeout(resolve, 0));
+  answer({ action: "crash-prey", lead: 5 });
+  await conflicts.manageConflict(id);
+  const ended = state.getConflicts()[id];
+  assert.equal(ended.winner, "predator");
+  release();
+  await held;
+  assert.deepEqual(state.getConflicts()[id], ended, "the held Strategy changes nothing");
+  // A stale end-of-round step is refused the same way.
+  await state.saveConflict(id, { ...ended, winner: null, crashed: null, step: "outside" });
+  const outside = state.getConflicts()[id];
+  await state.saveConflict(id, { ...outside, round: outside.round + 1, step: "strategies" });
+  const moved = state.getConflicts()[id];
+  assert.equal(
+    await conflicts.commitTransition(id, { step: "outside", round: outside.round, turns: 0 }, outside).then(r => r.ran),
+    false
+  );
+  assert.deepEqual(state.getConflicts()[id], moved);
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("a round's fuel is owed with the round and settled once per vehicle, even after a failed charge", async () => {
+  answer(
+    { type: "chase", name: "Coast road", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const vehicle = (name, fail = 0) => ({
+    name,
+    type: "vehicle",
+    uuid: `Actor.${name}`,
+    fails: fail,
+    system: { fuel: { empty: false }, fuelUsed: 0 },
+    async update(change) {
+      if (this.fails-- > 0) throw new Error("update lost");
+      this.system.fuelUsed = change["system.fuelUsed"];
+    }
+  });
+  const car = vehicle("car"),
+    van = vehicle("van", 1);
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => ({ "Actor.car": car, "Actor.van": van })[uuid] ?? previous?.(uuid) ?? null;
+  try {
+    await state.saveConflict(id, {
+      ...state.getConflicts()[id],
+      chase: { ...(state.getConflicts()[id].chase ?? {}), predator: "Actor.car", prey: "Actor.van" },
+      pendingFuel: { round: 2, sides: ["predator", "prey"] }
+    });
+    // The van's charge fails: the car is charged and done, the van stays owed and marked as started.
+    await assert.rejects(conflicts.settleFuel(id), /update lost/);
+    let saved = state.getConflicts()[id];
+    assert.ok(car.system.fuelUsed > 0);
+    assert.deepEqual(saved.pendingFuel, { round: 2, sides: ["prey"], started: "prey" });
+    // Next step finishes it: the started van is left to the GC to check, and the car is not charged again.
+    const carUsed = car.system.fuelUsed;
+    await conflicts.advanceConflict(id);
+    saved = state.getConflicts()[id];
+    assert.equal(saved.pendingFuel, undefined);
+    assert.equal(car.system.fuelUsed, carUsed);
+    assert.match(lastMessage(), /fuel for round 2 was interrupted/);
+    // An owed charge that never started is made once.
+    await state.saveConflict(id, { ...saved, pendingFuel: { round: 3, sides: ["prey"] } });
+    await Promise.all([conflicts.settleFuel(id), conflicts.settleFuel(id)]);
+    assert.ok(van.system.fuelUsed > 0);
+    const vanUsed = van.system.fuelUsed;
+    await conflicts.settleFuel(id);
+    assert.equal(van.system.fuelUsed, vanUsed, "a settled round is not charged again");
+    assert.equal(state.getConflicts()[id].pendingFuel, undefined);
+    // A failed charge, then the chase ends from Manage: the owed fuel can still be settled from the row.
+    car.fails = 1;
+    await state.saveConflict(id, { ...state.getConflicts()[id], pendingFuel: { round: 4, sides: ["predator"] } });
+    await assert.rejects(conflicts.settleFuel(id), /update lost/);
+    await state.saveConflict(id, {
+      ...state.getConflicts()[id],
+      winner: "predator",
+      step: "ended",
+      crashed: "prey"
+    });
+    const row = conflicts.conflictRows().find(entry => entry.id === id);
+    assert.equal(row.canAdvance, true, "Next step stays on the row while fuel is owed");
+    await conflicts.advanceConflict(id);
+    assert.equal(state.getConflicts()[id].pendingFuel, undefined);
+    assert.equal(conflicts.conflictRows().find(entry => entry.id === id).canAdvance, false);
+    await state.saveConflict(id, null);
+  } finally {
+    if (previous) globalThis.fromUuidSync = previous;
+    else delete globalThis.fromUuidSync;
+  }
+});
+
+test("a chase Strategy can be chosen privately on the player's screen", async () => {
+  answer(
+    { type: "chase", name: "Alley", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  await state.saveConflict(id, {
+    ...state.getConflicts()[id],
+    predator: { ...state.getConflicts()[id].predator, actorUuid: "Actor.runner" }
+  });
+  const runner = { uuid: "Actor.runner", type: "agent", testUserPermission: user => user.id === "p1" };
+  const asked = [];
+  const player = {
+    id: "p1",
+    name: "Pat",
+    active: true,
+    isGM: false,
+    query: async (name, data) => {
+      asked.push([name, data.choices.map(choice => choice.id)]);
+      return { strategy: "redline", confirmOther: false };
+    }
+  };
+  const previous = { fromUuidSync: globalThis.fromUuidSync, users: game.users };
+  globalThis.fromUuidSync = uuid => (uuid === runner.uuid ? runner : null);
+  game.users = { ...previous.users, find: test => [player].find(test) };
+  try {
+    confirmAnswers.push(true);
+    await conflicts.advanceConflict(id);
+    assert.equal(asked[0][0], "spycraft2.conflictStrategy");
+    assert.ok(asked[0][1].includes("redline"));
+    assert.equal(state.getConflicts()[id].predator.strategy, "redline");
+    // A side with no player is chosen on the GC's screen, and only a GC's request is answered.
+    assert.equal(conflicts.strategyPlayer(state.getConflicts()[id], "prey"), null);
+    const { answerStrategyQuery } = await import("../module/apps/conflict-choice.mjs");
+    assert.equal(
+      await answerStrategyQuery({ title: "x", choices: [{ id: "redline" }] }, { user: { isGM: false } }),
+      null
+    );
+  } finally {
+    globalThis.fromUuidSync = previous.fromUuidSync;
+    game.users = previous.users;
+  }
+  answer({ action: "remove", lead: 5 });
+  await conflicts.manageConflict(id);
 });
 
 test("reference tools: security device, hazards, events, possessions", async () => {
@@ -1905,7 +2654,7 @@ test("only an attacked agent's owner is offered the opponent critical-miss reque
   }
 });
 
-test("a paid error's Count loss catches up once from its card and stays in its recorded fight and round", async () => {
+test("a paid error's Count loss catches up once from its card and stays in its fight and round", async () => {
   const { catchUpCriticalMiss } = await import("../module/apps/gc/combat.mjs");
   const fight = makeCombat([["guard", guard, 15, false]]);
   const before = { combat: game.combat, combats: game.combats };
@@ -2307,7 +3056,7 @@ test("an agent's Triumph since the mission began ticks the settlement's Triumph 
     game.messages = Object.assign([], { get: () => undefined });
     assert.equal(missionSettlementDefaults().triumph, false);
     await state.updateMission({ triumphMessageId: "hidden" });
-    assert.equal(missionSettlementDefaults().triumph, true, "recorded on the mission");
+    assert.equal(missionSettlementDefaults().triumph, true, "logged on the mission");
     // A recorded card this client can read, whose Triumph was taken back, no longer counts.
     const undone = {
       id: "hidden",
@@ -2445,6 +3194,7 @@ test("a mission's start rolls liquidation for each targeted agent and keeps the 
 test("round-3 council: an NPC card's critical is priced like an agent's, a free one spends nothing, and the card text is rebuilt", async () => {
   const { gcActivateThreat } = await import("../module/apps/gc/npc-card-dice.mjs");
   const { ActorOutcomes } = await import("../module/documents/actor/outcomes.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   const methods = ActorOutcomes(class {}).prototype;
   boss.usagePeriods = { session: "initial", mission: "initial" };
   guard.usagePeriods = { session: "initial", mission: "initial" };
@@ -2725,6 +3475,7 @@ test("a GC ruling is written on the roll card with its reason and can be taken o
 
 test("a Terminal Situation can use an agent's ordinary die without spending GC dice or rolling", async () => {
   const { ActorActionDice } = await import("../module/documents/actor/action-dice.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   const payer = Object.assign(new (ActorActionDice(class {}))(), agent("terminalPayer", 5));
   payer.system.actionDice.die = 6;
   actors.set(payer.id, payer);
@@ -3144,6 +3895,7 @@ test("Delay explains a spent action without implying the remaining half action i
 
 test("attack entry points refuse an incapacitated actor before opening a dialog", async () => {
   const { ActorAttackRolls } = await import("../module/documents/actor/attack-rolls.mjs");
+  await import("../module/apps/actor-prompts/index.mjs");
   const actor = new (ActorAttackRolls(class {}))();
   Object.assign(actor, { name: "Guard", isOwner: true, statuses: new Set(["dazed"]) });
   assert.equal(await actor.rollAttack(null), false);
@@ -3368,4 +4120,166 @@ test("Next turn asks before skipping an untouched NPC or an owed turn", async ()
   } finally {
     game.messages = previous;
   }
+});
+
+test("Photo Finish in a chained chase reduces Acceleration and Turning across every running pair", async () => {
+  const { conflictRatings } = await import("../module/rules/gc/conflict.mjs");
+  answer(
+    { type: "chase", name: "B chases A", predator: "B", prey: "A" },
+    { lead: 5, p0: 6, q0: 5, p1: 4, q1: 4 },
+    { type: "chase", name: "C chases B", predator: "C", prey: "B" },
+    { lead: 5, p0: 7, q0: 6, p1: 5, q1: 4 }
+  );
+  const front = await conflicts.startConflictDialog(),
+    rear = await conflicts.startConflictDialog();
+  await state.saveConflict(front, {
+    ...state.getConflicts()[front],
+    chain: { group: "pf-chain", order: 0 },
+    predator: { ...state.getConflicts()[front].predator, feats: ["Photo Finish"] }
+  });
+  await state.saveConflict(rear, {
+    ...state.getConflicts()[rear],
+    chain: { group: "pf-chain", order: 1 }
+  });
+  answer({ action: "photoFinish-predator", lead: 5 });
+  await conflicts.manageConflict(front);
+  const f = state.getConflicts()[front],
+    r = state.getConflicts()[rear];
+  assert.equal(f.photoFinish, 1);
+  assert.equal(r.photoFinish, 1);
+  assert.equal(conflictRatings(f, "predator").Acceleration, 4);
+  assert.equal(conflictRatings(r, "prey").Acceleration, 4);
+  assert.equal(conflictRatings(r, "predator").Acceleration, 5);
+  assert.equal(conflictRatings(r, "predator").Turning, 3);
+  answer({ action: "remove", lead: 5 }, { action: "remove", lead: 5 });
+  await conflicts.manageConflict(front);
+  await conflicts.manageConflict(rear);
+});
+
+test("two pairs chained behind the same chase at once take different positions", async () => {
+  answer(
+    { type: "chase", name: "Front", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const front = await conflicts.startConflictDialog();
+  answer(
+    // Both setup dialogs are open together: each answers its first page, then each its second.
+    { type: "chase", name: "Rear one", predator: "Police", prey: "Agents", chainBehind: front },
+    { type: "chase", name: "Rear two", predator: "Press", prey: "Agents", chainBehind: front },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const ids = await Promise.all([conflicts.startConflictDialog(), conflicts.startConflictDialog()]);
+  const orders = ids.map(id => state.getConflicts()[id].chain.order).sort();
+  assert.deepEqual(orders, [1, 2]);
+  for (const id of [front, ...ids]) {
+    answer({ action: "remove", lead: 0 });
+    await conflicts.manageConflict(id);
+  }
+});
+
+test("a pair chained in after Photo Finish starts with the chase's reduction", async () => {
+  answer({ type: "chase", name: "B chases A", predator: "B", prey: "A" }, { lead: 5, p0: 6, q0: 5, p1: 4, q1: 4 });
+  const front = await conflicts.startConflictDialog();
+  await state.saveConflict(front, {
+    ...state.getConflicts()[front],
+    predator: { ...state.getConflicts()[front].predator, feats: ["Photo Finish"] }
+  });
+  answer({ action: "photoFinish-predator", lead: 5 });
+  await conflicts.manageConflict(front);
+  answer(
+    { type: "chase", name: "C chases B", predator: "C", prey: "B", chainBehind: front },
+    { lead: 5, p0: 7, q0: 6, p1: 5, q1: 4 }
+  );
+  const rear = await conflicts.startConflictDialog();
+  assert.equal(state.getConflicts()[rear].photoFinish, 1);
+  answer({ action: "remove", lead: 5 }, { action: "remove", lead: 5 });
+  await conflicts.manageConflict(front);
+  await conflicts.manageConflict(rear);
+});
+
+test("a once-per-chase Driving feat is used once per participant across chained pairs", async () => {
+  answer(
+    { type: "chase", name: "B chases A", predator: "B", prey: "A" },
+    { lead: 5, p0: 6, q0: 5, p1: 4, q1: 4 },
+    { type: "chase", name: "C chases B", predator: "C", prey: "B" },
+    { lead: 5, p0: 7, q0: 6, p1: 5, q1: 4 }
+  );
+  const front = await conflicts.startConflictDialog(),
+    rear = await conflicts.startConflictDialog();
+  await state.saveConflict(front, {
+    ...state.getConflicts()[front],
+    chain: { group: "feat-chain", order: 0 },
+    predator: { ...state.getConflicts()[front].predator, feats: ["Defensive Driving"] }
+  });
+  await state.saveConflict(rear, {
+    ...state.getConflicts()[rear],
+    chain: { group: "feat-chain", order: 1 },
+    prey: { ...state.getConflicts()[rear].prey, feats: ["Defensive Driving"] }
+  });
+  answer({ action: "feat-predator-Defensive Driving", lead: 5 });
+  await conflicts.manageConflict(front);
+  assert.deepEqual(state.getConflicts()[front].featUses.predator, ["Defensive Driving"]);
+  answer({ action: "feat-prey-Defensive Driving", lead: 5 });
+  await conflicts.manageConflict(rear);
+  assert.equal(state.getConflicts()[rear].featUses, undefined, "B cannot use it again as the rear pair's prey");
+  answer({ action: "remove", lead: 5 }, { action: "remove", lead: 5 });
+  await conflicts.manageConflict(front);
+  await conflicts.manageConflict(rear);
+});
+
+test("a Manage crash can be undone by the GC, reopening the pair and any chained pairs it ended", async () => {
+  answer(
+    { type: "chase", name: "Front pair", predator: "B", prey: "A" },
+    { lead: 4, p0: 6, q0: 5, p1: 4, q1: 4 },
+    { type: "chase", name: "Rear pair", predator: "C", prey: "B" },
+    { lead: 6, p0: 7, q0: 6, p1: 5, q1: 4 }
+  );
+  const front = await conflicts.startConflictDialog(),
+    rear = await conflicts.startConflictDialog();
+  await state.saveConflict(front, {
+    ...state.getConflicts()[front],
+    chain: { group: "undo-chain", order: 0 }
+  });
+  await state.saveConflict(rear, {
+    ...state.getConflicts()[rear],
+    chain: { group: "undo-chain", order: 1 }
+  });
+  const frontBefore = structuredClone(state.getConflicts()[front]),
+    rearBefore = structuredClone(state.getConflicts()[rear]);
+  dice(2);
+  answer({ action: "crash-predator", lead: 4 });
+  await conflicts.manageConflict(front);
+  assert.equal(state.getConflicts()[front].winner, "prey");
+  assert.equal(state.getConflicts()[rear].winner, "predator");
+  assert.ok(state.getConflicts()[front].crashUndo);
+  assert.ok(state.getConflicts()[rear].crashUndo);
+  // Undo from the rear pair restores both pairs to their exact pre-crash state.
+  answer({ action: "undoCrash", lead: 6 });
+  await conflicts.manageConflict(rear);
+  assert.deepEqual(state.getConflicts()[front], frontBefore);
+  assert.deepEqual(state.getConflicts()[rear], rearBefore);
+  // Undo from the front pair works the same way.
+  dice(3);
+  answer({ action: "crash-predator", lead: 4 });
+  await conflicts.manageConflict(front);
+  assert.equal(state.getConflicts()[front].winner, "prey");
+  assert.equal(state.getConflicts()[rear].winner, "predator");
+  answer({ action: "undoCrash", lead: 4 });
+  await conflicts.manageConflict(front);
+  assert.deepEqual(state.getConflicts()[front], frontBefore);
+  assert.deepEqual(state.getConflicts()[rear], rearBefore);
+  // A correction made to another pair after the crash refuses the Undo instead of being lost.
+  dice(4);
+  answer({ action: "crash-predator", lead: 4 });
+  await conflicts.manageConflict(front);
+  const crashedRear = state.getConflicts()[rear];
+  await state.saveConflict(rear, { ...crashedRear, room: "tight" });
+  answer({ action: "undoCrash", lead: 4 });
+  await conflicts.manageConflict(front);
+  assert.equal(state.getConflicts()[front].winner, "prey", "the Undo is refused");
+  assert.equal(state.getConflicts()[rear].room, "tight", "the later correction is kept");
+  answer({ action: "remove", lead: 4 }, { action: "remove", lead: 6 });
+  await conflicts.manageConflict(front);
+  await conflicts.manageConflict(rear);
 });

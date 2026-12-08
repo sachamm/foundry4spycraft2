@@ -1,5 +1,5 @@
 <div class="col">
-  <h3 class="edit-only">{{localize "SPYCRAFT.Attributes"}}
+  {{#if @root.editMode}}<h3 class="edit-only">{{localize "SPYCRAFT.Attributes"}}
     <span class="points edit-only {{#if (sc2lt system.pointBuy.remaining 0)}}bad{{/if}}">
       {{localize "SPYCRAFT.PointBuy"}}: {{system.pointBuy.spent}} /
       {{#if system.modularCreation}}
@@ -13,15 +13,15 @@
         <b>{{system.pointBuy.budget}}</b>
       {{/if}}{{/if}}{{/if}}
     </span>
-  </h3>
-  {{#if isGM}}{{#unless system.level}}<label class="edit-only"><input type="checkbox" name="system.originOnlyCreation" {{checked system.originOnlyCreation}} /> {{localize "SPYCRAFT.CareerZero.OriginOnly"}}</label>{{/unless}}{{/if}}
+  </h3>{{/if}}
+  {{#if isGM}}{{#unless system.level}}{{#if @root.editMode}}<label class="edit-only"><input type="checkbox" name="system.originOnlyCreation" {{checked system.originOnlyCreation}} /> {{localize "SPYCRAFT.CareerZero.OriginOnly"}}</label>{{/if}}{{/unless}}{{/if}}
   {{#if editable}}{{#if system.campaignEffects.modularCreation}}
-    <p class="edit-only"><button type="button" data-action="configureModularCreation">
+    {{#if @root.editMode}}<p class="edit-only"><button type="button" data-action="configureModularCreation">
       {{localize "SPYCRAFT.CampaignGear.ModularTrade"}}
-    </button></p>
+    </button></p>{{/if}}
   {{/if}}{{/if}}
   {{#if isGM}}
-    <details class="reference-panel edit-only">
+    {{#if @root.editMode}}<details class="reference-panel edit-only">
       <summary>{{localize "SPYCRAFT.CampaignGear.CreationRules"}}</summary>
       <p><button type="button" class="sc2-action" data-action="reviewCreationPolicy">
         {{localize "SPYCRAFT.CampaignGear.ReviewCreationRules"}}
@@ -31,9 +31,9 @@
           {{localize "SPYCRAFT.CampaignGear.ReviewStartingAttributes"}}
         </button></p>
       {{/if}}
-    </details>
+    </details>{{/if}}
   {{/if}}
-  <table class="abilities edit-only">
+  {{#if @root.editMode}}<table class="abilities edit-only">
     <thead><tr><th></th><th class="edit-only">{{localize "SPYCRAFT.Base"}}</th><th class="edit-only">{{localize "SPYCRAFT.Cost"}}</th><th class="edit-only">{{localize "SPYCRAFT.Origin.Label"}}</th><th class="edit-only">{{localize "SPYCRAFT.Increase"}}</th><th class="edit-only">{{localize "SPYCRAFT.Misc"}}</th><th>{{localize "SPYCRAFT.Score"}}</th><th>{{localize "SPYCRAFT.Mod"}}</th></tr></thead>
     <tbody>
     {{#each abilities}}
@@ -41,31 +41,31 @@
         <th>{{label}}</th>
         <td class="edit-only"><input type="number" name="system.abilities.{{key}}.base" value="{{base}}" min="8" max="18" class="w-2" aria-label="{{localize 'SPYCRAFT.Action.BaseScoreOf' name=label}}" /></td>
         <td class="muted edit-only">{{cost}}</td>
-        <td class="edit-only">{{#if bonus}}{{signed bonus}}{{/if}}</td>
+        <td class="edit-only">{{#if bonus}}{{sc2signed bonus}}{{/if}}</td>
         <td class="edit-only">{{#if increase}}+{{increase}}{{/if}}</td>
         <td class="edit-only"><input type="number" name="system.abilities.{{key}}.misc" value="{{misc}}" min="-20" max="20" step="1" class="w-2" aria-label="{{localize 'SPYCRAFT.Action.MiscModifierOf' name=label}}" />{{#if misc}}<label class="sc2-misc-granted" data-tooltip="{{localize 'SPYCRAFT.MiscGrantedHint'}}"><input type="checkbox" data-action="grantMisc" data-ability="{{key}}" {{checked miscGrantedNow}} {{#unless @root.isGM}}disabled{{/unless}} /> {{localize "SPYCRAFT.MiscGranted"}}</label>{{/if}}</td>
         <td class="score"><span {{sc2tip tip}}>{{value}}</span></td>
-        <td class="mod"><button type="button" class="sc2-action" data-action="rollAbility" data-ability="{{key}}" aria-label="{{localize 'SPYCRAFT.Action.RollNamed' name=label}}" {{sc2tip tip}}>{{signed mod}}</button></td>
+        <td class="mod"><button type="button" class="sc2-action" data-action="rollAbility" data-ability="{{key}}" aria-label="{{localize 'SPYCRAFT.Action.RollNamed' name=label}}" {{sc2tip tip}}>{{sc2signed mod}}</button></td>
       </tr>
     {{/each}}
     </tbody>
-  </table>
-  <div class="increases edit-only">
+  </table>{{/if}}
+  {{#if @root.editMode}}<div class="increases edit-only">
     <span>{{localize "SPYCRAFT.AttributeIncreases"}}:</span>
     {{#each increaseLevels}}
       <label class="{{#unless reached}}muted{{/unless}}">{{level}}
         <select name="system.abilityIncreases.{{key}}">{{selectOptions ../abilityOptions selected=value blank="—"}}</select></label>
     {{/each}}
-  </div>
+  </div>{{/if}}
 
   <details class="reference-panel" data-key="origins"><summary>{{localize "SPYCRAFT.Template.ActorAgentMain.OriginAndFieldReference"}}</summary>
   <h3>{{localize "SPYCRAFT.Origin.Label"}}</h3>
   {{#each originSelections}}
     <details {{#if @root.editMode}}open{{/if}}><summary>{{name}}</summary>
       {{#if picks.length}}<ul class="plain play-only">{{#each picks}}<li>{{label}}: <b>{{value}}</b></li>{{/each}}</ul>{{/if}}
-      <div class="edit-only">{{#each fields}}
+      {{#if @root.editMode}}<div class="edit-only">{{#each fields}}
         <label>{{label}} {{#if text}}<input type="text" name="originChoice.{{../id}}.{{key}}" value="{{value}}" />{{else}}<select name="originChoice.{{../id}}.{{key}}">{{selectOptions options selected=value blank="—"}}</select>{{/if}}</label>
-      {{/each}}</div>
+      {{/each}}</div>{{/if}}
       <div class="sc2-prose">{{{description}}}</div>
     </details>
   {{/each}}

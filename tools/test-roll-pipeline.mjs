@@ -371,7 +371,9 @@ globalThis.Roll = class {
     return data;
   }
 };
+await import("../module/apps/roll-contributors.mjs");
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const { rollPipeline } = await import("../module/rolls/index.mjs");
 await import("../module/apps/directed-checks.mjs");
 
@@ -381,7 +383,10 @@ const EXPECTED_ORDER = [
   "npcWeaponTraining",
   "limitedUseReceipts",
   "grappleContent:skill",
+  "reachGeometryContent",
+  "attackTargetContent",
   "meleeFireContextContent:rangedAttack",
+  "attackActionContent",
   "detectionObserverContent:skill",
   "diversionContent:skill",
   "feintContent:skill",
@@ -402,6 +407,7 @@ const EXPECTED_ORDER = [
   "fallDistanceContent:skill",
   "balanceSurfaceContent:skill",
   "hideCircumstanceContent:skill",
+  "saveCoverContent",
   "damageDialog",
   "rangedAttackDialog",
   "rangedAttackDialogInput",
@@ -811,6 +817,9 @@ test("every contributor is loaded by the roll or system entry point", async () =
   const loaded = new Set(
     [...index.matchAll(/import "([^"]+)";/g)].map(m => new URL(m[1], new URL("rolls/", root)).href)
   );
+  const contributors = await readFile(new URL("apps/roll-contributors.mjs", root), "utf8");
+  for (const match of contributors.matchAll(/import "([^"]+)";/g))
+    loaded.add(new URL(match[1], new URL("apps/", root)).href);
   const entry = new URL("../spycraft2.mjs", root),
     sourceEntry = await readFile(entry, "utf8");
   for (const match of sourceEntry.matchAll(/import "([^"]+)";/g)) loaded.add(new URL(match[1], entry).href);

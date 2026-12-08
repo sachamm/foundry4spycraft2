@@ -162,6 +162,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor parses route counts and movement and records authoritative allowance/DC rather than caller payloads", async () => {
   const a = new SpycraftActor();
   hook = async () => {};

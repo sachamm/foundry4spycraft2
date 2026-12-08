@@ -9,6 +9,7 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import "./fixtures/fatigue-actor.mjs"; // sets up the Foundry stand-ins this file relies on
 
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 const clock = () => ({ id: "combat", started: true, round: 2, turn: 0, combatantId: "own", ownTurnIndex: 1 }),
   system = () => ({
     size: "Medium",

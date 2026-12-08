@@ -179,6 +179,7 @@ globalThis.game = {
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function target(system = silver()) {
   const a = { id: "target", uuid: "Actor.target", name: "Target", type: "agent", isOwner: true, system };
   game.actors = new Map([[a.id, a]]);

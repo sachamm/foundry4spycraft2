@@ -1,29 +1,14 @@
+import { actorPrompt } from "./prompts.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** Conditions and their recovery: restraint, Shaken, Baffled, sleep, drunkenness, fatigue and combat outcomes that apply them. */
 import { refuse } from "../../error-notices.mjs";
-import { systemDialog } from "../../apps/dialog-theme.mjs";
-import { manageTakedown, rollTakedown, settleTakedown } from "../../apps/takedown.mjs";
-import { manageMeleeTradeoff } from "../../apps/melee-tradeoff-outcomes.mjs";
-import {
-  manageCheapShots,
-  settleCheapShot,
-  rollCheapShotRecovery,
-  settleCheapShotRecovery
-} from "../../apps/cheap-shot-effects.mjs";
-import { rollCriticalInjury, reviewCriticalInjury } from "../../apps/critical-injuries.mjs";
-import { applyShaken, reviewShakenApplication } from "../../apps/shaken-application.mjs";
-import {
-  shakenInitiativeReviews,
-  reviewShakenInitiative,
-  changeInitiativeCountPreservingShaken
-} from "../../apps/shaken-initiative.mjs";
+import { shakenInitiativeReviews, changeInitiativeCountPreservingShaken } from "../../apps/shaken-initiative.mjs";
 import { getShakenApplicationReview, shakenSourceEntries } from "../../rules/shaken.mjs";
 import {
   applyRestraintEscape,
   reviewRestraintRelease,
   confirmRestraintEscapeMove
 } from "../../apps/restraint-release.mjs";
-import { applyBaffled, reviewBaffledApplication } from "../../apps/baffled-application.mjs";
 import {
   drunkRepositionPlan,
   freezeDrunkReposition,
@@ -66,22 +51,6 @@ export const ActorConditions = Base =>
       return reviewRestraintRelease(this, message, options);
     }
 
-    rollCriticalInjury(options = {}) {
-      return rollCriticalInjury(this, options);
-    }
-
-    reviewCriticalInjury(id, options = {}) {
-      return reviewCriticalInjury(this, id, options);
-    }
-
-    applyShaken(options = {}) {
-      return applyShaken(this, options);
-    }
-
-    reviewShakenApplication(options = {}) {
-      return reviewShakenApplication(this, options);
-    }
-
     get shakenSourceEntries() {
       return shakenSourceEntries(this);
     }
@@ -96,14 +65,6 @@ export const ActorConditions = Base =>
       if (![...this.appliedEffects, ...this.effects].some(e => e.uuid === effect.uuid))
         throw new Error(loc`This effect no longer supplies this character.`);
       return effect.sheet.render({ force: true });
-    }
-
-    applyBaffled(options = {}) {
-      return applyBaffled(this, options);
-    }
-
-    reviewBaffledApplication(options = {}) {
-      return reviewBaffledApplication(this, options);
     }
 
     setSickened(options = {}) {
@@ -187,21 +148,7 @@ export const ActorConditions = Base =>
       const rule = rules[condition];
       let input = options;
       if (!Object.keys(input).length) {
-        input = await systemDialog.input({
-          window: { title: rule.label },
-          rejectClose: false,
-          ok: { label: loc`Set condition` },
-          // A missing tick keeps the dialog open on its box; the choice is not lost.
-          validate: values =>
-            values.confirmed === true
-              ? null
-              : { reason: loc`Tick the box once the GC has agreed.`, field: "confirmed" },
-          content: `<label>${loc`Condition`} <select name="active"><option value="true"${this.system.conditionContext?.[condition] ? "" : " selected"}>${loc`Apply ${rule.label}`}</option><option value="false"${this.system.conditionContext?.[condition] ? " selected" : ""}>${loc`Clear ${rule.label}`}</option></select></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC has agreed at the table that this applies, or that its cause has ended`}</label><p>${rule.text}</p><p class="hint">${
-            condition === "prone"
-              ? loc`This is a correction and spends no action. To drop prone or stand up as your own move, use the button on the Your turn strip.`
-              : loc`This is a correction and spends no action.`
-          }</p>`
-        });
+        input = await actorPrompt("conditions.setReviewedCondition", this, { rule, condition });
         if (!input) return null;
         input = { ...input, active: input.active === "true" ? true : input.active === "false" ? false : null };
       }
@@ -242,11 +189,7 @@ export const ActorConditions = Base =>
       if (event.state === "awake") return { state: "awake", changed: false };
       let input = options;
       if (!Object.keys(input).length) {
-        input = await systemDialog.input({
-          window: { title: loc`Wake from sleep` },
-          rejectClose: false,
-          content: `<label>${loc`New event`} <select name="cause"><option value="newTouch">${loc`New touch`}</option><option value="damage">${loc`Damage received`}</option></select></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this new event occurred after this sleep began`}</label><p>${loc`Ongoing contact is not a new touch. Successful Notice/Awareness wakes through its recorded outcome. Source-specific effects remain subject to their own rules (p.342).`}</p>`
-        });
+        input = await actorPrompt("conditions.wakeFromSleep", this);
         if (!input) return null;
       }
       if (!["newTouch", "damage"].includes(input.cause) || input.confirmed !== true)
@@ -263,11 +206,7 @@ export const ActorConditions = Base =>
           own = [...(combat?.combatants ?? [])].filter(c => c.actor?.uuid === this.uuid),
           esc = foundry.utils.escapeHTML;
         if (!combat?.started || !own.length) return refuse(loc`Choose this character in a started combat.`);
-        input = await systemDialog.input({
-          window: { title: loc`Apply Initiative Count loss` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Combatant`} <select name="combatantId">${own.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></label><label>${loc`Listed loss`} <input name="loss" type="number" min="0" step="1" value="1" /></label><label><input name="selfInflicted" type="checkbox" /> ${loc`This penalty is inflicted by my own action (Uncanny Dodge does not halve it)`}</label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this loss and its source`}</label><p>${loc`Incoming losses are halved, rounded down, with Uncanny Dodge IV. No action die is spent.`}</p></div>`
-        });
+        input = await actorPrompt("conditions.sufferInitiativeLoss", this, { own, esc });
         if (!input) return null;
         input = {
           ...input,
@@ -333,44 +272,8 @@ export const ActorConditions = Base =>
       });
     }
 
-    manageTakedown(input = {}) {
-      return manageTakedown(this, input);
-    }
-
-    rollTakedown(input = {}) {
-      return rollTakedown(this, input);
-    }
-
-    settleTakedown(message) {
-      return settleTakedown(this, message);
-    }
-
-    manageMeleeTradeoff() {
-      return manageMeleeTradeoff(this);
-    }
-
-    manageCheapShots() {
-      return manageCheapShots(this);
-    }
-
-    settleCheapShot(message) {
-      return settleCheapShot(this, message);
-    }
-
-    rollCheapShotRecovery(source) {
-      return rollCheapShotRecovery(this, source);
-    }
-
-    settleCheapShotRecovery(message) {
-      return settleCheapShotRecovery(this, message);
-    }
-
     get shakenInitiativeReviews() {
       return shakenInitiativeReviews(this);
-    }
-
-    reviewShakenInitiative(combatId, combatantId, options = {}) {
-      return reviewShakenInitiative(this, combatId, combatantId, options);
     }
 
     async rollDrunkReposition(options = {}) {
@@ -383,11 +286,7 @@ export const ActorConditions = Base =>
           loc`Use this round-start tracker in a started participating combat. The GC resolves rounds outside combat.`
         );
       if (!Object.keys(input).length) {
-        input = await systemDialog.input({
-          window: { title: loc`Drunk round-start reposition` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`At the start of this round`} <select name="standing"><option value="true">${loc`Standing — roll the five-foot reposition`}</option><option value="false">${loc`Not standing — no reposition this round`}</option></select></label><label><input data-sc2-agreed name="roundStartConfirmed" type="checkbox" /> ${loc`The GC confirms this round-start condition and posture`}</label><p>${loc`Direction 1 points to the top of the scene; 2–8 proceed clockwise. This involuntary movement does not count against allowed movement. The GC resolves the position, walls and hazards; recording a roll alone does not move a token.`}</p></div>`
-        });
+        input = await actorPrompt("conditions.rollDrunkReposition", this);
         if (!input) return null;
         input = { ...input, standing: input.standing === "true" ? true : input.standing === "false" ? false : null };
       }
@@ -470,11 +369,7 @@ export const ActorConditions = Base =>
         positions = new Map(tokens.map(t => [t.uuid, JSON.stringify(this.drunkTokenSnapshot(t))]));
       if (input.routeConfirmed === undefined) {
         const esc = foundry.utils.escapeHTML,
-          answer = await systemDialog.input({
-            window: { title: loc`Apply Drunk five-foot reposition` },
-            rejectClose: false,
-            content: `<div class="spycraft2-roll-options"><label>${loc`Token`} <select name="tokenUuid">${tokens.map(t => `<option value="${esc(t.uuid)}">${esc(t.name)} (${esc(t.parent.name)})</option>`).join("")}</select></label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the recorded direction and forced movement path; obstacles and hazards are resolved`}</label><p>${loc`The selected token moves exactly five feet in the frozen direction without spending allowed movement. Other grids and unresolved paths use manual reposition confirmation.`}</p></div>`
-          });
+          answer = await actorPrompt("conditions.applyDrunkReposition", this, { tokens, esc });
         if (!answer) return null;
         input = { ...input, ...answer };
       }
@@ -532,17 +427,13 @@ export const ActorConditions = Base =>
           ),
         expected = signature(this.system.drunkRepositions?.find(r => r.id === input.id));
       if (input.movementConfirmed === undefined) {
-        const answer = await systemDialog.input({
-          window: { title: loc`Confirm Drunk reposition` },
-          rejectClose: false,
-          content: `${this.system.drunkRepositions?.find(r => r.id === input.id)?.state === "moving" ? `<label><input data-sc2-agreed name="interruptedMovementReviewed" type="checkbox" /> ${loc`The GC reviewed the interrupted token movement and its resolution`}</label>` : ""}<label><input data-sc2-agreed name="movementConfirmed" type="checkbox" /> ${loc`The GC confirms the recorded five-foot movement actually occurred and did not reduce allowed movement; obstacles and hazards were resolved`}</label>`
-        });
+        const answer = await actorPrompt("conditions.confirmDrunkReposition", this, { input });
         if (!answer) return null;
         input = { ...input, ...answer };
       }
       return queueResources([this], async () => {
         if (signature(this.system.drunkRepositions?.find(r => r.id === input.id)) !== expected)
-          throw new Error(loc`The recorded direction changed during movement confirmation. Review the frozen roll.`);
+          throw new Error(loc`The direction changed during movement confirmation. Review the frozen roll.`);
         const plan = drunkRepositionCompletion({ ...this.system, ...this.attributeRuleContext }, input);
         if (!plan.reused)
           await this.update({
@@ -605,11 +496,7 @@ export const ActorConditions = Base =>
       );
       let input = options;
       if (!Object.keys(input).length) {
-        input = await systemDialog.input({
-          window: { title: restKind === "drunk" ? loc`Begin Drunk sleep` : loc`Begin fatigue recovery` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Recovery`} <select name="condition">${available.map(c => `<option value="${c}">${c === "drunk" ? loc`Drunk — 4 full hours asleep` : c === "exhausted" ? loc`Exhausted — 1 full hour asleep` : loc`Fatigued — 8 hours of inactive rest`}</option>`).join("")}</select></label><label><input name="ordinaryRuleConfirmed" type="checkbox" /> ${loc`This condition uses its ordinary recovery rule; any special source restrictions are met`}</label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms the required sleep/rest begins now`}</label>${this.system[restKey]?.completedAt === null ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the tracked rest period from now`}</label>` : ""}<p>${loc`Sleep/rest must be confirmed after enough game time has passed. Natural healing is separate.`}</p></div>`
-        });
+        input = await actorPrompt("conditions.beginFatigueRest", this, { restKind, available, restKey });
         if (!input) return null;
         input = { ...input, restart: input.restart === true };
       }
@@ -643,11 +530,7 @@ export const ActorConditions = Base =>
       const expectedRest = JSON.stringify(this.system[restKey] ?? null);
       let input = options;
       if (!Object.keys(input).length) {
-        input = await systemDialog.input({
-          window: { title: restKind === "drunk" ? loc`Confirm Drunk recovery` : loc`Confirm fatigue recovery` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label><input data-sc2-agreed name="fullRecoveryConfirmed" type="checkbox" /> ${loc`The GC confirms the full required period of sleep or inactive rest was completed`}</label><p>${loc`The game clock must also reach the required duration. This clears only the tracked ordinary condition; other conditions and health remain unchanged.`}</p></div>`
-        });
+        input = await actorPrompt("conditions.completeFatigueRest", this, { restKind });
         if (!input) return null;
       }
       try {
@@ -739,11 +622,7 @@ export const ActorConditions = Base =>
       let input = options;
       const expectedState = fatigueStateSignature({ ...this.system, ...this.attributeRuleContext });
       if (!Object.keys(input).length) {
-        input = await systemDialog.input({
-          window: { title: loc`Apply fatigue or exhaustion` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><label>${loc`Incoming condition`} <select name="kind"><option value="fatigued">${loc`Fatigued`}</option><option value="exhausted">${loc`Exhausted`}</option></select></label><label>${loc`Source of this application`} <input name="source" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this is a new application of the selected condition`}</label><p>${loc`A second fatigue replaces Fatigued with Exhausted. Fatigue or exhaustion received while already Exhausted causes unconsciousness (pp.340–342). No action die is spent.`}</p></div>`
-        });
+        input = await actorPrompt("conditions.applyFatigue", this);
         if (!input) return null;
       }
       const id = input.id ?? foundry.utils.randomID(),
@@ -871,11 +750,7 @@ export const ActorConditions = Base =>
       if (!["agent", "npc"].includes(this.type) || !this.isOwner) return null;
       let input = options;
       if (input.confirmed === undefined) {
-        input = await systemDialog.input({
-          window: { title: loc`Repeated fatigue / exhaustion` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Receiving fatigue or exhaustion while already exhausted causes unconsciousness (p.341).`}</p><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirmed another application while this character is already exhausted`}</label></div>`
-        });
+        input = await actorPrompt("conditions.recordFatigueEscalation", this);
         if (!input) return null;
       }
       return queueResources([this], async () => {
@@ -917,11 +792,7 @@ export const ActorConditions = Base =>
         esc = foundry.utils.escapeHTML;
       let input = options;
       if (input.confirmed === undefined) {
-        input = await systemDialog.input({
-          window: { title: loc`Unconsciousness sleep requirements` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`Each applicable new cause receives a frozen 2d4-hour sleep requirement. The GC decides whether another application can affect an already unconscious character (p.340). Existing rolled requirements remain in force.`}</p>${newCauses.map((c, i) => `<label><input name="cause${i}" type="checkbox" checked /> ${loc`${esc(c.label)} — apply a new sleep duration`}</label>`).join("")}${beforeInput?.completedAt === null && !Array.isArray(beforeInput.causeKeys) ? `<label><input name="reviewLegacyNoNewCause" type="checkbox" /> ${loc`The GC confirms all current causes were already covered when the earlier tracked sleep began`}</label>` : ""}${beforeInput?.completedAt === null ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the current tracked sleep period from now`}</label>` : ""}<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms these causes and the beginning or continuation of sleep`}</label></div>`
-        });
+        input = await actorPrompt("conditions.startMentalLeapSleep", this, { newCauses, beforeInput, esc });
         if (!input) return null;
         input = {
           ...input,
@@ -993,11 +864,7 @@ export const ActorConditions = Base =>
       if (input.fullSleepConfirmed === undefined) {
         const sleep = this.system.mentalLeapSleep,
           requirements = Array.isArray(sleep?.requirements) ? sleep.requirements : [];
-        input = await systemDialog.input({
-          window: { title: loc`Confirm full sleep recovery` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options">${requirements.map(r => `<p>${loc`Retained requirement: ${r.requiredHours} full hours asleep.`}</p>`).join("")}<label><input data-sc2-agreed name="fullSleepConfirmed" type="checkbox" /> ${loc`The GC confirms all required sleep for every retained requirement was completed`}</label>${sleep && !Array.isArray(sleep.causeKeys) ? `<label><input name="reviewLegacyNoNewCause" type="checkbox" /> ${loc`The GC confirms no additional cause was omitted from this earlier sleep record`}</label>` : ""}${sleep?.legacyReviewRequired || (sleep && !Array.isArray(sleep.requirements) && sleep.previousDueAt > sleep.at + sleep.requiredHours * 3600) ? `<label><input data-sc2-agreed name="earlierRequirementsConfirmed" type="checkbox" /> ${loc`The GC reviewed and satisfied all earlier retained sleep requirements`}</label>` : ""}<p>${loc`The game clock must also reach every deadline. Other conditions and health remain separate.`}</p></div>`
-        });
+        input = await actorPrompt("conditions.completeMentalLeapSleep", this, { requirements, sleep });
         if (!input) return null;
       }
       return queueResources([this], async () => {
@@ -1011,7 +878,7 @@ export const ActorConditions = Base =>
           });
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
-            content: loc`Recovered from the recorded unconsciousness causes after all retained GC-confirmed sleep requirements were satisfied. Other conditions remain separate.`,
+            content: loc`Recovered from the unconsciousness causes after all retained GC-confirmed sleep requirements were satisfied. Other conditions remain separate.`,
             flags: {
               spycraft2: {
                 actorUuid: this.uuid,
@@ -1034,11 +901,7 @@ export const ActorConditions = Base =>
       if (this.type !== "agent" || !this.isOwner || !attributeCollapsePlan(this.system).wisdomEpisode) return null;
       let input = options;
       if (!input.confirmed) {
-        input = await systemDialog.input({
-          window: { title: loc`Wisdom-collapse episode` },
-          rejectClose: false,
-          content: `<div class="spycraft2-roll-options"><p>${loc`The GC determines a new Frenzied/Terrified episode with equal probability every 2d10 minutes while Wisdom is zero or lower. This records the roll; the GC applies the condition and tracks the next episode.`}</p><label><input type="checkbox" name="sleeping" /> ${loc`Currently asleep`}</label><label><input type="checkbox" name="stunned" /> ${loc`Currently stunned`}</label><label><input type="checkbox" name="unconscious" /> ${loc`Currently unconscious`}</label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirmed a new episode is due now`}</label></div>`
-        });
+        input = await actorPrompt("conditions.rollWisdomCollapse", this);
         if (!input) return null;
       }
       if (input.confirmed !== true) return refuse(loc`Confirm with the GC that a new Wisdom-collapse episode is due.`);

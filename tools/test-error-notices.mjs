@@ -4,7 +4,10 @@ import {
   systemErrorNotice,
   registerErrorNotices,
   isRefusal,
-  withoutExpectedServerError
+  withoutExpectedServerError,
+  refuseOrThrow,
+  refuseStepOrThrow,
+  Refusal
 } from "../module/error-notices.mjs";
 
 const fromSystem = message => {
@@ -88,4 +91,16 @@ test("only the expected SocketError for an active lock attempt goes to debug; un
     console.error = previous.error;
     console.debug = previous.debug;
   }
+});
+
+test("a catch block shows a refusal but lets a fault through", () => {
+  const warned = [];
+  globalThis.ui = { notifications: { warn: message => warned.push(message), info: () => null } };
+  assert.equal(refuseOrThrow(new Error("Roll the save first.")), false);
+  assert.equal(refuseStepOrThrow(new Refusal("The character is busy.")), null);
+  assert.deepEqual(warned, ["Roll the save first.", "The character is busy."]);
+  const fault = new TypeError("x is undefined");
+  assert.throws(() => refuseOrThrow(fault), TypeError);
+  assert.throws(() => refuseStepOrThrow(fault), TypeError);
+  assert.equal(warned.length, 2, "a fault is not shown as a rule's refusal");
 });

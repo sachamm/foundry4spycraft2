@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { registerFallingDamageHandler } from "./falling-dispatch.mjs";
 import { fallingDamagePlan } from "../rules/falling-damage.mjs";
 import { campaignFallingDamageDivisor, campaignStressPolicy } from "../rules/campaign-combat.mjs";
@@ -41,7 +42,23 @@ export async function recordUncontrolledFall(actor, options = {}) {
       window: { title: loc`Fall without an Acrobatics check` },
       rejectClose: false,
       ok: { label: loc`Record fall` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Record a landing when no Acrobatics/Falling check was made. The character takes the ordinary impact and becomes Sprawled; qualified distance and per-die benefits still apply.`}</p><label>${loc`Fall distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required /></label><label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label><label><input name="softSurface" type="checkbox" /> ${loc`The landing surface is soft or yielding`}</label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this landing and that no Acrobatics check was made`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Record a landing when no Acrobatics/Falling check was made. The character takes the ordinary impact and becomes Sprawled; qualified distance and per-die benefits still apply.`
+          },
+          { number: "distanceFeet", label: loc`Fall distance (feet)`, min: 0, step: "any", required: true },
+          raw(
+            `<label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label>`
+          ),
+          { check: "softSurface", label: loc`The landing surface is soft or yielding` },
+          {
+            check: "confirmed",
+            label: loc`The GC confirms this landing and that no Acrobatics check was made`,
+            agreed: true
+          }
+        ]
+      })
     });
     if (!input) return null;
     input.distanceFeet = String(input.distanceFeet ?? "").trim() ? Number(input.distanceFeet) : NaN;
@@ -98,7 +115,7 @@ async function save(actor, message, record) {
     if (!sameValues(currentResult(actor, message), record)) throw error;
   }
   if (!sameValues(currentResult(actor, message), record))
-    throw Error(loc`The falling result was not recorded. Ask the GC to review it before retrying.`);
+    throw Error(loc`The falling result was not logged. Ask the GC to review it before retrying.`);
 }
 
 /** The result lives on the actor before any chat cards post. Retrying a post never rolls the impact again. */
@@ -136,7 +153,19 @@ export async function resolveFallingDamage(actor, message, options = {}) {
       window: { title: loc`Resolve falling damage` },
       rejectClose: false,
       ok: { label: loc`Resolve fall` },
-      content: `<div class="spycraft2-roll-options"><p>${loc`Use the distances saved with this Acrobatics result. Impact and stress are posted as separate damage cards, ready to apply to this character.`}</p><label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label><label><input name="diving" type="checkbox" /> ${loc`This check is a dive into sufficiently deep water`}</label><label>${loc`Water depth (feet)`} <input name="waterDepthFeet" type="number" min="0" step="any" value="0" /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirms this surface and any diving conditions`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Use the distances saved with this Acrobatics result. Impact and stress are posted as separate damage cards, ready to apply to this character.`
+          },
+          raw(
+            `<label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label>`
+          ),
+          { check: "diving", label: loc`This check is a dive into sufficiently deep water` },
+          { number: "waterDepthFeet", label: loc`Water depth (feet)`, min: 0, step: "any", value: 0 },
+          { check: "confirmed", label: loc`The GC confirms this surface and any diving conditions`, agreed: true }
+        ]
+      })
     });
     if (!input) return null;
     input.waterDepthFeet = Number(input.waterDepthFeet);
@@ -235,7 +264,16 @@ export async function resolveFallingDamage(actor, message, options = {}) {
             window: { title: loc`Review interrupted falling roll` },
             rejectClose: false,
             ok: { label: loc`Record dice` },
-            content: `<div class="spycraft2-roll-options"><p>${loc`Recover the d6 results for this fall. Do not reroll a result that already occurred. The GC must adjudicate an unknown result separately.`}</p><label>${loc`D6 results (comma separated)`} <input name="actualDice" required /></label><label>${loc`GC review note`} <input name="note" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the result and these dice`}</label></div>`
+            content: optionsMarkup({
+              fields: [
+                {
+                  note: loc`Recover the d6 results for this fall. Do not reroll a result that already occurred. The GC must adjudicate an unknown result separately.`
+                },
+                { text: "actualDice", label: loc`D6 results (comma separated)`, required: true },
+                { text: "note", label: loc`GC review note`, required: true },
+                { check: "confirmed", label: loc`I reviewed the result and these dice` }
+              ]
+            })
           });
           if (!review) return null;
           review.actualDice = review.actualDice

@@ -52,7 +52,7 @@ export async function shakeTriumphWitnesses(message) {
     )
     .join("");
   const ok = await systemDialog.confirm({
-    window: { title: loc`Triumph: who saw it` },
+    window: { title: loc`Triumph: choose who saw it` },
     rejectClose: false,
     content: `<div class="spycraft2-roll-options"><ul>${rows}</ul><p class="hint">${loc`Each of them also makes a Morale check (pp.147, 331).`}</p></div>`,
     yes: { label: loc`Roll the stress damage` },

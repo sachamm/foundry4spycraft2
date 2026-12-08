@@ -154,6 +154,7 @@ globalThis.ui = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 function actor() {
   const a = new SpycraftActor();
   a.checkPrerequisites = () => ({ ok: eligible, unmet: eligible ? [] : ["QA prerequisite"] });

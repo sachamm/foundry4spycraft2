@@ -28,6 +28,7 @@ globalThis.Actor = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 
 test("both effect phases contribute to standard NPC saves and disappear with their source without creating health pools", () => {
   for (const enabled of [true, false]) {

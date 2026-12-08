@@ -222,6 +222,7 @@ globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: { localize: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor dispatch freezes the chosen associate and rechecks renamed contacts, source loss and revoked GC approval", async () => {
   for (const change of [
     a => (a.system.contacts[0].name = "Changed"),

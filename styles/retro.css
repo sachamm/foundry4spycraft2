@@ -131,37 +131,10 @@
   text-decoration: underline;
   text-shadow: none;
 }
-.spycraft2.application h3 {
-  color: var(--sc2-action-strong);
-  border-bottom: 2px solid var(--sc2-rule-strong);
-  font-family: var(--sc2-num);
-  font-weight: bold;
-}
-.spycraft2.application .sheet-tabs {
-  gap: 3px;
-  flex-wrap: wrap;
-  padding: 9px 0 6px;
-  margin: 8px 0 4px;
-}
-.spycraft2.application .sheet-tabs a {
-  padding: 5px 8px;
-  border: 1px solid var(--sc2-rule);
-  text-shadow: none;
-}
-.spycraft2.application .sheet-tabs a.active {
-  color: var(--sc2-on-action);
-  background: var(--sc2-action);
-  border-color: var(--sc2-action);
-}
 .spycraft2.application table {
   background: transparent;
   color: var(--sc2-ink);
   border-color: var(--sc2-rule);
-}
-.spycraft2.application table thead {
-  color: var(--sc2-on-action);
-  background: var(--sc2-action);
-  text-shadow: none;
 }
 .spycraft2.application table thead th {
   opacity: 1;
@@ -244,28 +217,8 @@
 .spycraft2.sheet .name-row {
   align-items: center;
 }
-.spycraft2.sheet.agent .agent-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .spycraft2.sheet.agent .agent-codename {
   white-space: nowrap;
-}
-.spycraft2 .agent-name {
-  font: bold 20px/1.25 var(--sc2-num);
-}
-.spycraft2.sheet.agent .sheet-tabs {
-  padding: 3px 0;
-  margin: 4px 0;
-  gap: 4px;
-  border-top-width: 3px;
-}
-.spycraft2.sheet.agent .sheet-tabs a {
-  flex: 1;
-  text-align: center;
-  padding: 3px 8px;
 }
 .spycraft2.sheet.agent .stat .sc2-action {
   border: 0;
@@ -385,12 +338,6 @@
 }
 
 /* Distinguish a roll from reference information, and a primary action from tools. */
-.spycraft2.sheet.agent .sheet-tabs a {
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
 
 .spycraft2.sheet.agent .setup-steps {
   max-height: min(200px, 26vh);

@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
-import { proficiencyTotals } from "../module/rules/training.mjs";
+import { proficiencyTotals, stampProficiencyPicks } from "../module/rules/training.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
 import { readFileSync } from "node:fs";
 const origins = JSON.parse(readFileSync(new URL("../src/data/origins.json", import.meta.url)));
@@ -235,4 +235,79 @@ test("RAW p.193: Sprint needs Dash, adds ten Speed before a single halving condi
   const duplicate = compute(3, [dash, sprint, feat("Sprint", "duplicate", 3)], structuredClone(patch));
   assert.equal(duplicate.speed, 40);
   assert.equal(duplicate.featStatus.duplicate.ok, false);
+});
+
+test("Earned proficiency picks pay the boxes in the order they were ticked, not in list order (XP42-06)", () => {
+  const keys = Object.keys(cfg.proficiencies);
+  const [first, second, third] = keys,
+    late = keys.at(-1);
+  // The last listed box was ticked first: with two picks it stays paid and the latest pick is the unpaid one.
+  const proficiencies = {
+    [late]: { proficient: true, proficientAt: 1 },
+    [first]: { proficient: true, proficientAt: 2 },
+    [second]: { proficient: true, proficientAt: 3 }
+  };
+  const result = proficiencyTotals({ proficiencies }, cfg, () => 0, 2);
+  assert.equal(result.totals[late].proficient, true);
+  assert.equal(result.totals[first].proficient, true);
+  assert.equal(result.totals[second].unpaidProficiency, true);
+  assert.match(result.warnings.at(-1), new RegExp(cfg.proficiencies[second].label));
+  // Unstamped boxes from before pick order was kept still pay first, in list order.
+  const legacy = proficiencyTotals(
+    { proficiencies: { [third]: { proficient: true }, [first]: { proficient: true, proficientAt: 4 } } },
+    cfg,
+    () => 0,
+    1
+  );
+  assert.equal(legacy.totals[third].proficient, true);
+  assert.equal(legacy.totals[first].unpaidProficiency, true);
+  // A forte waits for its own proficiency, even when its stamp is earlier.
+  const forte = proficiencyTotals(
+    {
+      proficiencies: {
+        [first]: { proficient: true, proficientAt: 3, forte: true, forteAt: 1 },
+        [second]: { proficient: true, proficientAt: 2 }
+      }
+    },
+    cfg,
+    () => 0,
+    2
+  );
+  assert.equal(forte.totals[second].proficient, true);
+  assert.equal(forte.totals[first].proficient, true);
+  assert.equal(forte.totals[first].unpaidForte, true);
+  // An unstamped forte behind a re-ticked (stamped) proficiency still waits for it instead of being skipped.
+  const legacyForte = proficiencyTotals(
+    { proficiencies: { [first]: { proficient: true, proficientAt: 1, forte: true, forteAt: 0 } } },
+    cfg,
+    () => 0,
+    4
+  );
+  assert.equal(legacyForte.totals[first].proficient, true);
+  assert.equal(legacyForte.totals[first].forte, true);
+});
+
+test("Ticking a proficiency box stamps the next pick number; unticking clears it", () => {
+  const source = {
+    proficiencies: {
+      handgun: { proficient: true, forte: false, proficientAt: 2, forteAt: 0 },
+      edged: { proficient: false, forte: false, proficientAt: 0, forteAt: 0 },
+      blunt: { proficient: true, forte: false, proficientAt: 1, forteAt: 0 }
+    }
+  };
+  const nested = stampProficiencyPicks(source, {
+    system: {
+      proficiencies: {
+        handgun: { proficient: true, forte: true },
+        edged: { proficient: true },
+        blunt: { proficient: false }
+      }
+    }
+  });
+  assert.equal(nested.system.proficiencies.handgun.proficientAt, undefined);
+  assert.equal(nested.system.proficiencies.handgun.forteAt, 3);
+  assert.equal(nested.system.proficiencies.edged.proficientAt, 4);
+  assert.equal(nested.system.proficiencies.blunt.proficientAt, 0);
+  const dotted = stampProficiencyPicks(source, { "system.proficiencies.edged.proficient": true });
+  assert.equal(dotted["system.proficiencies.edged.proficientAt"], 3);
 });

@@ -1,23 +1,23 @@
 <section class="tab skills {{tab.cssClass}}" data-tab="skills" data-group="primary">
   {{#if system.bankedTrainingPoints}}<p>{{localize "SPYCRAFT.CareerZero.TrainingBank" count=system.bankedTrainingPoints}}</p>{{/if}}
   {{#if cakewalk}}<div class="sc2-panel"><p><b>{{cakewalk.label}}:</b> {{cakewalk.selected}}</p>{{#if cakewalk.warning}}<p class="bad">{{cakewalk.warning}}</p>{{/if}}{{#if cakewalk.canChoose}}<button type="button" class="sc2-action" data-action="selectCakewalkSkills">{{cakewalk.action}}</button>{{/if}}</div>{{/if}}
-  {{#if canReviewSkillPurchasePolicy}}<p class="edit-only"><button type="button" class="sc2-action" data-action="reviewSkillPurchasePolicy">{{skillPurchasePolicyLabel}}</button></p>{{/if}}
-  {{#if skillPurchasePolicyHint}}<p class="edit-only {{#if skillPurchasePolicyNeedsReview}}bad{{else}}muted{{/if}}">{{skillPurchasePolicyHint}}</p>{{/if}}
+  {{#if canReviewSkillPurchasePolicy}}{{#if @root.editMode}}<p class="edit-only"><button type="button" class="sc2-action" data-action="reviewSkillPurchasePolicy">{{skillPurchasePolicyLabel}}</button></p>{{/if}}{{/if}}
+  {{#if skillPurchasePolicyHint}}{{#if @root.editMode}}<p class="edit-only {{#if skillPurchasePolicyNeedsReview}}bad{{else}}muted{{/if}}">{{skillPurchasePolicyHint}}</p>{{/if}}{{/if}}
   <h2 class="sc2-visually-hidden">{{localize "SPYCRAFT.Tab.Skills"}}</h2>
   {{#if skillLevel}}
-  <div class="skill-levels edit-only">
+  {{#if @root.editMode}}<div class="skill-levels edit-only">
     <span>{{localize "SPYCRAFT.Skill.SpendAtLevel"}}:</span>
     {{#each skillLevels}}<button type="button" class="lvl {{#if active}}active{{/if}} sc2-action" data-action="skillLevel" data-level="{{level}}" aria-label="{{label}}" aria-pressed="{{#if active}}true{{else}}false{{/if}}">{{level}}</button>{{/each}}
     <span class="points {{#if (sc2lt skillLevelInfo.remaining 0)}}bad{{/if}}">{{skillLevelInfo.className}}: {{skillLevelInfo.spent}} / {{skillLevelInfo.available}} {{localize "SPYCRAFT.SkillPoints"}}</span>
     {{#if skillLevelInfo.classGrantPoints}}<span class="muted">{{localize "SPYCRAFT.Template.ActorAgentSkills.Includes"}} {{skillLevelInfo.classGrantName}} +{{skillLevelInfo.classGrantPoints}} {{localize "SPYCRAFT.Template.ActorAgentSkills.Points"}}</span>{{/if}}
     <span class="muted">{{localize "SPYCRAFT.Skill.MaxRanks"}} {{skillLevelInfo.maxRanks}} · {{localize "SPYCRAFT.Skill.ClassPicks"}} {{system.classSkillPicks.used}}/{{system.classSkillPicks.available}}</span>
-  </div>
+  </div>{{/if}}
   {{else}}<p class="muted">{{localize "SPYCRAFT.Skill.NeedLevel"}}</p>{{/if}}
-  {{#if isGM}}<p class="edit-only"><button type="button" data-action="manageAnalysisTasks">{{localize "SPYCRAFT.Template.ActorAgentSkills.ComplexAnalysisTasksGC"}}</button></p>{{/if}}
+  {{#if isGM}}{{#if @root.editMode}}<p class="edit-only"><button type="button" data-action="manageAnalysisTasks">{{localize "SPYCRAFT.Template.ActorAgentSkills.ComplexAnalysisTasksGC"}}</button></p>{{/if}}{{/if}}
   <div class="skill-filters"><label>{{localize "SPYCRAFT.Template.ActorAgentSkills.FindASkill"}} <input type="search" class="skill-search" placeholder="{{localize 'SPYCRAFT.Template.ActorAgentSkills.NameOrAttribute'}}" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentSkills.FindASkill'}}" /></label><label><input type="checkbox" class="trained-filter" /> {{localize "SPYCRAFT.Template.ActorAgentSkills.TrainedSkillsOnly"}}</label><span class="skill-count" aria-live="off"></span></div>
   <p class="play-only hint">{{localize "SPYCRAFT.Template.ActorAgentSkills.ChooseASkillNameOrBonus"}}</p>
-  {{#if skillLevel}}<p class="hint edit-only skill-legend">{{localize "SPYCRAFT.Skill.CostLegend"}}</p>
-  <p class="hint edit-only">{{localize "SPYCRAFT.Template.ActorAgentSkills.ChooseVersatilitySkillsOnClassesThe"}}</p>{{/if}}
+  {{#if skillLevel}}{{#if @root.editMode}}<p class="hint edit-only skill-legend">{{localize "SPYCRAFT.Skill.CostLegend"}}</p>{{/if}}
+  {{#if @root.editMode}}<p class="hint edit-only">{{localize "SPYCRAFT.Template.ActorAgentSkills.ChooseVersatilitySkillsOnClassesThe"}}</p>{{/if}}{{/if}}
   <div class="skills-table-wrap" tabindex="0" role="region" aria-label="{{localize 'SPYCRAFT.Skill.Label'}}"><table class="skills-table">
     <colgroup>
       <col class="skill-name-col" />
@@ -46,14 +46,14 @@
         <td class="edit-only"><input type="checkbox" name="system.skills.{{key}}.classSkill" {{checked classOverride}} aria-label="{{localize 'SPYCRAFT.Action.ClassSkillOf' name=name}}" /></td>
         <td class="edit-only skill-points">{{#if ../skillLevel}}<input type="number" name="skillpts.{{key}}" value="{{points}}" class="w-2" min="0"{{#unless (sc2lt historicalRanks purchaseMaxRanks)}} data-full="true"{{/unless}} aria-label="{{localize 'SPYCRAFT.Action.SkillPointsIn' name=name}}{{#unless classAtLevel}} ({{localize 'SPYCRAFT.Skill.CrossClassCost'}}){{/unless}}" />{{#unless classAtLevel}}<span class="sc2-cost" aria-hidden="true" data-tooltip="{{localize 'SPYCRAFT.Skill.CrossClassCost'}}">×2</span>{{/unless}}{{/if}}</td>
         <td class="skill-ranks{{#if overMax}} bad{{/if}}"><span {{#if ../skillLevel}}data-tooltip="{{localize 'SPYCRAFT.Skill.RanksAtLevel' level=../skillLevel ranks=historicalRanks max=purchaseMaxRanks}}"{{/if}}>{{ranks}} / {{maxRanks}}</span></td>
-        <td class="edit-only">{{#if bonus}}<span {{sc2tip bonusTip}}>{{signed bonus}}</span>{{/if}}</td>
+        <td class="edit-only">{{#if bonus}}<span {{sc2tip bonusTip}}>{{sc2signed bonus}}</span>{{/if}}</td>
         <td class="edit-only"><input type="number" name="system.skills.{{key}}.misc" value="{{misc}}" class="w-2" aria-label="{{localize 'SPYCRAFT.Action.MiscModifierOf' name=name}}" /></td>
-        <td class="skill-totals">{{#each totals}}<button type="button" class="sc2-action" data-action="rollSkill" data-skill="{{../key}}" data-ability="{{ability}}" aria-label="{{rollLabel}}" {{sc2tip tip}}>{{signed total}}</button>{{/each}}</td>
+        <td class="skill-totals">{{#each totals}}<button type="button" class="sc2-action" data-action="rollSkill" data-skill="{{../key}}" data-ability="{{ability}}" aria-label="{{rollLabel}}" {{sc2tip tip}}>{{sc2signed total}}</button>{{/each}}</td>
         <td><span {{sc2tip threatTip}}>{{threatLabel}}</span></td>
         <td><span {{sc2tip capTip}}>{{capLabel}}</span></td>
       </tr>
     {{/each}}
     </tbody>
   </table></div>
-  <p class="muted hint edit-only">{{localize "SPYCRAFT.Skill.Hint"}}</p>
+  {{#if @root.editMode}}<p class="muted hint edit-only">{{localize "SPYCRAFT.Skill.Hint"}}</p>{{/if}}
 </section>

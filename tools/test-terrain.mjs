@@ -200,6 +200,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("the skill path freezes terrain conditions and opponent modifiers without adding an opponent penalty to the actor’s own bonus", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (formula, data, options) => ({ data, options });

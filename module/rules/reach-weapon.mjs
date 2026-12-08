@@ -40,7 +40,7 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
     ((context.attackContext?.reachAdjacent ?? null) !== proof.adjacent ||
       (context.attackContext?.reachGeometryConfirmed === true) !== proof.geometryConfirmed)
   )
-    throw Error(loc`The recorded Reach adjacency or geometry declaration changed.`);
+    throw Error(loc`The Reach adjacency or geometry declaration changed.`);
   const { weapon, trained, operatingProficiency } = ownedWeaponTraining(actor, proof, context),
     ranged = !["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(operatingProficiency);
   if (context.rerollOf) {

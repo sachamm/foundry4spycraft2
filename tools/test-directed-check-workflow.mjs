@@ -290,3 +290,48 @@ test("GC recovery keeps a posted benefit spent, and a replacement check inherits
   original.flags.spycraft2.resolved = true;
   assert.throws(() => validateDirectedRoll(ctx), /original skill check/);
 });
+
+test("a teaching error lets the GC pay action dice once for a secret penalty on the observers (p.92)", async () => {
+  const f = fixture();
+  const store = {
+    usagePeriods: { scene: "sceneA", sceneSequence: 4, session: "s1" },
+    gcActionDice: { session: "s1", value: 5 }
+  };
+  game.settings = {
+    get: (_scope, key) => store[key],
+    set: async (_scope, key, value) => (store[key] = structuredClone(value))
+  };
+  Object.assign(f.source.flags.spycraft2, { successConfirmed: false, errorConfirmed: true, naturalDie: 1 });
+  const event = await applyDirectedCheck(f.source, { observers: [f.student.uuid], watched: true, errorDice: 2 });
+  assert.equal(event.state, "completed");
+  assert.equal(store.gcActionDice.value, 3, "two GC dice are spent");
+  const penalty = f.student.flags.spycraft2.directedBenefits.lesson;
+  assert.equal(penalty.kind, "penalty");
+  assert.equal(penalty.value, -2);
+  const receipt = fromUuidSync(penalty.sourceUuid);
+  assert.deepEqual(receipt.whisper, ["gc"], "only the GC sees the penalty card");
+  await applyDirectedCheck(f.source, { observers: [f.student.uuid], watched: true, errorDice: 2 });
+  assert.equal(store.gcActionDice.value, 3, "a repeat press pays nothing again");
+  // Two submissions started together: the second finds the first one's plan and its dice are refunded.
+  const twice = fixture();
+  game.settings = {
+    get: (_scope, key) => store[key],
+    set: async (_scope, key, value) => (store[key] = structuredClone(value))
+  };
+  store.gcActionDice = { ...store.gcActionDice, value: 10 };
+  const before = 10;
+  Object.assign(twice.source.flags.spycraft2, { successConfirmed: false, errorConfirmed: true, naturalDie: 1 });
+  const both = await Promise.all([
+    applyDirectedCheck(twice.source, { observers: [twice.student.uuid], watched: true, errorDice: 2 }),
+    applyDirectedCheck(twice.source, { observers: [twice.student.uuid], watched: true, errorDice: 2 })
+  ]);
+  assert.deepEqual(
+    both.map(e => e.state),
+    ["completed", "completed"]
+  );
+  assert.equal(store.gcActionDice.value, before - 2, "concurrent submissions pay once");
+  assert.equal(twice.student.flags.spycraft2.directedBenefits.lesson.value, -2);
+  const failed = fixture();
+  Object.assign(failed.source.flags.spycraft2, { successConfirmed: false, errorConfirmed: false });
+  await assert.rejects(applyDirectedCheck(failed.source, { observers: [failed.student.uuid], watched: true }));
+});

@@ -1,5 +1,5 @@
 import { formDialog } from "./dialog-kit.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { campaignSkillDCPlan } from "../rules/campaign-skill-dc.mjs";
 import { loc } from "../i18n.mjs";
 
@@ -13,7 +13,7 @@ export async function resolveCampaignSkillDC(actor, message) {
       { number: "baseDC", label: loc`Source DC before campaign modifiers`, min: "0", step: "1", required: true },
       { check: "confirmed", agreed: true, label: loc`The GC confirms this fixed DC; this is not an opposed check` },
       {
-        note: loc`Uses the campaign DC policy recorded with this check. Include other source-specific DC adjustments in the entered value.`
+        note: loc`Uses the campaign DC policy logged with this check. Include other source-specific DC adjustments in the entered value.`
       }
     ]
   });
@@ -27,6 +27,6 @@ export async function resolveCampaignSkillDC(actor, message) {
       campaignDC: plan
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }

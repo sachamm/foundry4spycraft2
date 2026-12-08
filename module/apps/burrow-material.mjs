@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { refuse } from "../error-notices.mjs";
 import { burrowCapabilities, burrowMaterialPlan } from "../rules/environment.mjs";
 import { loc } from "../i18n.mjs";
@@ -9,7 +10,18 @@ export async function checkBurrowMaterial(actor) {
   const input = await foundry.applications.api.DialogV2.input({
     window: { title: loc`Burrow — material check` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${loc`Use the material’s Damage save bonus at one-inch thickness. Strength ${initial.strength} permits a bonus of +${initial.maximumMaterialSave} or less. This checks the rule; it does not move a token or alter the map.`}</p><label>${loc`One-inch material Damage save bonus`} <input name="damageSaveBonus" type="number" step="1" value="6" /></label><label>${loc`Action`} <select name="action"><option value="move">${loc`Move while burrowing`}</option><option value="run">${loc`Run while burrowing`}</option></select></label><label><input name="followerHasBurrow" type="checkbox" /> ${loc`The follower also possesses Burrow`}</label></div>`
+    content: optionsMarkup({
+      fields: [
+        {
+          note: loc`Use the material’s Damage save bonus at one-inch thickness. Strength ${initial.strength} permits a bonus of +${initial.maximumMaterialSave} or less. This checks the rule; it does not move a token or alter the map.`
+        },
+        { number: "damageSaveBonus", label: loc`One-inch material Damage save bonus`, step: 1, value: 6 },
+        raw(
+          `<label>${loc`Action`} <select name="action"><option value="move">${loc`Move while burrowing`}</option><option value="run">${loc`Run while burrowing`}</option></select></label>`
+        ),
+        { check: "followerHasBurrow", label: loc`The follower also possesses Burrow` }
+      ]
+    })
   });
   if (!input) return null;
   let plan;
@@ -29,7 +41,18 @@ export async function checkBurrowMaterial(actor) {
   await foundry.applications.api.DialogV2.input({
     window: { title: loc`Burrow — result` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p><b>${plan.allowed ? loc`Burrowing permitted by this quality.` : loc`Burrowing blocked.`}</b></p><p>${loc`Strength ${plan.strength}; one-inch material bonus ${plan.damageSaveBonus >= 0 ? "+" : ""}${plan.damageSaveBonus}; maximum +${plan.maximumMaterialSave}.`}</p>${[...plan.reasons, ...plan.notes].map(note => `<p>${esc(note)}</p>`).join("")}<p>${loc`Run actions are always forbidden while burrowing. Apply normal movement conditions and have the GC determine material statistics and follower access (p.446).`}</p></div>`
+    content: optionsMarkup({
+      fields: [
+        raw(`<p><b>${plan.allowed ? loc`Burrowing permitted by this quality.` : loc`Burrowing blocked.`}</b></p>`),
+        {
+          note: loc`Strength ${plan.strength}; one-inch material bonus ${plan.damageSaveBonus >= 0 ? "+" : ""}${plan.damageSaveBonus}; maximum +${plan.maximumMaterialSave}.`
+        },
+        raw([...plan.reasons, ...plan.notes].map(note => `<p>${esc(note)}</p>`).join("")),
+        {
+          note: loc`Run actions are always forbidden while burrowing. Apply normal movement conditions and have the GC determine material statistics and follower access (p.446).`
+        }
+      ]
+    })
   });
   return plan;
 }

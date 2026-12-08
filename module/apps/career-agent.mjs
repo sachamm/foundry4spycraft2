@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import {
   careerAgentRewardSource,
@@ -36,7 +37,7 @@ async function holdReview(actor, transaction, error) {
     );
   }
   ui.notifications.warn(
-    loc`The Career Agent reward needs GC review. Check the resource balances and mission receipt before retrying.`
+    loc`The Career Agent reward needs GC review. Check the resource balances and mission card before retrying.`
   );
   return { needsReview: true, id: review.id };
 }
@@ -57,7 +58,19 @@ export async function useCareerAgentReward(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Career Agent: mission-end reward` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Additional mission reward: ${source.field === "reputation" ? loc`+1 Reputation` : loc`+$50,000 Net Worth`}, determined by this character’s affiliation. This does not grant the ordinary mission reward or XP.`}</p><label><input data-sc2-required name="missionCompleteConfirmed" type="checkbox" /> ${loc`The mission has ended`}</label><label><input data-sc2-required name="activeAtMissionEndConfirmed" type="checkbox" /> ${loc`Career Agent was active when the mission ended`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Additional mission reward: ${source.field === "reputation" ? loc`+1 Reputation` : loc`+$50,000 Net Worth`}, determined by this character’s affiliation. This does not grant the ordinary mission reward or XP.`
+          },
+          { check: "missionCompleteConfirmed", label: loc`The mission has ended`, required: true },
+          {
+            check: "activeAtMissionEndConfirmed",
+            label: loc`Career Agent was active when the mission ended`,
+            required: true
+          }
+        ]
+      })
     });
     if (!input) return null;
   }
@@ -136,7 +149,25 @@ export async function reviewCareerAgentReward(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review Career Agent reward` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${esc(saved.reason)}</p><p>${loc`Review the balances and any posted receipt. Enter final balances; this control does not add the reward again.`}</p><label>${loc`Reputation`} <input name="reputation" type="number" step="1" value="${actor.system.reputation}" /></label><label>${loc`Net Worth`} <input name="netWorth" type="number" step="1" value="${actor.system.netWorth}" /></label><label>${loc`Mission reward`} <select name="retainReward"><option value="retain">${loc`Keep recorded: prevent another claim`}</option><option value="clear">${loc`Clear: allow a later claim`}</option></select></label><label>${loc`Resolution / source`} <input name="reason" maxlength="1000" required /></label><label><input name="confirmed" type="checkbox" /> ${loc`I confirmed both balances and the mission reward disposition`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(`<p>${esc(saved.reason)}</p>`),
+          {
+            note: loc`Review the balances and any posted card. Enter final balances; this control does not add the reward again.`
+          },
+          raw(
+            `<label>${loc`Reputation`} <input name="reputation" type="number" step="1" value="${actor.system.reputation}" /></label>`
+          ),
+          raw(
+            `<label>${loc`Net Worth`} <input name="netWorth" type="number" step="1" value="${actor.system.netWorth}" /></label>`
+          ),
+          raw(
+            `<label>${loc`Mission reward`} <select name="retainReward"><option value="retain">${loc`Keep logged: prevent another claim`}</option><option value="clear">${loc`Clear: allow a later claim`}</option></select></label>`
+          ),
+          { text: "reason", label: loc`Resolution / source`, maxlength: 1000, required: true },
+          { check: "confirmed", label: loc`I confirmed both balances and the mission reward disposition` }
+        ]
+      })
     });
     if (!input) return null;
     input = {

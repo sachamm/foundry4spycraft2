@@ -60,7 +60,7 @@ export function jinxCostPlan(payerSystem, critical, { jinx = false, payerUuid = 
 }
 /** Call only after reserving the one session use in the payer's existing resource transaction. */
 export function jinxUseProof(system, context, expectedUse = null) {
-  if (!context || context.version !== 1) throw new Error(loc`A recorded Jinx activation is required.`);
+  if (!context || context.version !== 1) throw new Error(loc`A logged Jinx activation is required.`);
   const source = jinxSource(system),
     use = system.resourceUses?.jinx;
   if (

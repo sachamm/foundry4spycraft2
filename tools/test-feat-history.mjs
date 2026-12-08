@@ -91,6 +91,7 @@ globalThis.Actor = class {};
 globalThis.CONFIG = { SPYCRAFT: cfg };
 const { SpycraftItem } = await import("../module/documents/item.mjs");
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 
 test("item creation records current acquisition eligibility and updates invalidate old historical attestations", async () => {
   const parent = {

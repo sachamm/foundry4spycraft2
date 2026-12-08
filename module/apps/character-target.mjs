@@ -5,7 +5,8 @@ import { tokenNumber } from "./token-labels.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
-import { formDialog, raw as rawHtml } from "./dialog-kit.mjs";
+import { formDialog, raw as rawHtml, fieldsMarkup, raw } from "./dialog-kit.mjs";
+import { rollPipeline } from "../rules/roll-pipeline.mjs";
 const canRead = a =>
   !!a &&
   (a.isOwner === true ||
@@ -59,7 +60,22 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
               `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(actorOutOfFight(a) ? loc`${a.name} (down)` : a.name)}</option>`
           )
           .join("")}</select></label>`;
-  return `<fieldset class="spycraft2-character-target"><legend>${loc`Target for Cleave bonuses`}</legend><p>${loc`Melee threat and critical-cost benefits require a standard character. An observed character sheet supplies its type. For an unrecorded target or animal, enter the GC’s classification. Use Object / non-character for environmental targets.`}</p>${picker}<label>${loc`GC classification for unrecorded target, animal or object`} <select name="targetCharacterType"><option value="">${loc`Use the selected sheet`}</option><option value="standard"${input.targetCharacterType === "standard" ? " selected" : ""}>${loc`Standard character`}</option><option value="special"${input.targetCharacterType === "special" ? " selected" : ""}>${loc`Special character`}</option><option value="object"${input.targetCharacterType === "object" ? " selected" : ""}>${loc`Object / non-character`}</option></select></label><label>${loc`Unrecorded target name`} <input name="targetName" maxlength="200" value="${esc(fixedTargetName ?? input.targetName ?? "")}"${fixed ? " readonly" : ""} /></label></fieldset>`;
+  return fieldsMarkup([
+    raw(`<fieldset class="spycraft2-character-target"><legend>`),
+    raw(loc`Target for Cleave bonuses`),
+    raw(`</legend>`),
+    {
+      note: loc`Melee threat and critical-cost benefits require a standard character. An observed character sheet supplies its type. For an unrecorded target or animal, enter the GC’s classification. Use Object / non-character for environmental targets.`
+    },
+    raw(picker),
+    raw(
+      `<label>${loc`GC classification for unrecorded target, animal or object`} <select name="targetCharacterType"><option value="">${loc`Use the selected sheet`}</option><option value="standard"${input.targetCharacterType === "standard" ? " selected" : ""}>${loc`Standard character`}</option><option value="special"${input.targetCharacterType === "special" ? " selected" : ""}>${loc`Special character`}</option><option value="object"${input.targetCharacterType === "object" ? " selected" : ""}>${loc`Object / non-character`}</option></select></label>`
+    ),
+    raw(
+      `<label>${loc`Unrecorded target name`} <input name="targetName" maxlength="200" value="${esc(fixedTargetName ?? input.targetName ?? "")}"${fixed ? " readonly" : ""} /></label>`
+    ),
+    raw(`</fieldset>`)
+  ]);
 }
 async function resolve(input) {
   const uuid = input.targetActorUuid ?? "";
@@ -197,5 +213,19 @@ export function observedAttackTargetContent(actor, input = {}) {
     targets = observedAttackTargetChoices(actor),
     targeted = values(game.user?.targets),
     selected = input.targetActorUuid ?? (targeted.length === 1 ? targeted[0].actor?.uuid : "") ?? "";
-  return `<label>${loc`Opponent (optional; retain in the attack receipt)`} <select name="targetActorUuid"><option value="">${loc`Unrecorded / GC-confirmed target`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
+  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`Unrecorded / GC-confirmed target`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
 }
+
+// The attack dialog's target fields: a named character when Cleave needs one, otherwise the observed target.
+rollPipeline.register({
+  id: "attackTargetContent",
+  dialogs: ["attack"],
+  dialog: ({ actor, item, options }) => [
+    {
+      at: 30,
+      html: cleaveTargetRequired(actor, item.system)
+        ? characterTargetContent(actor, options)
+        : observedAttackTargetContent(actor, options)
+    }
+  ]
+});

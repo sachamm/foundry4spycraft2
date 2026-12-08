@@ -99,7 +99,7 @@ async function damageInput(title, { vehicle = false, flammable = false, motherHe
  */
 export async function rollObjectDamageSave(doc, options = {}) {
   const bonus0 = saveBonusOf(doc);
-  if (!Number.isSafeInteger(bonus0)) return refuse(loc`${doc.name} has no Damage save bonus recorded.`);
+  if (!Number.isSafeInteger(bonus0)) return refuse(loc`${doc.name} has no Damage save bonus logged.`);
   const vehicle = isVehicleActor(doc),
     qualities = vehicle ? doc.system.qualitiesNow : "";
   const flammable = vehicle && hasQuality(qualities, "FLM");
@@ -224,7 +224,7 @@ export async function rollVehicleDamageResult(
   ];
   const passOn = (min = 1) =>
     Number.isSafeInteger(damage) ? secondaryDamage({ damage, saveBonus, armorPiercing, minimum: min }) : null;
-  if (counter) lines.push(loc`Recorded on the vehicle; its current ratings are updated.`);
+  if (counter) lines.push(loc`Logged on the vehicle; its current ratings are updated.`);
   else if (location.code === "Tract") {
     const half = hasQuality(actor.system.qualitiesNow, "TRK");
     lines.push(
@@ -261,7 +261,7 @@ export async function rollVehicleDamageResult(
         loc`Rotor Damage save against ${amount}: ${save.total} vs DC ${dc} — ${save.total >= dc ? loc`the rotors hold` : `<strong>${loc`the rotors shatter and the aircraft crashes`}</strong> (p.365)`}.`
       );
     }
-  } else lines.push(loc`Resolve this result from the page above; nothing is recorded automatically.`);
+  } else lines.push(loc`Resolve this result from the page above; nothing is logged automatically.`);
   for (const [code, label] of [
     ["HOT", loc`Hot`],
     ["LUX", loc`Luxury`]
@@ -327,7 +327,7 @@ export async function rollTyreSave(actor, options = {}) {
     punctured = roll.total < dc;
   const message = await roll.toMessage({
     speaker: speakerFor(actor),
-    flavor: `<strong>${esc(actor.name)}</strong> ${"— " + loc`tire Damage save, DC ${dc}${tracked ? loc` (tracks: half damage)` : ""} (bonus +${bonus}${houseRule ? ", " + loc`house rule` : ""})`}<br>${punctured ? loc`Punctured: recorded on the vehicle.` : loc`The tire holds.`}`
+    flavor: `<strong>${esc(actor.name)}</strong> ${"— " + loc`tire Damage save, DC ${dc}${tracked ? loc` (tracks: half damage)` : ""} (bonus +${bonus}${houseRule ? ", " + loc`house rule` : ""})`}<br>${punctured ? loc`Punctured: logged on the vehicle.` : loc`The tire holds.`}`
   });
   if (punctured && actor.isOwner)
     await actor.update({ "system.damage.traction": (actor.system.damage?.traction ?? 0) + 1 });
@@ -597,12 +597,15 @@ export function loadVehicleStats(actor, item) {
 /* ---------------------------------------------------------------------- */
 
 /** Roll a vehicle's crash at a speed: its collision damage, then each occupant's Reflex save and share (p.366). */
-export async function crashVehicle(actor) {
+export async function crashVehicle(actor, { mph = null } = {}) {
   const size = sizeCode(objectSize(actor));
-  const input = await ask(
-    loc`${characterName(actor)}: crash`,
-    `<p>${loc`The vehicle takes collision damage at its own Size for its speed; each occupant saves against half of it.`}</p><label>${loc`Speed (MPH)`} <input name="mph" type="number" min="10" step="1" value="${actor.system.topMph ?? 30}" /></label>`
-  );
+  // A chase supplies its own speed (Table 6.1), so only a crash outside one asks for it.
+  const input = Number.isFinite(mph)
+    ? { mph }
+    : await ask(
+        loc`${characterName(actor)}: crash`,
+        `<p>${loc`The vehicle takes collision damage at its own Size for its speed; each occupant saves against half of it.`}</p><label>${loc`Speed (MPH)`} <input name="mph" type="number" min="10" step="1" value="${actor.system.topMph ?? 30}" /></label>`
+      );
   if (!input) return null;
   const plan = collisionDamagePlan(size, Number(input.mph));
   if (!plan.dice && !plan.flat) return refuse(loc`At this Size and speed the crash does no collision damage.`);

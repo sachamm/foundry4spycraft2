@@ -1,5 +1,5 @@
-import { renderDamageResults } from "./damage-results.mjs";
-export { renderDamageResults } from "./damage-results.mjs";
+import { renderDamageResults } from "../rolls/damage-results.mjs";
+export { renderDamageResults } from "../rolls/damage-results.mjs";
 /**
  * Buttons under a posted check: the core outcome workflow (boost, confirm, critical, reroll, resolve) and the two
  * follow-ups a resolved check can still need. Rules that add their own button register it from their own module.
@@ -21,7 +21,7 @@ import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { loc } from "../i18n.mjs";
-import { renderCheckGuidance } from "./chat-guidance.mjs";
+import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
 
 rollPipeline.register({
@@ -58,8 +58,8 @@ import {
   confirmUnappliedFinish,
   confirmUnresolvedFinish,
   runChatAction
-} from "../apps/chat-action-feedback.mjs";
-import { targetResponseControls, closedDamageTarget } from "../apps/target-response.mjs";
+} from "./chat-action-feedback.mjs";
+import { targetResponseControls, closedDamageTarget } from "./target-response.mjs";
 import { damageHitCount } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, hiddenMissBoostReason, hiddenMissSettled } from "../rules/damage-application.mjs";
 

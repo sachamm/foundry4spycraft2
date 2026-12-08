@@ -122,7 +122,7 @@ export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(S
       async repair() {
         const confirmed = await systemDialog.confirm({
           window: { title: loc`${characterName(this.actor)}: repairs` },
-          content: `<p>${loc`Clear every failed Damage save and Vehicle Damage result recorded on this vehicle?`}</p>`,
+          content: `<p>${loc`Clear every failed Damage save and Vehicle Damage result logged on this vehicle?`}</p>`,
           rejectClose: false
         });
         return confirmed ? repairVehicle(this.actor) : null;

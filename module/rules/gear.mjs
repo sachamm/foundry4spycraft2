@@ -1100,7 +1100,7 @@ export function armorGrantStatus(system, items = []) {
         loc`${item.name}: Armor Use gear from an earlier mission; review its disposition before using it this mission.`
       );
     else if (!armorGrantMatches(system, item))
-      warnings.push(loc`${item.name}: Armor Use provenance does not match this mission’s recorded selection.`);
+      warnings.push(loc`${item.name}: Armor Use provenance does not match this mission’s logged selection.`);
   }
   return {
     caliber: cap,
@@ -1158,7 +1158,7 @@ export function bigStickStatus(system, items = []) {
   const warnings = [];
   const validCaliber = Number.isSafeInteger(mission?.caliber) && mission.caliber >= 1 && mission.caliber <= 5;
   if (mission && !validCaliber && (active || record))
-    warnings.push(loc`Review the recorded mission Caliber before using Big Stick.`);
+    warnings.push(loc`Review the mission Caliber before using Big Stick.`);
   if (record) {
     const item = items.find(i => i.id === record.itemId);
     if (!item) warnings.push(loc`Big Stick: the selected mission weapon is missing; its exception remains used.`);
@@ -1180,7 +1180,7 @@ export function bigStickStatus(system, items = []) {
         loc`${item.name}: Big Stick selection belongs to an earlier mission; review this mission’s acquisition.`
       );
     else if (!bigStickMatches(system, item))
-      warnings.push(loc`${item.name}: Big Stick provenance does not match the recorded selection.`);
+      warnings.push(loc`${item.name}: Big Stick provenance does not match the selection.`);
   }
   return {
     active,

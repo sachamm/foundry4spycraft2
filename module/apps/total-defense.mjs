@@ -1,3 +1,4 @@
+import { optionsMarkup } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { combatMovementRules } from "../rules/combat-movement.mjs";
@@ -26,7 +27,28 @@ export async function takeTotalDefense(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Take Total Defense` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Spend one full action during your Initiative Count to gain +${4 + equilibrium.bonus} dodge Defense${equilibrium.bonus ? loc` (Total Defense +4, Equilibrium Basics +${equilibrium.bonus})` : ""} until the start of your next Initiative Count. You may make one Standard Move, up to ${rules.totalDefenseMoveFeet ?? "unresolved"} counted ft. Resolve token movement at the table; this control applies the timed Defense benefit.`}</p><label>${loc`Included counted movement (ft.; zero if stationary)`} <input name="distanceFeet" type="number" min="0" value="0" step="any" /></label><label><input name="adjacentThreateningOpponent" type="checkbox" /> ${loc`Starting adjacent to a threatening opponent`}</label><label><input name="passesThreateningAdjacency" type="checkbox" /> ${loc`Movement continues after entering threatening adjacency`}</label><label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the route, counted distance, terrain and threatening opponents (only when moving)`}</label><label><input name="actionConfirmed" type="checkbox" checked /> ${loc`I spend the available full action for Total Defense`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          {
+            note: loc`Spend one full action during your Initiative Count to gain +${4 + equilibrium.bonus} dodge Defense${equilibrium.bonus ? loc` (Total Defense +4, Equilibrium Basics +${equilibrium.bonus})` : ""} until the start of your next Initiative Count. You may make one Standard Move, up to ${rules.totalDefenseMoveFeet ?? "unresolved"} counted ft. Resolve token movement at the table; this control applies the timed Defense benefit.`
+          },
+          {
+            number: "distanceFeet",
+            label: loc`Included counted movement (ft.; zero if stationary)`,
+            min: 0,
+            step: "any",
+            value: 0
+          },
+          { check: "adjacentThreateningOpponent", label: loc`Starting adjacent to a threatening opponent` },
+          { check: "passesThreateningAdjacency", label: loc`Movement continues after entering threatening adjacency` },
+          {
+            check: "routeConfirmed",
+            label: loc`The GC confirms the route, counted distance, terrain and threatening opponents (only when moving)`,
+            agreed: true
+          },
+          { check: "actionConfirmed", label: loc`I spend the available full action for Total Defense`, checked: true }
+        ]
+      })
     });
     if (!input) return null;
   }

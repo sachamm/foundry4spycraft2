@@ -102,6 +102,7 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Disarm/Feint/Tire declarations share session and round limits, preserve ordinary dice, and consume no count on invalid or cancelled declarations", async () => {
   reset();
   const a = new SpycraftActor();

@@ -295,6 +295,8 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: String } };
 globalThis.ui = { notifications: { warn: () => null } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
+await import("../module/apps/save-cover.mjs");
 test("Reflex entry and dialog expose both sources and add the improved cover once to ordinary save modifiers", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (f, data, options) => ({ data, options });

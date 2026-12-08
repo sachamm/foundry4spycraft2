@@ -254,6 +254,9 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
+// The entry point adds the app-layer actor methods (module/apps/actor-actions.mjs).
+await import("../module/apps/actor-actions.mjs");
 test("document workflow defers success until boosts are finished, rolls delivery only on success, and claims the exact item once", async () => {
   const actor = new SpycraftActor();
   await actor.allocateMissionReserves(initialize);

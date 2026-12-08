@@ -116,7 +116,7 @@ export function captureFeatAcquisition(actor, system, excludeFeatId = null) {
 /** Newly edited or added past selections are not unrecorded legacy imports. */
 export function pendingFeatAcquisition(
   system,
-  reason = loc`Review prerequisite eligibility at the recorded acquisition level after changing acquisition details.`
+  reason = loc`Review prerequisite eligibility at the acquisition level after changing acquisition details.`
 ) {
   return {
     ok: false,
@@ -143,7 +143,7 @@ export function historicalFeatEligibility(system, { currentLevel = null } = {}) 
       reason:
         Array.isArray(snapshot.unmet) && snapshot.unmet.length
           ? snapshot.unmet.join("; ")
-          : loc`Review recorded feat acquisition eligibility.`
+          : loc`Review logged feat acquisition eligibility.`
     };
   // A level still being built may meet a prerequisite after the feat was added. Earlier levels stay historical.
   if (currentLevel !== null && featAcquisitionLevel(system) === currentLevel) return { ok: true, current: true };

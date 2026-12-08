@@ -68,7 +68,7 @@ const parts = [
     120,
     ({ actor, key }) =>
       key === "analysis" && actor.system.activeFeatNames?.some(n => ["Forensic Genius", "Tracking Mastery"].includes(n))
-        ? `<fieldset><legend>${loc`Complex Analysis challenge count`}</legend><label><input type="checkbox" name="complexAnalysisTask" /> ${loc`Declare an unrecorded Complex Analysis Task`}</label><label>${loc`GC’s unmodified number of Challenges`} <input name="analysisBaseChallenges" data-sc2-required-when="complexAnalysisTask=on;analysisTaskId=" type="number" min="2" step="1" /></label><p>${loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected recorded task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`}</p></fieldset>`
+        ? `<fieldset><legend>${loc`Complex Analysis challenge count`}</legend><label><input type="checkbox" name="complexAnalysisTask" /> ${loc`Declare an unrecorded Complex Analysis Task`}</label><label>${loc`GC’s unmodified number of Challenges`} <input name="analysisBaseChallenges" data-sc2-required-when="complexAnalysisTask=on;analysisTaskId=" type="number" min="2" step="1" /></label><p>${loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected logged task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`}</p></fieldset>`
         : ""
   ],
   [
@@ -82,7 +82,7 @@ const parts = [
       key === "analysis" ||
       (key === "resolve" &&
         Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active"))
-        ? `<label>${loc`Recorded Complex Analysis Task`} <select name="analysisTaskId"><option value="">${loc`None`}</option>${Object.entries(
+        ? `<label>${loc`Logged Complex Analysis Task`} <select name="analysisTaskId"><option value="">${loc`None`}</option>${Object.entries(
             actor.system.analysisTasks ?? {}
           )
             .filter(([, t]) => t.status === "active" && (key === "analysis" || t.pressured))
@@ -151,7 +151,7 @@ const parts = [
     360,
     ({ actor, key }) =>
       key === "sneak" && ["side", "stalking"].includes(combatStanceState(actor.system)?.key)
-        ? `<label>${loc`Combat stance: distance this Hide route adds toward the 20 ft. round limit (ft.; required only for included movement)`} <input name="stanceDistanceFeet" type="number" min="0" step="any" /></label><p>${loc`Check the recorded total on Main; record the completed round total after moving.`}</p>`
+        ? `<label>${loc`Combat stance: distance this Hide route adds toward the 20 ft. round limit (ft.; required only for included movement)`} <input name="stanceDistanceFeet" type="number" min="0" step="any" /></label><p>${loc`Check the total on Main; record the completed round total after moving.`}</p>`
         : ""
   ],
   [
@@ -254,7 +254,7 @@ const parts = [
     () => `</details>
           <details><summary>${loc`Required gear and kits`}</summary>
             <label>${loc`Required gear`} <select name="gearStatus"><option value="unknown">${loc`Confirm for Gear / Gear Only checks`}</option><option value="available">${loc`All required gear is available`}</option><option value="missing">${loc`Required gear is missing`}</option></select></label>
-            <label><input type="checkbox" name="kitAtLocation" /> ${loc`I am at the selected non-portable kit’s recorded location`}</label>
+            <label><input type="checkbox" name="kitAtLocation" /> ${loc`I am at the selected non-portable kit’s logged location`}</label>
             <label>${loc`Gear being used`} <select name="gearItem"><option value="">${loc`None`}</option>`
   ],
   [

@@ -263,7 +263,7 @@ test("correction restores only its own remaining Wisdom point and records cancel
   source.beforeUpdate = async p => {
     if (Object.values(p).some(v => v?.status === "cancelled")) throw Error("Final cancellation failed");
   };
-  const c = await correctSilverTongueVictory(source, r.id, { confirmed: true, reason: "Wrong recorded victory" });
+  const c = await correctSilverTongueVictory(source, r.id, { confirmed: true, reason: "Wrong logged victory" });
   assert.equal(c.needsReview, true);
   assert.equal(first(source).status, "cancelling");
   assert.equal(target.system.abilities.wis.value, 6);
@@ -299,7 +299,7 @@ test("failed correction target write is resumable and a mismatched target event 
   await target.update({ "system.attributeDamage": altered });
   const stopped = await resumeSilverTongueVictory(source, r.id);
   assert.equal(stopped.needsReview, true);
-  assert.match(stopped.reason, /recorded source differs/);
+  assert.match(stopped.reason, /logged source differs/);
   assert.equal(target.system.abilities.wis.value, 7);
   assert.equal(target.system.attributeDamage.recoveries.length, 0);
 });

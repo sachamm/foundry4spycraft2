@@ -130,7 +130,7 @@ export function taskPressureStressRollProof(task, check, stressMessage, { actorU
     c.rawTotal !== roll.total ||
     c.effectiveTotal !== roll.total
   )
-    throw new Error(loc`Use the locked pressure check’s unboosted 1d6 stress receipt.`);
+    throw new Error(loc`Use the locked pressure check’s unboosted 1d6 stress card.`);
   return { raw: roll.total, stressMessageUuid: stressMessage.uuid };
 }
 export function taskPressureStressProof(task, check, stressMessage, damageEvent, options = {}) {
@@ -195,7 +195,7 @@ export function taskPressureResultPlan(
     check.superseded ||
     check.analysisTaskSettlement
   )
-    throw new Error(loc`Choose the current task’s Resolve pressure receipt.`);
+    throw new Error(loc`Choose the current task’s Resolve pressure card.`);
   if (
     !Number.isSafeInteger(binding.challengeDC) ||
     binding.challengeDC < 0 ||
@@ -217,7 +217,7 @@ export function taskPressureResultPlan(
   if (check.criticalSuccess || check.criticalFailure) {
     const a = check.criticalActivation;
     if (a?.kind !== (check.criticalSuccess ? "success" : "failure") || !whole(a.cost))
-      throw new Error(loc`The pressure critical result needs its recorded activation.`);
+      throw new Error(loc`The pressure critical result needs its activation.`);
   }
   if (
     task.timing &&

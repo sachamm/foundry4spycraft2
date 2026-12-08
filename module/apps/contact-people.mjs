@@ -1,6 +1,6 @@
 /** Contacts' consultants and specialists (pp.458–459): introduce them on the sheet and summon them in play. */
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 import { SKILLS } from "../rules/tables.mjs";
 import {
@@ -101,7 +101,7 @@ export async function editContactPeople(actor, index) {
       ...(added && !current.people.some(person => personKey(person) === personKey(added)) ? [added] : [])
     ]);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 
@@ -128,7 +128,7 @@ async function shareContactPeople(actor, contacts, index, shared) {
       ...(shared.problems.length ? [] : shared.extras)
     ]);
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 
@@ -172,7 +172,7 @@ export async function summonContactPerson(actor, index, personIndex) {
       return planned;
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   const who = esc(contact.name || loc`A contact`),
     npc = loc`Other numbers as an NPC of Grade ${ROMAN[personNpcGrade(plan.grade) - 1]}.`;

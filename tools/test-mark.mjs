@@ -188,6 +188,9 @@ globalThis.ChatMessage = {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
+// The entry point adds the app-layer actor methods (module/apps/actor-actions.mjs).
+await import("../module/apps/actor-actions.mjs");
 function actor() {
   session = "s";
   posts = [];

@@ -142,7 +142,7 @@ export function assertDamageNotStarted(actor, message, { allowCover = false } = 
     check?.coverDamageFrozen
   )
     throw Error(
-      loc`Damage already started. Review its original hit and application receipts before changing this result.`
+      loc`Damage already started. Review its original hit and application cards before changing this result.`
     );
 }
 

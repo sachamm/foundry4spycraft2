@@ -176,6 +176,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor parses counted movement and records table DC/check count without accepting fabricated DC or source payloads", async () => {
   const a = new SpycraftActor();
   hook = async () => {};

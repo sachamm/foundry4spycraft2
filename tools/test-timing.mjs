@@ -364,6 +364,7 @@ globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: () => null } };
 globalThis.ChatMessage = { getSpeaker: () => ({}) };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor skill entry preserves Professional context and rejects a source lost during the real roll before posting", async () => {
   const a = new SpycraftActor();
   let captured,

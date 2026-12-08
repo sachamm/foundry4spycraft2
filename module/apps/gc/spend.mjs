@@ -2,7 +2,7 @@ import { characterName } from "../../rules/token-numbers.mjs";
 /** Spending GC action dice (pp.397–399, 424, 452): pay from the session pool, roll the right die and apply what can be applied. */
 import { snapshot, undoEntry, postUndo, withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../../error-notices.mjs";
 import { adjustGCDice, gcDiceStatus } from "../../services/gc-dice.mjs";
 import { GC_SPENDS, planSpend, actionDieTotal } from "../../rules/gc/gc-spend.mjs";
 import { campaignQuality, qualityAddition } from "../../rules/gc/campaign.mjs";
@@ -280,7 +280,7 @@ export async function spendGCDice(input = {}) {
       inCombat: !!game.combat?.started
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   if (plan.cost > status.value)
     return refuse(
@@ -299,7 +299,7 @@ export async function spendGCDice(input = {}) {
     try {
       await adjustGCDice(-plan.cost, reason);
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
 
@@ -447,7 +447,7 @@ async function spendTerminalPlayerDie(input) {
       })
     );
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
 }
 

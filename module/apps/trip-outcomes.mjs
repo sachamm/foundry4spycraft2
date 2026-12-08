@@ -1,3 +1,4 @@
+import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { reconcilePowerStanceInitiative } from "./power-stance.mjs";
 import { validateCounterTripReceipt, tripActiveCombatantId } from "./counter-trip.mjs";
@@ -31,7 +32,7 @@ function participants(actor, a, d) {
     d?.flags?.spycraft2?.actorUuid !== opponent.uuid ||
     ![a, d].every(m => visible(m) && game.messages.get(m.id) === m)
   )
-    throw Error(loc`An owner of both Trip participants must choose their visible recorded checks.`);
+    throw Error(loc`An owner of both Trip participants must choose their visible logged checks.`);
   return opponent;
 }
 function savedOutcome(a, d) {
@@ -47,7 +48,7 @@ function savedOutcome(a, d) {
       r.defenderMessage !== d.uuid ||
       stable(r.sourceEvidence) !== stable(evidence(a, d))
     )
-      throw Error(loc`This Trip receipt is already bound to another pair or changed evidence; ask the GC to review.`);
+      throw Error(loc`This Trip card is already bound to another pair or changed evidence; ask the GC to review.`);
   for (const r of rows) {
     const plan = tripOutcomePlan(a.flags.spycraft2, d.flags.spycraft2, {
       attackerUuid: a.flags.spycraft2.actorUuid,
@@ -83,7 +84,7 @@ async function finishSprawledExit(actor) {
 }
 async function stamp(a, d, prepared, result = {}) {
   if (stable(prepared.sourceEvidence) !== stable(evidence(a, d)))
-    throw Error(loc`Trip receipts changed during settlement; retain the condition for GC review.`);
+    throw Error(loc`Trip cards changed during settlement; retain the condition for GC review.`);
   const final = { ...prepared, ...result, state: "applied" };
   for (const m of [a, d]) await m.update({ "flags.spycraft2.tripSettlement": final });
   return final;
@@ -231,13 +232,18 @@ export async function manageTripOutcomes(actor, input = {}) {
       window: { title: loc`Trip outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish both opposed checks in chat and mark one winner and one loser. Ordinary settlement applies sprawled to a losing defender or flat-footed to a losing attacker. Select reciprocal participant cards. A winning attacker’s critical success or losing defender’s critical failure earns one Trip final attack at−4 after settlement. Use Trip final attack immediately. A critical defensive win earns one free counter-Trip through Main’s Counter-Trip control. The second Trip cannot grant a third; its winning attacking critical may still earn one final attack. Weapon TRP remains separate.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish both opposed checks in chat and mark the winner. A losing defender is sprawled; a losing attacker is flat-footed. An attacker's critical win earns a Trip final attack at −4; a defender's earns a free counter-Trip from Main. A second Trip never grants a third.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
         options(acting) +
         `</select></label><label>${loc`Resist Trip`} <select name="defendingMessage">` +
         options(defending) +
         `</select></label><label><input data-sc2-required type="checkbox" name="opposedConfirmed" /> ${loc`These are the same opposed Trip or earned counter-Trip`}</label><label><input data-sc2-agreed type="checkbox" name="tieResolvedConfirmed" /> ${loc`Equal totals and skill bonuses: the GC used the p.91 random 1d20 tie-break`}</label>` +
         (game.user.isGM
-          ? `<label>${loc`Interrupted outcome review`} <select name="reviewResolution"><option value="">${loc`Normal settlement / recovery`}</option><option value="alreadyApplied">${loc`Condition already occurred; preserve any later recovery`}</option><option value="applyPending">${loc`Condition still needs to be applied`}</option></select></label><label><input type="checkbox" name="reviewConfirmed" /> ${loc`I reviewed the condition history and interrupted paired receipts`}</label>`
+          ? fieldsMarkup([
+              raw(
+                `<label>${loc`Interrupted outcome review`} <select name="reviewResolution"><option value="">${loc`Normal settlement / recovery`}</option><option value="alreadyApplied">${loc`Condition already occurred; preserve any later recovery`}</option><option value="applyPending">${loc`Condition still needs to be applied`}</option></select></label>`
+              ),
+              { check: "reviewConfirmed", label: loc`I reviewed the condition history and interrupted paired cards` }
+            ])
           : "") +
         "</div>"
     });

@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "../dialog-kit.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /**
  * Ask players for a skill check from the GC side (B-125). The GC picks the agents and the skill; the chat card that
@@ -61,13 +62,40 @@ export async function requestSkillCheck() {
     window: { title: loc`Ask for a skill check` },
     rejectClose: false,
     ok: { label: loc`Ask` },
-    content: `<div class="spycraft2-roll-options"><fieldset><legend>${loc`Agents`}</legend>${agents
-      .map(actor => `<label><input type="checkbox" name="agent-${esc(actor.id)}" checked /> ${esc(actor.name)}</label>`)
-      .join("")}</fieldset><label>${loc`Skill`} <select name="skill">${skills()
-      .map(skill => `<option value="${esc(skill.key)}">${esc(skill.name)}</option>`)
-      .join(
-        ""
-      )}</select></label><label>${loc`Who rolls`} <select name="mode"><option value="each">${loc`Each agent ticked`}</option><option value="highest">${loc`Team check: one success serves all`}</option><option value="lowest">${loc`Team check: every member must succeed`}</option></select></label><label>${loc`Note for the players (optional)`} <input name="note" maxlength="200" /></label><p class="hint">${loc`Each agent's owner gets a button on the card that opens the usual roll. Keep the DC to yourself and read the totals.`}</p></div>`
+    content: optionsMarkup({
+      fields: [
+        raw(`<fieldset><legend>`),
+        raw(loc`Agents`),
+        raw(`</legend>`),
+        raw(
+          agents
+            .map(
+              actor =>
+                `<label><input type="checkbox" name="agent-${esc(actor.id)}" checked /> ${esc(actor.name)}</label>`
+            )
+            .join("")
+        ),
+        raw(`</fieldset>`),
+        {
+          select: "skill",
+          label: loc`Skill`,
+          optionsHtml: raw(
+            skills()
+              .map(skill => `<option value="${esc(skill.key)}">${esc(skill.name)}</option>`)
+              .join("")
+          )
+        },
+        raw(
+          `<label>${loc`Who rolls`} <select name="mode"><option value="each">${loc`Each agent ticked`}</option><option value="highest">${loc`Team check: one success serves all`}</option><option value="lowest">${loc`Team check: every member must succeed`}</option></select></label>`
+        ),
+        { text: "note", label: loc`Note for the players (optional)`, maxlength: 200 },
+        raw(`<p class="hint">`),
+        raw(
+          loc`Each agent's owner gets a button on the card that opens the usual roll. Keep the DC to yourself and read the totals.`
+        ),
+        raw(`</p>`)
+      ]
+    })
   });
   if (!input) return null;
   const chosen = agents.filter(actor => input[`agent-${actor.id}`]);

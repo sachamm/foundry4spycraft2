@@ -148,13 +148,13 @@ export function damageLedgerEventPlan(
   if (typeof source !== "string" || !source.trim() || source.length > 300 || !eventId(id) || !Number.isFinite(at))
     throw new Error(loc`Name this unique damage event with a bounded source reference.`);
   if (!current.events || typeof current.events !== "object" || Array.isArray(current.events))
-    throw new Error(loc`Review the damage-event receipt history.`);
+    throw new Error(loc`Review the damage-event card history.`);
   const records = Object.values(current.events);
   if (records.some(r => !r || r.version !== 1 || !eventId(r.id) || typeof r.source !== "string"))
-    throw new Error(loc`Review the damage-event receipt history.`);
+    throw new Error(loc`Review the damage-event card history.`);
   for (const pending of ledger.pending)
     if (!current.events[pending] || current.events[pending].state !== "pending")
-      throw new Error(loc`Review the pending damage-save receipts.`);
+      throw new Error(loc`Review the pending damage-save cards.`);
   if (
     !["net", "stressBeforeResistance", "fireStressBeforeDefenses", "subdualBeforeDefenses"].includes(damageMode) ||
     (["stressBeforeResistance", "fireStressBeforeDefenses"].includes(damageMode) && kind !== "stress") ||
@@ -218,7 +218,7 @@ export function damageLedgerEventPlan(
       : null;
   if (defenseContext?.criticalBruisingReview)
     throw new Error(
-      loc`The GC must resolve whether this critical hit’s bruising retains the critical save before it can be recorded automatically.`
+      loc`The GC must resolve whether this critical hit’s bruising retains the critical save before it can be logged automatically.`
     );
   const appliedDamage = defenseContext?.netDamage ?? newDamage;
   const plan = accumulatedDamagePlan(system, {

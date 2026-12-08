@@ -274,7 +274,7 @@ Dark `danger` on `raised` is just under target; nudge the dark `--sc2-danger` sl
 | `--sc2-radius`         | 2px               | Every box: tiles, buttons, chips, cards                                       |
 | `--sc2-control`        | 36px              | Minimum height of a standard button or input                                  |
 | (compact)              | 28px              | Minimum for in-row and chat-card buttons                                      |
-| (icon only)            | 44px              | Hit area of an icon-only button (`components.css:25-29`)                      |
+| (icon only)            | 44px              | Hit area of an icon-only button; a row verb is drawn 36px tall (ghost button) |
 | `--sc2-icon-size`      | 22px              | Pictogram size                                                                |
 | `--sc2-rail`           | 264px             | Agent sheet rail                                                              |
 
@@ -441,6 +441,8 @@ The NPC sheet is a stat block for play, not an agent-sized form.
 | Fallback    | If the defaults cannot be worked out (no target, unknown range), open the dialog. Never post a degraded result. |
 
 This holds for attributes, saves, skills, attacks, damage, initiative and knowledge.
+
+**Titles:** a dialog's title says what it does, in sentence case, starting with the verb ("Award Reputation or Net Worth", "Begin combat"). When the dialog is about one character, group or conflict, the name comes first and the action follows a colon ("Viper: delay", "Docks: opposed check"). Page and table references go in the purpose line, not the title; a title is never a question.
 
 **Anatomy, top to bottom:**
 
@@ -757,7 +759,7 @@ These do not need the rulebook, so they run in CI with `npm test`, in `tools/tes
 | Banned terms             | `lang/en.json` values must not match `\b(GM\|HP\|VP\|WP\|AD)\b`, `Game Master`, `Game Controller`, `game moderator`, `Threat level`, `GC pool`, `session pool`, `[Ss]aving throw`, `[Ff]lat ?[Ff]ooted`, `defence`, `Tyre` | L1–L7, L15   |
 | Glued numbers            | No `\b(by\|minimum\|maximum\|level\|than\|to\|of\|at\|Use)\d` and no `[a-z]{3,}\d+[a-z]` outside dice (`\d*d\d+`)                                                                                                          | L8           |
 | Fragment keys            | No value starts with `)`, `·`, `—`, `,`, `/` or ends with `(`, `·`, `—`                                                                                                                                                    | L9           |
-| Internal vocabulary      | Values must not contain `receipt`, `RAW`, `npm`, `flags must`; warn on `actual`, `recorded`                                                                                                                                | L10, L13     |
+| Internal vocabulary      | Values must not contain `receipt`, `recorded`, `actual`, `RAW`, `npm`, `flags must`                                                                                                                                        | L10, L13     |
 | First person             | Warn on values starting `I ` or containing `I am` unless the key is whitelisted as a player declaration                                                                                                                    | L11          |
 | Hint length              | Warn on any value over 160 characters whose key ends `Hint` or which feeds `data-tooltip`                                                                                                                                  | L12          |
 | Ranges                   | No `\d+-\d+` between digits in templates or `loc` strings; use the en dash                                                                                                                                                 | A16, C2      |

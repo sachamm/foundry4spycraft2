@@ -24,9 +24,7 @@ export function purchasedFeatSources(records = {}, level = 0, cfg) {
       record.minimumXP === campaignXP(cfg.tables.levels[record.level]?.xp, { xpToLevelFraction: record.xpFraction }) &&
       record.afterXP >= record.minimumXP;
     if (!valid) {
-      warnings.push(
-        loc`Review the Feat Purchase receipt for mission ${key}; it grants no feat choice until corrected.`
-      );
+      warnings.push(loc`Review the Feat Purchase card for mission ${key}; it grants no feat choice until corrected.`);
       continue;
     }
     if (record.level <= level)
@@ -58,7 +56,7 @@ export function featPurchasePlan(
   )
     throw new Error(loc`Finish the current mission and confirm its XP settlement before purchasing a feat choice.`);
   if (purchasedFeatSources(records, system.level, cfg).warnings.length)
-    throw new Error(loc`Review existing Feat Purchase receipts before buying another choice.`);
+    throw new Error(loc`Review existing Feat Purchase cards before buying another choice.`);
   const key = featPurchaseKey(mission);
   if (records?.[key]) throw new Error(loc`A feat choice has already been purchased for this mission.`);
   const level = system.level,

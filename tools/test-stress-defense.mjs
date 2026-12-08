@@ -233,7 +233,7 @@ test("the damage dialog exposes both calculation modes and stops a changed resis
   response = { ...raw, newDamage: "13" };
   let r = await applyAccumulatedDamage(a);
   assert.equal(r.newDamage, 11);
-  assert.match(dialogs[0].content, /Prepared stress resistance: 2/);
+  assert.match(dialogs[0].content, /Stress resistance: 2/);
   assert.match(dialogs[0].content, /Final damage after all defenses/);
   a = actor();
   await reviewDamageLedger(a, baseline);
@@ -339,7 +339,7 @@ test("the fire-stress dialog requires a current feat/resistance snapshot and exp
   response = { ...raw, damageMode: "fireStressBeforeDefenses" };
   assert.equal((await applyAccumulatedDamage(a)).newDamage, 4);
   assert.match(dialogs[0].content, /fireStressBeforeDefenses/);
-  assert.match(dialogs[0].content, /not the underlying fire damage/);
+  assert.match(dialogs[0].content, /not fire damage/);
   a = actor();
   a.system.activeFeatNames = ["Firefighter Training"];
   await reviewDamageLedger(a, baseline);

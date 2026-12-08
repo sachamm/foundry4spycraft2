@@ -191,7 +191,7 @@ export async function runChatAction(button, run) {
 export function confirmUnresolvedFinish() {
   return systemDialog.confirm({
     window: { title: loc`Finish without a hit or miss?` },
-    content: `<p>${loc`No hit or miss is recorded on this attack yet. Finishing closes the card, and its damage can no longer be rolled from it.`}</p>`,
+    content: `<p>${loc`No hit or miss is logged on this attack yet. Finishing closes the card, and its damage can no longer be rolled from it.`}</p>`,
     yes: { label: loc`Finish the card` },
     no: { label: loc`Keep it open` },
     rejectClose: false

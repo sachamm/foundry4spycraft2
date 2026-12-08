@@ -50,7 +50,7 @@ export async function reviewFeintBenefits(actor, input = {}) {
     if (!entries.length && !errors.length) return decline(loc`No interrupted Feint benefit is awaiting review.`);
     input = await formDialog({
       title: loc`Review interrupted Feint benefit`,
-      intro: loc`Recover any interrupted resource lock first. Review the source and result receipts. A posted attack or damage roll keeps its spent benefit; a confirmed missing result releases only its unused reservation. Leaving Side Stance still discards an unused die, and critical bonus deadlines remain unchanged.`,
+      intro: loc`Recover any interrupted resource lock first. Review the source and result cards. A posted attack or damage roll keeps its spent benefit; a confirmed missing result releases only its unused reservation. Leaving Side Stance still discards an unused die, and critical bonus deadlines remain unchanged.`,
       fields: [
         raw(errors.map(e => `<p>${esc(e)}</p>`).join("")),
         {
@@ -67,7 +67,7 @@ export async function reviewFeintBenefits(actor, input = {}) {
     if (!input) return null;
   }
   const value = input.attemptId;
-  if (typeof value !== "string" || !value) throw Error(loc`Choose a recorded interrupted result.`);
+  if (typeof value !== "string" || !value) throw Error(loc`Choose a logged interrupted result.`);
   if (value.startsWith("side:"))
     return reviewSideStanceAttack(actor, { attemptId: value.slice(5), confirmed: input.confirmed });
   if (value.startsWith("damage:"))

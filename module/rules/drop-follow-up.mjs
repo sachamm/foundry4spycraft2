@@ -97,6 +97,6 @@ export const triggerUsed = (messageUuid, posted = []) =>
 export function dropFollowUpNote(finalAttack) {
   const d = DROP_FOLLOW_UPS[finalAttack?.source];
   return d
-    ? loc`${d.name}: an immediate extra attack with the same weapon after the previous hit dropped its opponent; one round use recorded (p.${d.page}).`
+    ? loc`${d.name}: an immediate extra attack with the same weapon after the previous hit dropped its opponent; one round use logged (p.${d.page}).`
     : "";
 }

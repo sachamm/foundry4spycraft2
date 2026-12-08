@@ -166,6 +166,7 @@ globalThis.Roll = class {
   }
 };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("Actor parses population, overrides the manual row with confirmed crowd and records authoritative proof", async () => {
   const a = new SpycraftActor();
   hook = async () => {};

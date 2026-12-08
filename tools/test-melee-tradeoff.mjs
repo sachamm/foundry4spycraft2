@@ -288,7 +288,7 @@ test("paid/final callbacks may nest the short damage lease without taking anothe
   assert.equal(d.flags.spycraft2.attackDamageBenefit.bonus, 4);
   assert.equal(attackDamageUseRows(a.system).length, 1);
 });
-test("a caller cannot select different recorded attacks for an All-Out bonus and Side Stance die", async () => {
+test("a caller cannot select different logged attacks for an All-Out bonus and Side Stance die", async () => {
   const a = make();
   a.system.combatStance = { version: 1, key: "side", id: "side1" };
   const f = source(a);
@@ -307,7 +307,7 @@ test("a caller cannot select different recorded attacks for an All-Out bonus and
       targetVulnerable: true,
       targetVitalsConfirmed: true
     }),
-    /same recorded attack/
+    /same logged attack/
   );
   assert.equal(attackDamageUseRows(a.system).length, 0);
   assert.equal(a.system.sideStanceDamageUses, undefined);
@@ -428,7 +428,7 @@ test("changing an unrecorded target declaration during RNG invalidates the unpub
   assert.equal(game.messages.length, 0);
 });
 
-test("an owned unarmed weapon uses All-out Attack through the same melee declaration and recorded damage path", async () => {
+test("an owned unarmed weapon uses All-out Attack through the same melee declaration and logged damage path", async () => {
   const a = make(),
     w = a.items[0];
   Object.assign(w.system, { proficiency: "unarmed", meleeFamily: "", qualities: "", damage: "1d6" });

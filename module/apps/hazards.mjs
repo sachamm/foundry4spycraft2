@@ -1,8 +1,9 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 /** Hazards in play: exposing a character to a contagion or a fire, the saves they call for and what follows. */
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../rules/campaign-combat.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
@@ -208,9 +209,7 @@ export async function sufferLethal(actor, amount, hitContext = {}) {
         })
       : null;
     if (amount && !result)
-      throw Error(
-        loc`The standard character's lethal Damage save was not recorded. Review its damage before retrying.`
-      );
+      throw Error(loc`The standard character's lethal Damage save was not logged. Review its damage before retrying.`);
     return { standard: true, damage: amount, vitalityLoss: 0, woundLoss: 0, notes: [], result };
   }
   if (!Number.isFinite(actor.system.vitality?.max) || !actor.system.vitality.max) return null;
@@ -266,13 +265,13 @@ export async function sufferBruise(actor, hitContext = {}, originalSource = unde
       armorPiercingAll: true,
       confirmed: true
     });
-    if (!record) throw Error(loc`Bruising was not recorded. Review the subdual damage before continuing.`);
+    if (!record) throw Error(loc`Bruising was not logged. Review the subdual damage before continuing.`);
   } else if (npcIsSpecial(actor)) {
     await postNonLethalDamage(actor, "subdual", 1, loc`Bruising`, { armorPiercingAll: true });
   } else if (!(await npcDamageSave(actor, { damage: 1, kind: "subdual" }))) {
-    throw Error(loc`The bruising Damage save was not recorded. Review the result before continuing.`);
+    throw Error(loc`The bruising Damage save was not logged. Review the result before continuing.`);
   }
-  return loc`Damage reduction stops the injury; one subdual bruising point is recorded after resistance.`;
+  return loc`Damage reduction stops the injury; one subdual bruising point is logged after resistance.`;
 }
 
 /** Record stress through the damage ledger, so resistances and thresholds apply. Returns a note on failure. */
@@ -304,15 +303,15 @@ export async function sufferStress(
         );
       if (amount > 0 && !(await npcDamageSave(actor, { damage: amount, kind: "stress", campaignStressAdjusted: true })))
         throw Error(
-          loc`The standard character's stress Damage save was not recorded. Review its damage before retrying.`
+          loc`The standard character's stress Damage save was not logged. Review its damage before retrying.`
         );
       return (
         prefix +
-        loc`${amount} stress damage after campaign modifiers; the standard character's Damage save is recorded separately.`
+        loc`${amount} stress damage after campaign modifiers; the standard character's Damage save is logged separately.`
       );
     }
     await postNonLethalDamage(actor, "stress", amount, source, { campaignStressAdjusted: true });
-    return prefix + loc`${amount} stress damage recorded; any required Will save is on its damage report.`;
+    return prefix + loc`${amount} stress damage logged; any required Will save is on its damage report.`;
   }
   try {
     await applyAccumulatedDamage(actor, {
@@ -322,11 +321,11 @@ export async function sufferStress(
       damageMode,
       confirmed: true
     });
-    return loc`${amount} stress damage recorded.`;
+    return loc`${amount} stress damage logged.`;
   } catch (error) {
     // A caller that marks the step done asks to hear of the failure instead.
     if (strict) throw error;
-    return loc`${amount} stress damage could not be recorded (${esc(error.message)}); record it by hand.`;
+    return loc`${amount} stress damage could not be logged (${esc(error.message)}); record it by hand.`;
   }
 }
 
@@ -371,7 +370,7 @@ export async function sufferAttributeLoss(actor, effect, rolled, source) {
       );
     } catch (error) {
       lines.push(
-        loc`${loss.amount} ${loss.kind} ${loss.ability.toUpperCase()} damage could not be recorded (${esc(error.message)}); the GC applies it.`
+        loc`${loss.amount} ${loss.kind} ${loss.ability.toUpperCase()} damage could not be logged (${esc(error.message)}); the GC applies it.`
       );
     }
   }
@@ -404,7 +403,17 @@ export async function exposeToContagion(actor, options = {}) {
       window: { title: loc`Expose to a contagion` },
       rejectClose: false,
       ok: { label: loc`Expose` },
-      content: `<div class="spycraft2-roll-options"><label>${loc`Contagion`} <select name="index">${choices}</select></label><label>${loc`Doses`} <input type="number" name="doses" value="1" min="1" step="1" /></label><p class="hint">${loc`The onset time is rolled now. When it has passed, roll the Fortitude save from the sheet. Extra doses of a contagion already at work lower its saves by 1 each (p.335).`}</p></div>`
+      content: optionsMarkup({
+        fields: [
+          { select: "index", label: loc`Contagion`, optionsHtml: raw(choices) },
+          { number: "doses", label: loc`Doses`, min: 1, step: 1, value: 1 },
+          raw(`<p class="hint">`),
+          raw(
+            loc`The onset time is rolled now. When it has passed, roll the Fortitude save from the sheet. Extra doses of a contagion already at work lower its saves by 1 each (p.335).`
+          ),
+          raw(`</p>`)
+        ]
+      })
     });
     if (!input) return null;
     input = { contagion: CONTAGIONS[Number(input.index)], doses: Number(input.doses) || 1 };
@@ -421,7 +430,7 @@ export async function exposeToContagion(actor, options = {}) {
       doses: Math.max(1, Math.trunc(input.doses ?? 1))
     });
   } catch (error) {
-    return refuse(error.message);
+    return refuseOrThrow(error);
   }
   return withUndo([actor], loc`Contagion: ${characterName(actor)}`, async () => {
     await writeHazards(actor, plan.hazards);
@@ -508,7 +517,7 @@ async function resolveContagionSave(actor, message, save, succeeded) {
       const loss = await sufferLethal(actor, amount.total);
       lines.push(
         loss?.standard
-          ? loc`${amount.total} lethal damage; the standard character's Damage save is recorded separately.`
+          ? loc`${amount.total} lethal damage; the standard character's Damage save is logged separately.`
           : loss
             ? loc`${amount.total} lethal damage: vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`
             : loc`${amount.total} lethal damage: the GC applies it.`,
@@ -559,11 +568,11 @@ async function sufferFire(actor, state, damage, reduction, label, hitContext = {
         }
       : fireDamagePlan(state.fire, taken);
   if (!loss)
-    throw Error(loc`Fire damage was not recorded. Review the character's health and ownership before continuing.`);
+    throw Error(loc`Fire damage was not logged. Review the character's health and ownership before continuing.`);
   const lines = [
     loss?.standard
       ? taken
-        ? loc`${label}: ${taken} fire damage; the standard character's Damage save is recorded separately.`
+        ? loc`${label}: ${taken} fire damage; the standard character's Damage save is logged separately.`
         : loc`${label}: no fire damage remains after defenses.`
       : loc`${label}: ${taken} fire damage, vitality −${loss.vitalityLoss}, wounds −${loss.woundLoss}.`,
     ...(loss?.notes ?? [])
@@ -602,7 +611,28 @@ export async function exposeToFire(actor, options = {}) {
       window: { title: loc`Fire` },
       rejectClose: false,
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${fireSourceFields(actor)}<label>${loc`The fire's current damage`} <input type="number" name="damage" min="1" step="1" required /></label><label>${loc`Temperature (sets the armor-piercing value)`} <select name="band">${FIRE_AP.map(band => `<option value="${band.id}"${band.id === "t1500" ? " selected" : ""}>${Number.isFinite(band.upTo) ? loc`up to ${band.upTo}°F — AP ${band.ap}` : loc`hotter — AP ${band.ap}`}</option>`).join("")}</select></label><label>${loc`Damage reduction left after armor-piercing`} <input type="number" name="reduction" value="0" min="0" step="1" /></label><label><input type="checkbox" name="save" checked /> ${loc`Ten or more points in the square: roll a Reflex save or catch fire`}</label></div>`
+      content: optionsMarkup({
+        fields: [
+          raw(fireSourceFields(actor)),
+          { number: "damage", label: loc`The fire's current damage`, min: 1, step: 1, required: true },
+          {
+            select: "band",
+            label: loc`Temperature (sets the armor-piercing value)`,
+            optionsHtml: raw(
+              FIRE_AP.map(
+                band =>
+                  `<option value="${band.id}"${band.id === "t1500" ? " selected" : ""}>${Number.isFinite(band.upTo) ? loc`up to ${band.upTo}°F — AP ${band.ap}` : loc`hotter — AP ${band.ap}`}</option>`
+              ).join("")
+            )
+          },
+          { number: "reduction", label: loc`Damage reduction left after armor-piercing`, min: 0, step: 1, value: 0 },
+          {
+            check: "save",
+            label: loc`Ten or more points in the square: roll a Reflex save or catch fire`,
+            checked: true
+          }
+        ]
+      })
     });
     if (!input) return null;
     input = {
@@ -722,7 +752,7 @@ export async function rollFireSave(actor, kind, sourceId) {
     try {
       return await rollFireSourceSave(actor, sourceId || fire.sourceId);
     } catch (error) {
-      return refuse(error.message);
+      return refuseOrThrow(error);
     }
   }
   if (!fire) return null;

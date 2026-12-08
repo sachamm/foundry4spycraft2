@@ -1,3 +1,4 @@
+import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Flawless Identity on the Main tab: recording identities and slipping in and out of them (p.209). */
 import { esc } from "../html.mjs";
@@ -16,7 +17,23 @@ export async function editIdentity(actor, id = "") {
   const input = await foundry.applications.api.DialogV2.input({
     window: { title: current ? loc`Edit identity` : loc`New identity` },
     rejectClose: false,
-    content: `<div class="spycraft2-roll-options"><p>${loc`Identities are set when the feat is gained and replaced only during an Intel Phase. Each is documented like a cover identity of Power Rating ${IDENTITY_POWER_RATING} (p.209).`}</p><label>${loc`Name`} <input name="name" maxlength="200" value="${esc(current?.name)}" /></label><label>${loc`Profession focus`} <input name="professionFocus" maxlength="200" value="${esc(current?.professionFocus)}" /></label><label>${loc`Interest`} <input name="interest1" maxlength="200" value="${esc(current?.interests?.[0])}" /></label><label>${loc`Interest`} <input name="interest2" maxlength="200" value="${esc(current?.interests?.[1])}" /></label></div>`
+    content: optionsMarkup({
+      fields: [
+        {
+          note: loc`Identities are set when the feat is gained and replaced only during an Intel Phase. Each is documented like a cover identity of Power Rating ${IDENTITY_POWER_RATING} (p.209).`
+        },
+        raw(`<label>${loc`Name`} <input name="name" maxlength="200" value="${esc(current?.name)}" /></label>`),
+        raw(
+          `<label>${loc`Profession focus`} <input name="professionFocus" maxlength="200" value="${esc(current?.professionFocus)}" /></label>`
+        ),
+        raw(
+          `<label>${loc`Interest`} <input name="interest1" maxlength="200" value="${esc(current?.interests?.[0])}" /></label>`
+        ),
+        raw(
+          `<label>${loc`Interest`} <input name="interest2" maxlength="200" value="${esc(current?.interests?.[1])}" /></label>`
+        )
+      ]
+    })
   });
   if (!input) return null;
   const row = {

@@ -180,6 +180,7 @@ globalThis.game = { user: { isGM: true }, settings: { get: () => false }, i18n: 
 globalThis.foundry = { utils: { escapeHTML: s => String(s) } };
 globalThis.ui = { notifications: { warn: s => ({ warning: s }) } };
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
+await import("../module/apps/actor-prompts/index.mjs");
 test("the real skill entry freezes preparation/rewards and final numeric ranges into the roll receipt without spending resources", async () => {
   const a = new SpycraftActor();
   a.rollCheck = async (formula, data, options) => ({ formula, data, options });
