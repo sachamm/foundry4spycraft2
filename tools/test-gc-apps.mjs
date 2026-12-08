@@ -1867,6 +1867,101 @@ test("two GCs choosing a crash from Manage at once record and roll it once", asy
   await conflicts.manageConflict(id);
 });
 
+test("a crash chosen from Manage is refused when the roles swapped while the dialog was open", async () => {
+  answer(
+    { type: "chase", name: "Ring road", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const id = await conflicts.startConflictDialog();
+  const crashRolls = () => messages.filter(message => /Roll (Courier|Agents)'s crash/.test(message.content)).length;
+  const before = crashRolls();
+  let opened = false,
+    release;
+  const gate = new Promise(resolve => (release = resolve));
+  answer(async () => {
+    opened = true;
+    await gate;
+    return { action: "crash-prey", lead: 5 };
+  });
+  const held = conflicts.manageConflict(id);
+  while (!opened) await new Promise(resolve => setTimeout(resolve, 0));
+  // Another GC's Swap lands while this dialog still shows the Courier as Prey.
+  const open = state.getConflicts()[id];
+  await state.saveConflict(id, {
+    ...open,
+    predator: open.prey,
+    prey: open.predator,
+    swapped: (open.swapped ?? 0) + 1
+  });
+  const swapped = state.getConflicts()[id];
+  release();
+  await held;
+  assert.deepEqual(state.getConflicts()[id], swapped, "the stale crash choice changes nothing");
+  assert.equal(crashRolls(), before);
+  answer({ action: "remove", lead: 0 });
+  await conflicts.manageConflict(id);
+});
+
+test("a vehicle in two chained pairs pays one round of fuel, not two", async () => {
+  answer(
+    { type: "chase", name: "Bridge A", predator: "Agents", prey: "Courier" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const first = await conflicts.startConflictDialog();
+  answer(
+    { type: "chase", name: "Bridge B", predator: "Courier", prey: "Runner" },
+    { lead: 5, p0: 6, q0: 4, p1: 3, q1: 6 }
+  );
+  const second = await conflicts.startConflictDialog();
+  const vehicle = name => ({
+    name,
+    type: "vehicle",
+    uuid: `Actor.${name}`,
+    charges: 0,
+    system: { fuel: { empty: false }, fuelUsed: 0 },
+    async update(change) {
+      this.charges++;
+      this.system.fuelUsed = change["system.fuelUsed"];
+    }
+  });
+  const cars = { "Actor.car": vehicle("car"), "Actor.van": vehicle("van"), "Actor.bike": vehicle("bike") };
+  const previous = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => cars[uuid] ?? previous?.(uuid) ?? null;
+  try {
+    const owe = (id, predator, prey) =>
+      state.saveConflict(id, {
+        ...state.getConflicts()[id],
+        chain: { group: "g1" },
+        chase: { ...(state.getConflicts()[id].chase ?? {}), predator, prey },
+        pendingFuel: { round: 2, sides: ["predator", "prey"] }
+      });
+    // The van chases the bike in one pair and flees the car in the next.
+    await owe(first, "Actor.car", "Actor.van");
+    await owe(second, "Actor.van", "Actor.bike");
+    await Promise.all([conflicts.settleFuel(first), conflicts.settleFuel(second)]);
+    assert.deepEqual(
+      Object.values(cars).map(car => car.charges),
+      [1, 1, 1],
+      "each vehicle is charged once for the round"
+    );
+    assert.equal(state.getConflicts()[first].pendingFuel, undefined);
+    assert.equal(state.getConflicts()[second].pendingFuel, undefined);
+    // The next round charges the shared van again, once.
+    await owe(first, "Actor.car", "Actor.van");
+    await state.saveConflict(first, {
+      ...state.getConflicts()[first],
+      pendingFuel: { round: 3, sides: ["predator", "prey"] }
+    });
+    await conflicts.settleFuel(first);
+    assert.equal(cars["Actor.van"].charges, 2);
+  } finally {
+    await state.saveConflict(first, null);
+    await state.saveConflict(second, null);
+    if (previous) globalThis.fromUuidSync = previous;
+    else delete globalThis.fromUuidSync;
+  }
+});
+
 test("a Strategy or new round chosen while another GC ends the chase does not bring it back", async () => {
   answer(
     { type: "chase", name: "Causeway", predator: "Agents", prey: "Courier" },

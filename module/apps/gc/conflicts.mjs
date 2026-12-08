@@ -513,10 +513,12 @@ export async function advanceConflict(id) {
     if (conflict.step === "outside") {
       const bailOut = bailOutCrash(conflict);
       if (bailOut)
-        return crashSide(id, bailOut, loc` (Bail Out!: Long Gone ends in a crash at the end of the round)`, {
-          step: "outside",
-          round: conflict.round
-        });
+        return crashSide(
+          id,
+          bailOut,
+          loc` (Bail Out!: Long Gone ends in a crash at the end of the round)`,
+          foundAt(conflict)
+        );
       const next = nextRound(conflict),
         state = chaseState(next);
       if (state)
@@ -598,6 +600,9 @@ export const CRASH_QUERY = "spycraft2.conflictCrash";
 const CRASH_TIMEOUT_MS = 30000;
 const crashQueues = new Map();
 
+/** Chained pairs share one queue, so work that reads the whole chain (shared fuel) runs one call at a time. */
+const queueKey = id => getConflicts()[id]?.chain?.group ?? id;
+
 /** Run `work` after every earlier crash call for the same conflict on this client has settled. */
 function queuedCrash(id, work) {
   const run = (crashQueues.get(id) ?? Promise.resolve()).then(work, work);
@@ -618,12 +623,7 @@ function queuedCrash(id, work) {
 async function crashOnce(id, start = null) {
   let conflict = getConflicts()[id];
   if (start) {
-    if (
-      !conflict ||
-      conflict.winner ||
-      conflict.pendingCrash ||
-      (start.expect && (conflict.step !== start.expect.step || conflict.round !== start.expect.round))
-    )
+    if (!conflict || conflict.winner || conflict.pendingCrash || (start.expect && !stillAt(conflict, start.expect)))
       return { conflict: conflict ?? null, ran: false };
     if (!["predator", "prey"].includes(start.side)) throw new Error(loc`Choose Predator or Prey.`);
     conflict = {
@@ -684,6 +684,7 @@ const stillAt = (conflict, expect) =>
   conflict.step === expect.step &&
   conflict.round === expect.round &&
   (conflict.history?.length ?? 0) === expect.turns &&
+  (expect.swapped === undefined || (conflict.swapped ?? 0) === expect.swapped) &&
   (!expect.picks || JSON.stringify(strategyPicks(conflict)) === JSON.stringify(expect.picks));
 
 const strategyPicks = conflict => [conflict.predator?.strategy ?? null, conflict.prey?.strategy ?? null];
@@ -693,7 +694,8 @@ const foundAt = conflict => ({
   step: conflict.step,
   round: conflict.round,
   turns: conflict.history?.length ?? 0,
-  picks: strategyPicks(conflict)
+  picks: strategyPicks(conflict),
+  swapped: conflict.swapped ?? 0
 });
 
 /** One commit pass, against the stored record. */
@@ -724,11 +726,21 @@ async function fuelOnce(id) {
         true
       );
     else {
-      conflict = { ...conflict, pendingFuel: { ...conflict.pendingFuel, started: side } };
-      await saveConflict(id, conflict);
-      const source = chaseSource(conflict.chase?.[side]),
-        actor = source?.kind === "vehicle" ? source.actor : null;
-      if (actor?.system.fuel) await spendFuel(actor, { hours: 0, rounds: 1 });
+      const round = conflict.pendingFuel.round,
+        uuid = conflict.chase?.[side] ?? null,
+        // A vehicle in two chained pairs (Predator of one, Prey of the next) uses one round of fuel, not two.
+        paid = uuid && chargedInChain(id, conflict, round, uuid);
+      if (!paid) {
+        conflict = { ...conflict, pendingFuel: { ...conflict.pendingFuel, started: side } };
+        await saveConflict(id, conflict);
+        const source = chaseSource(uuid),
+          actor = source?.kind === "vehicle" ? source.actor : null;
+        if (actor?.system.fuel) await spendFuel(actor, { hours: 0, rounds: 1 });
+        if (uuid) {
+          const charged = conflict.fuelCharged?.round === round ? conflict.fuelCharged.actors : [];
+          conflict = { ...conflict, fuelCharged: { round, actors: [...charged, uuid] } };
+        }
+      }
     }
     const sides = conflict.pendingFuel.sides.filter(entry => entry !== side);
     conflict = { ...conflict, pendingFuel: sides.length ? { round: conflict.pendingFuel.round, sides } : null };
@@ -736,6 +748,15 @@ async function fuelOnce(id) {
     await saveConflict(id, conflict);
   }
   return { conflict, ran: true };
+}
+
+/** Whether a vehicle's fuel for this round was already charged by this pair or another pair of its chain. */
+function chargedInChain(id, conflict, round, uuid) {
+  const group = conflict.chain?.group;
+  const pairs = group
+    ? Object.values(getConflicts()).filter(entry => entry.chain?.group === group)
+    : [getConflicts()[id] ?? conflict];
+  return pairs.some(entry => entry.fuelCharged?.round === round && entry.fuelCharged.actors.includes(uuid));
 }
 
 /** Settle a saved round's owed fuel through the lead GC's queue. */
@@ -750,7 +771,7 @@ async function onLead(id, payload) {
     if (!answer || answer.error) throw new Error(answer?.error ?? loc`The lead GC did not answer. Try again.`);
     return answer.value;
   }
-  return queuedCrash(id, () => leadWork(id, payload));
+  return queuedCrash(queueKey(id), () => leadWork(id, payload));
 }
 
 /** The lead GC's side of runPendingCrash and commitTransition. Always answers with { value } or { error }. */
@@ -758,7 +779,9 @@ export async function answerCrashQuery({ id, start = null, commit = null, fuel =
   try {
     if (!user?.isGM) throw new Error(loc`Only a GC can resolve a conflict's crash.`);
     if (game.users?.activeGM?.id !== game.user?.id) throw new Error(loc`Another GC now leads. Try again.`);
-    return { value: await queuedCrash(String(id), () => leadWork(String(id), { start, commit, fuel: fuel === true })) };
+    return {
+      value: await queuedCrash(queueKey(String(id)), () => leadWork(String(id), { start, commit, fuel: fuel === true }))
+    };
   } catch (error) {
     return { error: error?.message ?? String(error) };
   }
@@ -934,7 +957,9 @@ export async function manageConflict(id) {
   if (!input) return null;
   try {
     if (input.action === "remove") return saveConflict(id, null);
-    if (input.action.startsWith("crash-")) return crashSide(id, input.action.slice("crash-".length));
+    // The crash is bound to the chase as this dialog showed it: a Swap or step taken meanwhile by another GC refuses it.
+    if (input.action.startsWith("crash-"))
+      return crashSide(id, input.action.slice("crash-".length), "", foundAt(conflict));
     if (input.action.startsWith("photoFinish-")) {
       const side = input.action.slice("photoFinish-".length),
         next = photoFinish(conflict, side);
