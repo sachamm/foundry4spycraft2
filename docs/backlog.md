@@ -53,7 +53,6 @@ These reviews were reopened with the other parked work and remain unfinished at 
 
 | Item | Sources | Current constraints |
 | --- | --- | --- |
-| GC-arbitrated lock as the default | JS-04 part 3, W1 | The arbitrated table lives in one client. Reason kept in the build notes. |
 | Shrinking the agent tabs | CSS-14 (half) | Any reduction must preserve the target sizes covered by B-089. |
 
 ## Manual release acceptance
