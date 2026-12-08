@@ -53,7 +53,6 @@ These reviews were reopened with the other parked work and remain unfinished at 
 
 | Item | Sources | Current constraints |
 | --- | --- | --- |
-| Token roots with `light-dark()`; `@layer` | C5, C7 | Invisible to users and fragile in mixed-theme setups. |
 | Shrinking the agent tabs | CSS-14 (half) | Any reduction must preserve the target sizes covered by B-089. |
 
 ## Manual release acceptance
