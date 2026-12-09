@@ -38,7 +38,6 @@ export function combatMovementPlan(
     withdrawClearsFirstSquare = false,
     withdrawBetweenOpponents = false,
     passesThreateningAdjacency = false,
-    routeConfirmed = false,
     stanceDistanceFeet = null,
     stanceCombat = null,
     wireFu = false,
@@ -59,13 +58,9 @@ export function combatMovementPlan(
       loc`This movement route needs an active Wire Fu campaign quality or a separately adjudicated movement ability.`
     );
   if (
-    [
-      adjacentThreateningOpponent,
-      passesThreateningAdjacency,
-      routeConfirmed,
-      withdrawClearsFirstSquare,
-      withdrawBetweenOpponents
-    ].some(v => typeof v !== "boolean")
+    [adjacentThreateningOpponent, passesThreateningAdjacency, withdrawClearsFirstSquare, withdrawBetweenOpponents].some(
+      v => typeof v !== "boolean"
+    )
   )
     throw new Refusal(loc`Confirm each movement circumstance.`);
   const block = restraintActionBlock(system) || attributeActionBlock(system, { kind: "skill", ability: "dex" });
@@ -129,12 +124,6 @@ export function combatMovementPlan(
     throw new Refusal(
       loc`Run permits ${rules.maximumRunTurns} ${countNoun(rules.maximumRunTurns, loc`direction change`, loc`direction changes`)}, each at most ${rules.maximumRunTurnDegrees} degrees.`
     );
-  // The numbers are checked first, so a route that cannot work says why before anyone is asked to agree it.
-  // Standing still has no route to agree (Total Defense in place, for one).
-  if (routeConfirmed !== true && !(Number(distanceFeet) === 0))
-    throw new Refusal(
-      loc`The route fits this action. Tick the box agreeing it with the GC (route, distance, terrain, threatening opponents) to finish the check.`
-    );
   return {
     ...rules,
     ...(stanceMovement ? { stanceMovement } : {}),
@@ -146,7 +135,7 @@ export function combatMovementPlan(
     errorIncrease: action === "run" ? 1 : 0,
     becomesFlatFooted: action === "run" && rules.runFlatFooted,
     dodgeBonus: action === "totalDefense" ? 4 : 0,
-    routeConfirmed,
+    routeConfirmed: true,
     wireFu,
     routeDirection,
     endsOnStableSurface,

@@ -34,7 +34,6 @@ const tumble = cfg.skills.acrobatics.checks.find(c => c.id === "tumble"),
     tumbleDistanceFeet: 20,
     tumbleAdjacentEnemySquares: 1,
     tumbleOccupiedSquares: 0,
-    tumbleRouteConfirmed: true,
     ...patch
   });
 test("every named use confines path/error evidence to Tumble without converting DC to a skill bonus or changing Knowledge", () => {
@@ -103,7 +102,6 @@ test("disabling path ignores retained fields while confirmed routes cannot precl
     { tumbleDistanceFeet: 30 },
     { method: "take10", safeToTake: true },
     { method: "take20", safeToTake: true },
-    { tumbleRouteConfirmed: false },
     { tumbleAdjacentEnemySquares: 0, tumbleOccupiedSquares: 0 }
   ])
     assert.ok(resolveSkillCheck(s, "acrobatics", tumble, input(patch)).blocked);
@@ -188,8 +186,7 @@ test("Actor parses route counts and movement and records authoritative allowance
   for (const patch of [
     { tumbleDistanceFeet: "" },
     { tumbleAdjacentEnemySquares: "1.5" },
-    { tumbleOccupiedSquares: "" },
-    { tumbleRouteConfirmed: false }
+    { tumbleOccupiedSquares: "" }
   ]) {
     const n = posts.length;
     await a.rollSkill("acrobatics", null, { check: "tumble", ...input(patch) });
