@@ -7,7 +7,7 @@ export function tripAttackContent(key, actor) {
   if (key !== "acrobatics") return "";
   const esc = foundry.utils.escapeHTML;
   return (
-    `<details><summary>${loc`Trip action (attacking)`}</summary><p>${loc`Choose Trip Action above: half action, opposed Acrobatics (Dex), armor check penalty, error +1. Larger gets +4 per Size; target is 1 Size bigger at most.`}</p><p>${loc`My current Size:`} ` +
+    `<details><summary>${loc`Trip action (attacking)`}</summary><p>${loc`Choose Trip Action above: half action, opposed Acrobatics (Dex), armor check penalty, error +1. Larger: +4 per Size; the target may be 1 Size larger at most.`}</p><p>${loc`My current Size:`} ` +
     esc(responseOwnSize(actor?.system) ?? loc`GC review`) +
     `</p><label>${loc`Opposing character`} <select name="tripAttackOpponentUuid"><option value="">${loc`Unrecorded character (manual outcomes)`}</option>` +
     attackCharacterTargetChoices()
