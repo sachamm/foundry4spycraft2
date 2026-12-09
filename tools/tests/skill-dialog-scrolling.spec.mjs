@@ -1769,8 +1769,8 @@ test("Mark lists three independent skill choices and its GC disclosure keeps con
     for (const [i, k] of ["athletics", "drive", "resolve"].entries())
       await page.locator("[name=skill" + (i + 1) + "]").selectOption(k);
     await page.locator("[name=target]").fill("Veteran character");
-    await page.locator("[name=lineOfSightConfirmed]").check();
-    await page.locator("[name=freeActionConfirmed]").check();
+    for (const name of ["lineOfSightConfirmed", "freeActionConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await render(page, 800, disclosure);
     for (const k of record.skills) {
       await page.locator("[name=bonus_" + k + "]").fill("5");
@@ -2854,10 +2854,9 @@ test("Cheap Shot attack and outcome controls keep target, weakness and confirmat
     await render(page, 768);
     await page.locator("[name=cheapShotTargetUuid]").selectOption("Actor.target");
     await page.locator("[name=cheapShotChoice]").selectOption("speed");
-    for (const name of ["eligibleConfirmed", "confirmed"]) {
-      await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
-      await page.locator(`[name=${name}]`).check();
-    }
+    await page.locator("[name=eligibleConfirmed]").scrollIntoViewIfNeeded();
+    await page.locator("[name=eligibleConfirmed]").check();
+    await expect(page.locator("[name=confirmed]")).toHaveCount(0);
     await expect(page.locator("[name=cheapShotChoice] option")).toHaveCount(7);
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -2874,7 +2873,7 @@ test("Cheap Shot attack and outcome controls keep target, weakness and confirmat
   }
 });
 
-test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and timing confirmations reachable at768px", async ({
+test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and timing controls reachable at 768px", async ({
   page
 }) => {
   const previous = content,
@@ -2906,10 +2905,10 @@ test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and
     await render(page, 768);
     await page.locator("[name=trick]").selectOption("remiss");
     await page.locator("[name=opponentUuid]").selectOption("Actor.target");
-    for (const name of ["sameTargetConfirmed", "immediateConfirmed", "attackLegalConfirmed", "legacySourceConfirmed"]) {
-      await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
-      await page.locator(`[name=${name}]`).check();
-    }
+    await page.locator("[name=immediateConfirmed]").scrollIntoViewIfNeeded();
+    await page.locator("[name=immediateConfirmed]").check();
+    for (const name of ["sameTargetConfirmed", "attackLegalConfirmed", "legacySourceConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await expect(page.locator("[name=trick] option")).toHaveCount(2);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
@@ -4655,10 +4654,9 @@ for (const height of [768, 1000])
         await expect(page.locator("[name=sourceMessage] option")).toHaveCount(1);
         if (kind === "attack") {
           await page.locator("[name=weaponId]").selectOption("weapon");
-          for (const key of ["immediateConfirmed", "attackLegalConfirmed"]) {
-            await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-            await page.locator("[name=" + key + "]").check();
-          }
+          await page.locator("[name=immediateConfirmed]").scrollIntoViewIfNeeded();
+          await page.locator("[name=immediateConfirmed]").check();
+          await expect(page.locator("[name=attackLegalConfirmed]")).toHaveCount(0);
         } else {
           await page.locator("[name=confirmed]").check();
           await page.locator("[name=closeUnused]").check();

@@ -8,7 +8,7 @@ import { formDialog, raw } from "./dialog-kit.mjs";
 export async function rollCheapShot(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   let input = options;
-  if (!Object.hasOwn(input, "confirmed")) {
+  if (!Object.hasOwn(input, "cheapShotChoice")) {
     const esc = foundry.utils.escapeHTML;
     input = await formDialog({
       title: loc`Cheap Shot Standard Attack`,
@@ -41,12 +41,7 @@ export async function rollCheapShot(actor, options = {}) {
           optionsHtml: raw(CHEAP_SHOT_CHOICES.map(k => `<option value="${k}">${k.toUpperCase()}</option>`).join(""))
         },
         raw(standardAttackContextContent(actor, { includeCheapShot: false, includeCharacterTarget: false })),
-        { check: "eligibleConfirmed", label: loc`The target has suffered no successful Cheap Shot this scene` },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms this legal Standard Attack, range/line of sight, free action and ammunition costs`
-        }
+        { check: "eligibleConfirmed", label: loc`The target has suffered no successful Cheap Shot this scene` }
       ]
     });
     if (!input) return null;
@@ -67,7 +62,6 @@ export async function rollCheapShot(actor, options = {}) {
         choice: input.cheapShotChoice,
         targetUuid: target.uuid,
         targetName: target.name,
-        confirmed: input.confirmed,
         eligibleConfirmed: input.eligibleConfirmed
       }
     },

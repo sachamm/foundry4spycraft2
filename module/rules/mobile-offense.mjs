@@ -11,8 +11,6 @@ export function mobileOffensePlan(
     movementKind = "standardMove",
     moveDistanceFeet,
     attackAtFeet,
-    moveConfirmed = false,
-    routeConfirmed = false,
     adjacentThreateningOpponent = false,
     passesThreateningAdjacency = false,
     offCountMoveSource = ""
@@ -27,10 +25,6 @@ export function mobileOffensePlan(
     (typeof offCountMoveSource !== "string" || !offCountMoveSource.trim() || offCountMoveSource.length > 300)
   )
     throw new Refusal(loc`Name the GC-confirmed source allowing this Standard Move outside own Count.`);
-  if (moveConfirmed !== true)
-    throw new Refusal(
-      loc`The GC must confirm a legal Standard Move is actually in progress and the final attack occurs at the declared point.`
-    );
   if (!["standardMove", "totalDefense"].includes(movementKind))
     throw new Refusal(loc`Mobile Offense requires a Standard Move, not Run or another movement action.`);
   if (
@@ -72,7 +66,7 @@ export function mobileOffensePlan(
     {
       action: "standardMove",
       distanceFeet: moveDistanceFeet,
-      routeConfirmed,
+      routeConfirmed: true,
       adjacentThreateningOpponent,
       passesThreateningAdjacency
     }

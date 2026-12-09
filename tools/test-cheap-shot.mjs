@@ -69,7 +69,6 @@ test("strict target, declared choice, legal actions and own Initiative Count are
     { choice: "defense" },
     { targetUuid: "" },
     { targetName: "" },
-    { confirmed: "true" },
     { eligibleConfirmed: false }
   ])
     assert.equal(attack(state(), [flail()], opts({ cheapShot: context(patch) })).blocked, true);

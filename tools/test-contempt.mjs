@@ -28,11 +28,9 @@ const clock = () => ({ id: "combat", started: true, round: 1, turn: 1, combatant
   input = () => ({
     weaponId: "gun",
     targetUuid: "Actor.target",
-    targetStandardConfirmed: true,
-    attackLegalConfirmed: true,
     distanceFeet: 5
   });
-test("Contempt requires Career Level6, the standard-character classification and own Count; standard animals qualify only with GC confirmation", () => {
+test("Contempt requires Career Level6, the standard-character classification and own Count; standard animals qualify", () => {
   for (const npcType of ["standard", "animal"])
     assert.equal(plan(sys(), clock(), { ...target(), npcType }, input()).targetType, npcType);
   for (const patch of [
@@ -43,8 +41,6 @@ test("Contempt requires Career Level6, the standard-character classification and
     { uuid: "" }
   ])
     assert.throws(() => plan(sys(), clock(), { ...target(), ...patch }, input()));
-  for (const patch of [{ targetStandardConfirmed: false }, { attackLegalConfirmed: false }])
-    assert.throws(() => plan(sys(), clock(), target(), { ...input(), ...patch }));
   assert.throws(() => plan({ ...sys(), level: 5 }, clock(), target(), input()));
   assert.throws(() => plan({ ...sys(), activeFeatNames: [] }, clock(), target(), input()));
   assert.throws(() => plan(sys(), { ...clock(), turn: 0 }, target(), input()));

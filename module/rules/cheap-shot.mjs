@@ -51,7 +51,6 @@ export function cheapShotPlan(
     typeof context.targetName !== "string" ||
     !context.targetName.trim() ||
     context.targetName.length > 200 ||
-    context.confirmed !== true ||
     context.eligibleConfirmed !== true
   )
     return reject(
