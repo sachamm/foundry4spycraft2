@@ -339,7 +339,7 @@ export async function manageAnalysisTasks(a, options = {}) {
                 note: loc`Frozen stress die: ${review.transaction?.settled?.taskPressurePreparation?.raw ?? loc`not yet rolled`}. ${review.transaction?.hasRolled ? loc`Keep resumes this exact die; it cannot be rerolled.` : loc`No stress die has been retained yet.`} Stress is applied through Health separately.`
               },
               { text: "reason", label: loc`Reason` },
-              { check: "confirmed", label: loc`I checked the card and confirmed the final task progress` }
+              { check: "confirmed", label: loc`Card checked; final task progress confirmed` }
             ]
           }
         ]

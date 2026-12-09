@@ -300,7 +300,7 @@ const parts = [
                 {
                   check: "hideActionConfirmed",
                   agreed: true,
-                  label: loc`I take the legal action required for this Hide check (normally one full action)`
+                  label: loc`Take the legal action required for Hide (normally one full action)`
                 }
               ]
             }
@@ -427,7 +427,7 @@ const parts = [
     () => `</details>
           <details><summary>${loc`Required gear and kits`}</summary>
             <label>${loc`Required gear`} <select name="gearStatus"><option value="unknown">${loc`Confirm for Gear / Gear Only checks`}</option><option value="available">${loc`All required gear is available`}</option><option value="missing">${loc`Required gear is missing`}</option></select></label>
-            <label><input type="checkbox" name="kitAtLocation" /> ${loc`I am at the selected non-portable kit’s logged location`}</label>
+            <label><input type="checkbox" name="kitAtLocation" /> ${loc`At the selected non-portable kit’s logged location`}</label>
             <label>${loc`Gear being used`} <select name="gearItem"><option value="">${loc`None`}</option>`
   ],
   [
@@ -512,7 +512,7 @@ const parts = [
             <label><input type="checkbox" name="oneHanded" /> ${loc`Only one hand available for this Hands-On check`}</label>
             <label><input type="checkbox" name="noSharedLanguage" /> ${loc`No shared language or relevant local tongue for this Language check`}</label>
             <label><input type="checkbox" name="bound" /> ${loc`Additional bound condition for this check`}</label>
-            <label><input type="checkbox" name="conveyingMessage" /> ${loc`Innuendo: I am conveying a message (adds Hands-On)`}</label>
+            <label><input type="checkbox" name="conveyingMessage" /> ${loc`Innuendo: conveying a message (adds Hands-On)`}</label>
             <label>${loc`Ambush preparation (Tactics/Ambush only)`} <select name="ambushPreparation"><option value="slow">${loc`Slow: 10 minutes, no quick-check error increase`}</option><option value="quick">${loc`Quick: 1 minute, error range +2`}</option></select></label>
             <label>${loc`Ambush role`} <select name="ambushRole"><option value="">${loc`Unspecified`}</option><option value="leader">${loc`Leader`}</option><option value="helper">${loc`Helper`}</option></select></label>
             <label>${loc`Method`} <select name="method"><option value="roll">${loc`Roll`}</option><option value="take10">${loc`Take 10`}</option><option value="take20">${loc`Take 20`}</option></select></label>
@@ -721,7 +721,7 @@ const parts = [
                 {
                   check: "coverIdentityConfirmed",
                   agreed: "usingCoverIdentity=on",
-                  label: loc`The GC confirms I am using this cover identity for this Bluff check`
+                  label: loc`The GC confirms you are using this cover identity for this Bluff check`
                 }
               ]
             }
@@ -766,7 +766,7 @@ const parts = [
             <label><input type="checkbox" name="requiresHearing" /> ${loc`The GC confirms this check requires hearing`}</label>
             <label><input type="checkbox" name="targetCharacter" /> ${loc`Night Training: this check targets a character`}</label>
             <label>${loc`Distance to that character (ft., Night Training)`} <input name="distanceFeet" type="number" min="0" step="any" /></label>
-            <label><input type="checkbox" name="scentUsable" /> ${loc`I can rely on scent for this Tracking check (Improved scent)`}</label>
+            <label><input type="checkbox" name="scentUsable" /> ${loc`Relying on scent for Tracking (Improved scent)`}</label>
             <label>${loc`Fog/smoke`} <select name="obscurant"><option value="">${loc`Unspecified`}</option><option value="fog">${loc`Fog`}</option><option value="smoke">${loc`Smoke`}</option></select></label>
             <label>${loc`Fog/smoke density`} <select name="obscurantDensity"><option value="">${loc`Unspecified`}</option>`
   ],
@@ -824,7 +824,7 @@ const parts = [
   [
     810,
     () => `</select></label>
-            <label><input type="checkbox" name="underwater" /> ${loc`I am underwater (general check penalty; Aquatic Training circumstances)`}</label>
+            <label><input type="checkbox" name="underwater" /> ${loc`Underwater (general check penalty; Aquatic Training circumstances)`}</label>
             <label><input type="checkbox" name="navigating" /> ${loc`This check is made to navigate`}</label>
             <label><input type="checkbox" name="naturalSurface" /> ${loc`This footing/climbing check uses a natural surface`}</label>
             <label><input type="checkbox" name="hearingCheck" /> ${loc`This Notice check uses hearing (Swamp Training)`}</label>
@@ -852,7 +852,7 @@ const parts = [
             <label>${loc`Hours of rain/snow since tracks were left`} <input type="number" name="trackingWeatherHours" min="0" step="any" value="0" /></label>
             <label><input type="checkbox" name="trackingLargeGroup" /> ${loc`Target group has more than three characters`}</label>
             <label>${loc`Tracking pace`} <select name="trackingPace"><option value="half">${loc`Up to half Speed`}</option><option value="full">${loc`Up to full Speed`}</option><option value="faster">${loc`Faster than full Speed`}</option></select></label>
-            <label><input type="checkbox" name="followingPhysicalTrail" /> ${loc`I am following a physical trail (Tracking Mastery surprise bonus)`}</label>
+            <label><input type="checkbox" name="followingPhysicalTrail" /> ${loc`Following a physical trail (Tracking Mastery surprise bonus)`}</label>
           `
   ],
   [
@@ -860,7 +860,7 @@ const parts = [
     () => `</details>
           <details><summary>${loc`Nest — Sniper Perfect Killer`}</summary>
             <label><input type="checkbox" name="nest" /> ${loc`Substitute Tactics skill bonus for Hide to avoid being spotted`}</label>
-            <label><input type="checkbox" name="nestHalfCoverConfirmed" /> ${loc`I benefit from at least half cover and this check avoids being spotted`}</label>
+            <label><input type="checkbox" name="nestHalfCoverConfirmed" /> ${loc`Half cover or better; avoiding detection`}</label>
             <label>${loc`Tactics attribute`} <select name="nestAbility"><option value="">${loc`Tactics default`}</option><option value="wis">${loc`WIS`}</option><option value="cha">${loc`CHA`}</option></select></label>
           `
   ],

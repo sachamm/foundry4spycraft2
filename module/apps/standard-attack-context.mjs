@@ -21,13 +21,13 @@ const booleanFields = {
   },
   targetFlanked: "I am flanking this opponent; position, ready weapon and Reach/CQB requirements are met",
   get targetPinnedAdjacent() {
-    return loc`The target is pinned and I am adjacent`;
+    return loc`Target is pinned and adjacent`;
   },
   get targetCrouchedNonAdjacent() {
-    return loc`The target is crouched and I am not adjacent`;
+    return loc`Target is crouched, not adjacent`;
   },
   get targetProneNonAdjacent() {
-    return loc`The target is prone and I am not adjacent`;
+    return loc`Target is prone, not adjacent`;
   },
   get targetVulnerable() {
     return loc`The target is vulnerable against this attack`;
@@ -58,7 +58,7 @@ export function meleeFireContextContent(input = {}) {
     raw(loc`Ranged fire and melee`),
     raw(`</legend>`),
     raw(
-      `<label><input name="firingOutOfMelee" type="checkbox"${input.firingOutOfMelee === true ? " checked" : ""} /> ${loc`I am engaged in melee while making this ranged attack (out of melee)`}</label>`
+      `<label><input name="firingOutOfMelee" type="checkbox"${input.firingOutOfMelee === true ? " checked" : ""} /> ${loc`Attacker is engaged in melee (firing out of melee)`}</label>`
     ),
     raw(
       `<label><input name="firingIntoMelee" type="checkbox"${input.firingIntoMelee === true ? " checked" : ""} /> ${loc`My target is engaged in melee (into melee)`}</label>`
@@ -416,7 +416,7 @@ export function meleeTrickContent(actor, input = {}) {
         },
         {
           check: "spearChargeMovementCompleted",
-          label: loc`I completed this movement immediately before this attack as part of its full action`
+          label: loc`Movement completed immediately before this attack`
         }
       ]
     },

@@ -35,7 +35,7 @@ export async function activateCombatExpertise(actor, options = {}) {
           step: "1",
           value: "1"
         },
-        { check: "confirmed", label: loc`I take this free action and accept the penalty for the full round` }
+        { check: "confirmed", label: loc`Take free action and accept full-round penalty` }
       ]
     });
     if (!input) return null;

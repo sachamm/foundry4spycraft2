@@ -218,7 +218,7 @@ export async function correctSilverTongueVictory(source, id, options = {}) {
             note: loc`Cancel this erroneous victory and remove only its remaining Wisdom damage. All original damage and recovery history remains logged; unrelated sources stay intact.`
           },
           { text: "reason", label: loc`Reason`, maxlength: 200, required: true },
-          { check: "confirmed", label: loc`I confirm this victory or target was erroneous` }
+          { check: "confirmed", label: loc`Confirm this victory or target was erroneous` }
         ]
       })
     });

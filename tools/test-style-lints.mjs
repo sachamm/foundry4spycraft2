@@ -59,9 +59,14 @@ for (const [name, pattern] of Object.entries(HARD))
 // Old text still to be reworded (backlog B-155 to B-158). Lower a cap whenever its count falls.
 const RATCHET = {
   "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 0],
-  "the first person": [/^I |I am/, 88],
+  // Only the four strings naming the "I Can Swim" feat remain.
+  "the first person": [/^I |I am/, 4],
   "more than 160 characters": [/^.{161,}$/s, 360]
 };
+test("no non-feat user-facing string uses the first person (B-104)", () => {
+  const found = hits(/^I |I am/).filter(([, value]) => !/^I Can Swim\b/.test(value));
+  assert.equal(found.length, 0, `${found.length} found:${sample(found)}`);
+});
 test("no string in lang/en.json has more than 160 characters", () => {
   const found = Object.entries(en).filter(([, value]) => /^.{161,}$/s.test(value));
   assert.equal(found.length, 0, `${found.length} found:${sample(found)}`);

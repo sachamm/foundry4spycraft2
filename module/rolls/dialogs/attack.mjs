@@ -20,9 +20,9 @@ const parts = [
       fieldsMarkup([
         {
           check: "targetFlanked",
-          label: loc`I am flanking this opponent with this attack, satisfying the applicable position, ready-weapon and Reach/CQB requirements (p.341)`
+          label: loc`Flanking this opponent (position, ready weapon and Reach/CQB requirements met, p.341)`
         },
-        { check: "targetPinnedAdjacent", label: loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)` },
+        { check: "targetPinnedAdjacent", label: loc`Target is pinned and adjacent (+4 melee/unarmed attack)` },
         actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter") && {
           check: "targetAnimal",
           label: loc`This attack targets an animal (Scout Game Hunter, p.43)`

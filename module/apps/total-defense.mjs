@@ -46,7 +46,7 @@ export async function takeTotalDefense(actor, options = {}) {
             label: loc`The GC confirms the route, counted distance, terrain and threatening opponents (only when moving)`,
             agreed: true
           },
-          { check: "actionConfirmed", label: loc`I spend the available full action for Total Defense`, checked: true }
+          { check: "actionConfirmed", label: loc`Spend full action for Total Defense`, checked: true }
         ]
       })
     });

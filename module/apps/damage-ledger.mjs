@@ -52,7 +52,7 @@ export async function reviewDamageLedger(actor, options = {}) {
           { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
           {
             check: "confirmed",
-            label: loc`I checked both totals; this does not heal or remove conditions automatically`
+            label: loc`Totals checked (no automatic healing or condition removal)`
           }
         ]
       })

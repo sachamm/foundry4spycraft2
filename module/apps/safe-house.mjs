@@ -133,7 +133,7 @@ export async function placeSafeHouse(actor, id, options = {}) {
               : `<label><input name="nearestCityConfirmed" type="checkbox" /> ${loc`This is the nearest city with 10,000+ people`}</label>`
           ),
           { check: "natureConfirmed", label: loc`The home matches the listed Lifestyle tier` },
-          { check: "gcConfirmed", label: loc`I confirm the exact location and description`, required: true }
+          { check: "gcConfirmed", label: loc`Confirm exact location and description`, required: true }
         ]
       })
     });

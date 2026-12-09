@@ -312,7 +312,7 @@ export async function reviewCriticalInjury(actor, id, options = {}) {
             `<label>${loc`Verified original die`} <input name="dieResult" type="number" min="1" max="${plan.die}" step="1" /></label>`
           ),
           { text: "resolution", label: loc`Recovery evidence / GC adjudication` },
-          { check: "confirmed", label: loc`I confirm this recovered original result` }
+          { check: "confirmed", label: loc`Confirm this recovered original result` }
         ]
       })
     });

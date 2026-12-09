@@ -73,7 +73,7 @@ export async function takeCombatInstincts(actor, options = {}) {
           label: loc`The GC confirms the selected attack targeted this character`
         },
         { check: "adjacentConfirmed", label: loc`That opponent is adjacent` },
-        { check: "notFlatFootedConfirmed", label: loc`I was not flat-footed when that attack missed` },
+        { check: "notFlatFootedConfirmed", label: loc`Not flat-footed when that attack missed` },
         {
           check: "immediateConfirmed",
           label: loc`This is the immediate reaction to that miss against that same opponent`

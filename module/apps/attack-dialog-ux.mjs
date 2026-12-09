@@ -115,7 +115,7 @@ export function enhanceAttackDialog(_event, dialog) {
     ["targetFlanked", loc`Flanking this opponent`],
     ["targetPinnedAdjacent", loc`Adjacent to a pinned target`],
     ["targetAnimal", loc`Animal target`],
-    ["firingOutOfMelee", loc`I am engaged in melee`],
+    ["firingOutOfMelee", loc`Attacker is engaged in melee`],
     ["firingIntoMelee", loc`Target is engaged in melee`]
   ])
     briefOption(advanced, name, caption);

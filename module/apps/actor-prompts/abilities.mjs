@@ -188,7 +188,7 @@ registerActorPrompts({
           ]).flat(),
           {
             check: "intelPhaseConfirmed",
-            label: loc`I choose these during the current mission’s Intel Phase`,
+            label: loc`Chosen during the current mission’s Intel Phase`,
             required: true
           }
         ]
@@ -264,7 +264,7 @@ registerActorPrompts({
           ),
           {
             check: "freeActionConfirmed",
-            label: loc`I spend the required free action (during my initiative if in combat)`,
+            label: loc`Spend free action (during your initiative in combat)`,
             required: true
           }
         ]
@@ -292,7 +292,7 @@ registerActorPrompts({
           },
           {
             check: "freeActionConfirmed",
-            label: loc`I spend the required free action (during my initiative if in combat)`,
+            label: loc`Spend free action (during your initiative in combat)`,
             required: true
           }
         ]
@@ -310,7 +310,7 @@ registerActorPrompts({
           raw(
             `<label>${loc`Attribute`} <select name="ability"><option value="dex">${loc`Dexterity`}</option><option value="int">${loc`Intelligence`}</option><option value="wis">${loc`Wisdom`}</option></select></label>`
           ),
-          { check: "confirmed", label: loc`I activate Mental Leap now (during my initiative if in combat)` }
+          { check: "confirmed", label: loc`Activate Mental Leap now (on your initiative in combat)` }
         ]
       })
     }),
@@ -334,7 +334,7 @@ registerActorPrompts({
           },
           {
             check: "freeActionConfirmed",
-            label: loc`I end this effect as a free action during my initiative (if in combat)`,
+            label: loc`End as a free action (on your initiative in combat)`,
             required: true
           },
           {
@@ -462,7 +462,7 @@ registerActorPrompts({
           ),
           {
             check: "freeActionConfirmed",
-            label: loc`I spend the free action before this skill check (during my initiative if in combat)`,
+            label: loc`Spend free action before this check`,
             required: true
           }
         ]
@@ -484,7 +484,7 @@ registerActorPrompts({
           },
           {
             check: "fullActionConfirmed",
-            label: loc`I spend the required full action (during my initiative if in combat)`,
+            label: loc`Spend full action (during your initiative in combat)`,
             required: true
           }
         ]
@@ -504,7 +504,7 @@ registerActorPrompts({
             label: loc`Feat`,
             optionsHtml: raw(choices.map(i => `<option value="${esc(i._id)}">${esc(i.name)}</option>`).join(""))
           },
-          { check: "freeActionConfirmed", label: loc`I spend the required free action`, required: true }
+          { check: "freeActionConfirmed", label: loc`Spend the required free action`, required: true }
         ]
       })
     }),

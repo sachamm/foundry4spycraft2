@@ -101,7 +101,7 @@ export function combatStanceContent(actor) {
           ? `<label>${loc`Total distance already moved this round (ft.; required for a stance with a movement cap)`} <input name="roundMovementFeet" type="number" min="${movement.feet}" step="any" value="${movement.feet}" /></label><label><input data-sc2-agreed name="roundMovementConfirmed" type="checkbox" /> ${loc`The GC confirms this total includes all movement earlier in this round`}</label>`
           : ""
       ),
-      { check: "halfActionConfirmed", label: loc`I spend one half action to enter this stance`, required: true },
+      { check: "halfActionConfirmed", label: loc`Spend one half action to enter this stance`, required: true },
       { check: "legalConfirmed", label: loc`This stance action is legal now`, agreed: true }
     ]
   });

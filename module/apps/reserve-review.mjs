@@ -78,9 +78,9 @@ export async function reviewReserveTransaction(actor, options = {}) {
         { text: "resolution", label: loc`GC explanation` },
         {
           check: "fundersSettled",
-          label: loc`I reviewed and settled every funder separately; these balances do not change their action dice`
+          label: loc`Every funder settled separately (action dice unchanged)`
         },
-        { check: "confirmed", label: loc`I confirm these final Reserve balances and the acquisition disposition` }
+        { check: "confirmed", label: loc`Confirm final Reserve balances and acquisition disposition` }
       ])
     });
     if (!input) return null;

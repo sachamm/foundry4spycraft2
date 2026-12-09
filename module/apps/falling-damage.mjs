@@ -271,7 +271,7 @@ export async function resolveFallingDamage(actor, message, options = {}) {
                 },
                 { text: "actualDice", label: loc`D6 results (comma separated)`, required: true },
                 { text: "note", label: loc`GC review note`, required: true },
-                { check: "confirmed", label: loc`I reviewed the result and these dice` }
+                { check: "confirmed", label: loc`Result and dice reviewed` }
               ]
             })
           });

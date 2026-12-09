@@ -12,7 +12,7 @@ const parts = [
   [
     10,
     () => `<div class="spycraft2-roll-options">
-        <label>${loc`Question or task`} <input name="topic" /></label><label><input name="underwater" type="checkbox" /> ${loc`I am underwater (standard skill-check penalty)`}</label>
+        <label>${loc`Question or task`} <input name="topic" /></label><label><input name="underwater" type="checkbox" /> ${loc`Underwater (standard skill-check penalty)`}</label>
         <label>${loc`GC-selected relevant skill`} <select name="skill">`
   ],
   [

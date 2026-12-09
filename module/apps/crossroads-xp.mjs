@@ -80,7 +80,7 @@ async function reviewCrossroads(actor, options, sessionMode) {
         )
         .join(
           ""
-        )}</select></label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${sessionMode ? loc`I checked which title benefit this session may use` : loc`I checked when the title was earned and which title benefit this mission may use`}</label></div>`
+        )}</select></label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${sessionMode ? loc`Checked which title benefit this session may use` : loc`Checked title timing and mission benefit eligibility`}</label></div>`
     });
     if (!input) return null;
   }
@@ -170,7 +170,7 @@ export async function completeCrossroads(actor, options = {}) {
             `<label>${loc`Crossroads Subplot`} <select name="index" required><option value="">${loc`Choose the completed Crossroads`}</option>${choices.map(row => `<option value="${row.index}"${row.error ? " disabled" : ""}>${esc(row.label)}${row.error ? ` — ${esc(row.error)}` : ""}</option>`).join("")}</select></label>`
           ),
           { text: "note", label: loc`GC completion note`, maxlength: 500, required: true },
-          { check: "confirmed", label: loc`I confirmed completion and the requirements when this Crossroads began` }
+          { check: "confirmed", label: loc`Completion and starting requirements confirmed` }
         ]
       })
     });

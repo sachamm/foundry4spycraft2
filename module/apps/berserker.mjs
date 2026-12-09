@@ -25,7 +25,7 @@ export async function enterBerserkerRage(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Berserker rage` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Rage for ${tier.duration} rounds: Strength and Constitution +${tier.bonus}, enraged. Afterwards you are ${tier.after} for as many minutes as you raged (pp.183–184).`}</p><label><input name="actionConfirmed" type="checkbox" /> ${loc`I spend a full action to enter the rage`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Rage for ${tier.duration} rounds: Strength and Constitution +${tier.bonus}, enraged. Afterwards you are ${tier.after} for as many minutes as you raged (pp.183–184).`}</p><label><input name="actionConfirmed" type="checkbox" /> ${loc`Spend a full action to enter the rage`}</label></div>`
     });
     if (!input) return null;
   }
