@@ -895,14 +895,31 @@ test("reopening checks eligibility before asking for a reason", async () => {
   assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined, "nothing was marked");
 });
 
-test("a failed flat-footed restore leaves the hit finalized and unmarked", async () => {
+test("a failed flat-footed restore keeps the mark and hands the condition to the GC", async () => {
   const ctx = await finalizedHit({ flatFooted: true });
   ctx.npc.createEmbeddedDocuments = async () => {
     throw Error("effect write failed");
   };
-  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }));
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }), /Set it by hand/);
   assert.ok(ctx.attack.flags.spycraft2.gcPostHitDefense, "still finalized");
-  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined);
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening.flatFootedByHand, true, "kept for the GC");
+  const warnings = [];
+  ui.notifications.warn = text => warnings.push(text);
+  const reopened = await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(reopened.state, "pending");
+  assert.match(warnings.join(" "), /flat-footed again/);
+});
+
+test("reopening clears a damage ledger that only holds cancelled rolls", async () => {
+  const ctx = await finalizedHit();
+  ctx.attacker.flags = {
+    spycraft2: { attackDamageHits: { [ctx.attack.id]: { legacyUsed: 0, slots: [{ state: "cancelled" }] } } }
+  };
+  ctx.attacker.update = async function (change) {
+    patchDoc(this, change);
+  };
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(ctx.attacker.flags.spycraft2.attackDamageHits[ctx.attack.id], undefined);
 });
 
 test("a reopening cut off part-way blocks new damage and resumes on the next try", async () => {

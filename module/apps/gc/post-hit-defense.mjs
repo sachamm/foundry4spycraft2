@@ -20,7 +20,7 @@ import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { sameValues } from "../../rules/equal.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { applyUndo, postUndo } from "../undo.mjs";
-import { assertDamageNotStarted } from "../../documents/actor/damage-hits.mjs";
+import { assertDamageNotStarted, damageHitCount } from "../../documents/actor/damage-hits.mjs";
 import { countClaims, undoCountShift, releaseCountShift } from "../../documents/actor/count-shifts.mjs";
 import { turnStartedSince } from "../flat-footed-delivery.mjs";
 import { deliverNpcDefenseDie, writeNpcDefenseDelivery, recoverNpcDefense } from "./npc-defense.mjs";
@@ -529,7 +529,11 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   const ffUndo = [...(game.messages ?? [])].find(
     m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attack.uuid && !m.flags?.spycraft2?.undo?.done
   );
-  if (ffUndo && turnStartedSince(initialSnapshot.turnMark, npc))
+  if (initialCheck.npcDefenseReopening?.flatFootedByHand)
+    globalThis.ui?.notifications?.warn(
+      loc`Check that ${npc.name} is flat-footed again: restoring it failed on an earlier try.`
+    );
+  else if (ffUndo && turnStartedSince(initialSnapshot.turnMark, npc))
     globalThis.ui?.notifications?.warn(
       loc`${npc.name} has had a turn since the hit, so flat-footed is not put back. If that turn was skipped, use the hit's Undo card.`
     );
@@ -538,6 +542,12 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     try {
       restored = await applyUndo(ffUndo);
     } catch (error) {
+      // Undo marks its card done before it writes, so a failed write cannot simply be retried from that card. Keep
+      // the reopening mark and hand the condition to the GC rather than pass over it on the next try.
+      if (ffUndo.flags?.spycraft2?.undo?.done) {
+        await attack.update({ "flags.spycraft2.npcDefenseReopening.flatFootedByHand": true });
+        throw Error(loc`Flat-footed could not be put back on ${npc.name}. Set it by hand, then reopen again.`);
+      }
       await unmark();
       throw error;
     }
@@ -566,6 +576,10 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       const reopened = reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason });
       const update = reopenUpdate(check, check.npcDefenseFinalized, reopened);
       Object.assign(update, Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseReopening")]));
+      // A damage roll opened and cancelled before reopening leaves a ledger on the old Defense; with no hit used
+      // it can go, so the corrected attack reserves damage afresh.
+      if (damageHitCount(attacker, attack) === 0)
+        await attacker.update(Object.fromEntries([deletionEntry(`flags.spycraft2.attackDamageHits.${attack.id}`)]));
       await attack.update(update);
       return reopened;
     },
