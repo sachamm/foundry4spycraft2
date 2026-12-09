@@ -176,7 +176,7 @@ test("target picker rejects self, foreign documents, unseen targets and changed 
     {}
   );
 });
-test("manual named opponent remains available only with adjacency/Size/half-action confirmations", async () => {
+test("manual named opponent remains available only with adjacency and Size given", async () => {
   const a = actor(),
     m = await roll(a, { tripAttackOpponentUuid: "", tripAttackOpponentName: "GC-reviewed unrecorded adversary" });
   assert.equal(m.flags.spycraft2.tripAttack.opponentUuid, "");

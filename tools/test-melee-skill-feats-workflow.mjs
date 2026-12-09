@@ -53,9 +53,7 @@ const trip = tripDefenseSkillChecks("acrobatics", [])[0],
     ...ordinary,
     bullRushOpponentName: "Rusher",
     bullRushSizeDifference: 0,
-    bullRushIncomingConfirmed: true,
-    bullRushOnFootConfirmed: true,
-    bullRushContactConfirmed: true
+    bullRushOnFootConfirmed: true
   },
   jump = cfg.skills.acrobatics.checks.find(c => c.id === "jump");
 test("live skill arithmetic applies all six exact gear bonuses once and combines competing gear sources by maximum", () => {

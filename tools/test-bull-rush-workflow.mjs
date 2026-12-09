@@ -36,9 +36,7 @@ const response = bullRushDefenseSkillChecks("athletics", [])[0],
     ...ordinary,
     bullRushOpponentName: "Rushing opponent",
     bullRushSizeDifference: 0,
-    bullRushIncomingConfirmed: true,
     bullRushOnFootConfirmed: true,
-    bullRushContactConfirmed: true,
     ...patch
   });
 test("all ordinary named uses and Knowledge ignore retained Bull Rush fields and receive no source bonus or marker", () => {
@@ -98,7 +96,6 @@ test("ordinary response forces STR before real All According to Plan, keeps Armo
   for (const patch of [
     { method: "take10", safeToTake: true },
     { method: "take20", safeToTake: true },
-    { bullRushContactConfirmed: false },
     { bullRushOnFootConfirmed: false },
     { bullRushSizeDifference: 2 }
   ])
@@ -179,15 +176,15 @@ test("Actor exposes the on-foot response, parses Size and records class/Size rat
     { bullRushSizeDifference: "" },
     { bullRushSizeDifference: "1.5" },
     { bullRushOnFootConfirmed: false },
-    { bullRushContactConfirmed: "true" }
+    { bullRushOnFootConfirmed: "true" }
   ]) {
     const n = posts.length;
     await a.rollSkill("athletics", null, { check: "resist-bull-rush", ...input(patch) });
     assert.equal(posts.length, n);
   }
 });
-test("RNG source gain/loss, own Size, declared Size difference or contact drift rejects without posting", async () => {
-  for (const change of ["gain", "loss", "size", "difference", "contact"]) {
+test("RNG source gain/loss, own Size, declared Size difference or on-foot drift rejects without posting", async () => {
+  for (const change of ["gain", "loss", "size", "difference", "onFoot"]) {
     const a = new SpycraftActor(),
       request = { check: "resist-bull-rush", ...input() };
     if (change === "gain") a.system.classOptionSelections = [];
@@ -198,7 +195,7 @@ test("RNG source gain/loss, own Size, declared Size difference or contact drift 
       if (change === "loss") a.system.classOptionSelections = [];
       if (change === "size") a.system.size = "Small";
       if (change === "difference") request.bullRushSizeDifference = 1;
-      if (change === "contact") request.bullRushContactConfirmed = false;
+      if (change === "onFoot") request.bullRushOnFootConfirmed = false;
     };
     await assert.rejects(a.rollSkill("athletics", null, request), /changed/);
     assert.equal(posts.length, 0, change);
