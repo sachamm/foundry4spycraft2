@@ -6,6 +6,7 @@ import { DISARM_SIZES } from "./disarm.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** p.354; user-confirmed ruling: borrow only Maneuver's skill/attribute, not its named-check benefits. */
 export const CONVEYANCE_BULL_RUSH_PROFILES = {
   acrobatics: {
@@ -228,9 +229,9 @@ export function validateConveyanceBullRushProof(
       attributeSubstitution.ability === "int" &&
       (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : base))
-    throw Error(loc`The conveyance Bull Rush attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The conveyance Bull Rush attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The conveyance Bull Rush declaration, operator condition or Initiative Count changed before posting.`
     );
 }

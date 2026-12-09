@@ -16,6 +16,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { criticalPlan } from "./criticals.mjs";
 import { availableThreatBonusPools } from "./bonus-pools.mjs";
 import { shakenActionDieCost } from "./shaken.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const MELEE = ["blunt", "exoticBlunt", "edged", "exoticEdged"];
 const HURLED = ["hurled", "exoticHurled", "explosives"];
@@ -212,7 +213,7 @@ export function criticalFundingReason(system, check, { message, periods } = {}) 
 export function applyCriticalChoice(check, input = {}) {
   if (!input.preset) return input;
   const choice = criticalEffectChoices(check, input.kind).find(c => c.id === input.preset);
-  if (!choice) throw new Error(loc`That ready-made effect does not apply to this result.`);
+  if (!choice) throw new Refusal(loc`That ready-made effect does not apply to this result.`);
   const extra = String(input.effect ?? "").trim();
   return {
     ...input,

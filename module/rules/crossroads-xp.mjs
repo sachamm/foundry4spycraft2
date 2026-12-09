@@ -1,5 +1,6 @@
 import { TABLES } from "./tables.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const titles = TABLES.crossroads;
 const keys = Object.keys(titles).sort((a, b) => titles[a].level - titles[b].level);
 export const crossroadsMissionKey = mission => encodeURIComponent(String(mission)).replaceAll(".", "%2E");
@@ -9,9 +10,9 @@ const valid = title => title === "" || (typeof title === "string" && Object.hasO
 export function ownedCrossroadsTitle(system) {
   const title = system.crossroadsTitle ?? "";
   if (title && system.classLevels && Object.values(system.classLevels).reduce((sum, n) => sum + n, 0) !== system.level)
-    throw Error(loc`Review the character's class progression before applying Crossroads title benefits.`);
+    throw new Refusal(loc`Review the character's class progression before applying Crossroads title benefits.`);
   if (!valid(title) || (title && (!Number.isSafeInteger(system.level) || system.level < titles[title].level)))
-    throw Error(loc`Review the character's GC-confirmed Crossroads title and minimum career level.`);
+    throw new Refusal(loc`Review the character's GC-confirmed Crossroads title and minimum career level.`);
   return title;
 }
 
@@ -25,7 +26,7 @@ export function crossroadsMissionXPPolicy(
   const base = { version: 1, mission: String(mission), actorUuid, ownedTitle };
   if (!percent) return { ...base, eligibleTitle: null, percent: 0, source: "no-xp-difference", needsReview: false };
   if (typeof actorUuid !== "string" || !actorUuid)
-    throw Error(loc`Identify the character before resolving Crossroads XP eligibility.`);
+    throw new Refusal(loc`Identify the character before resolving Crossroads XP eligibility.`);
   const review = system.crossroadsMissionReviews?.[crossroadsMissionKey(mission)],
     snapshot = system.usagePeriods?.missionCareerLevels;
   let eligibleTitle, source, reviewId;
@@ -45,7 +46,7 @@ export function crossroadsMissionXPPolicy(
       typeof review.reviewerId !== "string" ||
       !review.reviewerId
     )
-      throw Error(loc`Review the saved Crossroads XP eligibility record before settling this mission.`);
+      throw new Refusal(loc`Review the saved Crossroads XP eligibility record before settling this mission.`);
     eligibleTitle = review.eligibleTitle;
     source = "gc-review";
     reviewId = review.id;
@@ -56,12 +57,12 @@ export function crossroadsMissionXPPolicy(
   ) {
     eligibleTitle = snapshot.crossroadsTitles[actorUuid];
     source = "mission-start";
-    if (!valid(eligibleTitle)) throw Error(loc`Review the mission-start Crossroads title record.`);
+    if (!valid(eligibleTitle)) throw new Refusal(loc`Review the mission-start Crossroads title record.`);
     if (
       eligibleTitle &&
       (!Number.isSafeInteger(snapshot.levels?.[actorUuid]) || snapshot.levels[actorUuid] < titles[eligibleTitle].level)
     )
-      throw Error(loc`Review the mission-start career level for this Crossroads title.`);
+      throw new Refusal(loc`Review the mission-start career level for this Crossroads title.`);
   } else return { ...base, eligibleTitle: null, percent: null, source: "unknown-history", needsReview: true };
   const effectiveTitle = rank(eligibleTitle) > rank(ownedTitle) ? ownedTitle : eligibleTitle;
   return {
@@ -83,7 +84,9 @@ export function crossroadsMissionXPBonus(coreXP, policy) {
     policy.needsReview ||
     ![0, 5, 10].includes(policy.percent)
   )
-    throw Error(loc`The GC must establish this mission's Crossroads XP eligibility before calculating its bonus.`);
+    throw new Refusal(
+      loc`The GC must establish this mission's Crossroads XP eligibility before calculating its bonus.`
+    );
   return Number((BigInt(coreXP) * BigInt(policy.percent) + 99n) / 100n);
 }
 
@@ -108,7 +111,7 @@ export function crossroadsMissionXPReviewPlan(
     String(mission) !== String(system.usagePeriods?.mission ?? "initial") ||
     !Number.isFinite(system.worldTime)
   )
-    throw Error(
+    throw new Refusal(
       loc`Confirm the title actually eligible when this mission began, the current mission and a bounded GC review note.`
     );
   return {
