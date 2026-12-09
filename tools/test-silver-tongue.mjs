@@ -14,7 +14,6 @@ const source = () => ({ activeFeatNames: ["Silver Tongue"], usagePeriods: { miss
     targetActorUuid: "Actor.target",
     targetName: "Target",
     conflictId: "seduction-1",
-    victoryConfirmed: true,
     sourceAtVictoryConfirmed: true,
     confirmedBy: "GC",
     worldTime: 126,
@@ -44,7 +43,6 @@ test("victory history binds character identities, current mission, GC confirmati
     { targetName: "" },
     { conflictId: "" },
     { conflictId: {} },
-    { victoryConfirmed: "true" },
     { sourceAtVictoryConfirmed: false },
     { confirmedBy: "" },
     { worldTime: NaN }

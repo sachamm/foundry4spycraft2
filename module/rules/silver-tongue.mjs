@@ -65,7 +65,6 @@ export function silverVictoryPlan(
     targetActorUuid,
     targetName,
     conflictId,
-    victoryConfirmed = false,
     sourceAtVictoryConfirmed = false,
     confirmedBy,
     worldTime,
@@ -79,14 +78,11 @@ export function silverVictoryPlan(
     !actorId(targetActorUuid) ||
     sourceActorUuid === targetActorUuid ||
     !string(targetName) ||
-    victoryConfirmed !== true ||
     sourceAtVictoryConfirmed !== true ||
     typeof confirmedBy !== "string" ||
     !confirmedBy
   )
-    throw new Refusal(
-      loc`Confirm an opposing character, a won seduction Conflict, and Silver Tongue active at that victory.`
-    );
+    throw new Refusal(loc`Choose an opposing character and confirm Silver Tongue was active at that victory.`);
   if (
     !records ||
     typeof records !== "object" ||

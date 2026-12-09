@@ -347,7 +347,7 @@ test("final-attack target dialog resolves before either counter is reserved; the
     clock = { id: "combat", started: true, round: 2, turn: 0, combatantId: "own", ownTurnIndex: 0 };
   a.system.activeFeatNames.push("Darting Weapon");
   a.system.dartingStyle = {
-    ...dartingDeclarationPlan(a.system, clock, { extraAttacks: 1, atStartOfInitiative: true, confirmed: true }),
+    ...dartingDeclarationPlan(a.system, clock, { extraAttacks: 1, confirmed: true }),
     id: "grant"
   };
   a.system.dartingCombatContext = clock;
@@ -365,7 +365,7 @@ test("final-attack target dialog resolves before either counter is reserved; the
     assert.equal(a.system.resourceUses.finalAttackRound, undefined);
     return { targetActorUuid: t.uuid, targetCharacterType: "", targetName: "" };
   };
-  const m = await takeDartingFinalAttack(a, { weaponId: "blade", confirmed: true });
+  const m = await takeDartingFinalAttack(a, { weaponId: "blade" });
   assert.equal(prompts, 1);
   assert.equal(m.flags.spycraft2.attackContext.cleaveThreatIncrease, 1);
   assert.equal(a.system.resourceUses.dartingFinalAttack.used, 1);

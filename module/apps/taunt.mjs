@@ -30,18 +30,7 @@ export function tauntContent(key, actor) {
           label: acting ? loc`Opponent` : loc`The taunting opponent`,
           blank: loc`Choose`,
           options
-        },
-        acting
-          ? {
-              check: "tauntInRangeConfirmed",
-              agreed: true,
-              label: loc`The GC confirms the opponent is within my CQB Range and can hear me`
-            }
-          : {
-              check: "tauntIncomingLegalConfirmed",
-              agreed: true,
-              label: loc`The GC confirms this answers a legal incoming Taunt`
-            }
+        }
       ]
     }
   ]);

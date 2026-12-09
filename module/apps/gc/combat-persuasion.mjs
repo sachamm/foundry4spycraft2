@@ -34,11 +34,11 @@ async function write(npc, combat, next) {
 }
 export async function reserveCombatPersuasion(
   npc,
-  { combat = game.combat, actor, assignments, targetId = actor?.id, confirmed } = {}
+  { combat = game.combat, actor, assignments, targetId = actor?.id } = {}
 ) {
   context(npc, combat);
-  if (confirmed !== true || !actor?.isOwner || actor.uuid === npc.uuid)
-    throw Error(loc`The GC must confirm the acting character, side and disposition target.`);
+  if (!actor?.isOwner || actor.uuid === npc.uuid)
+    throw Error(loc`Choose an acting character you own, other than this NPC.`);
   return queueResources([npc], async () => {
     context(npc, combat);
     const next = combatPersuasionAttempt(recordOf(npc, combat), {
@@ -206,17 +206,11 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
             )
             .join("")
         ),
-        raw(`</select></label>`),
-        {
-          check: "confirmed",
-          label: loc`The GC confirms the combat sides, acting character and disposition target`,
-          agreed: true
-        }
+        raw(`</select></label>`)
       ]
     })
   });
   if (!input) return null;
-  if (input.confirmed !== true) throw Error(loc`The GC must confirm this combat persuasion action.`);
   if (input.action === "settle") {
     const message = messages.find(m => m.uuid === input.messageUuid);
     if (!message) throw Error(loc`Choose a logged persuasion check.`);
@@ -234,7 +228,6 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
       combat,
       actor,
       targetId: targetId || actor.id,
-      confirmed: true,
       assignments: participants(combat).map(a => ({
         actorUuid: a.uuid,
         side: a.uuid === npc.uuid ? "Uncommitted NPC" : input[`side_${actors.findIndex(row => row.uuid === a.uuid)}`]

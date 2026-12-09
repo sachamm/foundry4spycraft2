@@ -44,7 +44,7 @@ const base = () => ({
   size: "Medium",
   wounds: { value: 4 }
 });
-const input = () => ({ weaponIds: ["one", "two"], extraAttacks: 1, atStartOfInitiative: true, armedConfirmed: true });
+const input = () => ({ weaponIds: ["one", "two"], extraAttacks: 1, atStartOfInitiative: true });
 const record = (extraAttacks = 1, proficiencies = ["handgun", "edged"]) => ({
   id: "declaration",
   combatId: "combat",
@@ -67,13 +67,7 @@ test("Basics/Mastery grant the exact one/two-attack tradeoffs at the start of ow
   }
   for (const change of [{ started: false }, { turn: 0 }, { ownTurnIndex: -1 }])
     assert.throws(() => plan(base(), { ...clock(), ...change }, pair(), input()));
-  for (const patch of [
-    { extraAttacks: 0 },
-    { extraAttacks: 3 },
-    { extraAttacks: "2" },
-    { atStartOfInitiative: false },
-    { armedConfirmed: false }
-  ])
+  for (const patch of [{ extraAttacks: 0 }, { extraAttacks: 3 }, { extraAttacks: "2" }, { atStartOfInitiative: false }])
     assert.throws(() => plan(base(), clock(), pair(), { ...input(), ...patch }));
   assert.throws(() => plan({ ...base(), activeFeatNames: [] }, clock(), pair(), input()), /earned/);
   assert.throws(
@@ -320,7 +314,6 @@ test("GC review freezes the remaining tradeoff and records its resolution withou
   const a = actor();
   await declareTwoWeapon(a, input());
   const audit = await reviewTwoWeapon(a, {
-    confirmed: true,
     resolution: "Verified remaining penalty and final attacks; resolved at the table"
   });
   assert.equal(a.system.twoWeaponStyle, null);
@@ -331,13 +324,13 @@ test("GC review freezes the remaining tradeoff and records its resolution withou
   await assert.rejects(declareTwoWeapon(a, input()), /already been logged/);
   const b = actor();
   await declareTwoWeapon(b, input());
-  response = { confirmed: true, resolution: "Verified" };
+  response = { resolution: "Verified" };
   hook = () => {
     b.participatingCombat.turn = 0;
   };
   await assert.rejects(reviewTwoWeapon(b), /changed/);
   game.user.isGM = false;
-  await assert.rejects(reviewTwoWeapon(b, { confirmed: true, resolution: "Verified" }), /GC/);
+  await assert.rejects(reviewTwoWeapon(b, { resolution: "Verified" }), /GC/);
 });
 test("malformed declarations hold affected checks for GC review before RNG while injury damage remains independently resolvable", async () => {
   const a = makeFatigueActor();
@@ -357,7 +350,7 @@ test("clearing a known expired declaration preserves its original round without 
   a.participatingCombat.round = 3;
   a.system.twoWeaponCombatContext = { ...clock(), round: 3 };
   assert.equal(state(a.system).active, false);
-  const audit = await reviewTwoWeapon(a, { confirmed: true, resolution: "Verified old round declaration is over" });
+  const audit = await reviewTwoWeapon(a, { resolution: "Verified old round declaration is over" });
   assert.equal(audit.combatRound, "combat:2");
   const r = await declareTwoWeapon(a, input());
   assert.equal(r.startRound, 3);
@@ -369,7 +362,6 @@ test("malformed declaration history never invents an unused choice and explicit 
   await assert.rejects(declareTwoWeapon(a, input()), /review.*history/);
   assert.equal(a.system.twoWeaponStyle, undefined);
   const audit = await reviewTwoWeapon(a, {
-    confirmed: true,
     resolution: "Verified remaining tradeoff and unknown saved history; no extra current-round use"
   });
   assert.equal(audit.historyBefore.declarations, 7);
@@ -415,7 +407,7 @@ function finalActor(n = 1) {
   game.messages = [];
   return a;
 }
-const finalInput = { weaponId: "one", leastUsedConfirmed: true, distanceFeet: 30 };
+const finalInput = { weaponId: "one", distanceFeet: 30 };
 test("final attacks retain the accepted grant after source removal, require own Count and the least-used original ready weapon, and allow Held free actions but never Pinned", () => {
   const s = { ...base(), activeFeatNames: [], twoWeaponStyle: record(2) };
   assert.equal(finalPlan(s, clock(), pair(), finalInput).attackAction, "standard");
@@ -424,7 +416,7 @@ test("final attacks retain the accepted grant after source removal, require own 
   assert.ok(finalPlan(s, clock(), p, finalInput));
   p[0].system.equipped = false;
   assert.throws(() => finalPlan(s, clock(), p, finalInput), /readied/);
-  for (const patch of [{ leastUsedConfirmed: false }, { weaponId: "other" }])
+  for (const patch of [{ weaponId: "other" }])
     assert.throws(() => finalPlan(s, clock(), pair(), { ...finalInput, ...patch }));
   assert.throws(() => finalPlan(s, { ...clock(), turn: 0 }, pair(), finalInput), /Count/);
   for (const c of ["pinned", "stunned", "sleeping"])
