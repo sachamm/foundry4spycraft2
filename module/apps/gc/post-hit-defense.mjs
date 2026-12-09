@@ -536,9 +536,10 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   // 2. Flat-footed first: it is the step the GC may cancel. Flat-footedness ends when the NPC's own turn starts, but
   // a skipped turn (reeling, a lost surprise round) keeps it, which the turn order alone cannot tell, so once a turn
   // has come round the GC decides with the hit's Undo card.
-  const ffUndo = [...(game.messages ?? [])].find(
-    m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attack.uuid && !m.flags?.spycraft2?.undo?.done
-  );
+  // The newest card: an older one can be left live by an earlier reopening that kept flat-footed off.
+  const ffUndo = [...(game.messages ?? [])]
+    .reverse()
+    .find(m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attack.uuid && !m.flags?.spycraft2?.undo?.done);
   if (initialCheck.npcDefenseReopening?.flatFootedByHand)
     globalThis.ui?.notifications?.warn(
       loc`Check that ${npc.name} is flat-footed again: restoring it failed on an earlier try.`
@@ -583,7 +584,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   if (gunplayKey()) {
     const row = countClaims(attacker)[gunplayKey()];
     if (row?.state === "recorded") await undoCountShift(attacker, gunplayKey());
-    if (["recorded", "undone"].includes(row?.state)) await releaseCountShift(attacker, gunplayKey());
+    if (countClaims(attacker)[gunplayKey()]?.state === "undone") await releaseCountShift(attacker, gunplayKey());
     if (row?.state === "reviewed")
       globalThis.ui?.notifications?.warn(
         loc`This attack's Gunplay Count was already reviewed by hand. If it hits again, review its Count yourself.`
@@ -607,4 +608,20 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     },
     { messages: [attack] }
   );
+}
+
+/**
+ * Give up an unfinished reopening and keep the finalized hit, so its damage can be rolled. Whatever the reopening
+ * already undid (flat-footed put back, Gunplay Count withdrawn) is not redone here; the GC is told to check it.
+ */
+export async function cancelNpcHitDefenseReopening(attack) {
+  requireGC();
+  const check = attack?.flags?.spycraft2;
+  if (!check?.npcDefenseReopening || !check.gcPostHitDefense)
+    throw Error(loc`This attack has no unfinished NPC Defense reopening.`);
+  await attack.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseReopening")]));
+  globalThis.ui?.notifications?.warn(
+    loc`The hit stands. Check flat-footed and the Gunplay Count by hand: a step already undone stays undone.`
+  );
+  return true;
 }

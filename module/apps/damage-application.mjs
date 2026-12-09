@@ -91,7 +91,12 @@ import { COVER_GRADES } from "../rules/cover.mjs";
 import { currentInjuryEffects, currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { applyShaken } from "./shaken-application.mjs";
 import { applyNpcStressDrained } from "./stress-drained.mjs";
-import { beginNpcDefenseReview, reviewNpcHitDefense, reopenNpcHitDefenseDecision } from "./gc/post-hit-defense.mjs";
+import {
+  beginNpcDefenseReview,
+  reviewNpcHitDefense,
+  reopenNpcHitDefenseDecision,
+  cancelNpcHitDefenseReopening
+} from "./gc/post-hit-defense.mjs";
 import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
@@ -1156,13 +1161,25 @@ rollPipeline.register({
       !check.resolved &&
       !check.superseded &&
       !check.coverAwaiting &&
-      !check.coverInterception
+      !check.coverInterception &&
+      !check.criticalSuccess &&
+      !check.criticalFailure &&
+      !check.criticalDeclined &&
+      !check.manualAdjustment &&
+      !check.damageApplicationStarted
     )
       controls.push({
         label: loc`GC: reopen NPC Defense decision`,
         hint: loc`Undoes what the hit did on this attack and returns the decision to pending. Paid Defense dice stay.`,
         placement: "card",
         run: () => reopenNpcHitDefenseDecision(message)
+      });
+    if (user?.isGM && check.gcPostHitDefense && check.npcDefenseReopening)
+      controls.push({
+        label: loc`GC: keep the hit and stop reopening`,
+        hint: loc`Clears an unfinished reopening so damage can be rolled. Anything it already undid stays undone.`,
+        placement: "card",
+        run: () => cancelNpcHitDefenseReopening(message)
       });
     if (!check.resolved && !check.gcPostHitDefense && check.npcDefenseReroll)
       controls.push({

@@ -18,7 +18,8 @@ import {
   recoverNpcHitDefense,
   validateNpcDefenseReroll,
   fixNpcHitDefense,
-  reopenNpcHitDefenseDecision
+  reopenNpcHitDefenseDecision,
+  cancelNpcHitDefenseReopening
 } from "../module/apps/gc/post-hit-defense.mjs";
 import { applyUndo } from "../module/apps/undo.mjs";
 import { turnStartedSince } from "../module/apps/flat-footed-delivery.mjs";
@@ -949,6 +950,18 @@ test("a reopening cut off part-way blocks new damage and resumes on the next try
   const reopened = await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
   assert.equal(reopened.state, "pending");
   assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined, "the mark is cleared with the reopening");
+});
+
+test("the GC can give up a stuck reopening and keep the hit", async () => {
+  const ctx = await finalizedHit();
+  await assert.rejects(cancelNpcHitDefenseReopening(ctx.attack), /no unfinished/);
+  ctx.attack.flags.spycraft2.npcDefenseReopening = { by: "gc", reason: "Cover was omitted" };
+  game.user.isGM = false;
+  await assert.rejects(cancelNpcHitDefenseReopening(ctx.attack), /GC decides/);
+  game.user.isGM = true;
+  await cancelNpcHitDefenseReopening(ctx.attack);
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined);
+  assert.ok(ctx.attack.flags.spycraft2.gcPostHitDefense, "the hit stays finalized");
 });
 
 test("reopening frees an undone Gunplay Count claim and warns when one was reviewed by hand", async () => {
