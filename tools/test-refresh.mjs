@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { renderOpenSheet } from "../module/services/refresh.mjs";
 import { refreshUsagePeriodActors } from "../module/services/periods.mjs";
 import { registerGCSettings } from "../module/apps/gc/state.mjs";
+import { readFileSync } from "node:fs";
 
 test("an open sheet is redrawn; a closed one is left alone and no sheet is built to find out", () => {
   let renders = 0;
@@ -98,5 +99,23 @@ test("usage-period refresh resets every actor, redraws only open sheets and skip
   } finally {
     globalThis.game = prior.game;
     globalThis.canvas = prior.canvas;
+  }
+});
+
+// W16 (#247): the sheet buttons no longer redraw their own sheet. A usage-period reset writes the usagePeriods world
+// setting, whose onChange resets and redraws every open sheet on every client; resetting a damage track updates the
+// actor, which redraws its sheet.
+test("period and damage-track resets leave the redraw to the setting change and the actor update", () => {
+  const sheet = readFileSync(new URL("../module/sheets/actor-sheet.mjs", import.meta.url), "utf8");
+  for (const action of ["resetUsagePeriod(event, target)", "resetDamageTrack()"]) {
+    const start = sheet.indexOf(`      ${action} {`);
+    assert.notEqual(start, -1, action);
+    const body = sheet.slice(start, sheet.indexOf("\n      },", start));
+    assert.doesNotMatch(body, /render\(/, action);
+  }
+  const main = readFileSync(new URL("../spycraft2.mjs", import.meta.url), "utf8");
+  for (const key of ["usagePeriods", "usagePeriodReview"]) {
+    const start = main.indexOf(`game.settings.register("spycraft2", "${key}"`);
+    assert.match(main.slice(start, main.indexOf("});", start)), /onChange: refreshUsagePeriodActors/, key);
   }
 });
