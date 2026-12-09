@@ -18,9 +18,10 @@ const parts = [
     40,
     ({ actor }) =>
       fieldsMarkup([
+        { check: "targetFlanked", label: loc`Flanking this opponent` },
         {
-          check: "targetFlanked",
-          label: loc`Flanking this opponent (position, ready weapon and Reach/CQB requirements met, p.341)`
+          note: loc`Requires legal position, ready weapon and Reach or CQB (p.341).`,
+          className: "hint sc2-option-hint"
         },
         { check: "targetPinnedAdjacent", label: loc`Target is pinned and adjacent (+4 melee/unarmed attack)` },
         actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter") && {

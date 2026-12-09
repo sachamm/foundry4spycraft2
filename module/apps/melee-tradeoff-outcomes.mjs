@@ -86,7 +86,7 @@ export async function manageMeleeTradeoff(actor, input = {}) {
           },
           {
             check: "confirmed",
-            label: loc`Outcome reviewed; no client still executing and card checked`
+            label: loc`Outcome reviewed; nobody applying damage, card checked`
           }
         ]
       })

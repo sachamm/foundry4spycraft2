@@ -50,7 +50,8 @@ const parts = [
         <div class="spycraft2-roll-options">
         ${limitedChoice(limitedChoices, "oneInAMillion", loc`One in a Million (Soldier 14; once/session)`)}
         ${sniperWeapon(item.system) ? limitedChoice(limitedChoices, "millionDollarSkill", loc`Million Dollar Skill: Sniper 10, roll twice and choose (once/round; eligible weapon)`) : ""}<label><input type="checkbox" name="targetVulnerable" /> ${loc`This opponent is vulnerable against this attack`}</label>
-        <label><input type="checkbox" name="targetFlanked" /> ${loc`Flanking this opponent (position, ready weapon and Reach/CQB requirements met, p.341)`}</label>
+        <label><input type="checkbox" name="targetFlanked" /> ${loc`Flanking this opponent`}</label>
+        <p class="hint sc2-option-hint">${loc`Requires legal position, ready weapon and Reach or CQB (p.341).`}</p>
         ${fieldsMarkup([
           { check: "targetPinnedAdjacent", label: loc`Target is pinned and adjacent (+4 melee/unarmed attack)` },
           cqbThreat(actor) && {

@@ -40,7 +40,16 @@ export function briefOption(root, name, caption) {
   const text = root.ownerDocument.createTextNode(caption + " ");
   if (["checkbox", "radio"].includes(control.type)) label.append(text);
   else label.prepend(text);
-  if (original && original !== caption) {
+  const existing = label.nextElementSibling?.classList?.contains("sc2-option-hint") ? label.nextElementSibling : null;
+  if (existing) {
+    existing.id ||= `sc2-option-help-${++helpId}`;
+    control.setAttribute(
+      "aria-describedby",
+      [
+        ...new Set([...(control.getAttribute("aria-describedby") ?? "").split(/\s+/), existing.id].filter(Boolean))
+      ].join(" ")
+    );
+  } else if (original && original !== caption) {
     const hint = root.ownerDocument.createElement("p");
     hint.className = "sc2-option-hint";
     hint.id = `sc2-option-help-${++helpId}`;
