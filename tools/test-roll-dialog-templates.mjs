@@ -76,3 +76,32 @@ test("a rule's piece lands in the template slot that holds its position", () => 
   pipeline.register({ id: "second", dialogs: ["save"], layout: () => "" });
   assert.throws(() => pipeline.dialog({ dialog: "save" }), /more than one layout/);
 });
+
+test("the Knowledge dialog lists skills, Bright Idea sources and its fields, with All or Nothing after the form", () => {
+  const prior = globalThis.CONFIG;
+  globalThis.CONFIG = { SPYCRAFT: { skills: { science: { name: "Science <x>" }, sneak: { name: "Sneak" } } } };
+  try {
+    const actor = {
+      system: { activeFeatNames: ["Card Shark"] },
+      limitedUseStatus: [
+        { id: "a1", name: "Bright Idea", remaining: 2, workflow: "brightIdea" },
+        { id: "b1", name: "Other", remaining: 1, workflow: "other" }
+      ]
+    };
+    const html = rollPipeline.dialog({ dialog: "knowledge", actor, esc: String });
+    for (const name of ["topic", "skill", "gamblingKnowledge", "focus", "method", "breakthroughAbility", "cunningPlan"])
+      assert.ok(names(html).includes(name), name);
+    assert.match(html, /<option value="science">Science &lt;x&gt;<\/option>/);
+    assert.match(html, /<option value="a1">Bright Idea: 2 remaining<\/option>/);
+    assert.doesNotMatch(html, /value="b1"/);
+    assert.match(html, /<option value="cha">CHA<\/option>/);
+    const plain = rollPipeline.dialog({
+      dialog: "knowledge",
+      actor: { system: {}, limitedUseStatus: [] },
+      esc: String
+    });
+    assert.ok(!names(plain).includes("gamblingKnowledge"));
+  } finally {
+    globalThis.CONFIG = prior;
+  }
+});

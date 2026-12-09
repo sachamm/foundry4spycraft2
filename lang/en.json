@@ -2229,6 +2229,36 @@
     "Disease": "This save resists disease (Disease Basics)",
     "AvoidFire": "This Reflex save avoids catching fire (Firefighter Training)",
     "Smoke": "This Fortitude save resists smoke inhalation (Firefighter Training)"
+   },
+   "Knowledge": {
+    "Topic": "Question or task",
+    "Underwater": "Underwater (standard skill-check penalty)",
+    "Skill": "GC-selected relevant skill",
+    "CardShark": "Card Shark gambling Knowledge",
+    "OrdinaryScope": "Ordinary Knowledge scope",
+    "GamblingRules": "Gambling rules",
+    "GamblingPeople": "Major gamblers, their winnings and debts",
+    "GamblingLocations": "Casinos and other gaming locations",
+    "CardSharkNote": "A question in a selected Card Shark category is active. Taking 10/20 still requires Photographic Memory.",
+    "Focus": "Relevant focus",
+    "Modifier": "Situational modifier",
+    "Method": "Method",
+    "Roll": "Roll",
+    "Take10": "Take 10 — 1 round (Photographic Memory)",
+    "Take20": "Take 20 — 1 minute (Photographic Memory)",
+    "Active": "Active check (Photographic Memory)",
+    "SafeToTake": "Neither distracted nor endangered",
+    "Breakthrough": "Breakthrough: Virtuoso 10, substitute the key skill’s total bonus (once/scene)",
+    "KeyAttribute": "Key skill attribute",
+    "KeyDefault": "Key skill default",
+    "BrightIdeaSource": "Bright Idea source",
+    "AutomaticSource": "Automatic available source",
+    "SourceRemaining": "{name}: {remaining} remaining",
+    "BrightIdea": "Bright Idea: roll twice and choose (uses the same source pool as Skills)",
+    "TenSecond": "10-Second Solution: Scientist 14, natural 20 (same session use as Skills; minimum 1 full action)",
+    "Standalone": "This check is outside any Complex Task or Dramatic Conflict",
+    "CunningPlan": "Cunning Plan: Schemer 2, free action to reduce the error range (shared scene uses)",
+    "PassiveNote": "The GC resolves class abilities on passive Knowledge checks. Named-skill abilities do not apply merely because that skill supplies Knowledge synergy."
    }
   }
  }
