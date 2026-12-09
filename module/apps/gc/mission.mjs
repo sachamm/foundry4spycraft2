@@ -931,7 +931,7 @@ export async function addAntagonist({ uuid = "", another = false, dropped = null
   const input = await ask(
     edit ? loc`Edit ${edit.name}` : loc`Add an antagonist`,
     `
-    <p>${loc`Each NPC type counts once per mission however many appear; a special NPC counts four times its reward; a ‘full’ special NPC built with the character rules earns 300 XP per scene instead (p.452).`}</p>
+    <p>${loc`Each NPC type counts once a mission; a special NPC counts four times its reward, and a full special NPC built as a character gives 300 XP a scene (p.452).`}</p>
     <label>${loc`NPC`} <select name="uuid"><option value="">${loc`Not an existing actor`}</option>${npcs
       .map(
         actor =>
@@ -1520,7 +1520,7 @@ export async function awardStanding() {
     ok: allPaid ? loc`Pay standing` : loc`Pay the unpaid`,
     fields: [
       raw(`
-    <p>${loc`Each character earns this for completing the mission whether or not it succeeded; failed critical objectives are exposure infractions logged separately. A Profession/Accomplishment check may raise it (Table 7.10).`}</p>
+    <p>${loc`Earned for finishing the mission, success or not; failed critical objectives are exposure infractions. A Profession/Accomplishment check may raise it (T7.10).`}</p>
     <ul>${rows || `<li>${loc`No agents are on the team.`}</li>`}</ul>
     <label>${loc`Paid in`} <select name="currency">${options(
       effects.gearRules

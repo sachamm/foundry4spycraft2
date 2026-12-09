@@ -7,7 +7,7 @@ export function tripAttackContent(key, actor) {
   if (key !== "acrobatics") return "";
   const esc = foundry.utils.escapeHTML;
   return (
-    `<details><summary>${loc`Trip action (attacking)`}</summary><p>${loc`Choose Trip Action above: a half action, opposed Acrobatics (Dex) with armor check penalty and error range +1. The larger side gains +4 per Size category; the target can be at most one Size larger.`}</p><p>${loc`My current Size:`} ` +
+    `<details><summary>${loc`Trip action (attacking)`}</summary><p>${loc`Choose Trip Action above: half action, opposed Acrobatics (Dex), armor check penalty, error +1. Larger: +4 per Size; the target may be 1 Size larger at most.`}</p><p>${loc`My current Size:`} ` +
     esc(responseOwnSize(actor?.system) ?? loc`GC review`) +
     `</p><label>${loc`Opposing character`} <select name="tripAttackOpponentUuid"><option value="">${loc`Unrecorded character (manual outcomes)`}</option>` +
     attackCharacterTargetChoices()
@@ -44,7 +44,7 @@ export function tripAttackContent(key, actor) {
         agreed: true
       },
       {
-        note: loc`Finish both checks, then use Main’s Trip outcomes. A critical Trip win earns a final attack at −4; a critical defensive win earns a Counter-Trip. A second Trip never grants a third.`
+        note: loc`Finish both checks, then use Main's Trip outcomes. A critical Trip win earns a final attack at −4, a critical defense a Counter-Trip; never a third Trip.`
       },
       raw(`</details>`)
     ])

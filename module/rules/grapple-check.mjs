@@ -318,7 +318,7 @@ export function grappleCircumstancesContent(actor) {
           ]
         },
         {
-          note: loc`Confirm legal holds and the selected benefit at the table. Two opponents is the maximum; the second-opponent and Mute declarations describe the current situation.`
+          note: loc`Confirm legal holds and the chosen benefit at the table. Two foes at most; the second-opponent and Mute boxes describe the present situation.`
         }
       ]
     }

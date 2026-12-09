@@ -39,7 +39,7 @@ export function tripDefenseContent(key, actor) {
         agreed: true
       },
       {
-        note: loc`Finish both cards, then use Main’s Trip outcomes. A critical attacking win earns a final attack at −4; a critical defensive win earns a Counter-Trip. A second Trip never grants a third.`
+        note: loc`Finish both cards, then use Main's Trip outcomes. A critical attack win earns a final attack at −4, a critical defense a Counter-Trip; never a third Trip.`
       },
       raw(`</details>`)
     ])

@@ -1048,7 +1048,7 @@ export async function surpriseRoundDialog(combat = game.combat) {
   const input = await ask(
     loc`Set the surprise round`,
     `
-    <p>${loc`Enter each side's opposed team Blend/Stealth or Sneak/Hide result (p.323). The winners get a single free, half or full action in Initiative order (no splitting a full action, one free action at most).`}</p>
+    <p>${loc`Enter each side's opposed team Blend/Stealth or Sneak/Hide result (p.323). Winners get one free, half or full action in Initiative order (1 free action max).`}</p>
     <label>${loc`Awareness`} <select name="aware">${options(
       [
         ["none", loc`Neither side aware`, loc`Neither side knows the other is there.`],

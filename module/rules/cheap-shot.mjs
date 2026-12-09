@@ -55,7 +55,7 @@ export function cheapShotPlan(
     context.eligibleConfirmed !== true
   )
     return reject(
-      loc`Choose the opponent and one attribute or Speed before rolling; confirm a legal Standard Attack/free action and no previous successful Cheap Shot against this target this scene.`
+      loc`Choose the foe and one attribute or Speed first. Needs a legal Standard Attack and free action, and no earlier successful Cheap Shot on this target this scene.`
     );
   let flailBasics = null;
   try {

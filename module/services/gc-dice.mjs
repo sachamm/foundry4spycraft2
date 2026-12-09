@@ -11,7 +11,7 @@ import { same } from "../rules/equal.mjs";
 import { esc, raw } from "../html.mjs";
 import { fieldsMarkup } from "../dialog-fields.mjs";
 export const playerAttendanceHint = () =>
-  loc`Count the player characters taking part in this session, including guests. Adjust the suggested team count for absences. Token ownership and duplicate tokens do not change attendance.`;
+  loc`Count the player characters in this session, guests included, and adjust the suggested team count for absences. Token owners and duplicates don't change it.`;
 /** Session-scoped Game Control action dice, pp.397–398. They have no fixed die type. */
 let queue = Promise.resolve();
 const serialize = work => {
@@ -589,7 +589,7 @@ export async function manageGCDice(defaults = {}) {
       { text: "reason", label: loc`Adjustment reason` },
       { check: "confirmed", label: loc`Recovery only: all GC resource actions have stopped` },
       {
-        note: loc`Examples: helpful hint +1; a player action-die award +1; each mission Caliber increase +2. Record other Subplot, event or NPC costs from their rules. Starting a new session expires the old pool.`
+        note: loc`Examples: helpful hint +1; player action-die award +1; each mission Caliber raise +2. Other costs follow their rules. A new session ends the old pool.`
       }
     ])
   });

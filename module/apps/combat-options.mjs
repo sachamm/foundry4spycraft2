@@ -146,7 +146,7 @@ export async function standOff(actor, options = {}) {
         <label>${loc`Step`} <select name="step"><option value="enter">${loc`Enter: Reflex save against an attack about to be made`}</option><option value="lost">${loc`A round's Resolve check was lost: take the stress`}</option></select></label>
         <label>${loc`Attacker (for entering)`} <select name="opponentUuid">${opponentOptions(actor)}</select></label>
         <label>${loc`Winner's Wisdom modifier (for a lost round)`} <input type="number" name="winnerWis" step="1" value="0" /></label>
-        <p class="hint">${loc`Entering costs 1 action die and 5 Initiative Count; record them as usual. While it lasts everyone in it is vulnerable and takes only free actions; any damage ends it.`}</p>
+        <p class="hint">${loc`Entering costs 1 action die and 5 Initiative Count, logged as usual. While it lasts, all in it are vulnerable and take only free actions; damage ends it.`}</p>
       </div>`
     });
     if (!input) return null;

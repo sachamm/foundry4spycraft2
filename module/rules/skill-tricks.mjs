@@ -45,7 +45,11 @@ const EFFECTS = {
       1 +
       (system?.activeFeatNames?.includes("Darting Weapon") ? 1 : 0) +
       (system?.activeFeatNames?.includes("Flashing Weapon") ? 1 : 0);
-    return loc`Clobber: ${twoHanded ? "−4 (2-handed weapon)" : "−2 (1-handed weapon)"}; on success deal your unarmed damage (${u}), then the weapon’s damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown; move the opponent to an adjacent open square. Either way the grapple ends and you cannot attack them again this round`;
+    return (
+      loc`Clobber: ${twoHanded ? "−4 (2-handed weapon)" : "−2 (1-handed weapon)"}; success: unarmed damage (${u}), then the weapon's damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown; foe moves to an open adjacent square.` +
+      " " +
+      loc`The grapple ends either way, and you can't attack them again this round.`
+    );
   },
   fakeOut: () =>
     loc`Fake Out: if this Feint succeeds, your Defense against the target’s attacks rises by 2 for 1 full round`

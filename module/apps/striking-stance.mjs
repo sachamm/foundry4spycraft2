@@ -290,7 +290,7 @@ export async function takeStrikingAttack(actor, input = {}) {
             note: loc`In Striking Stance, once a round, when an opponent moves next to you, make a melee final Standard Attack with any melee weapon. The GC confirms the move.`
           },
           {
-            note: loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`
+            note: loc`Log this round's earlier movement first: Striking Stance allows at most 5 ft. a round. This attack also uses the shared final-attack allowance (Nauseated too).`
           },
           raw(`<label>`),
           raw(loc`Opponent who just entered adjacency`),

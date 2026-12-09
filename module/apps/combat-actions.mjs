@@ -332,7 +332,9 @@ export async function coverFire(actor, item, input = {}) {
   const message = await post(
     actor,
     [
-      loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots. Will save DC ${dc}. On a failure the opponent takes –4 to attack and skill checks for a round; failing by 5 or more lets the attacker spend an action die on a final attack with this weapon, without Aim (p.356).`
+      loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots, Will DC ${dc}. Failure: the foe has –4 to attacks and skills for a round.` +
+        " " +
+        loc`Failing by 5+ lets the shooter spend a die on a final attack with it, no Aim (p.356).`
     ],
     {
       actorUuid: actor.uuid,

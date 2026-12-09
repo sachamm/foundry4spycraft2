@@ -137,7 +137,7 @@ export function tripAttackPlan(
     sizeBonus,
     notes: [
       loc`${counter ? loc`Earned free counter-Trip` : loc`Trip`} against ${tripAttackOpponentName.trim()}: ${counter ? loc`one earned free action` : loc`one half action`}, opposed Acrobatics (DEX), Armor Check Penalty, error 1 +1; the larger one gets +4 per Size category. Your Size bonus +${sizeBonus} (pp.352,361).`,
-      loc`Finish both checks in chat, then use Main’s Trip outcomes and any earned final attack at −4. A critical defensive win earns a Counter-Trip. A second Trip never grants a third.`
+      loc`Finish both checks in chat, then use Main's Trip outcomes and any final attack at −4. A critical defense earns a Counter-Trip; never a third Trip.`
     ]
   };
 }

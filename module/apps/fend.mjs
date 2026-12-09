@@ -154,7 +154,7 @@ async function recordReceipt(actor, row) {
         speaker: ChatMessage.getSpeaker({ actor }),
         blind: row.proof.visibility.blind,
         whisper: row.proof.visibility.whisper,
-        content: loc`Fend (p.179): confirmed completed 5 ft movement immediately after the Standard Attack. The completed round movement total is logged once. This card does not move a token or grant another action.`,
+        content: loc`Fend (p.179): 5 ft. move confirmed right after the Standard Attack, logged once in the round's total. This card moves no token and grants no action.`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,

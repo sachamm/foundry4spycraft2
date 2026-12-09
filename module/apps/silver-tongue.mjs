@@ -151,7 +151,7 @@ export async function settleSilverTongueVictory(source, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`After winning a seduction Conflict, deal 1 temporary Wisdom damage to the foe, never below 6 (p.205). Reuse the Conflict ID on retries; the Conflict ends apart.`
+            note: loc`After winning a seduction Conflict, deal 1 temporary Wisdom damage to the foe, never below 6 (p.205). Reuse its ID on retries; this doesn't end the Conflict.`
           },
           raw(
             `<label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
@@ -252,7 +252,7 @@ export async function recoverSilverTongueAtMissionEnd(actor, options = {}) {
   if (!Object.keys(input).length) {
     input = await formDialog({
       title: loc`GC: mission-end attribute recovery`,
-      intro: loc`End-of-mission recovery heals temporary Silver Tongue Wisdom damage (p.17). Permanent damage stays. Resolve pending victories first; this records recovery for the current mission and is separate from starting the next mission.`,
+      intro: loc`End-of-mission recovery heals temporary Silver Tongue Wisdom damage (p.17); permanent damage stays. Settle pending victories first.`,
       fields: [
         {
           check: "confirmed",
