@@ -168,7 +168,7 @@ export function checkFlavor(check) {
   if (check.manualAdjustment) {
     const m = check.manualAdjustment;
     notes.push(
-      loc`Manual Adjustment: half action; failure reversed at the lowest positive grade against DC ${m.difficultyClass} (class level +20 = ${m.threshold}). Original roll retained; one session use spent.`
+      loc`Manual Adjustment: half action; a failure becomes the lowest success against DC ${m.difficultyClass} (class level +20 = ${m.threshold}). The original roll stays; one session use spent.`
     );
   }
   const automatic = check.automaticSkillSuccess ?? check.flawlessSearch;
@@ -210,7 +210,7 @@ export function checkFlavor(check) {
     notes.push(`<strong>${loc`Triumph.`}</strong>`);
     if (check.checkKind === "attack")
       notes.push(
-        loc`Includes a one-action-die critical hit; choose its effect before damage, spending only for higher results. At the table: once-per-mission team +10% XP; witnessing opponents suffer the applicable stress damage and make Morale checks (p.331).`
+        loc`Includes a one-die critical hit; pick its effect before damage (pay only for higher). Team +10% XP once a mission; witnesses take stress, roll Morale (p.331).`
       );
   } else if (!known && candidates.triumph)
     notes.push(

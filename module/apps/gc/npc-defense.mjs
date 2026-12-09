@@ -168,7 +168,7 @@ export async function boostNpcDefense(actor, input = {}) {
       ok: { label: loc`Spend 1 GC die` },
       content: fieldsMarkup([
         {
-          note: loc`One GC die grants +2 Defense; its result sets the duration in rounds. Declare this free action at the start of a combat round. An existing action-die boost cannot stack with it.`
+          note: loc`One GC die grants +2 Defense for as many rounds as its result. Declare this free action at a round's start; it can't stack with an action-die boost.`
         },
         {
           select: "combatId",

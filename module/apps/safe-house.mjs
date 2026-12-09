@@ -29,7 +29,7 @@ export async function useSafeHouse(actor, options = {}) {
         { check: "locationConfirmed", agreed: true, label: loc`The GC confirms this location and population` },
         { check: "atSceneStartConfirmed", label: loc`This is the declaration at the start of this scene` },
         {
-          note: loc`In a city of 10,000+, the house is within 10 miles. Otherwise, the GC chooses its exact location in the nearest city of 10,000+. Its home quality is Lifestyle −2; all houses are lost at mission end.`
+          note: loc`In a city of 10,000+, the house is within 10 miles; elsewhere the GC places it in the nearest such city. Home quality: Lifestyle −2. Houses go at mission end.`
         }
       ]
     });

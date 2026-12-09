@@ -79,7 +79,7 @@ export function combatStanceContent(actor) {
         note: loc`Closed Stance: you may stop in an opponent's square: you're adjacent, have DR 2/— vs. them and +2 unarmed damage; they get no bonus 5-ft. steps (p.184).`
       },
       {
-        note: loc`Open Stance: once per round, when an opponent within your Reach misses you, you may pull them into your square and at once Grapple or Trip them as a free action (the GC offers it on the miss). No Run actions in this stance (p.189).`
+        note: loc`Open Stance: once a round, when a foe in Reach misses you, pull them into your square and Grapple or Trip them at once, free (the GC offers it). No Run (p.189).`
       },
       {
         note: loc`Ready Stance: when you hit a target with an unarmed attack, it suffers −2 to attack checks until the end of the round (p.185).`

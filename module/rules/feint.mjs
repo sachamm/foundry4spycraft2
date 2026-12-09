@@ -125,7 +125,7 @@ export function feintCheckPlan(
             loc`Fencing Basics: +2 gear with this Feint skill check while holding a readied one-handed FIN sword; gear bonuses do not stack (p.178).`
           ]
         : []),
-      loc`Only one successful Feint per target a round. The loser is flat-footed. A critical (either side) gives the winner +2 on the next attack against the loser before the end of next round.`
+      loc`One successful Feint per target a round; the loser is flat-footed. On a critical, the winner gets +2 on its next attack on the loser until next round ends.`
     ]
   };
 }

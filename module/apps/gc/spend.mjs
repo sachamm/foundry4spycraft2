@@ -516,7 +516,7 @@ export async function startDramaticScene(combat = game.combat, input = null) {
     input = await formDialog({
       title: loc`Make this scene dramatic`,
       ok: loc`Begin the dramatic scene`,
-      intro: loc`In a dramatic scene the GC's action dice explode on a 1 as well as their maximum, up to 3 dice may boost one DC, and each opponent's Initiative Count doubles, to 50 at most (p.424).`,
+      intro: loc`In a dramatic scene the GC's dice explode on a 1 and on their maximum, up to 3 may boost one DC, and each foe's Initiative Count doubles, to 50 max (p.424).`,
       fields: [
         {
           select: "source",
@@ -643,7 +643,7 @@ export async function recordCaliberIncrease(caliber) {
   await ChatMessage.create({
     speaker: { alias: loc`Game Control` },
     content: esc(
-      loc`Mission Caliber is now ${roman}. At the end of this scene, agents may trade mission gear for new picks at Caliber ${roman}, and it caps every Request for the rest of the mission (p.398).`
+      loc`Mission Caliber is now ${roman}. At this scene's end, agents may trade mission gear for new picks at Caliber ${roman}, which caps every Request for the mission (p.398).`
     )
   });
   return steps;

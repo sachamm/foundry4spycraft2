@@ -218,7 +218,7 @@ export async function reviewCheapShotRecovery(actor, sourceMessage, options = {}
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted Cheap Shot recovery` },
       rejectClose: false,
-      content: `<p>${loc`If a save was posted, finish and apply that existing card. If no card exists, this review closes the reserved attempt while retaining the minute as spent. It never authorizes another roll during the same minute.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`Posted saves and reserved attempt reviewed`}</label>`
+      content: `<p>${loc`If a save was posted, finish and apply that card. Without one, this closes the reserved attempt; the minute stays spent and allows no other roll.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`Posted saves and reserved attempt reviewed`}</label>`
     });
     if (input?.confirmed !== true) return null;
   }

@@ -128,7 +128,7 @@ export function hideMovementPlan(
             loc`Combat stance: this route adds ${stanceMovement.distanceFeet} ft. to ${stanceMovement.priorFeet} ft. already moved, total ${stanceMovement.totalFeet}/${stanceMovement.maximumRoundFeet} ft. this round. Record completed movement after the action.`
           ]
         : []),
-      loc`Hide ground movement: ${hideDistanceFeet} / ${maximumFeet} counted ft.; current Speed ${speed} ft., half-Speed threshold ${halfSpeedMaximumFeet} ft.; check ${penalty}, error range +${errorIncrease} before normal reductions${pace === "full" && basic ? loc` (Ghost Basics waives only the check penalty)` : pace === "faster" && supremacy ? loc` (Ghost Supremacy)` : pace === "faster" && mastery ? loc` (Ghost Mastery)` : ""}. Resolve the action, movement and observers at the table.`
+      loc`Hide ground movement: ${hideDistanceFeet} / ${maximumFeet} counted ft.; Speed ${speed} ft., half-Speed mark ${halfSpeedMaximumFeet} ft.; check ${penalty}, error +${errorIncrease} before reductions${pace === "full" && basic ? loc` (Ghost Basics waives only the check penalty)` : pace === "faster" && supremacy ? loc` (Ghost Supremacy)` : pace === "faster" && mastery ? loc` (Ghost Mastery)` : ""}.`
     ]
   };
 }

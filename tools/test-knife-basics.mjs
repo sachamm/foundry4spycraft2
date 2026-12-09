@@ -132,7 +132,7 @@ test("every carried reviewed knife is considered readied; holding stays a separa
     [false, true, false]
   );
   assert.ok(plan.knives.every(k => k.consideredReadied));
-  assert.match(plan.notes[0], /free action.*counts as readied.*does not spend Quick Draw/);
+  assert.match(plan.notes[0], /drawing a knife is free.*counts as readied.*No Quick Draw use/);
   const none = knifeBasicsPlan({ activeFeatNames: [] }, items);
   assert.equal(none.active, false);
   assert.equal(none.freeDraw, false);

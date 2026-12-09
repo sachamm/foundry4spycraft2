@@ -31,7 +31,7 @@ export function bullRushDefenseContent(key) {
       agreed: true
     },
     {
-      note: loc`Mounted/vehicle and intervening-character checks use separate rules. Resolve the opposed result, pushing, obstructions, damage, conditions and final attacks separately.`
+      note: loc`Mounted, vehicle and intervening-character checks use their own rules. Opposed result, pushes, obstacles, damage and final attacks are settled separately.`
     },
     raw(`</details>`)
   ]);

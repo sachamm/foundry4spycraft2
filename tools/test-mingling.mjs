@@ -16,8 +16,8 @@ test("Mingling Basics: crowd Size Rating as a synergy bonus on Blend/Stealth, an
 });
 
 test("Mastery and Supremacy state their reduced penalties and invisibility thresholds", () => {
-  assert.match(minglingPlan(owner("Mingling Mastery"), "blend", stealth).notes.join(" "), /500 or more/);
+  assert.match(minglingPlan(owner("Mingling Mastery"), "blend", stealth).notes.join(" "), /500\+/);
   const top = minglingPlan(owner("Mingling Mastery", "Mingling Supremacy"), "blend", stealth).notes.join(" ");
-  assert.match(top, /50 or more/);
-  assert.doesNotMatch(top, /500 or more/);
+  assert.match(top, /crowd of 50\+/);
+  assert.doesNotMatch(top, /500\+/);
 });
