@@ -1,6 +1,7 @@
 import { defenseBoostPlan } from "../health.mjs";
 import { actionDieTotal } from "./gc-spend.mjs";
 import { loc } from "../../i18n.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 export function npcDefensePlan(
   system,
@@ -8,13 +9,13 @@ export function npcDefensePlan(
   { die, balance, combatant, atStartOfRound = false, replaceExisting = false } = {}
 ) {
   if (![4, 6, 8, 10, 12].includes(die) || !Number.isSafeInteger(balance) || balance < 1)
-    throw Error(loc`Review the NPC die type and available GC dice.`);
+    throw new Refusal(loc`Review the NPC die type and available GC dice.`);
   const plan = defenseBoostPlan({ ...system, actionDice: { value: balance, die } }, combat, {
     atStartOfRound,
     combatant,
     replaceExisting
   });
-  if (plan.blocked) throw Error(plan.reason);
+  if (plan.blocked) throw new Refusal(plan.reason);
   return { die, combatId: combat.id, startRound: combat.round };
 }
 
@@ -32,7 +33,7 @@ export function npcDefenseResult(delivery, rolls) {
     !Array.isArray(rolls) ||
     !rolls.length
   )
-    throw Error(loc`Review the NPC Defense delivery and its die results.`);
+    throw new Refusal(loc`Review the NPC Defense delivery and its die results.`);
   const result = actionDieTotal(delivery.die, rolls, { explodeLow: delivery.explodeLow });
   if (
     !result.complete ||
@@ -40,7 +41,7 @@ export function npcDefenseResult(delivery, rolls) {
     !Number.isSafeInteger(result.total) ||
     !Number.isSafeInteger(delivery.startRound + result.total)
   )
-    throw Error(loc`Record the complete exploding die, ending with a non-exploding result.`);
+    throw new Refusal(loc`Record the complete exploding die, ending with a non-exploding result.`);
   return {
     combatId: delivery.combatId,
     startRound: delivery.startRound,

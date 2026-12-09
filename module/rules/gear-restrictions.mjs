@@ -7,6 +7,7 @@
  * with no source no restriction applies. Tests pass the restriction directly.
  */
 import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 let source = () => null;
 
@@ -64,7 +65,7 @@ export function gearRestrictionNames(text, limit = 12) {
     )
   ];
   if (names.length > limit)
-    throw new Error(loc`This Gear Restriction allows ${limit} entries; ${names.length} were listed (p.437).`);
+    throw new Refusal(loc`This Gear Restriction allows ${limit} entries; ${names.length} were listed (p.437).`);
   return names;
 }
 

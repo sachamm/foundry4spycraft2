@@ -5,6 +5,7 @@
  * once per mission.
  */
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 // The tree is stored as its key ("rangedCombat"); older data used its name.
 const rangedFeats = system =>
@@ -33,9 +34,9 @@ export function gunslingerSpec(system) {
 
 /** What the character learns, or an error if this target was already sized up this mission. */
 export function gunslingerReading(target, { history = {}, mission = "initial" } = {}) {
-  if (!target?.uuid) throw new Error(loc`Choose a character to size up.`);
+  if (!target?.uuid) throw new Refusal(loc`Choose a character to size up.`);
   if ((history[mission] ?? []).includes(target.uuid))
-    throw new Error(loc`${target.name} was already sized up this mission.`);
+    throw new Refusal(loc`${target.name} was already sized up this mission.`);
   const s = target.system ?? {};
   return {
     rangedAttack: s.attack?.ranged ?? null,

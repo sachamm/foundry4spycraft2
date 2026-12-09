@@ -5,6 +5,7 @@ import { weaponGrip } from "./weapon-use.mjs";
 import { DAMAGE_TYPES } from "./damage-types.mjs";
 import { loc } from "../i18n.mjs";
 import { validateAnimalGrapple } from "./animal-grapple.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const GRAPPLE_DAMAGE_BENEFITS = ["injure", "sprawl", "throw", "useWeapon"];
 
@@ -15,12 +16,12 @@ export function grappleDamagePlan(
   { weapon = null, kind = "", conversionConfirmed = false, actorType = "agent" } = {}
 ) {
   validateAnimalGrapple(system, { benefits: [benefit], weapon });
-  if (!GRAPPLE_DAMAGE_BENEFITS.includes(benefit)) throw Error(loc`Choose an earned grapple damage benefit.`);
+  if (!GRAPPLE_DAMAGE_BENEFITS.includes(benefit)) throw new Refusal(loc`Choose an earned grapple damage benefit.`);
   const strength = system.abilities?.str?.mod;
   if (!Number.isSafeInteger(strength))
-    throw Error(loc`Review the winner's current Strength modifier before rolling grapple damage.`);
+    throw new Refusal(loc`Review the winner's current Strength modifier before rolling grapple damage.`);
   if (benefit === "sprawl") {
-    if (weapon || (kind && kind !== "subdual")) throw Error(loc`Sprawl uses 1d4 plus Strength subdual damage.`);
+    if (weapon || (kind && kind !== "subdual")) throw new Refusal(loc`Sprawl uses 1d4 plus Strength subdual damage.`);
     return {
       benefit,
       formula: `max(0, 1d4 + (${strength}))`,
@@ -31,8 +32,8 @@ export function grappleDamagePlan(
     };
   }
   if (benefit === "throw" && weapon)
-    throw Error(loc`Throw uses standard unarmed damage, with at least one extra Strength damage.`);
-  if (benefit === "useWeapon" && !weapon) throw Error(loc`Choose the pinned opponent's one-handed weapon.`);
+    throw new Refusal(loc`Throw uses standard unarmed damage, with at least one extra Strength damage.`);
+  if (benefit === "useWeapon" && !weapon) throw new Refusal(loc`Choose the pinned opponent's one-handed weapon.`);
   let source,
     adjustment = 0;
   if (weapon) {
@@ -43,7 +44,7 @@ export function grappleDamagePlan(
       weaponGrip(system, weapon.system).required !== 1 ||
       weaponGrip(system, weapon.system).blocked
     )
-      throw Error(loc`This grapple benefit requires a readied one-handed weapon.`);
+      throw new Refusal(loc`This grapple benefit requires a readied one-handed weapon.`);
     source = { ...weapon.system, id: weapon.id, name: weapon.name };
   } else {
     const trained =
@@ -57,7 +58,7 @@ export function grappleDamagePlan(
       (u.extraDice ?? 0) < 0 ||
       !Number.isSafeInteger(u.damageBonus)
     )
-      throw Error(loc`Review the winner's standard unarmed damage before rolling this benefit.`);
+      throw new Refusal(loc`Review the winner's standard unarmed damage before rolling this benefit.`);
     source = {
       proficiency: "unarmed",
       damage: `${1 + (u.extraDice ?? 0)}d${u.die} ${trained ? "lethal" : "subdual"}`,
@@ -70,15 +71,15 @@ export function grappleDamagePlan(
   }
   const damage = weaponDamage(system, source, { attackDamageBonus: adjustment }, actorType);
   if (!damage?.formula || damage.blocked)
-    throw Error(damage?.blockedReason ?? loc`The selected standard damage needs GC review.`);
+    throw new Refusal(damage?.blockedReason ?? loc`The selected standard damage needs GC review.`);
   const profile = damageProfile(damage.damageText, damage.effectiveQualities);
   const desired = kind || profile.kind;
-  if (!["lethal", "subdual"].includes(desired)) throw Error(loc`Choose lethal or subdual grapple damage.`);
+  if (!["lethal", "subdual"].includes(desired)) throw new Refusal(loc`Choose lethal or subdual grapple damage.`);
   if (
     desired !== profile.kind &&
     (benefit === "throw" || conversionConfirmed !== true || DAMAGE_TYPES[profile.type]?.convertible === false)
   )
-    throw Error(
+    throw new Refusal(
       loc`Damage conversion requires its penalty or waiver on the opposed Athletics check; Throw retains standard unarmed damage.`
     );
   return {
@@ -106,10 +107,10 @@ export function grappleDamageAward(source, index, actorUuid) {
     index >= award.benefits.length ||
     !GRAPPLE_DAMAGE_BENEFITS.includes(award.benefits[index])
   )
-    throw Error(loc`Use the winner's earned damage benefit on its original grapple card.`);
+    throw new Refusal(loc`Use the winner's earned damage benefit on its original grapple card.`);
   const eligibility = award.eligibility?.[index];
   if (!eligibility?.heldTarget || (award.benefits[index] === "useWeapon" && !eligibility.pinnedTarget))
-    throw Error(loc`The original grapple card must record the held or pinned target required by this benefit.`);
+    throw new Refusal(loc`The original grapple card must record the held or pinned target required by this benefit.`);
   return {
     sourceUuid: source.uuid,
     index,

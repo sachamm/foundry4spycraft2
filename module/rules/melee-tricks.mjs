@@ -10,6 +10,7 @@ import { loc } from "../i18n.mjs";
 import { feintAttackTarget } from "./feint-bonus.mjs";
 import { swordBasicsActive, swordBasicsInactiveReason } from "./sword-basics.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const MELEE_ATTACK_TRICKS = Object.freeze(
   Object.fromEntries(
     Object.entries({
@@ -152,12 +153,12 @@ export function meleeTrickPlan(
     (freeFinalAttack && d.fullAction !== false) ||
     disarm
   )
-    throw Error(
+    throw new Refusal(
       d?.fullAction === false
         ? loc`${d.source} requires a melee Standard Attack and confirmation that it is the only Melee/Unarmed Combat feat trick applied.`
         : loc`This melee feat trick requires a full-action melee Standard Attack and confirmation that it is the only Melee/Unarmed Combat feat trick applied.`
     );
-  if (d.feat === "Sword Basics" && !swordBasicsActive(system)) throw Error(swordBasicsInactiveReason(system));
+  if (d.feat === "Sword Basics" && !swordBasicsActive(system)) throw new Refusal(swordBasicsInactiveReason(system));
   const source = readiedMeleeFeatSource(system, {
       name: d.feat,
       family: d.family,
@@ -172,13 +173,13 @@ export function meleeTrickPlan(
     held.hands !== grip.hands ||
     held.requiredHands !== grip.required
   )
-    throw Error(
+    throw new Refusal(
       loc`${d.source} requires its earned ${d.feat} feat and this readied ${d.weaponLabel} with a legal grip.`
     );
   if (trick === "threadNeedle" && (typeof targetUuid !== "string" || !targetUuid || targetUuid.startsWith("manual:")))
-    throw Error(loc`Thread the Needle requires its observed character target.`);
+    throw new Refusal(loc`Thread the Needle requires its observed character target.`);
   if (trick === "fend" && !validFendTiming(fendTiming))
-    throw Error(loc`Declare Fend with the active participant or out-of-combat world time.`);
+    throw new Refusal(loc`Declare Fend with the active participant or out-of-combat world time.`);
   const movement = trick === "spearCharge" ? spearChargeMovementPlan(system, spearChargeMovement ?? {}) : null;
   return {
     version: 1,
@@ -257,7 +258,7 @@ export function validateMeleeTrickProof(
   if (!proof) return;
   const item = actor.items?.get?.(proof.weaponId) ?? actor.items?.find?.(i => i.id === proof.weaponId);
   if (checkKind !== "attack" || !item || item.uuid !== weaponUuid)
-    throw Error(loc`The owned melee trick weapon changed.`);
+    throw new Refusal(loc`The owned melee trick weapon changed.`);
   ownedWeaponTraining(actor, proof, { checkKind, weaponUuid, weaponProficiency, attackContext });
   if (rerollOf) {
     const c = globalThis.fromUuidSync?.(rerollOf)?.flags?.spycraft2;
@@ -270,11 +271,11 @@ export function validateMeleeTrickProof(
       stable(c.attackContext?.meleeTrick) !== stable(proof) ||
       (proof.grantedQuality && c.weaponQualities !== weaponQualities)
     )
-      throw Error(loc`Use the original owned melee trick attack for its replacement.`);
+      throw new Refusal(loc`Use the original owned melee trick attack for its replacement.`);
     return;
   }
   if (finalAttack && MELEE_ATTACK_TRICKS[proof.key]?.fullAction !== false)
-    throw Error(loc`This melee feat trick requires its own full action, not a final attack opportunity.`);
+    throw new Refusal(loc`This melee feat trick requires its own full action, not a final attack opportunity.`);
   const p = actor.weaponAttack(item, {
     ...attackContext,
     ambientLight: typeof attackContext.ambientLight === "string" ? attackContext.ambientLight : "",
@@ -295,13 +296,13 @@ export function validateMeleeTrickProof(
     stable(meleeTrickSourceFacts(p.meleeTrick)) !== stable(meleeTrickSourceFacts(proof)) ||
     (proof.grantedQuality && p.effectiveQualities !== weaponQualities)
   )
-    throw Error(loc`The melee trick, qualified source, readied weapon, grip or target changed before posting.`);
+    throw new Refusal(loc`The melee trick, qualified source, readied weapon, grip or target changed before posting.`);
 }
 
 /** Local derived view only; never edits the source Item or accepts arbitrary qualities. */
 export function grantedMeleeQuality(qualities = "", quality) {
   if (!quality) return qualities;
-  if (quality !== "TKD") throw Error(loc`Unsupported earned melee trick quality.`);
+  if (quality !== "TKD") throw new Refusal(loc`Unsupported earned melee trick quality.`);
   return /\bTKD\b/.test(qualities) ? qualities : [qualities, "TKD"].filter(Boolean).join(", ");
 }
 
@@ -339,10 +340,10 @@ rollPipeline.register({
       review = "";
     try {
       if (options.meleeTrick && options.meleeFeatTrick && options.meleeFeatTrick !== options.meleeTrick)
-        throw Error(loc`Only one Melee/Unarmed Combat feat trick may apply to this action.`);
+        throw new Refusal(loc`Only one Melee/Unarmed Combat feat trick may apply to this action.`);
       const manual = options.characterTarget?.source === "gcManual" ? options.characterTarget : null;
       if (manual && options.meleeTrickTargetName?.trim() && manual.name !== options.meleeTrickTargetName.trim())
-        throw Error(loc`Use the same named target for this attack and melee trick.`);
+        throw new Refusal(loc`Use the same named target for this attack and melee trick.`);
       plan = meleeTrickPlan(system, sourceWeapon, {
         trick: options.meleeTrick,
         ranged,
@@ -365,7 +366,7 @@ rollPipeline.register({
         fendTiming: options.fendTiming
       });
       if (plan && plans.meleeTradeoff && plan.targetUuid !== plans.meleeTradeoff.targetUuid)
-        throw Error(loc`Use the same target for this melee feat trick and All-out Attack.`);
+        throw new Refusal(loc`Use the same target for this melee feat trick and All-out Attack.`);
     } catch (error) {
       review = error.message;
     }
