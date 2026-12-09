@@ -214,9 +214,17 @@ export function targetSkillEffectContent(key) {
     raw(
       `<label>${loc`Target character`} <select name="targetSkillActorUuid"><option value="">${loc`No selected target effect`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
     ),
-    raw(
-      `<label>${loc`Information sought about this target (Faceless only)`} <select name="targetSkillPurpose"><option value="">${loc`No Faceless information-gathering effect`}</option><option value="past">${loc`Past`}</option><option value="location">${loc`Current location`}</option><option value="intentions">${loc`Intentions`}</option><option value="motives">${loc`Motives`}</option></select></label>`
-    ),
+    {
+      select: "targetSkillPurpose",
+      label: loc`Information sought about this target (Faceless only)`,
+      blank: loc`No Faceless information-gathering effect`,
+      options: [
+        ["past", loc`Past`],
+        ["location", loc`Current location`],
+        ["intentions", loc`Intentions`],
+        ["motives", loc`Motives`]
+      ]
+    },
     {
       check: "targetSkillConfirmed",
       label: loc`The GC confirms this check targets the selected character and any selected information-gathering purpose`,

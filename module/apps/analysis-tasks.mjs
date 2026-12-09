@@ -260,9 +260,25 @@ export async function manageAnalysisTasks(a, options = {}) {
               .join("") || `<li>${loc`No logged tasks`}</li>`
           ),
           raw(`</ul>`),
-          raw(
-            `<label>${loc`Action`}<select name="action"><option value="create">${loc`Create task`}</option><option value="settle">${loc`Settle a logged Challenge`}</option><option value="expire">${loc`Fail a task whose deadline elapsed`}</option><option value="pressureRollStress">${loc`Finalize failed pressure and roll its stress`}</option><option value="pressureApplyStress">${loc`Apply the pressure stress`}</option>${review ? `<option value="reviewKeep">${loc`Review: keep the interrupted result`}</option>${review.transaction?.kind === "pressurePreparation" && review.transaction?.hasRolled ? "" : `<option value="reviewUndo">${loc`Review: undo the interrupted result`}</option>`}` : ""}</select></label>`
-          ),
+          {
+            select: "action",
+            label: loc`Action`,
+            options: [
+              ["create", loc`Create task`],
+              ["settle", loc`Settle a logged Challenge`],
+              ["expire", loc`Fail a task whose deadline elapsed`],
+              ["pressureRollStress", loc`Finalize failed pressure and roll its stress`],
+              ["pressureApplyStress", loc`Apply the pressure stress`],
+              ...(review
+                ? [
+                    ["reviewKeep", loc`Review: keep the interrupted result`],
+                    ...(review.transaction?.kind === "pressurePreparation" && review.transaction?.hasRolled
+                      ? []
+                      : [["reviewUndo", loc`Review: undo the interrupted result`]])
+                  ]
+                : [])
+            ]
+          },
           raw(`<fieldset><legend>`),
           raw(loc`Create task`),
           raw(`</legend>`),
@@ -313,11 +329,19 @@ export async function manageAnalysisTasks(a, options = {}) {
             agreed: true
           },
           raw(`</fieldset>`),
-          raw(
-            review
-              ? `<fieldset><legend>${loc`Interrupted update`}</legend><p>${loc`${esc(review.transaction?.after?.title)}: completed Challenges ${esc(review.transaction?.before?.completed ?? 0)} → ${esc(review.transaction?.after?.completed ?? 0)}.`}</p>${review.transaction?.kind === "pressurePreparation" ? `<p>${loc`Frozen stress die: ${esc(review.transaction?.settled?.taskPressurePreparation?.raw ?? loc`not yet rolled`)}. ${review.transaction?.hasRolled ? loc`Keep resumes this exact die; it cannot be rerolled.` : loc`No stress die has been retained yet.`} Stress is applied through Health separately.`}</p>` : ""}<label>${loc`Reason`}<input name="reason" /></label><label><input name="confirmed" type="checkbox" /> ${loc`I checked the card and confirmed the final task progress`}</label></fieldset>`
-              : ""
-          )
+          review && {
+            fieldset: loc`Interrupted update`,
+            fields: [
+              {
+                note: loc`${review.transaction?.after?.title}: completed Challenges ${review.transaction?.before?.completed ?? 0} → ${review.transaction?.after?.completed ?? 0}.`
+              },
+              review.transaction?.kind === "pressurePreparation" && {
+                note: loc`Frozen stress die: ${review.transaction?.settled?.taskPressurePreparation?.raw ?? loc`not yet rolled`}. ${review.transaction?.hasRolled ? loc`Keep resumes this exact die; it cannot be rerolled.` : loc`No stress die has been retained yet.`} Stress is applied through Health separately.`
+              },
+              { text: "reason", label: loc`Reason` },
+              { check: "confirmed", label: loc`I checked the card and confirmed the final task progress` }
+            ]
+          }
         ]
       })
     });

@@ -8,7 +8,7 @@ import { shiftCount } from "./dueling.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
-import { formDialog, raw } from "./dialog-kit.mjs";
+import { fieldsMarkup, formDialog, raw } from "./dialog-kit.mjs";
 
 const say = (actor, text) => ChatMessage.create({ speaker: ChatMessage.getSpeaker({ actor }), content: esc(text) });
 
@@ -18,9 +18,31 @@ export function diversionContent(key, actor) {
   const acting = key !== "senseMotive",
     options = attackCharacterTargetChoices()
       .filter(a => a.uuid !== actor?.uuid)
-      .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
-      .join("");
-  return `<details><summary>${acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`}</summary><label>${acting ? loc`Opponent` : loc`The diverting opponent`} <select name="diversionOpponentUuid"><option value="">${loc`Choose`}</option>${options}</select></label>${acting ? `<label><input data-sc2-agreed name="diversionSightConfirmed" type="checkbox" /> ${loc`The GC confirms we can see each other`}</label>` : `<label><input data-sc2-agreed name="diversionIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this answers a legal incoming Diversion`}</label>`}</details>`;
+      .map(a => [a.uuid, a.name]);
+  return fieldsMarkup([
+    {
+      details: acting ? loc`Diversion action (p.357)` : loc`Resist Diversion (p.357)`,
+      fields: [
+        {
+          select: "diversionOpponentUuid",
+          label: acting ? loc`Opponent` : loc`The diverting opponent`,
+          blank: loc`Choose`,
+          options
+        },
+        acting
+          ? {
+              check: "diversionSightConfirmed",
+              agreed: true,
+              label: loc`The GC confirms we can see each other`
+            }
+          : {
+              check: "diversionIncomingLegalConfirmed",
+              agreed: true,
+              label: loc`The GC confirms this answers a legal incoming Diversion`
+            }
+      ]
+    }
+  ]);
 }
 
 rollPipeline.register({

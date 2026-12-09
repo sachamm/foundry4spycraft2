@@ -64,11 +64,27 @@ registerActorPrompts({
             label: loc`I completed another full round studying this target`,
             required: true
           },
-          raw(
-            (study?.rounds ?? 0) >= 4
-              ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>`
-              : ""
-          )
+          ...((study?.rounds ?? 0) >= 4
+            ? [
+                {
+                  select: "stage",
+                  label: loc`Next information`,
+                  options: [
+                    ["classes", loc`Next class and level`],
+                    ["skills", loc`Next skill and ranks`],
+                    ["remaining", loc`Remaining Subplots and proficiencies`]
+                  ]
+                },
+                {
+                  check: "allClassesKnownConfirmed",
+                  label: loc`All target class names and levels are already known`
+                },
+                {
+                  check: "allSkillsKnownConfirmed",
+                  label: loc`All target skill names and ranks are already known`
+                }
+              ]
+            : [])
         ]
       })
     }),

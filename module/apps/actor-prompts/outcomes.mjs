@@ -47,24 +47,38 @@ registerActorPrompts({
         fields: [
           raw(`
           `),
-          raw(
-            `<label>${loc`Funding`} <select name="bonusPoolId"><option value="" ${!input.bonusPoolId ? "selected" : ""} ${check.actionDiceAllowed === false ? "disabled" : ""}>${loc`Ordinary action dice`}</option>${pools.map(pool => `<option value="${pool.id}" ${input.bonusPoolId === pool.id ? "selected" : ""}>${esc(pool.label)}: ${pool.remaining} d${pool.die}, ${esc(pool.restrictionLabel ?? (pool.unrestricted ? loc`until scene end` : loc`this check only`))}</option>`).join("")}</select></label>`
-          ),
-          raw(`
-          `),
-          raw(
-            currentShaken.extraDice
-              ? `<p>${loc`Shaken surcharge: ${Math.max(0, currentShaken.extraDice - paidBoostSurcharge(actor, message))} extra action dice for this check. Surcharge dice do not add to the result; later boosts of this check pay only any remaining surcharge.`}</p><label>${loc`Surcharge funding`} <select name="surchargeBonusPoolId"><option value="same">${loc`Boost source if unrestricted, otherwise ordinary dice`}</option><option value="">${loc`Ordinary action dice`}</option>${unrestrictedBonusPools(
-                  actor.actionDiceFundingSystem,
-                  actor.usagePeriods
-                )
-                  .filter(p => p.available)
-                  .map(p => `<option value="${esc(p.id)}">${esc(p.label)}: ${p.available} d${p.die}</option>`)
-                  .join(
-                    ""
-                  )}</select></label>${currentShaken.extraDice > paidBoostSurcharge(actor, message) ? splitSurchargeFundingControl(actor) : ""}`
-              : ""
-          ),
+          {
+            select: "bonusPoolId",
+            label: loc`Funding`,
+            optionsHtml: raw(
+              `<option value="" ${!input.bonusPoolId ? "selected" : ""} ${check.actionDiceAllowed === false ? "disabled" : ""}>${loc`Ordinary action dice`}</option>` +
+                pools
+                  .map(
+                    pool =>
+                      `<option value="${pool.id}" ${input.bonusPoolId === pool.id ? "selected" : ""}>${esc(pool.label)}: ${pool.remaining} d${pool.die}, ${esc(pool.restrictionLabel ?? (pool.unrestricted ? loc`until scene end` : loc`this check only`))}</option>`
+                  )
+                  .join("")
+            )
+          },
+          ...(currentShaken.extraDice
+            ? [
+                {
+                  note: loc`Shaken surcharge: ${Math.max(0, currentShaken.extraDice - paidBoostSurcharge(actor, message))} extra action dice for this check. Surcharge dice do not add to the result; later boosts of this check pay only any remaining surcharge.`
+                },
+                {
+                  select: "surchargeBonusPoolId",
+                  label: loc`Surcharge funding`,
+                  options: [
+                    ["same", loc`Boost source if unrestricted, otherwise ordinary dice`],
+                    ["", loc`Ordinary action dice`],
+                    ...unrestrictedBonusPools(actor.actionDiceFundingSystem, actor.usagePeriods)
+                      .filter(p => p.available)
+                      .map(p => [p.id, `${p.label}: ${p.available} d${p.die}`])
+                  ]
+                },
+                currentShaken.extraDice > paidBoostSurcharge(actor, message) && raw(splitSurchargeFundingControl(actor))
+              ]
+            : []),
           raw(`
           <p class="hint">`),
           raw(
@@ -345,9 +359,33 @@ registerActorPrompts({
           ),
           raw(`</p>
         `),
-          raw(
-            `<label>${loc`Result`} <select name="kind">${check.threatConfirmed ? `<option value="success">${check.checkKind === "attack" ? loc`Critical hit (${esc(characterName(actor))} pays)` : loc`Critical success (${esc(characterName(actor))} pays)`}</option>` : ""}${check.errorConfirmed ? `<option value="failure"${errorOnly ? " selected" : ""}>${check.checkKind === "attack" ? loc`Critical miss (an opponent pays)` : loc`Critical failure (an opponent pays)`}</option>` : ""}</select></label>`
-          ),
+          {
+            select: "kind",
+            label: loc`Result`,
+            selected: errorOnly ? "failure" : undefined,
+            options: [
+              ...(check.threatConfirmed
+                ? [
+                    [
+                      "success",
+                      check.checkKind === "attack"
+                        ? loc`Critical hit (${characterName(actor)} pays)`
+                        : loc`Critical success (${characterName(actor)} pays)`
+                    ]
+                  ]
+                : []),
+              ...(check.errorConfirmed
+                ? [
+                    [
+                      "failure",
+                      check.checkKind === "attack"
+                        ? loc`Critical miss (an opponent pays)`
+                        : loc`Critical failure (an opponent pays)`
+                    ]
+                  ]
+                : [])
+            ]
+          },
           raw(`
         `),
           raw(
@@ -397,12 +435,32 @@ registerActorPrompts({
         `),
           raw(
             check.errorConfirmed
-              ? `<details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
-        <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM && !(errorOnly && actor.type === "npc") ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${payers.map(a => `<option value="${a.id}"${a.uuid === preferredPayerUuid ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
-        <label><input type="checkbox" name="opponent"${errorOnly ? " checked" : ""} /> ${loc`Failure payer is an opponent`}</label>
-        <label><input type="checkbox" name="lineOfSight"${errorOnly ? " checked" : ""} /> ${loc`Failure payer has line of sight to the acting character`}</label>
-        <label><input type="checkbox" name="jinx" /> ${loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`}</label>
-        </details>`
+              ? `<details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>${fieldsMarkup(
+                  [
+                    {
+                      select: "payerId",
+                      label: loc`Opponent paying for a failure`,
+                      blank: loc`Choose opponent…`,
+                      selected: defaultGC ? "gc" : payers.find(a => a.uuid === preferredPayerUuid)?.id,
+                      options: [
+                        ...(game.user?.isGM && !(errorOnly && actor.type === "npc")
+                          ? [["gc", loc`GC action dice`]]
+                          : []),
+                        ...payers.map(a => [a.id, a.name])
+                      ]
+                    },
+                    { check: "opponent", checked: errorOnly, label: loc`Failure payer is an opponent` },
+                    {
+                      check: "lineOfSight",
+                      checked: errorOnly,
+                      label: loc`Failure payer has line of sight to the acting character`
+                    },
+                    {
+                      check: "jinx",
+                      label: loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`
+                    }
+                  ]
+                )}</details>`
               : ""
           ),
           raw(`

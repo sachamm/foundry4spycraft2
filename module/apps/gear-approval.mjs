@@ -137,14 +137,11 @@ registerRelay("approvePossessions", {
           fields: [
             raw(possessionAllowanceContent(actor)),
             { note: loc`Check each item's source and allowance before approving it for play.` },
-            raw(
-              items
-                .map(
-                  item =>
-                    `<label><input type="checkbox" name="approve_${item.id}" checked /> ${esc(item.name)} · ${esc(sourceLabels[item.system.possessionSource] ?? loc`Possession`)} · ${esc(loc`Caliber ${["—", "I", "II", "III", "IV", "V"][item.system.caliber] ?? "—"}, quantity ${item.system.quantity ?? 1}`)}${item.system.possessionSource === "wealth" ? ` · ${esc(loc`Possessions picks: ${item.system.pickCount ?? 1}`)}` : ""}</label>`
-                )
-                .join("")
-            )
+            ...items.map(item => ({
+              check: `approve_${item.id}`,
+              checked: true,
+              label: `${item.name} · ${sourceLabels[item.system.possessionSource] ?? loc`Possession`} · ${loc`Caliber ${["—", "I", "II", "III", "IV", "V"][item.system.caliber] ?? "—"}, quantity ${item.system.quantity ?? 1}`}${item.system.possessionSource === "wealth" ? ` · ${loc`Possessions picks: ${item.system.pickCount ?? 1}`}` : ""}`
+            }))
           ]
         })
       });

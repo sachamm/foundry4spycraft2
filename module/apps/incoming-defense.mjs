@@ -20,7 +20,7 @@ import { hordeCoverFloor } from "../rules/team-feats.mjs";
 import { activeAnticipations } from "./combat-options.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
-import { formDialog, raw, formValues, fieldsMarkup } from "./dialog-kit.mjs";
+import { formDialog, raw, formValues, fieldsMarkup, optionsMarkup } from "./dialog-kit.mjs";
 
 /** What came of each result window's Defense delivery, kept until the window has drawn its line. */
 const deliveries = new Map();
@@ -157,11 +157,15 @@ export async function checkIncomingDefense(actor, known = {}) {
         ? `<label>${loc`Ranged attacker and weapon (CQB Supremacy / Sharpshooter Basics; optional)`} <select name="coverAttacker"><option value="">${loc`No automatic ranged-feat reduction`}</option>${[...sources].map(([id, { attacker, weapon }]) => `<option value="${esc(id)}">${esc(attacker.name)} — ${esc(weapon.name)}</option>`).join("")}</select></label>`
         : ""
     ),
-    raw(
-      precisionSources.size
-        ? `<label>${loc`Counter-Terrorist attacker (optional; automatic for the CQB attacker selected above)`} <select name="precisionAttacker"><option value="">${loc`No additional attacker selection`}</option>${[...precisionSources].map(([id, a]) => `<option value="${esc(id)}">${loc`${esc(a.name)} — Precision Takedown ${precisionTakedownGrade(a.system) === 2 ? "II" : "I"}`}</option>`).join("")}</select></label>`
-        : ""
-    ),
+    precisionSources.size && {
+      select: "precisionAttacker",
+      label: loc`Counter-Terrorist attacker (optional; automatic for the CQB attacker selected above)`,
+      blank: loc`No additional attacker selection`,
+      options: [...precisionSources].map(([id, a]) => [
+        id,
+        loc`${a.name} — Precision Takedown ${precisionTakedownGrade(a.system) === 2 ? "II" : "I"}`
+      ])
+    },
     raw(
       sources.size
         ? `<label>${loc`Target distance in feet for CQB Supremacy`} <input name="coverDistance" type="number" min="0" step="any"${Number.isFinite(known.distanceFeet) ? ` value="${known.distanceFeet}"` : ""} /></label>`
@@ -357,12 +361,17 @@ export async function checkIncomingDefense(actor, known = {}) {
       ),
       raw(whirlingDefenseContent(actor)),
       // Weapon Specialist Foibles (p.50): the attacking weapon's proficiency, whatever the attacker's feats.
-      raw(
-        actor.system.weaponSpecialist?.abilities?.includes("Foibles") &&
-          actor.system.weaponSpecialist.proficiencies?.length
-          ? `<label>${loc`Foibles: the attacking weapon's proficiency`} <select name="attackerProficiency"><option value="">${loc`Another proficiency or unknown`}</option>${actor.system.weaponSpecialist.proficiencies.map(key => `<option value="${esc(key)}"${known.attackerProficiency === key ? " selected" : ""}>${esc(CONFIG.SPYCRAFT?.proficiencies?.[key]?.label ?? key)}</option>`).join("")}</select></label>`
-          : ""
-      ),
+      actor.system.weaponSpecialist?.abilities?.includes("Foibles") &&
+        actor.system.weaponSpecialist.proficiencies?.length && {
+          select: "attackerProficiency",
+          label: loc`Foibles: the attacking weapon's proficiency`,
+          blank: loc`Another proficiency or unknown`,
+          selected: known.attackerProficiency,
+          options: actor.system.weaponSpecialist.proficiencies.map(key => [
+            key,
+            CONFIG.SPYCRAFT?.proficiencies?.[key]?.label ?? key
+          ])
+        },
       // The rarer circumstances stay folded unless the card already set one of them.
       raw(
         `<details class="sc2-defense-more"${Object.keys(fields).some(key => known[key] === true) ? " open" : ""}><summary>${loc`Other circumstances`}</summary>${Object.entries(
@@ -443,6 +452,46 @@ export async function checkIncomingDefense(actor, known = {}) {
   const deliveryId = known.reportsToCard ? foundry.utils.randomID(10) : "";
   if (deliveryId) plan.deliveryId = deliveryId;
   const calculation = plan.breakdown.map(part => `${part.label} ${signed(part.value)}`).join("; ");
+  const attackVerdict = Number.isFinite(known.attackTotal)
+    ? ` · ${
+        known.attackTotal < plan.total - (Number(plan.cover?.defenseBonus) || 0)
+          ? loc`attack ${known.attackTotal}: miss`
+          : plan.cover?.requiresPenetration
+            ? loc`attack ${known.attackTotal}: total cover, so the shot hits the cover unless it gets through`
+            : known.attackTotal >= plan.total
+              ? loc`attack ${known.attackTotal}: hit`
+              : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus
+                ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(characterName(actor))}`
+                : loc`attack ${known.attackTotal}: miss`
+      }`
+    : "";
+  const coverSummary =
+    !plan.cover.defenseBonus &&
+    !plan.cover.reflexBonus &&
+    !plan.cover.precisionReduction &&
+    !plan.cover.supremacyReduction
+      ? loc`Cover: ${plan.cover.label}.`
+      : loc`Cover: ${plan.cover.label}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${
+          plan.cover.precisionReduction
+            ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} ${countNoun(plan.cover.precisionReduction, loc`grade`, loc`grades`)}.`
+            : ""
+        }${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`;
+  const breakdownBody = fieldsMarkup([
+    ghostCover && {
+      note: loc`Ghost attacker: ${ghostCover.context.actorName}; invisible to ${ghostCover.context.opponentName}: ${ghostCover.invisible ? "yes" : "no"}.`
+    },
+    ...(ghostCover ? ghostCover.notes.map(note => ({ note })) : []),
+    { note: coverSummary },
+    ...plan.cover.notes.map(note => ({ note })),
+    raw(factorLines),
+    (plan.foibles?.dodge || plan.foibles?.damageReduction) && {
+      note: loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`
+    },
+    plan.gladiators && {
+      note: loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`
+    },
+    raw(afterDefense)
+  ]);
   const shown = foundry.applications.api.DialogV2.input({
     window: { title: loc`Incoming attack — ${characterName(actor)}` },
     classes: ["sc2-outcome-dialog"],
@@ -454,7 +503,26 @@ export async function checkIncomingDefense(actor, known = {}) {
       if (deliveryId) paintDelivery(deliveryId, dialog?.element ?? globalThis.document);
     },
     close: () => deliveryId && deliveries.delete(deliveryId),
-    content: `<input type="hidden" name="actorUuid" value="${esc(actor.uuid ?? "")}" /><div class="spycraft2-roll-options"><p>${esc(participants)}</p><p><b data-tooltip="${esc(calculation)}" aria-description="${esc(calculation)}">${loc`Defense ${plan.total}`}</b>${Number.isFinite(known.attackTotal) ? ` · ${known.attackTotal < plan.total - (Number(plan.cover?.defenseBonus) || 0) ? loc`attack ${known.attackTotal}: miss` : plan.cover?.requiresPenetration ? loc`attack ${known.attackTotal}: total cover, so the shot hits the cover unless it gets through` : known.attackTotal >= plan.total ? loc`attack ${known.attackTotal}: hit` : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(characterName(actor))}` : loc`attack ${known.attackTotal}: miss`}` : ""}</p>${known.reportsToCard ? `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>` : ""}<details class="sc2-defense-breakdown"><summary>${loc`Defense breakdown and rules`}</summary><p>${esc(calculation)} = ${plan.total}.</p><div class="hint">${ghostCover ? `<p>${loc`Ghost attacker: ${esc(ghostCover.context.actorName)}; invisible to ${esc(ghostCover.context.opponentName)}: ${ghostCover.invisible ? "yes" : "no"}.`}</p>${ghostCover.notes.map(n => `<p>${esc(n)}</p>`).join("")}` : ""}<p>${!plan.cover.defenseBonus && !plan.cover.reflexBonus && !plan.cover.precisionReduction && !plan.cover.supremacyReduction ? loc`Cover: ${esc(plan.cover.label)}.` : loc`Cover: ${esc(plan.cover.label)}, Defense +${plan.cover.defenseBonus}; ordinary Reflex bonus +${plan.cover.reflexBonus} against effects beyond the cover (apply separately to the save).${plan.cover.precisionReduction ? loc` Precision Takedown reduced attack cover by ${plan.cover.precisionReduction} ${countNoun(plan.cover.precisionReduction, loc`grade`, loc`grades`)}.` : ""}${plan.cover.supremacyReduction ? loc` CQB Supremacy reduced the attack cover by one quarter.` : ""}`}</p>${plan.cover.notes.map(n => `<p>${esc(n)}</p>`).join("")}${factorLines}${plan.foibles?.dodge || plan.foibles?.damageReduction ? `<p>${loc`Foibles: +${plan.foibles.dodge} dodge to Defense and DR 1/— more against this weapon (p.50).`}</p>` : ""}${plan.gladiators ? `<p>${loc`Gladiators: +${plan.gladiators} Defense against this ranged attack (p.407).`}</p>` : ""}${afterDefense}</div></details></div>`
+    content: fieldsMarkup([
+      raw(`<input type="hidden" name="actorUuid" value="${esc(actor.uuid ?? "")}" />`),
+      raw(
+        optionsMarkup({
+          intro: participants,
+          fields: [
+            raw(
+              `<p><b data-tooltip="${esc(calculation)}" aria-description="${esc(calculation)}">${loc`Defense ${plan.total}`}</b>${attackVerdict}</p>`
+            ),
+            known.reportsToCard &&
+              raw(
+                `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>`
+              ),
+            raw(
+              `<details class="sc2-defense-breakdown"><summary>${loc`Defense breakdown and rules`}</summary><p>${esc(calculation)} = ${plan.total}.</p><div class="hint">${breakdownBody}</div></details>`
+            )
+          ]
+        })
+      )
+    ])
   });
   Promise.resolve(shown).catch(error => console.error(error));
   try {
