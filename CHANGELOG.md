@@ -9,6 +9,8 @@
 - Character setup and gear approval keep required choices, remaining picks and approval status visible. Dialogs,
   chat steps and sheet controls improve keyboard focus, announcements, NPC save breakdowns and touch targets.
 - Foundry 14 update deletions use native operators with compatibility fallback.
+- Vitality, wounds and action dice bookkeeping settles for a character holding a remembered fall of a maximum.
+  It used to repeat its background write for as long as that character's writing client stayed connected.
 
 ## 0.9.0 — 2026-12-01
 
