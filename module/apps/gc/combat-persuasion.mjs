@@ -170,9 +170,19 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
           note: loc`Each side has one attempt. The first success closes further attempts. Confirm the sides and disposition target before rolling.`
         },
         raw(record?.winner ? `<p>${esc(loc`Already persuaded to join ${record.winner}.`)}</p>` : ""),
-        raw(
-          `<label>${loc`Action`} <select name="action"><option value="settle"${messages.length ? " selected" : ""}>${loc`Resolve a logged check`}</option><option value="roll"${messages.length ? "" : " selected"}>${loc`Reserve or continue this side's check`}</option></select></label>`
-        ),
+        {
+          select: "action",
+          label: loc`Action`,
+          selected: messages.length ? "settle" : "roll",
+          options: [
+            [
+              "settle",
+              loc`Resolve a logged check`,
+              loc`Apply an existing Impress/Persuasion check to decide whether the NPC joins.`
+            ],
+            ["roll", loc`Start or continue a check`, loc`Reserve or continue this side's Impress/Persuasion attempt.`]
+          ]
+        },
         raw(`<label data-when="action=roll">`),
         raw(loc`Acting character`),
         raw(` <select name="actorUuid">`),

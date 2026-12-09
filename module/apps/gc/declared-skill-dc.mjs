@@ -446,9 +446,19 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
         {
           note: loc`Stop the original client's action and check its roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`
         },
-        raw(
-          `<label>${loc`Review result`} <select name="outcome"><option value="posted">${loc`Reconcile an existing posted check`}</option><option value="unrolled">${loc`No check was rolled; release the declaration`}</option><option value="consumed">${loc`A check rolled but could not be posted; retain consumption`}</option></select></label>`
-        ),
+        {
+          select: "outcome",
+          label: loc`Review result`,
+          options: [
+            ["posted", loc`Reconcile posted check`, loc`Keep the existing posted check and settle its declared DC.`],
+            ["unrolled", loc`Release declaration`, loc`No check was rolled; release the declared DC and dice.`],
+            [
+              "consumed",
+              loc`Retain consumption`,
+              loc`A check rolled but could not be posted; keep the dice spent without a reroll.`
+            ]
+          ]
+        },
         { text: "note", label: loc`GC review note`, required: true },
         { check: "confirmed", label: loc`The original action has stopped and the GC reviewed the result`, agreed: true }
       ])

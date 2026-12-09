@@ -57,8 +57,8 @@ const ask = (title, content, ok, validate = null, render = null) =>
 const options = (rows, selected) =>
   rows
     .map(
-      ([value, label]) =>
-        `<option value="${esc(value)}"${String(value) === String(selected) ? " selected" : ""}>${esc(label)}</option>`
+      ([value, label, detail]) =>
+        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${String(value) === String(selected) ? " selected" : ""}>${esc(label)}</option>`
     )
     .join("");
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(user => user.id);
@@ -96,7 +96,7 @@ export async function editMission() {
       .map(actor => Number(actor.system.level) || 0);
   // What Start mission needs comes first; the rest folds away under headings the GC opens when they matter.
   const input = await formDialog({
-    title: loc`Mission record`,
+    title: loc`Edit the mission record`,
     ok: loc`Save mission`,
     // A mission with no name cannot be told apart in the console, the chat or the filed records.
     validate: values => (String(values.name ?? "").trim() ? null : loc`Name the mission.`),
@@ -613,14 +613,14 @@ export async function missionDrafts() {
     rows = Object.entries(drafts).sort(([, a], [, b]) => String(a.name).localeCompare(String(b.name))),
     busy = mission.active || mission.ended;
   const input = await formDialog({
-    title: loc`Mission drafts`,
+    title: loc`Manage mission drafts`,
     ok: loc`Do this`,
     fields: [
       raw(
         `<p>${loc`A draft is a mission's plan kept for later: its Caliber, team, objectives, antagonists and complications, with no results.`}</p>
-        <label>${loc`What to do`} <select name="step"><option value="save">${loc`Keep the plan on screen as a draft`}</option>${
+        <label>${loc`What to do`} <select name="step"><option value="save" data-detail="${esc(loc`Keep the plan on screen as a draft.`)}">${loc`Save current plan`}</option>${
           rows.length
-            ? `<option value="load"${busy ? " disabled" : ""}>${loc`Load a draft in place of the plan on screen`}</option><option value="delete">${loc`Delete a draft`}</option>`
+            ? `<option value="load"${busy ? " disabled" : ""} data-detail="${esc(loc`Replace the plan on screen with a saved draft.`)}">${loc`Load a draft`}</option><option value="delete" data-detail="${esc(loc`Remove a saved draft permanently.`)}">${loc`Delete a draft`}</option>`
             : ""
         }</select></label>
         <label data-when="step=save">${loc`Name of the draft`} <input name="name" maxlength="120" value="${esc(mission.name || "")}" /></label>
@@ -829,8 +829,9 @@ export async function addObjective({ another = false, edit = null } = {}) {
     )
     .join("");
   const input = await ask(
-    edit ? loc`Edit ${edit.name} — grade × 25 XP (p.431)` : loc`Add an objective — grade × 25 XP (p.431)`,
+    edit ? loc`Edit ${edit.name}` : loc`Add an objective`,
     `
+    <p>${loc`Each objective is worth grade × 25 XP (p.431).`}</p>
     <label>${loc`Sample (Table 7.6)`} <select name="sample"><option value="">${loc`Custom`}</option>${samples}</select></label>
     <label>${loc`Name (state exactly how it is completed)`} <input name="name" value="${esc(edit?.name ?? "")}" /></label>
     <label>${loc`Grade for a custom objective`} <input type="number" name="grade" min="1" max="5" value="${edit?.grade ?? 1}" /></label>
@@ -901,9 +902,9 @@ export async function addObjectiveLines(text) {
 export async function pasteObjectives() {
   requireGC();
   const input = await ask(
-    loc`Paste objectives — grade × 25 XP (p.431)`,
+    loc`Paste objectives`,
     `
-    <p>${loc`One objective per line. Start a line with its grade (1 to 5) and end it with ! if it is critical; a line with no grade is grade 1.`}</p>
+    <p>${loc`One objective per line (grade × 25 XP, p.431). Start a line with its grade (1 to 5) and end it with ! if it is critical; a line with no grade is grade 1.`}</p>
     <label>${loc`Objectives`} <textarea name="lines" rows="6" placeholder="${esc(loc`3 Steal the plans !`)}"></textarea></label>`,
     loc`Add objectives`,
     values => (parseObjectiveLines(values.lines).length ? "" : loc`Type at least one objective.`)
@@ -928,9 +929,9 @@ export async function addAntagonist({ uuid = "", another = false, dropped = null
   // An edited row whose NPC cannot be listed keeps its link unless the GC picks another NPC.
   const unlisted = !!edit?.uuid && !npcs.some(actor => actor.uuid === edit.uuid);
   const input = await ask(
-    edit ? loc`Edit ${edit.name} (p.452)` : loc`Add an antagonist (p.452)`,
+    edit ? loc`Edit ${edit.name}` : loc`Add an antagonist`,
     `
-    <p>${loc`Each NPC type counts once per mission however many appear; a special NPC counts four times its reward; a ‘full’ special NPC built with the character rules earns 300 XP per scene instead.`}</p>
+    <p>${loc`Each NPC type counts once per mission however many appear; a special NPC counts four times its reward; a ‘full’ special NPC built with the character rules earns 300 XP per scene instead (p.452).`}</p>
     <label>${loc`NPC`} <select name="uuid"><option value="">${loc`Not an existing actor`}</option>${npcs
       .map(
         actor =>
@@ -1091,29 +1092,29 @@ export async function addComplication({ another = false } = {}) {
   const mission = getMission();
   const qualityRows = GC_DATA.campaignQualities
     .filter(quality => !quality.seasonOnly)
-    .map(quality => [quality.id, `${quality.name} (${signed(quality.xp)} XP)`]);
+    .map(quality => [quality.id, quality.name, loc`${signed(quality.xp)} XP`]);
   const input = await ask(
-    loc`Add a complication (pp.435–439)`,
+    loc`Add a complication`,
     `
-    <p>${loc`Complications raise the base XP reward only when they actually stand in the team's way; one that is ignored is worth half.`}</p>
+    <p>${loc`Complications raise the base XP reward only when they stand in the team's way; one that is ignored is worth half (pp.435–439).`}</p>
     <label>${loc`Kind`} <select name="kind">${options(
       [
-        ["quality", loc`Campaign quality scripted into the mission`],
-        ["security", loc`Security device`],
-        ["gear", loc`Gear restriction`],
-        ["exposure", loc`Exposure objective`],
-        ["bundle", loc`Mission bundle gear pick`],
-        ["other", loc`Other (enter XP)`]
+        ["quality", loc`Campaign quality`, loc`Script a campaign quality into this mission.`],
+        ["security", loc`Security device`, loc`Add a lock, sensor or trap from Table 7.9.`],
+        ["gear", loc`Gear restriction`, loc`Restrict available mission gear.`],
+        ["exposure", loc`Exposure objective`, loc`Add an exposure objective from Table 7.7.`],
+        ["bundle", loc`Mission bundle gear pick`, loc`Subtract 10 XP per Caliber of bundle gear.`],
+        ["other", loc`Other`, loc`Enter a custom complication and XP amount.`]
       ],
       "security"
     )}</select></label>
     <label data-when="kind=quality">${loc`Campaign quality`} <select name="quality">${options(qualityRows)}</select></label>
-    <label data-when="kind=security">${loc`Security device`} <select name="security">${options(SECURITY_DEVICES.map(device => [device.id, `${device.name} (${device.kind}; XP ${device.xp})`]))}</select></label>
+    <label data-when="kind=security">${loc`Security device`} <select name="security">${options(SECURITY_DEVICES.map(device => [device.id, device.name, loc`${device.kind}; XP ${device.xp}`]))}</select></label>
     <label data-when="kind=security">${loc`Device Power Rating`} <input type="number" name="pr" min="1" value="${Math.max(1, mission.threatLevel ?? 1)}" /></label>
     <label data-when="kind=security">${loc`Device XP if the table gives no plain formula`} <input type="number" name="deviceXP" min="0" /></label>
-    <label data-when="kind=gear">${loc`Gear restriction`} <select name="gear">${options(T.gearRestrictions.map(entry => [entry.id, `${entry.name} (${signed(entry.xp)} XP)`]))}</select></label>
+    <label data-when="kind=gear">${loc`Gear restriction`} <select name="gear">${options(T.gearRestrictions.map(entry => [entry.id, entry.name, loc`${signed(entry.xp)} XP`]))}</select></label>
     <label data-when="kind=gear">${loc`Allowed weapons or Mechanisms, one per line (list restrictions only, up to 12)`} <textarea name="allowedNames" rows="4"></textarea></label>
-    <label data-when="kind=exposure">${loc`Exposure objective`} <select name="exposure">${options(T.exposure.map(entry => [entry.id, `${entry.objective} (${entry.xpPrinted ?? signed(entry.xp)} XP)`]))}</select></label>
+    <label data-when="kind=exposure">${loc`Exposure objective`} <select name="exposure">${options(T.exposure.map(entry => [entry.id, entry.objective, loc`${entry.xpPrinted ?? signed(entry.xp)} XP`]))}</select></label>
     <label data-when="kind=bundle|other">${loc`Bundle pick or other complication name`} <input name="name" /></label>
     <label data-when="kind=bundle">${loc`Bundle pick Caliber (−10 XP per Caliber)`} <input type="number" name="caliber" min="1" max="5" value="1" /></label>
     <label data-when="kind=other">${loc`Other complication XP`} <input type="number" name="xp" value="0" /></label>
@@ -1263,28 +1264,26 @@ export async function recordInfraction() {
   const rows = pool.flatMap(objective =>
     objective.infractions.map((infraction, i) => [
       `${objective.id}|${i}`,
+      `${objective.objective}: ${infraction.name}`.slice(0, 120),
       // Net Worth as it will be charged: scaled by Table 7.4 under Historical.
-      `${objective.objective}: ${infraction.name} (${infraction.reputation} / −${money(-exposurePenalty(infraction).netWorth)})`.slice(
-        0,
-        150
-      )
+      `${infraction.reputation} / −${money(-exposurePenalty(infraction).netWorth)}`
     ])
   );
   const { effects } = currentCampaignEffects(),
     rules = effects.gearRules,
     honorMultiplier = honorExposureMultiplier(effects);
   const input = await ask(
-    loc`Record an exposure infraction — Table 7.7`,
+    loc`Record an exposure infraction`,
     `
-    ${active.length ? "" : `<p class="bad">${loc`No exposure objective is scripted into this mission; showing every row of Table 7.7.`}</p>`}
+    ${active.length ? `<p>${loc`Choose the character and infraction to charge (Table 7.7).`}</p>` : `<p class="bad">${loc`No exposure objective is scripted into this mission; showing every row of Table 7.7.`}</p>`}
     <label>${loc`Character`} <select name="actor">${options(team.map(actor => [actor.id, actor.name]))}</select></label>
     <label>${loc`Infraction`} <select name="infraction">${options(rows)}</select></label>
     <label>${loc`Paid in`} <select name="currency">${options(
       rules
-        ? [["automatic", loc`Use the character's campaign affiliation`]]
+        ? [["automatic", loc`Campaign affiliation`, loc`Use the character's campaign affiliation.`]]
         : [
-            ["reputation", loc`Reputation (Faction)`],
-            ["netWorth", loc`Net Worth (Freelance)`]
+            ["reputation", loc`Reputation`, loc`Faction standing.`],
+            ["netWorth", loc`Net Worth`, loc`Freelance standing.`]
           ],
       rules ? "automatic" : "reputation"
     )}</select></label>
@@ -1525,10 +1524,10 @@ export async function awardStanding() {
     <ul>${rows || `<li>${loc`No agents are on the team.`}</li>`}</ul>
     <label>${loc`Paid in`} <select name="currency">${options(
       effects.gearRules
-        ? [["automatic", loc`Use each character's campaign affiliation`]]
+        ? [["automatic", loc`Campaign affiliation`, loc`Use each character's campaign affiliation.`]]
         : [
-            ["reputation", `Reputation ${signed(standing.reputation)}`],
-            ["netWorth", `Net Worth +${money(standing.netWorth)}`]
+            ["reputation", loc`Reputation`, loc`Award ${signed(standing.reputation)} Reputation.`],
+            ["netWorth", loc`Net Worth`, loc`Award +${money(standing.netWorth)} Net Worth.`]
           ],
       effects.gearRules ? "automatic" : "reputation"
     )}</select></label>
