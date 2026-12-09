@@ -2,6 +2,7 @@ import { attackOutcome } from "./damage-application.mjs";
 import { sameValues, stable } from "./equal.mjs";
 import { loc } from "../i18n.mjs";
 import { validCharacterTarget } from "./character-target.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const identity = value => typeof value === "string" && !!value.trim() && value === value.trim() && value.length <= 2048;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
@@ -60,7 +61,7 @@ export function coverInterceptionBasis(
     !Array.isArray(feats) ||
     feats.some(name => typeof name !== "string")
   )
-    throw Error(loc`Review the original attack, target, Defense and final cover grade.`);
+    throw new Refusal(loc`Review the original attack, target, Defense and final cover grade.`);
   const fireAction = structuredClone(check.attackContext?.fireAction ?? null),
     ordinary = attackOutcome({ total: check.effectiveTotal, defense: baseDefense, fireAction, feats }),
     covered = attackOutcome({ total: check.effectiveTotal, defense: baseDefense + bonus, fireAction, feats }),
@@ -97,14 +98,15 @@ export function coverInterceptionPlan(basis, rows, { id, confirmed = false } = {
     !Array.isArray(rows) ||
     rows.length !== basis.potentialHits
   )
-    throw Error(loc`Confirm the original damage for every potential hit before resolving cover.`);
+    throw new Refusal(loc`Confirm the original damage for every potential hit before resolving cover.`);
   let canonical;
   try {
     canonical = coverInterceptionBasis(JSON.parse(basis.sourceEvidence), basis);
   } catch {
-    throw Error(loc`Review the saved cover interception's original attack evidence.`);
+    throw new Refusal(loc`Review the saved cover interception's original attack evidence.`);
   }
-  if (!sameValues(canonical, basis)) throw Error(loc`The saved cover interception does not match its original attack.`);
+  if (!sameValues(canonical, basis))
+    throw new Refusal(loc`The saved cover interception does not match its original attack.`);
   const seen = new Set();
   const saved = rows.map((row, index) => {
     if (
@@ -121,7 +123,7 @@ export function coverInterceptionPlan(basis, rows, { id, confirmed = false } = {
       (row.result === "held" && row.remainingDamage !== 0) ||
       (row.result === "direct" && row.remainingDamage !== Math.max(0, row.originalDamage))
     )
-      throw Error(loc`Review each original damage card, cover-save outcome and remaining damage.`);
+      throw new Refusal(loc`Review each original damage card, cover-save outcome and remaining damage.`);
     seen.add(row.damageUuid);
     return {
       index: index + 1,
@@ -146,7 +148,7 @@ export function coveredAttackOutcome(record, { defense = record?.basis?.baseDefe
     defense < basis.baseDefense ||
     !integer(defense + bonus)
   )
-    throw Error(loc`Review the saved cover interception and final Defense.`);
+    throw new Refusal(loc`Review the saved cover interception and final Defense.`);
   const raw = attackOutcome({ total: basis.total, defense, fireAction: basis.fireAction, feats: basis.feats }),
     direct =
       basis.grade === 4
@@ -185,9 +187,9 @@ export function validateCoverAttack(check, record) {
 
 export function validateCoverAttackBasis(check, basis) {
   if (coverAttackEvidence(check) !== basis?.sourceEvidence)
-    throw Error(loc`The original attack changed after cover damage was logged. Keep its dice for GC review.`);
+    throw new Refusal(loc`The original attack changed after cover damage was logged. Keep its dice for GC review.`);
   if (!sameValues(coverInterceptionBasis(check, basis), basis))
-    throw Error(loc`Review the original cover Defense and intercepted hits.`);
+    throw new Refusal(loc`Review the original cover Defense and intercepted hits.`);
   return true;
 }
 
@@ -195,22 +197,24 @@ export function validateCoverAttackBasis(check, basis) {
 export function coverDamageDelivery(attack, damageUuid, originalDamage, targetUuid) {
   if (!attack?.coverAwaiting) return null;
   if (attack.coverInterception?.state !== "complete")
-    throw Error(loc`Finish the original cover-save review before applying its damage.`);
+    throw new Refusal(loc`Finish the original cover-save review before applying its damage.`);
   const record = attack.coverInterception.record;
   validateCoverAttack(attack, record);
   const row = record.rows.find(r => r.damageUuid === damageUuid);
   if (!row || row.originalDamage !== originalDamage)
-    throw Error(loc`Use the original frozen damage card from this cover review.`);
+    throw new Refusal(loc`Use the original frozen damage card from this cover review.`);
   if (targetUuid === record.basis.targetUuid) {
     const outcome = coveredAttackOutcome(record, { defense: attack.attackResolution?.defense });
     const delivered = outcome.damage.find(r => r.damageUuid === damageUuid);
     if (!delivered)
-      throw Error(loc`This shot was stopped by cover or the final Defense; no damage reaches the protected target.`);
+      throw new Refusal(
+        loc`This shot was stopped by cover or the final Defense; no damage reaches the protected target.`
+      );
     return { amount: delivered.amount, protectedTarget: true };
   }
   if (targetUuid === attack.coverAwaiting.criticalActorUuid && row.index > record.basis.directHits)
     return { amount: Math.max(0, originalDamage), protectedTarget: false };
-  throw Error(
+  throw new Refusal(
     loc`This cover review does not record that damage target. Use the cover's separate damage controls for other contacts.`
   );
 }
@@ -228,14 +232,14 @@ export function coverCriticalContext(check) {
     (pending.criticalRole &&
       (!Number.isSafeInteger(pending.criticalRole.extraDiceToActivate) || pending.criticalRole.extraDiceToActivate < 0))
   )
-    throw Error(loc`The GC must identify the cover struck before activating its critical.`);
+    throw new Refusal(loc`The GC must identify the cover struck before activating its critical.`);
   const actorUuid = pending.criticalTarget.actorUuid ?? pending.criticalActorUuid ?? null;
   if (
     pending.criticalTarget.actorUuid &&
     pending.criticalActorUuid &&
     pending.criticalTarget.actorUuid !== pending.criticalActorUuid
   )
-    throw Error(loc`Review the cover character before paying for this critical.`);
+    throw new Refusal(loc`Review the cover character before paying for this critical.`);
   const role = pending.criticalTarget.characterType === "object" ? null : (pending.criticalRole ?? null);
   return {
     check: {

@@ -22,13 +22,14 @@ import { campaignRules } from "./campaign-rules.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { ownCountDurationActive, validOwnCountClock } from "./own-count-duration.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const READY_CANCEL_DC = 15;
 export const STAND_OFF_COUNT = 5;
 
 const bab = value => {
   const number = Math.trunc(Number(value));
-  if (!Number.isSafeInteger(number) || number < 0) throw new Error(loc`Enter the opponent's base attack bonus.`);
+  if (!Number.isSafeInteger(number) || number < 0) throw new Refusal(loc`Enter the opponent's base attack bonus.`);
   return number;
 };
 const wisdom = system => Math.trunc(Number(system?.abilities?.wis?.mod) || 0);
@@ -42,9 +43,9 @@ export const opponentDC = baseAttack => 10 + bab(baseAttack);
  */
 export function anticipatePlan(system, { outcome, opponentUuid = "", opponentName = "", combat = null } = {}) {
   if (!["success", "critical", "failure", "criticalFailure"].includes(outcome))
-    throw new Error(loc`Choose the Anticipate result.`);
+    throw new Refusal(loc`Choose the Anticipate result.`);
   if (["success", "critical"].includes(outcome) && (!opponentUuid || !String(opponentName).trim()))
-    throw new Error(loc`Choose the opponent anticipated.`);
+    throw new Refusal(loc`Choose the opponent anticipated.`);
   const mod = wisdom(system);
   return {
     version: 1,
@@ -76,9 +77,11 @@ export const anticipateDodge = (record, { fromOpponent = false, vulnerable = fal
 export function jointActionPlan(system, teammates = 1) {
   const most = Math.max(1, Math.trunc(Number(system?.abilities?.cha?.mod) || 0) + 1),
     count = Math.trunc(Number(teammates));
-  if (!Number.isSafeInteger(count) || count < 1) throw new Error(loc`Choose at least one teammate.`);
+  if (!Number.isSafeInteger(count) || count < 1) throw new Refusal(loc`Choose at least one teammate.`);
   if (count > most)
-    throw new Error(loc`At most ${most} ${countNoun(most, loc`teammate`, loc`teammates`)} can join this Joint Action.`);
+    throw new Refusal(
+      loc`At most ${most} ${countNoun(most, loc`teammate`, loc`teammates`)} can join this Joint Action.`
+    );
   return { most, teammates: count, dc: 10 * count };
 }
 
@@ -98,14 +101,14 @@ export function tireOutcome(result) {
     case "lostCritical":
       return { target: "self", damage: "1d4+1", flatFooted: true };
     default:
-      throw new Error(loc`Choose the result of the opposed check.`);
+      throw new Refusal(loc`Choose the result of the opposed check.`);
   }
 }
 
 /** Coup de Grace: a target that survives the damage saves against DC 10 + the damage or drops to –10 wounds. */
 export function coupDeGracePlan(damage) {
   const amount = Math.trunc(Number(damage));
-  if (!Number.isSafeInteger(amount) || amount < 0) throw new Error(loc`Enter the damage the Coup de Grace dealt.`);
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new Refusal(loc`Enter the damage the Coup de Grace dealt.`);
   return { dc: 10 + amount, woundsOnFailure: -10 };
 }
 

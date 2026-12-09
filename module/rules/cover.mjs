@@ -3,12 +3,13 @@ import { terrainCoverPlan } from "./terrain-cover.mjs";
 import { cqbRangedWeapon } from "./cqb.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const COVER_GRADES = ["None", "One-quarter (1/4)", "One-half (1/2)", "Three-quarters (3/4)", "Total"];
 /** Counter-Terrorist p.69: second grade replaces the first; no weapon or range restriction. */
 export function precisionTakedownGrade(system) {
   const level = classFeatureLevels(system)?.counterterrorist ?? 0;
   if (!Number.isSafeInteger(level) || level < 0 || level > 10)
-    throw new Error(loc`Review the Counter-Terrorist class level before reducing cover.`);
+    throw new Refusal(loc`Review the Counter-Terrorist class level before reducing cover.`);
   return level >= 7 ? 2 : level >= 2 ? 1 : 0;
 }
 /** Table 5.10 p.345. Inputs are the best personal/scenery grades, after other adjudicated grade adjustments. */
@@ -30,7 +31,7 @@ export function coverPlan({
   terrainCoverConfirmed = false
 } = {}) {
   if (![personalCover, sceneryCover].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 4))
-    throw new Error(loc`Choose a cover grade from none through total for each source.`);
+    throw new Refusal(loc`Choose a cover grade from none through total for each source.`);
   const terrainCover = terrainCoverPlan(defenderSystem ?? {}, {
     personalCover,
     sceneryCover,
@@ -44,7 +45,7 @@ export function coverPlan({
     sceneryCover = terrainCover.sceneryCover;
   }
   if (typeof ranged !== "boolean" || typeof opponentConfirmed !== "boolean")
-    throw new Error(loc`Declare ranged attack and opponent eligibility with their checkboxes.`);
+    throw new Refusal(loc`Declare ranged attack and opponent eligibility with their checkboxes.`);
   const baseGrade = Math.min(4, personalCover + sceneryCover),
     supremacy = attackerSystem?.activeFeatNames?.includes("CQB Supremacy") === true;
   let within = false;
@@ -57,9 +58,11 @@ export function coverPlan({
       !Number.isFinite(distanceFeet) ||
       distanceFeet < 0
     )
-      throw new Error(loc`Confirm finite nonnegative target distance and current CQB Range for the selected attacker.`);
+      throw new Refusal(
+        loc`Confirm finite nonnegative target distance and current CQB Range for the selected attacker.`
+      );
     if (!ranged || !attackerWeapon || !cqbRangedWeapon(attackerWeapon))
-      throw new Error(loc`CQB Supremacy cover reduction requires the selected ranged weapon and a ranged attack.`);
+      throw new Refusal(loc`CQB Supremacy cover reduction requires the selected ranged weapon and a ranged attack.`);
     within = distanceFeet <= range;
   }
   const precisionGrade = precisionTakedownGrade(precisionAttackerSystem ?? attackerSystem),
@@ -69,7 +72,9 @@ export function coverPlan({
       supremacy && within && opponentConfirmed && partial ? Math.min(1, baseGrade - precisionReduction) : 0,
     sharpshooter = attackerSystem?.activeFeatNames?.includes("Sharpshooter Basics") === true;
   if (sharpshooter && (!ranged || !attackerWeapon || !cqbRangedWeapon(attackerWeapon)))
-    throw Error(loc`Sharpshooter Basics cover reduction requires the selected ranged weapon and a ranged attack.`);
+    throw new Refusal(
+      loc`Sharpshooter Basics cover reduction requires the selected ranged weapon and a ranged attack.`
+    );
   const sharpshooterReduction =
       sharpshooter && opponentConfirmed && partial
         ? Math.min(1, baseGrade - precisionReduction - supremacyReduction)
@@ -83,11 +88,11 @@ export function coverPlan({
     humanShieldDefense > Math.min(listedDefenseBonus, 2 * personalCover) ||
     typeof humanShieldConfirmed !== "boolean"
   )
-    throw new Error(
+    throw new Refusal(
       loc`Review the remaining human-shield Defense component after grade reductions; it cannot exceed personal or total remaining cover Defense.`
     );
   if (humanShieldDefense > 0 && !humanShieldConfirmed)
-    throw new Error(loc`The GC must confirm the remaining human-shield Defense component after grade reductions.`);
+    throw new Refusal(loc`The GC must confirm the remaining human-shield Defense component after grade reductions.`);
   const humanShieldEffective = safeAttack ? Math.floor(humanShieldDefense / 2) : humanShieldDefense,
     safeAttackReduction = humanShieldDefense - humanShieldEffective;
   return {
@@ -164,10 +169,10 @@ export function saveCoverPlan(
     if (value === undefined) return 0;
     if (typeof value === "string" && /^[0-4]$/.test(value)) return Number(value);
     if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 4) return value;
-    throw new Error(loc`Choose a listed personal/scenery cover grade for this Reflex save.`);
+    throw new Refusal(loc`Choose a listed personal/scenery cover grade for this Reflex save.`);
   };
   if (effectBeyondCover !== undefined && typeof effectBeyondCover !== "boolean")
-    throw new Error(loc`Confirm whether this effect originates beyond the cover.`);
+    throw new Refusal(loc`Confirm whether this effect originates beyond the cover.`);
   const cover = coverPlan({
       homeTurfCover: terrainOptions.homeTurfCover ?? false,
       homeTurfCoverSource: terrainOptions.homeTurfCoverSource ?? "scenery",
@@ -198,7 +203,7 @@ export function validateCoverSaveSource(system, proof, { checkKind, checkId } = 
     system
   );
   if (checkKind !== "save" || checkId !== "ref" || JSON.stringify(current) !== JSON.stringify(proof))
-    throw new Error(loc`The terrain cover save source, grades or circumstances changed before posting.`);
+    throw new Refusal(loc`The terrain cover save source, grades or circumstances changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

@@ -16,6 +16,7 @@ import { injuryThresholds } from "./gc/campaign.mjs";
 import { campaignStressDamage, campaignStressPolicy } from "./campaign-combat.mjs";
 import { DAMAGE_TYPES } from "./damage-types.mjs";
 import { damageResistancePlan, subdualTypeSource } from "./resistances.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const whole = value => Number.isSafeInteger(value) && value >= 0;
 const int = value => Math.trunc(Number(value) || 0);
@@ -43,8 +44,8 @@ export function checkedDefenseInput(check, targetUuid = check?.attackContext?.ta
  * @returns {{hit: boolean, margin: number, hits: number}} hits counts the shots of a Burst or Autofire that land
  */
 export function attackOutcome({ total, defense, fireAction = null, feats = [] } = {}) {
-  if (!Number.isFinite(total)) throw new Error(loc`This attack has no result to compare.`);
-  if (!Number.isSafeInteger(defense) || defense < 0) throw new Error(loc`Enter the target's Defense, 0 or more.`);
+  if (!Number.isFinite(total)) throw new Refusal(loc`This attack has no result to compare.`);
+  if (!Number.isSafeInteger(defense) || defense < 0) throw new Refusal(loc`Enter the target's Defense, 0 or more.`);
   const margin = total - defense,
     hit = margin >= 0 || total >= 75;
   let hits = hit ? 1 : 0;
@@ -155,9 +156,9 @@ function settledNote(check) {
 
 /** Damage after damage reduction, which armor-piercing lowers first (p.332). */
 export function reducedDamage({ damage, dr = 0, armorPiercing = 0, armorPiercingAll = false } = {}) {
-  if (!whole(damage)) throw new Error(loc`Enter the damage as a whole number, 0 or more.`);
+  if (!whole(damage)) throw new Refusal(loc`Enter the damage as a whole number, 0 or more.`);
   if (!whole(dr) || !whole(armorPiercing))
-    throw new Error(loc`Enter damage reduction and armor-piercing as whole numbers.`);
+    throw new Refusal(loc`Enter damage reduction and armor-piercing as whole numbers.`);
   const effectiveDR = armorPiercingAll ? 0 : Math.max(0, dr - armorPiercing),
     net = Math.max(0, damage - effectiveDR);
   return { damage, dr: effectiveDR, net, stopped: damage > 0 && net === 0 };
@@ -415,7 +416,7 @@ export function damageReductionSummary(system = {}) {
 /** Acid bypasses worn armor, not natural, class or independent feat protection (p.333). */
 export function drWithoutWornArmor(system = {}, attackKind = "other", weaponProficiency = "") {
   if (!system.damageReductionComponents) {
-    if (system.armor) throw new Error(loc`Review the non-armor DR components before applying acid.`);
+    if (system.armor) throw new Refusal(loc`Review the non-armor DR components before applying acid.`);
     return drForAttack(system, attackKind, weaponProficiency);
   }
   const unarmored = {
@@ -454,9 +455,9 @@ export function attackKindOf({ proficiency = "", ranged = false, unarmed = false
  */
 export function restPlan(facts = {}, { hours = 0, days = 0, vitalityPerHour = 0, woundsPerDay = 0 } = {}) {
   if (![hours, days].every(n => Number.isFinite(n) && n >= 0))
-    throw new Error(loc`Enter the hours and days of rest, 0 or more.`);
+    throw new Refusal(loc`Enter the hours and days of rest, 0 or more.`);
   if (![vitalityPerHour, woundsPerDay].every(n => Number.isFinite(n) && n >= 0))
-    throw new Error(loc`The recovery rates must be 0 or more.`);
+    throw new Refusal(loc`The recovery rates must be 0 or more.`);
   const vitality = Math.min(int(facts.vitalityMax), int(facts.vitality) + Math.floor(vitalityPerHour * hours)),
     wounds = Math.min(int(facts.woundsMax), int(facts.wounds) + Math.floor(woundsPerDay * days));
   return {
@@ -475,7 +476,7 @@ export function restPlan(facts = {}, { hours = 0, days = 0, vitalityPerHour = 0,
  */
 export function firstAidPlan(facts = {}, rolled = {}) {
   if (![rolled.wounds, rolled.subdual].every(n => Number.isSafeInteger(n) && n >= 2 && n <= 5))
-    throw new Error(loc`First Aid restores 1d4+1 wounds and 1d4+1 subdual damage.`);
+    throw new Refusal(loc`First Aid restores 1d4+1 wounds and 1d4+1 subdual damage.`);
   const level = Math.max(0, int(facts.level));
   const vitality = Math.min(int(facts.vitalityMax), int(facts.vitality) + level),
     wounds = Math.min(int(facts.woundsMax), int(facts.wounds) + rolled.wounds),
@@ -492,7 +493,7 @@ export function firstAidPlan(facts = {}, rolled = {}) {
 
 /** First Aid on a standard character: half the accumulated damage goes, rounded up (p.333). */
 export function firstAidStandard(accumulated) {
-  if (!whole(accumulated)) throw new Error(loc`Enter the damage as a whole number.`);
+  if (!whole(accumulated)) throw new Refusal(loc`Enter the damage as a whole number.`);
   const healed = Math.ceil(accumulated / 2);
   return { healed, accumulated: accumulated - healed };
 }
@@ -508,7 +509,7 @@ export function firstAidStandard(accumulated) {
  */
 export function opposedOutcome(first = {}, second = {}, { breakTies = true } = {}) {
   if (!Number.isFinite(first.total) || !Number.isFinite(second.total))
-    throw new Error(loc`Both results are needed to settle an opposed check.`);
+    throw new Refusal(loc`Both results are needed to settle an opposed check.`);
   if (first.total !== second.total) return first.total > second.total ? "first" : "second";
   if (!breakTies || !Number.isFinite(first.bonus) || !Number.isFinite(second.bonus)) return "tie";
   if (first.bonus !== second.bonus) return first.bonus > second.bonus ? "first" : "second";
@@ -521,8 +522,8 @@ export function opposedOutcome(first = {}, second = {}, { breakTies = true } = {
  */
 export function dyingPlan({ wounds, constitution, deathThreshold = -10 } = {}, roll) {
   if (!Number.isSafeInteger(wounds) || woundState(wounds, deathThreshold) !== "dying")
-    throw new Error(loc`Only a dying character (below 0 wounds, above the death threshold) rolls to stabilize.`);
-  if (!Number.isSafeInteger(roll) || roll < 1 || roll > 100) throw new Error(loc`Roll d% for a dying character.`);
+    throw new Refusal(loc`Only a dying character (below 0 wounds, above the death threshold) rolls to stabilize.`);
+  if (!Number.isSafeInteger(roll) || roll < 1 || roll > 100) throw new Refusal(loc`Roll d% for a dying character.`);
   const stabilized = roll <= int(constitution),
     after = stabilized ? 0 : wounds - 1;
   return { stabilized, wounds: after, state: woundState(after, deathThreshold) };
@@ -553,7 +554,7 @@ export function opposedNote(check) {
  */
 export function nonLethalHitPlan(system, totals = {}, hit = {}) {
   const kind = hit.kind;
-  if (!["stress", "subdual"].includes(kind)) throw new Error(loc`Choose stress or subdual damage.`);
+  if (!["stress", "subdual"].includes(kind)) throw new Refusal(loc`Choose stress or subdual damage.`);
   const reduced =
     kind === "subdual"
       ? reducedDamage({
@@ -576,9 +577,9 @@ export function nonLethalHitPlan(system, totals = {}, hit = {}) {
     net = typedResistance?.net ?? resistance.net,
     current = Math.max(0, int(totals[kind]));
   if (typedSource && kind !== "subdual")
-    throw new Error(loc`Cold, heat and electrical defenses require subdual damage.`);
+    throw new Refusal(loc`Cold, heat and electrical defenses require subdual damage.`);
   if (hit.critical === true && bruising && net)
-    throw new Error(loc`The GC must review this critical hit's bruising before applying its subdual save.`);
+    throw new Refusal(loc`The GC must review this critical hit's bruising before applying its subdual save.`);
   const plan = accumulatedDamagePlan(system, {
     kind,
     currentDamage: current,
@@ -637,11 +638,11 @@ export function wearOffPlan(total, rates = [], seconds = 0) {
 
 /** Blast damage at a distance from Ground Zero: halved for each whole increment out (p.343). */
 export function blastDamageAt(damage, distanceFeet, incrementFeet = 5) {
-  if (!Number.isSafeInteger(damage)) throw Error(loc`Review the whole-number blast damage.`);
+  if (!Number.isSafeInteger(damage)) throw new Refusal(loc`Review the whole-number blast damage.`);
   if (!Number.isFinite(distanceFeet) || distanceFeet < 0 || distanceFeet > Number.MAX_SAFE_INTEGER)
-    throw Error(loc`Enter the nonnegative distance from Ground Zero.`);
+    throw new Refusal(loc`Enter the nonnegative distance from Ground Zero.`);
   if (!Number.isSafeInteger(incrementFeet) || incrementFeet < 5)
-    throw Error(loc`Review the blast increment of at least 5 feet.`);
+    throw new Refusal(loc`Review the blast increment of at least 5 feet.`);
   const rings = Math.floor(distanceFeet / incrementFeet);
   let value = Math.max(0, damage);
   for (let i = 0; i < rings && value > 0; i++) value = Math.floor(value / 2);

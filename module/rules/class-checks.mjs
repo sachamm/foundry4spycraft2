@@ -2,6 +2,7 @@ import { classFeatureLevels } from "./class-features.mjs";
 import { loc } from "../i18n.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { resolveSkillResult } from "./checks.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** Timing notes that the skill check shows through its own timing line; exported so they can be recognised exactly. */
 export const intelligenceAnalysisNote = () =>
@@ -135,14 +136,14 @@ export function masterThiefPlan(
     declaredBeforeRolling = false
   } = {}
 ) {
-  if (!hasMasterThief(system)) throw new Error(loc`An earned Intruder Master Thief option is required.`);
+  if (!hasMasterThief(system)) throw new Refusal(loc`An earned Intruder Master Thief option is required.`);
   if (
     !(cfg.classFeatures?.intruder?.classSkills ?? []).includes(skillKey) ||
     (system.skillTotals?.[skillKey]?.ranks ?? 0) < 4
   )
-    throw new Error(loc`Choose an Intruder class skill in which you possess at least four ranks.`);
+    throw new Refusal(loc`Choose an Intruder class skill in which you possess at least four ranks.`);
   if (opposedConfirmed !== true || opponentFinalConfirmed !== true || declaredBeforeRolling !== true)
-    throw new Error(
+    throw new Refusal(
       loc`Declare Master Thief instead of rolling an opposed check and confirm the opponent’s final result.`
     );
   const opponent = Number(opponentResult),
@@ -153,7 +154,7 @@ export function masterThiefPlan(
     !Number.isSafeInteger(opponent) ||
     !Number.isSafeInteger(total)
   )
-    throw new Error(loc`Enter the opponent’s final whole-number result.`);
+    throw new Refusal(loc`Enter the opponent’s final whole-number result.`);
   return {
     skillKey,
     focus: String(focus).trim(),
@@ -228,7 +229,7 @@ export function automaticSkillSuccessPlan(system, check, { difficultyClass } = {
     String(difficultyClass).trim() === "" ||
     !Number.isSafeInteger(dc)
   )
-    throw new Error(
+    throw new Refusal(
       loc`Enter the GC-confirmed DC or final opposing result to check ${sources.map(s => s.name).join(" / ")}.`
     );
   const source = sources.sort((a, b) => b.level - a.level).find(s => dc <= s.level + 20);
@@ -284,7 +285,7 @@ export function manualAdjustmentPlan(
 ) {
   const source = manualAdjustmentSource(system);
   if (!source || check?.checkKind !== "skill" || !source.skills.includes(check.skillKey))
-    throw new Error(loc`Manual Adjustment is not available for this skill.`);
+    throw new Refusal(loc`Manual Adjustment is not available for this skill.`);
   if (
     check.resolved ||
     check.superseded ||
@@ -293,9 +294,11 @@ export function manualAdjustmentPlan(
     check.criticalSuccess ||
     check.successConfirmed !== false
   )
-    throw new Error(loc`Choose a confirmed failed check before any critical activation, resolution or replacement.`);
+    throw new Refusal(loc`Choose a confirmed failed check before any critical activation, resolution or replacement.`);
   if (!retryConfirmed || !halfActionConfirmed || !whackConfirmed || !String(device).trim())
-    throw new Error(loc`Confirm the check may be retried, spend a half action, and identify the device being whacked.`);
+    throw new Refusal(
+      loc`Confirm the check may be retried, spend a half action, and identify the device being whacked.`
+    );
   const dc = Number(difficultyClass);
   if (
     !["number", "string"].includes(typeof difficultyClass) ||
@@ -303,7 +306,7 @@ export function manualAdjustmentPlan(
     !Number.isSafeInteger(dc) ||
     dc > source.threshold
   )
-    throw new Error(loc`The GC-confirmed DC must not exceed effective class level +20.`);
+    throw new Refusal(loc`The GC-confirmed DC must not exceed effective class level +20.`);
   return {
     name: source.name,
     level: source.level,
@@ -343,9 +346,9 @@ export function tenSecondSolutionEligible(
 export function cunningPlanEffect(system, error) {
   const reduction = system.abilities?.int?.mod;
   if ((classFeatureLevels(system)?.schemer ?? 0) < 2 || !Number.isSafeInteger(reduction) || reduction <= 0)
-    throw new Error(loc`Cunning Plan requires Schemer 2 and a positive Intelligence modifier.`);
+    throw new Refusal(loc`Cunning Plan requires Schemer 2 and a positive Intelligence modifier.`);
   if (!Number.isSafeInteger(error) || error <= 0)
-    throw new Error(loc`This check has no positive error range to reduce.`);
+    throw new Refusal(loc`This check has no positive error range to reduce.`);
   return { source: "Cunning Plan", reduction, originalError: error, error: Math.max(0, error - reduction) };
 }
 export function cunningPlanCheck(system, check) {
@@ -360,7 +363,7 @@ export function cunningPlanCheck(system, check) {
     check.cannotError ||
     check.cunningPlan
   )
-    throw new Error(loc`Cunning Plan cannot change this resolved, activated, replaced or already modified check.`);
+    throw new Refusal(loc`Cunning Plan cannot change this resolved, activated, replaced or already modified check.`);
   const effect = cunningPlanEffect(system, check.error);
   return { ...check, error: effect.error, cunningPlan: effect };
 }
@@ -472,7 +475,7 @@ rollPipeline.register({ id: "classChecksRecord", order: 9635, record: ["attribut
 export function withoutFlanking(check) {
   const flanking = check?.attackContext?.flanking;
   if (check?.checkKind !== "attack" || !flanking?.declared || flanking.blocked || flanking.removed)
-    throw new Error(loc`This attack has no flanking bonus to take off.`);
+    throw new Refusal(loc`This attack has no flanking bonus to take off.`);
   if (
     typeof check.successConfirmed === "boolean" ||
     check.attackResolution ||
@@ -480,7 +483,7 @@ export function withoutFlanking(check) {
     check.criticalSuccess ||
     check.criticalFailure
   )
-    throw new Error(loc`Take flanking off before the attack is resolved.`);
+    throw new Refusal(loc`Take flanking off before the attack is resolved.`);
   const bonus = Number(flanking.attackBonus) || 0,
     threatDrop = Number(flanking.threatIncrease) || 0,
     label = loc`Flanking`,

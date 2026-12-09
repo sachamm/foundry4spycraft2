@@ -2,6 +2,7 @@ import { rollEvidence } from "./outcomes.mjs";
 import { knockoutDuration } from "./damage-application.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export function damageEventEvidence(record) {
   const { state, settlement, ...event } = record;
   return JSON.stringify(event);
@@ -22,7 +23,7 @@ export function damageSettlementPlan(
     check.superseded ||
     !Number.isFinite(check.effectiveTotal)
   )
-    throw new Error(loc`Confirm and finish the save in chat before settling its damage event.`);
+    throw new Refusal(loc`Confirm and finish the save in chat before settling its damage event.`);
   if (
     check.criticalFailure ||
     (check.criticalSuccess &&
@@ -33,11 +34,11 @@ export function damageSettlementPlan(
         check.forcedThreat === true
       ))
   )
-    throw new Error(loc`Review the unsupported critical result on this save (p.347).`);
+    throw new Refusal(loc`Review the unsupported critical result on this save (p.347).`);
   const succeeded = check.successConfirmed,
     expected = check.effectiveTotal >= record.save.dc;
   if (succeeded !== expected)
-    throw new Error(
+    throw new Refusal(
       loc`The confirmed save outcome disagrees with its final result and logged DC. Correct it before settlement.`
     );
   let grade = 0,
@@ -53,21 +54,21 @@ export function damageSettlementPlan(
     } else if (listed && record.kind === "stress" && record.save.tier <= 4) {
       grade = record.save.tier;
       if (typeof selfInflicted !== "boolean")
-        throw new Error(loc`Declare whether this stress source was caused by the character’s own action.`);
+        throw new Refusal(loc`Declare whether this stress source was caused by the character’s own action.`);
     } else if (listed && record.kind === "stress" && record.save.tier === 5 && drainedApplied === true) {
       // The runtime verifies the matching durable Drained application before completing this settlement.
     } else if (outcomeHandled === true) handledByGC = true;
     else if (!listed)
-      throw new Error(
+      throw new Refusal(
         loc`The GC must resolve this below-threshold critical failure outcome, then settle it as applied by hand.`
       );
-    else throw new Error(loc`Apply the Drained outcome by hand, then settle this save as applied by hand.`);
+    else throw new Refusal(loc`Apply the Drained outcome by hand, then settle this save as applied by hand.`);
   }
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id) || !Number.isFinite(at))
-    throw new Error(loc`Review the settlement reference and time.`);
+    throw new Refusal(loc`Review the settlement reference and time.`);
   const applicationId = "damage-" + record.id;
   if (applicationId.length > 80)
-    throw new Error(loc`Review the unusually long damage-event reference before applying its condition.`);
+    throw new Refusal(loc`Review the unusually long damage-event reference before applying its condition.`);
   return {
     version: 1,
     id,
@@ -97,7 +98,7 @@ export function validateDamageSettlement(record, message, plan) {
     plan.eventEvidence !== damageEventEvidence(record) ||
     plan.evidence !== rollEvidence(message?.flags?.spycraft2 ?? {})
   )
-    throw new Error(
+    throw new Refusal(
       loc`The prepared damage settlement or finished save changed. The GC must review the result and condition before retrying.`
     );
   const expected = damageSettlementPlan(
@@ -112,6 +113,6 @@ export function validateDamageSettlement(record, message, plan) {
     plan.id,
     plan.at
   );
-  if (!same(plan, expected)) throw new Error(loc`Review the prepared damage-settlement details.`);
+  if (!same(plan, expected)) throw new Refusal(loc`Review the prepared damage-settlement details.`);
   return plan;
 }

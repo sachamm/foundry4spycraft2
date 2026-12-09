@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { campaignMedicineDC } from "./campaign-rules.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Table 5.5 p.332; injury rolls p.331; Guts p.174. Higher totals have no printed row. */
 const rows = [
   [35, "bleeding", "Bleeding", 20, "1 scene", "Gain 1d8 stress damage; heals when the scene ends."],
@@ -61,7 +62,7 @@ export function criticalInjuryRollPlan(system, { id, damage, source = "", confir
     source.length > 500 ||
     confirmed !== true
   )
-    throw new Error(
+    throw new Refusal(
       loc`Confirm the Table of Ouch trigger, event reference, source and nonnegative whole damage suffered.`
     );
   const die = system.activeFeatNames?.includes("Guts") ? 10 : 20;
@@ -78,7 +79,7 @@ export function criticalInjuryResult(plan, dieResult) {
     dieResult < 1 ||
     dieResult > plan.die
   )
-    throw new Error(loc`Use the original injury die within its frozen range.`);
+    throw new Refusal(loc`Use the original injury die within its frozen range.`);
   const total = plan.damage + dieResult,
     row = rows.find(r => total <= r[0]);
   return {
@@ -109,14 +110,14 @@ export function validateCriticalInjuryRecord(record) {
     { ...record, confirmed: true }
   );
   if (record.formula !== plan.formula || !["awaitingRoll", "rolled"].includes(record.state))
-    throw new Error(loc`Review the saved critical injury record.`);
+    throw new Refusal(loc`Review the saved critical injury record.`);
   if (record.state === "awaitingRoll") return { plan, result: null };
   const result = criticalInjuryResult(plan, record.dieResult);
   let data;
   try {
     data = JSON.parse(record.rollJSON);
   } catch {
-    throw new Error(loc`Review the saved original injury roll.`);
+    throw new Refusal(loc`Review the saved original injury roll.`);
   }
   const [die, operator, damage] = data.terms ?? [];
   if (
@@ -141,7 +142,7 @@ export function validateCriticalInjuryRecord(record) {
     damage.number !== plan.damage ||
     JSON.stringify(record.result) !== JSON.stringify(result)
   )
-    throw new Error(loc`The original injury roll and logged result disagree.`);
+    throw new Refusal(loc`The original injury roll and logged result disagree.`);
   return { plan, result };
 }
 export function recoveredInjuryRollJSON(plan, dieResult) {
