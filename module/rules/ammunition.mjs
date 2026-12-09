@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Ammunition codes and supplied stockpiles, pp.258,265,319–320. This configures a code; it does not grant or spend ammunition. */
 const CONTAINERS = {
   M: ["magazine", "magazines"],
@@ -159,11 +160,11 @@ export function compatibleAmmunition(weapon, catalog) {
 /** Reference calculation for one weapon; entitlement, payment, inventory and effects use separate workflows. */
 export function ammunitionStockpilePlan(weapon, catalog, { ammunitionId, stockpiles = 1, initial = false } = {}) {
   if (!Number.isSafeInteger(stockpiles) || stockpiles < 1)
-    throw new Error(loc`Choose a positive whole number of stockpiles.`);
+    throw new Refusal(loc`Choose a positive whole number of stockpiles.`);
   const profile = ammunitionProfile(weapon),
     compatible = compatibleAmmunition(weapon, catalog),
     ammo = compatible.find(a => a.id === ammunitionId);
-  if (!ammo) throw new Error(loc`Choose ammunition offered for this weapon category and projectile caliber/model.`);
+  if (!ammo) throw new Refusal(loc`Choose ammunition offered for this weapon category and projectile caliber/model.`);
   if (
     !Number.isFinite(ammo.unitWeight) ||
     ammo.unitWeight <= 0 ||
@@ -172,14 +173,14 @@ export function ammunitionStockpilePlan(weapon, catalog, { ammunitionId, stockpi
     (ammo.commonItemCost !== null && (!Number.isSafeInteger(ammo.commonItemCost) || ammo.commonItemCost < 1)) ||
     typeof ammo.firstStockpile !== "boolean"
   )
-    throw new Error(loc`Review the ammunition source’s weight and stockpile costs.`);
-  if (initial !== true && initial !== false) throw new Error(loc`Choose an explicit included-stockpile calculation.`);
+    throw new Refusal(loc`Review the ammunition source’s weight and stockpile costs.`);
+  if (initial !== true && initial !== false) throw new Refusal(loc`Choose an explicit included-stockpile calculation.`);
   if (initial && (stockpiles !== 1 || !compatible.some(a => a.firstStockpile === true)))
-    throw new Error(loc`An included-stockpile calculation requires one supplied first stockpile for this weapon.`);
+    throw new Refusal(loc`An included-stockpile calculation requires one supplied first stockpile for this weapon.`);
   const configuration = ammunitionConfiguration(weapon),
     shotsPerStockpile = ammo.fixedStockpileSize ?? configuration.selected?.shots;
   if (!Number.isSafeInteger(shotsPerStockpile) || shotsPerStockpile < 1)
-    throw new Error(
+    throw new Refusal(
       configuration.reason || loc`Choose a supplied ammunition configuration with a positive stockpile size.`
     );
   const totalShots = shotsPerStockpile * stockpiles,
@@ -201,7 +202,7 @@ export function ammunitionStockpilePlan(weapon, catalog, { ammunitionId, stockpi
     (commonItemCost !== null && !Number.isSafeInteger(commonItemCost)) ||
     !Number.isFinite(totalWeight)
   )
-    throw new Error(loc`The stockpile calculation exceeds safe arithmetic.`);
+    throw new Refusal(loc`The stockpile calculation exceeds safe arithmetic.`);
   return {
     ammunitionId: ammo.id,
     ammunitionName: ammo.name,

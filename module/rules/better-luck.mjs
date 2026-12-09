@@ -8,6 +8,7 @@
  */
 import { unrestrictedBonusPoolStatus } from "./bonus-pools.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** The balance changes a resolved check's pending refunds make, or null when there are none. */
 export function betterLuckSettlement(system, check, { periods = system.usagePeriods } = {}) {
@@ -38,7 +39,8 @@ export function betterLuckSettlement(system, check, { periods = system.usagePeri
     else lost.push(pool?.label ?? r.bonusPoolId);
   }
   const value = (system.actionDice?.value ?? 0) + ordinary;
-  if (!Number.isSafeInteger(value)) throw Error(loc`The refunded action-die balance exceeds a safe whole number.`);
+  if (!Number.isSafeInteger(value))
+    throw new Refusal(loc`The refunded action-die balance exceeds a safe whole number.`);
   return { ordinary, value, pools, lost, count: refunds.length };
 }
 
