@@ -884,6 +884,8 @@ test("reopening checks eligibility before asking for a reason", async () => {
   delete ctx.attack.flags.spycraft2.damageApplicationStarted;
   ctx.attack.flags.spycraft2.flatFootedEnd = { state: "review" };
   await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /queued flat-footed removal/);
+  ctx.attack.flags.spycraft2.flatFootedEnd = { state: "waiting" };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /removal on this attack finish/);
   delete ctx.attack.flags.spycraft2.flatFootedEnd;
   game.messages.push({
     id: "d",

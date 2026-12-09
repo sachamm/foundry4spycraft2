@@ -496,6 +496,9 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       throw new Refusal(loc`Recover the pending Defense die before reopening this decision.`);
     if (check.flatFootedEnd?.state === "review")
       throw new Refusal(loc`Review the queued flat-footed removal on this attack before reopening.`);
+    // A removal still waiting for the GC's client could land after step 2 decided flat-footed, so let it finish.
+    if (check.flatFootedEnd && check.flatFootedEnd.state !== "complete")
+      throw new Refusal(loc`Let the queued flat-footed removal on this attack finish before reopening.`);
     if (gunplayKey(check)) {
       const row = countClaims(attacker)[gunplayKey(check)];
       if (row && !["recorded", "undone", "reviewed"].includes(row.state))
