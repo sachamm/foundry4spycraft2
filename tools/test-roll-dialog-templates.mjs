@@ -191,3 +191,95 @@ test("the attack and ranged attack dialogs keep their fields, limited-use boxes 
   assert.match(attack, /name="situationalModifier" type="number" step="1" value="2"/);
   assert.ok(names(attack).includes("targetOpponentConfirmed"));
 });
+
+test("the skill dialog draws its sections up to the gear from the template, with rule pieces inside them", () => {
+  globalThis.CONFIG = {
+    SPYCRAFT: {
+      skills: { sneak: { name: "Sneak <s>" } },
+      proficiencies: { unarmed: "Unarmed", rifle: { label: "Rifle" } }
+    }
+  };
+  const actor = {
+    system: {
+      activeFeatNames: [],
+      analysisTasks: { t1: { title: "Case", completed: 1, requiredChallenges: 3, status: "active", pressured: true } }
+    },
+    items: [{ id: "w1", type: "weapon", name: "Gun", system: { quantity: 1 } }],
+    limitedUseStatus: [],
+    actionDiceFundingControl: () => "",
+    actionDiceSurchargeControl: () => ""
+  };
+  const pipeline = new RollPipeline();
+  pipeline.register({
+    id: "skillLayout",
+    dialogs: ["skill"],
+    layout: (ctx, pieces) => renderRollDialog("skill", ctx, pieces)
+  });
+  pipeline.register({
+    id: "pieces",
+    dialogs: ["skill"],
+    dialog: () => [
+      { at: 455, html: "<i>synergy</i>" },
+      { at: 600, html: "<i>later</i>" }
+    ]
+  });
+  const html = pipeline.dialog({
+    dialog: "skill",
+    actor,
+    key: "resolve",
+    choices: "<option>c</option>",
+    analysisTasks: { list: [{ id: "t1", title: "Case", completed: 1, required: 3 }] },
+    taskPressure: true,
+    skills: [{ key: "sneak", name: "Sneak <s>" }],
+    weapons: [{ id: "w1", name: "Gun" }],
+    proficiencies: [{ key: "rifle", label: "Rifle" }],
+    gear: []
+  });
+  assert.match(html, /^<div class="spycraft2-roll-options">/);
+  for (const name of [
+    "check",
+    "ability",
+    "analysisTaskId",
+    "taskChallengeDC",
+    "synergySkill",
+    "weaponWorkItemId",
+    "gearItem"
+  ])
+    assert.ok(names(html).includes(name), name);
+  assert.match(html, /Sneak &lt;s&gt;/);
+  const synergy = html.indexOf("<i>synergy</i>");
+  assert.ok(synergy > html.indexOf('name="gcApprovedSynergy"') && synergy < html.indexOf('name="weaponWork"'));
+  assert.ok(html.indexOf("<i>later</i>") > html.indexOf('name="gearItem"'));
+});
+
+test("the real skill dialog keeps its later parts after the templated sections and closes the wrapper", () => {
+  globalThis.CONFIG = {
+    SPYCRAFT: {
+      skills: {
+        notice: { name: "Notice" },
+        investigation: { name: "Investigation" },
+        sneak: { name: "Sneak" },
+        streetwise: { name: "Streetwise" },
+        survival: { name: "Survival" }
+      },
+      proficiencies: {}
+    }
+  };
+  const actor = {
+    system: { activeFeatNames: [] },
+    items: [],
+    limitedUseStatus: [],
+    actionDiceFundingControl: () => "",
+    actionDiceSurchargeControl: () => ""
+  };
+  const html = rollPipeline.dialog({
+    dialog: "skill",
+    actor,
+    key: "notice",
+    esc: String,
+    restraintRollSource: { sources: [] }
+  });
+  assert.match(html, /^<div class="spycraft2-roll-options">/);
+  assert.ok(html.indexOf('name="gearItem"') < html.indexOf('name="method"'));
+  assert.match(html, /name="secret" \/>[^<]*<\/label><\/div>/);
+});
