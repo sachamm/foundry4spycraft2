@@ -377,7 +377,7 @@ registerActorPrompts({
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Gain ${initial.units} bonus d${initial.die} ${countNoun(initial.units, loc`action die`, loc`action dice`)} as a free action, once per mission. Unused dice expire at the end of this scene. Current Intelligence modifier ${initial.intelligenceModifier} is frozen when granted.`
+          note: loc`Gain ${initial.units} bonus d${initial.die} ${countNoun(initial.units, loc`action die`, loc`action dice`)} as a free action, once a mission. Unused dice expire at the scene's end. Your Intelligence modifier (${initial.intelligenceModifier}) is fixed when granted.`
         },
         { check: "freeActionConfirmed", label: loc`The GC confirms this free action may be taken now`, agreed: true }
       ])

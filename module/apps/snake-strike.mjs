@@ -14,7 +14,10 @@ export async function declareSnakeStrike(actor, options = {}) {
   if (!Object.hasOwn(input, "feintWonConfirmed")) {
     input = await formDialog({
       title: loc`Snake Strike`,
-      intro: loc`Once per opponent per combat, as a free action: draw a weapon you have not used this combat and Feint. If the Feint succeeds, your next hit on that opponent with the drawn weapon this round adds 1 sneak attack die (p.183). Roll the Feint first, then record it here.`,
+      intro:
+        loc`Once per foe per combat, free: draw a weapon unused this combat and Feint. On success your next hit on that foe with it this round adds 1 sneak die (p.183).` +
+        " " +
+        loc`Roll the Feint first.`,
       fields: [
         {
           select: "targetUuid",

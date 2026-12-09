@@ -14,7 +14,7 @@ export function livingCipherPlan(system, key, check) {
   return {
     ...empty,
     notes: [
-      loc`Living Cipher: without a computer you count as using one of Power Rating ${pr} (and may take the Computers synergy); with a computer, its Power Rating counts as 1 higher, to a maximum of 10 (p.209).`
+      loc`Living Cipher: with no computer you count as using one of Power Rating ${pr} (Computers synergy allowed); with one, its Power Rating is 1 higher, max 10 (p.209).`
     ]
   };
 }

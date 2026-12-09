@@ -65,7 +65,7 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
     raw(loc`Target for Cleave bonuses`),
     raw(`</legend>`),
     {
-      note: loc`Melee threat and critical-cost benefits require a standard character. An observed character sheet supplies its type. For an unrecorded target or animal, enter the GC’s classification. Use Object / non-character for environmental targets.`
+      note: loc`Melee threat and critical-cost benefits need a standard character, read from an observed sheet; else enter the GC's call (Object / non-character for things).`
     },
     raw(picker),
     {

@@ -121,7 +121,7 @@ export function nestPlan(
       replacedTotal: result.total,
       replacedSkillBonus: result.skillBonus ?? result.total
     },
-    notes: loc`${result.notes ?? ""} Nest: at least half cover; Tactics (${ability.toUpperCase()}) skill bonus ${replacement.bonus} replaces Sneak's bonus to avoid being spotted. Hide's attribute, check modifiers, threat, error and cap remain in effect (p.80).`
+    notes: loc`${result.notes ?? ""} Nest: half cover or better; Tactics (${ability.toUpperCase()}) bonus ${replacement.bonus} replaces Sneak's to stay unseen. Hide's attribute, modifiers, threat, error and cap apply (p.80).`
   };
 }
 

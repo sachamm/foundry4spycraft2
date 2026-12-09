@@ -45,7 +45,7 @@ export function bullRushDefensePlan(
     Math.abs(bullRushSizeDifference) > 11
   )
     return reject(
-      loc`Name the rushing opponent, confirm both of you are on foot and give the Size difference (your Size minus the attacker’s). Mounted/vehicle and intervening-character checks use separate rules.`
+      loc`Name the rushing foe; confirm both are on foot and give the Size difference (yours minus theirs). Mounted, vehicle, intervening: other rules.`
     );
   if (bullRushSizeDifference > 1)
     return reject(

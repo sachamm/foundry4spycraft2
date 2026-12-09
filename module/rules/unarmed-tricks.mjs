@@ -99,7 +99,7 @@ const NOTES = {
   turningPunch: () =>
     loc`Turning Punch: a full action; the target’s dodge bonus to Defense counts twice against it; a hit deals triple damage`,
   hurricaneKick: () =>
-    loc`Hurricane Kick: one of the 5 Kicks of a full action (once per round), split among adjacent opponents; damage −2 (minimum 1); afterwards each opponent hit is pushed 5 ft., or takes 1d4 subdual if that square is occupied or blocked`,
+    loc`Hurricane Kick (once a round): 1 of a full action's 5 Kicks, on adjacent foes; damage −2 (min 1); push each foe hit 5 ft. (occupied or blocked: 1d4 subdual)`,
   thrustKick: () => loc`Thrust Kick: on a hit you may take a Bull Rush against the same opponent as a free action`,
   vitalize: () =>
     loc`Vitalize: aimed at a teammate (once per teammate per scene); on a hit they recover 1 wound point and 1d6 vitality points`

@@ -14,7 +14,7 @@ export async function applyBlackCat(actor, options = {}) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Black Cat` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Free action, once per scene: up to ${chanceFeatCount(actor.system)} opponents in line of sight (one per Chance feat). Their checks’ error ranges increase by 2 until the end of the scene. No character carries more than one Black Cat (p.189).`}</p>${choices
+      content: `<div class="spycraft2-roll-options"><p>${loc`Free action, once a scene: up to ${chanceFeatCount(actor.system)} foes in sight (one per Chance feat) get error +2 until the scene ends. Nobody carries more than one Black Cat (p.189).`}</p>${choices
         .map(
           a =>
             `<label><input type="checkbox" name="target_${esc(a.uuid.replaceAll(".", "_"))}" /> ${esc(a.name)}${activeBlackCat(a.flags?.spycraft2?.blackCat, actor.usagePeriods) ? " " + loc`(already carries a Black Cat)` : ""}</label>`

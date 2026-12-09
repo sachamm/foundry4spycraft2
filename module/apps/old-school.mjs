@@ -13,7 +13,7 @@ export async function oldSchoolContext(actor, context, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Old School grants +4 when this Charisma-based check targets a character whose Career/Threat Level does not exceed the mission Threat Level and who shares at least one class ability or three feats with you (p.209).`
+            note: loc`Old School: +4 when this Cha-based check targets someone of Career/Threat Level up to the mission's, sharing a class ability or three feats with you (p.209).`
           },
           { check: "apply", label: loc`Apply Old School to this check` },
           { text: "target", label: loc`Target character`, maxlength: 200 },

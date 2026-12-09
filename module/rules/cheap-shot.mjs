@@ -97,7 +97,9 @@ export function cheapShotPlan(
       ...(flailBasics
         ? [loc`Flail Basics: +2 gear with this melee Cheap Shot attack while holding a reviewed readied flail (p.178).`]
         : []),
-      loc`Miss: the attacker is flat-footed. Hit: −2 to checks with the chosen attribute, or −10 ft. Speed, until the scene ends or a Fortitude save (DC 20, −2 per minute; one try a minute). One Cheap Shot per target a scene.`
+      loc`Miss: attacker flat-footed.`,
+      loc`Hit: −2 to the chosen attribute's checks or −10 ft. Speed until the scene ends or a Fort save (DC 20, −2 a minute; one try a minute).`,
+      loc`One Cheap Shot per target a scene.`
     ]
   };
 }

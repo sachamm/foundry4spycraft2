@@ -209,7 +209,7 @@ export function targetSkillEffectContent(key) {
     raw(loc`Target character’s skill effects`),
     raw(`</summary>`),
     {
-      note: loc`For one character target. Apply the selected target’s Silver Tongue or Zeroed error modifier, or Faceless information-gathering time. Confirm the purpose; a target’s Faceless never triples unrelated checks. Class abilities, Requests and other options remain separate.`
+      note: loc`For one character target: apply its Silver Tongue or Zeroed error modifier, or Faceless information-gathering time. Faceless never triples unrelated checks.`
     },
     raw(
       `<label>${loc`Target character`} <select name="targetSkillActorUuid"><option value="">${loc`No selected target effect`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`

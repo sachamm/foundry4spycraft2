@@ -46,4 +46,4 @@ export function gunslingerReading(target, { history = {}, mission = "initial" } 
 }
 
 export const gunslingerNote = (target, r) =>
-  loc`Gunslinger’s Eye on ${target.name}: ranged attack bonus ${r.rangedAttack ?? "?"}, Initiative bonus ${r.initiative ?? "?"}, ${r.rangedFeats} Ranged Combat feats. The target may spend 1 action die per detail to keep it hidden (p.182).`;
+  loc`Gunslinger's Eye on ${target.name}: ranged attack bonus ${r.rangedAttack ?? "?"}, Initiative bonus ${r.initiative ?? "?"}, ${r.rangedFeats} Ranged Combat feats. The target may pay 1 action die per detail to hide it (p.182).`;

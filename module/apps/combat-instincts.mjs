@@ -51,7 +51,10 @@ export async function takeCombatInstincts(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Combat Instincts immediate final attack`,
-      intro: loc`Once per round, immediately attack the adjacent opponent who just missed you by at least 5 while you were not flat-footed. First resolve that attack as a miss in chat. The GC confirms the victim, adjacency and timing; this does not infer token geometry.`,
+      intro:
+        loc`Once a round, attack the adjacent foe who just missed you by 5+ while you weren't flat-footed.` +
+        " " +
+        loc`Resolve the miss in chat first; the GC confirms the foe, adjacency and timing.`,
       fields: [
         {
           select: "messageId",
@@ -84,7 +87,7 @@ export async function takeCombatInstincts(actor, options = {}) {
             : ""
         ),
         {
-          note: loc`One free-action Standard Attack, including outside own Count; set Single-Shot mode first. No adjustments or other action combinations. Other class attack controls may be used with GC review of the feat counter.`
+          note: loc`One free-action Standard Attack, even outside your Count; set Single-Shot first. No adjustments or combinations; the GC checks the feat counter.`
         }
       ]
     });

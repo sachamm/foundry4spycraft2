@@ -508,7 +508,7 @@ async function startAcid(
           ok: { label: loc`Continue to Reflex save` },
           content: fieldsMarkup([
             {
-              note: loc`Keep the original coverage roll. Resolve the struck armor's Damage save against this acid, then declare its result; a failed save removes that armor's DR against this attack.`
+              note: loc`Keep the original coverage roll. Settle the struck armor's Damage save against this acid, then declare it; a failure removes that armor's DR for this attack.`
             },
             raw(`<p>${amount} ${loc`acid before DR`}</p>`),
             raw(
@@ -700,7 +700,7 @@ async function sufferSurroundings(actor, type, { amount, source, temperature, me
   if (type === "heat" && HEAT_ARMOR_PENALTY[armor])
     lines.push(loc`Armor worn: ${HEAT_ARMOR_PENALTY[armor]} to the Fortitude save against this subdual damage.`);
   lines.push(
-    loc`If that Fortitude save fails, use "Failed save" on the sheet: fatigued and 1 point of temporary ${type === "cold" ? "Con" : "Str"} damage, neither recovered until the character leaves the source.`
+    loc`If that Fortitude save fails, use "Failed save" on the sheet: fatigued and 1 temporary ${type === "cold" ? "Con" : "Str"} damage, neither recovered until the character leaves the source.`
   );
   const tracked = addExposure(hazardState(actor.system), {
     type,

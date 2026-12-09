@@ -72,7 +72,7 @@ const fieldSections = {
                 step: 1
               },
               {
-                note: loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected logged task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`
+                note: loc`Forensic Genius cuts the count by 2; Tracking Mastery cuts an Analysis/Forensics task by 1; min 1 after both. Declare only tasks not logged (pp.207,209).`
               }
             ]
           }

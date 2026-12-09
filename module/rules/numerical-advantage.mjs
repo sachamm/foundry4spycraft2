@@ -68,7 +68,7 @@ export function numericalAdvantagePlan({ own = [], opposition = [], rosterConfir
     twoToOne: meets(2),
     threeToOne: meets(3),
     notes: [
-      loc`Only physically present characters add to each side’s physical count. A shared Actor can represent a declared group; do not count both its prototype and placed tokens twice.`,
+      loc`Only characters present count for each side. A shared Actor can stand for a declared group; don't count its prototype and placed tokens twice.`,
       loc`Tactical Advantage affects the owner and teammates, not every ally. Distinct team identifiers separate allied groups. Multiple copies do not multiply the doubling; another ability already counting a character as 2 or more takes precedence.`,
       loc`The counting benefit has no printed distance or owner-participation requirement; a declared zero-count provider may supply it to confirmed teammates, without adding an absent character to the physical roster.`,
       loc`These totals check numerical-advantage thresholds. Other feat conditions, actions, uses and effects require their own resolution. Joint Action DC stacking is separate.`
