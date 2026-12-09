@@ -70,13 +70,8 @@ export function drainedRestorationReview(system, items, record) {
 }
 function restoredFields(record, succeeded, input = {}, system, items) {
   if (!succeeded) return {};
-  if (
-    drainedRestorationReview(system, items, record) &&
-    (input.restorationConfirmed !== true || !input.restorationNote?.trim() || !input.reviewer)
-  )
-    throw new Refusal(
-      loc`The GC must restore and verify the newest loss's manual statistics or exceptional options first.`
-    );
+  if (drainedRestorationReview(system, items, record) && (!input.restorationNote?.trim() || !input.reviewer))
+    throw new Refusal(loc`Restore the newest loss's manual statistics or exceptional options and note them first.`);
   return record.kind === "npc" ? { stack: record.stack.slice(0, -1) } : {};
 }
 const plain = value => value?.toObject?.() ?? value;
@@ -211,12 +206,11 @@ export function drainedApplicationPlan(system, items, record, input) {
     !/^[A-Za-z0-9_-]{1,80}$/.test(input.id) ||
     reserved.has(input.id) ||
     !input.source?.trim() ||
-    input.confirmed !== true ||
     !input.note?.trim() ||
     !input.reviewer ||
     !Number.isFinite(input.at)
   )
-    throw new Refusal(loc`The GC must confirm the Drained source, retained build and review note.`);
+    throw new Refusal(loc`Give the Drained source, retained build and review note.`);
   if (record?.applications?.[input.id]) return record;
   if (Object.values(record?.recoveries ?? {}).some(r => r?.state !== "completed"))
     throw new Refusal(loc`Finish or review the original mission-end recovery before another Drained application.`);
@@ -295,12 +289,11 @@ export function reviewDrainedPlan(system, items, record, input) {
   if (
     (!corrected && record?.version !== 1) ||
     !whole(levels) ||
-    levels > Math.max(0, (system.progression?.length ?? 0) - 1) ||
-    (corrected && input.levelCountVerified !== true)
+    levels > Math.max(0, (system.progression?.length ?? 0) - 1)
   )
     throw new Refusal(loc`Review the Drained level count before retaining build options.`);
-  if (input.confirmed !== true || !input.note?.trim() || !input.reviewer || !Number.isFinite(input.at))
-    throw new Refusal(loc`The GC must confirm the retained build and review note.`);
+  if (!input.note?.trim() || !input.reviewer || !Number.isFinite(input.at))
+    throw new Refusal(loc`Add a review note for the retained build.`);
   const level = system.progression.length - levels,
     signature = drainedBuildSignature(system, items);
   return {
@@ -322,19 +315,18 @@ export function reviewDrainedPlan(system, items, record, input) {
   };
 }
 
-export function beginDrainedRecovery(system, items, record, { mission, attempt, confirmed, at } = {}) {
+export function beginDrainedRecovery(system, items, record, { mission, attempt, at } = {}) {
   const state = recoveryState(system, items, record);
   if (
     !state.levels ||
     state.needsReview ||
-    confirmed !== true ||
     typeof mission !== "string" ||
     !mission ||
     reserved.has(mission) ||
     !/^[A-Za-z0-9_-]{1,80}$/.test(attempt ?? "") ||
     !Number.isFinite(at)
   )
-    throw new Refusal(loc`Verify the current Drained build and end of this mission before recovery.`);
+    throw new Refusal(loc`Review the current Drained build before this mission-end recovery.`);
   if (record.recoveries?.[mission])
     throw new Refusal(loc`This mission already has a Drained recovery attempt. Keep its original dice.`);
   if (Object.values(record.recoveries ?? {}).some(r => r?.state !== "completed"))
@@ -398,7 +390,7 @@ export function settleDrainedRecovery(system, items, record, mission, message, a
         messageUuid: message.uuid,
         succeeded: check.successConfirmed,
         evidence: rollEvidence(check),
-        ...(check.successConfirmed && review.restorationConfirmed ? { restorationReview: review } : {}),
+        ...(check.successConfirmed && review.restorationNote?.trim() ? { restorationReview: review } : {}),
         completedAt: at
       }
     }
@@ -427,7 +419,7 @@ export function reviewDrainedRecoveryPlan(system, items, record, mission, input)
       at: input.at,
       mode: input.mode
     };
-  if (input.restorationConfirmed) review.restorationNote = input.restorationNote?.trim();
+  if (input.restorationNote?.trim()) review.restorationNote = input.restorationNote.trim();
   if (input.mode === "unused") {
     if (input.noDiceConfirmed !== true || input.noEffectsConfirmed !== true)
       throw new Refusal(
@@ -435,8 +427,8 @@ export function reviewDrainedRecoveryPlan(system, items, record, mission, input)
       );
     delete recoveries[mission];
   } else {
-    if (!["success", "failure"].includes(input.mode) || input.actualOutcomeConfirmed !== true)
-      throw new Refusal(loc`The GC must verify the original recovery dice and outcome before recording it.`);
+    if (!["success", "failure"].includes(input.mode))
+      throw new Refusal(loc`Choose whether the original recovery check succeeded or failed.`);
     recoveries[mission] = {
       ...recovery,
       state: "completed",
