@@ -720,7 +720,7 @@ export function resourceCounterReviewPlan(spec, uses, periods, { used, reason = 
     throw new Refusal(loc`Correct this ability’s source/limit before reviewing its use count.`);
   const status = resourceStatus(spec, uses, periods);
   if (spec.manualScope && !spec.scopeKey && spec.scopeLimit === undefined)
-    throw Error(loc`Choose a saved target or task counter before correcting its count.`);
+    throw new Refusal(loc`Choose a saved target or task counter before correcting its count.`);
   if (!status.counterReview && !spec.manualReviewable)
     throw new Refusal(loc`This saved counter no longer needs review.`);
   if (!confirmed || !Number.isSafeInteger(used) || used < 0 || !String(reason).trim())

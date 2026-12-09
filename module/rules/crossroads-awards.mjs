@@ -3,6 +3,7 @@ import { subplotPlan } from "./subplots.mjs";
 import { crossroadsSessionPolicy, crossroadsSessionReviewPlan } from "./crossroads-session.mjs";
 import { ownedCrossroadsTitle, crossroadsMissionXPPolicy, crossroadsMissionXPReviewPlan } from "./crossroads-xp.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export function crossroadsAwardChoices(system) {
   const validation = subplotPlan(system, TABLES.crossroads);
@@ -26,18 +27,18 @@ export function crossroadsAwardPlan(system, { index, id, reviewerId, note, confi
     ) ||
     !selected
   )
-    throw Error(loc`Choose an unfinished Crossroads Subplot before awarding its title.`);
-  if (selected.error) throw Error(selected.error);
+    throw new Refusal(loc`Choose an unfinished Crossroads Subplot before awarding its title.`);
+  if (selected.error) throw new Refusal(selected.error);
   if (crossroadsAwardChoices(system).filter(row => row.title === selected.title).length !== 1)
-    throw Error(loc`Review the duplicate active attempts for this Crossroads title.`);
+    throw new Refusal(loc`Review the duplicate active attempts for this Crossroads title.`);
   if (system.subplotPicks && system.subplotPicks.used > system.subplotPicks.available)
-    throw Error(loc`Resolve the unfinished Subplot limit before completing this Crossroads.`);
+    throw new Refusal(loc`Resolve the unfinished Subplot limit before completing this Crossroads.`);
   if (confirmed !== true || typeof note !== "string" || !note.trim() || note.trim().length > 500)
-    throw Error(loc`The GC must confirm completion and record a bounded review note.`);
+    throw new Refusal(loc`The GC must confirm completion and record a bounded review note.`);
   const sessionPolicy = crossroadsSessionPolicy(system),
     missionPolicy = crossroadsMissionXPPolicy(system);
   if (sessionPolicy.needsReview || missionPolicy.needsReview)
-    throw Error(loc`Review the current session and mission title eligibility before awarding a new title.`);
+    throw new Refusal(loc`Review the current session and mission title eligibility before awarding a new title.`);
   const common = { id, reviewerId, note: note.trim(), confirmed: true },
     sessionReview = crossroadsSessionReviewPlan(system, { ...common, eligibleTitle: sessionPolicy.eligibleTitle }),
     missionReview = crossroadsMissionXPReviewPlan(system, {

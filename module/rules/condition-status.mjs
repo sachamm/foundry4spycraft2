@@ -72,7 +72,7 @@ async function applyConditionStatus(
         ],
         quiet ? { animate: false, spycraft2QuietStatus: true } : {}
       );
-      if (!effect || !actor.statuses?.has(id)) throw new Refusal(loc`The condition was not applied.`);
+      if (!effect || !actor.statuses?.has(id)) throw new Error(loc`The condition was not applied.`);
       return { active: true, changed: true, effectId: effect.id };
     } catch (error) {
       const created = [...(actor.effects ?? [])]

@@ -461,11 +461,11 @@ export function grappleBenefitEligibility(
       participants.set(recipient.uuid, new Set(recipient.statuses ?? []));
   }
   for (const [index, id] of benefits.entries()) {
-    if (!GRAPPLE_BENEFITS.some(b => b.id === id)) throw Error(loc`Choose a listed grapple benefit.`);
+    if (!GRAPPLE_BENEFITS.some(b => b.id === id)) throw new Refusal(loc`Choose a listed grapple benefit.`);
     const recipient = recipients[index],
       assisted = recipient?.uuid && recipient.uuid !== winnerUuid;
     if (assisted && (!["breakPin", "escape"].includes(id) || recipientsConfirmed !== true))
-      throw Error(
+      throw new Refusal(
         loc`Only Break Pin or Escape Hold may help another participant. Confirm the recipient belongs to this grapple.`
       );
     const freed = assisted ? participants.get(recipient.uuid) : winner,
@@ -477,7 +477,7 @@ export function grappleBenefitEligibility(
       (id === "useWeapon" && !pinned) ||
       (["injure", "pin", "mute", "sprawl", "throw"].includes(id) && !held)
     )
-      throw Error(
+      throw new Refusal(
         loc`This benefit needs a held or pinned participant in the chosen order. Review the current grapple.`
       );
     result.push({ heldTarget: held, pinnedTarget: pinned, ...(assisted ? { recipientUuid: recipient.uuid } : {}) });

@@ -2,6 +2,7 @@ import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Current Hide circumstances, p.161; Ghost Supremacy's hiding-place exception, p.195. */
 export function hideCircumstancePlan(
   system,
@@ -95,9 +96,9 @@ export function validateHideCircumstanceProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : proof.baseAbility))
-    throw Error(loc`The Hide key attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Hide key attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The Hide circumstances or qualified Ghost Supremacy source changed before posting.`);
+    throw new Refusal(loc`The Hide circumstances or qualified Ghost Supremacy source changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

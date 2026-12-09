@@ -72,7 +72,9 @@ export function coverPlan({
       supremacy && within && opponentConfirmed && partial ? Math.min(1, baseGrade - precisionReduction) : 0,
     sharpshooter = attackerSystem?.activeFeatNames?.includes("Sharpshooter Basics") === true;
   if (sharpshooter && (!ranged || !attackerWeapon || !cqbRangedWeapon(attackerWeapon)))
-    throw Error(loc`Sharpshooter Basics cover reduction requires the selected ranged weapon and a ranged attack.`);
+    throw new Refusal(
+      loc`Sharpshooter Basics cover reduction requires the selected ranged weapon and a ranged attack.`
+    );
   const sharpshooterReduction =
       sharpshooter && opponentConfirmed && partial
         ? Math.min(1, baseGrade - precisionReduction - supremacyReduction)

@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** Native effect identities survive temporary suppression; their documents and clocks stay untouched. */
 export function drainedEffectRows(actor) {
@@ -21,7 +22,7 @@ export function drainedEffectsPlan(actor, record, input) {
   for (const row of rows) {
     const choice = choices[row.uuid];
     if (!/^(0|[1-9]\d*)$/.test(String(choice ?? "")) || Number(choice) > record.levels)
-      throw Error(loc`Choose whether to keep or suspend ${row.label}, and when it returns.`);
+      throw new Refusal(loc`Choose whether to keep or suspend ${row.label}, and when it returns.`);
     if (Number(choice)) effectSuspensions.push({ uuid: row.uuid, untilLosses: Number(choice) });
   }
   return { ...record, effectSuspensions };

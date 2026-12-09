@@ -137,13 +137,14 @@ test("actor document mixins open no dialogs of their own (B-207)", () => {
 });
 
 test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
-  const count = list => list.reduce((sum, file) => sum + (read(file).match(/\bthrow new Error\(/g)?.length ?? 0), 0);
+  const plainError = /(?<![A-Za-z0-9_$.])(?:new\s+)?Error\(/g;
+  const count = list => list.reduce((sum, file) => sum + (read(file).match(plainError)?.length ?? 0), 0);
   const rulePlain = count(sources.filter(file => file.startsWith("module/rules/")));
   assert.equal(
     rulePlain,
-    2,
-    "New rule refusals in module/rules/ must throw Refusal (only 2 API-contract Errors remain)."
+    4,
+    "New rule refusals in module/rules/ must throw Refusal (only 4 API-contract/system-fault Errors remain)."
   );
   const totalPlain = count(sources);
-  assert.equal(totalPlain, 829, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+  assert.equal(totalPlain, 1784, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
 });

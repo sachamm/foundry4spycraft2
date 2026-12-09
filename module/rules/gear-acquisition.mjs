@@ -333,7 +333,7 @@ export function gearAcquisitionPlan(
       originResourceConfirmed !== true ||
       caliber !== benefit.fixedCaliber)
   )
-    throw Error(
+    throw new Refusal(
       loc`Confirm the origin's exact Caliber II Resource: legal immunity for Privileged, or medical assistance for Rescuer.`
     );
   if (benefit?.category && benefit.category !== category)
@@ -344,7 +344,7 @@ export function gearAcquisitionPlan(
       politicalOptionConfirmed !== true ||
       (benefit.powerRating !== null && Number(politicalPowerRating) !== benefit.powerRating))
   )
-    throw Error(
+    throw new Refusal(
       loc`Confirm the Political feat's exact option: invitation, extradition or legal immunity. Resource benefits require Power Rating 6.`
     );
   if (benefit?.automatic && !networkConfirmed)
@@ -485,7 +485,7 @@ export function acquisitionOutcome(attempt, total) {
       attempt.category !== "R" ||
       ORIGIN_RESOURCE_PICKS[attempt.requestAbility]?.resource !== attempt.originResource
     )
-      throw Error(loc`Review the saved automatic origin Resource benefit.`);
+      throw new Refusal(loc`Review the saved automatic origin Resource benefit.`);
     return { success: true, status: "succeeded" };
   }
   if (attempt.automatic === true) {
@@ -511,7 +511,7 @@ export function acquisitionOutcome(attempt, total) {
       attempt.caliber > 5 ||
       (source.maximumDC && 10 * attempt.caliber > source.maximumDC)
     )
-      throw Error(loc`Review the original automatic Request source before settling its delivery.`);
+      throw new Refusal(loc`Review the original automatic Request source before settling its delivery.`);
     return { success: true, status: "succeeded" };
   }
   if (!Number.isFinite(total)) throw new Refusal(loc`A finite final check result is required.`);

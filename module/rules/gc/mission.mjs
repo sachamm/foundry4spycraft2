@@ -295,7 +295,7 @@ export function characterMissionXP({ baseXP, awards = 0, level, threatLevel: tl,
   const coreXP = (Math.trunc(baseXP) + awardXP) * multiplier;
   const crossroadsXP = crossroadsPolicy ? crossroadsMissionXPBonus(coreXP, crossroadsPolicy) : 0;
   const total = coreXP + crossroadsXP;
-  if (!Number.isSafeInteger(total)) throw Error(loc`The mission reward exceeds a safe whole number.`);
+  if (!Number.isSafeInteger(total)) throw new Refusal(loc`The mission reward exceeds a safe whole number.`);
   return { awardXP, multiplier, total, ...(crossroadsPolicy ? { coreXP, crossroadsXP } : {}) };
 }
 

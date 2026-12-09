@@ -48,7 +48,7 @@ export function actionDieBenefitQuote(
       throw new Refusal(loc`Split contributions must total the final ${cost.cost}-die cost.`);
     const restricted = p => system.bonusActionDice?.[p.bonusPoolId]?.source === "favoredGear";
     if (allocations.filter(restricted).reduce((sum, p) => sum + p.count, 0) > baseCost)
-      throw Error(loc`Favored Gear dice cannot pay a Shaken surcharge.`);
+      throw new Refusal(loc`Favored Gear dice cannot pay a Shaken surcharge.`);
     const parts = allocations.map(p => ({
         bonusPoolId: p.bonusPoolId ?? "",
         count: p.count,

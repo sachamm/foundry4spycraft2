@@ -53,9 +53,9 @@ export function combatMovementPlan(
     typeof endsOnStableSurface !== "boolean" ||
     !["ground", "air", "vertical"].includes(routeDirection)
   )
-    throw Error(loc`Review the route direction and final stable surface.`);
+    throw new Refusal(loc`Review the route direction and final stable surface.`);
   if (routeDirection !== "ground" && !wireFu)
-    throw Error(
+    throw new Refusal(
       loc`This movement route needs an active Wire Fu campaign quality or a separately adjudicated movement ability.`
     );
   if (
@@ -96,11 +96,11 @@ export function combatMovementPlan(
   if (action === "withdraw" && adjacentThreateningOpponent) {
     const firstFeet = withdrawBetweenOpponents ? 10 : 5;
     if (distanceFeet < firstFeet)
-      throw Error(
+      throw new Refusal(
         loc`Withdraw must clear the starting opponents within the first ${firstFeet} ft.; enter at least that distance.`
       );
     if (!withdrawClearsFirstSquare)
-      throw Error(
+      throw new Refusal(
         loc`Confirm that Withdraw leaves no opponent adjacent within the first ${firstFeet} ft. of the route.`
       );
   }
@@ -113,7 +113,7 @@ export function combatMovementPlan(
     throw new Refusal(loc`The current posture or immobility prevents Standard Move movement.`);
   const stanceMovement = stanceMovementRoutePlan(system, { combat: stanceCombat, distanceFeet: stanceDistanceFeet });
   if (stanceMovement && distanceFeet > 0 && stanceDistanceFeet <= 0)
-    throw Error(loc`A moving route must add a positive distance toward the stance limit.`);
+    throw new Refusal(loc`A moving route must add a positive distance toward the stance limit.`);
   const maximumFeet =
     action === "run"
       ? rules.runFeet

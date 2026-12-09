@@ -172,7 +172,7 @@ export function contagionSavePlan(entry, { sealedSuit = false, armor = {} } = {}
   const radiation = /radiation/i.test(entry.name);
   const bonuses = [armor.contagionSaveBonus ?? 0, radiation ? (armor.radiationSaveBonus ?? 0) : 0];
   if (bonuses.some(value => !Number.isSafeInteger(value) || value < 0))
-    throw Error(loc`Review the protective gear's primary contagion save bonuses before rolling.`);
+    throw new Refusal(loc`Review the protective gear's primary contagion save bonuses before rolling.`);
   // NBC gear and radiation/space suits protect the Primary Phase only (pp.284,287).
   // A declared suit and the same equipped suit must never supply its bonus twice.
   const suit = entry.phase === "primary" ? Math.max(...bonuses, sealedSuit && radiation ? SEALED_SUIT_BONUS : 0) : 0;

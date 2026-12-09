@@ -26,7 +26,7 @@ import { Refusal } from "../error-notices.mjs";
 /** Preserve the original hit while a type-specific save waits for resolution. */
 export function typedHitContext(input = {}) {
   if (!input || typeof input !== "object" || Array.isArray(input))
-    throw Error(loc`Review the original typed hit's critical size, blast and DR category.`);
+    throw new Refusal(loc`Review the original typed hit's critical size, blast and DR category.`);
   const critical = input.critical ?? false,
     criticalDice = input.criticalDice ?? (critical ? 1 : 0),
     blast = input.blast ?? false,
@@ -42,7 +42,7 @@ export function typedHitContext(input = {}) {
     typeof weaponProficiency !== "string" ||
     weaponProficiency.length > 100
   )
-    throw Error(loc`Review the original typed hit's critical size, blast and DR category.`);
+    throw new Refusal(loc`Review the original typed hit's critical size, blast and DR category.`);
   return { critical, criticalDice, blast, attackKind, weaponProficiency };
 }
 

@@ -1,21 +1,22 @@
 import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** Physical descent, p.107; reductions to damage distance do not change duration. */
 export function fallingRounds(feet) {
   if (!Number.isFinite(feet) || feet < 0 || feet > Number.MAX_SAFE_INTEGER)
-    throw Error(loc`Enter the nonnegative fall height.`);
+    throw new Refusal(loc`Enter the nonnegative fall height.`);
   return feet <= 150 ? 0 : 1 + Math.ceil(Math.max(0, feet - 600) / 400);
 }
 
 export function fallingTimeRecord({ id, actorUuid, feet, worldTime, combat = null }) {
   const rounds = fallingRounds(feet);
   if (typeof id !== "string" || !id || typeof actorUuid !== "string" || !actorUuid || !Number.isFinite(worldTime))
-    throw Error(loc`Review the fall identity and game clock.`);
+    throw new Refusal(loc`Review the fall identity and game clock.`);
   if (
     combat &&
     (!combat.id || !Number.isSafeInteger(combat.round) || combat.round < 1 || !Number.isFinite(combat.count))
   )
-    throw Error(loc`A combat fall needs its starting round and Initiative Count.`);
+    throw new Refusal(loc`A combat fall needs its starting round and Initiative Count.`);
   return {
     version: 1,
     id,
@@ -38,7 +39,7 @@ export function fallingTimeStatus(record, { actorUuid, worldTime, combat = null 
     !Number.isFinite(record.worldTime) ||
     !["falling", "landing", "landed", "caught"].includes(record.state)
   )
-    throw Error(loc`The saved fall timing needs GC review.`);
+    throw new Refusal(loc`The saved fall timing needs GC review.`);
   if (record.state === "caught") return { due: false, ended: true, text: loc`The fall ended before impact.` };
   if (record.state === "landed") return { due: true, ended: true, text: loc`The landing is complete.` };
   if (record.review?.due === true && record.review.note?.trim() && record.review.reviewedBy)
@@ -57,11 +58,11 @@ export function fallingTimeStatus(record, { actorUuid, worldTime, combat = null 
       combat.round < start.round ||
       !Number.isFinite(combat.count)
     )
-      throw Error(loc`The fall's original combat or clock changed. The GC must review the landing time.`);
+      throw new Refusal(loc`The fall's original combat or clock changed. The GC must review the landing time.`);
     elapsed = combat.round - start.round - (combat.count > start.count ? 1 : 0);
   } else {
     if (!Number.isFinite(worldTime) || worldTime < record.worldTime)
-      throw Error(loc`The game clock precedes this fall. The GC must review its timing.`);
+      throw new Refusal(loc`The game clock precedes this fall. The GC must review its timing.`);
     elapsed = Math.floor((worldTime - record.worldTime) / 6);
   }
   const remaining = Math.max(0, record.rounds - Math.max(0, elapsed));

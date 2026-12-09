@@ -3,6 +3,7 @@ import { weaponSourceIdentity, ownedWeaponTraining } from "./weapon-training.mjs
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export function trainedOnlyWeaponPlan(
   weapon,
   { trained = false, operatingProficiency = weapon?.proficiency ?? null } = {}
@@ -15,7 +16,7 @@ export function validateTrainedOnlyWeaponProof(actor, proof, context = {}) {
   const { weapon, operatingProficiency, trained } = ownedWeaponTraining(actor, proof, context),
     current = trainedOnlyWeaponPlan(weapon, { trained, operatingProficiency });
   if (current.blocked || stable(current.evidence) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Trained Only weapon quality or operating proficiency changed or no longer permits this attack.`
     );
 }

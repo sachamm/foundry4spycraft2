@@ -3,6 +3,7 @@ import { weaponSourceIdentity, ownedWeaponTraining } from "./weapon-training.mjs
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export function superiorAccuracyWeaponPlan(
   weapon,
   { trained = false, aimed = false, braced = false, operatingProficiency = weapon?.proficiency ?? null } = {}
@@ -22,7 +23,7 @@ export function validateSuperiorAccuracyWeaponProof(actor, proof, context = {}) 
       operatingProficiency
     });
   if (stable(current) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Superior Accuracy weapon source, operating proficiency, valid Aim or valid Brace changed before posting.`
     );
 }

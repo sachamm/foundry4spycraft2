@@ -153,7 +153,7 @@ export function validateHideMovementProof(
       c.superseded ||
       !same(c.hideMovement, proof)
     )
-      throw Error(loc`Use the original owned Hide movement check for this replacement.`);
+      throw new Refusal(loc`Use the original owned Hide movement check for this replacement.`);
     comparison = structuredClone(proof);
     delete comparison.stanceMovement;
     validationSystem = { ...system, combatStance: null };

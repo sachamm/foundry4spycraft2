@@ -303,7 +303,7 @@ export function missionXPPlan(
   if (!Number.isSafeInteger(count) || count < 0) throw new Refusal(loc`Review the mission’s action-die award ledger.`);
   const crossroads = crossroadsMissionXPPolicy(system, { mission, actorUuid });
   if (crossroads.needsReview)
-    throw Error(loc`The GC must review which Crossroads XP benefit was eligible when this mission began.`);
+    throw new Refusal(loc`The GC must review which Crossroads XP benefit was eligible when this mission began.`);
   const awardBaseBonus = 25 * Math.min(count, level),
     combinedBase = baseXP + awardBaseBonus,
     multiplier = Math.min(level, threatLevel),
@@ -318,7 +318,9 @@ export function missionXPPlan(
   if (![combinedBase, coreXP, totalXP, xp].every(Number.isSafeInteger))
     throw new Refusal(loc`The mission reward exceeds a safe whole number.`);
   if (crossroadsXP > 0 && additionalXP > 0 && additionalExcludesCrossroads !== true)
-    throw Error(loc`Confirm that other post-multiplier XP excludes the automatically calculated Crossroads bonus.`);
+    throw new Refusal(
+      loc`Confirm that other post-multiplier XP excludes the automatically calculated Crossroads bonus.`
+    );
   return {
     key,
     xp,

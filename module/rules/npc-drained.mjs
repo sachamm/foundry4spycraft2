@@ -3,6 +3,7 @@ import { validateNpcFeats } from "./npc-feats.mjs";
 import { ruleName } from "./rule-name.mjs";
 import { sameValues, stable } from "./equal.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const idOf = item => item.id ?? item._id;
 const safeId = value =>
@@ -38,7 +39,7 @@ export function readNpcDrained(record) {
     new Set(record.stack).size !== record.stack.length ||
     record.levels !== record.stack.length
   )
-    throw Error(loc`The GC must review this NPC's Drained history.`);
+    throw new Refusal(loc`The GC must review this NPC's Drained history.`);
   const losses = record.stack.map(id => {
     const loss = record.losses?.[id];
     if (
@@ -50,7 +51,7 @@ export function readNpcDrained(record) {
       !loss.source.trim() ||
       !Number.isFinite(loss.at)
     )
-      throw Error(loc`Review the original NPC Drained source and its scope.`);
+      throw new Refusal(loc`Review the original NPC Drained source and its scope.`);
     if (loss.role === "standard") {
       const target = loss.forfeit;
       if (
@@ -58,7 +59,7 @@ export function readNpcDrained(record) {
         !["quality", "feat", "manual", "none"].includes(target.kind) ||
         (["quality", "feat"].includes(target.kind) && !safeId(target.id))
       )
-        throw Error(loc`Review the standard NPC's original forfeited quality.`);
+        throw new Refusal(loc`Review the standard NPC's original forfeited quality.`);
     }
     return { ...loss, id };
   });
@@ -92,7 +93,7 @@ export function npcDrainedProjection(
   if (!state.levels)
     return { profile, items, state: { ...state, needsReview: false, baseLevel, effectiveLevel: baseLevel } };
   if (!Number.isSafeInteger(baseLevel) || baseLevel < 1 || baseLevel > 20)
-    throw Error(loc`Review this NPC's original Threat Level before applying Drained.`);
+    throw new Refusal(loc`Review this NPC's original Threat Level before applying Drained.`);
   const projected = structuredClone(profile),
     standard = state.losses.filter(l => l.role === "standard"),
     gradeLosses = standard.filter(l => !l.manualStats).length,
@@ -100,18 +101,18 @@ export function npcDrainedProjection(
     rows = profile?.qualities ?? [];
   for (const id of qualityIds)
     if (rows.filter(q => q.entryId === id).length > 1)
-      throw Error(loc`A forfeited quality has duplicate history references. The GC must identify its source.`);
+      throw new Refusal(loc`A forfeited quality has duplicate history references. The GC must identify its source.`);
   if (projected?.enabled && gradeLosses) {
     for (const key of Object.keys(NPC_STATS)) {
       const grade = projected.grades?.[key];
       if (key === "wealth" && grade === 0) continue;
       if (!Number.isSafeInteger(grade) || grade < 1 || grade > 10)
-        throw Error(loc`Review the NPC's original ${key} grade before applying Drained.`);
+        throw new Refusal(loc`Review the NPC's original ${key} grade before applying Drained.`);
       projected.grades[key] = Math.max(1, grade - gradeLosses);
     }
     projected.skills = (projected.skills ?? []).map(row => {
       if (!Number.isSafeInteger(row.grade) || row.grade < 1 || row.grade > 10)
-        throw Error(loc`Review the NPC's original named skill grades before applying Drained.`);
+        throw new Refusal(loc`Review the NPC's original named skill grades before applying Drained.`);
       return { ...row, grade: Math.max(1, row.grade - gradeLosses) };
     });
   }
@@ -152,20 +153,22 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
     !Number.isSafeInteger(input.levels) ||
     input.levels < 1
   )
-    throw Error(loc`The GC must confirm the NPC Drained source and loss.`);
+    throw new Refusal(loc`The GC must confirm the NPC Drained source and loss.`);
   if (record?.applications?.[input.id]) return { record, profile: system.npcProfile, applied: 0, duplicate: true };
   if (Object.values(record?.recoveries ?? {}).some(r => r?.state !== "completed"))
-    throw Error(loc`Finish or review the NPC's original recovery attempt before another Drained loss.`);
+    throw new Refusal(loc`Finish or review the NPC's original recovery attempt before another Drained loss.`);
   if (old.profile?.enabled && old.profile.qualities?.some(q => q.id === "construct"))
-    throw Error(loc`Constructs cannot gain Drained.`);
+    throw new Refusal(loc`Constructs cannot gain Drained.`);
   const manualStats = system.npcProfile?.enabled !== true;
   if (manualStats && input.manualStatsHandled !== true)
-    throw Error(loc`The GC must adjust this manual NPC's lost statistics separately before recording Drained.`);
+    throw new Refusal(loc`The GC must adjust this manual NPC's lost statistics separately before recording Drained.`);
   const classOptions =
     items.some(i => ["class", "origin"].includes(i.type)) ||
     (system.npcProfile?.qualities ?? []).some(q => ["classAbility", "talented", "specialty"].includes(q.id));
   if (classOptions && input.classOptionsReviewed !== true)
-    throw Error(loc`Review the NPC's class-supplied and Origin benefits separately before recording their forfeiture.`);
+    throw new Refusal(
+      loc`Review the NPC's class-supplied and Origin benefits separately before recording their forfeiture.`
+    );
   const profile = structuredClone(system.npcProfile),
     rows = profile?.qualities ?? [];
   if (
@@ -173,7 +176,7 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
     new Set(qualityIds).size !== qualityIds.length ||
     qualityIds.some(id => !safeId(id))
   )
-    throw Error(loc`Review the owned quality references before recording this loss.`);
+    throw new Refusal(loc`Review the owned quality references before recording this loss.`);
   rows.forEach((row, index) => {
     row.entryId = qualityIds[index];
   });
@@ -182,7 +185,7 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
     applied = role === "standard" ? 1 : Math.min(input.levels, Math.max(0, old.state.effectiveLevel - 1));
   let forfeit = null;
   if (role === "standard") {
-    if (input.levels !== 1) throw Error(loc`Resolve each standard NPC Drained application separately.`);
+    if (input.levels !== 1) throw new Refusal(loc`Resolve each standard NPC Drained application separately.`);
     const target = input.forfeit;
     const forfeitedFeats = new Set(old.state.losses.filter(l => l.forfeit?.kind === "feat").map(l => l.forfeit.id));
     if (target?.kind === "quality") {
@@ -194,15 +197,15 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
         system.npcProfile?.enabled !== true ||
         !old.profile?.qualities?.some(q => sameValues(q, system.npcProfile.qualities[index]))
       )
-        throw Error(loc`Choose a quality the NPC has not already forfeited.`);
+        throw new Refusal(loc`Choose a quality the NPC has not already forfeited.`);
       forfeit = { kind: "quality", id: chosen.entryId, before: structuredClone(chosen) };
     } else if (target?.kind === "feat") {
       const feat = items.find(i => i.type === "feat" && idOf(i) === target.id && !forfeitedFeats.has(idOf(i)));
-      if (!feat) throw Error(loc`Choose an owned NPC feat that has not already been forfeited.`);
+      if (!feat) throw new Refusal(loc`Choose an owned NPC feat that has not already been forfeited.`);
       forfeit = { kind: "feat", id: idOf(feat), name: feat.name };
     } else if (target?.kind === "manual" && input.manualQualityHandled === true) {
       forfeit = { kind: "manual", note: String(input.note ?? "").trim() };
-      if (!forfeit.note) throw Error(loc`Record the quality loss handled by the GC.`);
+      if (!forfeit.note) throw new Refusal(loc`Record the quality loss handled by the GC.`);
     } else if (
       target?.kind === "none" &&
       !(old.profile?.enabled && old.profile.qualities.length) &&
@@ -211,7 +214,7 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
       input.noQualityConfirmed === true
     )
       forfeit = { kind: "none" };
-    else throw Error(loc`Choose the forfeited quality, or verify that none remains.`);
+    else throw new Refusal(loc`Choose the forfeited quality, or verify that none remains.`);
   }
   for (let index = 0; index < applied; index++) {
     const id = `${input.id}_${index}`;

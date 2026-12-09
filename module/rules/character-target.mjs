@@ -12,7 +12,7 @@ export function characterTargetPlan(target, { targetCharacterType = "", targetNa
     throw new Refusal(loc`Choose the GC-confirmed character type and keep the target name within 200 characters.`);
   if (!target) {
     if (!targetCharacterType || !targetName.trim()) {
-      const error = new Error(
+      const error = new Refusal(
         loc`Choose a character target, or enter the GC-confirmed type and name of the unrecorded target.`
       );
       error.code = "NEED_CHARACTER_TARGET";
@@ -47,7 +47,7 @@ export function characterTargetPlan(target, { targetCharacterType = "", targetNa
       loc`The declared target type conflicts with its character sheet. Correct the source before attacking.`
     );
   if (!known && !targetCharacterType) {
-    const error = new Error(loc`The GC must classify this animal as standard or special.`);
+    const error = new Refusal(loc`The GC must classify this animal as standard or special.`);
     error.code = "NEED_CHARACTER_TARGET";
     throw error;
   }

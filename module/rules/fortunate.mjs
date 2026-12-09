@@ -37,10 +37,10 @@ export function fortunateSpec(system) {
 /** The scene-long d4 bonus pool the character gains. */
 export function fortunatePool(system, { id, periods = system.usagePeriods } = {}) {
   if (!allowsAdditionalActionDice(system)) throw new Refusal(loc`This companion cannot gain additional action dice.`);
-  if (!system.activeFeatNames?.includes(FORTUNATE)) throw Error(loc`Fortunate has not been earned.`);
+  if (!system.activeFeatNames?.includes(FORTUNATE)) throw new Refusal(loc`Fortunate has not been earned.`);
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id) || system.bonusActionDice?.[id])
-    throw Error(loc`Review the new Fortunate grant identifier.`);
-  if (!Number.isFinite(system.worldTime)) throw Error(loc`Review the current world time.`);
+    throw new Refusal(loc`Review the new Fortunate grant identifier.`);
+  if (!Number.isFinite(system.worldTime)) throw new Refusal(loc`Review the current world time.`);
   const bold = system.activeFeatNames.includes("Fortune Favors the Bold") === true,
     gain = actionDiceGain(system, 4);
   return {

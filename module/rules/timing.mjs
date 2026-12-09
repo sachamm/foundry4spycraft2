@@ -27,7 +27,7 @@ export function skillTimingPlan({
     (classEffect.timeMultiplier !== undefined &&
       (!Number.isFinite(classEffect.timeMultiplier) || classEffect.timeMultiplier < 0))
   )
-    throw Error(loc`Review the class's time modifiers before resolving this check.`);
+    throw new Refusal(loc`Review the class's time modifiers before resolving this check.`);
   if (
     !Array.isArray(timeEffects) ||
     timeEffects.some(
@@ -40,7 +40,7 @@ export function skillTimingPlan({
     ) ||
     new Set(timeEffects.map(effect => effect.id)).size !== timeEffects.length
   )
-    throw Error(loc`Review the skill check's additional time effects.`);
+    throw new Refusal(loc`Review the skill check's additional time effects.`);
   const withBase = choice => {
     if (
       typeof choice.id !== "string" ||
@@ -51,7 +51,7 @@ export function skillTimingPlan({
         (!Number.isFinite(choice.fixedSeconds) || choice.fixedSeconds < 0 || choice.multiplier !== 0)) ||
       (choice.automatic !== undefined && typeof choice.automatic !== "boolean")
     )
-      throw Error(loc`Review the source of this skill time option.`);
+      throw new Refusal(loc`Review the source of this skill time option.`);
     return {
       ...choice,
       minimum: choice.minimum ?? 0,
@@ -99,7 +99,7 @@ export function skillTimingPlan({
         ![null, "up", "down"].includes(choice.rounding)
     )
   )
-    throw Error(loc`Review the available skill time reductions, minima and rounding.`);
+    throw new Refusal(loc`Review the available skill time reductions, minima and rounding.`);
   const cross = crossCheck ? 3 : 1,
     increasing =
       cross + timeEffects.filter(effect => effect.multiplier >= 1).reduce((n, effect) => n + effect.multiplier - 1, 0),
@@ -117,7 +117,7 @@ export function skillTimingPlan({
         choice.fixedSeconds === undefined ? 0 : choice.fixedSeconds * (base + increasing - 1)
       );
   if (!Number.isFinite(increasing) || !Number.isFinite(minimumRequired) || minimumRequired < 0)
-    throw Error(loc`Review the combined time multipliers and minimum duration.`);
+    throw new Refusal(loc`Review the combined time multipliers and minimum duration.`);
   const duration = String(time).match(
     /^\s*(\d+(?:\.\d+)?)\s+(Second|Half Action|Full Action|Round|Minute|Hour|Day)s?\b/i
   );
@@ -147,7 +147,7 @@ export function skillTimingPlan({
   const minimum = minimumOf(selected),
     multiplier = multiplierOf(selected);
   if (!Number.isFinite(multiplier) || !Number.isFinite(minimum))
-    throw Error(loc`The combined skill duration exceeds the supported numeric range.`);
+    throw new Refusal(loc`The combined skill duration exceeds the supported numeric range.`);
   const minimumTime =
     minimum === 0
       ? null
@@ -220,7 +220,7 @@ export function requiredSkillSeconds(baseSeconds, timing) {
     minimum < 0 ||
     ![undefined, null, "up", "down"].includes(timing?.timeRounding)
   )
-    throw Error(loc`Review the skill duration and its timing modifiers.`);
+    throw new Refusal(loc`Review the skill duration and its timing modifiers.`);
   const rounded =
     timing.timeRounding === "up"
       ? Math.ceil(raw)

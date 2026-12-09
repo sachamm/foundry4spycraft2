@@ -159,7 +159,7 @@ export function validateCooperative(cooperative, { check, checkMethod = "roll", 
       ![1, 3, 7].includes(cooperative.max) ||
       cooperative.setDC === true)
   )
-    throw Error(
+    throw new Refusal(
       loc`Confirm a simultaneous opening or a group already joined with the required action, positions and the Size limit. Use 1, 3 or 7 helpers and an opposed check.`
     );
   const limit = helperLimit(check, { charismaMod });
