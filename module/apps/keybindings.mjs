@@ -1184,7 +1184,7 @@ const bindings = ({ openConsole }) => [
   [
     "cardPrimary",
     locKey`Press the next step on the newest card`,
-    locKey`Presses waiting requests, saves and damage before the acting combatant's next step, then your own newest waiting card. Taking over a connected player's card needs a second press within twelve seconds.`,
+    locKey`Presses waiting requests, saves and damage first, then the acting combatant's step or your newest card. Taking a player's card needs a double press.`,
     [{ key: "Enter", modifiers: ["Alt"] }],
     false,
     context => pressNextStep("button.sc2-primary-action[data-roll-control]", context)

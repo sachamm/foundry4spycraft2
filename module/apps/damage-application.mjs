@@ -940,7 +940,7 @@ export function standingAgainst(check, defense, attacker, uncovered = null) {
 export function registerQuickResolveSetting() {
   game.settings.register("spycraft2", "quickNpcResolve", {
     name: locKey`Resolve quick NPC attacks at once`,
-    hint: locKey`On: when an NPC's attack is rolled without its dialog against one targeted token, it is resolved against that token's Defense straight away. Use a normal click when you want to spend action dice on the attack first.`,
+    hint: locKey`On: quick NPC attacks against one targeted token resolve against its Defense at once. Use a normal click to spend action dice before resolving.`,
     scope: "client",
     config: true,
     type: Boolean,

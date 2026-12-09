@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { skillPenaltyEntries, skillPenaltyDivisor } from "./skill-penalties.mjs";
+import { Refusal } from "../error-notices.mjs";
 /**
  * Roll pipeline: one registry that rule modules join instead of being wired into the Actor document by hand.
  *
@@ -42,7 +43,7 @@ export class RollPipeline {
     const { id } = spec;
     if (typeof id !== "string" || !id) throw new TypeError(loc`A roll contributor needs a non-empty string id.`);
     if (this.#contributors.some(c => c.id === id))
-      throw new Error(loc`Roll contributor "${id}" is already registered.`);
+      throw new Refusal(loc`Roll contributor "${id}" is already registered.`);
     if (spec.kinds !== undefined && !(Array.isArray(spec.kinds) && spec.kinds.every(k => typeof k === "string"))) {
       throw new TypeError(loc`Roll contributor "${id}": kinds must be an array of check kinds.`);
     }
@@ -204,7 +205,7 @@ export class RollPipeline {
         }
         if (term.key) {
           if (Object.hasOwn(ctx.plans, term.key)) {
-            throw new Error(loc`Roll contributor "${c.id}": the term "${term.key}" is already planned.`);
+            throw new Refusal(loc`Roll contributor "${c.id}": the term "${term.key}" is already planned.`);
           }
           ctx.plans[term.key] = term.plan ?? null;
         }

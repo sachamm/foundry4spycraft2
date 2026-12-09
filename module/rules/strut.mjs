@@ -4,6 +4,7 @@ import { actionDiceGain, allowsAdditionalActionDice } from "./action-dice.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const hasStrut = system =>
   allowsAdditionalActionDice(system) &&
   (classFeatureLevels(system)?.brawler ?? 0) >= 3 &&
@@ -15,8 +16,8 @@ export function strutGainPlan(
   { actorUuid, messageUuid, combat, careerDie, nextHalfActionConfirmed = false } = {}
 ) {
   if (system.actionDiceSettlementReview?.needsReview)
-    throw new Error(loc`Review the interrupted action-die settlement before granting Strut dice.`);
-  if (!hasStrut(system)) throw new Error(loc`Choose the Brawler Strut ploy before using it.`);
+    throw new Refusal(loc`Review the interrupted action-die settlement before granting Strut dice.`);
+  if (!hasStrut(system)) throw new Refusal(loc`Choose the Brawler Strut ploy before using it.`);
   if (
     check?.actorUuid !== actorUuid ||
     check.checkKind !== "attack" ||
@@ -24,10 +25,10 @@ export function strutGainPlan(
     check.criticalFailure ||
     !(check.threatConfirmed === true || check.criticalSuccess === true)
   )
-    throw new Error(loc`Strut requires this character’s confirmed attack threat or critical hit.`);
+    throw new Refusal(loc`Strut requires this character’s confirmed attack threat or critical hit.`);
   const melee =
     check.unarmed === true || check.weaponProficiency === "unarmed" || check.attackContext?.ranged === false;
-  if (!melee) throw new Error(loc`Strut requires an unarmed or melee attack.`);
+  if (!melee) throw new Refusal(loc`Strut requires an unarmed or melee attack.`);
   if (
     !combat?.started ||
     !combat.id ||
@@ -39,7 +40,7 @@ export function strutGainPlan(
     combat.turn !== combat.ownTurnIndex ||
     !combat.combatantId
   )
-    throw new Error(loc`Spend the next half action posturing during this character’s initiative in the same combat.`);
+    throw new Refusal(loc`Spend the next half action posturing during this character’s initiative in the same combat.`);
   if (
     check.rollCombat?.id !== combat.id ||
     check.rollCombat?.combatantId !== combat.combatantId ||
@@ -47,18 +48,18 @@ export function strutGainPlan(
     check.rollCombat.round < 1 ||
     check.rollCombat.round > combat.round
   )
-    throw new Error(loc`The eligible attack must be logged in this combat.`);
+    throw new Refusal(loc`The eligible attack must be logged in this combat.`);
   if (
     check.strutPoolId ||
     Object.values(system.bonusActionDice ?? {}).some(p => p.source === "strut" && p.messageUuid === messageUuid)
   )
-    throw new Error(loc`This attack already supplied its Strut grant.`);
+    throw new Refusal(loc`This attack already supplied its Strut grant.`);
   if (nextHalfActionConfirmed !== true)
-    throw new Error(loc`The GC must confirm that the next half action after this attack was spent posturing.`);
+    throw new Refusal(loc`The GC must confirm that the next half action after this attack was spent posturing.`);
   const blocked = restraintActionBlock(system) || attributeActionBlock(system, { kind: "ability" });
-  if (blocked) throw new Error(blocked);
+  if (blocked) throw new Refusal(blocked);
   if (system.conditionContext?.held || system.conditionContext?.pinned)
-    throw new Error(loc`Held/Pinned: this non-free posturing action is unavailable.`);
+    throw new Refusal(loc`Held/Pinned: this non-free posturing action is unavailable.`);
   return {
     ...actionDiceGain(system, careerDie),
     source: "strut",
@@ -69,7 +70,7 @@ export function strutGainPlan(
   };
 }
 export function strutPool(system, gain, { id, messageUuid, combat, periods = system.usagePeriods } = {}) {
-  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
+  if (!allowsAdditionalActionDice(system)) throw new Refusal(loc`This companion cannot gain additional action dice.`);
   if (
     typeof id !== "string" ||
     !/^[A-Za-z0-9_-]+$/.test(id) ||
@@ -81,7 +82,7 @@ export function strutPool(system, gain, { id, messageUuid, combat, periods = sys
     !combat.combatantId ||
     !Number.isFinite(system.worldTime)
   )
-    throw new Error(loc`Review the Strut grant source and card.`);
+    throw new Refusal(loc`Review the Strut grant source and card.`);
   return {
     id,
     source: "strut",
