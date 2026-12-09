@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** Keep each factor: p.329 combines multipliers additively, rather than multiplying them. */
 export function campaignStressPolicy(effects = {}) {
@@ -10,7 +11,7 @@ export function campaignStressPolicy(effects = {}) {
     !Number.isSafeInteger(minimum) ||
     minimum < 0
   )
-    throw Error(loc`Review the campaign's stress damage modifiers.`);
+    throw new Refusal(loc`Review the campaign's stress damage modifiers.`);
   return multipliers.length ? { multipliers: [...multipliers], minimum } : null;
 }
 export function campaignStressDamage(rawDamage, policy = null, sourceMultipliers = []) {
@@ -22,14 +23,14 @@ export function campaignStressDamage(rawDamage, policy = null, sourceMultipliers
       !Array.isArray(policy.multipliers) ||
       !Number.isSafeInteger(policy.minimum))
   )
-    throw Error(loc`Review the campaign's stress damage modifiers.`);
+    throw new Refusal(loc`Review the campaign's stress damage modifiers.`);
   if (
     !Number.isSafeInteger(rawDamage) ||
     rawDamage < 0 ||
     !Array.isArray(sourceMultipliers) ||
     sourceMultipliers.some(n => !Number.isFinite(n) || n <= 0)
   )
-    throw Error(loc`Review the whole stress damage and its source multipliers.`);
+    throw new Refusal(loc`Review the whole stress damage and its source multipliers.`);
   const checked = campaignStressPolicy(
     policy ? { stressDamageMultipliers: policy.multipliers, stressDamageMinimum: policy.minimum } : {}
   );
@@ -37,7 +38,7 @@ export function campaignStressDamage(rawDamage, policy = null, sourceMultipliers
   const multiplier = Math.max(0, 1 + multipliers.reduce((sum, n) => sum + n - 1, 0));
   const adjustedDamage = rawDamage === 0 ? 0 : Math.max(checked?.minimum ?? 0, Math.floor(rawDamage * multiplier));
   if (!Number.isSafeInteger(adjustedDamage))
-    throw Error(loc`The adjusted stress damage exceeds the supported whole-number range.`);
+    throw new Refusal(loc`The adjusted stress damage exceeds the supported whole-number range.`);
   return { rawDamage, multipliers, multiplier, minimum: checked?.minimum ?? 0, adjustedDamage };
 }
 
@@ -53,7 +54,7 @@ export const ignoresSuccessfulHalfSave = (actor, effects = {}) =>
 /** Wire Fu applies to player and special characters, including a currently promoted NPC (p.408). */
 export function campaignFallingDamageDivisor(actor, effects = {}) {
   const divisor = effects.fallingDamageDivisor ?? 1;
-  if (![1, 2].includes(divisor)) throw Error(loc`Review the campaign's falling damage modifier.`);
+  if (![1, 2].includes(divisor)) throw new Refusal(loc`Review the campaign's falling damage modifier.`);
   const system = actor?.system ?? {},
     promoted =
       system.promoted === true || system.promotion?.mission === String(system.usagePeriods?.mission ?? "initial");

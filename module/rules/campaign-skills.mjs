@@ -3,13 +3,14 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { skillPenaltyDivisor } from "./skill-penalties.mjs";
 import { cakewalkSkillSelected } from "./cakewalk.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export function campaignSkillPolicy(system) {
   const effects = system.campaignEffects ?? campaignRules();
   const penaltyDivisor = skillPenaltyDivisor(system);
   for (const key of ["uncappedSkills", "activeSkillChecks"])
     if (![undefined, 0, 1].includes(effects[key]))
-      throw Error(loc`Review the campaign's skill cap and active-check rules.`);
+      throw new Refusal(loc`Review the campaign's skill cap and active-check rules.`);
   return effects.uncappedSkills === 1 || effects.activeSkillChecks === 1 || penaltyDivisor === 2
     ? {
         version: 1,
@@ -44,7 +45,7 @@ export function campaignSkillChecks(
     bonus = special && stealth && surprise === true ? (effects.surpriseStealthMorale ?? 0) : 0,
     penalty = shift || persuasion || persuadingAction === true ? (effects.socialCheckMorale ?? 0) : 0;
   if (!Number.isSafeInteger(bonus) || bonus < 0 || !Number.isSafeInteger(penalty) || penalty > 0)
-    throw Error(loc`Review the campaign's morale modifiers for this skill check.`);
+    throw new Refusal(loc`Review the campaign's morale modifiers for this skill check.`);
   const bonuses = [
     ...(bonus ? [{ source: "Paranoid", type: "morale", value: bonus }] : []),
     ...(penalty ? [{ source: "Paranoid", type: "morale", value: penalty }] : [])

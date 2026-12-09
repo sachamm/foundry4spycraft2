@@ -5,6 +5,7 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { feintAttackTarget } from "./feint-bonus.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Retain the actual damage profile; stockpile counts do not describe a fired projectile. */
 export function bullseyeDamageSourceFacts(weapon, ammunition = null) {
   return {
@@ -53,7 +54,7 @@ export function bullseyePlan(
 ) {
   if (penalty === 0) return null;
   if (!Number.isSafeInteger(penalty) || penalty < 0)
-    throw Error(loc`Choose a nonnegative whole Bullseye penalty before rolling.`);
+    throw new Refusal(loc`Choose a nonnegative whole Bullseye penalty before rolling.`);
   const maximum = (system.abilities?.dex?.mod ?? NaN) + 2;
   if (
     !system.activeFeatNames?.includes("Bullseye") ||
@@ -65,11 +66,11 @@ export function bullseyePlan(
     aimBrace.blocked ||
     (firing.firearm ? firing.fireMode !== "single" : !cqbRangedWeapon(weapon))
   )
-    throw Error(
+    throw new Refusal(
       loc`Bullseye requires its earned feat and a ranged Standard Attack using exactly one shot; confirm that no burst or additional-shot trick applies.`
     );
   if (!Number.isFinite(maximum) || penalty > maximum)
-    throw Error(loc`The Bullseye penalty cannot exceed current Dexterity modifier +2.`);
+    throw new Refusal(loc`The Bullseye penalty cannot exceed current Dexterity modifier +2.`);
   return {
     version: 1,
     source: "Bullseye",
@@ -111,7 +112,7 @@ export function validateBullseyeProof(
   if (!proof) return;
   const item = actor.items?.get?.(proof.weaponId) ?? [...(actor.items ?? [])].find(i => i.id === proof.weaponId);
   if (checkKind !== "attack" || !item || item.type !== "weapon" || item.uuid !== weaponUuid)
-    throw Error(loc`The Bullseye weapon changed.`);
+    throw new Refusal(loc`The Bullseye weapon changed.`);
   ownedWeaponTraining(actor, proof, { checkKind, weaponUuid, weaponProficiency, attackContext });
   if (rerollOf) {
     const c = globalThis.fromUuidSync?.(rerollOf)?.flags?.spycraft2;
@@ -123,7 +124,7 @@ export function validateBullseyeProof(
       c.superseded ||
       stable(c.attackContext?.bullseye) !== stable(proof)
     )
-      throw Error(loc`Use the original owned Bullseye attack for its replacement.`);
+      throw new Refusal(loc`Use the original owned Bullseye attack for its replacement.`);
     return;
   }
   const preview = actor.weaponAttack(item, {
@@ -140,7 +141,7 @@ export function validateBullseyeProof(
     sideStanceProof: attackContext.sideStance
   });
   if (preview.blocked || stable(preview.bullseye) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Bullseye declaration, Dexterity, shot, recoil/grip, weapon or qualified source changed before posting.`
     );
 }
@@ -170,7 +171,7 @@ rollPipeline.register({
     try {
       const manual = options.characterTarget?.source === "gcManual" ? options.characterTarget : null;
       if (manual && options.bullseyeTargetName?.trim() && manual.name !== options.bullseyeTargetName.trim())
-        throw Error(loc`Use the same named target for this attack’s classification and Bullseye.`);
+        throw new Refusal(loc`Use the same named target for this attack’s classification and Bullseye.`);
       plan = bullseyePlan(system, weapon, {
         sourceWeapon,
         penalty: options.bullseyePenalty ?? 0,
