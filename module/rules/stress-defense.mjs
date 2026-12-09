@@ -2,6 +2,7 @@ import { campaignRules } from "./campaign-rules.mjs";
 import { preparedResistanceSource } from "./resistances.mjs";
 import { loc } from "../i18n.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "./campaign-combat.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** p.333 resistance still applies to stress; p.339 stress bypasses all DR. */
 export function stressDefenseSource(system) {
   return {
@@ -17,10 +18,10 @@ export const fireStressDefenseSourceSnapshot = system =>
   JSON.stringify([stressDefenseSource(system), system.activeFeatNames?.includes("Firefighter Training") === true]);
 export function stressDefensePlan(system, rawDamage, { fromFire = false, campaignAdjusted = false } = {}) {
   if (!Number.isSafeInteger(rawDamage) || rawDamage < 0)
-    throw new Error(loc`Enter safe nonnegative whole stress damage before prepared resistance.`);
-  if (typeof fromFire !== "boolean") throw new Error(loc`Confirm whether this stress damage was caused by fire.`);
+    throw new Refusal(loc`Enter safe nonnegative whole stress damage before prepared resistance.`);
+  if (typeof fromFire !== "boolean") throw new Refusal(loc`Confirm whether this stress damage was caused by fire.`);
   if (typeof campaignAdjusted !== "boolean")
-    throw new Error(loc`Confirm whether campaign stress modifiers are already included.`);
+    throw new Refusal(loc`Confirm whether campaign stress modifiers are already included.`);
   const source = stressDefenseSource(system),
     firefighter = fromFire && system.activeFeatNames?.includes("Firefighter Training") === true,
     campaign = campaignStressDamage(

@@ -3,6 +3,7 @@ import { validOwnCountClock } from "./own-count-duration.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** The p.179 bonus applies to Sneak checks, not the underlying skill bonus. */
 export function stalkingStancePlan(system, key, check, { combat = null } = {}) {
   const empty = { evidence: null, bonuses: [], notes: [] };
@@ -43,7 +44,7 @@ export function validateStalkingStanceProof(actor, proof, { checkKind, skillKey,
       stable(c.stalkingStance) !== stable(proof) ||
       (proof.bonus === 3 && !actor.system.activeFeatNames?.includes("Garrote Basics"))
     )
-      throw Error(
+      throw new Refusal(
         loc`Use the original owned Sneak check and its qualified Stalking Stance source for this replacement.`
       );
     return;
@@ -55,7 +56,7 @@ export function validateStalkingStanceProof(actor, proof, { checkKind, skillKey,
     { combat: actor.mentalLeapCombatContext?.() ?? null }
   );
   if (checkKind !== "skill" || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The Stalking Stance, qualified source or combat participation changed before posting.`);
+    throw new Refusal(loc`The Stalking Stance, qualified source or combat participation changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

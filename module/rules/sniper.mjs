@@ -2,6 +2,7 @@ import { classFeatureLevels } from "./class-features.mjs";
 import { actionDieTerm } from "./action-die-formula.mjs";
 import { loc } from "../i18n.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Sniper p.80: firearm and hurled categories are narrower than the shared heavy-weapon firing workflow. */
 export function sniperWeapon(weapon) {
   return (
@@ -10,7 +11,7 @@ export function sniperWeapon(weapon) {
   );
 }
 export function eagleEyeDiePlan(system) {
-  if (!system.coreClassIds?.includes("sniper")) throw new Error(loc`Eagle Eye requires the Sniper core ability.`);
+  if (!system.coreClassIds?.includes("sniper")) throw new Refusal(loc`Eagle Eye requires the Sniper core ability.`);
   const ad = system.actionDice ?? {},
     die = ad.die,
     explodeAt = ad.explodeAt ?? die,
@@ -22,7 +23,7 @@ export function eagleEyeDiePlan(system) {
     explodeAt > die ||
     !Number.isSafeInteger(bonus)
   )
-    throw new Error(loc`Review the default action die before using Eagle Eye.`);
+    throw new Refusal(loc`Review the default action die before using Eagle Eye.`);
   return { die, explodeAt, bonus, formula: `${actionDieTerm(die, explodeAt, ad)} + ${bonus}` };
 }
 export function eagleEyeRecord(system, plan, roll, { scene = "initial" } = {}) {
@@ -36,7 +37,7 @@ export function eagleEyeRecord(system, plan, roll, { scene = "initial" } = {}) {
     result !== rolled + plan.bonus ||
     !Number.isSafeInteger(rangeIncrease)
   )
-    throw new Error(loc`The Eagle Eye die result or range modifier is invalid.`);
+    throw new Refusal(loc`The Eagle Eye die result or range modifier is invalid.`);
   return {
     source: "eagleEye",
     scene: String(scene),
