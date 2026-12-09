@@ -212,7 +212,7 @@ export async function rollGearAcquisition(actor, options = {}) {
    `),
           raw(
             record.initialized === false
-              ? `<p>${loc`An earned free origin Resource pick or Personal Stash does not need a Reserve allocation. Allocate mission reserves before making ordinary Gear checks or Requests.`}</p>`
+              ? `<p>${loc`An earned free origin Resource pick or Personal Stash needs no Reserve. Allocate mission reserves before ordinary Gear checks or Requests.`}</p>`
               : ""
           ),
           raw(`
@@ -394,7 +394,7 @@ export async function rollGearAcquisition(actor, options = {}) {
           raw(loc`Shared Request funding (optional)`),
           raw(`</summary>`),
           {
-            note: loc`Leave all zero to pay the full cost from your ordinary dice. Otherwise contributions must total the base Request cost after waivers plus the requester’s Shaken surcharge. Teammates may pay any portion of this total.`
+            note: loc`All at 0: pay from your own dice. Else contributions must total the Request cost after waivers plus the requester's Shaken surcharge; teammates may pay part.`
           },
           raw(
             funders

@@ -49,6 +49,7 @@ Keep rule changes small. A guide that changes every week is not a guide.
 
 Copy into the PR description for any UI change. The full checklist is in section 11.
 
+- [ ] Resolves through tokens, the map and chat cards where possible, rather than adding sheet, console or dialog controls (principle 5).
 - [ ] One primary action per region; every other button is secondary or quiet.
 - [ ] Terms from the glossary (4.2); no banned variants; strings are whole sentences with placeholders.
 - [ ] Colours, sizes and spacing come from `styles/tokens.css`; no new literals.
@@ -68,10 +69,11 @@ Ranked. When two conflict, the higher one wins.
 2. **The GC has the final say.** Automation proposes and the GC disposes. Every automatic result can be overridden or undone by the GC, on the surface where it appeared. Players may be blocked by hard resource rules; the GC is only warned.
 3. **Safe to click.** In play mode, a click either rolls, opens a dialog with Cancel, or does something the card can undo. Nothing silently spends a scarce resource or overwrites a stored number.
 4. **Show only what applies.** A control for something the character cannot do is not rendered. A control the character has but cannot use right now is shown disabled with the reason. Rare tools sit behind a named disclosure.
-5. **One way to do a thing.** One component per job, one name per concept, one place for each action. If two buttons do nearly the same thing, merge them.
-6. **Plain words, exact terms.** Use the game's own term for a game concept (Defense, vitality, threat range) and plain English for everything else. Never use developer vocabulary in player-facing text.
-7. **Numbers first, prose last.** Rollable figures and current state are values in tiles and tracks. Explanations live in tooltips, disclosures and docs.
-8. **Same thing, same look, same place.** A number that rolls looks like it rolls; one that does not, does not. Untrained, spent, over budget and GC-only each have one style everywhere.
+5. **Resolve on the map and in chat.** Where possible, resolve play through tokens on the scene (targeting, dragging, clicking highlighted squares) and through chat cards rather than adding buttons on the character sheet or the GC Console, or dialogs that ask for what the map already knows. Keep sheets for reading state and starting a character's own actions, and the GC Console for session, combat-order and table oversight.
+6. **One way to do a thing.** One component per job, one name per concept, one place for each action. If two buttons do nearly the same thing, merge them.
+7. **Plain words, exact terms.** Use the game's own term for a game concept (Defense, vitality, threat range) and plain English for everything else. Never use developer vocabulary in player-facing text.
+8. **Numbers first, prose last.** Rollable figures and current state are values in tiles and tracks. Explanations live in tooltips, disclosures and docs.
+9. **Same thing, same look, same place.** A number that rolls looks like it rolls; one that does not, does not. Untrained, spent, over budget and GC-only each have one style everywhere.
 
 ---
 
@@ -721,6 +723,7 @@ Two constraints met along the way, for whoever continues:
 
 **Structure**
 
+- [ ] Resolves through tokens, the map and chat cards where possible instead of adding sheet, console or dialog buttons (principle 5).
 - [ ] Glance / act / look-up tiers respected; rare tools behind a named disclosure.
 - [ ] One primary per region; primary is the next step and names its object.
 - [ ] Controls the character lacks are not rendered; controls not legal now are disabled with a reason.

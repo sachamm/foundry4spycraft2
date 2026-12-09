@@ -521,7 +521,7 @@ test("GC setup explains attendance, retains the entered count and does not offer
   globalThis.ui = { notifications: { info() {} } };
   try {
     await setUpGCDice({ playersPresent: 4, caliber: 3 });
-    assert.match(shown[0].content, /data-tooltip="[^"]*Token ownership and duplicate tokens/);
+    assert.match(shown[0].content, /data-tooltip="[^"]*Token owners and duplicates/);
     assert.match(shown[0].content, /name="playersPresent"[^>]*value="4"/);
     assert.equal(gcDiceStatus().playersPresent, 2);
     assert.equal(gcDiceStatus().value, 8);

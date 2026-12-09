@@ -55,7 +55,7 @@ export function cheapShotPlan(
     context.eligibleConfirmed !== true
   )
     return reject(
-      loc`Choose the opponent and one attribute or Speed before rolling; confirm a legal Standard Attack/free action and no previous successful Cheap Shot against this target this scene.`
+      loc`Choose the foe and one attribute or Speed first. Needs a legal Standard Attack and free action, and no earlier successful Cheap Shot on this target this scene.`
     );
   let flailBasics = null;
   try {
@@ -97,7 +97,9 @@ export function cheapShotPlan(
       ...(flailBasics
         ? [loc`Flail Basics: +2 gear with this melee Cheap Shot attack while holding a reviewed readied flail (p.178).`]
         : []),
-      loc`Miss: the attacker is flat-footed. Hit: −2 to checks with the chosen attribute, or −10 ft. Speed, until the scene ends or a Fortitude save (DC 20, −2 per minute; one try a minute). One Cheap Shot per target a scene.`
+      loc`Miss: attacker flat-footed.`,
+      loc`Hit: −2 to the chosen attribute's checks or −10 ft. Speed until the scene ends or a Fort save (DC 20, −2 a minute; one try a minute).`,
+      loc`One Cheap Shot per target a scene.`
     ]
   };
 }

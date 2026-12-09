@@ -25,7 +25,7 @@ export function combatStanceContent(actor) {
     fields: [
       {
         note: raw(
-          loc`Current stance: ${esc(current?.name ?? loc`Normal`)}. Entering a stance costs one half action; returning to normal is free. Only one stance applies. Helpless, prone, sprawled or any non-melee attack immediately ends it (p.177).`
+          loc`Current stance: ${esc(current?.name ?? loc`Normal`)}. Entering one costs a half action; back to normal is free. One at a time; helpless, prone, sprawled or a non-melee attack ends it (p.177).`
         )
       },
       raw(
@@ -79,7 +79,7 @@ export function combatStanceContent(actor) {
         note: loc`Closed Stance: you may stop in an opponent's square: you're adjacent, have DR 2/— vs. them and +2 unarmed damage; they get no bonus 5-ft. steps (p.184).`
       },
       {
-        note: loc`Open Stance: once per round, when an opponent within your Reach misses you, you may pull them into your square and at once Grapple or Trip them as a free action (the GC offers it on the miss). No Run actions in this stance (p.189).`
+        note: loc`Open Stance: once a round, when a foe in Reach misses you, pull them into your square and Grapple or Trip them at once, free (the GC offers it). No Run (p.189).`
       },
       {
         note: loc`Ready Stance: when you hit a target with an unarmed attack, it suffers −2 to attack checks until the end of the round (p.185).`
@@ -98,11 +98,10 @@ export function combatStanceContent(actor) {
       ),
       raw(
         Object.values(COMBAT_STANCES).some(s => s.movementLimitFeet && actor.system.activeFeatNames?.includes(s.feat))
-          ? `<label>${loc`Total distance already moved this round (ft.; required for a stance with a movement cap)`} <input name="roundMovementFeet" type="number" min="${movement.feet}" step="any" value="${movement.feet}" /></label><label><input data-sc2-agreed name="roundMovementConfirmed" type="checkbox" /> ${loc`The GC confirms this total includes all movement earlier in this round`}</label>`
+          ? `<label>${loc`Total distance already moved this round (ft.; required for a stance with a movement cap)`} <input name="roundMovementFeet" type="number" min="${movement.feet}" step="any" value="${movement.feet}" /></label>`
           : ""
       ),
-      { check: "halfActionConfirmed", label: loc`Spend one half action to enter this stance`, required: true },
-      { check: "legalConfirmed", label: loc`This stance action is legal now`, agreed: true }
+      { check: "halfActionConfirmed", label: loc`Spend one half action to enter this stance`, required: true }
     ]
   });
 }
@@ -127,7 +126,6 @@ export async function declareCombatStance(actor, input = {}) {
       stanceMovementReviewPlan(stanceMovementSystem(actor), {
         combat: beforeCombat,
         totalFeet: total,
-        confirmed: input.roundMovementConfirmed,
         enteringStance: beforePlan.key
       });
     }
@@ -145,7 +143,6 @@ export async function declareCombatStance(actor, input = {}) {
         updates["system.stanceRoundMovement"] = stanceMovementReviewPlan(stanceMovementSystem(actor), {
           combat,
           totalFeet: total,
-          confirmed: input.roundMovementConfirmed,
           enteringStance: plan.key
         });
       }

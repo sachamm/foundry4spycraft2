@@ -323,7 +323,7 @@ export async function manageThreadNeedle(actor, input = {}) {
             agreed: true
           },
           {
-            note: loc`Escape with the usual opposed Athletics (Str) check from the target’s Skills tab and take the Standard Move, then note the escape here. A hold that has ended grants nothing more.`
+            note: loc`Escape with the usual opposed Athletics (Str) check from the Skills tab and take the Standard Move, then note it here. An ended hold grants nothing more.`
           },
           raw(`</div>`)
         ])

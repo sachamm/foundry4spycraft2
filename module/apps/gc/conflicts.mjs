@@ -421,7 +421,7 @@ export async function advanceConflict(id) {
       const input = await ask(
         loc`${conflict.name}: opposed check`,
         `
-        <p>${loc`Enter each final result with its Strategy modifier already applied (${esc(strategy(conflict, "predator").name)} ${signed(strategyModifier(conflict, "predator"))}; ${esc(strategy(conflict, "prey").name)} ${signed(strategyModifier(conflict, "prey"))}). Criticals only shift the Lead by 1; threats and errors otherwise do nothing here.`}</p>
+        <p>${loc`Enter each final result with its Strategy modifier included (${esc(strategy(conflict, "predator").name)} ${signed(strategyModifier(conflict, "predator"))}; ${esc(strategy(conflict, "prey").name)} ${signed(strategyModifier(conflict, "prey"))}). Criticals shift the Lead by 1 only; threats and errors do nothing here.`}</p>
         <p class="hint">${recentResultsHint()}</p>
         <div class="sc2-conflict-sides"><fieldset><legend>${esc(sideName(conflict, "predator"))} (${loc`Predator`})</legend>
           <label>${loc`Final result`} <input type="number" name="predator" required /></label>${critical("predator")}</fieldset>
@@ -1231,7 +1231,7 @@ export async function manageConflict(id) {
     ${
       conflict.chase
         ? `<fieldset><legend>${loc`Smash (p.365)`}</legend>
-      <p>${loc`A pilot in a powered aircraft at least 200 ft. above every opponent holds 1 Smash point per Lead point to the next highest opponent; a threat on a Maneuver check gains 1 (or costs the holder 1 when someone else scores it).`}</p>
+      <p>${loc`A pilot of a powered aircraft 200+ ft. above every foe holds 1 Smash point per Lead point over the next foe; a Maneuver threat adds 1 (or costs 1 if a foe's).`}</p>
       <label>${loc`Held by`} <select name="smashSide">${options(
         [
           ["", loc`Nobody`],

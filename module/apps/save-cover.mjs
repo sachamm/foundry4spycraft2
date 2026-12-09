@@ -7,7 +7,7 @@ export function saveCoverContent(system = {}) {
   const grades = COVER_GRADES.map((label, i) => [i, label]);
   return markup`<fieldset><legend>${loc`Cover against this effect`}</legend>${[
     {
-      note: loc`Choose the best personal source and best scenery source after any separately adjudicated grade changes. Cover grants a Reflex bonus only against an effect originating beyond it. An attacker's CQB Supremacy reduction does not reduce this save bonus.`
+      note: loc`Pick the best personal and scenery source after any grade changes. Cover helps Reflex only against effects from beyond it; CQB Supremacy doesn't cut this bonus.`
     },
     { select: "personalCover", label: loc`Personal cover`, options: grades },
     { select: "sceneryCover", label: loc`Scenery cover`, options: grades },

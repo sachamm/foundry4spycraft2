@@ -54,7 +54,6 @@ function savedOutcome(a, d) {
       attackerUuid: a.flags.spycraft2.actorUuid,
       defenderUuid: d.flags.spycraft2.actorUuid,
       combat: a.flags.spycraft2.tripAttack.combat,
-      tieResolvedConfirmed: r.tieResolved,
       allowCriticalAttackerWin: [2, 4].includes(r.version),
       allowCriticalCounter: [3, 4].includes(r.version),
       activeCombatantId: a.flags.spycraft2.tripAttack?.counterTrip?.activeCombatantId,
@@ -126,7 +125,6 @@ async function settleTripOutcomeWork(actor, a, d, input = {}) {
           attackerUuid: actor.uuid,
           defenderUuid: opponent.uuid,
           combat: actor.mentalLeapCombatContext(),
-          tieResolvedConfirmed: input.tieResolvedConfirmed,
           allowCriticalAttackerWin: true,
           allowCriticalCounter: true,
           activeCombatantId: tripActiveCombatantId(actor),
@@ -232,11 +230,11 @@ export async function manageTripOutcomes(actor, input = {}) {
       window: { title: loc`Trip outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish both opposed checks in chat and mark the winner. A losing defender is sprawled; a losing attacker is flat-footed. An attacker's critical win earns a Trip final attack at −4; a defender's earns a free counter-Trip from Main. A second Trip never grants a third.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish both checks in chat and mark the winner: a losing defender is sprawled, a losing attacker flat-footed.`} ${loc`An attacker's critical earns a −4 final attack; a defender's, a counter-Trip.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
         options(acting) +
         `</select></label><label>${loc`Resist Trip`} <select name="defendingMessage">` +
         options(defending) +
-        `</select></label><label><input data-sc2-required type="checkbox" name="opposedConfirmed" /> ${loc`These are the same opposed Trip or earned counter-Trip`}</label><label><input data-sc2-agreed type="checkbox" name="tieResolvedConfirmed" /> ${loc`Equal totals and skill bonuses: the GC used the p.91 random 1d20 tie-break`}</label>` +
+        `</select></label><label><input data-sc2-required type="checkbox" name="opposedConfirmed" /> ${loc`These are the same opposed Trip or earned counter-Trip`}</label>` +
         (game.user.isGM
           ? fieldsMarkup([
               raw(
@@ -261,8 +259,7 @@ export async function manageTripOutcomes(actor, input = {}) {
       actorUuid: actor.uuid,
       actingMessage: a?.uuid,
       defendingMessage: d?.uuid,
-      opposedConfirmed: input.opposedConfirmed === true,
-      tieResolvedConfirmed: input.tieResolvedConfirmed === true
+      opposedConfirmed: input.opposedConfirmed === true
     });
   return settleTripOutcome(actor, a, d, input);
 }
@@ -280,12 +277,11 @@ registerRelay("settleTrip", {
     const esc = foundry.utils.escapeHTML;
     return loc`${esc(user.name)} asks to settle ${esc(characterName(actor))}'s Trip against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
   },
-  async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed, tieResolvedConfirmed }) {
+  async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed }) {
     const actor = actorUuid ? await fromUuid(actorUuid) : null;
     if (!actor) throw new Error(loc`The Trip checks are no longer there.`);
     await settleTripOutcome(actor, await fromUuid(actingMessage), await fromUuid(defendingMessage), {
-      opposedConfirmed: opposedConfirmed === true,
-      tieResolvedConfirmed: tieResolvedConfirmed === true
+      opposedConfirmed: opposedConfirmed === true
     });
     return true;
   }

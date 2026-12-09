@@ -37,9 +37,6 @@ export function bullRushAttackPlan(
     bullRushAttackSizeDifference = null,
     bullRushAttackDistanceFeet = null,
     bullRushAttackOnFootConfirmed = false,
-    bullRushAttackRouteConfirmed = false,
-    bullRushAttackContactConfirmed = false,
-    bullRushAttackFullActionConfirmed = false,
     bullRushAttackTargetThreatening = false,
     bullRushAttackOtherThreatAdjacency = false,
     bullRushAttackPassesOtherThreat = false,
@@ -57,12 +54,7 @@ export function bullRushAttackPlan(
     typeof bullRushAttackOpponentName !== "string" ||
     !bullRushAttackOpponentName.trim() ||
     bullRushAttackOpponentName.trim().length > 200 ||
-    ![
-      bullRushAttackOnFootConfirmed,
-      bullRushAttackRouteConfirmed,
-      bullRushAttackContactConfirmed,
-      bullRushAttackFullActionConfirmed
-    ].every(v => v === true) ||
+    bullRushAttackOnFootConfirmed !== true ||
     ![bullRushAttackTargetThreatening, bullRushAttackOtherThreatAdjacency, bullRushAttackPassesOtherThreat].every(
       v => typeof v === "boolean"
     ) ||
@@ -70,7 +62,7 @@ export function bullRushAttackPlan(
     Math.abs(bullRushAttackSizeDifference) > 11
   )
     return reject(
-      loc`The GC must confirm the on-foot opponent, straight legal route/contact, full action, threatening adjacency and Size difference (your Size minus the target’s).`
+      loc`Name the opponent, confirm both of you are on foot and give threatening adjacency and the Size difference (your Size minus the target’s).`
     );
   if (bullRushAttackOtherThreatAdjacency || bullRushAttackPassesOtherThreat)
     return reject(
@@ -133,7 +125,7 @@ export function bullRushAttackPlan(
     evidence,
     sizeBonus,
     notes: [
-      loc`Bull Rush: one full action, opposed Athletics(STR), Armor Check Penalty and action error+0; ${bullRushAttackDistanceFeet}/${speed} counted ft. directly toward the target; your Size bonus +${sizeBonus} (p.354).`,
+      loc`Bull Rush: one full action, opposed Athletics (STR), Armor Check Penalty, error +0; ${bullRushAttackDistanceFeet}/${speed} counted ft. straight at the target; your Size bonus +${sizeBonus} (p.354).`,
       loc`Still Standing helps resist, not this check. The target threatening you doesn't stop this Bull Rush; other threatening opponents do. Resolve the movement, push and results at the table.`
     ]
   };
@@ -154,9 +146,6 @@ export function validateBullRushAttackProof(
       bullRushAttackSizeDifference: proof.sizeDifference,
       bullRushAttackDistanceFeet: proof.distanceFeet,
       bullRushAttackOnFootConfirmed: proof.onFootConfirmed,
-      bullRushAttackRouteConfirmed: proof.routeConfirmed,
-      bullRushAttackContactConfirmed: proof.contactConfirmed,
-      bullRushAttackFullActionConfirmed: proof.fullActionConfirmed,
       bullRushAttackTargetThreatening: proof.targetThreatening,
       bullRushAttackOtherThreatAdjacency: proof.otherThreatAdjacency,
       bullRushAttackPassesOtherThreat: proof.passesOtherThreat,
@@ -210,9 +199,6 @@ rollPipeline.register({
       bullRushAttackSizeDifference = null,
       bullRushAttackDistanceFeet = null,
       bullRushAttackOnFootConfirmed = false,
-      bullRushAttackRouteConfirmed = false,
-      bullRushAttackContactConfirmed = false,
-      bullRushAttackFullActionConfirmed = false,
       bullRushAttackTargetThreatening = false,
       bullRushAttackOtherThreatAdjacency = false,
       bullRushAttackPassesOtherThreat = false,
@@ -224,9 +210,6 @@ rollPipeline.register({
       bullRushAttackSizeDifference,
       bullRushAttackDistanceFeet,
       bullRushAttackOnFootConfirmed,
-      bullRushAttackRouteConfirmed,
-      bullRushAttackContactConfirmed,
-      bullRushAttackFullActionConfirmed,
       bullRushAttackTargetThreatening,
       bullRushAttackOtherThreatAdjacency,
       bullRushAttackPassesOtherThreat,

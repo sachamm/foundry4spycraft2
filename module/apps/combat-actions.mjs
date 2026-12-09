@@ -334,7 +334,9 @@ export async function coverFire(actor, item, input = {}) {
   const message = await post(
     actor,
     [
-      loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots. Will save DC ${dc}. On a failure the opponent takes –4 to attack and skill checks for a round; failing by 5 or more lets the attacker spend an action die on a final attack with this weapon, without Aim (p.356).`
+      loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots, Will DC ${dc}. Failure: the foe has –4 to attacks and skills for a round.` +
+        " " +
+        loc`Failing by 5+ lets the shooter spend a die on a final attack with it, no Aim (p.356).`
     ],
     {
       actorUuid: actor.uuid,
@@ -987,7 +989,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
         }
         if (id === "escape")
           lines.push(
-            loc`${esc(recipient?.name ?? loc`The freed participant`)} must immediately make a Standard Move of at least 5 ft., up to Speed. The GC reviews other holds, the group's exits in Initiative order and clearing Vulnerable when the grapple ends (p.357).`
+            loc`${esc(recipient?.name ?? loc`The freed participant`)} must at once make a Standard Move of 5 ft. or more, up to Speed. The GC reviews other holds, exits in Initiative order and Vulnerable ending (p.357).`
           );
       }
     }
@@ -1078,7 +1080,7 @@ export async function settleGrapple(actor, options = {}) {
             `<label>${loc`Opponent check card`} <select name="opponentCardUuid"><option value="">${loc`Enter result below`}</option>${cards.theirs.map(cardOption).join("")}</select></label>`
           ),
           {
-            note: loc`Both sides roll Athletics (Str); the Grasp tag and the Armor Check Penalty tag apply. The bigger character adds +4 for each Size category of difference (p.356). Enter the two results.`
+            note: loc`Both roll Athletics (Str) with the Grasp and Armor Check Penalty tags; the bigger one adds +4 per Size category of difference (p.356). Enter both results.`
           },
           raw(`<p class="hint">`),
           raw(recentResultsHint()),

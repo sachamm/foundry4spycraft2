@@ -28,12 +28,13 @@ export function minglingPlan(system, key, check, input = {}) {
     loc`Mingling Basics: a failed Stealth check does not leave you flat-footed (p.195).`,
     ...(mastery && !supremacy
       ? [
-          loc`Mingling Mastery: balancing, moving and speaking penalties are halved, rounded down; no Disposition tag; with success in a crowd of 500 or more you are invisible rather than hidden.`
+          loc`Mingling Mastery: balancing, moving and speaking penalties halved, round down; no Disposition tag; on success in a crowd of 500+ you're invisible, not hidden.`
         ]
       : []),
     ...(supremacy
       ? [
-          loc`Mingling Supremacy: no balancing, moving or speaking penalties; team and sparse or barren terrain penalties halved, rounded down; no Disposition tag; with success in a crowd of 50 or more you are invisible rather than hidden.`
+          loc`Mingling Supremacy: no balancing, moving or speaking penalties; team, sparse or barren terrain ones halved (round down); no Disposition tag.`,
+          loc`Mingling Supremacy: on success in a crowd of 50+ you're invisible, not hidden.`
         ]
       : [])
   ];

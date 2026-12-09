@@ -15,7 +15,10 @@ export async function takeOpportunist(actor, options = {}) {
   if (!Object.hasOwn(input, "triggerConfirmed")) {
     input = await formDialog({
       title: loc`Opportunist final attack`,
-      intro: loc`Once per round, when another opponent becomes stunned or falls below 0 wound points while you and this opponent can both see them, make one free final attack against this opponent. A hit deals half damage, rounded up (p.175).`,
+      intro:
+        loc`Once a round, when another foe is stunned or drops below 0 wounds in sight of you and this target, you may attack this target.` +
+        " " +
+        loc`It's a free final attack on this target, not the downed foe, at half damage, round up (p.175).`,
       fields: [
         { text: "triggerDescription", label: loc`What happened`, maxlength: 300 },
         weaponField(actor, loc`Your readied weapon`, { ready: finalWeaponReady }),

@@ -61,7 +61,7 @@ export function pursuitSkillPlan(system, key, check, { manhuntRole = "", chaseRo
       featSynergy: bonuses.length ? 3 : 0
     },
     notes: [
-      loc`${[source, chaseSource].filter((n, i, a) => n && a.indexOf(n) === i).join("; ")}: ${source ? loc`declared ${role} in a manhunt; maximum synergy +${maximum}. ` : ""}${chaseSource ? loc`declared ${chaseRole} Maneuver in a chase. ` : ""}Named synergy bonuses compete; skill-derived synergy is unavailable for passive checks (pp.92,96,206). Conflict actions and outcomes are resolved separately.`
+      loc`${[source, chaseSource].filter((n, i, a) => n && a.indexOf(n) === i).join("; ")}: ${source ? loc`declared ${role} in a manhunt; maximum synergy +${maximum}. ` : ""}${chaseSource ? loc`declared ${chaseRole} Maneuver in a chase. ` : ""}Named synergy bonuses compete; passive checks get no skill synergy (pp.92,96,206). Conflict actions and outcomes are separate.`
     ]
   };
 }

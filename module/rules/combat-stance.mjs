@@ -80,14 +80,9 @@ export function validateCombatStanceProof(actor, proof, { checkKind, attackConte
   )
     throw new Refusal(loc`The combat stance or its qualified source changed before posting.`);
 }
-export function combatStanceDeclaration(
-  system,
-  key,
-  { combat = null, halfActionConfirmed = false, legalConfirmed = false } = {}
-) {
+export function combatStanceDeclaration(system, key, { combat = null, halfActionConfirmed = false } = {}) {
   if (!Object.hasOwn(COMBAT_STANCES, key) && key !== "normal")
     throw new Refusal(loc`Choose a supported stance or normal stance.`);
-  if (legalConfirmed !== true) throw new Refusal(loc`Confirm this stance action is legal now.`);
   const block =
     attributeActionBlock(system, { purelyMental: false }) || restraintActionBlock(system, { free: key === "normal" });
   if (block) throw new Refusal(block);

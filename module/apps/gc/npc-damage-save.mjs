@@ -81,7 +81,7 @@ export async function askNpcDamageSaveInput(actor) {
       raw(`
       `),
       {
-        note: loc`DC 10 + half of all damage suffered this scene (now ${state.track.accumulated}). Save bonus ${signed(state.bonus)}${state.tough ? loc`; tough ${state.tough} (ignored so far: ${state.track.ignored})` : ""}. Enter the damage left after Damage Reduction: this dialog does not subtract it, unlike Apply damage on a chat card, which does. Prepared stress and subdual resistance are applied here.`
+        note: loc`DC 10 + half this scene's damage (now ${state.track.accumulated}). Save bonus ${signed(state.bonus)}${state.tough ? loc`; tough ${state.tough} (ignored so far: ${state.track.ignored})` : ""}. Enter damage after DR: unlike a card's Apply damage, this doesn't subtract it. Resistances apply.`
       },
       raw(`
       `),

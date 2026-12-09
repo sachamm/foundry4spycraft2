@@ -154,7 +154,7 @@ async function recordReceipt(actor, row) {
         speaker: ChatMessage.getSpeaker({ actor }),
         blind: row.proof.visibility.blind,
         whisper: row.proof.visibility.whisper,
-        content: loc`Fend (p.179): confirmed completed 5 ft movement immediately after the Standard Attack. The completed round movement total is logged once. This card does not move a token or grant another action.`,
+        content: loc`Fend (p.179): 5 ft. move confirmed right after the Standard Attack, logged once in the round's total. This card moves no token and grants no action.`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,
@@ -201,7 +201,7 @@ export async function recordFendMovement(actor, input = {}) {
       window: { title: loc`Record Fend movement` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`After the Fend attack, hit or miss, move the token 5 ft. at the table, then confirm here. Log earlier movement this round first. This only notes the move; it grants no extra move.`}</p><label>${loc`Logged Fend attack`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`After the Fend attack, hit or miss, move the token 5 ft. at the table and confirm here. Log earlier moves this round first. This notes the move, it grants none.`}</p><label>${loc`Logged Fend attack`} <select name="sourceMessage">` +
         choices
           .map(({ m, s }, i) => {
             const old = history.find(r => r.proof.rootAttackUuid === s.facts.rootAttackUuid),

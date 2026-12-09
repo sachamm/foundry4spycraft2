@@ -60,7 +60,6 @@ export function tripDefensePlan(
     tripOpponentName = "",
     tripAdjacent = false,
     tripSizeDifference = null,
-    tripIncomingConfirmed = false,
     tripOpponentUuid = "",
     tripOpponentSize = null,
     tripDefenseCombat = null
@@ -76,12 +75,11 @@ export function tripDefensePlan(
     !tripOpponentName.trim() ||
     tripOpponentName.trim().length > 200 ||
     tripAdjacent !== true ||
-    tripIncomingConfirmed !== true ||
     !Number.isSafeInteger(tripSizeDifference) ||
     Math.abs(tripSizeDifference) > 11
   )
     return reject(
-      loc`Name the adjacent opponent and confirm a legal incoming Trip and your Size-category difference (your Size minus the attacker’s).`
+      loc`Name the adjacent opponent and give your Size-category difference (your Size minus the attacker’s).`
     );
   if (tripSizeDifference > 1)
     return reject(
@@ -178,7 +176,7 @@ export function tripDefensePlan(
       ...(stillStanding.source
         ? [loc`Still Standing: +4 unnamed bonus to this skill check resisting Trip (p.66); this is not a dodge bonus.`]
         : []),
-      loc`Finish reciprocal logged checks in chat, then use Main’s Trip outcomes and any earned Trip final attack at−4. An original critical defensive win earns Main’s Counter-Trip; the second Trip never grants a third. Unrecorded opponents and weapon-quality variants remain for separate adjudication.`
+      loc`Finish the reciprocal checks in chat, then use Main's Trip outcomes and any final attack at −4. A critical defense earns a Counter-Trip; never a third Trip.`
     ]
   };
 }
@@ -197,7 +195,6 @@ export function validateTripDefenseProof(
       tripOpponentName: proof.opponentName,
       tripAdjacent: proof.adjacent,
       tripSizeDifference: proof.sizeDifference,
-      tripIncomingConfirmed: proof.incomingConfirmed,
       ...(proof.version === 3
         ? { tripOpponentUuid: proof.opponentUuid, tripOpponentSize: proof.opponentSize, tripDefenseCombat: combat }
         : {})
@@ -253,8 +250,7 @@ rollPipeline.register({
       tripDefenseCombat = null,
       tripOpponentName = "",
       tripAdjacent = false,
-      tripSizeDifference = null,
-      tripIncomingConfirmed = false
+      tripSizeDifference = null
     } = input;
     const plan = tripDefensePlan(system, skillKey, check, {
       method,
@@ -263,8 +259,7 @@ rollPipeline.register({
       tripDefenseCombat,
       tripOpponentName,
       tripAdjacent,
-      tripSizeDifference,
-      tripIncomingConfirmed
+      tripSizeDifference
     });
     return skillPlanTerm("tripDefense", plan, { noteAt: 100, blockAt: 80, bonusAt: 30 });
   }

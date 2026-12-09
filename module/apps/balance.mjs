@@ -10,7 +10,7 @@ export function balanceSurfaceContent(key) {
     raw(loc`Balance surface and movement`),
     raw(`</summary>`),
     {
-      note: loc`For Acrobatics/Balance only. Choose the Table 2.10 row; the GC resolves the overlapping walkway rows at exactly 3 inches. Inclines above 60° require Climb. Equilibrium’s qualified current benefits apply automatically on the relevant surfaces.`
+      note: loc`Acrobatics/Balance only. Pick the Table 2.10 row; the GC settles walkways of exactly 3 inches; slopes over 60° need Climb. Equilibrium applies on its own.`
     },
     { check: "balanceCircumstances", label: loc`Use these GC-confirmed Balance circumstances` },
     {

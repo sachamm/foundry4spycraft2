@@ -124,7 +124,7 @@ registerActorPrompts({
             label: loc`Normal target/action requirements are satisfied; spend the free action`
           },
           {
-            note: loc`Consumes one session use and this round’s allowance. Disarm/Feint/Tire resolution remains at the table. Smash rolls normally, including skill cap/error and any applicable conditions.`
+            note: loc`Uses one session use and this round's allowance. Disarm, Feint and Tire are settled at the table; Smash rolls as usual, with its cap, error and any conditions.`
           }
         ]
       })

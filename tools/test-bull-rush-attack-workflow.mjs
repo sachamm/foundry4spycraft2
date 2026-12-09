@@ -39,9 +39,6 @@ const clock = () => ({ id: "combat", started: true, round: 1, turn: 0, ownTurnIn
     bullRushAttackSizeDifference: 0,
     bullRushAttackDistanceFeet: 30,
     bullRushAttackOnFootConfirmed: true,
-    bullRushAttackRouteConfirmed: true,
-    bullRushAttackContactConfirmed: true,
-    bullRushAttackFullActionConfirmed: true,
     bullRushAttackTargetThreatening: false,
     bullRushAttackOtherThreatAdjacency: false,
     bullRushAttackPassesOtherThreat: false,
@@ -102,7 +99,7 @@ test("on-foot check keeps STR/Armor and no invented Vision/Hearing tags, with ge
   for (const patch of [
     { method: "take10", safeToTake: true },
     { bullRushAttackOtherThreatAdjacency: true },
-    { bullRushAttackContactConfirmed: false }
+    { bullRushAttackOnFootConfirmed: false }
   ])
     assert.ok(resolveSkillCheck(s, "athletics", attack, input(patch)).blocked);
 });
@@ -193,7 +190,7 @@ test("Actor parses distance/Size, uses trusted current combat and ignores forged
   for (const patch of [
     { bullRushAttackDistanceFeet: "" },
     { bullRushAttackSizeDifference: "-2" },
-    { bullRushAttackFullActionConfirmed: false }
+    { bullRushAttackOnFootConfirmed: false }
   ]) {
     const n = posts.length;
     await a.rollSkill("athletics", null, { check: "bull-rush", ...input(patch) });

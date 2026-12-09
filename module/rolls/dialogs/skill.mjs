@@ -49,7 +49,7 @@ const fieldSections = {
                     label: loc`The GC confirms the participants, applicable proficiency and Size difference`
                   },
                   {
-                    note: loc`Each larger participant gains +4 per Size category on their own check. This check uses Grasp and Armor Check Penalty; static-restraint Escape has separate rules.`
+                    note: loc`Each larger participant gets +4 per Size category on their own check, which uses Grasp and Armor Check Penalty. Escaping static restraints has its own rules.`
                   }
                 ]
               }
@@ -72,7 +72,7 @@ const fieldSections = {
                 step: 1
               },
               {
-                note: loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected logged task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`
+                note: loc`Forensic Genius cuts the count by 2; Tracking Mastery cuts an Analysis/Forensics task by 1; min 1 after both. Declare only tasks not logged (pp.207,209).`
               }
             ]
           }
@@ -85,7 +85,7 @@ const fieldSections = {
             details: loc`Threaten action / response (pp.180,361)`,
             fields: [
               {
-                note: loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above. These are opposed checks with Hearing and Language tags; taking 10/20 is unavailable. The GC resolves the opposed outcome, stress/fright and next-attack effects.`
+                note: loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above: opposed, Hearing and Language tags, no taking 10/20. The GC rules the outcome.`
               },
               { text: "threatenOpponentName", label: loc`Opposing character name`, maxlength: 200 },
               { check: "threatenOpponentConfirmed", label: loc`The named character is my opponent` },
@@ -153,7 +153,7 @@ const fieldSections = {
             details: loc`Included Hide ground movement`,
             fields: [
               {
-                note: loc`For a rolled Sneak/Hide check. This includes the ground movement check modifier and separate error increase. Ghost Basics doubles the included current-Speed allowance. Resolve other movement modes separately.`
+                note: loc`For a rolled Sneak/Hide check, with the ground movement modifier and its error increase. Ghost Basics doubles the Speed allowance; other moves are separate.`
               },
               { check: "hideMovement", label: loc`Declare movement included in this Hide action` },
               { number: "hideDistanceFeet", label: loc`Counted movement (ft.)`, min: 0, step: "any", value: 0 },

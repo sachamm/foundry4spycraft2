@@ -241,7 +241,7 @@ export async function rollDrainedRecovery(actor, options = {}) {
       : await formDialog({
           title: loc`Mission-end Drained recovery`,
           ok: loc`Roll recovery`,
-          intro: loc`At the end of each mission, one Resolve (Wis) check can restore the newest lost level. Its DC is 15 + 5 per currently Drained level. This does not clear stress damage.`,
+          intro: loc`At each mission's end, a Resolve (Wis) check can restore the newest lost level: DC 15 + 5 per Drained level. Stress damage stays.`,
           fields: [
             {
               check: "confirmed",
@@ -351,7 +351,7 @@ export async function settleDrainedRecoveryCheck(actor, options = {}) {
     review = await formDialog({
       title: loc`GC: restore the newest NPC loss`,
       ok: loc`Settle original recovery`,
-      intro: loc`On success, restore only the newest loss's manual statistics and exceptional class or Origin options. Automatic grades, qualities and feats return from their saved originals.`,
+      intro: loc`On success, restore only the newest loss's hand-entered figures and special class or Origin options; automatic grades, qualities and feats return by themselves.`,
       fields: [
         {
           check: "restorationConfirmed",
@@ -390,7 +390,7 @@ export async function reviewDrainedRecovery(actor, options = {}) {
     : await formDialog({
         title: loc`GC: review original Drained recovery`,
         ok: loc`Record recovery review`,
-        intro: loc`Keep the original recovery dice. Record their verified outcome, or release an attempt only after verifying that no dice or restored level exist. No replacement dice are rolled by this review.`,
+        intro: loc`Keep the original recovery dice. Record their outcome, or release an attempt only once sure no dice or restored level exist. No dice are rerolled here.`,
         fields: [
           { note: loc`Mission ${mission}; original DC ${recovery.dc}.` },
           {

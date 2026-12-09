@@ -115,7 +115,7 @@ test("Impale is a Standard Attack trick with a plain one-handed sword and no fix
   assert.equal(planned.blocked, false);
   assert.equal(planned.total, normal.total);
   assert.equal(planned.threat, normal.threat);
-  assert.match(planned.notes, /Impale: on a hit, \+1 damage for every 2 points/);
+  assert.match(planned.notes, /Impale: a hit adds \+1 damage per 2 points/);
   const m = await a.rollAttack(w, impale()),
     c = m.flags.spycraft2;
   assert.equal(c.attackContext.meleeTrick.key, "impale");

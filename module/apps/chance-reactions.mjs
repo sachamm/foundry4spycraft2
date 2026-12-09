@@ -116,7 +116,7 @@ rollPipeline.register({
           }
           return say(
             actor,
-            loc`Fortune’s Fool: ${characterName(actor)} trades 1 action die for 1 the opponent spent; the opponent gets 1 die back and ${characterName(actor)} keeps their count, now holding a die of the spent type (p.190).`
+            loc`Fortune's Fool: ${characterName(actor)} trades 1 action die for 1 the foe spent; the foe gets 1 die back and ${characterName(actor)} keeps their count, now with a die of the spent type (p.190).`
           );
         }
       });

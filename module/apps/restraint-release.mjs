@@ -222,7 +222,7 @@ export async function reviewRestraintRelease(actor, message, options = {}) {
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Current Held: ${expected.held ? "yes" : "no"}; Pinned: ${expected.pinned ? "yes" : "no"}. Correct condition sources with Main's state controls first. Then record whether this benefit stands; this review does not change effects or move a token.`
+          note: loc`Held: ${expected.held ? "yes" : "no"}; Pinned: ${expected.pinned ? "yes" : "no"}. Fix condition sources with Main's state controls first, then record whether this benefit stands. Effects and tokens don't change.`
         },
         raw(
           `<label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Keep the reviewed benefit`}</option><option value="cancel">${loc`Cancel the benefit`}</option></select></label>`
@@ -298,7 +298,7 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Escape Hold requires an immediate Standard Move of 5 ft. or more, up to Speed. Confirm the move after resolving its path and hazards with the GC. This control does not move a token.`
+          note: loc`Escape Hold needs an immediate Standard Move of 5 ft. or more, up to Speed. Confirm the move once the GC settles its path; this moves no token.`
         },
         { number: "distance", label: loc`Distance (ft.)`, min: 5, value: 5 },
         raw(

@@ -236,7 +236,8 @@ test("Clobber rides the Grapple check; Joint Lock hampers escape; Berserker Supr
   const sys = { activeFeatNames: ["Battering Blows", "Darting Weapon"], unarmed: { die: 4, damageBonus: 1 } };
   const one = skillTrickPlan(sys, "athletics", { id: "grapple" }, { skillTrick: "clobber" });
   assert.equal(one.sizeBonus, -2);
-  assert.match(one.notes[0], /weapon’s damage 2 times/);
+  assert.match(one.notes[0], /weapon's damage 2 times/);
+  assert.match(one.notes[0], /can't attack them again this round/);
   assert.equal(
     skillTrickPlan(sys, "athletics", { id: "grapple" }, { skillTrick: "clobber", skillTrickTwoHanded: true }).sizeBonus,
     -4
@@ -275,7 +276,7 @@ test("Grapple Size limits, the bigger side's +4, the second-opponent and Mute pe
     both.notes.some(
       note =>
         note ===
-        "Benefits that deal damage: Injure 1d4+2 (or a 1-handed weapon's); Throw 1d4+4, and the opponent is sprawled and free; Sprawl 1d4+2 subdual, and you become prone."
+        "Damage benefits: Injure 1d4+2 (or a 1-handed weapon's); Throw 1d4+4, the foe sprawled and free; Sprawl 1d4+2 subdual, and you go prone."
     )
   );
   const escape = grappleCheckPlan(sys, "athletics", { id: "restraint-escape" }, { grappleOpponentSize: 2 });

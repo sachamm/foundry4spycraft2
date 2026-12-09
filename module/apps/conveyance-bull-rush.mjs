@@ -15,7 +15,7 @@ export function conveyanceBullRushContent(key) {
     raw(`</summary>`),
     {
       note: raw(
-        loc`Choose Bull Rush (conveyance) above. Use ${key.toUpperCase()}/${profile.ability.toUpperCase()} for this ${esc(profile.label)}. Armor Check Penalty is ignored. This is a full-action Bull Rush, with no Maneuver-only synergies, bonuses or free-action benefits.${profile.focusRequired ? loc` Choose the vehicle’s Drive focus in the common Focus field above; unowned-focus rules still apply.` : ""}`
+        loc`Choose Bull Rush (conveyance) above, using ${key.toUpperCase()}/${profile.ability.toUpperCase()} for this ${esc(profile.label)}, with no Armor Check Penalty. A full-action Bull Rush: no Maneuver synergies or free actions.${profile.focusRequired ? loc` Choose the vehicle’s Drive focus in the common Focus field above; unowned-focus rules still apply.` : ""}`
       )
     },
     { text: "conveyanceBullRushName", label: loc`Conveyance or mount`, maxlength: 200 },
@@ -37,26 +37,6 @@ export function conveyanceBullRushContent(key) {
     {
       check: "conveyanceBullRushPassesOtherThreat",
       label: loc`Continuing past another threatening opponent’s adjacency`
-    },
-    {
-      check: "conveyanceBullRushControlConfirmed",
-      label: raw(loc`The GC confirms control of this ${esc(profile.label)} with the appropriate skill/focus`),
-      agreed: true
-    },
-    {
-      check: "conveyanceBullRushStatsConfirmed",
-      label: loc`The GC confirms current conveyance/target Sizes and the full-action movement allowance in feet`,
-      agreed: true
-    },
-    {
-      check: "conveyanceBullRushRouteConfirmed",
-      label: loc`The GC confirms this direct route, counted movement costs and no other threatening adjacency`,
-      agreed: true
-    },
-    {
-      check: "conveyanceBullRushContactConfirmed",
-      label: loc`This movement legally reaches the chosen target’s square`,
-      agreed: true
     },
     {
       check: "conveyanceBullRushFullActionConfirmed",

@@ -131,7 +131,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Base mission XP +25 per awarded action die (at most 25 × Career Level), times the lower of Career Level and Threat Level. Awards so far: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
+            note: loc`(Base mission XP + 25 per awarded die, max 25 × Career Level) × the lower of Career Level and Threat Level. Awards so far: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
           },
           raw(
             `<label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label>`
@@ -144,7 +144,7 @@ registerActorPrompts({
             `<label>${loc`Source of additional XP`} <input name="modifierReason" placeholder="${loc`GC-calculated Triumph or other bonus`}" /></label>`
           ),
           {
-            note: loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base automatically, rounded up. A title first earned this mission starts its XP benefit next mission. Enter Triumph and other separately calculated modifiers as other XP; exclude Crossroads from that amount.`
+            note: loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base, rounded up; a title earned this mission pays from the next. Enter Triumph and other modifiers as other XP.`
           },
           raw(
             xpPolicy.percent > 0

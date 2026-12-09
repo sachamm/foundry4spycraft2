@@ -132,7 +132,7 @@ test("every carried reviewed knife is considered readied; holding stays a separa
     [false, true, false]
   );
   assert.ok(plan.knives.every(k => k.consideredReadied));
-  assert.match(plan.notes[0], /free action.*counts as readied.*does not spend Quick Draw/);
+  assert.match(plan.notes[0], /drawing a knife is free.*counts as readied.*No Quick Draw use/);
   const none = knifeBasicsPlan({ activeFeatNames: [] }, items);
   assert.equal(none.active, false);
   assert.equal(none.freeDraw, false);
@@ -314,7 +314,7 @@ test("a melee attack made in Circling Stance carries its target-Defense and auto
   a.system.combatStance = { version: 1, id: "c1", key: "circling" };
   assert.match(
     a.weaponAttack(a.items[0], opts()).notes,
-    /Circling Stance:.*only half its dodge bonus \(round up\).*step into a free square beside you/
+    /Circling Stance \(p\.179\):.*keeps half its dodge bonus \(round up\).*Then step aside into an empty adjacent square/
   );
   a.system.combatStance = null;
   assert.doesNotMatch(a.weaponAttack(a.items[0], opts()).notes, /Circling Stance/);

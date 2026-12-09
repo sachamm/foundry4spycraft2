@@ -178,11 +178,6 @@ export async function takeCounterTrip(actor, input = {}) {
           },
           { check: "tripAttackAdjacent", label: loc`The original attacker is still adjacent` },
           {
-            check: "tripAttackParticipantsConfirmed",
-            label: loc`The GC confirms both Sizes and a legal free counter-Trip`,
-            agreed: true
-          },
-          {
             check: "immediateConfirmed",
             label: loc`This immediately follows that Trip with no intervening action`,
             required: true
@@ -248,7 +243,6 @@ export async function takeCounterTrip(actor, input = {}) {
       tripAttackOpponentUuid: target.uuid,
       tripAttackOpponentName: target.name,
       tripAttackSizeDifference: difference,
-      tripAttackHalfActionConfirmed: false,
       tripCounter: facts,
       tripCounterLease: lease
     });

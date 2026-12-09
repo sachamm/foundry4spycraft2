@@ -38,7 +38,6 @@ const trip = tripDefenseSkillChecks("acrobatics", [])[0],
     tripOpponentName: "Opponent",
     tripAdjacent: true,
     tripSizeDifference: 0,
-    tripIncomingConfirmed: true,
     ...patch
   }),
   saveInput = { resistingTakedown: true, takedownAttackConfirmed: true };

@@ -15,7 +15,11 @@ export const GRAPPLE_TRICKS = Object.freeze([
     page: 176,
     text: system => {
       const repeats = 1 + (has(system, "Darting Weapon") ? 1 : 0) + (has(system, "Flashing Weapon") ? 1 : 0);
-      return loc`Clobber: Athletics (Str) at −2 (1-handed) or −4 (2-handed). Success deals unarmed damage plus the weapon’s damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown, and moves the opponent 1 square. The grapple ends either way.`;
+      return (
+        loc`Clobber: Athletics (Str), −2 1-handed or −4 2-handed. Success: unarmed damage plus the weapon's damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown.` +
+        " " +
+        loc`The foe moves to an open adjacent square. The grapple ends either way.`
+      );
     }
   },
   {
@@ -30,7 +34,7 @@ export const GRAPPLE_TRICKS = Object.freeze([
     feat: "Brawling Basics",
     page: 185,
     text: () =>
-      loc`Head Butt: unarmed damage on an opponent you hold or pin adds twice as much flash damage; while pinned, a full action deals flash damage of twice your unarmed damage to your grappler.`
+      loc`Head Butt: unarmed damage on a foe you hold or pin adds twice as much flash damage; pinned, a full action deals your grappler flash damage of 2× your unarmed.`
   },
   {
     id: "sleeperHold",

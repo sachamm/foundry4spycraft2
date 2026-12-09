@@ -2945,10 +2945,7 @@ test("benefit settlement frees another participant and preserves the winner", as
   assert.equal(posted.at(-1).flags.spycraft2.grappleBenefits.eligibility[0].recipientUuid, ally.uuid);
   await settleGrapple(winner, { ...input, benefits: ["escape"] });
   assert.equal(ally.statuses.size, 0);
-  assert.match(
-    posted.at(-1).content,
-    /Pinned ally must immediately make a Standard Move of at least 5 ft., up to Speed/
-  );
+  assert.match(posted.at(-1).content, /Pinned ally must at once make a Standard Move of 5 ft. or more, up to Speed/);
 });
 test("missing, unreviewed or inappropriate assistance changes no conditions", async () => {
   reset();

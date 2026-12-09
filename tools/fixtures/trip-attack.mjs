@@ -8,8 +8,6 @@ export const input = patch => ({
   tripAttackOpponentName: "Adjacent opponent",
   tripAttackAdjacent: true,
   tripAttackSizeDifference: 0,
-  tripAttackParticipantsConfirmed: true,
-  tripAttackHalfActionConfirmed: true,
   tripAttackCombat: clock(),
   gearStatus: "available",
   synergySkill: "none",

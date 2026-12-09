@@ -138,7 +138,9 @@ test("Catch Phrase reminds the table on a threat, and the reminder qualities lis
   const { campaignRuleLines } = await import("../module/rules/campaign-rules.mjs");
   const check = { checkKind: "skill", threatConfirmed: true, successConfirmed: true, rawTotal: 25, naturalDie: 20 };
   assert.doesNotMatch(checkFlavor(check), /Catch Phrase/);
-  withRules({ catchPhrase: true }, () => assert.match(checkFlavor(check), /Catch Phrase: once per session/));
+  withRules({ catchPhrase: true }, () =>
+    assert.match(checkFlavor(check), /Catch Phrase: once a session.*half the career level in rounds, rounded up/)
+  );
   const lines = campaignRuleLines({ catchPhrase: true, goodAndEvil: true, revolvingDoor: true });
   assert.equal(lines.length, 3);
 });

@@ -263,7 +263,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
       ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete logged DC` },
       content: fieldsMarkup([
         {
-          note: loc`Enter natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`
+          note: loc`Enter natural results, one d12 and its explosions per line, commas between, in order. No die is rolled and nothing is paid; an unrolled hold can be released.`
         },
         raw(
           `<label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label>`

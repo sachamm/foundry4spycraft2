@@ -225,7 +225,7 @@ export function incomingDefensePlan(system, options = {}) {
         : circling.stance
           ? [
               circling.active
-                ? loc`Circling Stance: this melee attacker has an unoccupied adjacent square, so your dodge bonus to Defense +${circling.originalDodgeBonus} becomes +${circling.retainedDodgeBonus}, rounded up, against this attack (p.179).`
+                ? loc`Circling Stance: this melee attacker has an empty square beside it, so your dodge bonus +${circling.originalDodgeBonus} becomes +${circling.retainedDodgeBonus}, rounded up, against this attack (p.179).`
                 : loc`Circling Stance: no reduction (${circling.unoccupiedAdjacentConfirmed ? loc`no positive dodge bonus applies to this attack` : loc`no unoccupied square adjacent to the attacker was confirmed`}) (p.179).`
             ]
           : []),
@@ -236,7 +236,7 @@ export function incomingDefensePlan(system, options = {}) {
         : []),
       ...(guard.bonus
         ? [
-            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; both readied weapons stack with appropriate proficiency (p.301). This is separate from gear and dodge bonuses.`
+            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; two readied weapons stack with proficiency (p.301); not gear or dodge bonuses.`
           ]
         : []),
       ...(greatSword.source

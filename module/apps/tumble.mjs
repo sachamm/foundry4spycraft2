@@ -8,7 +8,7 @@ export function tumblePathContent(key) {
     raw(loc`Tumble path and movement`),
     raw(`</summary>`),
     {
-      note: loc`For a rolled Acrobatics/Tumble half action. Ordinary allowance is current Speed−10; qualified Equilibrium Mastery permits full current Speed. Count enemy-occupied squares, including squares targeted by enemy suppressive fire, rather than repeated adjacent path segments.`
+      note: loc`For a rolled Acrobatics/Tumble half action: up to Speed −10, full Speed with Equilibrium Mastery. Count each foe-occupied or suppressed square once.`
     },
     { check: "tumbleCircumstances", label: loc`Use this confirmed Tumble path` },
     { number: "tumbleDistanceFeet", label: loc`Total counted movement (ft.)`, min: 0, step: "any", value: 0 },

@@ -29,14 +29,7 @@ export function bullRushDefensePlan(
   system,
   key,
   check,
-  {
-    method = "roll",
-    bullRushOpponentName = "",
-    bullRushSizeDifference = null,
-    bullRushIncomingConfirmed = false,
-    bullRushOnFootConfirmed = false,
-    bullRushContactConfirmed = false
-  } = {}
+  { method = "roll", bullRushOpponentName = "", bullRushSizeDifference = null, bullRushOnFootConfirmed = false } = {}
 ) {
   const empty = { evidence: null, bonuses: [], sizeBonus: 0, blockedReason: "", notes: [] },
     reject = blockedReason => ({ ...empty, blockedReason });
@@ -47,14 +40,12 @@ export function bullRushDefensePlan(
     typeof bullRushOpponentName !== "string" ||
     !bullRushOpponentName.trim() ||
     bullRushOpponentName.trim().length > 200 ||
-    bullRushIncomingConfirmed !== true ||
     bullRushOnFootConfirmed !== true ||
-    bullRushContactConfirmed !== true ||
     !Number.isSafeInteger(bullRushSizeDifference) ||
     Math.abs(bullRushSizeDifference) > 11
   )
     return reject(
-      loc`Name the rushing opponent and confirm a legal on-foot targeted Bull Rush, contact in your square and Size difference (your Size minus the attacker’s). Mounted/vehicle and intervening-character checks use separate rules.`
+      loc`Name the rushing foe; confirm both are on foot and give the Size difference (yours minus theirs). Mounted, vehicle, intervening: other rules.`
     );
   if (bullRushSizeDifference > 1)
     return reject(
@@ -112,9 +103,7 @@ export function validateBullRushDefenseProof(
       method: checkMethod,
       bullRushOpponentName: proof.opponentName,
       bullRushSizeDifference: proof.sizeDifference,
-      bullRushIncomingConfirmed: proof.incomingConfirmed,
-      bullRushOnFootConfirmed: proof.onFootConfirmed,
-      bullRushContactConfirmed: proof.contactConfirmed
+      bullRushOnFootConfirmed: proof.onFootConfirmed
     }
   );
   const substituted =
@@ -156,20 +145,12 @@ rollPipeline.register({
   kinds: ["skill"],
   order: 9260,
   terms({ system, skillKey, check, method, input }) {
-    const {
-      bullRushOpponentName = "",
-      bullRushSizeDifference = null,
-      bullRushIncomingConfirmed = false,
-      bullRushOnFootConfirmed = false,
-      bullRushContactConfirmed = false
-    } = input;
+    const { bullRushOpponentName = "", bullRushSizeDifference = null, bullRushOnFootConfirmed = false } = input;
     const plan = bullRushDefensePlan(system, skillKey, check, {
       method,
       bullRushOpponentName,
       bullRushSizeDifference,
-      bullRushIncomingConfirmed,
-      bullRushOnFootConfirmed,
-      bullRushContactConfirmed
+      bullRushOnFootConfirmed
     });
     return skillPlanTerm("bullRushDefense", plan, { noteAt: 70, blockAt: 50, bonusAt: 10 });
   }

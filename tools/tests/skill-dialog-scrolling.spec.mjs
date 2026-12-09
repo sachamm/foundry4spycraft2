@@ -2375,7 +2375,7 @@ test("Ghost attacker cover stays distinct from defender cover and all incoming-D
     await page.locator("[name=ghostVisibleMaterial]").fill("24.9");
     await page.locator("[name=ghostDisturbingMovement]").fill("5");
     await page.locator("[name=ghostCoverConfirmed]").check();
-    await expect(page.locator("body")).toContainText("not personal cover");
+    await expect(page.locator("body")).toContainText("(not personal)");
     await page.locator("[name=sceneryCover]").selectOption("1");
     await page.locator("[name=coupDeGraceExceptionSource]").fill("GC-confirmed ability");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -2488,7 +2488,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
     await page.locator("[name=fallDistanceFeet]").fill("50");
     await page.locator("[name=fallSoftSurface]").check();
     await page.locator("[name=fallConfirmed]").check();
-    await expect(page.locator("body")).toContainText("post impact and stress cards");
+    await expect(page.locator("body")).toContainText("posts impact and stress cards");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2498,7 +2498,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
   }
 });
 
-test("the distinct Resist Trip response keeps opponent, Size and legality confirmation reachable", async ({ page }) => {
+test("the distinct Resist Trip response keeps opponent, adjacency and Size controls reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2519,8 +2519,7 @@ test("the distinct Resist Trip response keeps opponent, Size and legality confir
     await page.locator("[name=tripOpponentName]").fill("Adjacent attacker");
     await page.locator("[name=tripAdjacent]").check();
     await page.locator("[name=tripSizeDifference]").fill("1");
-    await page.locator("[name=tripIncomingConfirmed]").check();
-    await expect(page.locator("body")).toContainText("adds its dodge bonus unless you are vulnerable");
+    await expect(page.locator("body")).toContainText("adds its dodge bonus unless vulnerable");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2555,7 +2554,7 @@ test("Tumble path counts, movement and route confirmation remain reachable with 
     await page.locator("[name=tumbleAdjacentEnemySquares]").fill("2");
     await page.locator("[name=tumbleOccupiedSquares]").fill("3");
     await page.locator("[name=tumbleRouteConfirmed]").check();
-    await expect(page.locator("body")).toContainText("enemy suppressive fire");
+    await expect(page.locator("body")).toContainText("foe-occupied or suppressed square");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2592,9 +2591,7 @@ test("earned Still Standing shows a Fortitude-only attack-takedown purpose and G
   }
 });
 
-test("the on-foot Bull Rush response keeps named opponent, contact, Size and legality controls reachable", async ({
-  page
-}) => {
+test("the on-foot Bull Rush response keeps named opponent, on-foot and Size controls reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2615,9 +2612,9 @@ test("the on-foot Bull Rush response keeps named opponent, contact, Size and leg
     await page.locator("[name=bullRushOpponentName]").fill("Rushing opponent");
     await page.locator("[name=bullRushSizeDifference]").fill("1");
     await page.locator("[name=bullRushOnFootConfirmed]").check();
-    await page.locator("[name=bullRushContactConfirmed]").check();
-    await page.locator("[name=bullRushIncomingConfirmed]").check();
-    await expect(page.locator("body")).toContainText("chosen target with both characters on foot");
+    for (const name of ["bullRushContactConfirmed", "bullRushIncomingConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("Both must be on foot");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2627,9 +2624,7 @@ test("the on-foot Bull Rush response keeps named opponent, contact, Size and leg
   }
 });
 
-test("the reachable on-foot Bull Rush attack keeps route, full-action and contact confirmations reachable", async ({
-  page
-}) => {
+test("the reachable on-foot Bull Rush attack keeps its on-foot confirmation reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2650,14 +2645,14 @@ test("the reachable on-foot Bull Rush attack keeps route, full-action and contac
     await page.locator("[name=bullRushAttackOpponentName]").fill("Non-threatening target");
     await page.locator("[name=bullRushAttackSizeDifference]").fill("1");
     await page.locator("[name=bullRushAttackDistanceFeet]").fill("30");
+    await page.locator("[name=bullRushAttackOnFootConfirmed]").check();
     for (const name of [
-      "bullRushAttackOnFootConfirmed",
       "bullRushAttackRouteConfirmed",
       "bullRushAttackContactConfirmed",
       "bullRushAttackFullActionConfirmed"
     ])
-      await page.locator("[name=" + name + "]").check();
-    await expect(page.locator("body")).toContainText("chosen target’s threatening adjacency does not stop");
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("its adjacency won't stop you");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2667,7 +2662,7 @@ test("the reachable on-foot Bull Rush attack keeps route, full-action and contac
   }
 });
 
-test("all four conveyance Bull Rush profiles keep current Size/allowance and control confirmations reachable", async ({
+test("all four conveyance Bull Rush profiles keep current Size, allowance and full-action controls reachable", async ({
   page
 }) => {
   const previous = content;
@@ -2696,9 +2691,10 @@ test("all four conveyance Bull Rush profiles keep current Size/allowance and con
       await page.locator("[name=conveyanceBullRushAllowanceFeet]").fill("50");
       await page.locator("[name=conveyanceBullRushDistanceFeet]").fill("50");
       await page.locator("[name=conveyanceBullRushTargetThreatening]").check();
-      for (const suffix of ["Control", "Stats", "Route", "Contact", "FullAction"])
-        await page.locator("[name=conveyanceBullRush" + suffix + "Confirmed]").check();
-      await expect(page.locator("body")).toContainText("Armor Check Penalty is ignored");
+      await page.locator("[name=conveyanceBullRushFullActionConfirmed]").check();
+      for (const suffix of ["Control", "Stats", "Route", "Contact"])
+        await expect(page.locator("[name=conveyanceBullRush" + suffix + "Confirmed]")).toHaveCount(0);
+      await expect(page.locator("body")).toContainText("with no Armor Check Penalty");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2988,7 +2984,7 @@ test("combat stance and fixed Punishing damage dialogs keep confirmation reachab
     await declareCombatStance(source);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("punishing");
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) await page.locator(`[name=${name}]`).check();
+    for (const name of ["halfActionConfirmed"]) await page.locator(`[name=${name}]`).check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     let rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3028,7 +3024,7 @@ test("combat stance and fixed Punishing damage dialogs keep confirmation reachab
   }
 });
 
-test("paired Feint outcome control keeps both receipts and opposed/tie confirmations reachable at768px", async ({
+test("paired Feint outcome control keeps both receipts and the opposed confirmation reachable at 768px", async ({
   page
 }) => {
   const previous = content,
@@ -3040,10 +3036,9 @@ test("paired Feint outcome control keeps both receipts and opposed/tie confirmat
     await render(page, 768);
     for (const name of ["actingMessage", "defendingMessage"])
       await expect(page.locator(`[name=${name}]`)).toHaveCount(1);
-    for (const name of ["opposedConfirmed", "tieResolvedConfirmed"]) {
-      await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
-      await page.locator(`[name=${name}]`).check();
-    }
+    await page.locator("[name=opposedConfirmed]").scrollIntoViewIfNeeded();
+    await page.locator("[name=opposedConfirmed]").check();
+    await expect(page.locator("[name=tieResolvedConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3123,7 +3118,7 @@ test("Side Stance entry, round-total review and capped route controls remain rea
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("side");
     await page.locator("[name=roundMovementFeet]").fill("5");
-    for (const name of ["roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -3135,7 +3130,6 @@ test("Side Stance entry, round-total review and capped route controls remain rea
     await reviewStanceMovement(source);
     await render(page, 768);
     await page.locator("[name=roundMovementFeet]").fill("15");
-    await page.locator("[name=roundMovementConfirmed]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3332,7 +3326,7 @@ test("Stalking Stance exposes its combat bonus and reviewed cap controls at768px
     await page.locator("[name=stance]").selectOption("stalking");
     await expect(page.locator("body")).toContainText("+3 to Sneak checks made while participating in started combat");
     await page.locator("[name=roundMovementFeet]").fill("15");
-    for (const name of ["roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -3362,7 +3356,7 @@ test("Gripping Stance entry and its ranged-exit explanation remain reachable at7
     await page.locator("[name=stance]").selectOption("gripping");
     await expect(page.locator("body")).toContainText("wield a two-handed weapon in one hand at −2 to attack");
     await expect(page.locator("[name=roundMovementFeet]")).toHaveCount(0);
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -3957,7 +3951,7 @@ test("Takedown declaration keeps applied-damage, wound-loss and GC target contro
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
-    await expect(page.locator("body")).toContainText("plus 10");
+    await expect(page.locator("body")).toContainText("+10 if a wound was lost");
     await expect(page.locator("[name=attackUuid]")).not.toContainText(attack.uuid);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
@@ -4096,7 +4090,7 @@ test("earned Menacing stance entry exposes its fixed stress rule with reachable 
     await page.locator("[name=stance]").selectOption("menacing");
     await expect(page.locator("body")).toContainText("adds 2 stress damage");
     await expect(page.locator("[name=roundMovementFeet]")).toHaveCount(0);
-    for (const key of ["halfActionConfirmed", "legalConfirmed"]) {
+    for (const key of ["halfActionConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
@@ -4192,7 +4186,7 @@ test("earned Driving stance exposes push, blocked damage and follow rules with o
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("driving");
     await expect(page.locator("body")).toContainText("1d4 subdual if blocked");
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator("[name=" + name + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + name + "]").check();
     }
@@ -4326,7 +4320,7 @@ test("Power entry exposes ten-foot round cap and explicit first legacy Count inc
     await expect(page.locator("body")).toContainText("10 ft. of movement a round at most");
     await expect(page.locator("[name=powerCountConfirmed]")).toHaveCount(1);
     await page.locator("[name=roundMovementFeet]").fill("10");
-    for (const key of ["powerCountConfirmed", "roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const key of ["powerCountConfirmed", "halfActionConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
@@ -4383,7 +4377,7 @@ test("Power Count GC inclusion review explains historical Strength and keeps num
     await reviewPowerStanceInitiative(a, combat.id, c.id);
     await render(page, 768);
     await expect(page.locator("body")).toContainText("current Count 34");
-    await expect(page.locator("body")).toContainText("earlier Strength score");
+    await expect(page.locator("body")).toContainText("earlier Strength");
     await page.locator("[name=includedBonus]").fill("14");
     await page.locator("[name=resolution]").fill("Verified original Power bonus already included");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -4478,11 +4472,9 @@ for (const height of [768, 1000])
         await page.locator("[name=tripAttackSizeDifference]").fill("-1");
         await expect(page.locator("[name=check] option[value=trip]")).toHaveCount(1);
         await expect(page.locator("[name=check] option[value=resist-trip]")).toHaveCount(1);
-        for (const key of ["tripAttackAdjacent", "tripAttackParticipantsConfirmed", "tripAttackHalfActionConfirmed"]) {
-          await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-          await page.locator("[name=" + key + "]").check();
-        }
-        await expect(page.locator("body")).toContainText("with armor check penalty and error range +1");
+        await page.locator("[name=tripAttackAdjacent]").scrollIntoViewIfNeeded();
+        await page.locator("[name=tripAttackAdjacent]").check();
+        await expect(page.locator("body")).toContainText("armor check penalty, error +1");
         await page.locator("#confirm").scrollIntoViewIfNeeded();
         const r = await page.locator("#confirm").boundingBox();
         expect(r.y).toBeGreaterThanOrEqual(0);
@@ -4494,7 +4486,7 @@ for (const height of [768, 1000])
     }
   );
 
-test("incoming Trip response retains independent defender confirmations alongside expanded attacking Trip controls", async ({
+test("incoming Trip response keeps the defender controls alongside expanded attacking Trip controls", async ({
   page
 }) => {
   const previous = content,
@@ -4517,11 +4509,10 @@ test("incoming Trip response retains independent defender confirmations alongsid
     await expect(page.locator("[name=tripAttackSizeDifference]")).toHaveCount(1);
     await page.locator("[name=tripOpponentName]").fill("Incoming Trip opponent");
     await page.locator("[name=tripSizeDifference]").fill("0");
-    for (const key of ["tripAdjacent", "tripIncomingConfirmed"]) {
-      await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-      await page.locator("[name=" + key + "]").check();
-    }
-    await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).not.toBeChecked();
+    await page.locator("[name=tripAdjacent]").scrollIntoViewIfNeeded();
+    await page.locator("[name=tripAdjacent]").check();
+    for (const name of ["tripAttackHalfActionConfirmed", "tripAttackParticipantsConfirmed", "tripIncomingConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4560,11 +4551,11 @@ for (const height of [768, 1000])
       await page.locator("[name=tripOpponentUuid]").selectOption(target.uuid);
       await expect(page.locator("[name=tripOpponentUuid] option:checked")).toContainText("Size Large");
       await page.locator("[name=tripSizeDifference]").fill("-1");
-      for (const key of ["tripAdjacent", "tripIncomingConfirmed"]) {
+      for (const key of ["tripAdjacent"]) {
         await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
         await page.locator("[name=" + key + "]").check();
       }
-      await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).not.toBeChecked();
+      await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -4724,7 +4715,7 @@ for (const height of [768, 1000])
           await expect(page.locator("[name=sourceMessage] option")).toHaveCount(1);
           if (kind === "counter") {
             await page.locator("[name=tripAttackSizeDifference]").fill("-1");
-            for (const key of ["tripAttackAdjacent", "tripAttackParticipantsConfirmed", "immediateConfirmed"]) {
+            for (const key of ["tripAttackAdjacent", "immediateConfirmed"]) {
               await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
               await page.locator("[name=" + key + "]").check();
             }
@@ -4965,13 +4956,7 @@ for (const height of [768, 1000])
       await page.locator("[name=weaponId]").selectOption("polearm");
       await page.locator("[name=meleeTrick]").selectOption("fend");
       await page.locator("[name=meleeTrickOnlyConfirmed]").check();
-      for (const key of [
-        "entryConfirmed",
-        "alreadyInStanceConfirmed",
-        "roundMovementConfirmed",
-        "immediateConfirmed",
-        "attackLegalConfirmed"
-      ]) {
+      for (const key of ["alreadyInStanceConfirmed", "roundMovementConfirmed", "immediateConfirmed"]) {
         await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
         await page.locator("[name=" + key + "]").check();
       }

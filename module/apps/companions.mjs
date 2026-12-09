@@ -188,7 +188,7 @@ async function createCompanionLocked(owner, feat) {
     speaker: ChatMessage.getSpeaker({ actor: owner }),
     content: foundry.utils.escapeHTML(
       feat === ANIMAL_PARTNER
-        ? loc`Animal Partner: ${owner.name} gains ${characterName(actor)}. Build it as an animal with an XP reward up to ${animalPartnerCap(owner.system)}, plus 2 free trained qualities; it uses Threat Level ${partnerThreatLevel(owner.system.level)}, special-character health one grade higher, no action dice of its own, and is Helpful to ${owner.name} (p.201).`
+        ? loc`Animal Partner: ${owner.name} gains ${characterName(actor)}: an animal of XP up to ${animalPartnerCap(owner.system)}, 2 free trained qualities, Threat Level ${partnerThreatLevel(owner.system.level)}, health a grade up, no action dice, Helpful to ${owner.name} (p.201).`
         : loc`Personal Lieutenant: ${owner.name} gains ${characterName(actor)}. Build its Career Level from the feat acquisition and subsequent owner advancement, with 32 attribute points, 1 action die and no personal Wealth, contacts, Interests or Subplots (p.204).`
     )
   });

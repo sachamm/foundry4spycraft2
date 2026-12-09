@@ -62,7 +62,7 @@ test("earned Driving Stance requires legal own-turn half action and uses shared 
   assert.equal(combatStanceState(a.system).name, "Driving Stance");
   for (const key of ["prone", "sprawled", "helpless"])
     assert.equal(combatStanceState({ ...a.system, conditionContext: { [key]: true } }), null);
-  for (const r of [{ halfActionConfirmed: false }, { combat: { ...clock(), turn: 1 } }, { legalConfirmed: false }])
+  for (const r of [{ halfActionConfirmed: false }, { combat: { ...clock(), turn: 1 } }])
     assert.throws(() =>
       combatStanceDeclaration(a.system, "driving", {
         halfActionConfirmed: true,
