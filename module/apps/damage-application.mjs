@@ -1688,10 +1688,10 @@ hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded)
   const reference = `massive-${message?.id ?? foundry.utils.randomID(8)}`,
     source = loc`Massive damage: ${save.damage} in one hit`;
   if (actor.type === "agent") {
-    await rollCriticalInjury(actor, { id: reference, damage: save.damage, source, confirmed: true });
+    await rollCriticalInjury(actor, { id: reference, damage: save.damage, source });
     lines.push(loc`The critical injury is rolled on its own card.`);
   } else {
-    const plan = criticalInjuryRollPlan(actor.system, { id: reference, damage: save.damage, source, confirmed: true }),
+    const plan = criticalInjuryRollPlan(actor.system, { id: reference, damage: save.damage, source }),
       roll = await new Roll(plan.formula).evaluate(),
       result = criticalInjuryResult(plan, roll.total - plan.damage);
     rolls.push(roll);
@@ -2423,8 +2423,7 @@ export async function applyDamage(message, options = {}) {
       const plan = criticalInjuryRollPlan(target.system, {
           id: `ouch-${message.id}-${target.id}`,
           damage: result.net,
-          source: loc`Critical hit: ${weapon?.name ?? loc`Damage`}`,
-          confirmed: true
+          source: loc`Critical hit: ${weapon?.name ?? loc`Damage`}`
         }),
         roll = await new Roll(plan.formula).evaluate(),
         injury = criticalInjuryResult(plan, roll.total - plan.damage);

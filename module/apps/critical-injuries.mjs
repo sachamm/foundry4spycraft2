@@ -246,12 +246,7 @@ export async function rollCriticalInjury(actor, options = {}) {
       fields: [
         { text: "id", label: loc`Unique injury event reference` },
         { text: "source", label: loc`Source / confirmed trigger` },
-        { number: "damage", label: loc`Damage actually suffered after defenses`, min: "0", step: "1" },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms this event directs the character to the Table of Ouch`
-        }
+        { number: "damage", label: loc`Damage actually suffered after defenses`, min: "0", step: "1" }
       ]
     });
     if (!input) return null;

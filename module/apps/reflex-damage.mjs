@@ -50,14 +50,13 @@ export async function checkReflexDamage(actor) {
       },
       {
         select: "succeeded",
-        label: loc`GC-confirmed save outcome`,
+        label: loc`Save outcome`,
         options: [
           ["", loc`Choose…`],
           ["true", loc`Succeeded`],
           ["false", loc`Failed`]
         ]
       },
-      { check: "confirmed", agreed: true, label: loc`The GC confirms these damage amounts and the outcome` },
       { check: "successHalves", label: loc`This source normally allows a successful save for half damage` },
       {
         note: loc`Uses the campaign policy and any Evasion context logged with the save. Apply other damage mitigation and health changes separately.`
@@ -79,7 +78,6 @@ export async function checkReflexDamage(actor) {
       damage: number("damage"),
       normalSuccessDamage: number("normalSuccessDamage"),
       succeeded: input.succeeded === "true" ? true : input.succeeded === "false" ? false : null,
-      confirmed: input.confirmed === true,
       successHalves: input.successHalves === true
     });
   } catch (error) {

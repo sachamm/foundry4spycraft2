@@ -36,8 +36,7 @@ export function pendingDamageSave(actor, eventId, { allowSettling = false } = {}
       kind: record.kind,
       currentDamage: record.before,
       newDamage: record.newDamage,
-      criticalHit: record.criticalHit,
-      confirmed: true
+      criticalHit: record.criticalHit
     }
   );
   if (
