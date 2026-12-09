@@ -98,11 +98,10 @@ export function combatStanceContent(actor) {
       ),
       raw(
         Object.values(COMBAT_STANCES).some(s => s.movementLimitFeet && actor.system.activeFeatNames?.includes(s.feat))
-          ? `<label>${loc`Total distance already moved this round (ft.; required for a stance with a movement cap)`} <input name="roundMovementFeet" type="number" min="${movement.feet}" step="any" value="${movement.feet}" /></label><label><input data-sc2-agreed name="roundMovementConfirmed" type="checkbox" /> ${loc`The GC confirms this total includes all movement earlier in this round`}</label>`
+          ? `<label>${loc`Total distance already moved this round (ft.; required for a stance with a movement cap)`} <input name="roundMovementFeet" type="number" min="${movement.feet}" step="any" value="${movement.feet}" /></label>`
           : ""
       ),
-      { check: "halfActionConfirmed", label: loc`Spend one half action to enter this stance`, required: true },
-      { check: "legalConfirmed", label: loc`This stance action is legal now`, agreed: true }
+      { check: "halfActionConfirmed", label: loc`Spend one half action to enter this stance`, required: true }
     ]
   });
 }
@@ -127,7 +126,6 @@ export async function declareCombatStance(actor, input = {}) {
       stanceMovementReviewPlan(stanceMovementSystem(actor), {
         combat: beforeCombat,
         totalFeet: total,
-        confirmed: input.roundMovementConfirmed,
         enteringStance: beforePlan.key
       });
     }
@@ -145,7 +143,6 @@ export async function declareCombatStance(actor, input = {}) {
         updates["system.stanceRoundMovement"] = stanceMovementReviewPlan(stanceMovementSystem(actor), {
           combat,
           totalFeet: total,
-          confirmed: input.roundMovementConfirmed,
           enteringStance: plan.key
         });
       }

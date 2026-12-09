@@ -71,13 +71,7 @@ export function strikingRows(actor) {
       s.name !== "Striking Stance" ||
       !textId(s.id) ||
       !Number.isFinite(t.stanceEnteredAt) ||
-      [
-        t.entryConfirmed,
-        t.alreadyInStanceConfirmed,
-        t.immediateConfirmed,
-        t.roundMovementConfirmed,
-        t.attackLegalConfirmed
-      ].some(v => v !== true) ||
+      [t.alreadyInStanceConfirmed, t.immediateConfirmed, t.roundMovementConfirmed].some(v => v !== true) ||
       typeof t.entryDescription !== "string" ||
       t.entryDescription.length > 300 ||
       t.movementAtTrigger?.key !== t.combat.id + ":" + t.combat.round ||
@@ -261,7 +255,7 @@ export async function takeStrikingAttack(actor, input = {}) {
     if (posted) return posted.current;
     throw Error(loc`This Striking reaction is already reserved or needs GC review; do not attack again.`);
   }
-  if (!Object.hasOwn(input, "entryConfirmed")) {
+  if (!Object.hasOwn(input, "alreadyInStanceConfirmed")) {
     const esc = foundry.utils.escapeHTML,
       history = strikingRows(actor);
     if (!history.length && combatStanceState(actor.system)?.key !== "striking") {
@@ -315,11 +309,6 @@ export async function takeStrikingAttack(actor, input = {}) {
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
         fieldsMarkup([
           {
-            check: "entryConfirmed",
-            label: loc`The GC confirms this opponent just moved from nonadjacent into an adjacent square`,
-            agreed: true
-          },
-          {
             check: "alreadyInStanceConfirmed",
             label: loc`Already in this Striking Stance on entry`
           },
@@ -331,11 +320,6 @@ export async function takeStrikingAttack(actor, input = {}) {
             check: "immediateConfirmed",
             label: loc`This immediately follows that entry, with no intervening action`,
             required: true
-          },
-          {
-            check: "attackLegalConfirmed",
-            label: loc`The GC confirms this melee final Standard Attack is legal against that opponent now`,
-            agreed: true
           },
           raw(`</div>`)
         ])

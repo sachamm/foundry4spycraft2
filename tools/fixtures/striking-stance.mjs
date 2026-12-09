@@ -73,10 +73,8 @@ export function actor() {
 export const input = patch => ({
   opponentUuid: "Actor.target",
   weaponId: "sword",
-  entryConfirmed: true,
   alreadyInStanceConfirmed: true,
   immediateConfirmed: true,
   roundMovementConfirmed: true,
-  attackLegalConfirmed: true,
   ...patch
 });

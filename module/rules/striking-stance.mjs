@@ -25,11 +25,9 @@ export function strikingTriggerPlan(
   combat,
   {
     activeCombatantId,
-    entryConfirmed = false,
     alreadyInStanceConfirmed = false,
     immediateConfirmed = false,
     roundMovementConfirmed = false,
-    attackLegalConfirmed = false,
     entryDescription = ""
   } = {}
 ) {
@@ -39,14 +37,12 @@ export function strikingTriggerPlan(
   if (!validOwnCountClock(combat) || typeof activeCombatantId !== "string" || !activeCombatantId)
     throw new Refusal(loc`Take the immediate Striking reaction in its started combat and active participant’s Count.`);
   if (
-    [entryConfirmed, alreadyInStanceConfirmed, immediateConfirmed, roundMovementConfirmed, attackLegalConfirmed].some(
-      v => v !== true
-    ) ||
+    [alreadyInStanceConfirmed, immediateConfirmed, roundMovementConfirmed].some(v => v !== true) ||
     typeof entryDescription !== "string" ||
     entryDescription.length > 300
   )
     throw new Refusal(
-      loc`The GC must confirm this opponent just entered adjacency while you were already in this stance, the immediate legal melee final attack and all completed round movement.`
+      loc`Confirm you were already in this stance, that this follows the entry at once, and all completed round movement.`
     );
   const movement = stanceMovementState(system, combat);
   if (movement.feet > 5)
@@ -60,11 +56,9 @@ export function strikingTriggerPlan(
     combat: structuredClone(combat),
     activeCombatantId,
     movementAtTrigger: { key: movement.key, feet: movement.feet },
-    entryConfirmed: true,
     alreadyInStanceConfirmed: true,
     immediateConfirmed: true,
     roundMovementConfirmed: true,
-    attackLegalConfirmed: true,
     entryDescription: entryDescription.trim()
   };
 }
