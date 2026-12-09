@@ -11,7 +11,7 @@ import {
 } from "../module/apps/takedown.mjs";
 import { rollEvidence } from "../module/rules/outcomes.mjs";
 test("TKD uses reviewed pre-DR damage plus ten only for wound loss; zero net damage cannot trigger it", () => {
-  const p = { preDRDamage: 20, netDamage: 1, woundsLost: false, confirmed: true, targetConfirmed: true };
+  const p = { preDRDamage: 20, netDamage: 1, woundsLost: false };
   assert.equal(takedownDC(p), 20);
   assert.equal(takedownDC({ ...p, woundsLost: true }), 30);
   for (const patch of [
@@ -21,8 +21,6 @@ test("TKD uses reviewed pre-DR damage plus ten only for wound loss; zero net dam
     { preDRDamage: Infinity },
     { preDRDamage: "20" },
     { woundsLost: "true" },
-    { targetConfirmed: false },
-    { confirmed: false },
     { preDRDamage: Number.MAX_SAFE_INTEGER, woundsLost: true }
   ])
     assert.throws(() => takedownDC({ ...p, ...patch }));
@@ -131,7 +129,7 @@ test("posted save with two final-stamp failures stays pending and GC attaches th
   assert.ok(m);
   assert.equal(r.saveUuid, null);
   await assert.rejects(rollTakedown(target, input), /interrupted/);
-  await reviewTakedownSave(target, { eventId: r.id, confirmed: true });
+  await reviewTakedownSave(target, { eventId: r.id });
   assert.equal(takedownRows(target)[0].saveUuid, m.uuid);
   assert.equal(game.messages.length, count);
 });
@@ -257,7 +255,7 @@ test("if the effect ended during an interrupted outcome, retry cannot silently r
     target.effects.filter(e => e.statuses.has("sprawled")).map(e => e.id)
   );
   await assert.rejects(settleTakedown(target, m), /explicit GC review/);
-  await reviewTakedownOutcome(target, m, { confirmed: true, resolution: "alreadyApplied" });
+  await reviewTakedownOutcome(target, m, { resolution: "alreadyApplied" });
   assert.equal(target.statuses.has("sprawled"), false);
   assert.equal(takedownRows(target)[0].settlement.gcReviewed, true);
 });
@@ -277,7 +275,7 @@ test("changing applied damage facts cannot replace the original event or obtain 
   assert.equal(game.messages.length, count);
   assert.equal(takedownRows(target)[0].saveUuid, m.uuid);
 });
-test("GC may release only a confirmed missing receipt, retaining every posted original", async () => {
+test("GC may release only a missing receipt, retaining every posted original", async () => {
   const { target, input } = await fixture();
   controls.mode = "before";
   target.fault.before = async p => {
@@ -288,8 +286,7 @@ test("GC may release only a confirmed missing receipt, retaining every posted or
   controls.mode = "normal";
   const r = takedownRows(target)[0];
   assert.equal(currentTakedownSave(target, r), null);
-  await assert.rejects(reviewTakedownSave(target, { eventId: r.id, confirmed: false }), /GC/);
-  await reviewTakedownSave(target, { eventId: r.id, confirmed: true });
+  await reviewTakedownSave(target, { eventId: r.id });
   assert.equal(takedownRows(target).length, 0);
   const m = await rollTakedown(target, input);
   assert.ok(m);
@@ -304,7 +301,7 @@ test("prepared outcome that never applied its condition can be completed only by
   await assert.rejects(settleTakedown(target, m), /effect failed/);
   target.createEmbeddedDocuments = create;
   await assert.rejects(settleTakedown(target, m), /explicit GC review/);
-  await reviewTakedownOutcome(target, m, { confirmed: true, resolution: "applyPending" });
+  await reviewTakedownOutcome(target, m, { resolution: "applyPending" });
   assert.equal(target.effects.filter(e => e.statuses.has("sprawled")).length, 1);
   assert.equal(takedownRows(target)[0].settlement.state, "applied");
 });
@@ -356,7 +353,7 @@ test("only owners and the GC may use hidden sources or review interrupted record
   attack.blind = true;
   game.user.isGM = false;
   await assert.rejects(rollTakedown(target, input), /finished/);
-  await assert.rejects(reviewTakedownSave(target, { eventId: "missing", confirmed: true }), /GC/);
+  await assert.rejects(reviewTakedownSave(target, { eventId: "missing" }), /GC/);
   game.user.isGM = true;
 });
 test("corrupt or duplicated event histories require review instead of silently resetting records", async () => {

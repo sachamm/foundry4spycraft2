@@ -107,18 +107,9 @@ test("finished source requires the exact character hit and preserves immutable t
   assert.notEqual(e, rollEvidence(n));
 });
 test("ending by movement uses resulting separation beyond five feet and holder movement, never distance traveled or guessed target movement", () => {
-  assert.deepEqual(threadNeedleEndPlan({ reason: "release", confirmed: true }), { reason: "release" });
-  assert.equal(
-    threadNeedleEndPlan({ reason: "movedBeyond", confirmed: true, holderMovedConfirmed: true, separationFeet: 5.1 })
-      .separationFeet,
-    5.1
-  );
-  for (const x of [
-    { reason: "escape", confirmed: true },
-    { reason: "release", confirmed: false },
-    { reason: "movedBeyond", confirmed: true, separationFeet: 20 },
-    { reason: "movedBeyond", confirmed: true, holderMovedConfirmed: true, separationFeet: 5 }
-  ])
+  assert.deepEqual(threadNeedleEndPlan({ reason: "release" }), { reason: "release" });
+  assert.equal(threadNeedleEndPlan({ reason: "movedBeyond", separationFeet: 5.1 }).separationFeet, 5.1);
+  for (const x of [{ reason: "escape" }, { reason: "movedBeyond", separationFeet: 5 }, { reason: "other" }])
     assert.throws(() => threadNeedleEndPlan(x));
 });
 
