@@ -2088,7 +2088,6 @@
   },
   "Text": {
    "AdvanceTheClockEachCombatRound_07owtjr": "Advance the clock each combat round",
-   "AllowPCOwnersToTickTheir_1pd9t80": "Allow PC owners to tick their own Possession, feat and contact approvals. Each change logs its author; separate from Trust the table and relay.",
    "AltGOpensTheGCConsole_1mzfhnr": "Alt+G opens the GC Console as a window beside the chat log, instead of in the chat's place in the sidebar.",
    "ApplyLoggedTable52Modifiers_1m5g8d4": "Apply logged Table 5.2 modifiers to Initiative Counts when each combat round ends (p.324).",
    "ApplyPlayersRequestsWithoutAsking_1mikvyn": "Apply players' requests without asking",
@@ -2107,6 +2106,7 @@
    "GCBoostOnYourNewestNPC_1s8rmb9": "GC boost on your newest NPC card",
    "GCConsoleInItsOwnWindow_10c5eh9": "GC Console in its own window",
    "HowLongARequestCardWaits_05uczmj": "How long a request card waits for Allow before it expires. The player's client waits ten seconds longer.",
+   "LetPCOwnersTickTheirOwn_0i8fg2k": "Let PC owners tick their own Possession, feat and contact approvals. Each change logs its author. Grants no GC tools; separate from Trust the table.",
    "Limited_0wcwj7p": "Limited",
    "MarkEveryCombatantFlatFootedWhen_0s3oiwj": "Mark every combatant flat-footed when a combat begins (p.323). It clears by itself as each character’s turn begins or when the character is hit.",
    "MobAttackForTheActingNPC_15nyfm7": "Mob attack for the acting NPC's group",
@@ -2146,7 +2146,7 @@
    "TellMeWhenItIsMy_07okadi": "Tell me when it is my turn",
    "TimeToAnswerAPlayerS_1cty95o": "Time to answer a player's request (seconds)",
    "TrustTheTable_1koylua": "Trust the table",
-   "WhenAPlayerAffectsAnUnowned_1eggoxq": "When a player affects an unowned character, the GC's client applies it. Off: each waits for Allow. On: only mismatched or third-party requests wait.",
+   "WhenAPlayerHitsOrTreats_1kkhm4y": "When a player hits or treats a character they don't own, the GC's screen applies it. Off: each waits for Allow. On: only raised damage or others' cards wait.",
    "WhenAppliedDamageCostsACombatant_0u1z8xn": "When applied damage costs a combatant wounds, the matching end-of-round Initiative change is logged for you.",
    "WhenOffPlayersStillSetTimers_0seh8gb": "When off, players still set timers and see the time each has left, but not the time of day.",
    "WhenOnPlayersSeeAnNPC_0dj6bah": "When on, players see an NPC's Defense as they resolve an attack; when off, the card says only hit or miss."
