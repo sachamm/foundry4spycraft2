@@ -9,6 +9,7 @@
  *                            Fake Out (Brawling Moves)
  */
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
+import { fieldsMarkup } from "../dialog-fields.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 
 /** The character's standard unarmed damage as a formula, e.g. "1d4+2". */
@@ -97,11 +98,27 @@ rollPipeline.register({
       {
         at: 206,
         html: owned.length
-          ? `<details><summary>${loc`Unarmed trick on this check`}</summary><label>${loc`Trick`} <select name="skillTrick"><option value="">${loc`None`}</option>${owned
-              .map(([k, d]) => `<option value="${k}">${d.name} (${d.feat})</option>`)
-              .join(
-                ""
-              )}</select></label>${owned.some(([k]) => k === "clobber") ? `<label><input name="skillTrickTwoHanded" type="checkbox" /> ${loc`Clobber: my readied melee weapon is 2-handed (−4 instead of −2)`}</label>` : ""}${owned.some(([k]) => k === "mudInYourEye") ? `<label><input name="skillTrickOnceConfirmed" type="checkbox" /> ${loc`Mud in Your Eye: not yet used against this opponent this combat`}</label>` : ""}</details>`
+          ? fieldsMarkup([
+              {
+                details: loc`Unarmed trick on this check`,
+                fields: [
+                  {
+                    select: "skillTrick",
+                    label: loc`Trick`,
+                    blank: loc`None`,
+                    options: owned.map(([k, d]) => [k, `${d.name} (${d.feat})`])
+                  },
+                  owned.some(([k]) => k === "clobber") && {
+                    check: "skillTrickTwoHanded",
+                    label: loc`Clobber: my readied melee weapon is 2-handed (−4 instead of −2)`
+                  },
+                  owned.some(([k]) => k === "mudInYourEye") && {
+                    check: "skillTrickOnceConfirmed",
+                    label: loc`Mud in Your Eye: not yet used against this opponent this combat`
+                  }
+                ]
+              }
+            ])
           : ""
       }
     ];

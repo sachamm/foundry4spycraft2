@@ -11,6 +11,7 @@ import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { LOCAL_HERO_OPPOSITION_SKILLS, TERRAIN_TYPES } from "../../rules/terrain.mjs";
 import { TRACKING_SURFACES } from "../../rules/tracking.mjs";
 import { attributeCollapsePlan } from "../../rules/attributes.mjs";
+import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { loc } from "../../i18n.mjs";
 
 /** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
@@ -18,9 +19,45 @@ const parts = [
   [10, () => `<div class="spycraft2-roll-options">`],
   [
     20,
-    ({ actor, key }) =>
+    ({ key }) =>
       key === "athletics"
-        ? `<details><summary>${loc`Grapple proficiency and Size`}</summary><fieldset><legend>${loc`Opposed Athletics (pp.347,357)`}</legend><label>${loc`Applicable proficiency`} <select name="grappleProficient"><option value="">${loc`Choose for this Grapple`}</option><option value="true">${loc`Proficient`}</option><option value="false">${loc`Not proficient: two full actions, error +2`}</option></select></label><label>${loc`My Size categories minus opponent Size categories`} <input name="grappleSizeDifference" type="number" step="1" min="-20" max="20" value="0" /></label><label><input data-sc2-agreed name="grappleContextConfirmed" type="checkbox" /> ${loc`The GC confirms the participants, applicable proficiency and Size difference`}</label><p>${loc`Each larger participant gains +4 per Size category on their own check. This check uses Grasp and Armor Check Penalty; static-restraint Escape has separate rules.`}</p></fieldset></details>`
+        ? fieldsMarkup([
+            {
+              details: loc`Grapple proficiency and Size`,
+              fields: [
+                {
+                  fieldset: loc`Opposed Athletics (pp.347,357)`,
+                  fields: [
+                    {
+                      select: "grappleProficient",
+                      label: loc`Applicable proficiency`,
+                      blank: loc`Choose for this Grapple`,
+                      options: [
+                        ["true", loc`Proficient`],
+                        ["false", loc`Not proficient: two full actions, error +2`]
+                      ]
+                    },
+                    {
+                      number: "grappleSizeDifference",
+                      label: loc`My Size categories minus opponent Size categories`,
+                      step: 1,
+                      min: -20,
+                      max: 20,
+                      value: 0
+                    },
+                    {
+                      check: "grappleContextConfirmed",
+                      agreed: true,
+                      label: loc`The GC confirms the participants, applicable proficiency and Size difference`
+                    },
+                    {
+                      note: loc`Each larger participant gains +4 per Size category on their own check. This check uses Grasp and Armor Check Penalty; static-restraint Escape has separate rules.`
+                    }
+                  ]
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -68,7 +105,24 @@ const parts = [
     120,
     ({ actor, key }) =>
       key === "analysis" && actor.system.activeFeatNames?.some(n => ["Forensic Genius", "Tracking Mastery"].includes(n))
-        ? `<fieldset><legend>${loc`Complex Analysis challenge count`}</legend><label><input type="checkbox" name="complexAnalysisTask" /> ${loc`Declare an unrecorded Complex Analysis Task`}</label><label>${loc`GC’s unmodified number of Challenges`} <input name="analysisBaseChallenges" data-sc2-required-when="complexAnalysisTask=on;analysisTaskId=" type="number" min="2" step="1" /></label><p>${loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected logged task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`}</p></fieldset>`
+        ? fieldsMarkup([
+            {
+              fieldset: loc`Complex Analysis challenge count`,
+              fields: [
+                { check: "complexAnalysisTask", label: loc`Declare an unrecorded Complex Analysis Task` },
+                {
+                  number: "analysisBaseChallenges",
+                  label: loc`GC’s unmodified number of Challenges`,
+                  requiredWhen: "complexAnalysisTask=on;analysisTaskId=",
+                  min: 2,
+                  step: 1
+                },
+                {
+                  note: loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected logged task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -127,9 +181,73 @@ const parts = [
   ],
   [
     200,
-    ({ actor, esc, key }) =>
+    ({ actor, key }) =>
       ["intimidate", "resolve"].includes(key)
-        ? `<details><summary>${loc`Threaten action / response (pp.180,361)`}</summary><p>${loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above. These are opposed checks with Hearing and Language tags; taking 10/20 is unavailable. The GC resolves the opposed outcome, stress/fright and next-attack effects.`}</p><label>${loc`Opposing character name`} <input name="threatenOpponentName" maxlength="200" /></label><label><input name="threatenOpponentConfirmed" type="checkbox" /> ${loc`The named character is my opponent`}</label><label><input data-sc2-agreed name="threatenContextConfirmed" type="checkbox" /> ${loc`The GC confirms these Threaten circumstances and participants`}</label><label>${loc`Held/readied ranged weapon for CQB benefits`} <select name="threatenWeaponId"><option value="">${loc`None`}</option>${(actor.system.readiedRangedWeapons ?? []).map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join("")}</select></label>${key === "intimidate" ? `<label>${loc`Measured target distance (ft.)`} <input name="threatenDistanceFeet" type="number" min="0" step="any" /></label><label>${loc`Vitality lost to my attacks`} <input name="threatenVitalityLoss" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost to my attacks`} <input name="threatenWoundLoss" type="number" min="0" step="1" value="0" /></label><label><input data-sc2-agreed name="threatenInjuryFromYourAttacksConfirmed" type="checkbox" /> ${loc`The GC confirms these losses were caused by my attacks`}</label>${actor.system.activeFeatNames?.includes("Spirit Moves") ? `<label><input name="threatenOneWarning" type="checkbox" /> ${loc`One Warning (Spirit Moves): Threaten an uninjured target, once per opponent per combat`}</label>` : ""}<p>${loc`The target must have lost 5 vitality or 1 wound to your attacks. CQB Mastery waives this requirement while you hold a readied ranged weapon. Glint of Madness waives it without requiring a weapon. Use your own Initiative Count.`}</p>` : `<label><input data-sc2-agreed name="threatenIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this responds to a legal incoming Threaten action, including the attacker’s CQB Range and prior-injury requirement or exception`}</label>`}</details>`
+        ? fieldsMarkup([
+            {
+              details: loc`Threaten action / response (pp.180,361)`,
+              fields: [
+                {
+                  note: loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above. These are opposed checks with Hearing and Language tags; taking 10/20 is unavailable. The GC resolves the opposed outcome, stress/fright and next-attack effects.`
+                },
+                { text: "threatenOpponentName", label: loc`Opposing character name`, maxlength: 200 },
+                { check: "threatenOpponentConfirmed", label: loc`The named character is my opponent` },
+                {
+                  check: "threatenContextConfirmed",
+                  agreed: true,
+                  label: loc`The GC confirms these Threaten circumstances and participants`
+                },
+                {
+                  select: "threatenWeaponId",
+                  label: loc`Held/readied ranged weapon for CQB benefits`,
+                  blank: loc`None`,
+                  options: (actor.system.readiedRangedWeapons ?? []).map(w => [w.id, w.name])
+                },
+                ...(key === "intimidate"
+                  ? [
+                      {
+                        number: "threatenDistanceFeet",
+                        label: loc`Measured target distance (ft.)`,
+                        min: 0,
+                        step: "any"
+                      },
+                      {
+                        number: "threatenVitalityLoss",
+                        label: loc`Vitality lost to my attacks`,
+                        min: 0,
+                        step: 1,
+                        value: 0
+                      },
+                      {
+                        number: "threatenWoundLoss",
+                        label: loc`Wounds lost to my attacks`,
+                        min: 0,
+                        step: 1,
+                        value: 0
+                      },
+                      {
+                        check: "threatenInjuryFromYourAttacksConfirmed",
+                        agreed: true,
+                        label: loc`The GC confirms these losses were caused by my attacks`
+                      },
+                      actor.system.activeFeatNames?.includes("Spirit Moves") && {
+                        check: "threatenOneWarning",
+                        label: loc`One Warning (Spirit Moves): Threaten an uninjured target, once per opponent per combat`
+                      },
+                      {
+                        note: loc`The target must have lost 5 vitality or 1 wound to your attacks. CQB Mastery waives this requirement while you hold a readied ranged weapon. Glint of Madness waives it without requiring a weapon. Use your own Initiative Count.`
+                      }
+                    ]
+                  : [
+                      {
+                        check: "threatenIncomingLegalConfirmed",
+                        agreed: true,
+                        label: loc`The GC confirms this responds to a legal incoming Threaten action, including the attacker’s CQB Range and prior-injury requirement or exception`
+                      }
+                    ])
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -163,7 +281,30 @@ const parts = [
     380,
     ({ key }) =>
       key === "sneak"
-        ? `<details><summary>${loc`Included Hide ground movement`}</summary><p>${loc`For a rolled Sneak/Hide check. This includes the ground movement check modifier and separate error increase. Ghost Basics doubles the included current-Speed allowance. Resolve other movement modes separately.`}</p><label><input name="hideMovement" type="checkbox" /> ${loc`Declare movement included in this Hide action`}</label><label>${loc`Counted movement (ft.)`} <input name="hideDistanceFeet" type="number" min="0" step="any" value="0" /></label><label><input name="hideAdjacentThreat" type="checkbox" /> ${loc`Starting adjacent to a threatening opponent`}</label><label><input name="hidePassesThreat" type="checkbox" /> ${loc`Continuing after entering threatening adjacency`}</label><label><input data-sc2-agreed name="hideRouteConfirmed" type="checkbox" /> ${loc`The GC confirms this ordinary ground route, counted distance and terrain costs; no balancing, climbing, swimming or water entry/exit`}</label><label><input data-sc2-agreed name="hideActionConfirmed" type="checkbox" /> ${loc`I take the legal action required for this Hide check (normally one full action)`}</label></details>`
+        ? fieldsMarkup([
+            {
+              details: loc`Included Hide ground movement`,
+              fields: [
+                {
+                  note: loc`For a rolled Sneak/Hide check. This includes the ground movement check modifier and separate error increase. Ghost Basics doubles the included current-Speed allowance. Resolve other movement modes separately.`
+                },
+                { check: "hideMovement", label: loc`Declare movement included in this Hide action` },
+                { number: "hideDistanceFeet", label: loc`Counted movement (ft.)`, min: 0, step: "any", value: 0 },
+                { check: "hideAdjacentThreat", label: loc`Starting adjacent to a threatening opponent` },
+                { check: "hidePassesThreat", label: loc`Continuing after entering threatening adjacency` },
+                {
+                  check: "hideRouteConfirmed",
+                  agreed: true,
+                  label: loc`The GC confirms this ordinary ground route, counted distance and terrain costs; no balancing, climbing, swimming or water entry/exit`
+                },
+                {
+                  check: "hideActionConfirmed",
+                  agreed: true,
+                  label: loc`I take the legal action required for this Hide check (normally one full action)`
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -175,7 +316,30 @@ const parts = [
     400,
     ({ actor, key }) =>
       key === "sneak" && actor.system.activeFeatNames?.includes("Ghost Basics")
-        ? `<details><summary>${loc`Ghost Basics Hide targets`}</summary><p>${loc`Only Sneak/Hide. Normal strongest-positive synergy stacking applies.`}</p><label>${loc`Hide target type`} <select name="ghostHideTargetKind"><option value="">${loc`No Ghost Basics target synergy`}</option><option value="sensor">${loc`Security sensor`}</option><option value="living">${loc`Living opponent`}</option><option value="both">${loc`Both security sensors and living opponents`}</option></select></label><label>${loc`Sensor / living opponent`} <input name="ghostHideTargetName" maxlength="200" /></label><label><input data-sc2-agreed name="ghostHideConfirmed" type="checkbox" /> ${loc`The GC confirms this Hide check evades the named target types`}</label></details>`
+        ? fieldsMarkup([
+            {
+              details: loc`Ghost Basics Hide targets`,
+              fields: [
+                { note: loc`Only Sneak/Hide. Normal strongest-positive synergy stacking applies.` },
+                {
+                  select: "ghostHideTargetKind",
+                  label: loc`Hide target type`,
+                  blank: loc`No Ghost Basics target synergy`,
+                  options: [
+                    ["sensor", loc`Security sensor`],
+                    ["living", loc`Living opponent`],
+                    ["both", loc`Both security sensors and living opponents`]
+                  ]
+                },
+                { text: "ghostHideTargetName", label: loc`Sensor / living opponent`, maxlength: 200 },
+                {
+                  check: "ghostHideConfirmed",
+                  agreed: true,
+                  label: loc`The GC confirms this Hide check evades the named target types`
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -202,7 +366,16 @@ const parts = [
     440,
     ({ actor, key }) =>
       key === "impress" && actor.system.activeFeatNames?.includes("Professional Driver - Closed Course")
-        ? `<fieldset><legend>${loc`Professional Driver — Closed Course`}</legend><label><input type="checkbox" name="closedCourseSeesYou" /> ${loc`The target has line of sight to you`}</label><label><input type="checkbox" name="closedCourseSeesVehicle" /> ${loc`The target has line of sight to your vehicle`}</label><p>${loc`Both are required for Acrobatics or Drive synergy (p.193).`}</p></fieldset>`
+        ? fieldsMarkup([
+            {
+              fieldset: loc`Professional Driver — Closed Course`,
+              fields: [
+                { check: "closedCourseSeesYou", label: loc`The target has line of sight to you` },
+                { check: "closedCourseSeesVehicle", label: loc`The target has line of sight to your vehicle` },
+                { note: loc`Both are required for Acrobatics or Drive synergy (p.193).` }
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -286,16 +459,27 @@ const parts = [
   ],
   [
     550,
-    ({ actor, esc, key }) =>
+    ({ actor, key }) =>
       key === "networking"
-        ? `<label>${loc`Contact being called`} <select name="contactName"><option value="">${loc`Unspecified / not a Contact check`}</option>${(
-            actor.system.contacts ?? []
-          )
-            .filter(c => c.name?.trim())
-            .map(c => `<option value="${esc(c.name)}">${esc(c.name)}</option>`)
-            .join(
-              ""
-            )}</select></label><label>${loc`Current mission Threat Level (for the selected Contact check)`} <input name="contactThreatLevel" data-sc2-required-when="check=contact;contactName!=" type="number" min="1" max="20" step="1" /></label><p>${loc`For a contact feat’s initial associate, select their uniquely named Training record and configure that feat’s primary contact and GC-approved theme.`}</p>`
+        ? fieldsMarkup([
+            {
+              select: "contactName",
+              label: loc`Contact being called`,
+              blank: loc`Unspecified / not a Contact check`,
+              options: (actor.system.contacts ?? []).filter(c => c.name?.trim()).map(c => [c.name, c.name])
+            },
+            {
+              number: "contactThreatLevel",
+              label: loc`Current mission Threat Level (for the selected Contact check)`,
+              requiredWhen: "check=contact;contactName!=",
+              min: 1,
+              max: 20,
+              step: 1
+            },
+            {
+              note: loc`For a contact feat’s initial associate, select their uniquely named Training record and configure that feat’s primary contact and GC-approved theme.`
+            }
+          ])
         : ""
   ],
   [
@@ -353,7 +537,41 @@ const parts = [
     610,
     ({ actor, key }) =>
       key === "impress" && actor.system.activeFeatNames?.includes("Charmer")
-        ? `<fieldset><legend>${loc`Charmer — Influence timing (p.202)`}</legend><label><input type="checkbox" name="charmer" /> ${loc`Use Charmer`}</label><label>${loc`NPC name`} <input type="text" name="charmerTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="charmerDisposition"><option value="">${loc`Choose disposition`}</option><option value="neutral">${loc`Neutral`}</option><option value="intrigued">${loc`Intrigued`}</option><option value="friendly">${loc`Friendly`}</option></select></label><label>${loc`Influence duration`} <select name="charmerDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input data-sc2-agreed="charmer=on" type="checkbox" name="charmerNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
+        ? fieldsMarkup([
+            {
+              fieldset: loc`Charmer — Influence timing (p.202)`,
+              fields: [
+                { check: "charmer", label: loc`Use Charmer` },
+                { text: "charmerTarget", label: loc`NPC name`, maxlength: 200 },
+                {
+                  select: "charmerDisposition",
+                  label: loc`Disposition toward you`,
+                  blank: loc`Choose disposition`,
+                  options: [
+                    ["neutral", loc`Neutral`],
+                    ["intrigued", loc`Intrigued`],
+                    ["friendly", loc`Friendly`]
+                  ]
+                },
+                {
+                  select: "charmerDuration",
+                  label: loc`Influence duration`,
+                  options: [
+                    ["quick", loc`Quick: scene benefit (normally 1 minute)`],
+                    ["slow", loc`Slow: mission benefit (normally 10 minutes)`]
+                  ]
+                },
+                {
+                  check: "charmerNPCConfirmed",
+                  agreed: "charmer=on",
+                  label: loc`GC confirms this named NPC and their disposition toward me`
+                },
+                {
+                  note: loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -365,7 +583,41 @@ const parts = [
     630,
     ({ actor, key }) =>
       key === "impress" && actor.system.activeFeatNames?.includes("Hard Core")
-        ? `<fieldset><legend>${loc`Hard Core — Influence timing (p.203)`}</legend><label><input type="checkbox" name="hardCore" /> ${loc`Use Hard Core`}</label><label>${loc`NPC name`} <input type="text" name="hardCoreTarget" maxlength="200" /></label><label>${loc`Disposition toward you`} <select name="hardCoreDisposition"><option value="">${loc`Choose disposition`}</option><option value="aloof">${loc`Aloof`}</option><option value="unfriendly">${loc`Unfriendly`}</option><option value="hostile">${loc`Hostile`}</option></select></label><label>${loc`Influence duration`} <select name="influenceDuration"><option value="quick">${loc`Quick: scene benefit (normally 1 minute)`}</option><option value="slow">${loc`Slow: mission benefit (normally 10 minutes)`}</option></select></label><label><input data-sc2-agreed="hardCore=on" type="checkbox" name="hardCoreNPCConfirmed" /> ${loc`GC confirms this named NPC and their disposition toward me`}</label><p>${loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`}</p></fieldset>`
+        ? fieldsMarkup([
+            {
+              fieldset: loc`Hard Core — Influence timing (p.203)`,
+              fields: [
+                { check: "hardCore", label: loc`Use Hard Core` },
+                { text: "hardCoreTarget", label: loc`NPC name`, maxlength: 200 },
+                {
+                  select: "hardCoreDisposition",
+                  label: loc`Disposition toward you`,
+                  blank: loc`Choose disposition`,
+                  options: [
+                    ["aloof", loc`Aloof`],
+                    ["unfriendly", loc`Unfriendly`],
+                    ["hostile", loc`Hostile`]
+                  ]
+                },
+                {
+                  select: "influenceDuration",
+                  label: loc`Influence duration`,
+                  options: [
+                    ["quick", loc`Quick: scene benefit (normally 1 minute)`],
+                    ["slow", loc`Slow: mission benefit (normally 10 minutes)`]
+                  ]
+                },
+                {
+                  check: "hardCoreNPCConfirmed",
+                  agreed: "hardCore=on",
+                  label: loc`GC confirms this named NPC and their disposition toward me`
+                },
+                {
+                  note: loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -377,21 +629,77 @@ const parts = [
     650,
     ({ actor }) =>
       actor.system.activeFeatNames?.includes("One Hand on the Wheel")
-        ? `<fieldset><legend>${loc`One Hand on the Wheel`}</legend><label><input type="checkbox" name="wheelFreeManeuver" /> ${loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`}</label><label><input data-sc2-agreed="wheelFreeManeuver=on" type="checkbox" name="wheelFreeActionConfirmed" /> ${loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`}</label></fieldset>`
+        ? fieldsMarkup([
+            {
+              fieldset: loc`One Hand on the Wheel`,
+              fields: [
+                {
+                  check: "wheelFreeManeuver",
+                  label: loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`
+                },
+                {
+                  check: "wheelFreeActionConfirmed",
+                  agreed: "wheelFreeManeuver=on",
+                  label: loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
     660,
-    () => `
-            <label>${loc`Time reduction (one source, p.102)`} <select name="timingReduction"><option value="auto">${loc`Choose fastest available (review minima for variable times)`}</option><option value="none">${loc`No reduction`}</option><option value="take10">${loc`Normal-time take 10 (class ability / forte)`}</option><option value="falseStart">${loc`False Start (take 20)`}</option><option value="professional">${loc`Mark of a Professional (unopposed)`}</option><option value="class">${loc`Applicable class time reduction`}</option><option value="ambushMastery">${loc`Ambush Mastery (quick ambush; error +2)`}</option><option value="ambushSupremacy">${loc`Ambush Supremacy (slow ambush; error +2)`}</option><option value="irresistible">${loc`Simply Irresistible (Impress/Networking)`}</option><option value="contactMission">${loc`Lower-Threat mission Contact time`}</option><option value="contactFeat">${loc`Initial contact feat (chosen contact)`}</option><option value="charmer">${loc`Charmer (confirmed Influence NPC)`}</option><option value="hardCore">${loc`Hard Core (confirmed Influence NPC)`}</option><option value="solution">${loc`10-Second Solution (declare below)`}</option><option value="questionsI">${loc`All the Right Questions I (Field Analyst 3; error +1)`}</option><option value="questionsII">${loc`All the Right Questions II (Field Analyst 7; error +2)`}</option></select></label>
-            <label><input type="checkbox" name="unopposed" /> ${loc`Unopposed check`}</label>
-            `
+    () =>
+      fieldsMarkup([
+        {
+          select: "timingReduction",
+          label: loc`Time reduction (one source, p.102)`,
+          options: [
+            ["auto", loc`Choose fastest available (review minima for variable times)`],
+            ["none", loc`No reduction`],
+            ["take10", loc`Normal-time take 10 (class ability / forte)`],
+            ["falseStart", loc`False Start (take 20)`],
+            ["professional", loc`Mark of a Professional (unopposed)`],
+            ["class", loc`Applicable class time reduction`],
+            ["ambushMastery", loc`Ambush Mastery (quick ambush; error +2)`],
+            ["ambushSupremacy", loc`Ambush Supremacy (slow ambush; error +2)`],
+            ["irresistible", loc`Simply Irresistible (Impress/Networking)`],
+            ["contactMission", loc`Lower-Threat mission Contact time`],
+            ["contactFeat", loc`Initial contact feat (chosen contact)`],
+            ["charmer", loc`Charmer (confirmed Influence NPC)`],
+            ["hardCore", loc`Hard Core (confirmed Influence NPC)`],
+            ["solution", loc`10-Second Solution (declare below)`],
+            ["questionsI", loc`All the Right Questions I (Field Analyst 3; error +1)`],
+            ["questionsII", loc`All the Right Questions II (Field Analyst 7; error +2)`]
+          ]
+        },
+        { check: "unopposed", label: loc`Unopposed check` }
+      ])
   ],
   [
     670,
     ({ actor }) =>
       actor.system.activeFeatNames?.some(n => ["Always Get Your Man", "Escape and Evasion Training"].includes(n))
-        ? `<label>${loc`Role for this manhunt check`} <select name="manhuntRole"><option value="">${loc`Not a manhunt`}</option><option value="predator">${loc`Predator`}</option><option value="prey">${loc`Prey`}</option></select></label><label>${loc`Role for this chase Maneuver`} <select name="chaseRole"><option value="">${loc`Not a chase Maneuver`}</option><option value="predator">${loc`Predator`}</option><option value="prey">${loc`Prey`}</option></select></label>`
+        ? fieldsMarkup([
+            {
+              select: "manhuntRole",
+              label: loc`Role for this manhunt check`,
+              blank: loc`Not a manhunt`,
+              options: [
+                ["predator", loc`Predator`],
+                ["prey", loc`Prey`]
+              ]
+            },
+            {
+              select: "chaseRole",
+              label: loc`Role for this chase Maneuver`,
+              blank: loc`Not a chase Maneuver`,
+              options: [
+                ["predator", loc`Predator`],
+                ["prey", loc`Prey`]
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -404,7 +712,20 @@ const parts = [
     690,
     ({ actor, key }) =>
       key === "bluff" && actor.system.activeFeatNames?.includes("Superior Documentation")
-        ? `<fieldset><legend>${loc`Superior Documentation`}</legend><label><input name="usingCoverIdentity" type="checkbox" /> ${loc`Use the +1 gear bonus while using a cover identity`}</label><label>${loc`Cover identity name`} <input name="coverIdentityName" maxlength="200" /></label><label><input data-sc2-agreed="usingCoverIdentity=on" name="coverIdentityConfirmed" type="checkbox" /> ${loc`The GC confirms I am using this cover identity for this Bluff check`}</label></fieldset>`
+        ? fieldsMarkup([
+            {
+              fieldset: loc`Superior Documentation`,
+              fields: [
+                { check: "usingCoverIdentity", label: loc`Use the +1 gear bonus while using a cover identity` },
+                { text: "coverIdentityName", label: loc`Cover identity name`, maxlength: 200 },
+                {
+                  check: "coverIdentityConfirmed",
+                  agreed: "usingCoverIdentity=on",
+                  label: loc`The GC confirms I am using this cover identity for this Bluff check`
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
@@ -416,7 +737,20 @@ const parts = [
     710,
     ({ actor, key }) =>
       ["sleightOfHand", "sneak"].includes(key) && actor.system.activeFeatNames?.includes("Bug Basics")
-        ? `<fieldset><legend>${loc`Bug Basics — Stash Item only`}</legend><label><input name="concealingBug" type="checkbox" /> ${loc`Use the +2 gear bonus to conceal a bug`}</label><label>${loc`Bug name`} <input name="bugName" maxlength="200" /></label><label><input data-sc2-agreed="concealingBug=on" name="bugConcealmentConfirmed" type="checkbox" /> ${loc`The GC confirms this Stash Item check conceals this bug`}</label></fieldset>`
+        ? fieldsMarkup([
+            {
+              fieldset: loc`Bug Basics — Stash Item only`,
+              fields: [
+                { check: "concealingBug", label: loc`Use the +2 gear bonus to conceal a bug` },
+                { text: "bugName", label: loc`Bug name`, maxlength: 200 },
+                {
+                  check: "bugConcealmentConfirmed",
+                  agreed: "concealingBug=on",
+                  label: loc`The GC confirms this Stash Item check conceals this bug`
+                }
+              ]
+            }
+          ])
         : ""
   ],
   [
