@@ -40,7 +40,7 @@ registerActorPrompts({
         <label><input type="checkbox" name="atStartOfInitiative" /> ${loc`Completing: this is the start of my next initiative`}</label>
         <label><input type="checkbox" name="notTargeted" /> ${loc`Completing: no attack targeted me since Refresh began, including misses`}</label>
         <label>${loc`Recover`} <select name="resource"><option value="vitality">${loc`One action die’s result in vitality`}</option><option value="wounds">${loc`2 wounds`}</option></select></label>
-        <p>${loc`Begin with no conditions. Complete at the start of your next initiative. The GC confirms action timing. Attack targeting is confirmed manually, including attacks made outside this system.`}</p></div>`
+        <p>${loc`Start with no conditions; this completes at the start of your next Initiative. The GC confirms timing and any attacks targeted, including ones made off-system.`}</p></div>`
     }),
   "action-dice.boostDefenseWithActionDie": (actor, { validate, roundStart }) =>
     systemDialog.input({
@@ -131,7 +131,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Base mission XP gains 25 per awarded action die, capped at 25 × Career Level. Multiply that combined base by the lower of Career Level and Threat Level. Current award count: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
+            note: loc`Base mission XP +25 per awarded action die (at most 25 × Career Level), times the lower of Career Level and Threat Level. Awards so far: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
           },
           raw(
             `<label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label>`

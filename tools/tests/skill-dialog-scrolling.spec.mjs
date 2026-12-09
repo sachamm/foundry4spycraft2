@@ -3360,7 +3360,7 @@ test("Gripping Stance entry and its ranged-exit explanation remain reachable at7
     await declareCombatStance(source);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("gripping");
-    await expect(page.locator("body")).toContainText("use a two-handed weapon in one hand, with −2 on attack checks");
+    await expect(page.locator("body")).toContainText("wield a two-handed weapon in one hand at −2 to attack");
     await expect(page.locator("[name=roundMovementFeet]")).toHaveCount(0);
     for (const name of ["halfActionConfirmed", "legalConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
@@ -4094,7 +4094,7 @@ test("earned Menacing stance entry exposes its fixed stress rule with reachable 
     await declareCombatStance(a);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("menacing");
-    await expect(page.locator("body")).toContainText("additional 2 stress");
+    await expect(page.locator("body")).toContainText("adds 2 stress damage");
     await expect(page.locator("[name=roundMovementFeet]")).toHaveCount(0);
     for (const key of ["halfActionConfirmed", "legalConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
@@ -4191,7 +4191,7 @@ test("earned Driving stance exposes push, blocked damage and follow rules with o
     await declareCombatStance(a);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("driving");
-    await expect(page.locator("body")).toContainText("occupied or blocked destination causes 1d4 subdual");
+    await expect(page.locator("body")).toContainText("1d4 subdual if blocked");
     for (const name of ["halfActionConfirmed", "legalConfirmed"]) {
       await page.locator("[name=" + name + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + name + "]").check();
@@ -4323,7 +4323,7 @@ test("Power entry exposes ten-foot round cap and explicit first legacy Count inc
     await declareCombatStance(a);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("power");
-    await expect(page.locator("body")).toContainText("at most 10 ft. movement");
+    await expect(page.locator("body")).toContainText("10 ft. of movement a round at most");
     await expect(page.locator("[name=powerCountConfirmed]")).toHaveCount(1);
     await page.locator("[name=roundMovementFeet]").fill("10");
     for (const key of ["powerCountConfirmed", "roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
