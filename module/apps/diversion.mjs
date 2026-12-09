@@ -28,18 +28,7 @@ export function diversionContent(key, actor) {
           label: acting ? loc`Opponent` : loc`The diverting opponent`,
           blank: loc`Choose`,
           options
-        },
-        acting
-          ? {
-              check: "diversionSightConfirmed",
-              agreed: true,
-              label: loc`The GC confirms we can see each other`
-            }
-          : {
-              check: "diversionIncomingLegalConfirmed",
-              agreed: true,
-              label: loc`The GC confirms this answers a legal incoming Diversion`
-            }
+        }
       ]
     }
   ]);

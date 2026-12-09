@@ -44,11 +44,6 @@ const fieldSections = {
                     value: 0
                   },
                   {
-                    check: "grappleContextConfirmed",
-                    agreed: true,
-                    label: loc`The GC confirms the participants, applicable proficiency and Size difference`
-                  },
-                  {
                     note: loc`Each larger participant gets +4 per Size category on their own check, which uses Grasp and Armor Check Penalty. Escaping static restraints has its own rules.`
                   }
                 ]

@@ -334,13 +334,7 @@ export function grappleAllowed(difference) {
 export function grappleOpeningContext(
   system,
   opponentSystem,
-  {
-    sizeDifference: declared,
-    grappleContextConfirmed = false,
-    otherGrapplers = 0,
-    heldOpponents = 0,
-    secondOpponentBenefit = false
-  } = {}
+  { sizeDifference: declared, otherGrapplers = 0, heldOpponents = 0, secondOpponentBenefit = false } = {}
 ) {
   validateAnimalGrapple(system, { heldOpponents });
   const knownSize = source => {
@@ -352,8 +346,6 @@ export function grappleOpeningContext(
     otherSize = knownSize(opponentSystem);
   const recorded = !!(size && otherSize);
   const difference = recorded ? sizeDifference(size, otherSize) : declared;
-  if (grappleContextConfirmed !== true)
-    throw new Refusal(loc`Confirm adjacency and the current participants' Sizes before starting a grapple.`);
   if (!Number.isSafeInteger(difference) || Math.abs(difference) >= SIZES.length)
     throw new Refusal(loc`Record a valid Size difference for the grapple participants.`);
   if (!grappleAllowed(difference))
@@ -446,8 +438,7 @@ export function grappleBenefitEligibility(
     loserStatuses = [],
     winnerUuid = "winner",
     loserUuid = "loser",
-    recipients = [],
-    recipientsConfirmed = false
+    recipients = []
   } = {}
 ) {
   validateAnimalGrapple(winnerSystem, { benefits });
@@ -466,10 +457,8 @@ export function grappleBenefitEligibility(
     if (!GRAPPLE_BENEFITS.some(b => b.id === id)) throw new Refusal(loc`Choose a listed grapple benefit.`);
     const recipient = recipients[index],
       assisted = recipient?.uuid && recipient.uuid !== winnerUuid;
-    if (assisted && (!["breakPin", "escape"].includes(id) || recipientsConfirmed !== true))
-      throw new Refusal(
-        loc`Only Break Pin or Escape Hold may help another participant. Confirm the recipient belongs to this grapple.`
-      );
+    if (assisted && !["breakPin", "escape"].includes(id))
+      throw new Refusal(loc`Only Break Pin or Escape Hold may help another participant.`);
     const freed = assisted ? participants.get(recipient.uuid) : winner,
       held = loser.has("held") || loser.has("pinned"),
       pinned = loser.has("pinned");

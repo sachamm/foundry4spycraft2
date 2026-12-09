@@ -651,7 +651,7 @@ test("disposition target selection and confirmation remain reachable at720px", a
     await page
       .getByRole("combobox", { name: "Disposition target", exact: true })
       .selectOption("Actor.disposition-target");
-    await page.locator('[name="dispositionTargetConfirmed"]').check();
+    await expect(page.locator('[name="dispositionTargetConfirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -697,7 +697,7 @@ test("Paranoid NPC skill circumstances and roll confirmation remain reachable at
     await page.locator('[name="surprise"]').uncheck();
     await page.locator('[name="persuadingAction"]').check();
     await page.locator('[name="dispositionTargetUuid"]').selectOption("Actor.npc-target");
-    await page.locator('[name="dispositionTargetConfirmed"]').check();
+    await expect(page.locator('[name="dispositionTargetConfirmed"]')).toHaveCount(0);
     await page.locator('select[name="key"]').selectOption("athletics/grapple");
     await expect(page.locator('[name="grappleHoldingTwo"]')).toBeVisible();
     await page.locator('[name="grappleHoldingTwo"]').check();
@@ -738,7 +738,7 @@ for (const theme of ["light", "dark"])
       await expect(page.locator('[name="key"]')).toHaveValue("athletics/restraint-escape");
       await page.locator('[name="grappleProficient"]').selectOption("false");
       await page.locator('[name="grappleSizeDifference"]').fill("1");
-      await page.locator('[name="grappleContextConfirmed"]').check();
+      await expect(page.locator('[name="grappleContextConfirmed"]')).toHaveCount(0);
       await page.locator('[name="grappleAllSourcesConfirmed"]').check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
@@ -931,8 +931,7 @@ test("the Grapple settlement exposes opening Size context and keeps confirmation
     await page.locator('[name="otherGrapplers"]').fill("7");
     await page.locator('[name="heldOpponents"]').fill("1");
     await page.locator('[name="secondOpponentBenefit"]').check();
-    await page.locator('[name="grappleContextConfirmed"]').check();
-    await expect(page.locator("body")).toContainText("logged character Sizes take precedence");
+    await expect(page.locator('[name="grappleContextConfirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -2103,7 +2102,7 @@ test("opposing character source controls keep target selection and confirmation 
       await a.rollSkill(key);
       await render(page, 800, content);
       await page.locator("[name=targetSkillActorUuid]").selectOption("Actor.target");
-      await page.locator("[name=targetSkillConfirmed]").check();
+      await expect(page.locator("[name=targetSkillConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2148,7 +2147,7 @@ test("Faceless target purpose and confirmation stay reachable on a general skill
     await render(page, 768, content);
     await page.locator("[name=targetSkillActorUuid]").selectOption("Actor.target");
     await page.locator("[name=targetSkillPurpose]").selectOption("past");
-    await page.locator("[name=targetSkillConfirmed]").check();
+    await expect(page.locator("[name=targetSkillConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2327,7 +2326,7 @@ test("both observer-distraction dialogs keep target, grade and GC confirmation r
       await page.locator("[name=check]").selectOption(key === "notice" ? "awareness" : "perception");
       await page.locator("[name=detectionDistraction]").selectOption("major");
       await page.locator("[name=detectionActorUuid]").selectOption("Actor.target");
-      await page.locator("[name=detectionConfirmed]").check();
+      await expect(page.locator("[name=detectionConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);

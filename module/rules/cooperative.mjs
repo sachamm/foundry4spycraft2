@@ -160,15 +160,14 @@ export function validateCooperative(cooperative, { check, checkMethod = "roll", 
     throw new Refusal(loc`Enter the number of helpers the GC allows for this mixed-Size group, from 1 to 7.`);
   if (
     check?.id === "grapple" &&
-    (cooperative.grappleConfirmed !== true ||
-      !["opening", "joined"].includes(cooperative.grappleMode) ||
+    (!["opening", "joined"].includes(cooperative.grappleMode) ||
       !(cooperative.grappleLimit === "gc"
         ? Number.isInteger(cooperative.max) && cooperative.max >= 1 && cooperative.max <= 7
         : [1, 3, 7].includes(cooperative.max)) ||
       cooperative.setDC === true)
   )
     throw new Refusal(
-      loc`Confirm a simultaneous opening or a group already joined with the required action, positions and the Size limit. Use 1, 3 or 7 helpers and an opposed check.`
+      loc`Choose a simultaneous opening or a group already joined, and the Size limit. Use 1, 3 or 7 helpers and an opposed check.`
     );
   const limit = helperLimit(check, { charismaMod });
   if (cooperative.role === "leader" && !limit.allowed)

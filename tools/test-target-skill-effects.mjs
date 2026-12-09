@@ -133,15 +133,9 @@ test("Zeroed counts current Covert selections including itself, excludes other t
       }).blockedReason
     );
 });
-test("a named target and strict GC confirmation are required, while no target leaves ordinary checks unchanged", () => {
+test("a named target is required, while no target leaves ordinary checks unchanged", () => {
   const options = { actorUuid: "Actor.target", actorName: "Target", confirmed: true };
-  for (const patch of [
-    { actorUuid: {} },
-    { actorUuid: "Item.other" },
-    { actorName: "" },
-    { confirmed: false },
-    { confirmed: "true" }
-  ])
+  for (const patch of [{ actorUuid: {} }, { actorUuid: "Item.other" }, { actorName: "" }])
     assert.ok(targetSkillEffectPlan(silver(), "senseMotive", sm, { ...options, ...patch }).blockedReason);
   assert.equal(targetSkillEffectPlan(silver(), "senseMotive", sm).evidence, null);
   assert.ok(targetSkillEffectPlan({}, "senseMotive", sm, options).blockedReason);
@@ -292,13 +286,12 @@ test("Faceless requires an exact declared information purpose and triples standa
       }
     }
 });
-test("Faceless never infers research from a skill name or applies without its source, named target and strict confirmation", () => {
+test("Faceless never infers research from a skill name or applies without its source and named target", () => {
   const o = { actorUuid: "Actor.target", actorName: "Target", confirmed: true, purpose: "past" };
   for (const purpose of ["unknown", {}, true, 1])
     assert.ok(targetSkillEffectPlan(faceless(), "investigation", appraise, { ...o, purpose }).blockedReason);
   assert.ok(targetSkillEffectPlan(faceless(), "investigation", appraise, { ...o, purpose: "" }).blockedReason);
   assert.ok(targetSkillEffectPlan(silver(), "senseMotive", sm, o).blockedReason);
-  assert.ok(targetSkillEffectPlan(faceless(), "investigation", appraise, { ...o, confirmed: "true" }).blockedReason);
   assert.equal(targetSkillEffectPlan(faceless(), "investigation", appraise, { purpose: "past" }).evidence, null);
   const t = { ...zeroed(), activeFeatNames: ["Faceless", "Zeroed"] };
   const b = targetSkillEffectPlan(t, "analysis", appraise, { ...o, purpose: "" }),

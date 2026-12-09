@@ -42,14 +42,7 @@ export function diversionCheckPlan(
   system,
   key,
   check,
-  {
-    method = "roll",
-    diversionOpponentUuid = "",
-    diversionOpponentName = "",
-    diversionSightConfirmed = false,
-    diversionIncomingLegalConfirmed = false,
-    diversionCombat = null
-  } = {}
+  { method = "roll", diversionOpponentUuid = "", diversionOpponentName = "", diversionCombat = null } = {}
 ) {
   const role =
       acting(key, system) && check?.id === "diversion"
@@ -72,10 +65,6 @@ export function diversionCheckPlan(
         ? loc`Take the Diversion during your Initiative Count in a started combat.`
         : loc`Resist a Diversion in a started combat.`
     );
-  if (role === "attacker" && diversionSightConfirmed !== true)
-    return reject(loc`Confirm with the GC that you and the opponent can see each other.`);
-  if (role === "defender" && diversionIncomingLegalConfirmed !== true)
-    return reject(loc`The GC must confirm this answers a legal incoming Diversion.`);
   const evidence = {
     version: 1,
     source: "Diversion",
@@ -112,8 +101,6 @@ export function validateDiversionProof(
       method: checkMethod,
       diversionOpponentUuid: proof.opponentUuid,
       diversionOpponentName: proof.opponentName,
-      diversionSightConfirmed: proof.sightConfirmed === true,
-      diversionIncomingLegalConfirmed: proof.incomingLegalConfirmed === true,
       diversionCombat: combat
     }
   );
@@ -181,8 +168,6 @@ rollPipeline.register({
       method,
       diversionOpponentUuid: input.diversionOpponentUuid ?? "",
       diversionOpponentName: input.diversionOpponentName ?? "",
-      diversionSightConfirmed: input.diversionSightConfirmed === true,
-      diversionIncomingLegalConfirmed: input.diversionIncomingLegalConfirmed === true,
       diversionCombat: input.diversionCombat ?? null
     });
     return skillPlanTerm("diversion", plan, { noteAt: 192, blockAt: 172 });

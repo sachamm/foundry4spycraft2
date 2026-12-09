@@ -24,7 +24,7 @@ import {
   strafeHits
 } from "../module/rules/combat-actions.mjs";
 
-test("opening grapples use recorded PC and NPC Sizes, including large origin labels, and require confirmed adjacency", () => {
+test("opening grapples use recorded PC and NPC Sizes, including large origin labels, and need a valid Size difference", () => {
   const confirmed = { grappleContextConfirmed: true, sizeDifference: 0 };
   assert.throws(
     () => grappleOpeningContext({ size: "Small" }, { size: "Large (1×1)" }, confirmed),
@@ -36,7 +36,6 @@ test("opening grapples use recorded PC and NPC Sizes, including large origin lab
   );
   assert.equal(grappleOpeningContext({ size: "Large (1×1)" }, { size: "Medium" }, confirmed).difference, 1);
   assert.equal(grappleOpeningContext({ size: "Small" }, { size: "Medium" }, confirmed).difference, -1);
-  assert.throws(() => grappleOpeningContext({ size: "Medium" }, { size: "Medium" }), /Confirm adjacency/);
   for (const difference of [undefined, NaN, -1.5, "0", 10])
     assert.throws(
       () => grappleOpeningContext({}, {}, { ...confirmed, sizeDifference: difference }),

@@ -88,11 +88,6 @@ export function cooperativeContent(key, actor) {
             label: loc`Helpers the GC allows (1 to 7)`,
             when: "cooperativeGrappleMax=gc"
           },
-          {
-            check: "cooperativeGrappleConfirmed",
-            label: loc`The GC confirms each participant, position and Size limit: opening together needs the same Count and an adjacent target; helpers join with the full action.`,
-            agreed: true
-          },
           raw(`<p class="hint">`),
           raw(
             loc`Mixed Sizes: each member's limit follows its own Size; the GC sets the group's. Joining without helping resolves in Initiative order.`
@@ -146,7 +141,7 @@ export function cooperativeInput(input = {}, { actor, key } = {}) {
       special: limit.special,
       ...(grapple
         ? {
-            grappleConfirmed: input.cooperativeGrappleConfirmed === true,
+            grappleConfirmed: true,
             grappleMode: input.cooperativeGrappleMode,
             ...(input.cooperativeGrappleMax === "gc" ? { grappleLimit: "gc" } : {})
           }
@@ -184,7 +179,7 @@ export function cooperativeInput(input = {}, { actor, key } = {}) {
     ...(grapple
       ? {
           max: leaderCheck?.cooperative?.max ?? grappleMax(input),
-          grappleConfirmed: input.cooperativeGrappleConfirmed === true,
+          grappleConfirmed: true,
           grappleMode: leaderCheck?.cooperative?.grappleMode ?? input.cooperativeGrappleMode,
           ...((leaderCheck ? leaderCheck.cooperative?.grappleLimit : input.cooperativeGrappleMax) === "gc"
             ? { grappleLimit: "gc" }

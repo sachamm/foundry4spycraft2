@@ -875,8 +875,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
   const winner = outcome.winner === "actor" ? actor : opponent,
     loser = outcome.winner === "actor" ? opponent : actor;
   let chosen = input.benefits,
-    recipientUuids = input.benefitRecipients ?? [],
-    recipientsConfirmed = input.benefitRecipientsConfirmed === true;
+    recipientUuids = input.benefitRecipients ?? [];
   if (!Array.isArray(chosen)) {
     const list = GRAPPLE_BENEFITS.filter(benefit => animalGrappleBenefitAllowed(winner?.system, benefit.id))
       .map(benefit => {
@@ -923,11 +922,6 @@ async function grappleBenefitsChosen(actor, input, outcome) {
                 `<label>${loc`Recipient for benefit ${index + 1}`} <select name="benefitRecipient${index}"><option value="">${esc(winner?.name ?? loc`The winner`)}</option>${recipients}</select></label>`
             ).join("")
           ),
-          {
-            check: "benefitRecipientsConfirmed",
-            label: loc`The GC confirms each selected recipient belongs to this grapple and reviews all sources of Held and Pinned`,
-            agreed: true
-          },
           raw(`</details><p class="hint">`),
           raw(
             loc`The GC is asked for condition changes on a character you do not own. Equipment choices and movement need table review.`
@@ -942,7 +936,6 @@ async function grappleBenefitsChosen(actor, input, outcome) {
     );
     chosen = slots.map(index => picked[`benefit${index}`]);
     recipientUuids = slots.map(index => picked[`benefitRecipient${index}`] || "");
-    recipientsConfirmed = picked.benefitRecipientsConfirmed === true;
   }
   if (!chosen.length) return [];
   if (chosen.length > outcome.benefits || chosen.some(id => !GRAPPLE_BENEFITS.some(b => b.id === id)))
@@ -969,8 +962,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
     loserUuid: loser?.uuid,
     winnerStatuses: winner?.statuses ?? [],
     loserStatuses: loser?.statuses ?? [],
-    recipients: recipients.map(a => ({ uuid: a?.uuid, statuses: a?.statuses ?? [] })),
-    recipientsConfirmed
+    recipients: recipients.map(a => ({ uuid: a?.uuid, statuses: a?.statuses ?? [] }))
   });
   await withUndo(
     [...new Set([winner, loser, ...recipients])].filter(who => who?.isOwner),
@@ -1123,11 +1115,6 @@ export async function settleGrapple(actor, options = {}) {
           },
           {
             note: loc`Target smaller than you: at most 2 grapplers; same Size: 4; one Size larger: 8. The GC checks every participant when Sizes differ.`
-          },
-          {
-            check: "grappleContextConfirmed",
-            label: loc`For an opening grapple, the GC confirms adjacency, current Sizes and the other-grappler count; logged character Sizes take precedence`,
-            agreed: true
           }
         ]
       })
