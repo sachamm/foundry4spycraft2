@@ -599,7 +599,7 @@ export const ActorRolls = Base =>
       }
       input = rollPipeline.read({ dialog: "save", actor: this, key }, input);
       if (options.reflexReducesDamage === true) input = { ...input, reflexReducesDamage: true };
-      if (options.takedown) input = { ...input, resistingTakedown: true, takedownAttackConfirmed: true };
+      if (options.takedown) input = { ...input, resistingTakedown: true };
       // Each rule's part of the save (cover, Stone Cold, bracing, terrain, …) is a term it registers itself.
       const terms = planTerms("save", { actor: this, system: this.system, saveKey: key, input, options });
       const blocked = terms.merge("blocked")[0];

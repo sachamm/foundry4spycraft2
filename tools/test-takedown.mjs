@@ -175,7 +175,7 @@ test("known takedown purpose grants Still Standing once even if its optional dia
   await standing(target);
   const base = target.system.saves.fort.total,
     old = foundry.applications.api.DialogV2.input;
-  foundry.applications.api.DialogV2.input = async () => ({ resistingTakedown: false, takedownAttackConfirmed: false });
+  foundry.applications.api.DialogV2.input = async () => ({ resistingTakedown: false });
   try {
     const m = await rollTakedown(target, { ...input, askContext: true });
     assert.equal(m.flags.spycraft2.stillStandingSave.bonus, 8);

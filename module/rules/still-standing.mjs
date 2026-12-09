@@ -33,15 +33,10 @@ export function stillStandingResistancePlan(system, response) {
   const source = stillStandingSource(system);
   return { version: 1, response, source, bonus: source ? 4 : 0 };
 }
-export function stillStandingTakedownPlan(
-  system,
-  { saveKey = "fort", resistingTakedown = false, takedownAttackConfirmed = false } = {}
-) {
+export function stillStandingTakedownPlan(system, { saveKey = "fort", resistingTakedown = false } = {}) {
   if (resistingTakedown === false) return null;
-  if (resistingTakedown !== true || saveKey !== "fort" || takedownAttackConfirmed !== true)
-    throw new Refusal(
-      loc`The GC must confirm this Fortitude save to stay standing after a real hit from a takedown-quality attack (p.66).`
-    );
+  if (resistingTakedown !== true || saveKey !== "fort")
+    throw new Refusal(loc`Still Standing applies only to the Fortitude save against a takedown-quality hit (p.66).`);
   const source = stillStandingSource(system);
   return {
     version: 1,
@@ -65,8 +60,7 @@ export function validateStillStandingSaveProof(system, proof, { checkKind, check
     stable(
       stillStandingTakedownPlan(system, {
         saveKey: checkId,
-        resistingTakedown: proof.resistingTakedown,
-        takedownAttackConfirmed: proof.takedownAttackConfirmed
+        resistingTakedown: proof.resistingTakedown
       })
     ) !== stable(proof)
   )

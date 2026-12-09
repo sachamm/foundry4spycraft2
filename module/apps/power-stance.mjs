@@ -164,12 +164,6 @@ export function reconcilePowerStanceInitiative(actor) {
     }
   });
 }
-export function powerCountEntryNeedsConfirmation(actor) {
-  return (
-    actor.system.combatStance?.key !== "power" &&
-    combatants(actor).some(c => Number.isFinite(c.initiative) && !record(c))
-  );
-}
 /** Called before committing entry, including when an already-paid callback owns the base queue. */
 export function preparePowerStanceEntry(actor, input) {
   if (input.stance !== "power") return Promise.resolve();
@@ -183,10 +177,6 @@ export function preparePowerStanceEntry(actor, input) {
       if (!record(c)) {
         if (actor.system.combatStance?.key === "power" || untracked(c))
           throw Error(loc`Review the existing Power Stance Count before entering again.`);
-        if (input.powerCountConfirmed !== true)
-          throw Error(
-            loc`The GC must confirm this existing Count does not already include Power Stance before first entry.`
-          );
         await write(
           c,
           {

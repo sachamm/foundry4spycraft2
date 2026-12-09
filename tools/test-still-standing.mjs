@@ -12,7 +12,7 @@ const sys = (level = 3, slot = 3) => ({
     classOptionSelections: slot ? [{ classId: "brawler", name: "Still Standing", level: slot }] : []
   }),
   context = { checkKind: "save", checkId: "fort" },
-  input = { resistingTakedown: true, takedownAttackConfirmed: true };
+  input = { resistingTakedown: true };
 test("only an earned current Brawler Ploy selection supplies Still Standing, once, at every legal Ploy slot", () => {
   for (let level = 0; level <= 10; level++)
     for (const slot of [3, 5, 7, 9]) {
@@ -54,16 +54,10 @@ test("both resistance types receive exactly four unnamed points, independent of 
   }
   for (const response of ["", null, "balance", "attack", "Trip"]) assert.throws(() => resistance(sys(), response));
 });
-test("only a strictly confirmed takedown-attack Fortitude save receives eight, not generic damage or another save", () => {
+test("only a takedown-attack Fortitude save receives eight, not generic damage or another save", () => {
   assert.equal(save(sys(), input).bonus, 8);
   assert.equal(save(sys(3, 0), input).bonus, 0);
-  for (const patch of [
-    { saveKey: "will" },
-    { saveKey: "ref" },
-    { resistingTakedown: "true" },
-    { takedownAttackConfirmed: false },
-    { takedownAttackConfirmed: "true" }
-  ])
+  for (const patch of [{ saveKey: "will" }, { saveKey: "ref" }, { resistingTakedown: "true" }])
     assert.throws(() => save(sys(), { ...input, ...patch }));
 });
 test("unselected saves and unearned low-level sources do not read private selections or unrelated resources", () => {
@@ -74,7 +68,7 @@ test("unselected saves and unearned low-level sources do not read private select
     }
   };
   assert.equal(source(s), null);
-  assert.equal(save(s, { resistingTakedown: false, takedownAttackConfirmed: "old" }), null);
+  assert.equal(save(s, { resistingTakedown: false }), null);
   const hidden = {
     get classLevels() {
       throw Error("Private class read");

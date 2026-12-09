@@ -284,19 +284,15 @@ test("legal Power entry adjusts an existing tracked Count once and normal exit r
   assert.equal(c.initiative, 20);
   assert.equal(a.system.combatStance, null);
 });
-test("first legacy normal Count needs the explicit GC zero-inclusion confirmation and invalid entry changes nothing", async () => {
+test("first legacy normal Count takes the bonus on entry and invalid entry changes nothing", async () => {
   const { a, c } = fixture({ powerRecord: false });
-  for (const patch of [
-    {},
-    { powerCountConfirmed: true, halfActionConfirmed: false },
-    { powerCountConfirmed: true, roundMovementFeet: 11 }
-  ]) {
+  for (const patch of [{ halfActionConfirmed: false }, { roundMovementFeet: 11 }]) {
     await assert.rejects(declareCombatStance(a, entry(patch)));
     assert.equal(c.initiative, 20);
     assert.equal(c.writes.length, 0);
     assert.equal(a.system.combatStance, null);
   }
-  await declareCombatStance(a, entry({ powerCountConfirmed: true }));
+  await declareCombatStance(a, entry());
   assert.equal(c.initiative, 34);
   assert.equal(c.flags.spycraft2.powerStanceInitiative.includedBonus, 14);
 });
@@ -305,7 +301,7 @@ test("an already-active legacy Power Count is held until GC confirms its include
   await reconcilePowerStanceInitiative(a);
   assert.equal(c.initiative, 34);
   assert.equal(powerStanceInitiativeReviews(a).length, 1);
-  await assert.rejects(preparePowerStanceEntry(a, entry({ powerCountConfirmed: true })), /verified|review|Review/);
+  await assert.rejects(preparePowerStanceEntry(a, entry()), /verified|review|Review/);
   await reviewPowerStanceInitiative(a, combat.id, c.id, {
     includedBonus: 14,
     resolution: "Existing Count includes the Strength14 bonus"
