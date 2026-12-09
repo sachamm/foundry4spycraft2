@@ -29,8 +29,6 @@ const flail = (patch = {}) => ({
   input = (patch = {}) => ({
     trick: "doubleTwirl",
     opponentUuid: "Actor.opponent",
-    sameTargetConfirmed: true,
-    attackLegalConfirmed: true,
     immediateConfirmed: true,
     ...patch
   }),
@@ -91,12 +89,7 @@ test("only a resolved Standard Attack miss without an error can trigger a same-o
     { attackContext: { ...c.attackContext, disarm: { active: true } } }
   ])
     assert.throws(() => plan(s, clock(), { ...c, ...patch }, p, input()));
-  for (const patch of [
-    { immediateConfirmed: false },
-    { attackLegalConfirmed: false },
-    { sameTargetConfirmed: "true" },
-    { opponentUuid: "" }
-  ])
+  for (const patch of [{ immediateConfirmed: false }, { opponentUuid: "" }])
     assert.throws(() => plan(s, clock(), c, p, input(patch)));
   assert.throws(() => plan(s, { ...clock(), turn: 1 }, c, p, input()));
   assert.throws(
@@ -107,18 +100,18 @@ test("only a resolved Standard Attack miss without an error can trigger a same-o
   const known = { ...c, attackContext: { ...c.attackContext, cheapShot: { targetUuid: "Actor.known" } } };
   assert.throws(() => plan(s, clock(), known, p, input()), /original opponent/);
 });
-test("new zero-source receipts cannot gain eligibility later; old receipts require explicit historical GC facts and never override known targets/actions", () => {
+test("new zero-source receipts cannot gain eligibility later; old receipts never override known targets/actions", () => {
   const s = state(),
     p = profile(s, flail()).missTrickSources,
     zero = profile(state([]), flail()).missTrickSources;
   assert.throws(() => plan(s, clock(), miss(zero), p, input()));
   const old = miss(p);
   delete old.attackContext.missTrickSources;
-  assert.throws(() => plan(s, clock(), old, p, input()), /older card/);
+  assert.ok(plan(s, clock(), old, p, input()), "an older Standard Attack card still qualifies");
   delete old.attackContext.attackAction;
-  assert.equal(plan(s, clock(), old, p, input({ legacySourceConfirmed: true })).legacySourceConfirmed, true);
+  assert.equal(plan(s, clock(), old, p, input()).legacySourceConfirmed, true);
   old.attackContext.attackAction = "autofire";
-  assert.throws(() => plan(s, clock(), old, p, input({ legacySourceConfirmed: true })));
+  assert.throws(() => plan(s, clock(), old, p, input()));
 });
 test("source proof binds current owned identity, qualification, effective FIN, grip and combat without relaxing legitimate provisional error replacement", () => {
   const w = sword(),

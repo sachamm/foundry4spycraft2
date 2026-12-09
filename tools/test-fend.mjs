@@ -416,7 +416,6 @@ test("Fend can be declared through a genuine earned Trip final-attack control, r
     sourceMessage: "ChatMessage.source",
     weaponId: "sword",
     immediateConfirmed: true,
-    attackLegalConfirmed: true,
     meleeTrick: "fend",
     meleeTrickOnlyConfirmed: true
   });

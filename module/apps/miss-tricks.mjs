@@ -72,20 +72,9 @@ export async function takeMissTrick(actor, options = {}) {
           )
         },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
-        { check: "sameTargetConfirmed", agreed: true, label: loc`The GC confirms this was the original opponent` },
         {
           check: "immediateConfirmed",
           label: loc`This is the immediate reaction to that miss, with no intervening action`
-        },
-        {
-          check: "attackLegalConfirmed",
-          agreed: true,
-          label: loc`This same-weapon final Standard Attack is legal now, including Reach and line of sight`
-        },
-        {
-          check: "legacySourceConfirmed",
-          agreed: true,
-          label: loc`Older card only: the GC confirms this was a Standard Attack and the feat/exact readied weapon qualified at the original miss`
         }
       ]
     });

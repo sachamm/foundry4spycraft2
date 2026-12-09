@@ -110,21 +110,12 @@ export function missTrickPlan(
   combat,
   check,
   current,
-  {
-    trick,
-    opponentUuid,
-    immediateConfirmed = false,
-    sameTargetConfirmed = false,
-    attackLegalConfirmed = false,
-    legacySourceConfirmed = false
-  } = {}
+  { trick, opponentUuid, immediateConfirmed = false } = {}
 ) {
   const original = check?.attackContext?.missTrickSources,
     standard =
       check?.attackContext?.attackAction === "standard" ||
-      (!original &&
-        legacySourceConfirmed === true &&
-        [undefined, "other"].includes(check?.attackContext?.attackAction));
+      (!original && [undefined, "other"].includes(check?.attackContext?.attackAction));
   const definition = MISS_TRICKS[trick];
   if (!definition || !system.activeFeatNames?.includes(definition.feat) || !current?.sources?.includes(trick))
     throw new Refusal(loc`Choose a qualified miss trick with its readied weapon.`);
@@ -153,14 +144,8 @@ export function missTrickPlan(
     check.rollCombat?.round !== combat.round
   )
     throw new Refusal(loc`Choose this combat round’s resolved Standard Attack miss without an error.`);
-  if (
-    typeof opponentUuid !== "string" ||
-    !opponentUuid ||
-    immediateConfirmed !== true ||
-    sameTargetConfirmed !== true ||
-    attackLegalConfirmed !== true
-  )
-    throw new Refusal(loc`Confirm the same opponent and immediate reaction to this miss.`);
+  if (typeof opponentUuid !== "string" || !opponentUuid || immediateConfirmed !== true)
+    throw new Refusal(loc`Choose the same opponent and confirm the immediate reaction to this miss.`);
   const knownTarget =
     check.attackContext?.targetActorUuid ||
     check.attackContext?.cheapShot?.targetUuid ||
@@ -180,10 +165,7 @@ export function missTrickPlan(
       throw new Refusal(
         loc`The weapon/feat did not qualify at the miss, or its source or immediate Initiative context changed.`
       );
-  } else if (legacySourceConfirmed !== true)
-    throw new Refusal(
-      loc`This older card needs GC confirmation of the qualified/readied weapon and feat at the original miss.`
-    );
+  }
   if (
     system.refreshAction?.state === "waiting" &&
     system.refreshAction.combatId === combat.id &&

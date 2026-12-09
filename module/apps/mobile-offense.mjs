@@ -11,7 +11,7 @@ export async function takeMobileOffense(actor, options = {}) {
   finalAttackOptions(options);
   const clock = JSON.stringify(expertiseCombatContext(actor));
   let input = options;
-  if (!Object.hasOwn(input, "moveConfirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     const esc = foundry.utils.escapeHTML,
       weapons = actor.items
         .filter(i => i.type === "weapon")
@@ -56,18 +56,8 @@ export async function takeMobileOffense(actor, options = {}) {
           check: "passesThreateningAdjacency",
           label: loc`The route continues after entering new threatening adjacency`
         },
-        {
-          check: "routeConfirmed",
-          agreed: true,
-          label: loc`The GC confirms counted distance, terrain, route and threatening opponents`
-        },
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor)),
-        {
-          check: "moveConfirmed",
-          agreed: true,
-          label: loc`A legal Standard Move is actually in progress and this final attack occurs at the declared point against its target now`
-        },
         {
           note: loc`Set Single-Shot mode first. No adjustments or other combinations; other class attacks need the GC to check the Mobile Offense counter.`
         }

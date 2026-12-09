@@ -207,7 +207,7 @@ test("Snake Strike: once per opponent per combat with an unused weapon; one snea
   const { sneakAttackSources } = await import("../module/rules/sneak-attack.mjs");
   const sys = { activeFeatNames: ["Snake Strike"], snakeStrikes: [] };
   const combat = { id: "c", started: true, round: 2 };
-  const args = { targetUuid: "Actor.t", weaponId: "w", weaponUuid: "Item.w", feintWonConfirmed: true };
+  const args = { targetUuid: "Actor.t", weaponId: "w", weaponUuid: "Item.w" };
   const record = { ...snakeStrikePlan(sys, combat, args), id: "S1" };
   assert.throws(
     () =>
