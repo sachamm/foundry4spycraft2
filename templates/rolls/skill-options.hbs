@@ -1,0 +1,88 @@
+{{!-- The skill roll dialog (module/rolls/dialogs/skill.mjs). Rule and app modules add their own fields through
+     rollPipeline (the Athletics and Sneak maneuvers at 205-337, the remaining circumstances from 550 on); sc2slot
+     places them. Each section's end is one of SKILL_DIALOG.anchors. --}}
+{{sc2slot 0 10}}
+<div class="spycraft2-roll-options">
+  {{sc2slot 10 20}}
+  {{{grappleFields}}}
+  {{sc2slot 20 30}}
+  {{#if restraintSources}}<p>{{localize "SPYCRAFT.RollDialog.Skill.RestraintSources" sources=restraintSources}}</p>{{/if}}
+  {{sc2slot 30 40}}
+  {{#if severalRestraints}}<label><input data-sc2-agreed name="grappleAllSourcesConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Skill.SameGrapple"}}</label>{{/if}}
+  {{sc2slot 40 50}}
+  <label>{{localize "SPYCRAFT.RollDialog.Skill.Check"}} <select name="check">{{sc2slot 50 60}}{{{choices}}}{{sc2slot 60 70}}</select></label>
+  <label>{{localize "SPYCRAFT.RollDialog.Skill.Attribute"}} <select name="ability">{{sc2slot 70 80}}{{{abilities}}}{{sc2slot 80 90}}</select></label>
+  {{sc2slot 90 100}}
+  {{#if analysisTasks}}<details><summary>{{localize "SPYCRAFT.RollDialog.Skill.ComplexAnalysis"}}</summary>{{/if}}
+  {{sc2slot 100 120}}
+  {{{complexAnalysisFields}}}
+  {{sc2slot 120 140}}
+  {{#if analysisTasks}}<label>{{localize "SPYCRAFT.RollDialog.Skill.LoggedTask"}} <select name="analysisTaskId">
+    <option value="">{{localize "SPYCRAFT.RollDialog.Skill.None"}}</option>
+    {{#each analysisTasks.list}}<option value="{{id}}">{{title}} ({{completed}}/{{required}})</option>{{/each}}
+  </select></label>{{/if}}
+  {{sc2slot 140 160}}
+  {{#if taskPressure}}
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.ChallengeDC"}}<input name="taskChallengeDC" type="number" step="1" min="0" /></label>
+    <label><input data-sc2-agreed="taskChallengeDC!=" name="taskChallengeDCConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Skill.ChallengeDCConfirmed"}}</label>
+  {{/if}}
+  {{sc2slot 160 180}}
+  {{#if analysisTasks}}</details>{{/if}}
+  {{sc2slot 180 200}}
+  {{{threatenFields}}}
+  {{sc2slot 200 360}}
+  {{#if stanceHide}}
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.StanceDistance"}} <input name="stanceDistanceFeet" type="number" min="0" step="any" /></label>
+    <p>{{localize "SPYCRAFT.RollDialog.Skill.StanceNote"}}</p>
+  {{/if}}
+  {{sc2slot 360 380}}
+  {{{hideMovementFields}}}
+  {{sc2slot 380 400}}
+  {{{ghostFields}}}
+  {{sc2slot 400 410}}
+  <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.FocusSection"}}</summary>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.Focus"}} <input name="focus" /></label>
+    <label><input type="checkbox" name="forte" /> {{localize "SPYCRAFT.RollDialog.Skill.Forte"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.SynergySkill"}} <select name="synergySkill">
+      <option value="auto">{{localize "SPYCRAFT.RollDialog.Skill.SynergyAuto"}}</option>
+      <option value="none">{{localize "SPYCRAFT.RollDialog.Skill.None"}}</option>
+      {{sc2slot 410 420}}{{#each skills}}<option value="{{key}}">{{name}}</option>{{/each}}{{sc2slot 420 430}}
+    </select></label>
+    {{sc2slot 430 440}}
+    {{{closedCourseFields}}}
+    {{sc2slot 440 450}}
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.SynergyFocus"}} <input name="synergyFocus" /></label>
+    <label><input type="checkbox" name="synergyConditionMet" /> {{localize "SPYCRAFT.RollDialog.Skill.SynergyCondition"}}</label>
+    <label><input type="checkbox" name="gcApprovedSynergy" /> {{localize "SPYCRAFT.RollDialog.Skill.SynergyApproved"}}</label>
+    {{sc2slot 450 460}}
+  </details>
+  <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkSection"}}</summary>
+    <label><input name="weaponWork" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Skill.WeaponWork"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkItem"}} <select name="weaponWorkItemId">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkOther"}}</option>
+      {{sc2slot 460 470}}{{#each weapons}}<option value="{{id}}">{{name}}</option>{{/each}}{{sc2slot 470 480}}
+    </select></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkName"}} <input name="weaponWorkName" data-sc2-required-when="weaponWork=on;weaponWorkItemId=" /></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkProficiency"}} <select name="weaponWorkProficiency">
+      {{sc2slot 480 490}}{{#each proficiencies}}<option value="{{key}}">{{label}}</option>{{/each}}{{sc2slot 490 500}}
+    </select></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkDC"}} <input name="weaponWorkDC" data-sc2-required-when="weaponWork=on" type="number" min="0" step="1" /></label>
+    <label><input data-sc2-agreed="weaponWorkDC!=" name="weaponWorkConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkConfirmed"}}</label>
+    <p>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkNote"}}</p>
+    {{sc2slot 500 510}}
+  </details>
+  <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.GearSection"}}</summary>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.GearStatus"}} <select name="gearStatus">
+      <option value="unknown">{{localize "SPYCRAFT.RollDialog.Skill.GearUnknown"}}</option>
+      <option value="available">{{localize "SPYCRAFT.RollDialog.Skill.GearAvailable"}}</option>
+      <option value="missing">{{localize "SPYCRAFT.RollDialog.Skill.GearMissing"}}</option>
+    </select></label>
+    <label><input type="checkbox" name="kitAtLocation" /> {{localize "SPYCRAFT.RollDialog.Skill.KitAtLocation"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.GearItem"}} <select name="gearItem">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.None"}}</option>
+      {{sc2slot 510 520}}{{#each gear}}<option value="{{id}}">{{name}}</option>{{/each}}{{sc2slot 520 530}}
+    </select></label>
+    {{sc2slot 530 540}}
+  </details>
+{{!-- The rest of the form, from 550 on, is still drawn by skill.mjs's parts; its last part closes the wrapper. --}}
+{{sc2slot 540}}

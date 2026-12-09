@@ -1,7 +1,8 @@
 /**
- * The "skill" roll dialog as ordered parts. Each part is one piece of the form; a rule adds its own piece by
- * registering a `dialog` contributor for "skill" with an `at` between the parts it belongs with.
- * SKILL_DIALOG.anchors gives the position just inside the end of each named section.
+ * The "skill" roll dialog. Its form up to the gear section is templates/rolls/skill-options.hbs; the rest is still
+ * drawn as ordered parts below (HBS-05, #248). A rule adds its own piece by registering a `dialog` contributor for
+ * "skill" with an `at` between the positions it belongs with. SKILL_DIALOG.anchors gives the position just inside the
+ * end of each named section.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { combatStanceState } from "../../rules/combat-stance.mjs";
@@ -13,450 +14,254 @@ import { TRACKING_SURFACES } from "../../rules/tracking.mjs";
 import { attributeCollapsePlan } from "../../rules/attributes.mjs";
 import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { loc } from "../../i18n.mjs";
+import { renderRollDialog } from "../dialog-templates.mjs";
 
-/** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
-const parts = [
-  [10, () => `<div class="spycraft2-roll-options">`],
-  [
-    20,
-    ({ key }) =>
-      key === "athletics"
-        ? fieldsMarkup([
-            {
-              details: loc`Grapple proficiency and Size`,
-              fields: [
-                {
-                  fieldset: loc`Opposed Athletics (pp.347,357)`,
-                  fields: [
+/** The sections still built from field lists, each shown only for the checks it belongs to. */
+const fieldSections = {
+  grappleFields: ({ key }) =>
+    key === "athletics"
+      ? fieldsMarkup([
+          {
+            details: loc`Grapple proficiency and Size`,
+            fields: [
+              {
+                fieldset: loc`Opposed Athletics (pp.347,357)`,
+                fields: [
+                  {
+                    select: "grappleProficient",
+                    label: loc`Applicable proficiency`,
+                    blank: loc`Choose for this Grapple`,
+                    options: [
+                      ["true", loc`Proficient`],
+                      ["false", loc`Not proficient: two full actions, error +2`]
+                    ]
+                  },
+                  {
+                    number: "grappleSizeDifference",
+                    label: loc`My Size categories minus opponent Size categories`,
+                    step: 1,
+                    min: -20,
+                    max: 20,
+                    value: 0
+                  },
+                  {
+                    check: "grappleContextConfirmed",
+                    agreed: true,
+                    label: loc`The GC confirms the participants, applicable proficiency and Size difference`
+                  },
+                  {
+                    note: loc`Each larger participant gains +4 per Size category on their own check. This check uses Grasp and Armor Check Penalty; static-restraint Escape has separate rules.`
+                  }
+                ]
+              }
+            ]
+          }
+        ])
+      : "",
+  complexAnalysisFields: ({ actor, key }) =>
+    key === "analysis" && actor.system.activeFeatNames?.some(n => ["Forensic Genius", "Tracking Mastery"].includes(n))
+      ? fieldsMarkup([
+          {
+            fieldset: loc`Complex Analysis challenge count`,
+            fields: [
+              { check: "complexAnalysisTask", label: loc`Declare an unrecorded Complex Analysis Task` },
+              {
+                number: "analysisBaseChallenges",
+                label: loc`GC’s unmodified number of Challenges`,
+                requiredWhen: "complexAnalysisTask=on;analysisTaskId=",
+                min: 2,
+                step: 1
+              },
+              {
+                note: loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected logged task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`
+              }
+            ]
+          }
+        ])
+      : "",
+  threatenFields: ({ actor, key }) =>
+    ["intimidate", "resolve"].includes(key)
+      ? fieldsMarkup([
+          {
+            details: loc`Threaten action / response (pp.180,361)`,
+            fields: [
+              {
+                note: loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above. These are opposed checks with Hearing and Language tags; taking 10/20 is unavailable. The GC resolves the opposed outcome, stress/fright and next-attack effects.`
+              },
+              { text: "threatenOpponentName", label: loc`Opposing character name`, maxlength: 200 },
+              { check: "threatenOpponentConfirmed", label: loc`The named character is my opponent` },
+              {
+                check: "threatenContextConfirmed",
+                agreed: true,
+                label: loc`The GC confirms these Threaten circumstances and participants`
+              },
+              {
+                select: "threatenWeaponId",
+                label: loc`Held/readied ranged weapon for CQB benefits`,
+                blank: loc`None`,
+                options: (actor.system.readiedRangedWeapons ?? []).map(w => [w.id, w.name])
+              },
+              ...(key === "intimidate"
+                ? [
                     {
-                      select: "grappleProficient",
-                      label: loc`Applicable proficiency`,
-                      blank: loc`Choose for this Grapple`,
-                      options: [
-                        ["true", loc`Proficient`],
-                        ["false", loc`Not proficient: two full actions, error +2`]
-                      ]
+                      number: "threatenDistanceFeet",
+                      label: loc`Measured target distance (ft.)`,
+                      min: 0,
+                      step: "any"
                     },
                     {
-                      number: "grappleSizeDifference",
-                      label: loc`My Size categories minus opponent Size categories`,
+                      number: "threatenVitalityLoss",
+                      label: loc`Vitality lost to my attacks`,
+                      min: 0,
                       step: 1,
-                      min: -20,
-                      max: 20,
                       value: 0
                     },
                     {
-                      check: "grappleContextConfirmed",
-                      agreed: true,
-                      label: loc`The GC confirms the participants, applicable proficiency and Size difference`
+                      number: "threatenWoundLoss",
+                      label: loc`Wounds lost to my attacks`,
+                      min: 0,
+                      step: 1,
+                      value: 0
                     },
                     {
-                      note: loc`Each larger participant gains +4 per Size category on their own check. This check uses Grasp and Armor Check Penalty; static-restraint Escape has separate rules.`
+                      check: "threatenInjuryFromYourAttacksConfirmed",
+                      agreed: true,
+                      label: loc`The GC confirms these losses were caused by my attacks`
+                    },
+                    actor.system.activeFeatNames?.includes("Spirit Moves") && {
+                      check: "threatenOneWarning",
+                      label: loc`One Warning (Spirit Moves): Threaten an uninjured target, once per opponent per combat`
+                    },
+                    {
+                      note: loc`The target must have lost 5 vitality or 1 wound to your attacks. CQB Mastery waives this requirement while you hold a readied ranged weapon. Glint of Madness waives it without requiring a weapon. Use your own Initiative Count.`
                     }
                   ]
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    30,
-    ({ esc, key, restraintRollSource }) =>
-      key === "athletics" && restraintRollSource.sources.length
-        ? `<p>${loc`Current restraint sources: ${restraintRollSource.sources.map(s => esc(s.name ?? s.id)).join(", ")}.`}</p>`
-        : ""
-  ],
-  [
-    40,
-    ({ key, restraintRollSource }) =>
-      key === "athletics" && restraintRollSource.sources.length > 1
-        ? `<label><input data-sc2-agreed name="grappleAllSourcesConfirmed" type="checkbox" /> ${loc`The GC confirms all current Held/Pinned sources belong to this same grapple; unrelated sources require separate adjudication`}</label>`
-        : ""
-  ],
-  [50, () => `<label>${loc`Skill check`} <select name="check">`],
-  [60, ({ choices }) => choices],
-  [
-    70,
-    () => `</select></label>
-          <label>${loc`Attribute (when permitted)`} <select name="ability">`
-  ],
-  [80, ({ abilities }) => abilities],
-  [
-    90,
-    () => `</select></label>
-          `
-  ],
-  [
-    100,
-    ({ actor, key }) =>
-      key === "analysis" ||
-      (key === "resolve" &&
-        Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active"))
-        ? `<details><summary>${loc`Complex Analysis Task`}</summary>`
-        : ""
-  ],
-  [
-    110,
-    () => `
-            `
-  ],
-  [
-    120,
-    ({ actor, key }) =>
-      key === "analysis" && actor.system.activeFeatNames?.some(n => ["Forensic Genius", "Tracking Mastery"].includes(n))
-        ? fieldsMarkup([
-            {
-              fieldset: loc`Complex Analysis challenge count`,
-              fields: [
-                { check: "complexAnalysisTask", label: loc`Declare an unrecorded Complex Analysis Task` },
-                {
-                  number: "analysisBaseChallenges",
-                  label: loc`GC’s unmodified number of Challenges`,
-                  requiredWhen: "complexAnalysisTask=on;analysisTaskId=",
-                  min: 2,
-                  step: 1
-                },
-                {
-                  note: loc`Forensic Genius reduces the required count by 2; Tracking Mastery reduces an Analysis/Forensics task by 1(minimum 1 after all reductions). A selected logged task supplies its own count; use this declaration only for an unrecorded task (pp.207,209).`
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    130,
-    () => `
-            `
-  ],
-  [
-    140,
-    ({ actor, esc, key }) =>
-      key === "analysis" ||
-      (key === "resolve" &&
-        Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active"))
-        ? `<label>${loc`Logged Complex Analysis Task`} <select name="analysisTaskId"><option value="">${loc`None`}</option>${Object.entries(
-            actor.system.analysisTasks ?? {}
-          )
-            .filter(([, t]) => t.status === "active" && (key === "analysis" || t.pressured))
-            .map(
-              ([id, t]) =>
-                `<option value="${esc(id)}">${esc(t.title)} (${esc(t.completed)}/${esc(t.requiredChallenges)})</option>`
-            )
-            .join("")}</select></label>`
-        : ""
-  ],
-  [
-    150,
-    () => `
-            `
-  ],
-  [
-    160,
-    ({ actor, key }) =>
-      key === "resolve" &&
-      Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active")
-        ? `<label>${loc`Upcoming Challenge DC (Task Pressure only)`}<input name="taskChallengeDC" type="number" step="1" min="0" /></label><label><input data-sc2-agreed="taskChallengeDC!=" name="taskChallengeDCConfirmed" type="checkbox" /> ${loc`The GC confirms this is the upcoming Challenge DC`}</label>`
-        : ""
-  ],
-  [
-    170,
-    () => `
-          `
-  ],
-  [
-    180,
-    ({ actor, key }) =>
-      key === "analysis" ||
-      (key === "resolve" &&
-        Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active"))
-        ? "</details>"
-        : ""
-  ],
-  [
-    190,
-    () => `
-          `
-  ],
-  [
-    200,
-    ({ actor, key }) =>
-      ["intimidate", "resolve"].includes(key)
-        ? fieldsMarkup([
-            {
-              details: loc`Threaten action / response (pp.180,361)`,
-              fields: [
-                {
-                  note: loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above. These are opposed checks with Hearing and Language tags; taking 10/20 is unavailable. The GC resolves the opposed outcome, stress/fright and next-attack effects.`
-                },
-                { text: "threatenOpponentName", label: loc`Opposing character name`, maxlength: 200 },
-                { check: "threatenOpponentConfirmed", label: loc`The named character is my opponent` },
-                {
-                  check: "threatenContextConfirmed",
-                  agreed: true,
-                  label: loc`The GC confirms these Threaten circumstances and participants`
-                },
-                {
-                  select: "threatenWeaponId",
-                  label: loc`Held/readied ranged weapon for CQB benefits`,
-                  blank: loc`None`,
-                  options: (actor.system.readiedRangedWeapons ?? []).map(w => [w.id, w.name])
-                },
-                ...(key === "intimidate"
-                  ? [
-                      {
-                        number: "threatenDistanceFeet",
-                        label: loc`Measured target distance (ft.)`,
-                        min: 0,
-                        step: "any"
-                      },
-                      {
-                        number: "threatenVitalityLoss",
-                        label: loc`Vitality lost to my attacks`,
-                        min: 0,
-                        step: 1,
-                        value: 0
-                      },
-                      {
-                        number: "threatenWoundLoss",
-                        label: loc`Wounds lost to my attacks`,
-                        min: 0,
-                        step: 1,
-                        value: 0
-                      },
-                      {
-                        check: "threatenInjuryFromYourAttacksConfirmed",
-                        agreed: true,
-                        label: loc`The GC confirms these losses were caused by my attacks`
-                      },
-                      actor.system.activeFeatNames?.includes("Spirit Moves") && {
-                        check: "threatenOneWarning",
-                        label: loc`One Warning (Spirit Moves): Threaten an uninjured target, once per opponent per combat`
-                      },
-                      {
-                        note: loc`The target must have lost 5 vitality or 1 wound to your attacks. CQB Mastery waives this requirement while you hold a readied ranged weapon. Glint of Madness waives it without requiring a weapon. Use your own Initiative Count.`
-                      }
-                    ]
-                  : [
-                      {
-                        check: "threatenIncomingLegalConfirmed",
-                        agreed: true,
-                        label: loc`The GC confirms this responds to a legal incoming Threaten action, including the attacker’s CQB Range and prior-injury requirement or exception`
-                      }
-                    ])
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    210,
-    () => `
-          `
-  ],
-  [
-    240,
-    () => `
-          `
-  ],
-  [
-    350,
-    () => `
-          `
-  ],
-  [
-    360,
-    ({ actor, key }) =>
-      key === "sneak" && ["side", "stalking"].includes(combatStanceState(actor.system)?.key)
-        ? `<label>${loc`Combat stance: distance this Hide route adds toward the 20 ft. round limit (ft.; required only for included movement)`} <input name="stanceDistanceFeet" type="number" min="0" step="any" /></label><p>${loc`Check the total on Main; record the completed round total after moving.`}</p>`
-        : ""
-  ],
-  [
-    370,
-    () => `
-          `
-  ],
-  [
-    380,
-    ({ key }) =>
-      key === "sneak"
-        ? fieldsMarkup([
-            {
-              details: loc`Included Hide ground movement`,
-              fields: [
-                {
-                  note: loc`For a rolled Sneak/Hide check. This includes the ground movement check modifier and separate error increase. Ghost Basics doubles the included current-Speed allowance. Resolve other movement modes separately.`
-                },
-                { check: "hideMovement", label: loc`Declare movement included in this Hide action` },
-                { number: "hideDistanceFeet", label: loc`Counted movement (ft.)`, min: 0, step: "any", value: 0 },
-                { check: "hideAdjacentThreat", label: loc`Starting adjacent to a threatening opponent` },
-                { check: "hidePassesThreat", label: loc`Continuing after entering threatening adjacency` },
-                {
-                  check: "hideRouteConfirmed",
-                  agreed: true,
-                  label: loc`The GC confirms this ordinary ground route, counted distance and terrain costs; no balancing, climbing, swimming or water entry/exit`
-                },
-                {
-                  check: "hideActionConfirmed",
-                  agreed: true,
-                  label: loc`Take the legal action required for Hide (normally one full action)`
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    390,
-    () => `
-          `
-  ],
-  [
-    400,
-    ({ actor, key }) =>
-      key === "sneak" && actor.system.activeFeatNames?.includes("Ghost Basics")
-        ? fieldsMarkup([
-            {
-              details: loc`Ghost Basics Hide targets`,
-              fields: [
-                { note: loc`Only Sneak/Hide. Normal strongest-positive synergy stacking applies.` },
-                {
-                  select: "ghostHideTargetKind",
-                  label: loc`Hide target type`,
-                  blank: loc`No Ghost Basics target synergy`,
-                  options: [
-                    ["sensor", loc`Security sensor`],
-                    ["living", loc`Living opponent`],
-                    ["both", loc`Both security sensors and living opponents`]
-                  ]
-                },
-                { text: "ghostHideTargetName", label: loc`Sensor / living opponent`, maxlength: 200 },
-                {
-                  check: "ghostHideConfirmed",
-                  agreed: true,
-                  label: loc`The GC confirms this Hide check evades the named target types`
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    410,
-    () => `
-          <details><summary>${loc`Focus, forte and synergy`}</summary>
-            <label>${loc`Applicable focus (blank uses the check name)`} <input name="focus" /></label>
-            <label><input type="checkbox" name="forte" /> ${loc`An owned forte applies`}</label>
-            <label>${loc`Synergy skill`} <select name="synergySkill"><option value="auto">${loc`Best listed unconditional synergy`}</option><option value="none">${loc`None`}</option>`
-  ],
-  [
-    420,
-    ({ esc, key, skill }) =>
-      Object.entries(CONFIG.SPYCRAFT.skills)
-        .map(([key, skill]) => `<option value="${key}">${esc(skill.name)}</option>`)
-        .join("")
-  ],
-  [
-    430,
-    () => `</select></label>
-            `
-  ],
-  [
-    440,
-    ({ actor, key }) =>
-      key === "impress" && actor.system.activeFeatNames?.includes("Professional Driver - Closed Course")
-        ? fieldsMarkup([
-            {
-              fieldset: loc`Professional Driver — Closed Course`,
-              fields: [
-                { check: "closedCourseSeesYou", label: loc`The target has line of sight to you` },
-                { check: "closedCourseSeesVehicle", label: loc`The target has line of sight to your vehicle` },
-                { note: loc`Both are required for Acrobatics or Drive synergy (p.193).` }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    450,
-    () => `
-            <label>${loc`Synergy focus`} <input name="synergyFocus" /></label>
-            <label><input type="checkbox" name="synergyConditionMet" /> ${loc`Listed synergy circumstances apply`}</label>
-            <label><input type="checkbox" name="gcApprovedSynergy" /> ${loc`GC approved an additional synergy`}</label>
-          `
-  ],
-  [
-    460,
-    () => `</details>
-          <details><summary>${loc`Weapon work — Weapon Focus`}</summary>
-            <label><input name="weaponWork" type="checkbox" /> ${loc`Apply Weapon Focus to this weapon Build, Modify or Repair DC`}</label>
-            <label>${loc`Owned target weapon/model`} <select name="weaponWorkItemId"><option value="">${loc`GC-confirmed model or other target below`}</option>`
-  ],
-  [
-    470,
-    ({ actor, esc }) =>
-      (actor.items?.filter(i => i.type === "weapon") ?? [])
-        .map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`)
-        .join("")
-  ],
-  [
-    480,
-    () => `</select></label>
-            <label>${loc`Other target weapon/model`} <input name="weaponWorkName" data-sc2-required-when="weaponWork=on;weaponWorkItemId=" /></label>
-            <label>${loc`Other target proficiency`} <select name="weaponWorkProficiency">`
-  ],
-  [
-    490,
-    ({ esc }) =>
-      Object.entries(CONFIG.SPYCRAFT.proficiencies)
-        .filter(([k]) => k !== "unarmed")
-        .map(([k, n]) => `<option value="${esc(k)}">${esc(n.label ?? n)}</option>`)
-        .join("")
-  ],
-  [
-    500,
-    () => `</select></label>
-            <label>${loc`DC before Weapon Focus`} <input name="weaponWorkDC" data-sc2-required-when="weaponWork=on" type="number" min="0" step="1" /></label>
-            <label><input data-sc2-agreed="weaponWorkDC!=" name="weaponWorkConfirmed" type="checkbox" /> ${loc`The GC confirms the target weapon, proficiency and unmodified DC`}</label>
-            <p>${loc`The selected owned weapon supplies its proficiency. For an unowned or not-yet-built model, confirm its specifications with the GC. Weapon Focus changes the DC, not the roll total.`}</p>
-          `
-  ],
-  [
-    510,
-    () => `</details>
-          <details><summary>${loc`Required gear and kits`}</summary>
-            <label>${loc`Required gear`} <select name="gearStatus"><option value="unknown">${loc`Confirm for Gear / Gear Only checks`}</option><option value="available">${loc`All required gear is available`}</option><option value="missing">${loc`Required gear is missing`}</option></select></label>
-            <label><input type="checkbox" name="kitAtLocation" /> ${loc`At the selected non-portable kit’s logged location`}</label>
-            <label>${loc`Gear being used`} <select name="gearItem"><option value="">${loc`None`}</option>`
-  ],
-  [
-    520,
-    ({ actor, esc }) =>
-      (
-        actor.items?.filter(
-          item =>
-            ["weapon", "armor", "gear"].includes(item.type) &&
-            !isResourceLock(item) &&
-            !item.system.reserve &&
-            !item.system.destroyed &&
-            item.system.quantity !== 0 &&
-            !possessionUnavailable(item.system)
-        ) ?? []
-      )
-        .map(item => `<option value="${item.id}">${esc(item.name)}</option>`)
-        .join("")
-  ],
-  [
-    530,
-    () => `</select></label>
-          `
-  ],
-  [
-    540,
-    () => `</details>
-          `
-  ],
+                : [
+                    {
+                      check: "threatenIncomingLegalConfirmed",
+                      agreed: true,
+                      label: loc`The GC confirms this responds to a legal incoming Threaten action, including the attacker’s CQB Range and prior-injury requirement or exception`
+                    }
+                  ])
+            ]
+          }
+        ])
+      : "",
+  hideMovementFields: ({ key }) =>
+    key === "sneak"
+      ? fieldsMarkup([
+          {
+            details: loc`Included Hide ground movement`,
+            fields: [
+              {
+                note: loc`For a rolled Sneak/Hide check. This includes the ground movement check modifier and separate error increase. Ghost Basics doubles the included current-Speed allowance. Resolve other movement modes separately.`
+              },
+              { check: "hideMovement", label: loc`Declare movement included in this Hide action` },
+              { number: "hideDistanceFeet", label: loc`Counted movement (ft.)`, min: 0, step: "any", value: 0 },
+              { check: "hideAdjacentThreat", label: loc`Starting adjacent to a threatening opponent` },
+              { check: "hidePassesThreat", label: loc`Continuing after entering threatening adjacency` },
+              {
+                check: "hideRouteConfirmed",
+                agreed: true,
+                label: loc`The GC confirms this ordinary ground route, counted distance and terrain costs; no balancing, climbing, swimming or water entry/exit`
+              },
+              {
+                check: "hideActionConfirmed",
+                agreed: true,
+                label: loc`Take the legal action required for Hide (normally one full action)`
+              }
+            ]
+          }
+        ])
+      : "",
+  ghostFields: ({ actor, key }) =>
+    key === "sneak" && actor.system.activeFeatNames?.includes("Ghost Basics")
+      ? fieldsMarkup([
+          {
+            details: loc`Ghost Basics Hide targets`,
+            fields: [
+              { note: loc`Only Sneak/Hide. Normal strongest-positive synergy stacking applies.` },
+              {
+                select: "ghostHideTargetKind",
+                label: loc`Hide target type`,
+                blank: loc`No Ghost Basics target synergy`,
+                options: [
+                  ["sensor", loc`Security sensor`],
+                  ["living", loc`Living opponent`],
+                  ["both", loc`Both security sensors and living opponents`]
+                ]
+              },
+              { text: "ghostHideTargetName", label: loc`Sensor / living opponent`, maxlength: 200 },
+              {
+                check: "ghostHideConfirmed",
+                agreed: true,
+                label: loc`The GC confirms this Hide check evades the named target types`
+              }
+            ]
+          }
+        ])
+      : "",
+  closedCourseFields: ({ actor, key }) =>
+    key === "impress" && actor.system.activeFeatNames?.includes("Professional Driver - Closed Course")
+      ? fieldsMarkup([
+          {
+            fieldset: loc`Professional Driver — Closed Course`,
+            fields: [
+              { check: "closedCourseSeesYou", label: loc`The target has line of sight to you` },
+              { check: "closedCourseSeesVehicle", label: loc`The target has line of sight to your vehicle` },
+              { note: loc`Both are required for Acrobatics or Drive synergy (p.193).` }
+            ]
+          }
+        ])
+      : ""
+};
+
+/** Whether the Complex Analysis section shows: an Analysis check, or Resolve while a pressured task is active. */
+const pressuredTask = actor =>
+  Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active");
+
+/** What the template shows, from the acting character, the check and the roll's values so far. */
+export function skillDialogContext(context) {
+  const { actor, key, choices = "", abilities = "", restraintRollSource = { sources: [] } } = context;
+  const sources = key === "athletics" ? (restraintRollSource?.sources ?? []) : [];
+  const taskPressure = key === "resolve" && pressuredTask(actor);
+  return {
+    ...Object.fromEntries(Object.entries(fieldSections).map(([name, render]) => [name, render(context)])),
+    choices,
+    abilities,
+    restraintSources: sources.map(s => s.name ?? s.id).join(", "),
+    severalRestraints: sources.length > 1,
+    analysisTasks:
+      key === "analysis" || taskPressure
+        ? {
+            list: Object.entries(actor.system.analysisTasks ?? {})
+              .filter(([, t]) => t.status === "active" && (key === "analysis" || t.pressured))
+              .map(([id, t]) => ({ id, title: t.title, completed: t.completed, required: t.requiredChallenges }))
+          }
+        : null,
+    taskPressure,
+    stanceHide: key === "sneak" && ["side", "stalking"].includes(combatStanceState(actor.system)?.key),
+    skills: Object.entries(CONFIG.SPYCRAFT.skills).map(([id, skill]) => ({ key: id, name: skill.name })),
+    weapons: (actor.items?.filter(i => i.type === "weapon") ?? []).map(i => ({ id: i.id, name: i.name })),
+    proficiencies: Object.entries(CONFIG.SPYCRAFT.proficiencies)
+      .filter(([id]) => id !== "unarmed")
+      .map(([id, n]) => ({ key: id, label: n.label ?? n })),
+    gear: (
+      actor.items?.filter(
+        item =>
+          ["weapon", "armor", "gear"].includes(item.type) &&
+          !isResourceLock(item) &&
+          !item.system.reserve &&
+          !item.system.destroyed &&
+          item.system.quantity !== 0 &&
+          !possessionUnavailable(item.system)
+      ) ?? []
+    ).map(item => ({ id: item.id, name: item.name }))
+  };
+}
+
+/** [position, render(context)] for the part of the form from 550 on, not yet in the template. */
+const parts = [
   [
     550,
     ({ actor, key }) =>
@@ -958,7 +763,8 @@ export const SKILL_DIALOG = Object.freeze({
 rollPipeline.register({
   id: "skillDialog",
   dialogs: ["skill"],
-  dialog: context => parts.map(([at, render]) => ({ at, html: render(context) }))
+  dialog: context => parts.map(([at, render]) => ({ at, html: render(context) })),
+  layout: (context, pieces) => renderRollDialog("skill", skillDialogContext(context), pieces)
 });
 
 /** Form fields that arrive as text and are numbers: blank means "not given". */
