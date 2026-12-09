@@ -8,17 +8,14 @@ export function terrainCoverPlan(
     sceneryCover = 0,
     homeTurfCover = false,
     homeTurfCoverSource = "scenery",
-    partialSubmersionCover = false,
-    terrainCoverConfirmed = false
+    partialSubmersionCover = false
   } = {}
 ) {
   if (![personalCover, sceneryCover].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 4))
     throw new Refusal(loc`Choose personal/scenery cover grades from 0 through 4 before terrain feat adjustments.`);
-  if ([homeTurfCover, partialSubmersionCover, terrainCoverConfirmed].some(v => typeof v !== "boolean"))
+  if ([homeTurfCover, partialSubmersionCover].some(v => typeof v !== "boolean"))
     throw new Refusal(loc`Declare the terrain cover circumstances with explicit boolean choices.`);
   if (!homeTurfCover && !partialSubmersionCover) return null;
-  if (terrainCoverConfirmed !== true)
-    throw new Refusal(loc`The GC must confirm cover and the declared home-turf/submersion circumstances.`);
   if (homeTurfCover && !["personal", "scenery"].includes(homeTurfCoverSource))
     throw new Refusal(loc`Choose which cover source Home Turf improves.`);
   if (homeTurfCover && !system.activeFeatNames?.includes("Home Turf"))

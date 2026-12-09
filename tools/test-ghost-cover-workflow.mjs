@@ -25,7 +25,6 @@ const input = (patch = {}) => ({
   ghostSceneryCover: "3",
   ghostVisibleMaterial: "0",
   ghostDisturbingMovement: "0",
-  ghostCoverConfirmed: true,
   ...patch
 });
 let warnings = [],
@@ -86,8 +85,7 @@ test("preview uses real source and opponent identities, never caller-supplied sy
     { ghostActorUuid: "Actor.missing" },
     { ghostSceneryCover: "" },
     { ghostVisibleMaterial: "" },
-    { ghostDisturbingMovement: "bad" },
-    { ghostCoverConfirmed: false }
+    { ghostDisturbingMovement: "bad" }
   ])
     assert.throws(() => ghostCoverPreview(opponent, input(patch)));
 });
@@ -151,7 +149,7 @@ test("incoming Defense uses Ghost invisibility once, keeps source scenery separa
     assert.equal(p.dexterity, grade ? 2 : 0);
     assert.equal(p.ghostCover.invisible, true);
     assert.equal(p.cover.grade, 0);
-    assert.ok(dialogs[0].content.includes('name="ghostCoverConfirmed"'));
+    assert.ok(!dialogs[0].content.includes('name="ghostCoverConfirmed"'));
     assert.ok(dialogs[1].content.includes("invisible to opponent: yes"));
     assert.equal(warnings.length, 0);
   }

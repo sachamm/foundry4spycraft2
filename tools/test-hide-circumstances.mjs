@@ -12,7 +12,6 @@ const sys = { activeFeatNames: ["Ghost Supremacy"] },
     hideApparentPlace: true,
     hideLocationKnown: false,
     hideDistractionOpportunity: false,
-    hideCircumstancesConfirmed: true,
     ...patch
   }),
   p = (s = sys, patch = {}) => plan(s, "sneak", { id: "hide" }, input(patch)),
@@ -58,8 +57,6 @@ test("strict supported scope, whole people count and boolean GC declarations are
     }
   for (const patch of [
     { hideCircumstances: "true" },
-    { hideCircumstancesConfirmed: false },
-    { hideCircumstancesConfirmed: "true" },
     { hideApparentPlace: "true" },
     { hideLocationKnown: "false" },
     { hideDistractionOpportunity: 1 },
@@ -76,15 +73,7 @@ test("unused or disabled circumstances ignore stale inputs and do not read priva
     }
   };
   assert.equal(p(s).blockedReason, "");
-  assert.equal(
-    plan(
-      s,
-      "other",
-      null,
-      input({ hideCircumstances: false, hideAreaPeople: "bad", hideCircumstancesConfirmed: "true" })
-    ).evidence,
-    null
-  );
+  assert.equal(plan(s, "other", null, input({ hideCircumstances: false, hideAreaPeople: "bad" })).evidence, null);
   validate(s, null, scope);
 });
 test("proof binds scope, base attribute, source and declared facts, remains immutable and tolerates native key order", () => {

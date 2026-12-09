@@ -27,8 +27,7 @@ export function coverPlan({
   defenderSystem = null,
   homeTurfCover = false,
   homeTurfCoverSource = "scenery",
-  partialSubmersionCover = false,
-  terrainCoverConfirmed = false
+  partialSubmersionCover = false
 } = {}) {
   if (![personalCover, sceneryCover].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 4))
     throw new Refusal(loc`Choose a cover grade from none through total for each source.`);
@@ -37,8 +36,7 @@ export function coverPlan({
     sceneryCover,
     homeTurfCover,
     homeTurfCoverSource,
-    partialSubmersionCover,
-    terrainCoverConfirmed
+    partialSubmersionCover
   });
   if (terrainCover) {
     personalCover = terrainCover.personalCover;
@@ -177,7 +175,6 @@ export function saveCoverPlan(
       homeTurfCover: terrainOptions.homeTurfCover ?? false,
       homeTurfCoverSource: terrainOptions.homeTurfCoverSource ?? "scenery",
       partialSubmersionCover: terrainOptions.partialSubmersionCover ?? false,
-      terrainCoverConfirmed: terrainOptions.terrainCoverConfirmed ?? false,
       defenderSystem: system,
       personalCover: parse(personalCover),
       sceneryCover: parse(sceneryCover)

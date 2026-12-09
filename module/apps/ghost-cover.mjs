@@ -51,11 +51,6 @@ export function ghostCoverContent(opponent) {
       value: 0
     },
     {
-      check: "ghostCoverConfirmed",
-      label: loc`The GC confirms these current circumstances, including any required reestablishment after invisibility was lost`,
-      agreed: true
-    },
-    {
       note: loc`This preview doesn't change hidden state, resolve the attack or hide at round end. Hidden-attacker flanking and other effects need their usual declarations.`
     },
     raw(`</details>`)
@@ -77,8 +72,7 @@ export function ghostCoverPreview(opponent, input = {}) {
     hiddenFromOpponent: input.ghostHidden ?? false,
     sceneryCover: numeric(input.ghostSceneryCover),
     visibleMaterialPercent: numeric(input.ghostVisibleMaterial),
-    disturbingMovementFeet: numeric(input.ghostDisturbingMovement),
-    confirmed: input.ghostCoverConfirmed ?? false
+    disturbingMovementFeet: numeric(input.ghostDisturbingMovement)
   };
   return ghostCoverPlan(source.system, context);
 }
