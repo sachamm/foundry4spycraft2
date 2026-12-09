@@ -1,6 +1,7 @@
 import "./module/apps/roll-contributors.mjs";
 import "./module/apps/actor-actions.mjs";
 import "./module/apps/actor-prompts/index.mjs";
+import "./module/apps/actor-workflows.mjs";
 import { installUndo } from "./module/apps/undo.mjs";
 import "./module/apps/directed-checks.mjs";
 import { installIdentitySpeaker } from "./module/apps/flawless-identity.mjs";

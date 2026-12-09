@@ -1,14 +1,9 @@
 import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** Conditions and their recovery: restraint, Shaken, Baffled, sleep, drunkenness, fatigue and combat outcomes that apply them. */
 import { refuse } from "../../error-notices.mjs";
-import { shakenInitiativeReviews, changeInitiativeCountPreservingShaken } from "../../apps/shaken-initiative.mjs";
 import { getShakenApplicationReview, shakenSourceEntries } from "../../rules/shaken.mjs";
-import {
-  applyRestraintEscape,
-  reviewRestraintRelease,
-  confirmRestraintEscapeMove
-} from "../../apps/restraint-release.mjs";
 import {
   drunkRepositionPlan,
   freezeDrunkReposition,
@@ -36,11 +31,11 @@ import { loc } from "../../i18n.mjs";
 export const ActorConditions = Base =>
   class ActorConditions extends Base {
     applyRestraintEscape(message, options = {}) {
-      return applyRestraintEscape(this, message, options);
+      return actorWorkflow("applyRestraintEscape", this, message, options);
     }
 
     confirmRestraintEscapeMove(message, options = {}) {
-      return confirmRestraintEscapeMove(this, message, options);
+      return actorWorkflow("confirmRestraintEscapeMove", this, message, options);
     }
 
     async reviewRestraintRelease(options = {}) {
@@ -48,7 +43,7 @@ export const ActorConditions = Base =>
       if (!review?.needsReview) return null;
       const message = await fromUuid(review.messageUuid);
       if (!message) throw new Error(loc`The original grapple message is unavailable.`);
-      return reviewRestraintRelease(this, message, options);
+      return actorWorkflow("reviewRestraintRelease", this, message, options);
     }
 
     get shakenSourceEntries() {
@@ -228,7 +223,7 @@ export const ActorConditions = Base =>
           after = before - plan.loss,
           initiativeLossReceiptId = foundry.utils.randomID();
         if (!Number.isFinite(after)) throw new Error(loc`The resulting Initiative Count is invalid.`);
-        if (plan.loss) await changeInitiativeCountPreservingShaken(c, after);
+        if (plan.loss) await actorWorkflow("changeInitiativeCountPreservingShaken", c, after);
         try {
           await ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor: this }),
@@ -258,12 +253,12 @@ export const ActorConditions = Base =>
               throw error;
             }
             try {
-              await changeInitiativeCountPreservingShaken(c, before);
+              await actorWorkflow("changeInitiativeCountPreservingShaken", c, before);
             } catch (rollback) {
               ui.notifications.warn(
                 loc`Initiative rollback failed; review the current Initiative Count before retrying.`
               );
-              throw new AggregateError([error, rollback], loc`Initiative loss requires review.`);
+              throw new AggregateError([error, rollback], loc`Initiative loss requires review.`, { cause: rollback });
             }
           }
           throw error;
@@ -273,7 +268,7 @@ export const ActorConditions = Base =>
     }
 
     get shakenInitiativeReviews() {
-      return shakenInitiativeReviews(this);
+      return actorWorkflow("shakenInitiativeReviews", this);
     }
 
     async rollDrunkReposition(options = {}) {
@@ -605,7 +600,8 @@ export const ActorConditions = Base =>
               }
               throw new AggregateError(
                 [error, ...failures],
-                loc`Condition recovery needs review after incomplete restoration.`
+                loc`Condition recovery needs review after incomplete restoration.`,
+                { cause: error }
               );
             }
             throw error;
@@ -731,7 +727,8 @@ export const ActorConditions = Base =>
               }
               throw new AggregateError(
                 [error, ...failures],
-                loc`Fatigue application needs review after incomplete restoration.`
+                loc`Fatigue application needs review after incomplete restoration.`,
+                { cause: error }
               );
             }
             throw error;

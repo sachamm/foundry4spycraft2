@@ -164,7 +164,7 @@ export function targetChoices({ exclude = "", offScene = "always", include = [] 
   for (const token of targeted) actors.set(token.actor.uuid, token.actor);
   // The target an attack card already names stays choosable, seen or not: the attack was made against it.
   for (const uuid of include.filter(Boolean)) {
-    let actor = null;
+    let actor;
     try {
       actor = fromUuidSync(uuid);
     } catch {
@@ -261,7 +261,7 @@ export function targetLabel(actor) {
 
 /** An applied-damage record's target as the pickers name it; the recorded name when the target is gone. */
 function appliedLabel(entry) {
-  let actor = null;
+  let actor;
   try {
     actor = entry?.targetUuid ? globalThis.fromUuidSync?.(entry.targetUuid) : null;
   } catch {
@@ -446,7 +446,7 @@ async function resolveAttackOnce(message, options = {}) {
         pick.addEventListener("change", () => {
           const reach = form.querySelector(".sc2-resolve-reach");
           if (reach) reach.textContent = reachLine(pick.value);
-          let seen = null;
+          let seen;
           try {
             const chosen = pick.value ? fromUuidSync(pick.value) : null;
             seen = chosen ? coverBetween(attacker, chosen, { tokenId: message.speaker?.token }) : null;
@@ -1199,7 +1199,7 @@ rollPipeline.register({
         });
       } else if (known) {
         // The press counts the cover the map shows between the two tokens, so the label must count it too.
-        let grade = 0;
+        let grade;
         try {
           grade = Math.max(0, coverBetween(actor, known.actor, { tokenId: message.speaker?.token }) ?? 0);
         } catch {
@@ -1437,7 +1437,7 @@ export function unresolvedAttackFor(actor, weapon, messages = globalThis.game?.m
     )
       continue;
     if (typeof check.successConfirmed === "boolean" || check.resolved) return null;
-    let threat = false;
+    let threat;
     try {
       threat = actor.type === "agent" && !!checkCandidates(check)?.threat;
     } catch {
@@ -2904,7 +2904,7 @@ export async function applyDamageToEach(message, targets) {
  */
 export function coverOutcomeOf(message) {
   const check = message?.flags?.spycraft2;
-  let attackMessage = null;
+  let attackMessage;
   try {
     attackMessage = check?.sourceAttack?.uuid ? fromUuidSync(check.sourceAttack.uuid) : null;
   } catch {

@@ -2786,7 +2786,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
 
     for (const [k, v] of Object.entries(flat)) {
       let m;
-      if ((m = k.match(/^progression\.(\d+)\.vitality$/))) {
+      if (/^progression\.(\d+)\.vitality$/.test(k)) {
         // Raw vitality is recorded through its source/audit control, not a plain form edit.
       } else if ((m = k.match(/^progression\.(\d+)\.intelligenceModifier$/))) {
         const value = v === "" || v == null ? null : Number(v);
@@ -2920,7 +2920,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       const data = item.toObject?.() ?? foundry.utils.deepClone(item);
       delete data._id;
       // Dragged from the feat browser, the feat keeps the bonus-feat source chosen there, as Add does.
-      let source = "";
+      let source;
       try {
         source = JSON.parse(event?.dataTransfer?.getData("text/plain") || "{}")?.spycraft2?.acquisitionSource ?? "";
       } catch {
@@ -3026,7 +3026,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   static async #onRollDamage(event, target) {
     const item = this._item(target);
     // A hit still waiting for its damage takes this roll, so the attack card and End turn see it.
-    let hit = null,
+    let hit,
       unresolved = null;
     try {
       hit = waitingHitDamage(this.actor, item);

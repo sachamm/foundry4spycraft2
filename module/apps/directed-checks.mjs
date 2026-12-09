@@ -522,7 +522,9 @@ export async function withDirectedBenefit(actor, proof, perform) {
     try {
       await settle(receipt);
     } catch (cleanup) {
-      throw new AggregateError([error, cleanup], loc`Review the interrupted teaching benefit before another check.`);
+      throw new AggregateError([error, cleanup], loc`Review the interrupted teaching benefit before another check.`, {
+        cause: cleanup
+      });
     }
     if (receipt) return receipt;
     throw error;

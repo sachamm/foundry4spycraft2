@@ -140,7 +140,7 @@ export async function applyShakenLocked(actor, expected, input) {
       try {
         await actor.update({ "flags.spycraft2.shakenApplicationReview": review });
       } catch {}
-      throw new AggregateError([error, ...failures], loc`Shaken application needs GC review.`);
+      throw new AggregateError([error, ...failures], loc`Shaken application needs GC review.`, { cause: error });
     }
     throw error;
   }
