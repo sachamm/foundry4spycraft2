@@ -6,7 +6,7 @@ export function reachContextContent(input = {}) {
   const adjacency = input.reachAdjacent === true ? "adjacent" : input.reachAdjacent === false ? "nonadjacent" : "";
   return markup`<fieldset><legend>${loc`Reach weapon geometry`}</legend>${[
     {
-      note: loc`Needed when the weapon has RCH. The GC confirms adjacency and a legal target within this attack's Reach; tokens aren't measured or moved.`
+      note: loc`Needed when the weapon has RCH. Choose whether the target is adjacent; tokens aren't measured or moved.`
     },
     {
       select: "reachAdjacency",
@@ -17,12 +17,6 @@ export function reachContextContent(input = {}) {
         ["nonadjacent", loc`Nonadjacent square`]
       ],
       selected: adjacency
-    },
-    {
-      check: "reachGeometryConfirmed",
-      agreed: true,
-      checked: input.reachGeometryConfirmed === true,
-      label: loc`The GC confirms the target’s adjacency and legal Reach geometry`
     }
   ].map(fieldMarkup)}</fieldset>`;
 }
@@ -41,10 +35,6 @@ export function reachContextInput(input = {}) {
         throw Error(loc`Use one consistent Reach adjacency.`);
       out.reachAdjacent = value;
     }
-  }
-  if (Object.hasOwn(input, "reachGeometryConfirmed")) {
-    if (typeof input.reachGeometryConfirmed !== "boolean") throw Error(loc`Confirm Reach geometry with its checkbox.`);
-    out.reachGeometryConfirmed = input.reachGeometryConfirmed;
   }
   return out;
 }

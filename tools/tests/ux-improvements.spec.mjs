@@ -132,7 +132,7 @@ test("required Reach/range declarations stay visible and supplied action/modifie
 }) => {
   await page.setContent(`<dialog open><form><div class="spycraft2-roll-options">
     <label>Target <select name="targetActorUuid"><option value="guard">Guard</option></select></label>
-    <fieldset><legend>Reach</legend><label>Adjacency <select name="reachAdjacency"><option value="nonadjacent">Nonadjacent</option></select></label><label><input name="reachGeometryConfirmed" type="checkbox" checked /> Legal geometry</label></fieldset>
+    <fieldset><legend>Reach</legend><label>Adjacency <select name="reachAdjacency"><option value="nonadjacent">Nonadjacent</option></select></label></fieldset>
     <fieldset><legend>Aim and action</legend><label>Action <select name="attackAction"><option value="standard">Standard</option><option value="autofire" selected>Autofire</option></select></label><label><input name="aimed" type="checkbox" checked /> Aim already taken</label></fieldset>
     <label>Range <input type="number" name="distanceFeet" value="20" required /></label>
   </div></form></dialog>`);
@@ -142,7 +142,6 @@ test("required Reach/range declarations stay visible and supplied action/modifie
     enhanceAttackDialog(null, { element: document.querySelector("dialog") });
   }, attackUX);
   await expect(page.locator('.sc2-attack-quick [name="reachAdjacency"]')).toBeVisible();
-  await expect(page.locator('.sc2-attack-quick [name="reachGeometryConfirmed"]')).toBeChecked();
   await expect(page.locator('.sc2-attack-quick [name="distanceFeet"]')).toHaveAttribute("required", "");
   await expect(page.locator('[name="attackAction"]')).toHaveValue("autofire");
   await expect(page.locator(".sc2-attack-circumstances")).toHaveAttribute("open", "");

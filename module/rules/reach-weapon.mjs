@@ -11,7 +11,6 @@ export function reachWeaponPlan(
     trained = false,
     ranged = false,
     adjacent = null,
-    geometryConfirmed = false,
     defensive = false,
     operatingProficiency = weapon?.proficiency ?? null
   } = {}
@@ -20,7 +19,6 @@ export function reachWeaponPlan(
     trained,
     ranged,
     adjacent,
-    geometryConfirmed,
     defensive,
     polearmBasics: system.activeFeatNames?.includes("Polearm Basics") === true
   });
@@ -35,13 +33,8 @@ export function reachWeaponPlan(
 }
 export function validateReachWeaponProof(actor, proof, context = {}) {
   if (!proof) return;
-  if (
-    proof.listedFeet &&
-    !proof.defensive &&
-    ((context.attackContext?.reachAdjacent ?? null) !== proof.adjacent ||
-      (context.attackContext?.reachGeometryConfirmed === true) !== proof.geometryConfirmed)
-  )
-    throw new Refusal(loc`The Reach adjacency or geometry declaration changed.`);
+  if (proof.listedFeet && !proof.defensive && (context.attackContext?.reachAdjacent ?? null) !== proof.adjacent)
+    throw new Refusal(loc`The Reach adjacency declaration changed.`);
   const { weapon, trained, operatingProficiency } = ownedWeaponTraining(actor, proof, context),
     ranged = !["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(operatingProficiency);
   if (context.rerollOf) {
@@ -65,8 +58,7 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
         ranged,
         operatingProficiency,
         defensive: context.attackContext?.disarm?.role === "defender",
-        adjacent: proof.adjacent,
-        geometryConfirmed: proof.geometryConfirmed
+        adjacent: proof.adjacent
       });
     if (p.blocked || stable(p.evidence) !== stable(proof))
       throw new Refusal(loc`The original Reach weapon or training changed before replacement.`);
@@ -78,14 +70,11 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
       ranged,
       operatingProficiency,
       defensive: c.disarm?.role === "defender",
-      adjacent: c.reachAdjacent ?? null,
-      geometryConfirmed: c.reachGeometryConfirmed === true
+      adjacent: c.reachAdjacent ?? null
     });
   if (
     p.blocked ||
-    (p.evidence.listedFeet &&
-      !p.evidence.defensive &&
-      (!p.evidence.geometryConfirmed || p.evidence.adjacent === null)) ||
+    (p.evidence.listedFeet && !p.evidence.defensive && p.evidence.adjacent === null) ||
     stable(p.evidence) !== stable(proof)
   )
     throw new Refusal(loc`The Reach weapon, training, polearm feat or confirmed geometry changed before posting.`);

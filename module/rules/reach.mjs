@@ -16,17 +16,10 @@ export function reachIncreaseFeet(qualities = "") {
 }
 export function reachAttackPlan(
   weapon,
-  {
-    trained = false,
-    ranged = false,
-    adjacent = null,
-    geometryConfirmed = false,
-    polearmBasics = false,
-    defensive = false
-  } = {}
+  { trained = false, ranged = false, adjacent = null, polearmBasics = false, defensive = false } = {}
 ) {
   if (
-    [trained, ranged, geometryConfirmed, polearmBasics, defensive].some(v => typeof v !== "boolean") ||
+    [trained, ranged, polearmBasics, defensive].some(v => typeof v !== "boolean") ||
     (adjacent !== null && typeof adjacent !== "boolean")
   )
     throw new Refusal(loc`Review Reach training, adjacency and geometry declarations.`);
@@ -40,7 +33,7 @@ export function reachAttackPlan(
     ranged,
     defensive,
     adjacent: listedFeet && !defensive ? adjacent : null,
-    geometryConfirmed: !!listedFeet && !defensive && geometryConfirmed,
+    geometryConfirmed: !!listedFeet && !defensive,
     extraReachFeet: trained && !defensive ? listedFeet : 0,
     polearmWaiver: waiver,
     attackPenalty: !defensive && listedFeet && adjacent === true && trained && !waiver ? -5 : 0
@@ -56,11 +49,7 @@ export function reachAttackPlan(
       listedFeet && !defensive
         ? [
             loc`Reach (RCH): ${trained ? "+" + listedFeet + loc` ft. with this trained attack` : loc`no extra Reach with this untrained attack`}.`,
-            ...(adjacent === null
-              ? [loc`Confirm adjacency and legal Reach geometry before rolling.`]
-              : !geometryConfirmed
-                ? [loc`The GC must confirm the target and legal Reach geometry.`]
-                : []),
+            ...(adjacent === null ? [loc`Choose the target's adjacency before rolling.`] : []),
             ...(waiver && adjacent === true
               ? [loc`Polearm Basics: this polearm ignores the adjacent-target −5 penalty (p.179).`]
               : evidence.attackPenalty
