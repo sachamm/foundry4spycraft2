@@ -394,7 +394,7 @@ export async function rollGearAcquisition(actor, options = {}) {
           raw(loc`Shared Request funding (optional)`),
           raw(`</summary>`),
           {
-            note: loc`All at 0 pays from your own dice. Otherwise contributions total the Request cost after waivers plus the requester's Shaken surcharge; teammates may pay part.`
+            note: loc`All at 0: pay from your own dice. Else contributions must total the Request cost after waivers plus the requester's Shaken surcharge; teammates may pay part.`
           },
           raw(
             funders

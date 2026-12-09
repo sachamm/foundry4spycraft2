@@ -25,7 +25,7 @@ export async function activateCombatExpertise(actor, options = {}) {
   if (!Object.hasOwn(input, "penalty")) {
     input = await formDialog({
       title: loc`Combat Expertise`,
-      intro: loc`Free action on your Count: a penalty to all attacks and skill checks becomes a dodge bonus to Defense until your next Count; vulnerable, only the penalty stays.`,
+      intro: loc`Free, on your Count: take a penalty to all attacks and skill checks and gain it as dodge Defense until your next Count; vulnerable, only the penalty stays.`,
       fields: [
         {
           number: "penalty",
