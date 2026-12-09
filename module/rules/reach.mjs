@@ -1,16 +1,17 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Reach (RCH), p.302. Quality distances are feet; prepared character Reach
  * uses squares. Keep the weapon's added distance separate from that base. */
 export function reachIncreaseFeet(qualities = "") {
-  if (typeof qualities !== "string") throw Error(loc`Review the Reach weapon qualities.`);
+  if (typeof qualities !== "string") throw new Refusal(loc`Review the Reach weapon qualities.`);
   if (!/\bRCH\b/i.test(qualities)) return 0;
   const entries = [...qualities.matchAll(/\bRCH\b\s*\(([^)]*)\)/gi)],
     rest = qualities.replace(/\bRCH\b\s*\([^)]*\)/gi, "");
   if (!entries.length || /\bRCH\b/i.test(rest) || entries.some(m => !/^\s*\+?\d+\s*ft\.?\s*$/i.test(m[1])))
-    throw Error(loc`Review the Reach quality’s positive distance in feet.`);
+    throw new Refusal(loc`Review the Reach quality’s positive distance in feet.`);
   const values = entries.map(m => Number(m[1].match(/\d+/)[0]));
   if (values.some(n => !Number.isSafeInteger(n) || n <= 0) || new Set(values).size !== 1)
-    throw Error(loc`Review the weapon’s single Reach distance.`);
+    throw new Refusal(loc`Review the weapon’s single Reach distance.`);
   return values[0];
 }
 export function reachAttackPlan(
@@ -28,7 +29,7 @@ export function reachAttackPlan(
     [trained, ranged, geometryConfirmed, polearmBasics, defensive].some(v => typeof v !== "boolean") ||
     (adjacent !== null && typeof adjacent !== "boolean")
   )
-    throw Error(loc`Review Reach training, adjacency and geometry declarations.`);
+    throw new Refusal(loc`Review Reach training, adjacency and geometry declarations.`);
   const listedFeet = reachIncreaseFeet(weapon?.qualities ?? ""),
     polearm = weapon?.meleeFamily === "polearm" && weapon?.proficiency === "exoticEdged" && !ranged,
     waiver = !defensive && !!listedFeet && polearm && polearmBasics;
