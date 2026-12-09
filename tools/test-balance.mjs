@@ -14,7 +14,6 @@ const check = cfg.skills.acrobatics.checks.find(c => c.id === "balance"),
     balanceDistanceFeet: 0,
     balanceBuckled: false,
     balanceSlippery: false,
-    balanceConfirmed: true,
     ...patch
   }),
   p = (s = sys(), patch = {}) => plan(s, "acrobatics", check, input(patch)),
@@ -106,8 +105,6 @@ test("strict scope, table rows, current Speed, finite movement and boolean GC de
       );
   for (const patch of [
     { balanceCircumstances: "true" },
-    { balanceConfirmed: false },
-    { balanceConfirmed: "true" },
     { balanceSurface: "climb61plus" },
     { balanceSurface: "__proto__" },
     { balanceBuckled: 1 },

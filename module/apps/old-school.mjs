@@ -23,11 +23,6 @@ export async function oldSchoolContext(actor, context, options = {}) {
           raw(
             `<label>${loc`Shared feats, one name per line (at least three if no shared class ability)`}<textarea name="sharedFeats" rows="3"></textarea></label>`
           ),
-          {
-            check: "confirmed",
-            label: loc`The GC confirms this check targets that character, the levels, and the listed abilities/feats are currently shared by us`,
-            agreed: true
-          },
           { note: loc`Leave Apply unchecked to make this check without the bonus. Closing cancels the check.` }
         ]
       })

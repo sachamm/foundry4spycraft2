@@ -39,13 +39,8 @@ export function activeBlackCat(mark, periods) {
  * @param {object} source    the Black Cat character's prepared system data
  * @param {object[]} targets [{ uuid, name, mark }] where mark is the target's current Black Cat record, if any
  */
-export function blackCatPlan(
-  source,
-  targets,
-  { sourceUuid, sourceName = "", periods, sightConfirmed = false, at = 0 } = {}
-) {
+export function blackCatPlan(source, targets, { sourceUuid, sourceName = "", periods, at = 0 } = {}) {
   if (!source.activeFeatNames?.includes(BLACK_CAT)) throw new Refusal(loc`Black Cat has not been earned.`);
-  if (sightConfirmed !== true) throw new Refusal(loc`The GC must confirm each chosen opponent is in line of sight.`);
   const limit = chanceFeatCount(source);
   if (!Array.isArray(targets) || !targets.length) throw new Refusal(loc`Choose at least one opponent.`);
   if (targets.length > limit)

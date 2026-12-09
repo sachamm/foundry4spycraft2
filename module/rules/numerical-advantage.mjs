@@ -52,11 +52,7 @@ function countedSide(rows) {
     providers: providers.map(r => ({ id: r.id, name: r.name, team: r.team, physicallyCounted: r.characters > 0 }))
   };
 }
-export function numericalAdvantagePlan({ own = [], opposition = [], rosterConfirmed = false } = {}) {
-  if (rosterConfirmed !== true)
-    throw new Refusal(
-      loc`The GC must confirm physical characters, opposing sides, teammate relationships and other counting abilities.`
-    );
+export function numericalAdvantagePlan({ own = [], opposition = [] } = {}) {
   const a = countedSide(own),
     b = countedSide(opposition),
     opponentsPresent = a.physical > 0 && b.physical > 0,

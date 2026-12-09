@@ -69,8 +69,7 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
           raw(
             `<label>${loc`Resolution`} <select name="resolution"><option value="consumed">${loc`Keep consumed: the attack rolled`}</option><option value="unused">${loc`Release unused: no attack rolled`}</option></select></label>`
           ),
-          { text: "note", label: loc`Review note`, required: true },
-          { check: "confirmed", label: loc`The GC checked the results and confirms this resolution`, agreed: true }
+          { text: "note", label: loc`Review note`, required: true }
         ]
       })
     });
@@ -81,13 +80,8 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
   return queueResources([actor], async () => {
     if (!actor.isOwner || !game.user?.isGM || !same(actor.flags?.spycraft2?.triggeredAttacks?.[input.key], expected))
       throw new Error(loc`The extra-attack claim or permissions changed. Review it again.`);
-    if (
-      input.confirmed !== true ||
-      typeof input.note !== "string" ||
-      !input.note.trim() ||
-      !["consumed", "unused"].includes(input.resolution)
-    )
-      throw new Error(loc`Confirm the attack outcome and add a review note.`);
+    if (typeof input.note !== "string" || !input.note.trim() || !["consumed", "unused"].includes(input.resolution))
+      throw new Error(loc`Choose the attack outcome and add a review note.`);
     if (
       !expected?.id ||
       !expected.source ||

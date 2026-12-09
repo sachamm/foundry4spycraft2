@@ -97,20 +97,13 @@ export async function checkNumericalAdvantage(actor) {
           note: loc`Enter the characters present; a group may share one Actor. Teammates share a group label (other groups don't share Tactical Advantage); 0 is a remote helper.`
         },
         raw(table("own", loc`Your side`)),
-        raw(table("enemy", loc`Opposition`)),
-        {
-          check: "rosterConfirmed",
-          label: loc`The GC confirms physical counts, opposing sides, teammate relationships and other counting sources`,
-          agreed: true
-        }
+        raw(table("enemy", loc`Opposition`))
       ]
     })
   });
   if (!input) return null;
   if (!actor.isOwner) throw new Error(loc`You must own the character.`);
   try {
-    if (input.rosterConfirmed !== true)
-      throw new Error(loc`The GC must confirm the roster and counting circumstances.`);
     const lookup = new Map(candidates.map(c => [c.key, c])),
       side = async prefix => {
         const rows = [];
@@ -146,7 +139,7 @@ export async function checkNumericalAdvantage(actor) {
       };
     const own = await side("own"),
       opposition = await side("enemy"),
-      plan = numericalAdvantagePlan({ own, opposition, rosterConfirmed: true });
+      plan = numericalAdvantagePlan({ own, opposition });
     const details = (side, name) =>
       `<p><b>${loc`${name}: ${side.physical} physical / ${side.effective} counted characters.`}</b></p>${side.rows
         .filter(r => r.characters || (r.tacticalAdvantage && r.team))

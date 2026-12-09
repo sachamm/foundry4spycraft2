@@ -12,9 +12,9 @@ export function oldSchoolPlan(system, context, input = null) {
     throw new Refusal(
       loc`Old School requires its currently earned feat and a Charisma-based check targeting a character (p.209).`
     );
-  const { target, targetLevel, missionThreatLevel, sharedClassAbility = "", sharedFeats = [], confirmed } = input;
-  if (confirmed !== true || typeof target !== "string" || !target.trim() || target.length > 200)
-    throw new Refusal(loc`Confirm one named character and the shared abilities or feats for Old School.`);
+  const { target, targetLevel, missionThreatLevel, sharedClassAbility = "", sharedFeats = [] } = input;
+  if (typeof target !== "string" || !target.trim() || target.length > 200)
+    throw new Refusal(loc`Name one character and the shared abilities or feats for Old School.`);
   if (
     ![targetLevel, missionThreatLevel].every(n => Number.isSafeInteger(n) && n >= 1) ||
     targetLevel > missionThreatLevel
