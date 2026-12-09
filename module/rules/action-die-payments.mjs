@@ -11,6 +11,7 @@ import { shakenRules } from "./shaken.mjs";
 import { RESOURCE_LOCK_ID } from "./resource-locks.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 const active = new WeakMap(),
   local = new WeakMap();
 export const paymentIdValid = id =>
@@ -19,7 +20,7 @@ export const paymentLockToken = actor =>
   [...(actor.items ?? [])].find(i => i.id === RESOURCE_LOCK_ID)?.flags?.spycraft2?.resourceLock?.token ?? null;
 export function beginActionDiePayment(actor, id) {
   const ids = active.get(actor) ?? new Set();
-  if (ids.size) throw new Error(loc`Combine this character’s payment sources in one transaction.`);
+  if (ids.size) throw new Refusal(loc`Combine this character’s payment sources in one transaction.`);
   ids.add(id);
   active.set(actor, ids);
 }
@@ -67,9 +68,9 @@ export function multipartActionDicePlan(
 ) {
   const shaken = shakenRules(system);
   if (shaken.needsReview || system.actionDieAwardReview?.needsReview || system.actionDiceSettlementReview?.needsReview)
-    throw new Error(loc`Review the interrupted action-die or condition records before spending.`);
-  if (shaken.spendingForbidden) throw new Error(loc`Shaken IV: no action dice may be spent at all (p.342).`);
-  if (underminedSpendBlock(system)) throw new Error(underminedSpendBlock(system));
+    throw new Refusal(loc`Review the interrupted action-die or condition records before spending.`);
+  if (shaken.spendingForbidden) throw new Refusal(loc`Shaken IV: no action dice may be spent at all (p.342).`);
+  if (underminedSpendBlock(system)) throw new Refusal(underminedSpendBlock(system));
   if (
     !paymentIdValid(id) ||
     typeof actorUuid !== "string" ||
@@ -81,7 +82,7 @@ export function multipartActionDicePlan(
     !allocations.length ||
     allocations.length > 32
   )
-    throw new Error(loc`Choose a valid payment reference and its action-die sources.`);
+    throw new Refusal(loc`Choose a valid payment reference and its action-die sources.`);
   const groups = new Map(),
     parts = [];
   for (const allocation of allocations) {
@@ -93,7 +94,7 @@ export function multipartActionDicePlan(
       count < 1 ||
       !["general", "boost", "threat", "surcharge"].includes(scope)
     )
-      throw new Error(loc`Choose whole positive amounts from valid action-die sources.`);
+      throw new Refusal(loc`Choose whole positive amounts from valid action-die sources.`);
     let funding;
     if (scope === "boost") {
       const check = message?.flags?.spycraft2;
@@ -104,10 +105,10 @@ export function multipartActionDicePlan(
         check.superseded ||
         check.criticalFailure
       )
-        throw new Error(loc`Choose this character’s unresolved logged roll for boost funding.`);
+        throw new Refusal(loc`Choose this character’s unresolved logged roll for boost funding.`);
       if (bonusPoolId) {
         const pool = bonusPoolForCheck(system, bonusPoolId, message, { periods });
-        if (!pool.available) throw new Error(pool.reason);
+        if (!pool.available) throw new Refusal(pool.reason);
         const ad = system.actionDice ?? {},
           die = spentPoolDie(system, pool.die),
           threshold = Math.max(2, die - Math.max(0, (ad.die ?? 4) - (ad.explodeAt ?? ad.die ?? 4)));
@@ -121,7 +122,7 @@ export function multipartActionDicePlan(
           system: { ...system, actionDice: { ...ad, value: pool.remaining, die, explodeAt: threshold } }
         };
       } else {
-        if (check.actionDiceAllowed === false) throw new Error(loc`Ordinary action dice cannot fund this result.`);
+        if (check.actionDiceAllowed === false) throw new Refusal(loc`Ordinary action dice cannot fund this result.`);
         funding = actionDiceFundingContext(system, { periods });
       }
     } else
@@ -130,11 +131,11 @@ export function multipartActionDicePlan(
         periods,
         ...(scope === "threat" ? { message, purpose: "threat" } : {})
       });
-    if (funding.blocked) throw new Error(funding.reason);
+    if (funding.blocked) throw new Refusal(funding.reason);
     const existing = groups.get(bonusPoolId),
       total = (existing?.count ?? 0) + count;
     if (!Number.isSafeInteger(total) || total > funding.balance)
-      throw new Error(loc`Not enough dice remain in a selected payment source.`);
+      throw new Refusal(loc`Not enough dice remain in a selected payment source.`);
     groups.set(bonusPoolId, {
       ...funding,
       count: total,
@@ -145,7 +146,7 @@ export function multipartActionDicePlan(
   }
   const prepared = [...groups.values()],
     total = prepared.reduce((sum, row) => sum + row.count, 0);
-  if (!Number.isSafeInteger(total)) throw new Error(loc`The total action-die payment is unsafe.`);
+  if (!Number.isSafeInteger(total)) throw new Refusal(loc`The total action-die payment is unsafe.`);
   const payments = prepared.map(
       ({ bonusPoolId, label, paymentPath, balance, die, poolFingerprint, count, afterBalance }) => ({
         bonusPoolId,
@@ -178,7 +179,7 @@ export function multipartActionDicePlan(
   };
 }
 export function multipartPaymentRecord(plan, { lockToken = null, at = 0, details = {} } = {}) {
-  if (!Number.isFinite(at)) throw new Error(loc`Review the payment time.`);
+  if (!Number.isFinite(at)) throw new Refusal(loc`Review the payment time.`);
   return {
     id: plan.id,
     actorUuid: plan.actorUuid,
@@ -206,7 +207,7 @@ export function multipartRefundPatch(system, record) {
     !record.payments.length ||
     new Set(record.payments.map(p => p.paymentPath)).size !== record.payments.length
   )
-    throw new Error(loc`Review the original payment sources.`);
+    throw new Refusal(loc`Review the original payment sources.`);
   const patch = {};
   for (const payment of record.payments) Object.assign(patch, actionDicePaymentRefund(system, payment));
   patch["flags.spycraft2.actionDiePayments." + record.id] = { ...record, state: "refunded" };
