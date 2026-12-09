@@ -92,7 +92,7 @@ export async function reviewActorRules(actor, { restore = false } = {}) {
     window: { title: restore ? loc`Review previous rules refresh rollback` : loc`Review catalog rules updates` },
     rejectClose: false,
     content: `
-  <p>${loc`Select the changes to apply. Build choices, gear, health, XP and resources are kept; granted feats may change. A full backup downloads first, and the changed fields are kept on the character to roll back.`}</p>
+  <p>${loc`Pick the changes to apply. Build choices, gear, health, XP and resources stay; granted feats may change. A backup downloads first; changes can be undone.`}</p>
   <div class="sc2-scroll-list">${rows}</div>${unmatched.length ? `<p>${unmatched.map(esc).join("<br>")}</p>` : ""}`
   });
   if (!input) return null;

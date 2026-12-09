@@ -189,7 +189,9 @@ async function createCompanionLocked(owner, feat) {
     content: foundry.utils.escapeHTML(
       feat === ANIMAL_PARTNER
         ? loc`Animal Partner: ${owner.name} gains ${characterName(actor)}: an animal of XP up to ${animalPartnerCap(owner.system)}, 2 free trained qualities, Threat Level ${partnerThreatLevel(owner.system.level)}, health a grade up, no action dice, Helpful to ${owner.name} (p.201).`
-        : loc`Personal Lieutenant: ${owner.name} gains ${characterName(actor)}. Build its Career Level from the feat acquisition and subsequent owner advancement, with 32 attribute points, 1 action die and no personal Wealth, contacts, Interests or Subplots (p.204).`
+        : loc`Personal Lieutenant: ${owner.name} gains ${characterName(actor)}: Career Level from the feat and the owner's later levels.` +
+            " " +
+            loc`It has 32 attribute points and 1 action die, but no Wealth, contacts, Interests or Subplots (p.204).`
     )
   });
   actor.sheet?.render(true);
@@ -349,7 +351,7 @@ export async function recordCompanionDeath(owner, companionUuid) {
   const confirmed = await systemDialog.confirm({
     window: { title: loc`Companion lost` },
     content: `<p>${foundry.utils.escapeHTML(
-      loc`Record ${companion.name}’s death? ${owner.name} loses Reputation equal to their career level (or Net Worth for a freelancer). Keep the character and its history; a replacement becomes available next mission.`
+      loc`Record ${companion.name}'s death? ${owner.name} loses Reputation equal to their career level (Net Worth if freelance). The character stays; a replacement comes next mission.`
     )}</p>`,
     rejectClose: false
   });

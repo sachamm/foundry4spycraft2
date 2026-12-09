@@ -390,7 +390,7 @@ registerActorPrompts({
         fields: [
           {
             note: raw(
-              loc`Summon ${actor.system.actionDice.max} Tier II ${esc(source.template)} assistants until the end of the following scene. This records the group; the GC supplies its NPCs and adjudicates their help. No action die is spent.`
+              loc`Summon ${actor.system.actionDice.max} Tier II ${esc(source.template)} assistants until the end of the next scene. This records the group; the GC supplies the NPCs and rules their help. No die is spent.`
             )
           },
           raw(`<label>${loc`Current city`} <input name="city" type="text" /></label>`),

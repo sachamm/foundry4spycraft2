@@ -296,7 +296,7 @@ export async function reviewCounterTrip(actor, input = {}) {
         fieldsMarkup([
           raw(`<div class="spycraft2-roll-options">`),
           {
-            note: loc`Recover any interrupted resource lock first. Reattach a unique posted counter-Trip without rolling again. If no result exists, review its original skill-payment transaction. You may close the unused opportunity while preserving resource history and authorizing no new roll.`
+            note: loc`Finish any interrupted step, then reattach the posted counter-Trip without rerolling. With no result, check its payment; closing it allows no roll.`
           },
           raw(`<label>`),
           raw(loc`Original critical defense`),

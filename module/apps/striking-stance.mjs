@@ -429,7 +429,7 @@ export async function reviewStrikingAttack(actor, input = {}) {
       window: { title: loc`Review Striking final attack` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Recover any interrupted resource lock first. Reattach the exact posted Striking attack without another roll. Missing-result closure preserves its current round-use history and grants no new attack.`}</p><label>${loc`Original reaction`} <select name="reactionId">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish any interrupted step, then reattach the posted Striking attack without rerolling. Closing a missing result keeps the use and grants no attack.`}</p><label>${loc`Original reaction`} <select name="reactionId">` +
         rows
           .map(
             r =>

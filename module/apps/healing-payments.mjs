@@ -16,7 +16,10 @@ export function mixedHealingFundingControl(actor) {
     raw(loc`Use healing benefit dice from multiple sources`),
     raw(`</summary>`),
     {
-      note: loc`Optional: contributions replace the benefit source and counts above. Each vitality die keeps its source’s type and modifiers; wound dice each heal 2. The Shaken surcharge is once for the whole use. “Same source” surcharge funding uses the first nonzero benefit contribution below.`
+      note:
+        loc`Optional: replaces the source and counts above. Vitality dice keep their type and modifiers; wound dice heal 2.` +
+        " " +
+        loc`One Shaken surcharge a use; "Same source": first nonzero row.`
     },
     raw(
       pools

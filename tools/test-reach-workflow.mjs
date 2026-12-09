@@ -196,7 +196,7 @@ test("shared input retains strict explicit adjacency and GC geometry without acc
     { reachAdjacent: false, reachAdjacency: "adjacent" }
   ])
     assert.throws(() => reachContextInput(x), /Reach/);
-  assert.match(reachContextContent(), /no token measurement/);
+  assert.match(reachContextContent(), /measured or moved/);
 });
 const { makeFatigueActor } = await import("./fixtures/fatigue-actor.mjs");
 foundry.utils.escapeHTML = String;

@@ -125,7 +125,7 @@ export function disarmResponsePlan(
       context.incomingRanged
         ? loc`Incoming ranged Disarm: neither participant receives a weapon-Size bonus.`
         : loc`Weapon Size includes an unarmed attacker’s Size minus two categories.`,
-      loc`The GC compares opposed results and resolves weapon landing/transfer, flat-footed, counter-Disarm and final attacks separately. This response does not initiate a Disarm or spend ammunition.`
+      loc`The GC compares results and settles where the weapon lands, flat-footed, counter-Disarm and final attacks. This starts no Disarm and uses no ammunition.`
     ]
   };
 }

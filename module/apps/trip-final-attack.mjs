@@ -299,7 +299,7 @@ export async function reviewTripFinalAttack(actor, input = {}) {
       window: { title: loc`Review interrupted Trip final attack` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Recover any interrupted resource lock first. A posted attack retains its spent opportunity and shared final-attack count. If no attack exists, closing the unused opportunity preserves its current resource history and authorizes no new roll.`}</p><label>${loc`Critical Trip`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish any interrupted step first. A posted attack keeps its spent opportunity and count; with none, closing the opportunity allows no roll.`}</p><label>${loc`Critical Trip`} <select name="sourceMessage">` +
         ms
           .map(
             m =>
