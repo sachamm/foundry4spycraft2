@@ -20,9 +20,7 @@ const state = (count = 2) => ({
   }),
   input = {
     target: "QA character",
-    skills: ["athletics", "drive", "resolve"],
-    lineOfSightConfirmed: true,
-    freeActionConfirmed: true
+    skills: ["athletics", "drive", "resolve"]
   },
   combat = { id: "c", started: true, combatantId: "t", round: 1, turn: 0, ownTurnIndex: 0 },
   disclosure = {
@@ -64,9 +62,6 @@ test("exactly one named character, strict LOS/free-action facts and three distin
   for (const patch of [
     { target: "" },
     { target: "x".repeat(201) },
-    { lineOfSightConfirmed: false },
-    { lineOfSightConfirmed: "true" },
-    { freeActionConfirmed: false },
     { skills: ["drive", "drive", "resolve"] },
     { skills: ["drive", "resolve"] },
     { skills: ["drive", "resolve", "notice", "analysis"] },

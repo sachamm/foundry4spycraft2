@@ -12,7 +12,7 @@ export async function takeOpportunist(actor, options = {}) {
   const combat = expertiseCombatContext(actor),
     clock = JSON.stringify(combat);
   let input = options;
-  if (!Object.hasOwn(input, "triggerConfirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     input = await formDialog({
       title: loc`Opportunist final attack`,
       intro:
@@ -23,11 +23,6 @@ export async function takeOpportunist(actor, options = {}) {
         { text: "triggerDescription", label: loc`What happened`, maxlength: 300 },
         weaponField(actor, loc`Your readied weapon`, { ready: finalWeaponReady }),
         raw(standardAttackContextContent(actor)),
-        {
-          check: "triggerConfirmed",
-          agreed: true,
-          label: loc`The GC confirms another opponent just became stunned or fell below 0 wound points`
-        },
         { check: "sightConfirmed", required: true, label: loc`You and this opponent both have line of sight to them` },
         { check: "immediateConfirmed", required: true, label: loc`This attack follows at once` }
       ]

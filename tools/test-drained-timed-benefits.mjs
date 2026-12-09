@@ -293,7 +293,7 @@ test("Snake Strike suspension preserves spent-die history, targets and original 
   const combat = { id: "fight", started: true, round: 5 },
     system = { activeFeatNames: ["Snake Strike"], bonusPoolCombats: { fight: combat } };
   const record = {
-    ...snakeStrikePlan(system, combat, { targetUuid: "Actor.opponent", weaponId: "blade", feintWonConfirmed: true }),
+    ...snakeStrikePlan(system, combat, { targetUuid: "Actor.opponent", weaponId: "blade" }),
     id: "strike"
   };
   system.snakeStrikes = [record];

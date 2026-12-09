@@ -10,12 +10,7 @@ export function markSource(system) {
     ? { limit, session: String(system.usagePeriods?.session ?? "initial") }
     : null;
 }
-export function markPlan(
-  system,
-  cfg,
-  combat,
-  { target = "", skills = [], lineOfSightConfirmed = false, freeActionConfirmed = false } = {}
-) {
+export function markPlan(system, cfg, combat, { target = "", skills = [] } = {}) {
   const source = markSource(system);
   if (!source) throw new Refusal(loc`An earned Mark feat and active Style selections are required.`);
   const blocked =
@@ -31,8 +26,7 @@ export function markPlan(
     system.refreshAction.startRound === combat.round
   )
     throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
-  if (!text(target) || lineOfSightConfirmed !== true || freeActionConfirmed !== true)
-    throw new Refusal(loc`Name one character and confirm current line of sight and a legal free action.`);
+  if (!text(target)) throw new Refusal(loc`Name one character in line of sight.`);
   if (
     !Array.isArray(skills) ||
     skills.length !== 3 ||
