@@ -25,7 +25,7 @@ import { countClaims, undoCountShift, releaseCountShift } from "../../documents/
 import { turnStartedSince } from "../flat-footed-delivery.mjs";
 import { deliverNpcDefenseDie, writeNpcDefenseDelivery, recoverNpcDefense } from "./npc-defense.mjs";
 import { esc } from "../../html.mjs";
-import { formDialog, fieldsMarkup, raw } from "../dialog-kit.mjs";
+import { formDialog, fieldsMarkup } from "../dialog-kit.mjs";
 import { loc } from "../../i18n.mjs";
 import { Refusal } from "../../error-notices.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
@@ -282,11 +282,11 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
         {
           note: loc`Attack result ${ctx.check.effectiveTotal}; Defense ${result.defense}. This is ${result.hit ? loc`a hit` : loc`a miss`}${result.hits > 1 ? loc` (${result.hits} hits)` : ""}. Damage and on-hit effects wait for final settlement.`
         },
-        raw(
-          ctx.check.effectiveTotal >= 75
-            ? `<p>${ctx.check.coverAwaiting ? loc`Triumph critically hit cover; only reviewed penetrating damage reaches this target. Defense may still reduce additional shots.` : loc`Triumph preserves one critical hit. Defense may still reduce additional burst or autofire hits.`}</p>`
-            : ""
-        ),
+        ctx.check.effectiveTotal >= 75 && {
+          note: ctx.check.coverAwaiting
+            ? loc`Triumph critically hit cover; only reviewed penetrating damage reaches this target. Defense may still reduce additional shots.`
+            : loc`Triumph preserves one critical hit. Defense may still reduce additional burst or autofire hits.`
+        },
         {
           select: "action",
           label: loc`Decision`,

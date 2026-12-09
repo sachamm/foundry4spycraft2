@@ -8,6 +8,7 @@ import { recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { sameValues } from "../../rules/equal.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { esc } from "../../html.mjs";
+import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { loc } from "../../i18n.mjs";
 
 const current = (actor, ability) => actor.system.temporaryShares?.[ability];
@@ -248,7 +249,25 @@ export async function recoverShare(source, ability, input, ask) {
       window: { title: loc`Review shared-feat grants` },
       rejectClose: false,
       ok: { label: loc`Record delivery review` },
-      content: `<p>${loc`Stop the original action and inspect each recipient. Logged deliveries stay consumed even if their feats were later removed. Keep the original selection; do not choose new feats.`}</p><label>${loc`Recovery`} <select name="action"><option value="consume">${loc`Keep existing grants; retain consumption of missing grants`}</option><option value="finish">${loc`Complete only grants confirmed never delivered`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC checked recipient history`}</label>`
+      content: fieldsMarkup([
+        {
+          note: loc`Stop the original action and inspect each recipient. Logged deliveries stay consumed even if their feats were later removed. Keep the original selection; do not choose new feats.`
+        },
+        {
+          select: "action",
+          label: loc`Recovery`,
+          options: [
+            ["consume", loc`Keep existing grants`, loc`Missing grants stay consumed.`],
+            ["finish", loc`Complete undelivered grants`, loc`Only grants confirmed never delivered are completed.`]
+          ]
+        },
+        { text: "note", label: loc`GC review note`, required: true },
+        {
+          check: "confirmed",
+          label: loc`The original action has stopped and the GC checked recipient history`,
+          agreed: true
+        }
+      ])
     });
   }
   if (!input) return null;
