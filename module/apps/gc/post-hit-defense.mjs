@@ -291,23 +291,23 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
           select: "action",
           label: loc`Decision`,
           options: [
-            ["finalize", loc`Finalize`, loc`Settle the hit or miss as it stands.`],
-            canBoost && ["boost", loc`Spend 1 GC die`, loc`Raise the NPC's Defense against this attack only.`],
-            !ctx.check.coverAwaiting &&
-              ctx.review.state === "pending" &&
-              ctx.review.boosts.length === 0 && [
-                "correct",
-                loc`Return for correction`,
-                loc`Send the attack back to fix the NPC's Defense; no dice spent.`
-              ],
-            !ctx.check.coverAwaiting &&
-              ctx.review.state === "pending" &&
-              ctx.review.boosts.length && [
-                "fix",
-                loc`Correct Defense`,
-                loc`Fix the NPC's Defense and keep the dice already paid.`
-              ]
-          ].filter(Boolean)
+            ["finalize", loc`Finalize outcome`, loc`Lock in this hit or miss and allow damage and on-hit effects.`],
+            ...(canBoost
+              ? [["boost", loc`Spend 1 GC die`, loc`Boost this NPC's Defense against this attack only.`]]
+              : []),
+            ...(!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length === 0
+              ? [
+                  [
+                    "correct",
+                    loc`Return for correction`,
+                    loc`Return the attack for a Defense correction with no dice spent.`
+                  ]
+                ]
+              : []),
+            ...(!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length
+              ? [["fix", loc`Correct Defense`, loc`Update the NPC's Defense and keep the paid GC dice.`]]
+              : [])
+          ]
         }
       ])
     });

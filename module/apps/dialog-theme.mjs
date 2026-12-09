@@ -208,6 +208,8 @@ export function enterFromSelect(element) {
   });
 }
 
+let selectDetailId = 0;
+
 /**
  * Show one detail line under each select whose options carry `data-detail`, so option labels stay short names
  * (docs/ui-style-guide.md, Roll dialogs). Safe to call again on the same dialog.
@@ -219,18 +221,32 @@ export function wireSelectDetails(element) {
   const valueOf = name => {
     const control = form.querySelector?.(`[name="${name}"]`);
     if (!control) return "";
-    return control.type === "checkbox" ? (control.checked ? "on" : "") : String(control.value ?? "");
+    if (control.type === "checkbox") return control.checked ? "on" : "";
+    if (control.type === "radio") return String(form.querySelector?.(`[name="${name}"]:checked`)?.value ?? "");
+    return String(control.value ?? "");
   };
   let wired = 0;
   for (const select of element.querySelectorAll("select")) {
     if (select.dataset?.sc2SelectDetail || !select.querySelector?.("option[data-detail]")) continue;
     const host = select.closest?.("label") ?? select;
-    if (host.nextElementSibling?.classList?.contains?.("sc2-check-detail")) continue;
+    if (
+      host.nextElementSibling?.classList?.contains?.("sc2-check-detail") ||
+      (select.name && form.querySelector?.(`.sc2-check-detail[data-sc2-detail-for="${select.name}"]`))
+    )
+      continue;
     select.dataset.sc2SelectDetail = "true";
     const detail = doc.createElement("p");
     detail.className = "hint sc2-check-detail";
+    detail.id = `sc2-select-detail-${++selectDetailId}`;
+    detail.setAttribute?.("aria-live", "polite");
     if (select.name) detail.dataset.sc2DetailFor = select.name;
     host.after?.(detail);
+    select.setAttribute?.(
+      "aria-describedby",
+      [...new Set([...(select.getAttribute?.("aria-describedby") ?? "").split(/\s+/), detail.id].filter(Boolean))].join(
+        " "
+      )
+    );
     const whenRules = [];
     for (let node = host; node && node !== form; node = node.parentElement) {
       if (node.dataset?.when) whenRules.push(node.dataset.when);
