@@ -2519,7 +2519,6 @@ test("the distinct Resist Trip response keeps opponent, Size and legality confir
     await page.locator("[name=tripOpponentName]").fill("Adjacent attacker");
     await page.locator("[name=tripAdjacent]").check();
     await page.locator("[name=tripSizeDifference]").fill("1");
-    await page.locator("[name=tripIncomingConfirmed]").check();
     await expect(page.locator("body")).toContainText("adds its dodge bonus unless vulnerable");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
@@ -3040,7 +3039,7 @@ test("paired Feint outcome control keeps both receipts and opposed/tie confirmat
     await render(page, 768);
     for (const name of ["actingMessage", "defendingMessage"])
       await expect(page.locator(`[name=${name}]`)).toHaveCount(1);
-    for (const name of ["opposedConfirmed", "tieResolvedConfirmed"]) {
+    for (const name of ["opposedConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -4477,7 +4476,7 @@ for (const height of [768, 1000])
         await page.locator("[name=tripAttackSizeDifference]").fill("-1");
         await expect(page.locator("[name=check] option[value=trip]")).toHaveCount(1);
         await expect(page.locator("[name=check] option[value=resist-trip]")).toHaveCount(1);
-        for (const key of ["tripAttackAdjacent", "tripAttackParticipantsConfirmed", "tripAttackHalfActionConfirmed"]) {
+        for (const key of ["tripAttackAdjacent"]) {
           await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
           await page.locator("[name=" + key + "]").check();
         }
@@ -4516,11 +4515,11 @@ test("incoming Trip response retains independent defender confirmations alongsid
     await expect(page.locator("[name=tripAttackSizeDifference]")).toHaveCount(1);
     await page.locator("[name=tripOpponentName]").fill("Incoming Trip opponent");
     await page.locator("[name=tripSizeDifference]").fill("0");
-    for (const key of ["tripAdjacent", "tripIncomingConfirmed"]) {
+    for (const key of ["tripAdjacent"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
-    await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).not.toBeChecked();
+    await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4559,11 +4558,11 @@ for (const height of [768, 1000])
       await page.locator("[name=tripOpponentUuid]").selectOption(target.uuid);
       await expect(page.locator("[name=tripOpponentUuid] option:checked")).toContainText("Size Large");
       await page.locator("[name=tripSizeDifference]").fill("-1");
-      for (const key of ["tripAdjacent", "tripIncomingConfirmed"]) {
+      for (const key of ["tripAdjacent"]) {
         await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
         await page.locator("[name=" + key + "]").check();
       }
-      await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).not.toBeChecked();
+      await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -4723,7 +4722,7 @@ for (const height of [768, 1000])
           await expect(page.locator("[name=sourceMessage] option")).toHaveCount(1);
           if (kind === "counter") {
             await page.locator("[name=tripAttackSizeDifference]").fill("-1");
-            for (const key of ["tripAttackAdjacent", "tripAttackParticipantsConfirmed", "immediateConfirmed"]) {
+            for (const key of ["tripAttackAdjacent", "immediateConfirmed"]) {
               await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
               await page.locator("[name=" + key + "]").check();
             }

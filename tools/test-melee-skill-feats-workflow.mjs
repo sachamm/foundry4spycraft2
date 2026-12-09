@@ -47,8 +47,7 @@ const trip = tripDefenseSkillChecks("acrobatics", [])[0],
     ...ordinary,
     tripOpponentName: "Opponent",
     tripAdjacent: true,
-    tripSizeDifference: 0,
-    tripIncomingConfirmed: true
+    tripSizeDifference: 0
   },
   bullInput = {
     ...ordinary,

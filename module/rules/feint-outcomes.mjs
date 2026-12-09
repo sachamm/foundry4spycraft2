@@ -1,11 +1,7 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
-export function feintOutcomePlan(
-  acting,
-  defending,
-  { attackerUuid, defenderUuid, combat, tieResolvedConfirmed = false } = {}
-) {
+export function feintOutcomePlan(acting, defending, { attackerUuid, defenderUuid, combat } = {}) {
   const p = acting?.feint,
     q = defending?.feint;
   if (
@@ -66,8 +62,6 @@ export function feintOutcomePlan(
     throw new Refusal(
       loc`The declared Feint winner does not match the opposed totals (or the higher skill bonus on a tie).`
     );
-  if (expected === null && tieResolvedConfirmed !== true)
-    throw new Refusal(loc`Equal results and skill bonuses require the GC’s random 1d20 tie-break confirmation (p.91).`);
   const attackerWon = acting.successConfirmed,
     winner = attackerWon ? acting : defending,
     loser = attackerWon ? defending : acting;

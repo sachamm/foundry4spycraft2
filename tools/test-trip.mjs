@@ -21,7 +21,6 @@ const check = checks("acrobatics", cfg.skills.acrobatics.checks).find(c => c.id 
     tripOpponentName: "Opponent",
     tripAdjacent: true,
     tripSizeDifference: 0,
-    tripIncomingConfirmed: true,
     ...patch
   }),
   p = (s = sys(), patch = {}) => plan(s, "acrobatics", check, input(patch)),
@@ -105,8 +104,6 @@ test("strict legal adjacent named opponent, rolled method and size difference ar
     { tripOpponentName: "x".repeat(201) },
     { tripAdjacent: false },
     { tripAdjacent: "true" },
-    { tripIncomingConfirmed: false },
-    { tripIncomingConfirmed: "true" },
     ...[-12, 12, 1.5, "0", null, NaN].map(tripSizeDifference => ({ tripSizeDifference }))
   ])
     assert.ok(p(sys(), patch).blockedReason, JSON.stringify(patch));

@@ -34,16 +34,6 @@ export function tripAttackContent(key, actor) {
       },
       { check: "tripAttackAdjacent", label: loc`The opponent is adjacent` },
       {
-        check: "tripAttackParticipantsConfirmed",
-        label: loc`The GC confirms an opposing character and the participants’ Sizes`,
-        agreed: true
-      },
-      {
-        check: "tripAttackHalfActionConfirmed",
-        label: loc`This legal half action is available now on my Initiative Count`,
-        agreed: true
-      },
-      {
         note: loc`Finish both checks, then use Main's Trip outcomes. A critical Trip win earns a final attack at −4, a critical defense a Counter-Trip; never a third Trip.`
       },
       raw(`</details>`)

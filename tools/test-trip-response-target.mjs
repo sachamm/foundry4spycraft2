@@ -19,7 +19,6 @@ const check = tripDefenseSkillChecks("acrobatics")[0],
     tripOpponentSize: "Medium",
     tripAdjacent: true,
     tripSizeDifference: 0,
-    tripIncomingConfirmed: true,
     tripDefenseCombat: clock(),
     ...patch
   }),
