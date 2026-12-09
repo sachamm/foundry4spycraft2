@@ -28,11 +28,7 @@ function canAct(system, combat) {
   )
     throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
 }
-export function dartingDeclarationPlan(
-  system,
-  combat,
-  { extraAttacks = 1, atStartOfInitiative = false, confirmed = false, kind = "darting" } = {}
-) {
+export function dartingDeclarationPlan(system, combat, { extraAttacks = 1, confirmed = false, kind = "darting" } = {}) {
   const t = FINAL_ATTACK_TRADEOFFS[kind];
   if (!t) throw new Refusal(loc`Choose Darting Weapon or Follow-Up Shot.`);
   if (!system.activeFeatNames?.includes(t.feat)) throw new Refusal(loc`${t.feat} has not been earned.`);
@@ -42,10 +38,9 @@ export function dartingDeclarationPlan(
     !validOwnCountClock(combat) ||
     !Number.isSafeInteger(combat.round + 1) ||
     combat.turn !== combat.ownTurnIndex ||
-    atStartOfInitiative !== true ||
     confirmed !== true
   )
-    throw new Refusal(loc`Confirm the start of your own Initiative Count and accept the full-round penalty.`);
+    throw new Refusal(loc`Declare at the start of your own Initiative Count and accept the full-round penalty.`);
   const old = dartingStyleState({ ...system, dartingCombatContext: combat });
   if (old.active || old.needsReview)
     throw new Refusal(old.reason || loc`An accepted Darting Weapon tradeoff is already active.`);
@@ -62,7 +57,7 @@ export function dartingDeclarationPlan(
     ...(kind !== "darting" ? { kind } : {})
   };
 }
-export function dartingFinalAttackPlan(system, combat, items, { weaponId, confirmed = false } = {}) {
+export function dartingFinalAttackPlan(system, combat, items, { weaponId } = {}) {
   const state = dartingStyleState({ ...system, dartingCombatContext: combat }),
     record = system.dartingStyle;
   if (!state.active || state.needsReview)
@@ -71,7 +66,6 @@ export function dartingFinalAttackPlan(system, combat, items, { weaponId, confir
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex || combat.round !== record.startRound)
     throw new Refusal(loc`Take this free final attack during the declaring Initiative Count.`);
   canAct(system, combat);
-  if (confirmed !== true) throw new Refusal(loc`Confirm this final melee or hurled attack is legal now.`);
   const item = items.find(i => i.id === weaponId),
     w = item?.system;
   if (
