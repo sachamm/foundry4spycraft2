@@ -570,6 +570,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     );
   } else if (
     !ffUndo &&
+    initialCheck.attackResolution?.hit &&
     initialSnapshot.targetFlatFooted &&
     !(npc.statuses?.has("flat-footed") || npc.statuses?.has("flatFooted")) &&
     !turnStartedSince(initialSnapshot.turnMark, npc)
@@ -630,7 +631,10 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       try {
         // A damage roll opened and cancelled before reopening leaves a ledger on the old Defense; with no hit used
         // it can go, so the corrected attack reserves damage afresh.
-        if (damageHitCount(attacker, attack) === 0)
+        if (
+          damageHitCount(attacker, attack) === 0 &&
+          attacker.flags?.spycraft2?.attackDamageHits?.[attack.id] !== undefined
+        )
           await attacker.update(Object.fromEntries([deletionEntry(`flags.spycraft2.attackDamageHits.${attack.id}`)]));
         await attack.update(update);
       } catch (error) {
