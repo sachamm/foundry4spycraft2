@@ -269,11 +269,11 @@ export function incomingDefensePlan(system, options = {}) {
 
 /** A recorded save's damage adjustment; the GC identifies sources that normally allow a save for half. */
 export function savingThrowDamagePlan(check, options = {}) {
-  const { damage, normalSuccessDamage, succeeded = check.successConfirmed, confirmed, successHalves = false } = options;
+  const { damage, normalSuccessDamage, succeeded = check.successConfirmed, successHalves = false } = options;
   if (check.checkKind !== "save" || !["ref", "fort", "will"].includes(check.checkId) || check.superseded)
     throw new Refusal(loc`Choose an original save.`);
-  if (confirmed !== true || typeof succeeded !== "boolean" || typeof successHalves !== "boolean")
-    throw new Refusal(loc`The GC must confirm the source damage, ordinary successful-save damage and outcome.`);
+  if (typeof succeeded !== "boolean" || typeof successHalves !== "boolean")
+    throw new Refusal(loc`Choose the save outcome and whether the source halves damage on a success.`);
   if (typeof check.successConfirmed === "boolean" && succeeded !== check.successConfirmed)
     throw new Refusal(loc`The save outcome changed; use its currently confirmed outcome.`);
   if (

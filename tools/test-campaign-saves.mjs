@@ -37,13 +37,7 @@ test("recorded policy refuses malformed contexts, changed outcomes and incorrect
     { campaignSaveContext: { version: 2, ignoreSuccessfulHalfSave: true } }
   ])
     assert.throws(() => savingThrowDamagePlan({ ...check("fort"), ...extra }, options));
-  for (const extra of [
-    { confirmed: false },
-    { normalSuccessDamage: 1 },
-    { damage: -1 },
-    { damage: 2.5 },
-    { normalSuccessDamage: 30 }
-  ])
+  for (const extra of [{ normalSuccessDamage: 1 }, { damage: -1 }, { damage: 2.5 }, { normalSuccessDamage: 30 }])
     assert.throws(() => savingThrowDamagePlan(check("fort"), { ...options, ...extra }));
 });
 

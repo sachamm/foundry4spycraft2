@@ -51,7 +51,7 @@ export const CRITICAL_INJURY_HEALING_NOTE =
   "Healing advances one increment per mission started and per whole month of downtime. Successful Medicine/Surgery at the listed DC reduces healing time by 2; at 0 the injury heals. Bleeding instead heals at the end of the current scene.";
 const idOK = id =>
   typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id) && !["__proto__", "prototype", "constructor"].includes(id);
-export function criticalInjuryRollPlan(system, { id, damage, source = "", confirmed = false } = {}) {
+export function criticalInjuryRollPlan(system, { id, damage, source = "" } = {}) {
   if (
     !idOK(id) ||
     !Number.isSafeInteger(damage) ||
@@ -59,12 +59,9 @@ export function criticalInjuryRollPlan(system, { id, damage, source = "", confir
     damage > Number.MAX_SAFE_INTEGER - 20 ||
     typeof source !== "string" ||
     !source.trim() ||
-    source.length > 500 ||
-    confirmed !== true
+    source.length > 500
   )
-    throw new Refusal(
-      loc`Confirm the Table of Ouch trigger, event reference, source and nonnegative whole damage suffered.`
-    );
+    throw new Refusal(loc`Enter the Table of Ouch event reference, source and nonnegative whole damage suffered.`);
   const die = system.activeFeatNames?.includes("Guts") ? 10 : 20;
   return { id, damage, source: source.trim(), die, formula: `1d${die} + ${damage}` };
 }
@@ -105,10 +102,7 @@ export const surgeryDCNow = result =>
   Number.isFinite(result?.surgeryDC) ? campaignMedicineDC(result.surgeryDC) : (result?.surgeryDC ?? null);
 
 export function validateCriticalInjuryRecord(record) {
-  const plan = criticalInjuryRollPlan(
-    { activeFeatNames: record?.die === 10 ? ["Guts"] : [] },
-    { ...record, confirmed: true }
-  );
+  const plan = criticalInjuryRollPlan({ activeFeatNames: record?.die === 10 ? ["Guts"] : [] }, record);
   if (record.formula !== plan.formula || !["awaitingRoll", "rolled"].includes(record.state))
     throw new Refusal(loc`Review the saved critical injury record.`);
   if (record.state === "awaitingRoll") return { plan, result: null };

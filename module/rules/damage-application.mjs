@@ -584,8 +584,7 @@ export function nonLethalHitPlan(system, totals = {}, hit = {}) {
     kind,
     currentDamage: current,
     newDamage: net,
-    criticalHit: hit.critical === true,
-    confirmed: true
+    criticalHit: hit.critical === true
   });
   return {
     ...plan,

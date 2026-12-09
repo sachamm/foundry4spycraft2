@@ -1804,7 +1804,7 @@ test("fire-stress mode and the existing defense controls keep the full damage di
     await page.locator("[name=damageMode]").selectOption("fireStressBeforeDefenses");
     await page.locator("[name=newDamage]").fill("13");
     await expect(page.locator("body")).toContainText("(not fire) damage");
-    await page.locator("[name=confirmed]").check();
+    await expect(page.locator("[name=confirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);

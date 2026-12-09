@@ -113,9 +113,8 @@ export function vitalityMessageTag(record) {
     actionDiceAllowed: false
   };
 }
-export function vitalityReviewRecord(actor, source, { value, note, confirmed } = {}, id, at) {
+export function vitalityReviewRecord(actor, source, { value, note } = {}, id, at) {
   if (
-    confirmed !== true ||
     !Number.isSafeInteger(value) ||
     value < 1 ||
     value > source.die ||
@@ -127,7 +126,7 @@ export function vitalityReviewRecord(actor, source, { value, note, confirmed } =
     !Number.isFinite(at)
   )
     throw new Refusal(
-      loc`Confirm the raw die result (1–${source.die}) and a bounded source/review note; Constitution and other bonuses apply separately.`
+      loc`Enter the raw die result (1–${source.die}) and a bounded source/review note; Constitution and other bonuses apply separately.`
     );
   return {
     version: 1,

@@ -11,15 +11,9 @@ const bands = [
   { tier: 5, dc: 28, stress: "Drained (1 level)", knockout: "1 week" }
 ];
 /** pp.339–340: declared accumulated damage and new damage AFTER all separately adjudicated defenses. */
-export function accumulatedDamagePlan(
-  system,
-  { kind, currentDamage, newDamage, criticalHit = false, confirmed = false } = {}
-) {
+export function accumulatedDamagePlan(system, { kind, currentDamage, newDamage, criticalHit = false } = {}) {
   if (!["stress", "subdual"].includes(kind)) throw new Refusal(loc`Choose stress or subdual damage.`);
-  if (confirmed !== true || typeof criticalHit !== "boolean")
-    throw new Refusal(
-      loc`The GC must confirm the existing total, new damage after all defenses, and whether this is a critical hit.`
-    );
+  if (typeof criticalHit !== "boolean") throw new Refusal(loc`Choose whether this damage came from a critical hit.`);
   if (
     ![currentDamage, newDamage].every(n => Number.isSafeInteger(n) && n >= 0) ||
     !Number.isSafeInteger(currentDamage + newDamage)
@@ -130,7 +124,6 @@ export function damageLedgerEventPlan(
     kind,
     newDamage,
     criticalHit = false,
-    confirmed,
     damageMode = "net",
     campaignStressAdjusted = false,
     attackKind,
@@ -192,8 +185,7 @@ export function damageLedgerEventPlan(
           damageMode: "net"
         },
         request
-      ) ||
-      confirmed !== true
+      )
     )
       throw new Refusal(loc`This source reference already records different damage.`);
     return { duplicate: true, record: previous, ledger };
@@ -226,8 +218,7 @@ export function damageLedgerEventPlan(
       kind,
       currentDamage: ledger[kind],
       newDamage: appliedDamage,
-      criticalHit,
-      confirmed
+      criticalHit
     }),
     record = {
       version: 1,

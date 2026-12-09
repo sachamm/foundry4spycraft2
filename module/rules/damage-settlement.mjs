@@ -7,23 +7,16 @@ export function damageEventEvidence(record) {
   const { state, settlement, ...event } = record;
   return JSON.stringify(event);
 }
-export function damageSettlementPlan(
-  record,
-  message,
-  { confirmed, selfInflicted, outcomeHandled, drainedApplied } = {},
-  id,
-  at
-) {
+export function damageSettlementPlan(record, message, { selfInflicted, outcomeHandled, drainedApplied } = {}, id, at) {
   const check = message?.flags?.spycraft2;
   if (
-    confirmed !== true ||
     !check ||
     check.resolved !== true ||
     typeof check.successConfirmed !== "boolean" ||
     check.superseded ||
     !Number.isFinite(check.effectiveTotal)
   )
-    throw new Refusal(loc`Confirm and finish the save in chat before settling its damage event.`);
+    throw new Refusal(loc`Finish the save in chat before settling its damage event.`);
   if (
     check.criticalFailure ||
     (check.criticalSuccess &&
@@ -105,7 +98,6 @@ export function validateDamageSettlement(record, message, plan) {
     record,
     message,
     {
-      confirmed: true,
       selfInflicted: plan.selfInflicted,
       outcomeHandled: plan.handledByGC,
       drainedApplied: plan.drainedApplied
