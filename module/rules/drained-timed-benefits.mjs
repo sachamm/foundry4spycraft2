@@ -7,6 +7,7 @@ import { superiorCoverState } from "./superior-cover.mjs";
 import { dartingStyleState } from "./darting-state.mjs";
 import { twoWeaponStyleState } from "./two-weapon-state.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const BONUS_SOURCES = new Set([...UNRESTRICTED_POOL_SOURCES, "favoredGear", "iKnowWhatDoing"]);
 
@@ -154,7 +155,7 @@ export function drainedTimedBenefitsPlan(actor, record, input) {
   for (const row of rows) {
     const choice = choices[row.key];
     if (!/^(0|[1-9]\d*)$/.test(String(choice ?? "")) || Number(choice) > record.levels)
-      throw Error(loc`Choose whether to keep or suspend ${row.label}, and when it returns.`);
+      throw new Refusal(loc`Choose whether to keep or suspend ${row.label}, and when it returns.`);
     if (Number(choice)) timedBenefitSuspensions.push({ kind: row.kind, id: row.id, untilLosses: Number(choice) });
   }
   return { ...record, timedBenefitSuspensions };

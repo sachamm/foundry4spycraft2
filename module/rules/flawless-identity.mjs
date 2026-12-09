@@ -10,6 +10,7 @@
  * `system.identities` lists them and `system.activeIdentity` names the one in use.
  */
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const FLAWLESS_IDENTITY = "Flawless Identity";
 export const IDENTITY_POWER_RATING = 6;
@@ -47,10 +48,10 @@ export function identityReview(system) {
 }
 
 export function enterIdentityPlan(system, id) {
-  if (!has(system)) throw new Error(loc`Flawless Identity has not been earned.`);
+  if (!has(system)) throw new Refusal(loc`Flawless Identity has not been earned.`);
   const identity = rows(system).find(r => r?.id === id);
-  if (!identity) throw new Error(loc`Choose one of your logged identities.`);
-  if (system.activeIdentity === id) throw new Error(loc`You are already in that identity.`);
+  if (!identity) throw new Refusal(loc`Choose one of your logged identities.`);
+  if (system.activeIdentity === id) throw new Refusal(loc`You are already in that identity.`);
   return { identity, cost: 1, minutes: 1 };
 }
 

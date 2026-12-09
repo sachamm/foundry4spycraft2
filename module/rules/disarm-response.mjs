@@ -4,6 +4,7 @@ import { weaponGrip } from "./weapon-use.mjs";
 import { DISARM_SIZES, disarmWeaponSize } from "./disarm.mjs";
 import { axeDisarmPlan } from "./axe-disarm.mjs";
 import { readiedDisarmWeapons, readiedMeleeWeapons } from "./readied-weapons.mjs";
+import { Refusal } from "../error-notices.mjs";
 export { readiedDisarmWeapons };
 import { ownedWeaponTraining } from "./weapon-training.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
@@ -147,7 +148,7 @@ export function validateDisarmResponseProof(actor, proof, context = {}) {
       action: context.attackContext?.attackAction
     });
   if (p.blocked || !p.active || stable(p) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The targeted readied weapon, Sure Grip, Disarm response or current attack sources changed before posting.`
     );
 }
