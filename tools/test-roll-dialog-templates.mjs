@@ -160,3 +160,34 @@ test("each follow-up dialog draws only its own fields from the shared template",
     "mortarSpaceConfirmed"
   ]);
 });
+
+test("the attack and ranged attack dialogs keep their fields, limited-use boxes and contributor order", () => {
+  const actor = {
+    system: { activeFeatNames: ["Night Training"] },
+    items: [],
+    limitedUseStatus: [{ id: "cunningPlan", remaining: 0 }]
+  };
+  const ranged = rollPipeline.dialog({
+    dialog: "rangedAttack",
+    actor,
+    item: { system: { weaponCategory: "mortar" } },
+    options: {},
+    preview: { range: 30, firearm: true, modes: ["single", "burst"], fireMode: "burst" }
+  });
+  assert.match(ranged, /<p>Range increment 30 ft\./);
+  assert.match(ranged, /name="cunningPlan" disabled aria-description="No uses remain in the current period."/);
+  assert.match(ranged, /<option value="burst" selected>/);
+  for (const name of ["targetCharacter", "mortarSpaceConfirmed", "braced", "fireMode", "obscurantDensity"])
+    assert.ok(names(ranged).includes(name), name);
+  assert.ok(ranged.indexOf('name="ambientLight"') < ranged.indexOf('name="blinded"'));
+  const attack = rollPipeline.dialog({
+    dialog: "attack",
+    actor: { system: {}, items: [] },
+    item: { system: {} },
+    needsCQB: true,
+    options: { distanceFeet: 10, situationalModifier: 2 }
+  });
+  assert.match(attack, /name="distanceFeet" type="number" min="0" step="any" required value="10"/);
+  assert.match(attack, /name="situationalModifier" type="number" step="1" value="2"/);
+  assert.ok(names(attack).includes("targetOpponentConfirmed"));
+});

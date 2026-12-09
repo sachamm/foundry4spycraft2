@@ -121,7 +121,7 @@ test("the ranged attack dialog defaults to a Standard Attack", async () => {
     options: {},
     preview: { range: 30, firearm: true, modes: ["single"], fireMode: "single" }
   });
-  assert.match(html, /<select name="attackAction"><option value="standard" selected>/);
+  assert.match(html, /<select name="attackAction">\s*<option value="standard" selected>/);
 });
 
 test("a row that changed while the review was open is not applied or remembered", async () => {

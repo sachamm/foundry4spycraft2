@@ -20,6 +20,7 @@ export const ROLL_DIALOG_TEMPLATES = Object.freeze({
   attack: "systems/spycraft2/templates/rolls/attack-options.hbs",
   damage: "systems/spycraft2/templates/rolls/damage-options.hbs",
   knowledge: "systems/spycraft2/templates/rolls/knowledge-options.hbs",
+  rangedAttack: "systems/spycraft2/templates/rolls/ranged-attack-options.hbs",
   save: "systems/spycraft2/templates/rolls/save-options.hbs"
 });
 

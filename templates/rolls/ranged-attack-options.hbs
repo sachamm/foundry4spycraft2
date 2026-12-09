@@ -1,0 +1,72 @@
+{{!-- The ranged attack roll dialog (module/rolls/dialogs/rangedAttack.mjs). Rule modules add their own fields through
+     rollPipeline (Bounce and underwater at 67, indirect fire at 95, 130, conversions and All or Nothing at 175-177);
+     sc2slot places them. --}}
+{{sc2slot 0 10}}
+<p>{{localize "SPYCRAFT.RollDialog.Ranged.RangeIncrement"}} {{range}} {{localize "SPYCRAFT.RollDialog.Ranged.RangeNote"}}</p>
+<label>{{localize "SPYCRAFT.RollDialog.Ranged.Distance"}} <input type="number" name="distanceFeet" min="0" step="any" required /></label>
+<div class="spycraft2-roll-options">
+  {{#each limited}}<label><input type="checkbox" name="{{id}}"{{#if reason}} disabled aria-description="{{reason}}"{{/if}} /> {{label}}</label>{{/each}}
+  <label><input type="checkbox" name="targetVulnerable" /> {{localize "SPYCRAFT.RollDialog.Ranged.Vulnerable"}}</label>
+  <label><input type="checkbox" name="targetFlanked" /> {{localize "SPYCRAFT.RollDialog.Attack.Flanking"}}</label>
+  <p class="hint sc2-option-hint">{{localize "SPYCRAFT.RollDialog.Attack.FlankingHint"}}</p>
+  <label><input name="targetPinnedAdjacent" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Attack.PinnedAdjacent"}}</label>
+  {{#if cqbThreat}}<label><input name="targetOpponentConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Attack.CqbOpponent"}}</label>{{/if}}
+  {{#if gameHunter}}<label><input name="targetAnimal" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.Animal"}}</label>{{/if}}
+  <label><input name="targetCrouchedNonAdjacent" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.Crouched"}}</label>
+  <label><input name="targetProneNonAdjacent" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.Prone"}}</label>
+  {{#if surpriseShot}}<label><input type="checkbox" name="targetFlatFooted" /> {{localize "SPYCRAFT.RollDialog.Ranged.SurpriseShot"}}</label>{{/if}}
+  {{#each cunningPlan}}<label><input type="checkbox" name="{{id}}"{{#if reason}} disabled aria-description="{{reason}}"{{/if}} /> {{label}}</label>{{/each}}
+  <label><input type="checkbox" name="vehicleMounted" /> {{localize "SPYCRAFT.RollDialog.Ranged.VehicleMounted"}}</label>
+  <label>{{localize "SPYCRAFT.RollDialog.Ranged.OperationTime"}} <select name="weaponOperationTime">
+    <option value="">{{localize "SPYCRAFT.RollDialog.Ranged.OperationSource"}}</option>
+    <option value="half">{{localize "SPYCRAFT.RollDialog.Ranged.OneHalf"}}</option>
+    <option value="full">{{localize "SPYCRAFT.RollDialog.Ranged.OneFull"}}</option>
+    <option value="twoHalf">{{localize "SPYCRAFT.RollDialog.Ranged.TwoHalf"}}</option>
+  </select></label>
+  <label>{{localize "SPYCRAFT.RollDialog.Ranged.Obscurant"}} <select name="obscurant">
+    <option value="">{{localize "SPYCRAFT.RollDialog.Ranged.Unspecified"}}</option>
+    <option value="fog">{{localize "SPYCRAFT.RollDialog.Ranged.Fog"}}</option>
+    <option value="smoke">{{localize "SPYCRAFT.RollDialog.Ranged.Smoke"}}</option>
+  </select></label>
+  <label>{{localize "SPYCRAFT.RollDialog.Ranged.ObscurantDensity"}} <select name="obscurantDensity">
+    <option value="">{{localize "SPYCRAFT.RollDialog.Ranged.Unspecified"}}</option>
+    {{#each fogSmoke}}<option value="{{id}}">{{label}}</option>{{/each}}
+  </select></label>
+  {{sc2slot 10 50}}
+  <label>{{localize "SPYCRAFT.RollDialog.Ranged.AmbientLight"}} <select name="ambientLight">
+    <option value="">{{localize "SPYCRAFT.RollDialog.Ranged.LightUnspecified"}}</option>
+    {{#each ambientLight}}<option value="{{id}}">{{label}}</option>{{/each}}
+  </select></label>
+  {{sc2slot 50 70}}
+  <label><input name="blinded" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.Blinded"}}</label>
+  <label><input name="deafened" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.Deafened"}}</label>
+  {{#if nightTraining}}<label><input name="targetCharacter" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.NightTraining"}}</label>{{/if}}
+  {{sc2slot 70 80}}
+  {{#if mortar}}<label><input name="mortarSpaceConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.MortarSpace"}}</label>{{/if}}
+  {{sc2slot 80 90}}
+  {{#if grenadeLauncher}}<label><input type="checkbox" name="indirectFire" /> {{localize "SPYCRAFT.RollDialog.Ranged.IndirectFire"}}</label>{{/if}}
+  {{sc2slot 90 100}}
+  {{#if underbarrel}}<label><input type="checkbox" name="underbarrelMountConfirmed" /> {{localize "SPYCRAFT.RollDialog.Ranged.Underbarrel"}}</label>{{/if}}
+  {{sc2slot 100 110}}
+  {{#if tripod}}<label><input type="checkbox" name="usingIntegralTripod" /> {{localize "SPYCRAFT.RollDialog.Ranged.Tripod"}}</label>{{/if}}
+  {{sc2slot 110 140}}
+  <label>{{localize "SPYCRAFT.RollDialog.Ranged.AttackAction"}} <select name="attackAction">
+    <option value="standard" selected>{{localize "SPYCRAFT.RollDialog.Ranged.StandardAttack"}}</option>
+    <option value="other">{{localize "SPYCRAFT.RollDialog.Ranged.OtherAttack"}}</option>
+  </select></label>
+  <label><input type="checkbox" name="aimed"{{#if aimed}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Ranged.Aimed"}}</label>
+  {{sc2slot 140 150}}
+  {{#if firearm}}
+    <label><input type="checkbox" name="braced" /> {{localize "SPYCRAFT.RollDialog.Ranged.Braced"}}</label>
+    <p class="hint sc2-option-hint">{{localize "SPYCRAFT.RollDialog.Ranged.BracedHint"}}</p>
+    <label><input type="checkbox" name="stableSurface" /> {{localize "SPYCRAFT.RollDialog.Ranged.StableSurface"}}</label>
+    <p class="hint sc2-option-hint">{{localize "SPYCRAFT.RollDialog.Ranged.StableSurfaceHint"}}</p>
+  {{/if}}
+  {{sc2slot 150 170}}
+  {{#if firearm}}<label>{{localize "SPYCRAFT.RollDialog.Ranged.FireMode"}} <select name="fireMode">
+    {{#each fireModes}}<option value="{{id}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}
+  </select></label>{{/if}}
+  {{sc2slot 170 180}}
+</div>
+{{!-- Pieces from 180 on (the feat reminders) follow the options wrapper, as before. --}}
+{{sc2slot 180}}
