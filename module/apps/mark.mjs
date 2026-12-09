@@ -27,13 +27,7 @@ export async function useMark(actor, options = {}) {
                 `<label>${loc`Skill ${n}`}<select name="skill${n}"><option value="">${loc`Choose a skill`}</option>${choices}</select></label>`
             )
             .join("")
-        ),
-        {
-          check: "lineOfSightConfirmed",
-          agreed: true,
-          label: loc`The GC confirms this one character is within my line of sight`
-        },
-        { check: "freeActionConfirmed", agreed: true, label: loc`This is a legal free action now` }
+        )
       ]
     });
     if (!input) return null;

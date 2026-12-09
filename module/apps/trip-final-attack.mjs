@@ -175,12 +175,12 @@ export async function takeTripFinalAttack(actor, input = {}) {
         weapons.map(w => '<option value="' + esc(w.id) + '">' + esc(w.name) + "</option>").join("") +
         "</select></label>" +
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
-        `<label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label><label><input data-sc2-agreed name="attackLegalConfirmed" type="checkbox" /> ${loc`This Standard Attack against the original opponent is legal now`}</label></div>`
+        `<label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label></div>`
     });
     if (!input) return null;
   }
-  if (input.immediateConfirmed !== true || input.attackLegalConfirmed !== true)
-    throw Error(loc`Confirm the immediate legal final attack against the original Trip opponent.`);
+  if (input.immediateConfirmed !== true)
+    throw Error(loc`Confirm the final attack immediately follows the Trip against the original opponent.`);
   const row = tripFinalSource(actor, message(input.sourceMessage)),
     s = row.settlement,
     used = row.acting.flags.spycraft2.tripFinalUse;

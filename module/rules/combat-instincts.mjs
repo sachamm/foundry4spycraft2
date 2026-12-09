@@ -11,7 +11,6 @@ export function combatInstinctsPlan(
   check,
   {
     defenseTotal,
-    triggerConfirmed = false,
     adjacentConfirmed = false,
     notFlatFootedConfirmed = false,
     immediateConfirmed = false,
@@ -37,9 +36,9 @@ export function combatInstinctsPlan(
     throw new Refusal(
       loc`Choose the current round’s logged, resolved missed attack against you; opposed Disarm checks do not qualify.`
     );
-  if ([triggerConfirmed, adjacentConfirmed, notFlatFootedConfirmed, immediateConfirmed].some(v => v !== true))
+  if ([adjacentConfirmed, notFlatFootedConfirmed, immediateConfirmed].some(v => v !== true))
     throw new Refusal(
-      loc`The GC must confirm this attack targeted you, adjacency, your non-flat-footed state at the miss and the immediate reaction.`
+      loc`Confirm adjacency, that you were not flat-footed at the miss and that this is the immediate reaction.`
     );
   const margin = defenseTotal - check.effectiveTotal;
   if (!Number.isFinite(defenseTotal) || !Number.isFinite(margin) || margin < 5)

@@ -18,7 +18,7 @@ export async function takeContempt(actor, options = {}) {
   finalAttackOptions(options);
   const clock = JSON.stringify(expertiseCombatContext(actor));
   let input = options;
-  if (!Object.hasOwn(input, "targetStandardConfirmed")) {
+  if (!Object.hasOwn(input, "targetUuid")) {
     const esc = foundry.utils.escapeHTML,
       rows = await Promise.all(
         damageTargetChoices().actors.map(async row => {
@@ -47,16 +47,6 @@ export async function takeContempt(actor, options = {}) {
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
         {
-          check: "targetStandardConfirmed",
-          agreed: true,
-          label: loc`The GC confirms this target is a standard character (including a standard animal)`
-        },
-        {
-          check: "attackLegalConfirmed",
-          agreed: true,
-          label: loc`This is a legal final Standard Attack against that target now; action/position/target requirements are satisfied`
-        },
-        {
           note:
             loc`Set Single-Shot mode first. No adjustments or other combinations.` +
             " " +
@@ -76,7 +66,7 @@ export async function takeContempt(actor, options = {}) {
       return target;
     },
     target = await currentTarget(),
-    plan = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(target), input),
+    plan = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(target)),
     opts = await completeCharacterTarget(
       actor,
       actor.items.get(input.weaponId)?.system,
@@ -107,7 +97,7 @@ export async function takeContempt(actor, options = {}) {
         throw new Error(loc`The Initiative Count or ownership changed.`);
     },
     changed: async () => {
-      const fresh = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(await currentTarget()), input),
+      const fresh = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(await currentTarget())),
         w = actor.items.get(input.weaponId);
       return (
         JSON.stringify(fresh) !== JSON.stringify(plan) ||

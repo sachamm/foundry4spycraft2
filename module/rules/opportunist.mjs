@@ -17,15 +17,15 @@ export const OPPORTUNIST = "Opportunist";
 export function opportunistPlan(
   system,
   combat,
-  { triggerConfirmed = false, sightConfirmed = false, immediateConfirmed = false, triggerDescription = "" } = {}
+  { sightConfirmed = false, immediateConfirmed = false, triggerDescription = "" } = {}
 ) {
   if (!system.activeFeatNames?.includes(OPPORTUNIST)) throw new Refusal(loc`Opportunist has not been earned.`);
   if (!validOwnCountClock(combat)) throw new Refusal(loc`Use Opportunist in this character’s started combat.`);
   if (typeof triggerDescription !== "string" || triggerDescription.length > 300)
     throw new Refusal(loc`Keep the trigger description within 300 characters.`);
-  if ([triggerConfirmed, sightConfirmed, immediateConfirmed].some(v => v !== true))
+  if ([sightConfirmed, immediateConfirmed].some(v => v !== true))
     throw new Refusal(
-      loc`The GC must confirm a second foe just became stunned or fell below 0 wounds, that you and this foe can both see them, and that this attack follows at once.`
+      loc`Confirm that you and this opponent can both see the stricken opponent and that this attack follows at once.`
     );
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.wounds?.value < 0 || system.mentalLeapState?.unconscious)

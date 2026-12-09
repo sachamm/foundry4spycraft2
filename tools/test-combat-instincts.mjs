@@ -36,7 +36,6 @@ const clock = () => ({ id: "combat", started: true, round: 2, turn: 0, combatant
     messageId: "miss",
     weaponId: "gun",
     defenseTotal: 11,
-    triggerConfirmed: true,
     adjacentConfirmed: true,
     notFlatFootedConfirmed: true,
     immediateConfirmed: true,
@@ -57,7 +56,7 @@ test("Combat Instincts uses an immediate off-Count reaction at exactly a five-po
     { rollCombat: { id: "combat", round: 1 } }
   ])
     assert.throws(() => plan(system(), clock(), { ...check(), ...patch }, input()));
-  for (const key of ["triggerConfirmed", "adjacentConfirmed", "notFlatFootedConfirmed", "immediateConfirmed"])
+  for (const key of ["adjacentConfirmed", "notFlatFootedConfirmed", "immediateConfirmed"])
     assert.throws(() => plan(system(), clock(), check(), { ...input(), [key]: false }));
   for (const defenseTotal of [NaN, Infinity, "11"])
     assert.throws(() => plan(system(), clock(), check(), { ...input(), defenseTotal }));

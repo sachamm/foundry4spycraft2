@@ -133,7 +133,6 @@ test("a genuine earned final Standard Attack may declare Thread without bypassin
     sourceMessage: "ChatMessage.source",
     weaponId: "sword",
     immediateConfirmed: true,
-    attackLegalConfirmed: true,
     meleeTrick: "threadNeedle",
     meleeTrickOnlyConfirmed: true
   });

@@ -16,9 +16,9 @@ import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { inlinedSource } from "./lib/hbs-harness.mjs";
 
 const system = (feats = ["Opportunist"]) => ({ activeFeatNames: feats, conditionContext: {}, wounds: { value: 4 } });
-const confirmed = { triggerConfirmed: true, sightConfirmed: true, immediateConfirmed: true };
+const confirmed = { sightConfirmed: true, immediateConfirmed: true };
 
-test("the plan needs the earned feat, a started combat and the GC's three confirmations", () => {
+test("the plan needs the earned feat, a started combat and the two player confirmations", () => {
   const p = opportunistPlan(system(), clock(), { ...confirmed, triggerDescription: "  Guard stunned by flashbang " });
   assert.equal(p.source, "opportunist");
   assert.equal(p.halfDamage, true);
@@ -27,7 +27,7 @@ test("the plan needs the earned feat, a started combat and the GC's three confir
   assert.throws(() => opportunistPlan(system([]), clock(), confirmed), /has not been earned/);
   assert.throws(() => opportunistPlan(system(), { ...clock(), started: false }, confirmed), /started combat/);
   for (const k of Object.keys(confirmed))
-    assert.throws(() => opportunistPlan(system(), clock(), { ...confirmed, [k]: false }), /GC must confirm/);
+    assert.throws(() => opportunistPlan(system(), clock(), { ...confirmed, [k]: false }), /both see/);
   assert.throws(
     () => opportunistPlan(system(), clock(), { ...confirmed, triggerDescription: "x".repeat(301) }),
     /300 characters/

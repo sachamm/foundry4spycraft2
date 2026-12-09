@@ -14,7 +14,6 @@ const input = patch => ({
   sourceMessage: "ChatMessage.source",
   weaponId: "sword",
   immediateConfirmed: true,
-  attackLegalConfirmed: true,
   ...patch
 });
 test("controller applies exactly minus four with a source-bound final Standard Attack and shared round use", async () => {
@@ -152,7 +151,6 @@ test("cancelled dialogs and invalid timing, legality, weapon or unearned source 
   assert.equal(await take(a), null);
   for (const patch of [
     { immediateConfirmed: false },
-    { attackLegalConfirmed: false },
     { weaponId: "missing" },
     { sourceMessage: "ChatMessage.missing" }
   ])
