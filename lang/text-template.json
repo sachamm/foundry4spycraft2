@@ -9416,7 +9416,7 @@
    "StrafeNeedsOrMoreShotsIn_1r2adrs": "Strafe needs {0} or more shots in the weapon.",
    "StrafeRecoil_090g4sk": "Strafe recoil",
    "StrafeResult_1ilor19": "Strafe, result {0}:",
-   "StrafeShotsRecoilDoubledInAll_15ft2ep": "Strafe: {0} {1}, {2} shots, recoil doubled ({3} in all), error +2. One result per target in turn, Defense +2 per earlier one.",
+   "StrafeShotsRecoilDoubledInAll_0nzlfss": "Strafe: {0} {1}, {2} shots, recoil doubled ({3} in all), error +2. One result per target in turn, Defense +2 per target so far (this one included).",
    "StrafeTargetsInOrder_1gy3rth": "Strafe: targets in order",
    "StratagemAndTeammatesWhoHearOr_17szt1j": "Stratagem: {0} and teammates who hear or see {1} gain Initiative Count this round. The button raises {2}'s whole side; lower anyone out of sight and hearing.",
    "StratagemInitiativeCountFor_1hlwvg1": "Stratagem: Initiative Count +{0} for {1}.",
