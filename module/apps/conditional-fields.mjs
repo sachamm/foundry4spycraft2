@@ -4,6 +4,8 @@
  */
 import { markRequiredFields } from "./required-fields.mjs";
 
+const wired = new WeakSet();
+
 /**
  * Whether a field marked data-when="name=a|b" (or "name!=a|b") is wanted for the form's current choices.
  * @param {string} rule
@@ -25,9 +27,9 @@ export function wireConditionalFields(root) {
   const fields = [...(root?.querySelectorAll?.("[data-when]") ?? [])];
   if (!fields.length) return;
   const form = fields[0].closest("form") ?? root;
-  // Every themed dialog is wired (dialog-theme.mjs) and formDialog wires its own as well: once is enough.
-  if (form.dataset?.sc2WhenWired) return;
-  if (form.dataset) form.dataset.sc2WhenWired = "true";
+  // Every themed dialog is wired (dialog-theme.mjs) and formDialog wires its own as well: once per live form.
+  if (wired.has(form)) return;
+  wired.add(form);
   const valueOf = name => form.querySelector(`[name="${name}"]`)?.value ?? "";
   const apply = () => {
     for (const field of fields) {

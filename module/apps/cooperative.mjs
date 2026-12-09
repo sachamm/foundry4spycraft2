@@ -81,14 +81,12 @@ export function cooperativeContent(key, actor) {
               ["gc", loc`Mixed Sizes: the GC sets the limit`, loc`The GC weighs each member's own limit above.`]
             ]
           },
+          // No browser limits on this field: it is checked only when a roll uses it (a leader's own mixed-Size
+          // limit), so a solo roll or a helper never stops on it.
           {
             number: "cooperativeGrappleGcMax",
-            label: loc`Helpers the GC allows`,
-            min: 1,
-            max: 7,
-            step: 1,
-            when: "cooperativeGrappleMax=gc",
-            requiredWhen: "cooperativeGrappleMax=gc"
+            label: loc`Helpers the GC allows (1 to 7)`,
+            when: "cooperativeGrappleMax=gc"
           },
           {
             check: "cooperativeGrappleConfirmed",
@@ -219,6 +217,7 @@ export async function applyHelpers(message) {
           m.flags.spycraft2.checkId !== "grapple" ||
           m.flags.spycraft2.cooperative?.grappleConfirmed !== true ||
           m.flags.spycraft2.cooperative?.max !== check.cooperative.max ||
+          (m.flags.spycraft2.cooperative?.grappleLimit ?? "") !== (check.cooperative.grappleLimit ?? "") ||
           m.flags.spycraft2.cooperative?.grappleMode !== check.cooperative.grappleMode
       )
     )

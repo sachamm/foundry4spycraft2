@@ -132,4 +132,4 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   (`--sc2-text-s`) text, and the tab bar has no padding of its own (`styles/sheet-agent.css`), so the bar returns about
   10px to the tab body. 28px is the style guide's floor for in-row controls (5.5) and above the 24px WCAG 2.2 AA
   minimum, so the B-089 target sizes hold. Other sheets keep the shared 40px tabs in `styles/components.css`.
-  `tools/tests/agent-ux.spec.mjs` checks the height stays between 28px and 34px and the text at 13px or more.
+  `tools/tests/agent-ux.spec.mjs` checks the height stays from 28px to under 31px and the text at 13px.

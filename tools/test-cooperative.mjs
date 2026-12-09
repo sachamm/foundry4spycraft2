@@ -310,8 +310,13 @@ test("a mixed-Size grapple group counts the helpers the GC allows, from 1 to 7",
   for (const value of ["0", "8", "2.5", ""])
     assert.throws(
       () => cooperativeInput({ ...fields, cooperativeGrappleGcMax: value }, { actor, key: "athletics" }),
-      /Confirm a simultaneous/
+      /helpers the GC allows/
     );
+  // A solo roll ignores a half-filled GC limit.
+  assert.equal(
+    cooperativeInput({ ...fields, cooperativeRole: "", cooperativeGrappleGcMax: "9" }, { actor, key: "athletics" }),
+    null
+  );
   // A Size row still allows only its own limit.
   assert.throws(
     () =>
@@ -335,7 +340,7 @@ test("a mixed-Size grapple group counts the helpers the GC allows, from 1 to 7",
   assert.equal(helper.grappleLimit, "gc");
   const content = cooperativeContent("athletics", actor);
   assert.match(content, /value="gc"/);
-  assert.match(content, /name="cooperativeGrappleGcMax" type="number" min="1" max="7" step="1"/);
+  assert.match(content, /name="cooperativeGrappleGcMax" type="number" \/>/, "no browser limits on the GC's number");
   assert.match(content, /data-when="cooperativeGrappleMax=gc"/);
 });
 
@@ -559,6 +564,12 @@ test("a mixed-Size tally counts up to the GC's number and refuses one more", asy
     game.messages.push(helper("H3"));
     await applyHelpers(source);
     assert.equal(source.flags.spycraft2.effectiveTotal, 22);
+    assert.match(warnings.at(-1), /Size limit/);
+    // A helper that rolled under a fixed Size row does not count toward the GC's limit.
+    game.messages.pop();
+    delete game.messages[2].flags.spycraft2.cooperative.grappleLimit;
+    warnings.length = 0;
+    await applyHelpers(source);
     assert.match(warnings.at(-1), /Size limit/);
   } finally {
     globalThis.ui = priorUI;
