@@ -210,7 +210,7 @@ export function checkFlavor(check) {
     notes.push(`<strong>${loc`Triumph.`}</strong>`);
     if (check.checkKind === "attack")
       notes.push(
-        loc`Includes a one-die critical hit; pick its effect before damage (pay only for higher). Team +10% XP once a mission; witnesses take stress, roll Morale (p.331).`
+        loc`Includes a one-die critical; pick its effect before damage (pay only for higher). Team +10% XP once a mission; witnessing foes take stress, roll Morale (p.331).`
       );
   } else if (!known && candidates.triumph)
     notes.push(

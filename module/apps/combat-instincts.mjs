@@ -51,7 +51,10 @@ export async function takeCombatInstincts(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Combat Instincts immediate final attack`,
-      intro: loc`Once a round, attack the adjacent foe who just missed you by 5+ while you weren't flat-footed. Resolve the miss in chat first; the GC confirms the timing.`,
+      intro:
+        loc`Once a round, attack the adjacent foe who just missed you by 5+ while you weren't flat-footed.` +
+        " " +
+        loc`Resolve the miss in chat first; the GC confirms the foe, adjacency and timing.`,
       fields: [
         {
           select: "messageId",

@@ -62,7 +62,9 @@ export async function calculateRecoveryRates(actor, options = {}) {
       fields: [
         {
           note: raw(
-            loc`Natural recovery: ${plan.vitalityPoints} vitality per ${esc(plan.vitalityIntervalLabel)} of rest; ${plan.woundPoints} wounds per ${esc(plan.woundIntervalLabel)} of rest, with light activity only and no combat. Critical injuries neither block it nor heal.`
+            loc`Natural recovery: ${plan.vitalityPoints} vitality per ${esc(plan.vitalityIntervalLabel)} of rest; ${plan.woundPoints} wounds per ${esc(plan.woundIntervalLabel)} of rest, with light activity only and no combat.` +
+              " " +
+              loc`Critical injuries don't block it and aren't healed by it.`
           )
         },
         {

@@ -248,8 +248,8 @@ test("RAW pp.330–331: attack results of 75+ are Triumphs and include a critica
   assert.equal(checkCandidates({ ...attack, checkKind: "save" }).triumph, false);
   assert.equal(checkCandidates({ ...attack, checkKind: "damage" }).triumph, false);
   const text = checkFlavor({ ...attack, ...result });
-  assert.match(text, /one-die critical hit/);
-  assert.match(text, /Morale/);
+  assert.match(text, /one-die critical; pick its effect/);
+  assert.match(text, /witnessing foes take stress, roll Morale/);
   const boosted = { ...attack, rawTotal: 74, effectiveTotal: 74 };
   const plan = actionDieBoostPlan({ actionDice: { value: 1, die: 4 } }, boosted);
   assert.equal(actionDieBoostResult(boosted, plan, [1]).potentialTriumph, true);

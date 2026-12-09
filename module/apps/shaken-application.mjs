@@ -21,7 +21,7 @@ export async function applyShaken(actor, options = {}) {
   if (!Object.keys(input).length) {
     input = await formDialog({
       title: loc`Apply a new Shaken source`,
-      intro: loc`Separate Shaken doses add up (p.342). This records a direct condition once saves and immunities are settled; no stress damage or recovery is added.`,
+      intro: loc`Grades from separate Shaken sources add up (p.342). This records a direct condition after saves and immunities; no stress damage or recovery is added.`,
       fields: [
         { text: "id", label: loc`Event reference` },
         { text: "source", label: loc`Source` },

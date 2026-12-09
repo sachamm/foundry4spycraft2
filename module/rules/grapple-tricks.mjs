@@ -34,7 +34,7 @@ export const GRAPPLE_TRICKS = Object.freeze([
     feat: "Brawling Basics",
     page: 185,
     text: () =>
-      loc`Head Butt: unarmed damage on a foe you hold or pin adds twice as much flash damage; pinned, a full action deals your holder flash damage of 2× your unarmed.`
+      loc`Head Butt: unarmed damage on a foe you hold or pin adds twice as much flash damage; pinned, a full action deals your grappler flash damage of 2× your unarmed.`
   },
   {
     id: "sleeperHold",

@@ -643,7 +643,7 @@ export async function recordCaliberIncrease(caliber) {
   await ChatMessage.create({
     speaker: { alias: loc`Game Control` },
     content: esc(
-      loc`Mission Caliber is now ${roman}. At this scene's end, agents may trade mission gear for new picks at Caliber ${roman}, which caps every Request for the mission (p.398).`
+      loc`Mission Caliber is now ${roman}. At this scene's end, agents may swap mission gear for picks at Caliber ${roman}, which caps every later Request this mission (p.398).`
     )
   });
   return steps;

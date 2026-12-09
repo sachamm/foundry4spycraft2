@@ -9,7 +9,7 @@ export function fallDistanceContent(key) {
     raw(loc`Falling damage distance`),
     raw(`</summary>`),
     {
-      note: loc`For Acrobatics/Falling, record the distance. Equilibrium Basics takes 20 ft. off the damage distance; a soft landing takes 10 ft. more, to 0 at least.`
+      note: loc`For Acrobatics/Falling, record the distance. Equilibrium Basics takes 20 ft. off the damage distance; a soft landing takes 10 ft. more (minimum 0).`
     },
     { check: "fallDeclared", label: loc`Calculate this fall’s damage distance` },
     { number: "fallDistanceFeet", label: loc`Fall distance (ft.)`, min: 0, step: "any" },

@@ -72,7 +72,7 @@ const fieldSections = {
                 step: 1
               },
               {
-                note: loc`Forensic Genius cuts the count by 2; Tracking Mastery cuts an Analysis/Forensics task by 1 (min 1). Declare only tasks not logged (pp.207,209).`
+                note: loc`Forensic Genius cuts the count by 2; Tracking Mastery cuts an Analysis/Forensics task by 1; min 1 after both. Declare only tasks not logged (pp.207,209).`
               }
             ]
           }

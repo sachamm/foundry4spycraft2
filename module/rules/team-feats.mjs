@@ -35,7 +35,7 @@ rollPipeline.register({
         at: 48,
         html:
           (feats.includes("Horde Supremacy")
-            ? `<label><input type="checkbox" name="hordeSupremacy" /> ${loc`Horde Supremacy: attack in CQB Range with a confirmed 2-to-1 edge (+2 morale damage; a foe in sight gains only half of any Initiative Count rise)`}</label>`
+            ? `<label><input type="checkbox" name="hordeSupremacy" /> ${loc`Horde Supremacy: attack in CQB Range with a GC-confirmed 2-to-1 edge (+2 morale damage; a foe in sight gains only half of any Initiative Count rise)`}</label>`
             : "") +
           (feats.includes("Tac-Squad Supremacy")
             ? `<p>${loc`Tac-Squad Supremacy: with a 2-to-1 advantage, opponents within your CQB Range and sight count as flanked; tick the flanking declaration when that applies (p.175).`}</p>`
