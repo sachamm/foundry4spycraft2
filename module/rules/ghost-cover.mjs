@@ -14,15 +14,11 @@ export function ghostCoverPlan(
     hiddenFromOpponent = false,
     sceneryCover = 0,
     visibleMaterialPercent = 0,
-    disturbingMovementFeet = 0,
-    confirmed = false
+    disturbingMovementFeet = 0
   } = {}
 ) {
   if (declared === false) return null;
-  if (declared !== true || confirmed !== true)
-    throw new Refusal(
-      loc`Confirm the Ghost character’s current hidden state, scenery cover and uninterrupted invisibility circumstances with the GC.`
-    );
+  if (declared !== true) throw new Refusal(loc`Declare whether to check the Ghost attacker’s cover.`);
   const uuid = v => typeof v === "string" && /^Actor\.[A-Za-z0-9_-]+$/.test(v),
     name = v => typeof v === "string" && v.trim() && v.trim().length <= 200;
   if (

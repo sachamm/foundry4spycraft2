@@ -121,8 +121,7 @@ const HIDE_CIRCUMSTANCES = Object.freeze({
   hideAreaPeople: null,
   hideApparentPlace: true,
   hideLocationKnown: false,
-  hideDistractionOpportunity: false,
-  hideCircumstancesConfirmed: false
+  hideDistractionOpportunity: false
 });
 const ANALYSIS_TASK = Object.freeze({
   analysisTaskId: "",

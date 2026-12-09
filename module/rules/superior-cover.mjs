@@ -91,12 +91,10 @@ export function superiorCoverPlan(
   {
     personalCover,
     sceneryCover,
-    confirmed = false,
     note,
     homeTurfCover = false,
     homeTurfCoverSource = "scenery",
-    partialSubmersionCover = false,
-    terrainCoverConfirmed = false
+    partialSubmersionCover = false
   } = {}
 ) {
   if (!system.activeFeatNames?.includes("Superior Cover")) throw new Refusal(loc`Superior Cover has not been earned.`);
@@ -108,12 +106,11 @@ export function superiorCoverPlan(
     defenderSystem: system,
     homeTurfCover,
     homeTurfCoverSource,
-    partialSubmersionCover,
-    terrainCoverConfirmed
+    partialSubmersionCover
   });
   if (!cover.reflexBonus) throw new Refusal(loc`Superior Cover requires cover.`);
-  if (confirmed !== true || typeof note !== "string" || !note.trim() || note.length > 300)
-    throw new Refusal(loc`Confirm the current cover, its source and the full-round attack/skill penalty.`);
+  if (typeof note !== "string" || !note.trim() || note.length > 300)
+    throw new Refusal(loc`Note the current cover and its source.`);
   if (superiorCoverState(system).needsReview)
     throw new Refusal(loc`Review the existing Superior Cover declaration before replacing it.`);
   return {
@@ -135,27 +132,24 @@ export function superiorCoverReviewPlan(
   {
     personalCover,
     sceneryCover,
-    confirmed = false,
     note,
     homeTurfCover = false,
     homeTurfCoverSource = "scenery",
-    partialSubmersionCover = false,
-    terrainCoverConfirmed = false
+    partialSubmersionCover = false
   } = {}
 ) {
   const state = superiorCoverState(system);
   if (state.needsReview || !state.active)
     throw new Refusal(loc`Superior Cover is not an active valid full-round declaration.`);
-  if (confirmed !== true || typeof note !== "string" || !note.trim() || note.length > 300)
-    throw new Refusal(loc`Confirm the current cover and a source/review note.`);
+  if (typeof note !== "string" || !note.trim() || note.length > 300)
+    throw new Refusal(loc`Note the current cover and its source.`);
   const cover = coverPlan({
     personalCover,
     sceneryCover,
     defenderSystem: system,
     homeTurfCover,
     homeTurfCoverSource,
-    partialSubmersionCover,
-    terrainCoverConfirmed
+    partialSubmersionCover
   });
   if (state.coverLost && cover.reflexBonus > 0)
     throw new Refusal(loc`Losing cover ended this DR benefit. A new declaration requires your Initiative Count.`);

@@ -2053,7 +2053,7 @@ test("terrain cover controls remain usable in the Reflex, incoming Defense and S
       await page.locator("[name=sceneryCover]").selectOption("1");
       await page.locator("[name=homeTurfCover]").check();
       await page.locator("[name=partialSubmersionCover]").check();
-      await page.locator("[name=terrainCoverConfirmed]").check();
+      await expect(page.locator("[name=terrainCoverConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2374,7 +2374,7 @@ test("Ghost attacker cover stays distinct from defender cover and all incoming-D
     await page.locator("[name=ghostSceneryCover]").selectOption("2");
     await page.locator("[name=ghostVisibleMaterial]").fill("24.9");
     await page.locator("[name=ghostDisturbingMovement]").fill("5");
-    await page.locator("[name=ghostCoverConfirmed]").check();
+    await expect(page.locator("[name=ghostCoverConfirmed]")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("(not personal)");
     await page.locator("[name=sceneryCover]").selectOption("1");
     await page.locator("[name=coupDeGraceExceptionSource]").fill("GC-confirmed ability");
@@ -2417,7 +2417,7 @@ test("Hide crowd and hiding-place declarations keep confirmation reachable along
     await page.locator("[name=hideApparentPlace]").uncheck();
     await page.locator("[name=hideLocationKnown]").check();
     await page.locator("[name=hideDistractionOpportunity]").check();
-    await page.locator("[name=hideCircumstancesConfirmed]").check();
+    await expect(page.locator("[name=hideCircumstancesConfirmed]")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("Under 10 people in a 30 ft. square uses Dex");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();

@@ -18,11 +18,6 @@ export function hideCircumstanceContent(key) {
       check: "hideDistractionOpportunity",
       label: loc`There is an opportunity to duck away while this observer is distracted`
     },
-    {
-      check: "hideCircumstancesConfirmed",
-      label: loc`The GC confirms these current circumstances and the area population`,
-      agreed: true
-    },
     { note: loc`The opposed result, other observers and hidden-state duration are resolved separately.` },
     raw(`</details>`)
   ]);

@@ -36,7 +36,6 @@ const hide = cfg.skills.sneak.checks.find(c => c.id === "hide"),
     hideApparentPlace: true,
     hideLocationKnown: false,
     hideDistractionOpportunity: false,
-    hideCircumstancesConfirmed: true,
     ...patch
   });
 test("confirmed crowd chooses the correct skill row regardless of the manual attribute, before a real Schemer substitution", () => {
@@ -180,12 +179,7 @@ test("Actor parses population, overrides the manual row with confirmed crowd and
     assert.equal(m.flags.spycraft2.hideCircumstances.areaPeople, Number(count));
     assert.deepEqual(m.flags.spycraft2.hideCircumstances.sources, ["Ghost Supremacy"]);
   }
-  for (const patch of [
-    { hideAreaPeople: "" },
-    { hideAreaPeople: "1.5" },
-    { hideCircumstancesConfirmed: false },
-    { hideLocationKnown: true }
-  ]) {
+  for (const patch of [{ hideAreaPeople: "" }, { hideAreaPeople: "1.5" }, { hideLocationKnown: true }]) {
     const n = posts.length;
     await a.rollSkill("sneak", null, { check: "hide", ...input(patch) });
     assert.equal(posts.length, n);

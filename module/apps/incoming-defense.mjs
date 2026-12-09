@@ -259,7 +259,6 @@ export async function checkIncomingDefense(actor, known = {}) {
       homeTurfCover: input.homeTurfCover ?? false,
       homeTurfCoverSource: input.homeTurfCoverSource ?? "scenery",
       partialSubmersionCover: input.partialSubmersionCover ?? false,
-      terrainCoverConfirmed: input.terrainCoverConfirmed ?? false,
       humanShieldDefense: shield,
       humanShieldConfirmed: input.humanShieldConfirmed ?? false,
       personalCover: Math.max(grade(input.personalCover), hordeCoverFloor(input.hordeAdvantage)),
