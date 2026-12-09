@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** The GC-authored private cards are the journal; player-editable actor flags cannot authorize a transmission. */
 export function transmissionRecords(sourceUuid, messages) {
@@ -19,8 +20,8 @@ export const contagiousDisease = entry =>
 
 /** The GC declares the delivery; each recipient starts with one dose and the disease's primary phase (p.335). */
 export function transmissionPlan(entry, { route, distanceFeet, rounds } = {}) {
-  if (!contagiousDisease(entry)) throw Error(loc`Choose an active contagious disease.`);
-  if (!["contact", "inhalation"].includes(route)) throw Error(loc`Choose contact or inhalation exposure.`);
+  if (!contagiousDisease(entry)) throw new Refusal(loc`Choose an active contagious disease.`);
+  if (!["contact", "inhalation"].includes(route)) throw new Refusal(loc`Choose contact or inhalation exposure.`);
   if (
     route === "inhalation" &&
     (!Number.isFinite(distanceFeet) ||
@@ -29,7 +30,7 @@ export function transmissionPlan(entry, { route, distanceFeet, rounds } = {}) {
       !Number.isSafeInteger(rounds) ||
       rounds < 10)
   )
-    throw Error(loc`Inhalation needs at least 10 rounds within 100 ft. of the infected character.`);
+    throw new Refusal(loc`Inhalation needs at least 10 rounds within 100 ft. of the infected character.`);
   return {
     contagion: {
       name: entry.name,
