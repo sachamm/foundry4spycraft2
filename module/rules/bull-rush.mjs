@@ -4,6 +4,7 @@ import { stillStandingResistancePlan } from "./still-standing.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Ordinary target's on-foot Bull Rush response, p.354; action modifier+0, p.352. */
 export function bullRushDefenseSkillChecks(key, checks = []) {
   if (key !== "athletics") return checks;
@@ -122,9 +123,9 @@ export function validateBullRushDefenseProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "str"))
-    throw Error(loc`The Bull Rush response attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Bull Rush response attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The Bull Rush response, Size or Still Standing source changed before posting.`);
+    throw new Refusal(loc`The Bull Rush response, Size or Still Standing source changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

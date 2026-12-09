@@ -3,6 +3,7 @@ import { weaponSourceIdentity, ownedWeaponTraining } from "./weapon-training.mjs
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Source identity stays the actual Item even when an operation substitutes proficiency. */
 export function accurizedWeaponPlan(
   weapon,
@@ -22,7 +23,7 @@ export function validateAccurizedWeaponProof(actor, proof, context = {}) {
       operatingProficiency
     });
   if (stable(current) !== stable(proof))
-    throw Error(loc`The Accurized weapon source, operating proficiency or valid Aim changed before posting.`);
+    throw new Refusal(loc`The Accurized weapon source, operating proficiency or valid Aim changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).
