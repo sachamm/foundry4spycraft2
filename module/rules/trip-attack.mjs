@@ -6,6 +6,7 @@ import { responseOwnSize, tripSizeIndex } from "./trip.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export { TRIP_SIZES } from "./trip.mjs";
 /** Ordinary half-action Trip p.361. Weapon qualities, free actions and settlement are separate. */
 export function tripAttackSkillChecks(key, checks = []) {
@@ -169,9 +170,11 @@ export function validateTripAttackProof(
       attributeSubstitution.ability === "int" &&
       (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "dex"))
-    throw Error(loc`The Trip attacker attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Trip attacker attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The Trip attacker, opponent, adjacency, Size or legal Trip action context changed before posting.`);
+    throw new Refusal(
+      loc`The Trip attacker, opponent, adjacency, Size or legal Trip action context changed before posting.`
+    );
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

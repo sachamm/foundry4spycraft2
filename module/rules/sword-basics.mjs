@@ -15,6 +15,7 @@ import { finesseWeaponPlan } from "./finesse.mjs";
 import { weaponUnavailable } from "./weapon-use.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const SWORD_BASICS = "Sword Basics";
 
@@ -55,10 +56,11 @@ export function swordBasicsInactiveReason(system) {
 
 /** Impale: +1 damage per 2 points by which the attack result beats the GC-confirmed Defense. */
 export function impaleDamageBonus(attackResult, defense) {
-  if (!Number.isSafeInteger(attackResult)) throw Error(loc`Impale needs the attack result.`);
+  if (!Number.isSafeInteger(attackResult)) throw new Refusal(loc`Impale needs the attack result.`);
   if (!Number.isSafeInteger(defense) || defense < 0)
-    throw Error(loc`Enter the target’s whole-number Defense against the Impale attack.`);
-  if (defense > attackResult) throw Error(loc`That Defense is higher than the attack result, so this was not a hit.`);
+    throw new Refusal(loc`Enter the target’s whole-number Defense against the Impale attack.`);
+  if (defense > attackResult)
+    throw new Refusal(loc`That Defense is higher than the attack result, so this was not a hit.`);
   return Math.floor((attackResult - defense) / 2);
 }
 

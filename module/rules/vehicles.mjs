@@ -4,11 +4,12 @@
  */
 import { GEAR_RULES, VEHICLE_RULES } from "./tables.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const SIZE_CODES = Object.freeze(["N", "F", "D", "T", "S", "M", "L", "H", "G", "C", "E", "V"]);
 
 const wholeNumber = (value, label) => {
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error(loc`${label} must be a whole number of 0 or more.`);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Refusal(loc`${label} must be a whole number of 0 or more.`);
   return value;
 };
 
@@ -24,7 +25,7 @@ export function sizeCode(label) {
 /** DC of a Damage save against an amount of lethal damage (p.224). */
 export function damageSaveDC(damage) {
   wholeNumber(damage, "Damage");
-  if (damage < 1) throw new Error(loc`A Damage save is only made against 1 or more points of damage.`);
+  if (damage < 1) throw new Refusal(loc`A Damage save is only made against 1 or more points of damage.`);
   return GEAR_RULES.damageSaves.baseDC + Math.floor(damage / 2);
 }
 
@@ -34,7 +35,7 @@ export function damageSaveDC(damage) {
  */
 export function failedDamageSaves({ total, dc, blast = false, critical = false }) {
   if (!Number.isSafeInteger(total) || !Number.isSafeInteger(dc))
-    throw new Error(loc`The save result and DC must be whole numbers.`);
+    throw new Refusal(loc`The save result and DC must be whole numbers.`);
   if (total >= dc) return 0;
   const { blastStep, criticalMultiplier } = GEAR_RULES.damageSaves;
   const failed = 1 + (blast ? Math.floor((dc - total) / blastStep) : 0);
@@ -67,9 +68,9 @@ export function vehicleClass(code) {
 /** Table 4.72 result for a class and a d20 roll: {code, label}. */
 export function vehicleDamageLocation(classCode, roll) {
   const entry = vehicleClass(classCode);
-  if (!entry) throw new Error(loc`Choose the vehicle's category before rolling a Vehicle Damage result.`);
+  if (!entry) throw new Refusal(loc`Choose the vehicle's category before rolling a Vehicle Damage result.`);
   if (!Number.isSafeInteger(roll) || roll < 1 || roll > 20)
-    throw new Error(loc`A Vehicle Damage roll is a d20 result.`);
+    throw new Refusal(loc`A Vehicle Damage roll is a d20 result.`);
   const code = entry.damageLocations[roll - 1];
   return { code, label: VEHICLE_RULES.damageLocations[code] ?? code };
 }

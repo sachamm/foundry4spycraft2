@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const trainedOnlyAttackReason = () =>
   loc`Trained Only (TRO): train this weapon’s operating proficiency before attacking (printed p.302).`;
 /** Trained Only (TRO), p.302: untrained attack checks are impossible.
@@ -7,9 +8,9 @@ export const trainedOnlyAttackReason = () =>
  */
 export function trainedOnlyAttackPlan(weapon, { trained = false } = {}) {
   if (typeof trained !== "boolean")
-    throw Error(loc`Review the operating proficiency before using a Trained Only weapon.`);
+    throw new Refusal(loc`Review the operating proficiency before using a Trained Only weapon.`);
   const qualities = weapon?.qualities ?? "";
-  if (typeof qualities !== "string") throw Error(loc`Review the weapon qualities before checking Trained Only.`);
+  if (typeof qualities !== "string") throw new Refusal(loc`Review the weapon qualities before checking Trained Only.`);
   const trainedOnly = /\bTRO\b/.test(qualities),
     blocked = trainedOnly && !trained;
   return {
@@ -22,7 +23,7 @@ export function validateTrainedOnlyProof(weapon, proof, { checkKind, trained = f
   if (!proof) return;
   const p = trainedOnlyAttackPlan(weapon, { trained });
   if (checkKind !== "attack" || p.blocked || stable(p.evidence) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Trained Only weapon quality or operating proficiency changed or no longer permits this attack.`
     );
 }
