@@ -964,6 +964,72 @@ test("the GC can give up a stuck reopening and keep the hit", async () => {
   assert.ok(ctx.attack.flags.spycraft2.gcPostHitDefense, "the hit stays finalized");
 });
 
+test("an Undo card passed over by one reopening is not used by the next", async () => {
+  const ctx = appContext();
+  ctx.attack.flags.spycraft2.rawTotal = 16;
+  ctx.attack.flags.spycraft2.effectiveTotal = 16;
+  ctx.original = { ...ctx.original, total: 16, ...attackOutcome({ total: 16, defense: 10 }) };
+  giveFlatFooted(ctx);
+  const combat = {
+    uuid: "Combat.c",
+    started: true,
+    round: 1,
+    turn: 0,
+    turns: [{ actor: ctx.attacker }, { actor: ctx.npc }]
+  };
+  combat.combatants = combat.turns;
+  game.combats = [combat];
+  game.combat = combat;
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await finish(ctx);
+  combat.turn = 1;
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  await fixNpcHitDefense(ctx.attack, { defense: 17, reason: "Half cover applies" });
+  assert.equal((await finish(ctx)).hit, false);
+  // Finalized again during the NPC's own turn: no turn has started since this finalization.
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Check again" });
+  assert.equal(ctx.npc.statuses.has("flat-footed"), false, "the earlier hit's card belongs to the first finalization");
+  assert.equal(ctx.undo().flags.spycraft2.undo.done, false);
+  game.combats = [];
+  delete game.combat;
+});
+
+test("a Gunplay withdrawal refused by a lock keeps the reopening unfinished", async () => {
+  const ctx = await finalizedHit();
+  const key = "trigger-gunplayCount";
+  ctx.attacker.flags = {
+    spycraft2: { countShifts: { [key]: { actorUuid: ctx.attacker.uuid, state: "recorded", id: "row1" } } }
+  };
+  ctx.attacker.update = async function (change) {
+    patchDoc(this, change);
+  };
+  ctx.attack.flags.spycraft2.gunplayCount = { amount: 2, receiptKey: key };
+  const { ResourceLockedError } = await import("../module/services/transactions.mjs");
+  game.ready = true;
+  game.spycraft2 = {
+    resourceLocks: {
+      // Another client holds the attacker alone, just while the Count is withdrawn.
+      run: (actors, work) => {
+        if (actors.length === 1) throw new ResourceLockedError("busy");
+        return work();
+      }
+    }
+  };
+  try {
+    await assert.rejects(
+      reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }),
+      /could not be withdrawn yet/
+    );
+  } finally {
+    game.ready = false;
+    delete game.spycraft2;
+  }
+  assert.equal(ctx.attacker.flags.spycraft2.countShifts[key].state, "recorded");
+  assert.ok(ctx.attack.flags.spycraft2.npcDefenseReopening, "the mark stays for a retry");
+  assert.ok(ctx.attack.flags.spycraft2.npcDefenseFinalized, "the hit is not reopened");
+  assert.deepEqual(ctx.attack.flags.spycraft2.gunplayCount, { amount: 2, receiptKey: key });
+});
+
 test("reopening frees an undone Gunplay Count claim and warns when one was reviewed by hand", async () => {
   for (const state of ["undone", "reviewed"]) {
     const ctx = await finalizedHit();

@@ -11773,6 +11773,7 @@
    "ThisAttackRollsAndSpendsAmmunition_0iahu5r": "This attack rolls and spends ammunition. Its card will show that it was outside your turn.",
    "ThisAttackSCoverReviewOr_1h0tc1l": "This attack's cover review or outcome changed while Resolve was open. Review the current card and try again.",
    "ThisAttackSGunplayCountChange_0mlhk5n": "This attack's Gunplay Count change already took effect. Review its Count history before reopening.",
+   "ThisAttackSGunplayCountChange_1wp1pzv": "This attack's Gunplay Count change could not be withdrawn yet. Reopen again to retry, or keep the hit.",
    "ThisAttackSGunplayCountWas_0mvc4ny": "This attack's Gunplay Count was already reviewed by hand. If it hits again, review its Count yourself.",
    "ThisAttackSInjurySaveAnd_03xpang": "This attack's injury save and effects are already resolved",
    "ThisAttackTakesAFullAction_10ega71": "This attack takes a full action, and less is left this turn. End your turn, or ask the GC.",

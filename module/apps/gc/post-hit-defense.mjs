@@ -505,6 +505,14 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     }
     return reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason: reason ?? "-" });
   };
+  // The reopening may finish only once its Gunplay claim is withdrawn and freed (or was reviewed by hand).
+  const assertGunplayWithdrawn = () => {
+    const row = gunplayKey() && countClaims(attacker)[gunplayKey()];
+    if (row && row.state !== "reviewed")
+      throw new Refusal(
+        loc`This attack's Gunplay Count change could not be withdrawn yet. Reopen again to retry, or keep the hit.`
+      );
+  };
   // Check before asking for a reason, so the GC does not type one for an attack that cannot be reopened.
   assertEligible(initialCheck);
   if (reason === undefined) {
@@ -537,19 +545,26 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   // 2. Flat-footed first: it is the step the GC may cancel. Flat-footedness ends when the NPC's own turn starts, but
   // a skipped turn (reeling, a lost surprise round) keeps it, which the turn order alone cannot tell, so once a turn
   // has come round the GC decides with the hit's Undo card.
-  // The newest card: an older one can be left live by an earlier reopening that kept flat-footed off.
+  // A card an earlier reopening passed over (the NPC's turn had come) belongs to that finalization, not this one.
+  const passedOver = initialCheck.npcDefensePassedUndos ?? [];
   const ffUndo = [...(game.messages ?? [])]
     .reverse()
-    .find(m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attack.uuid && !m.flags?.spycraft2?.undo?.done);
+    .find(
+      m =>
+        m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attack.uuid &&
+        !m.flags?.spycraft2?.undo?.done &&
+        !passedOver.includes(m.id)
+    );
   if (initialCheck.npcDefenseReopening?.flatFootedByHand)
     globalThis.ui?.notifications?.warn(
       loc`Check that ${npc.name} is flat-footed again: restoring it failed on an earlier try.`
     );
-  else if (ffUndo && turnStartedSince(initialSnapshot.turnMark, npc))
+  else if (ffUndo && turnStartedSince(initialSnapshot.turnMark, npc)) {
+    await attack.update({ "flags.spycraft2.npcDefensePassedUndos": [...passedOver, ffUndo.id] });
     globalThis.ui?.notifications?.warn(
       loc`${npc.name} has had a turn since the hit, so flat-footed is not put back. If that turn was skipped, use the hit's Undo card.`
     );
-  else if (
+  } else if (
     !ffUndo &&
     initialSnapshot.targetFlatFooted &&
     !(npc.statuses?.has("flat-footed") || npc.statuses?.has("flatFooted")) &&
@@ -590,6 +605,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       globalThis.ui?.notifications?.warn(
         loc`This attack's Gunplay Count was already reviewed by hand. If it hits again, review its Count yourself.`
       );
+    assertGunplayWithdrawn();
   }
   // 4. Reopen the decision and clear the mark in one write.
   return queueResources(
@@ -597,6 +613,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     async () => {
       const check = attack.flags?.spycraft2;
       assertEligible(check);
+      assertGunplayWithdrawn();
       const reopened = reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason });
       const update = reopenUpdate(check, check.npcDefenseFinalized, reopened);
       Object.assign(update, Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseReopening")]));
