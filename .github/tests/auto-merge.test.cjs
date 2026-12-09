@@ -1,12 +1,11 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const path = require("node:path");
 const vm = require("node:vm");
 const { test } = require("node:test");
 
-const workflow = fs.readFileSync(path.join(__dirname, "../workflows/auto-merge.yml"), "utf8");
+const workflow = fs.readFileSync(require.resolve("../workflows/auto-merge.yml"), "utf8");
 const source = workflow
-  .split(/          script: \|\r?\n/)[1]
+  .split(/ {10}script: \|\r?\n/)[1]
   .split(/\r?\n/)
   .map(line => line.replace(/^ {12}/, ""))
   .join("\n");
