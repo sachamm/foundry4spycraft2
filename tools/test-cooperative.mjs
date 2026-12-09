@@ -335,7 +335,7 @@ test("a mixed-Size grapple group counts the helpers the GC allows, from 1 to 7",
   assert.equal(helper.grappleLimit, "gc");
   const content = cooperativeContent("athletics", actor);
   assert.match(content, /value="gc"/);
-  assert.match(content, /name="cooperativeGrappleGcMax"[^>]*/);
+  assert.match(content, /name="cooperativeGrappleGcMax" type="number" min="1" max="7" step="1"/);
   assert.match(content, /data-when="cooperativeGrappleMax=gc"/);
 });
 
@@ -514,4 +514,53 @@ test("the pipeline records the role and offers the tally on a leader's check", (
       .filter(c => c.id === "cooperativeControl").length,
     0
   );
+});
+
+test("a mixed-Size tally counts up to the GC's number and refuses one more", async () => {
+  const actor = { uuid: "Actor.leader", system: {} },
+    coop = { role: "leader", setDC: false, max: 2, grappleLimit: "gc", grappleConfirmed: true, grappleMode: "joined" };
+  const source = message("GL", "Leader", {
+    actorUuid: actor.uuid,
+    checkKind: "skill",
+    skillKey: "athletics",
+    checkId: "grapple",
+    rawTotal: 20,
+    effectiveTotal: 20,
+    naturalDie: 10,
+    cap: 40,
+    threat: 20,
+    cooperative: coop
+  });
+  const helper = uuid =>
+    message(uuid, uuid, {
+      actorUuid: `Actor.${uuid}`,
+      checkKind: "skill",
+      skillKey: "athletics",
+      checkId: "grapple",
+      effectiveTotal: 20,
+      cooperative: {
+        role: "helper",
+        leaderId: "GL",
+        dc: 15,
+        max: 2,
+        grappleLimit: "gc",
+        grappleMode: "joined",
+        grappleConfirmed: true
+      }
+    });
+  const warnings = [],
+    priorUI = globalThis.ui;
+  globalThis.ui = { notifications: { warn: text => warnings.push(text) } };
+  globalThis.fromUuidSync = () => actor;
+  game.messages = [source, helper("H1"), helper("H2")];
+  try {
+    await applyHelpers(source);
+    assert.equal(source.flags.spycraft2.effectiveTotal, 22);
+    game.messages.push(helper("H3"));
+    await applyHelpers(source);
+    assert.equal(source.flags.spycraft2.effectiveTotal, 22);
+    assert.match(warnings.at(-1), /Size limit/);
+  } finally {
+    globalThis.ui = priorUI;
+  }
 });

@@ -8,6 +8,7 @@ import { holdUntilValid } from "./hold-until-valid.mjs";
 import { watchDialogSpace } from "./dialog-space.mjs";
 import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
 import { hasRequirements, markRequiredFields, rulesHold } from "./required-fields.mjs";
+import { wireConditionalFields } from "./conditional-fields.mjs";
 export { formValues } from "./hold-until-valid.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
@@ -74,6 +75,7 @@ export function themeSystemDialog(dialog) {
   addCancelButton(dialog);
   enterFromSelect(element);
   wireSelectDetails(element);
+  wireConditionalFields(element);
   // Cancel always closes: it skips the browser's field checks, which would otherwise hold the dialog open.
   for (const button of element.querySelectorAll?.('button[data-action="cancel"]') ?? []) button.formNoValidate = true;
   // What the action cannot go ahead without is ticked and tagged before the trust note counts the rest, and a

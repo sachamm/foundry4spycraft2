@@ -314,3 +314,25 @@ test("wireSelectDetails and enhanceSkillDialog share one detail line for the che
   await page.locator('[name="check"]').selectOption("hack");
   await expect(page.locator(".sc2-check-detail")).toHaveText("INT · roll · error range 1–2");
 });
+
+test("a themed dialog opened without formDialog still hides data-when fields and relaxes their limits (#234)", async ({
+  page
+}) => {
+  await page.setContent(`<div class="application spycraft2 sc2-dialog"><form><div class="spycraft2-roll-options">
+    <label>Limit <select name="max"><option value="3" selected>Same Size</option><option value="gc">GC</option></select></label>
+    <label data-when="max=gc">Helpers <input name="gcMax" type="number" min="1" max="7" value="8" /></label>
+  </div><footer><button type="submit" data-action="ok">Roll</button></footer></form></div>`);
+  await page.evaluate(async url => {
+    const { themeSystemDialog } = await import(url);
+    const element = document.querySelector(".application");
+    themeSystemDialog({ element, position: { width: 560 }, setPosition() {} });
+    themeSystemDialog({ element, position: { width: 560 }, setPosition() {} });
+  }, uiModuleUrl("module/apps/dialog-theme.mjs"));
+  const field = page.locator('[data-when="max=gc"]');
+  await expect(field).toBeHidden();
+  expect(await page.locator('[name="gcMax"]').evaluate(input => input.hasAttribute("max"))).toBe(false);
+  expect(await page.locator("form").evaluate(form => form.checkValidity())).toBe(true);
+  await page.locator('[name="max"]').selectOption("gc");
+  await expect(field).toBeVisible();
+  expect(await page.locator('[name="gcMax"]').getAttribute("max")).toBe("7");
+});
