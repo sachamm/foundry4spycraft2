@@ -8,6 +8,7 @@ import { readiedDisarmWeapons } from "./disarm-response.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Ordinary Feint p.357. Alternative skills, free actions and outcomes are separate. */
 /** Fan Service, p.203: Feint may use Impress (Cha) instead of Sleight of Hand. */
 export const feintActingSkill = (key, system) =>
@@ -84,7 +85,7 @@ export function feintCheckPlan(
         ready.blockedReason ||
         flailBasics.weapons.some(w => !ready.weapons.some(r => r.id === w.id && r.hands === w.hands))
       )
-        throw Error(ready?.blockedReason || loc`Review the held flail and legal grip.`);
+        throw new Refusal(ready?.blockedReason || loc`Review the held flail and legal grip.`);
     }
   } catch (error) {
     return reject(error.message);
@@ -167,14 +168,14 @@ export function validateFeintProof(
       attributeSubstitution.ability === "int" &&
       (classFeatureLevels(actor.system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : base))
-    throw Error(loc`The Feint key attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Feint key attribute or substitution source changed before posting.`);
   const candidate = p.evidence ? structuredClone(p.evidence) : null;
   if (candidate && proof.version === 1) {
     candidate.version = 1;
     delete candidate.flailBasics;
   }
   if (checkKind !== "skill" || p.blockedReason || !candidate || stable(candidate) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Feint participants, eligibility declaration, Initiative Count or readied Feint gear source changed before posting.`
     );
 }

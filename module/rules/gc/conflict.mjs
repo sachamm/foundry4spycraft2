@@ -7,6 +7,7 @@
 import { leadAdvantageShift } from "../campaign-rules.mjs";
 import { GC_DATA } from "../gc-tables.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 const C = GC_DATA.conflicts;
 export const CONFLICT_TYPES = C.types;
@@ -15,7 +16,7 @@ const other = side => (side === "predator" ? "prey" : "predator");
 const whole = value => Number.isSafeInteger(value);
 const type = id => {
   const found = C.types[id];
-  if (!found) throw new Error(loc`Unknown Dramatic Conflict type.`);
+  if (!found) throw new Refusal(loc`Unknown Dramatic Conflict type.`);
   return found;
 };
 
@@ -87,9 +88,11 @@ export function startConflict(typeId, { lead = null, predator = {}, prey = {}, n
   const rules = type(typeId);
   const start = lead ?? rules.startingLead?.default;
   if (start === null || start === undefined)
-    throw new Error(loc`Enter the starting Lead: ${rules.startingLead?.summary ?? loc`see the Conflict description`}`);
+    throw new Refusal(
+      loc`Enter the starting Lead: ${rules.startingLead?.summary ?? loc`see the Conflict description`}`
+    );
   if (!whole(start) || start <= C.leadMin || start >= C.leadMax)
-    throw new Error(loc`The starting Lead must be from ${C.leadMin + 1} to ${C.leadMax - 1}.`);
+    throw new Refusal(loc`The starting Lead must be from ${C.leadMin + 1} to ${C.leadMax - 1}.`);
   const side = data => ({
     name: data.name ?? "",
     actorUuid: data.actorUuid ?? null,
@@ -127,7 +130,7 @@ export function startConflict(typeId, { lead = null, predator = {}, prey = {}, n
 
 /** Strategies a side may choose now. Requirements the tracker cannot verify are returned as `other` for the GC. */
 export function availableStrategies(conflict, side) {
-  if (!SIDES.includes(side)) throw new Error(loc`Choose Predator or Prey.`);
+  if (!SIDES.includes(side)) throw new Refusal(loc`Choose Predator or Prey.`);
   const rules = type(conflict.type),
     daredevil = conflict.type === "chase" && has(conflict, side, "Daredevil"),
     ratings = conflictRatings(conflict, side);
@@ -176,13 +179,13 @@ export function availableStrategies(conflict, side) {
 
 /** Step 1: each side secretly commits one Strategy; there is no backing out once chosen. */
 export function chooseStrategy(conflict, side, strategyId, { confirmOther = false } = {}) {
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
-  if (conflict.step !== "strategies") throw new Error(loc`Strategies are chosen at the start of the Conflict round.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
+  if (conflict.step !== "strategies") throw new Refusal(loc`Strategies are chosen at the start of the Conflict round.`);
   const choice = availableStrategies(conflict, side).find(strategy => strategy.id === strategyId);
-  if (!choice) throw new Error(loc`That Strategy is not open to this side.`);
-  if (!choice.available) throw new Error(loc`${choice.name} requires ${choice.reasons.join("; ")}.`);
-  if (choice.confirm && !confirmOther) throw new Error(loc`${choice.name}: the GC must confirm “${choice.confirm}”.`);
-  if (conflict[side].strategy) throw new Error(loc`A chosen Strategy cannot be changed.`);
+  if (!choice) throw new Refusal(loc`That Strategy is not open to this side.`);
+  if (!choice.available) throw new Refusal(loc`${choice.name} requires ${choice.reasons.join("; ")}.`);
+  if (choice.confirm && !confirmOther) throw new Refusal(loc`${choice.name}: the GC must confirm “${choice.confirm}”.`);
+  if (conflict[side].strategy) throw new Refusal(loc`A chosen Strategy cannot be changed.`);
   const next = structuredClone(conflict);
   next[side].strategy = strategyId;
   if (SIDES.every(key => next[key].strategy)) next.step = "check";
@@ -194,16 +197,17 @@ export function chooseStrategy(conflict, side, strategyId, { confirmOther = fals
  * opponent's. A correct guess gives the opponent a penalty on this round's check equal to the side's Chase feats.
  */
 export function guessStrategy(conflict, side, strategyId, chaseFeats) {
-  if (!SIDES.includes(side)) throw new Error(loc`Choose Predator or Prey.`);
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
+  if (!SIDES.includes(side)) throw new Refusal(loc`Choose Predator or Prey.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
   if (conflict.type !== "chase" || !has(conflict, side, "Driving Instincts"))
-    throw new Error(loc`Driving Instincts needs a chase participant with the feat.`);
-  if (conflict.step !== "strategies") throw new Error(loc`Guess before the Strategies are revealed.`);
+    throw new Refusal(loc`Driving Instincts needs a chase participant with the feat.`);
+  if (conflict.step !== "strategies") throw new Refusal(loc`Guess before the Strategies are revealed.`);
   if (conflict.instinct?.round === conflict.round && conflict.instinct.side === side)
-    throw new Error(loc`Already guessed this round.`);
+    throw new Refusal(loc`Already guessed this round.`);
   if (!Number.isSafeInteger(chaseFeats) || chaseFeats < 1)
-    throw new Error(loc`Enter the side’s number of Chase feats.`);
-  if (!type(conflict.type).strategies.some(entry => entry.id === strategyId)) throw new Error(loc`Choose a Strategy.`);
+    throw new Refusal(loc`Enter the side’s number of Chase feats.`);
+  if (!type(conflict.type).strategies.some(entry => entry.id === strategyId))
+    throw new Refusal(loc`Choose a Strategy.`);
   return {
     ...structuredClone(conflict),
     instinct: { round: conflict.round, side, guess: strategyId, penalty: chaseFeats }
@@ -236,12 +240,12 @@ export function strategyModifier(conflict, side) {
  * A tie is broken as any opposed check (p.91): pass `tieWinner`.
  */
 export function resolveCheck(conflict, { predator, prey, tieWinner = null }) {
-  if (conflict.step !== "check") throw new Error(loc`Both sides must choose a Strategy first.`);
+  if (conflict.step !== "check") throw new Refusal(loc`Both sides must choose a Strategy first.`);
   for (const [side, entry] of Object.entries({ predator, prey }))
-    if (!Number.isFinite(entry?.result)) throw new Error(loc`Enter the ${side}'s check result.`);
+    if (!Number.isFinite(entry?.result)) throw new Refusal(loc`Enter the ${side}'s check result.`);
   let winner = predator.result > prey.result ? "predator" : prey.result > predator.result ? "prey" : tieWinner;
   if (!SIDES.includes(winner))
-    throw new Error(loc`The opposed check is tied: break the tie (p.91) and name the winner.`);
+    throw new Refusal(loc`The opposed check is tied: break the tie (p.91) and name the winner.`);
   const loser = other(winner),
     results = { predator, prey };
   const margin = Math.abs(predator.result - prey.result);
@@ -278,14 +282,14 @@ export function advantageOptions(conflict) {
  * `leadShift` overrides the computed Lead change when an Advantage's repeat rule needs the GC's count.
  */
 export function chooseAdvantages(conflict, picks, { leadShift = null, room = null, movers = {} } = {}) {
-  if (conflict.step !== "advantages" || !conflict.pending) throw new Error(loc`Resolve the opposed check first.`);
+  if (conflict.step !== "advantages" || !conflict.pending) throw new Refusal(loc`Resolve the opposed check first.`);
   const options = advantageOptions(conflict),
     { winner, advantages: allowed } = conflict.pending;
   if (!Array.isArray(picks) || picks.length < 1 || picks.length > allowed)
-    throw new Error(loc`Choose 1 to ${allowed} ${countNoun(allowed, loc`Advantage`, loc`Advantages`)}.`);
+    throw new Refusal(loc`Choose 1 to ${allowed} ${countNoun(allowed, loc`Advantage`, loc`Advantages`)}.`);
   const chosen = picks.map(id => {
     const found = options.find(option => option.id === id);
-    if (!found) throw new Error(loc`That Advantage is not listed with the winning Strategy.`);
+    if (!found) throw new Refusal(loc`That Advantage is not listed with the winning Strategy.`);
     return found;
   });
   const counts = {},
@@ -302,7 +306,7 @@ export function chooseAdvantages(conflict, picks, { leadShift = null, room = nul
     );
   }, 0);
   const shift = leadShift === null ? computed : leadShift;
-  if (!whole(shift) || shift < 0) throw new Error(loc`Enter the Lead change as a whole number.`);
+  if (!whole(shift) || shift < 0) throw new Refusal(loc`Enter the Lead change as a whole number.`);
   let next = structuredClone(conflict);
   next.lead = moveLead(next.lead, winner, shift);
   const victory = chosen.some(advantage => advantage.victory);
@@ -375,8 +379,8 @@ function finish(conflict) {
  * skips Steps 1–3 (the Lead stays put) and goes straight to actions outside the Conflict.
  */
 export function nextRound(conflict) {
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
-  if (conflict.step !== "outside") throw new Error(loc`Finish the current Conflict round first.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
+  if (conflict.step !== "outside") throw new Refusal(loc`Finish the current Conflict round first.`);
   const next = structuredClone(conflict);
   next.round += 1;
   next.step = "strategies";
@@ -403,10 +407,10 @@ export const conflictRoom = conflict => conflict.chase?.room ?? conflict.room ??
  * in one round let the winner name any grade. Without a recorded grade the winner names it.
  */
 export function roomAfterAdvantage(current, picks, target) {
-  if (!ROOM_GRADES.includes(target)) throw new Error(loc`Choose the Maneuvering Room the Room Advantage moves to.`);
+  if (!ROOM_GRADES.includes(target)) throw new Refusal(loc`Choose the Maneuvering Room the Room Advantage moves to.`);
   if (picks >= 3 || !ROOM_GRADES.includes(current)) return target;
   if (Math.abs(ROOM_GRADES.indexOf(target) - ROOM_GRADES.indexOf(current)) !== 1)
-    throw new Error(loc`Fewer than 3 Room picks move the Maneuvering Room 1 grade; 3 picks name any grade.`);
+    throw new Refusal(loc`Fewer than 3 Room picks move the Maneuvering Room 1 grade; 3 picks name any grade.`);
   return target;
 }
 
@@ -524,8 +528,8 @@ export function advantageEffects(conflict, counts, { winner, movers = {}, room =
 
 /** A crashed participant is out of the chase; with one participant a side, the opponent wins. */
 export function crashOut(conflict, side) {
-  if (!SIDES.includes(side)) throw new Error(loc`Choose Predator or Prey.`);
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
+  if (!SIDES.includes(side)) throw new Refusal(loc`Choose Predator or Prey.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
   return { ...structuredClone(conflict), winner: other(side), step: "ended", crashed: side };
 }
 
@@ -585,9 +589,9 @@ export function chainBlocker(conflicts, id) {
  */
 export function chainBehind(conflicts, frontId, conflict) {
   const front = conflicts[frontId];
-  if (!front) throw new Error(loc`That chase no longer exists.`);
-  if (front.type !== "chase" || conflict.type !== "chase") throw new Error(loc`Only chases can be chained.`);
-  if (front.winner) throw new Error(loc`That chase is over; start the new pair on its own.`);
+  if (!front) throw new Refusal(loc`That chase no longer exists.`);
+  if (front.type !== "chase" || conflict.type !== "chase") throw new Refusal(loc`Only chases can be chained.`);
+  if (front.winner) throw new Refusal(loc`That chase is over; start the new pair on its own.`);
   const group = front.chain?.group ?? frontId,
     members = [
       front,
@@ -603,7 +607,7 @@ export function chainBehind(conflicts, frontId, conflict) {
     running.some(entry => entry.step === "check" || entry.step === "advantages") ||
     running.some(entry => entry.step === "strategies" && (entry.predator?.strategy || entry.prey?.strategy));
   if (midRound)
-    throw new Error(
+    throw new Refusal(
       loc`The chain is part-way through round ${rear.round}. Add the new pair once that round's Advantages are done.`
     );
   const round = rear.step === "outside" ? rear.round + 1 : rear.round,
@@ -623,10 +627,10 @@ export function chainBehind(conflicts, frontId, conflict) {
 
 /** Photo Finish: the side lowers its own Acceleration and Turning by 2, and each other participant's by 2. */
 export function photoFinish(conflict, side) {
-  if (!SIDES.includes(side)) throw new Error(loc`Choose Predator or Prey.`);
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
+  if (!SIDES.includes(side)) throw new Refusal(loc`Choose Predator or Prey.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
   if (conflict.type !== "chase" || !has(conflict, side, "Photo Finish"))
-    throw new Error(loc`Photo Finish needs a chase participant with the feat.`);
+    throw new Refusal(loc`Photo Finish needs a chase participant with the feat.`);
   return { ...structuredClone(conflict), photoFinish: (conflict.photoFinish ?? 0) + 1 };
 }
 
@@ -636,11 +640,11 @@ const ONCE_PER_CHASE = {
 };
 /** Defensive or Offensive Driving's once-per-chase use; the effect itself is resolved at the table. */
 export function useConflictFeat(conflict, side, feat) {
-  if (!SIDES.includes(side)) throw new Error(loc`Choose Predator or Prey.`);
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
+  if (!SIDES.includes(side)) throw new Refusal(loc`Choose Predator or Prey.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
   if (conflict.type !== "chase" || !Object.hasOwn(ONCE_PER_CHASE, feat) || !has(conflict, side, feat))
-    throw new Error(loc`That side has no once-per-chase use of this feat.`);
-  if (conflict.featUses?.[side]?.includes(feat)) throw new Error(loc`${feat} was already used this chase.`);
+    throw new Refusal(loc`That side has no once-per-chase use of this feat.`);
+  if (conflict.featUses?.[side]?.includes(feat)) throw new Refusal(loc`${feat} was already used this chase.`);
   const next = structuredClone(conflict);
   next.featUses = { ...(next.featUses ?? {}), [side]: [...(next.featUses?.[side] ?? []), feat] };
   return { next, note: `${feat}: ${ONCE_PER_CHASE[feat]()}.` };
@@ -651,13 +655,13 @@ export function useConflictFeat(conflict, side, feat) {
  * doubled. Declared while Strategies are being chosen or before the check; one declaration per side per round.
  */
 export function declarePace(conflict, side) {
-  if (!SIDES.includes(side)) throw new Error(loc`Choose Predator or Prey.`);
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
-  if (!mindFeat(conflict, side)) throw new Error(loc`That side cannot change the round’s duration.`);
+  if (!SIDES.includes(side)) throw new Refusal(loc`Choose Predator or Prey.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
+  if (!mindFeat(conflict, side)) throw new Refusal(loc`That side cannot change the round’s duration.`);
   if (!["strategies", "check"].includes(conflict.step))
-    throw new Error(loc`Declare it before the opposed check is resolved.`);
+    throw new Refusal(loc`Declare it before the opposed check is resolved.`);
   if (conflict.pace?.round === conflict.round && conflict.pace.sides?.includes(side))
-    throw new Error(loc`Already declared this round.`);
+    throw new Refusal(loc`Already declared this round.`);
   const next = structuredClone(conflict),
     sides = next.pace?.round === next.round ? [...next.pace.sides, side] : [side];
   next.pace = { round: next.round, sides };
@@ -672,15 +676,15 @@ export function declarePace(conflict, side) {
 
 /** A side may concede at any time: the opponent applies its Victory result. */
 export function concede(conflict, side) {
-  if (!SIDES.includes(side)) throw new Error(loc`Choose Predator or Prey.`);
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
+  if (!SIDES.includes(side)) throw new Refusal(loc`Choose Predator or Prey.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
   return { ...structuredClone(conflict), winner: other(side), step: "ended", conceded: side };
 }
 
 /** GC correction or an outside effect that moves the Lead directly. */
 export function adjustLead(conflict, lead) {
-  if (!whole(lead)) throw new Error(loc`Enter the Lead as a whole number.`);
-  if (conflict.winner) throw new Error(loc`This conflict is over.`);
+  if (!whole(lead)) throw new Refusal(loc`Enter the Lead as a whole number.`);
+  if (conflict.winner) throw new Refusal(loc`This conflict is over.`);
   return finish({ ...structuredClone(conflict), lead });
 }
 

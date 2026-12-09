@@ -2,15 +2,16 @@ import { loc } from "../../i18n.mjs";
 import { dispositionGrade, persuadeToJoin } from "./disposition.mjs";
 import { sameValues } from "../equal.mjs";
 import { campaignSkillDCPlan } from "../campaign-skill-dc.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 export const persuasionKey = value => encodeURIComponent(value).replaceAll(".", "%2E");
 export function combatPersuasionSides(participants, assignments) {
   const actors = [...new Set(participants)].sort();
   if (!actors.length || !Array.isArray(assignments) || assignments.length !== actors.length)
-    throw Error(loc`Record a side for every character in this combat.`);
+    throw new Refusal(loc`Record a side for every character in this combat.`);
   const rows = assignments.map(row => ({ actorUuid: row.actorUuid, side: String(row.side ?? "").trim() }));
   if (!sameValues(rows.map(row => row.actorUuid).sort(), actors) || rows.some(row => !row.side || row.side.length > 80))
-    throw Error(loc`Each combat character needs one named side, up to 80 characters.`);
+    throw new Refusal(loc`Each combat character needs one named side, up to 80 characters.`);
   return rows.sort((a, b) => a.actorUuid.localeCompare(b.actorUuid));
 }
 export function combatPersuasionAttempt(
@@ -23,14 +24,15 @@ export function combatPersuasionAttempt(
     sides
   );
   if (record && (record.version !== 1 || record.combatId !== combatId))
-    throw Error(loc`The combat persuasion history needs GC review.`);
-  if (record?.winner) throw Error(loc`This NPC has already been persuaded to join a side in this combat.`);
-  if (!participants.includes(actorUuid)) throw Error(loc`Choose an acting character in this combat.`);
+    throw new Refusal(loc`The combat persuasion history needs GC review.`);
+  if (record?.winner) throw new Refusal(loc`This NPC has already been persuaded to join a side in this combat.`);
+  if (!participants.includes(actorUuid)) throw new Refusal(loc`Choose an acting character in this combat.`);
   const side = sides.find(row => row.actorUuid === actorUuid)?.side;
-  if (!side) throw Error(loc`The acting character has no logged side. The GC must review the combat sides.`);
+  if (!side) throw new Refusal(loc`The acting character has no logged side. The GC must review the combat sides.`);
   const key = persuasionKey(side);
-  if (record?.attempts?.[key]) throw Error(loc`This side has already used its persuasion attempt in this combat.`);
-  if (dispositionGrade(grade).id !== grade) throw Error(loc`Review the NPC's disposition before persuading it.`);
+  if (record?.attempts?.[key])
+    throw new Refusal(loc`This side has already used its persuasion attempt in this combat.`);
+  if (dispositionGrade(grade).id !== grade) throw new Refusal(loc`Review the NPC's disposition before persuading it.`);
   return {
     version: 1,
     combatId,
@@ -59,7 +61,7 @@ export function combatPersuasionResult(claim, binding, check, { actorUuid, comba
     check.superseded ||
     !Number.isFinite(check.effectiveTotal)
   )
-    throw Error(loc`Choose this attempt's Impress/Persuasion check from this combat.`);
+    throw new Refusal(loc`Choose this attempt's Impress/Persuasion check from this combat.`);
   const result = persuadeToJoin(claim.grade, check.effectiveTotal, { triumph: check.effectiveTotal >= 75 });
   if (result.dc === null || !check.campaignSkillDCPolicy) return result;
   const campaignDC = campaignSkillDCPlan(check, { baseDC: result.dc, confirmed: true });
