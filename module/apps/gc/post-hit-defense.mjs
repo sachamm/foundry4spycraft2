@@ -546,7 +546,9 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       // the reopening mark and hand the condition to the GC rather than pass over it on the next try.
       if (ffUndo.flags?.spycraft2?.undo?.done) {
         await attack.update({ "flags.spycraft2.npcDefenseReopening.flatFootedByHand": true });
-        throw Error(loc`Flat-footed could not be put back on ${npc.name}. Set it by hand, then reopen again.`);
+        throw Error(loc`Flat-footed could not be put back on ${npc.name}. Set it by hand, then reopen again.`, {
+          cause: error
+        });
       }
       await unmark();
       throw error;
