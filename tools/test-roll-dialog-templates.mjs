@@ -133,3 +133,30 @@ test("the damage dialog preselects the target, the single Side Stance hit and th
   assert.match(html, /name="braced" \/>/);
   assert.ok(!names(html).includes("attackDamageSourceUuid"));
 });
+
+test("each follow-up dialog draws only its own fields from the shared template", () => {
+  const launcher = rollPipeline.dialog({
+    dialog: "launcherDamage",
+    actor: { system: {} },
+    item: { system: { mountRequirement: "tripodOrVehicle" } }
+  });
+  assert.deepEqual(names(launcher), ["usingIntegralTripod", "vehicleMounted", "indirectFire"]);
+  const cqb = rollPipeline.dialog({
+    dialog: "cqbDamageDistance",
+    actor: { system: {} },
+    options: { knownDistanceFeet: 12, knownDistanceFromMap: true }
+  });
+  assert.match(cqb, /name="distanceFeet" type="number" min="0" step="any" required autofocus value="12"/);
+  assert.match(cqb, /Measured from your current token/);
+  const blank = rollPipeline.dialog({ dialog: "cqbDamageDistance", actor: { system: {} }, options: {} });
+  assert.match(blank, /value=""/);
+  assert.doesNotMatch(blank, /class="hint"/);
+  const killer = rollPipeline.dialog({ dialog: "killerInstinct", actor: { system: { cqbRange: 40 } } });
+  assert.equal(
+    killer,
+    '<label><input type="checkbox" name="withinCQB" /> The target is beyond Reach and within CQB range (40 ft.)</label>'
+  );
+  assert.deepEqual(names(rollPipeline.dialog({ dialog: "mortarDamage", actor: { system: {} } })), [
+    "mortarSpaceConfirmed"
+  ]);
+});

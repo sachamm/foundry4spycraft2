@@ -2286,6 +2286,19 @@
     "SubdualToLethal": "Subdual to lethal (no sneak attack)",
     "Distance": "Ranged target distance (feet)",
     "Braced": "Bracing this two-handed weapon (Sniper dice)"
+   },
+   "FollowUp": {
+    "KillerInstinct": "The target is beyond Reach and within CQB range ({range} ft.)",
+    "LauncherIntro": "Confirm the mount and firing mode used for the attack producing this damage.",
+    "CqbIntro": "CQB Basics adds 1 damage against targets within current CQB Range. Enter the target distance for this damage; this does not take another attack or spend dice.",
+    "MortarSpace": "Mortar fired outdoors or in a very large indoor area suitable for its high-arc trajectory",
+    "Underbarrel": "Underbarrel version was attached to a compatible rifle’s available underbarrel location",
+    "TargetDistance": "Target distance (feet)",
+    "Tripod": "Integral tripod was in use",
+    "VehicleMounted": "Launcher was attached to a vehicle",
+    "DistanceFromMap": "Measured from your current token to the target.",
+    "DistanceFromLast": "Filled in from your last attack on this target with this weapon.",
+    "IndirectFire": "Target was outside line of sight (Indirect/INT)"
    }
   }
  }

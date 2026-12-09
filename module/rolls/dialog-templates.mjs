@@ -11,6 +11,12 @@ import { loc } from "../i18n.mjs";
 
 /** Each templated roll dialog and its file. */
 export const ROLL_DIALOG_TEMPLATES = Object.freeze({
+  ...Object.fromEntries(
+    ["reachGeometry", "mortarDamage", "launcherDamage", "cqbDamageDistance", "killerInstinct"].map(id => [
+      id,
+      "systems/spycraft2/templates/rolls/follow-up-options.hbs"
+    ])
+  ),
   damage: "systems/spycraft2/templates/rolls/damage-options.hbs",
   knowledge: "systems/spycraft2/templates/rolls/knowledge-options.hbs",
   save: "systems/spycraft2/templates/rolls/save-options.hbs"
