@@ -885,7 +885,7 @@ test("new-level favored items keep the full selection and confirmation reachable
     await render(page, 720);
     await page.setViewportSize({ width: 1280, height: 720 });
     await expect(page.locator("body")).toContainText("Favored item 11");
-    await page.locator('[name="emptyStartConfirmed"]').check();
+    await expect(page.locator('[name="emptyStartConfirmed"]')).toHaveCount(0);
     await page.locator('[name="note"]').fill("Complete selection reviewed");
     await page.locator('[name="confirmed"]').check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -995,7 +995,7 @@ for (const review of [false, true])
         await page.locator('[name="access_11"]').selectOption("available");
         await page.locator('[name="remaining_11"]').fill("1");
         await page.locator('[name="note"]').fill("Balances verified");
-        await page.locator('[name="confirmed"]').check();
+        await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
       } else await page.locator('[name="choice_11"]').selectOption("forfeit");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
@@ -1675,15 +1675,13 @@ test("Complex Analysis Task controls keep creation, receipt settlement and confi
   await expect(page.locator("[name=baseChallenges]")).not.toHaveAttribute("max");
   await page.locator("[name=unpressuredConfirmed]").check();
   await page.locator("[name=timeLimitSeconds]").fill("3600");
-  await expect(page.locator("[name=deadlineElapsedConfirmed]")).toHaveCount(1);
+  await expect(page.locator("[name=deadlineElapsedConfirmed]")).toHaveCount(0);
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();
   expect(b.y).toBeGreaterThanOrEqual(0);
   expect(b.y + b.height).toBeLessThanOrEqual(800);
-  await expect(page.locator("[name=sourceEffectsResolved]")).toHaveCount(1);
-  await expect(page.locator("[name=errorActivationDeclinedConfirmed]")).toHaveCount(1);
-  await page.locator("[name=errorActivationDeclinedConfirmed]").check();
-  await expect(page.locator("[name=sourceEffectsResolved]")).not.toBeChecked();
+  await expect(page.locator("[name=sourceEffectsResolved]")).toHaveCount(0);
+  await expect(page.locator("[name=errorActivationDeclinedConfirmed]")).toHaveCount(0);
 });
 
 test("the real Resolve pressure dialog has a separate task section, Con check, DC and reachable confirmation", async ({
