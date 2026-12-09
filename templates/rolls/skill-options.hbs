@@ -1,6 +1,7 @@
 {{!-- The skill roll dialog (module/rolls/dialogs/skill.mjs). Rule and app modules add their own fields through
-     rollPipeline (the Athletics and Sneak maneuvers at 205-337, the remaining circumstances from 550 on); sc2slot
-     places them. Each section's end is one of SKILL_DIALOG.anchors. --}}
+     rollPipeline (the Athletics and Sneak maneuvers at 205-337, the NPC disposition at 720, All or Nothing at 765,
+     directed and cooperative checks at 960-965); sc2slot places them. Each section's end is one of
+     SKILL_DIALOG.anchors. --}}
 {{sc2slot 0 10}}
 <div class="spycraft2-roll-options">
   {{sc2slot 10 20}}
@@ -84,5 +85,168 @@
     </select></label>
     {{sc2slot 530 540}}
   </details>
-{{!-- The rest of the form, from 550 on, is still drawn by skill.mjs's parts; its last part closes the wrapper. --}}
-{{sc2slot 540}}
+  {{sc2slot 540 550}}
+  {{{contactFields}}}
+  {{sc2slot 550 560}}
+  <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.TimeSection"}}</summary>
+    <label><input type="checkbox" name="inCombat" /> {{localize "SPYCRAFT.RollDialog.Skill.InCombat"}}</label>
+    <label><input type="checkbox" name="combatInSight" /> {{localize "SPYCRAFT.RollDialog.Skill.CombatInSight"}}</label>
+    <label><input type="checkbox" name="complexTaskNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.ComplexTaskNearby"}}</label>
+    <label><input type="checkbox" name="dramaticConflictNearby" /> {{localize "SPYCRAFT.RollDialog.Skill.DramaticConflictNearby"}}</label>
+    {{sc2slot 560 570}}
+    {{#if seductive}}{{#unless paranoid}}<label><input type="checkbox" name="shiftingDisposition" /> {{localize "SPYCRAFT.RollDialog.Skill.SeductiveShift"}}</label>{{/unless}}<label><input type="checkbox" name="seductionConflict" /> {{localize "SPYCRAFT.RollDialog.Skill.SeductiveConflict"}}</label>{{/if}}
+    {{sc2slot 570 575}}
+    {{#if paranoid}}<label><input type="checkbox" name="shiftingDisposition" /> {{localize "SPYCRAFT.RollDialog.Skill.ParanoidShift"}}</label><label><input type="checkbox" name="persuadingAction" /> {{localize "SPYCRAFT.RollDialog.Skill.ParanoidPersuade"}}</label>{{/if}}
+    {{sc2slot 575 580}}
+    <label><input type="checkbox" name="oneHanded" /> {{localize "SPYCRAFT.RollDialog.Skill.OneHanded"}}</label>
+    <label><input type="checkbox" name="noSharedLanguage" /> {{localize "SPYCRAFT.RollDialog.Skill.NoSharedLanguage"}}</label>
+    <label><input type="checkbox" name="bound" /> {{localize "SPYCRAFT.RollDialog.Skill.Bound"}}</label>
+    <label><input type="checkbox" name="conveyingMessage" /> {{localize "SPYCRAFT.RollDialog.Skill.ConveyingMessage"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.AmbushPreparation"}} <select name="ambushPreparation">
+      <option value="slow">{{localize "SPYCRAFT.RollDialog.Skill.AmbushSlow"}}</option>
+      <option value="quick">{{localize "SPYCRAFT.RollDialog.Skill.AmbushQuick"}}</option>
+    </select></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.AmbushRole"}} <select name="ambushRole">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.Unspecified"}}</option>
+      <option value="leader">{{localize "SPYCRAFT.RollDialog.Skill.Leader"}}</option>
+      <option value="helper">{{localize "SPYCRAFT.RollDialog.Skill.Helper"}}</option>
+    </select></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.Method"}} <select name="method">
+      <option value="roll">{{localize "SPYCRAFT.RollDialog.Skill.Roll"}}</option>
+      <option value="take10">{{localize "SPYCRAFT.RollDialog.Skill.Take10"}}</option>
+      <option value="take20">{{localize "SPYCRAFT.RollDialog.Skill.Take20"}}</option>
+    </select></label>
+    <label><input type="checkbox" name="safeToTake" /> {{localize "SPYCRAFT.RollDialog.Skill.SafeToTake"}}</label>
+    <label><input data-sc2-agreed="method=take10|take20" type="checkbox" name="gcTakingPermissionConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.TakingPermission"}}</label>
+    {{sc2slot 580 590}}
+    {{#if manhuntPrey}}<label><input type="checkbox" name="manhuntPrey" /> {{localize "SPYCRAFT.RollDialog.Skill.ManhuntPrey"}}</label>{{/if}}
+    {{sc2slot 590 610}}
+    {{{charmerFields}}}
+    {{sc2slot 610 630}}
+    {{{hardCoreFields}}}
+    {{sc2slot 630 650}}
+    {{{wheelFields}}}
+    {{sc2slot 650 660}}
+    {{{timingFields}}}
+    {{sc2slot 660 670}}
+    {{{manhuntFields}}}
+    {{sc2slot 670 680}}
+    <label><input type="checkbox" name="crossCheckActive" /> {{localize "SPYCRAFT.RollDialog.Skill.CrossCheck"}}</label>
+    {{sc2slot 680 690}}
+    {{{coverIdentityFields}}}
+    {{sc2slot 690 710}}
+    {{{bugFields}}}
+    {{sc2slot 710 720}}
+    <label><input type="checkbox" name="usingComputer" /> {{localize "SPYCRAFT.RollDialog.Skill.UsingComputer"}}</label>
+    <label><input type="checkbox" name="installingTrap" /> {{localize "SPYCRAFT.RollDialog.Skill.InstallingTrap"}}</label>
+    <label><input type="checkbox" name="surprise" /> {{localize "SPYCRAFT.RollDialog.Skill.Surprise"}}</label>
+    <label><input type="checkbox" name="deafened" /> {{localize "SPYCRAFT.RollDialog.Skill.Deafened"}}</label>
+    <label><input type="checkbox" name="blinded" /> {{localize "SPYCRAFT.RollDialog.Skill.Blinded"}}</label>
+    <label><input type="checkbox" name="targetDeafened" /> {{localize "SPYCRAFT.RollDialog.Skill.TargetDeafened"}}</label>
+    <label><input type="checkbox" name="requiresEyesight" /> {{localize "SPYCRAFT.RollDialog.Skill.RequiresEyesight"}}</label>
+    <label><input type="checkbox" name="requiresHearing" /> {{localize "SPYCRAFT.RollDialog.Skill.RequiresHearing"}}</label>
+    <label><input type="checkbox" name="targetCharacter" /> {{localize "SPYCRAFT.RollDialog.Skill.TargetCharacter"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.NightDistance"}} <input name="distanceFeet" type="number" min="0" step="any" /></label>
+    <label><input type="checkbox" name="scentUsable" /> {{localize "SPYCRAFT.RollDialog.Skill.Scent"}}</label>
+    {{!-- The targeted NPC's disposition (720) sat inside the density list before; it now comes before the fog fields. --}}
+    {{sc2slot 720 730}}
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.Obscurant"}} <select name="obscurant">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.Unspecified"}}</option>
+      <option value="fog">{{localize "SPYCRAFT.RollDialog.Skill.Fog"}}</option>
+      <option value="smoke">{{localize "SPYCRAFT.RollDialog.Skill.Smoke"}}</option>
+    </select></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.ObscurantDensity"}} <select name="obscurantDensity">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.Unspecified"}}</option>
+      {{#each fogSmoke}}<option value="{{id}}">{{label}}</option>{{/each}}{{sc2slot 730 740}}
+    </select></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.AmbientLight"}} <select name="ambientLight">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.AmbientUnspecified"}}</option>
+      {{sc2slot 740 750}}{{#each ambientLight}}<option value="{{id}}">{{label}}</option>{{/each}}{{sc2slot 750 760}}
+    </select></label>
+    {{sc2slot 760 770}}
+  </details>
+  <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.TerrainSection"}}</summary>
+    <label><input type="checkbox" name="homeTurf" /> {{localize "SPYCRAFT.RollDialog.Skill.HomeTurf"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.OpposingSkill"}} <select name="opposingSkill">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.OpposingSkillBlank"}}</option>
+      {{sc2slot 770 780}}{{#each localHeroSkills}}<option value="{{key}}">{{name}}</option>{{/each}}{{sc2slot 780 790}}
+    </select></label>
+    <label><input type="checkbox" name="targetingYou" /> {{localize "SPYCRAFT.RollDialog.Skill.TargetingYou"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.Terrain"}} <select name="terrain">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.Unspecified"}}</option>
+      {{sc2slot 790 800}}{{#each terrains}}<option value="{{id}}">{{label}}</option>{{/each}}{{sc2slot 800 810}}
+    </select></label>
+    <label><input type="checkbox" name="underwater" /> {{localize "SPYCRAFT.RollDialog.Skill.Underwater"}}</label>
+    <label><input type="checkbox" name="navigating" /> {{localize "SPYCRAFT.RollDialog.Skill.Navigating"}}</label>
+    <label><input type="checkbox" name="naturalSurface" /> {{localize "SPYCRAFT.RollDialog.Skill.NaturalSurface"}}</label>
+    <label><input type="checkbox" name="hearingCheck" /> {{localize "SPYCRAFT.RollDialog.Skill.HearingCheck"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.CityPopulation"}} <input type="number" name="cityPopulation" min="0" step="1" value="0" /></label>
+    <label><input type="checkbox" name="nightAmbush" /> {{localize "SPYCRAFT.RollDialog.Skill.NightAmbush"}}</label>
+    {{sc2slot 810 820}}
+  </details>
+  <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.TrackingSection"}}</summary>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.TrackingSurface"}} <select name="trackingSurface">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.TrackingSurfaceBlank"}}</option>
+      {{sc2slot 820 830}}{{#each trackingSurfaces}}<option value="{{id}}">{{label}}</option>{{/each}}{{sc2slot 830 840}}
+    </select></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.TrackingAge"}} <input type="number" name="trackingAgeHours" min="0" step="any" value="0" /></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.TrackingWeather"}} <input type="number" name="trackingWeatherHours" min="0" step="any" value="0" /></label>
+    <label><input type="checkbox" name="trackingLargeGroup" /> {{localize "SPYCRAFT.RollDialog.Skill.TrackingLargeGroup"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.TrackingPace"}} <select name="trackingPace">
+      <option value="half">{{localize "SPYCRAFT.RollDialog.Skill.PaceHalf"}}</option>
+      <option value="full">{{localize "SPYCRAFT.RollDialog.Skill.PaceFull"}}</option>
+      <option value="faster">{{localize "SPYCRAFT.RollDialog.Skill.PaceFaster"}}</option>
+    </select></label>
+    <label><input type="checkbox" name="followingPhysicalTrail" /> {{localize "SPYCRAFT.RollDialog.Skill.PhysicalTrail"}}</label>
+    {{sc2slot 840 850}}
+  </details>
+  <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.NestSection"}}</summary>
+    <label><input type="checkbox" name="nest" /> {{localize "SPYCRAFT.RollDialog.Skill.Nest"}}</label>
+    <label><input type="checkbox" name="nestHalfCoverConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.NestCover"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.NestAbility"}} <select name="nestAbility">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.NestDefault"}}</option>
+      <option value="wis">WIS</option>
+      <option value="cha">CHA</option>
+    </select></label>
+    {{sc2slot 850 860}}
+  </details>
+  {{sc2slot 860 870}}
+  {{#if iCanSwim}}<label><input type="checkbox" name="iCanSwim" /> {{localize "SPYCRAFT.RollDialog.Skill.ICanSwim"}}</label>{{/if}}
+  {{sc2slot 870 880}}
+  <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.LimitedSection"}}</summary>
+    <label><input type="checkbox" name="cunningPlan" /> {{localize "SPYCRAFT.RollDialog.Skill.CunningPlan"}}</label>
+    <label><input type="checkbox" name="allAccordingToPlan" /> {{localize "SPYCRAFT.RollDialog.Skill.AllAccordingToPlan"}}</label>
+    <label><input type="checkbox" name="iKnowWhatDoing" /> {{localize "SPYCRAFT.RollDialog.Skill.IKnowWhatDoing"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.BonusDC"}} <input type="number" name="difficultyClass" data-sc2-required-when="iKnowWhatDoing=on" step="1" placeholder="{{localize "SPYCRAFT.RollDialog.Skill.BonusDCPlaceholder"}}" /></label>
+    <label><input type="checkbox" name="tenSecondSolution" /> {{localize "SPYCRAFT.RollDialog.Skill.TenSecond"}}</label>
+    <label><input type="checkbox" name="standaloneCheckConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.Standalone"}}</label>
+    <label><input type="checkbox" name="littleDetails" /> {{localize "SPYCRAFT.RollDialog.Skill.LittleDetails"}}</label>
+    <label><input type="checkbox" name="oneInAMillion" /> {{localize "SPYCRAFT.RollDialog.Skill.OneInAMillion"}}</label>
+    <label><input type="checkbox" name="breakthrough" /> {{localize "SPYCRAFT.RollDialog.Skill.Breakthrough"}}</label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.KeyAttribute"}} <select name="breakthroughAbility">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.KeyDefault"}}</option>
+      {{sc2slot 880 890}}{{#each keyAbilities}}<option value="{{key}}">{{label}}</option>{{/each}}{{sc2slot 890 900}}
+    </select></label>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.BrightIdeaSource"}} <select name="brightIdeaSource">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Skill.AutomaticSource"}}</option>
+      {{sc2slot 900 910}}{{#each brightIdeaSources}}<option value="{{id}}">{{localize "SPYCRAFT.RollDialog.Skill.SourceRemaining" name=name remaining=remaining}}</option>{{/each}}{{sc2slot 910 920}}
+    </select></label>
+    <label><input type="checkbox" name="brightIdea" /> {{localize "SPYCRAFT.RollDialog.Skill.BrightIdea"}}</label>
+    {{sc2slot 920 930}}
+    {{{fundingControl}}}
+    {{sc2slot 930 940}}
+    {{{surchargeControl}}}
+    {{sc2slot 940 950}}
+    <label><input type="checkbox" name="hailMaryUntrained" /> {{localize "SPYCRAFT.RollDialog.Skill.HailMaryUntrained"}}</label>
+    <label><input type="checkbox" name="hailMaryUncap" /> {{localize "SPYCRAFT.RollDialog.Skill.HailMaryUncap"}}</label>
+    <label><input type="checkbox" name="hailMaryActive" /> {{localize "SPYCRAFT.RollDialog.Skill.HailMaryActive"}}</label>
+    {{sc2slot 950 960}}
+  </details>
+  {{sc2slot 960 970}}
+  {{#if paralyzed}}<label><input data-sc2-agreed type="checkbox" name="purelyMentalConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.PurelyMental"}}</label>{{/if}}
+  {{sc2slot 970 980}}
+  <label>{{localize "SPYCRAFT.RollDialog.Skill.Modifier"}} <input type="number" name="modifier" value="0" /></label>
+  <label><input type="checkbox" name="secret" /> {{localize "SPYCRAFT.RollDialog.Skill.Secret"}}</label>
+</div>
+{{!-- Pieces from 980 on follow the options wrapper, as before. --}}
+{{sc2slot 980}}

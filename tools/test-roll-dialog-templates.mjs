@@ -252,7 +252,7 @@ test("the skill dialog draws its sections up to the gear from the template, with
   assert.ok(html.indexOf("<i>later</i>") > html.indexOf('name="gearItem"'));
 });
 
-test("the real skill dialog keeps its later parts after the templated sections and closes the wrapper", () => {
+test("the real skill dialog closes its wrapper after the secret box and keeps the NPC disposition out of the density list", () => {
   globalThis.CONFIG = {
     SPYCRAFT: {
       skills: {
@@ -275,11 +275,14 @@ test("the real skill dialog keeps its later parts after the templated sections a
   const html = rollPipeline.dialog({
     dialog: "skill",
     actor,
-    key: "notice",
+    key: "bluff",
     esc: String,
     restraintRollSource: { sources: [] }
   });
   assert.match(html, /^<div class="spycraft2-roll-options">/);
   assert.ok(html.indexOf('name="gearItem"') < html.indexOf('name="method"'));
-  assert.match(html, /name="secret" \/>[^<]*<\/label><\/div>/);
+  assert.match(html, /name="secret" \/>[^<]*<\/label>\s*<\/div>/);
+  assert.ok(names(html).includes("targetDisposition"));
+  const density = html.slice(html.indexOf('name="obscurantDensity"'));
+  assert.ok(!density.slice(0, density.indexOf("</select>")).includes("<label"));
 });
