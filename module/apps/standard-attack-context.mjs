@@ -58,7 +58,7 @@ export function meleeFireContextContent(input = {}) {
     raw(loc`Ranged fire and melee`),
     raw(`</legend>`),
     raw(
-      `<label><input name="firingOutOfMelee" type="checkbox"${input.firingOutOfMelee === true ? " checked" : ""} /> ${loc`Attacker is engaged in melee (firing out of melee)`}</label>`
+      `<label><input name="firingOutOfMelee" type="checkbox"${input.firingOutOfMelee === true ? " checked" : ""} /> ${loc`Engaged in melee (firing out of melee)`}</label>`
     ),
     raw(
       `<label><input name="firingIntoMelee" type="checkbox"${input.firingIntoMelee === true ? " checked" : ""} /> ${loc`My target is engaged in melee (into melee)`}</label>`

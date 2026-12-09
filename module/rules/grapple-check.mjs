@@ -283,12 +283,20 @@ export function grappleCircumstancesContent(actor) {
       fields: [
         {
           check: "grappleParticipantConfirmed",
-          label: loc`Held or pinned: the GC confirms you are a participant making the opposed Athletics check within a grapple (p.357).`
+          label: loc`Confirmed grapple participant (when held/pinned)`
+        },
+        {
+          note: loc`When held or pinned, the GC confirms you are a participant making the opposed Athletics check within a grapple (p.357).`,
+          className: "hint"
         },
         { check: "grappleSecondOpponent", label: loc`This Grapple attempts a second opponent (−4)` },
         {
           check: "grappleHoldingTwo",
-          label: loc`Holding two opponents (−4 Athletics; does not stack with attempt penalty)`
+          label: loc`Holding two opponents (−4 Athletics)`
+        },
+        {
+          note: loc`Does not stack with the second-opponent attempt penalty.`,
+          className: "hint"
         },
         { check: "grappleMuting", label: loc`My Mute benefit still applies to this grapple check (−2)` },
         {

@@ -145,7 +145,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Cunning Plan` },
       rejectClose: false,
-      content: `<p>${loc`Reduce this check’s error range by your Intelligence modifier (minimum zero). Its rolled result is retained; a negative result still operates like an error.`}</p><label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`Spend the required free action before resolution or critical activation`}</label>`
+      content: `<p>${loc`Reduce error range by your Intelligence modifier (minimum zero) before resolution or critical activation. A negative result still acts like an error.`}</p><label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`Spend the required free action`}</label>`
     }),
   "outcomes.confirmCheckOutcome": (actor, { message, savePreset }) =>
     systemDialog.input({

@@ -310,7 +310,8 @@ registerActorPrompts({
           raw(
             `<label>${loc`Attribute`} <select name="ability"><option value="dex">${loc`Dexterity`}</option><option value="int">${loc`Intelligence`}</option><option value="wis">${loc`Wisdom`}</option></select></label>`
           ),
-          { check: "confirmed", label: loc`Activate Mental Leap now (on your initiative in combat)` }
+          { check: "confirmed", label: loc`Activate Mental Leap now` },
+          { note: loc`Must be activated on your initiative if in combat.`, className: "hint" }
         ]
       })
     }),
@@ -334,11 +335,11 @@ registerActorPrompts({
           },
           {
             check: "freeActionConfirmed",
-            label: loc`End as a free action (on your initiative in combat)`,
+            label: loc`End Mental Leap as a free action`,
             required: true
           },
           {
-            note: loc`At least one active round counts, even if you end it during its activation initiative. Exhaustion follows immediately for twice the active rounds.`
+            note: loc`Must be ended on your initiative if in combat. At least one active round counts; exhaustion follows for twice the active rounds.`
           }
         ]
       })

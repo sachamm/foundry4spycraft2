@@ -149,7 +149,7 @@ const parts = [
     150,
     ({ preview }) =>
       preview.firearm
-        ? `<label><input type="checkbox" name="braced" /> ${loc`Brace remains valid: I have not moved and the target is in the chosen 90-degree cone`}</label><label><input type="checkbox" name="stableSurface" /> ${loc`Stable surface to brace against (unnecessary with Marksmanship Basics)`}</label>`
+        ? `<label><input type="checkbox" name="braced" /> ${loc`Brace already taken`}</label><p class="hint sc2-option-hint">${loc`Valid while you have not moved and the target is in the chosen 90-degree cone.`}</p><label><input type="checkbox" name="stableSurface" /> ${loc`Stable bracing surface`}</label><p class="hint sc2-option-hint">${loc`Unnecessary with Marksmanship Basics.`}</p>`
         : ""
   ],
   [
