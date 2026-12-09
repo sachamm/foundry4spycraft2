@@ -1,6 +1,7 @@
 import { actionDiceGain, allowsAdditionalActionDice } from "./action-dice.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const favoredPeriodKey = value => encodeURIComponent(value).replaceAll(".", "%2E");
 const epoch = (system, period) => String(system.usagePeriods?.[period] ?? "initial");
@@ -11,10 +12,11 @@ const current = system => system.favoredGearSessions?.[favoredPeriodKey(epoch(sy
 
 /** p.197: session-start differences use the item's actual Caliber and the mission's actual Caliber. */
 export function favoredGearSessionItems(system, items, missionCaliber) {
-  if (!validCaliber(missionCaliber)) throw Error(loc`Record the mission's Caliber (I–V) before settling Favored Gear.`);
+  if (!validCaliber(missionCaliber))
+    throw new Refusal(loc`Record the mission's Caliber (I–V) before settling Favored Gear.`);
   const favored = selected(items),
     allowance = (system.activeFeatSelections ?? []).filter(f => f.name === "Favored Gear").length;
-  if (favored.length > allowance) throw Error(loc`Each favored item needs its own active Favored Gear feat.`);
+  if (favored.length > allowance) throw new Refusal(loc`Each favored item needs its own active Favored Gear feat.`);
   const cap = Math.min(5, Math.ceil((system.level ?? 0) / 3));
   return favored.map(item => {
     if (
@@ -26,13 +28,13 @@ export function favoredGearSessionItems(system, items, missionCaliber) {
       item.system.pick ||
       item.system.reserveAcquisition
     )
-      throw Error(loc`${item.name}: review its approved favored Possession and career-level Caliber limit.`);
+      throw new Refusal(loc`${item.name}: review its approved favored Possession and career-level Caliber limit.`);
     const forfeit = system.favoredGearForfeits?.[favoredPeriodKey(item.uuid)];
     if (
       forfeit &&
       (forfeit.itemUuid !== item.uuid || typeof forfeit.mission !== "string" || typeof forfeit.receiptId !== "string")
     )
-      throw Error(loc`Review the favored item's logged loss of access.`);
+      throw new Refusal(loc`Review the favored item's logged loss of access.`);
     return {
       itemUuid: item.uuid,
       itemId: item.id ?? item._id,
@@ -47,17 +49,18 @@ export function favoredGearSessionItems(system, items, missionCaliber) {
 /** One atomic actor update can retain the session receipt, ordinary discard, item access and separate bonus wallets. */
 export function favoredGearSessionPlan(system, items, { id, actorUuid, missionCaliber, careerDie, choices = {} } = {}) {
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,60}$/.test(id) || typeof actorUuid !== "string" || !actorUuid)
-    throw Error(loc`Record the owning character and a new Favored Gear settlement reference.`);
+    throw new Refusal(loc`Record the owning character and a new Favored Gear settlement reference.`);
   if (current(system))
-    throw Error(
+    throw new Refusal(
       loc`Favored Gear already has a record for this session. Review that record instead of granting or discarding dice again.`
     );
   const balance = system.actionDice?.value;
   if (system.actionDieAwardReview?.needsReview || system.actionDiceSettlementReview?.needsReview)
-    throw Error(loc`Review interrupted action-die records before settling Favored Gear.`);
+    throw new Refusal(loc`Review interrupted action-die records before settling Favored Gear.`);
   if (!Number.isSafeInteger(balance) || balance < 0 || ![4, 6, 8, 10, 12].includes(careerDie))
-    throw Error(loc`Review the character's current action dice before settling Favored Gear.`);
-  if (!Number.isFinite(system.worldTime)) throw Error(loc`Record the current world time before settling Favored Gear.`);
+    throw new Refusal(loc`Review the character's current action dice before settling Favored Gear.`);
+  if (!Number.isFinite(system.worldTime))
+    throw new Refusal(loc`Record the current world time before settling Favored Gear.`);
   const rows = favoredGearSessionItems(system, items, missionCaliber),
     session = epoch(system, "session"),
     mission = epoch(system, "mission");
@@ -71,7 +74,7 @@ export function favoredGearSessionPlan(system, items, { id, actorUuid, missionCa
     if (!row.unavailable && row.difference < 0) {
       const choice = choices[row.itemUuid];
       if (!["pay", "forfeit"].includes(choice))
-        throw Error(
+        throw new Refusal(
           loc`Choose whether to discard ${-row.difference} ${countNoun(-row.difference, loc`action die`, loc`action dice`)} for ${row.name}, or lose access for this mission.`
         );
       if (choice === "pay") {
@@ -84,7 +87,8 @@ export function favoredGearSessionPlan(system, items, { id, actorUuid, missionCa
       }
     } else if (!row.unavailable && row.difference > 0 && allowsAdditionalActionDice(system)) {
       const poolId = `${id}_${index}`;
-      if (system.bonusActionDice?.[poolId]) throw Error(loc`This Favored Gear bonus-die reference is already used.`);
+      if (system.bonusActionDice?.[poolId])
+        throw new Refusal(loc`This Favored Gear bonus-die reference is already used.`);
       const gain = actionDiceGain(system, careerDie, row.difference);
       entry.status = "bonus";
       entry.poolId = poolId;
@@ -111,7 +115,7 @@ export function favoredGearSessionPlan(system, items, { id, actorUuid, missionCa
     entries.push(entry);
   }
   if (discarded > balance)
-    throw Error(
+    throw new Refusal(
       loc`Not enough action dice remain for these favored items. Choose which items to forfeit for the mission.`
     );
   return {
@@ -144,7 +148,7 @@ export function favoredGearLevelChoicePlan(
     saved = current(system),
     reset = system.sessionDiceReset;
   if (system.classLevels && Object.values(system.classLevels).reduce((sum, n) => sum + n, 0) !== level)
-    throw Error(loc`Finish the class progression before recording new-level favored items.`);
+    throw new Refusal(loc`Finish the class progression before recording new-level favored items.`);
   if (
     !Number.isSafeInteger(level) ||
     level < 1 ||
@@ -155,7 +159,7 @@ export function favoredGearLevelChoicePlan(
     typeof id !== "string" ||
     !/^[A-Za-z0-9_-]{1,60}$/.test(id)
   )
-    throw Error(loc`Review the character, current career level and level-choice reference.`);
+    throw new Refusal(loc`Review the character, current career level and level-choice reference.`);
   if (
     confirmed !== true ||
     typeof note !== "string" ||
@@ -164,9 +168,9 @@ export function favoredGearLevelChoicePlan(
     typeof userId !== "string" ||
     !userId
   )
-    throw Error(loc`The GC must confirm the complete new-level selection and record its source.`);
+    throw new Refusal(loc`The GC must confirm the complete new-level selection and record its source.`);
   if (system.actionDieAwardReview?.needsReview || system.actionDiceSettlementReview?.needsReview)
-    throw Error(loc`Review interrupted action-die records before recording favored-item replacements.`);
+    throw new Refusal(loc`Review interrupted action-die records before recording favored-item replacements.`);
   if (
     saved &&
     (saved.version !== 1 ||
@@ -175,23 +179,25 @@ export function favoredGearLevelChoicePlan(
       saved.session !== epoch(system, "session") ||
       !Array.isArray(saved.items))
   )
-    throw Error(loc`Settle or review the existing favored-item session record first.`);
+    throw new Refusal(loc`Settle or review the existing favored-item session record first.`);
   const priorLevel = saved?.lastSelectionLevel ?? saved?.sessionStartLevel ?? saved?.level ?? reset?.level;
   const rows = favoredGearSessionItems(system, items, missionCaliber);
   const sources = (system.activeFeatSelections ?? []).filter(f => f.name === "Favored Gear");
   if (!sources.length || rows.length !== sources.length)
-    throw Error(loc`Choose one approved favored item for each active Favored Gear feat before finalizing this level.`);
+    throw new Refusal(
+      loc`Choose one approved favored item for each active Favored Gear feat before finalizing this level.`
+    );
   if (saved && !Array.isArray(saved.levelChoices ?? []))
-    throw Error(loc`Review the favored-item level-choice history.`);
+    throw new Refusal(loc`Review the favored-item level-choice history.`);
   if (saved?.lastSelectionLevel === level) {
     const sameItems =
       rows.length === saved.items.length &&
       rows.every(row => saved.items.some(e => e.itemUuid === row.itemUuid && e.caliber === row.caliber));
     if (sameItems) return { duplicate: true, receipt: saved, retiredPools: [] };
-    throw Error(loc`This career level's favored items were already chosen. The GC must review a correction.`);
+    throw new Refusal(loc`This career level's favored items were already chosen. The GC must review a correction.`);
   }
   if (!Number.isSafeInteger(priorLevel) || priorLevel < 1 || priorLevel >= level)
-    throw Error(
+    throw new Refusal(
       loc`A favored-item replacement requires a logged earlier career level and the benefits of a new level.`
     );
   if (
@@ -201,13 +207,15 @@ export function favoredGearLevelChoicePlan(
       reset.favoredGearPending === true ||
       emptyStartConfirmed !== true)
   )
-    throw Error(loc`The GC must verify the session-start record and confirm that no favored items were held then.`);
+    throw new Refusal(
+      loc`The GC must verify the session-start record and confirm that no favored items were held then.`
+    );
   if (
     ![4, 6, 8, 10, 12].includes(careerDie) ||
     !Number.isSafeInteger(system.actionDice?.value) ||
     system.actionDice.value < 0
   )
-    throw Error(loc`Review the action-die balance and career die.`);
+    throw new Refusal(loc`Review the action-die balance and career die.`);
   const before = saved?.items ?? [],
     retiredPools = [];
   const entries = rows.map(row => {
@@ -233,7 +241,7 @@ export function favoredGearLevelChoicePlan(
         !Number.isSafeInteger(pool.remaining) ||
         pool.remaining < 0
       )
-        throw Error(loc`Review the original item's remaining bonus dice before replacing it.`);
+        throw new Refusal(loc`Review the original item's remaining bonus dice before replacing it.`);
       retiredPools.push({ id: old.poolId, remaining: pool.remaining });
     }
   const receipt = saved
@@ -310,7 +318,7 @@ export function favoredGearReviewPlan(
     !reviewerId ||
     !Array.isArray(rows)
   )
-    throw Error(loc`The GC must record ordinary dice, each item's history and a review note.`);
+    throw new Refusal(loc`The GC must record ordinary dice, each item's history and a review note.`);
   const favored = favoredGearReviewItems(system, items, missionCaliber);
   const saved = current(system);
   if (
@@ -318,7 +326,7 @@ export function favoredGearReviewPlan(
     new Set(rows.map(r => r.itemUuid)).size !== favored.length ||
     favored.some(item => !rows.some(r => r.itemUuid === item.itemUuid))
   )
-    throw Error(loc`Review every current favored item exactly once.`);
+    throw new Refusal(loc`Review every current favored item exactly once.`);
   const session = epoch(system, "session"),
     mission = epoch(system, "mission"),
     sessions = { ...system.favoredGearSessions },
@@ -330,7 +338,7 @@ export function favoredGearReviewPlan(
   for (const item of favored) {
     const row = rows.find(r => r.itemUuid === item.itemUuid);
     if (!(item.difference < 0 && !item.levelChoice ? ["pay", "forfeit"] : ["available", "forfeit"]).includes(row.mode))
-      throw Error(loc`Record ${item.name}'s paid, available or forfeited status.`);
+      throw new Refusal(loc`Record ${item.name}'s paid, available or forfeited status.`);
     delete forfeits[favoredPeriodKey(item.itemUuid)];
     if (row.mode === "forfeit")
       forfeits[favoredPeriodKey(item.itemUuid)] = reviewForfeits[favoredPeriodKey(item.itemUuid)] = {
@@ -357,10 +365,10 @@ export function favoredGearReviewPlan(
     const row = rows.find(r => r.itemUuid === pool.itemUuid),
       upgraded = careerDie === 12 ? 6 : careerDie + 2;
     if (![careerDie, upgraded].includes(row.die))
-      throw Error(loc`Record the career die or its Fortune Favors the Bold improvement.`);
+      throw new Refusal(loc`Record the career die or its Fortune Favors the Bold improvement.`);
     const granted = pool.baseCount * (careerDie === 12 && row.die === 6 ? 2 : 1);
     if (!Number.isSafeInteger(row.remaining) || row.remaining < 0 || row.remaining > granted)
-      throw Error(loc`Record ${pool.label}'s remaining dice from 0 to ${granted}.`);
+      throw new Refusal(loc`Record ${pool.label}'s remaining dice from 0 to ${granted}.`);
     Object.assign(pool, { die: row.die, granted, remaining: row.remaining });
   }
   return {

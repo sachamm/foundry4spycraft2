@@ -1,5 +1,6 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export function feintOutcomePlan(
   acting,
   defending,
@@ -26,7 +27,7 @@ export function feintOutcomePlan(
     p.opponentUuid !== defenderUuid ||
     q.opponentUuid !== attackerUuid
   )
-    throw Error(
+    throw new Refusal(
       loc`Pair the acting Sleight of Hand (or Fan Service Impress) and opposing Notice Feint cards with reciprocal logged opponents.`
     );
   for (const c of [acting, defending])
@@ -38,11 +39,11 @@ export function feintOutcomePlan(
       !Number.isFinite(c.effectiveTotal) ||
       !Number.isFinite(c.rollData?.total)
     )
-      throw Error(
+      throw new Refusal(
         loc`Confirm and resolve both original Feint checks in chat, including boosts and critical activation.`
       );
   if (acting.successConfirmed === defending.successConfirmed)
-    throw Error(loc`The opposed Feint must have one winner and one loser.`);
+    throw new Refusal(loc`The opposed Feint must have one winner and one loser.`);
   if (
     !validOwnCountClock(p.combat) ||
     !validOwnCountClock(q.combat) ||
@@ -57,14 +58,16 @@ export function feintOutcomePlan(
     combat.round !== p.combat.round ||
     combat.turn !== p.combat.turn
   )
-    throw Error(loc`Resolve the paired Feint during its original combat round and Initiative Count.`);
+    throw new Refusal(loc`Resolve the paired Feint during its original combat round and Initiative Count.`);
   const delta = acting.effectiveTotal - defending.effectiveTotal,
     bonusDelta = acting.rollData.total - defending.rollData.total,
     expected = delta ? delta > 0 : bonusDelta ? bonusDelta > 0 : null;
   if (expected !== null && acting.successConfirmed !== expected)
-    throw Error(loc`The declared Feint winner does not match the opposed totals (or the higher skill bonus on a tie).`);
+    throw new Refusal(
+      loc`The declared Feint winner does not match the opposed totals (or the higher skill bonus on a tie).`
+    );
   if (expected === null && tieResolvedConfirmed !== true)
-    throw Error(loc`Equal results and skill bonuses require the GC’s random 1d20 tie-break confirmation (p.91).`);
+    throw new Refusal(loc`Equal results and skill bonuses require the GC’s random 1d20 tie-break confirmation (p.91).`);
   const attackerWon = acting.successConfirmed,
     winner = attackerWon ? acting : defending,
     loser = attackerWon ? defending : acting;
@@ -86,7 +89,7 @@ export function feintOutcomePlan(
 export function feintHistoryPlan(system, plan, { sourceMessage, defenderMessage } = {}) {
   if (!plan.attackerWon) return null;
   const rows = system.feintHistory ?? [];
-  if (!Array.isArray(rows)) throw Error(loc`Review the target’s successful Feint history.`);
+  if (!Array.isArray(rows)) throw new Refusal(loc`Review the target’s successful Feint history.`);
   for (const r of rows) {
     if (
       r?.version !== 1 ||
@@ -95,7 +98,7 @@ export function feintHistoryPlan(system, plan, { sourceMessage, defenderMessage 
       !Number.isSafeInteger(r.round) ||
       r.round < 1
     )
-      throw Error(loc`Review the target’s successful Feint history.`);
+      throw new Refusal(loc`Review the target’s successful Feint history.`);
     if (r.sourceMessage === sourceMessage) {
       if (
         r.defenderMessage !== defenderMessage ||
@@ -103,14 +106,14 @@ export function feintHistoryPlan(system, plan, { sourceMessage, defenderMessage 
         r.combatId !== plan.combatId ||
         r.round !== plan.round
       )
-        throw Error(loc`This Feint source is already logged with a different outcome.`);
+        throw new Refusal(loc`This Feint source is already logged with a different outcome.`);
       return { existing: true, record: r };
     }
     if (r.combatId === plan.combatId && r.round === plan.round)
-      throw Error(loc`The target has already been successfully Feinted this round.`);
+      throw new Refusal(loc`The target has already been successfully Feinted this round.`);
   }
   if (typeof sourceMessage !== "string" || !sourceMessage || typeof defenderMessage !== "string" || !defenderMessage)
-    throw Error(loc`Keep both Feint cards.`);
+    throw new Refusal(loc`Keep both Feint cards.`);
   return {
     existing: false,
     record: {

@@ -3,14 +3,15 @@ import { readiedDisarmWeapons, readiedMeleeFeatSource, readiedMeleeWeapons } fro
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Fencing Basics p.178: current qualified feat plus a readied 1h FIN sword.
  * Shared ready-source proof for melee Disarm and Feint; stance/trick are separate.
  */
 export function fencingDisarmPlan(system, { ranged = false } = {}) {
-  if (typeof ranged !== "boolean") throw Error(loc`Review the melee/ranged Disarm check.`);
+  if (typeof ranged !== "boolean") throw new Refusal(loc`Review the melee/ranged Disarm check.`);
   if (ranged) return null;
   const weapons = system.readiedMeleeWeapons ?? [];
-  if (!Array.isArray(weapons)) throw Error(loc`Review the current readied sword sources.`);
+  if (!Array.isArray(weapons)) throw new Refusal(loc`Review the current readied sword sources.`);
   const source = readiedMeleeFeatSource(
     { ...system, readiedMeleeWeapons: weapons.filter(w => w?.family !== "oneHandedSword" || w.finesse === true) },
     { name: "Fencing Basics", family: "oneHandedSword", bonus: 2 }
@@ -18,9 +19,9 @@ export function fencingDisarmPlan(system, { ranged = false } = {}) {
   if (!source) return null;
   const ready = system.disarmWeapons;
   if (!ready || ready.blockedReason)
-    throw Error(ready?.blockedReason || loc`Prepare the held weapons for Fencing Basics.`);
+    throw new Refusal(ready?.blockedReason || loc`Prepare the held weapons for Fencing Basics.`);
   if (source.weapons.some(w => !ready.weapons.some(r => r.id === w.id && r.hands === w.hands)))
-    throw Error(loc`The Fencing Basics sword is not physically held with this grip.`);
+    throw new Refusal(loc`The Fencing Basics sword is not physically held with this grip.`);
   return { ...source, gearBonus: 2 };
 }
 export function validateFencingDisarmProof(actor, disarm, { checkKind, weaponProficiency, rerollOf } = {}) {
@@ -37,7 +38,7 @@ export function validateFencingDisarmProof(actor, disarm, { checkKind, weaponPro
     disarm.active !== true ||
     stable(fencingDisarmPlan(system, { ranged: !melee })) !== stable(disarm.fencingBasics)
   )
-    throw Error(
+    throw new Refusal(
       loc`The qualified Fencing Basics, readied one-handed sword or effective FIN quality changed before posting.`
     );
 }

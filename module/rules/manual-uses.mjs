@@ -1,6 +1,7 @@
 import { classFeatureLevels } from "./class-features.mjs";
 import { originRuleName } from "./rule-name.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 // Names, limits and printed pages only. Effects and circumstances are resolved at the table.
 export const MANUAL_ORIGIN_USES = [
@@ -171,7 +172,7 @@ export function manualUseSpecs(system, items = []) {
 export function scopedUseSpec(spec, scope) {
   const value = String(scope ?? "").trim();
   if (!spec?.manualScope || !value || value.length > 200)
-    throw Error(loc`Enter a stable target, task or conflict ID for this use.`);
+    throw new Refusal(loc`Enter a stable target, task or conflict ID for this use.`);
   return {
     ...spec,
     id: `${spec.id}__scope_${token(value)}`,
@@ -240,7 +241,7 @@ export function validateCounterDefinition(input, items = []) {
     period = input.period;
   const itemId = String(input.itemId ?? "");
   if (!name || name.length > 120 || !source || source.length > 500)
-    throw Error(loc`Name the benefit and record its printed source or GC ruling.`);
+    throw new Refusal(loc`Name the benefit and record its printed source or GC ruling.`);
   if (
     !Number.isSafeInteger(limit) ||
     limit < 0 ||
@@ -248,9 +249,9 @@ export function validateCounterDefinition(input, items = []) {
     cost < 0 ||
     !COUNTER_PERIODS.includes(period)
   )
-    throw Error(loc`Choose a valid period and nonnegative whole allowance and action-die cost.`);
+    throw new Refusal(loc`Choose a valid period and nonnegative whole allowance and action-die cost.`);
   if (itemId && !items.some(item => (item.id ?? item._id) === itemId))
-    throw Error(loc`Choose a source item owned by this character.`);
+    throw new Refusal(loc`Choose a source item owned by this character.`);
   return {
     name,
     source,
@@ -271,5 +272,5 @@ export function guardCounterConfiguration(changed, user = globalThis.game?.user)
     /"(?:-=)?manualUse(?:Definitions|Periods)"\s*:/.test(text) ||
     Object.keys(changed).some(key => /^system\.(?:-=)?manualUse(?:Definitions|Periods)(?:\.|$)/.test(key))
   )
-    throw Error(loc`Only the GC can define an ability's allowance or reset its custom period.`);
+    throw new Refusal(loc`Only the GC can define an ability's allowance or reset its custom period.`);
 }

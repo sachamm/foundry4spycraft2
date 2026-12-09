@@ -142,9 +142,9 @@ test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
   const rulePlain = count(sources.filter(file => file.startsWith("module/rules/")));
   assert.equal(
     rulePlain,
-    1123,
+    521,
     "New rule refusals in module/rules/ must throw Refusal; lower this count as rule modules migrate."
   );
   const totalPlain = count(sources);
-  assert.equal(totalPlain, 2903, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+  assert.equal(totalPlain, 2301, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
 });

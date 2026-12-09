@@ -4,6 +4,7 @@ import { improvedVisionRangePlan } from "./senses.mjs";
 import { sniperWeapon, eagleEyeState } from "./sniper.mjs";
 import { loc } from "../i18n.mjs";
 import { campaignCQBRange } from "./campaign-combat.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Weapon Basics Table 4.77, p.299; recoil table key, p.225. */
 export const FIRE_MODES = { single: "Single-Shot", burst: "Burst", auto: "Full Auto" };
 export const FIREARM_CATEGORIES = {
@@ -338,7 +339,7 @@ export function weaponRangeEffects(system, weapon, { firearm = false, loadPenalt
   const multiplier = factors.length ? 1 + factors.reduce((n, f) => n + f - 1, 0) : 1;
   const campaign = (system.campaignEffects ?? campaignRules()).rangeIncrementMultiplier ?? 1;
   if (!Number.isFinite(campaign) || campaign < 1)
-    throw new Error(loc`Review the campaign's range-increment multiplier.`);
+    throw new Refusal(loc`Review the campaign's range-increment multiplier.`);
   const combinedMultiplier = multiplier + campaign - 1;
   let increment = ((Number(weapon.range) || 0) + flat) * combinedMultiplier;
   if (campaign !== 1)

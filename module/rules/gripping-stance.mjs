@@ -4,6 +4,7 @@ import { readiedItemsForCheck } from "./readied-replacement.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Record the physical grip only when the new stance affects this melee attack. */
 export function grippingAttackProof(system, weapon, { ranged = false, hands = weapon.useHands ?? 0 } = {}) {
   const stance = combatStanceState(system),
@@ -34,7 +35,7 @@ export function validateGrippingAttackProof(
     attackContext.ranged !== false ||
     !actor.system.activeFeatNames?.includes("Spear Basics")
   )
-    throw Error(loc`The qualified Gripping Stance melee attack changed.`);
+    throw new Refusal(loc`The qualified Gripping Stance melee attack changed.`);
   let system = actor.system,
     items = [...(actor.items ?? [])];
   if (rerollOf) {
@@ -48,20 +49,20 @@ export function validateGrippingAttackProof(
       c.superseded ||
       stable(c.attackContext?.grippingStance) !== stable(proof)
     )
-      throw Error(loc`Use the original owned Gripping Stance attack for this replacement.`);
+      throw new Refusal(loc`Use the original owned Gripping Stance attack for this replacement.`);
     system = { ...system, combatStance: { ...proof.stance } };
     items = readiedItemsForCheck(actor, { rerollOf, disarm: c.attackContext?.disarm });
   }
   const item = items.find(i => (i.id ?? i._id) === proof.weaponId);
   if (!item || item.type !== "weapon" || (weaponUuid && item.uuid !== weaponUuid))
-    throw Error(loc`The Gripping Stance weapon changed.`);
+    throw new Refusal(loc`The Gripping Stance weapon changed.`);
   const current = grippingAttackProof(
     system,
     { ...item.system, id: item.id ?? item._id },
     { ranged: false, hands: attackContext.hands ?? item.system.useHands ?? 0 }
   );
   if (stable(current) !== stable(proof))
-    throw Error(loc`The grip, qualified Gripping Stance or weapon changed before posting.`);
+    throw new Refusal(loc`The grip, qualified Gripping Stance or weapon changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

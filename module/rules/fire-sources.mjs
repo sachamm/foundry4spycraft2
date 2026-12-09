@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const fireSourceId = id =>
   typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id) && !["__proto__", "constructor", "prototype"].includes(id);
@@ -14,18 +15,18 @@ export function readFireSource(hazards, id) {
     row.label.length > 100 ||
     typeof row.scarChecked !== "boolean"
   )
-    throw Error(loc`Review this fire's name and cumulative damage before continuing.`);
+    throw new Refusal(loc`Review this fire's name and cumulative damage before continuing.`);
   return row;
 }
 
 /** Track actual initial and later damage from one fire, independently of catching or extinguishing it (p.337). */
 export function fireExposurePlan(hazards, { id, label, damage, at = null } = {}) {
   if (!fireSourceId(id) || typeof label !== "string" || !label.trim() || label.length > 100 || !whole(damage))
-    throw Error(loc`Choose a named fire and whole damage before applying it.`);
+    throw new Refusal(loc`Choose a named fire and whole damage before applying it.`);
   const old = Object.hasOwn(hazards?.fireSources ?? {}, id) ? readFireSource(hazards, id) : null;
   if (!old && !damage) return { hazards, source: null, scarSaveDue: false };
   const suffered = (old?.suffered ?? 0) + damage;
-  if (!whole(suffered)) throw Error(loc`Review this fire's cumulative damage before continuing.`);
+  if (!whole(suffered)) throw new Refusal(loc`Review this fire's cumulative damage before continuing.`);
   const source = {
     ...old,
     label: old?.label ?? label.trim(),
@@ -83,7 +84,7 @@ export function reviewFireSourcePlan(hazards, id, { label, suffered, scarChecked
     !reviewer ||
     !Number.isFinite(at)
   )
-    throw Error(loc`Confirm the fire's total, scarring outcome and a brief GC review note.`);
+    throw new Refusal(loc`Confirm the fire's total, scarring outcome and a brief GC review note.`);
   const source = {
     ...old,
     label: label.trim(),
