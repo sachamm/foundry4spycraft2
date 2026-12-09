@@ -1348,9 +1348,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       reviewUsagePeriod() {
         return game.spycraft2.reviewUsagePeriod();
       },
-      async resetUsagePeriod(event, target) {
-        await game.spycraft2.resetUsagePeriod(target.dataset.period);
-        this.render();
+      // The usagePeriods setting's onChange redraws every open sheet on every client (refreshUsagePeriodActors).
+      resetUsagePeriod(event, target) {
+        return game.spycraft2.resetUsagePeriod(target.dataset.period);
       },
       initializeResources() {
         return this.actor.initializeStartingResources();
@@ -3569,9 +3569,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       callQualitySave(event, target) {
         return callQualitySave(this.actor, target.dataset.id);
       },
-      async resetDamageTrack() {
-        await resetDamageTrack(this.actor);
-        this.render();
+      // The actor update redraws the sheet; nothing changed means nothing to redraw.
+      resetDamageTrack() {
+        return resetDamageTrack(this.actor);
       },
       async endPromotion() {
         await this.actor.update({ "system.promotion": null });
