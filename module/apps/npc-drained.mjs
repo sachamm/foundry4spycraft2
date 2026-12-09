@@ -101,11 +101,8 @@ export async function applyNpcDrained(actor, options = {}) {
     ["manual", loc`GC handled another quality separately`],
     ["none", loc`No quality remains to forfeit`]
   ];
-  const external =
-    items.some(i => ["class", "origin"].includes(i.type)) ||
-    original.qualities.some(q => ["classAbility", "talented", "specialty"].includes(q.id));
   let input = { ...options, levels: options.levels ?? 1 };
-  if (input.confirmed !== true) {
+  if (typeof options.note !== "string") {
     const currentLevel = npcDrainedProjection(baseSystem(actor), items, expected.record).state.effectiveLevel;
     const nextLossCount = values => state.levels + (special ? Math.min(Number(values.levels), currentLevel - 1) : 1);
     input = await formDialog({
@@ -129,45 +126,8 @@ export async function applyNpcDrained(actor, options = {}) {
               }
             ]
           : [{ select: "forfeitChoice", label: loc`Quality to forfeit`, options: choices }]),
-        ...(!original.enabled
-          ? [
-              {
-                check: "manualStatsHandled",
-                agreed: true,
-                label: loc`The GC separately adjusted this manual NPC's lost statistics`
-              }
-            ]
-          : []),
-        ...(external
-          ? [
-              {
-                check: "classOptionsReviewed",
-                agreed: true,
-                label: loc`The GC separately resolved any class and Origin benefits affected by this loss`
-              }
-            ]
-          : []),
-        ...(!special
-          ? [
-              {
-                check: "manualQualityHandled",
-                agreed: true,
-                label: loc`For a separately handled quality, the GC applied its loss`
-              },
-              {
-                check: "noQualityConfirmed",
-                agreed: true,
-                label: loc`For an empty quality list, the GC verified that none remains`
-              }
-            ]
-          : []),
         ...drainedEffectFields(actor, special ? state.levels + Math.max(0, currentLevel - 1) : state.levels + 1),
-        { text: "note", label: loc`Other affected benefits or history note`, maxlength: 1000 },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirmed the Drained source and resolved any existing, awarded or timed benefits separately`
-        }
+        { text: "note", label: loc`Other affected benefits or history note`, maxlength: 1000 }
       ],
       validate: values => {
         try {
@@ -237,7 +197,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
     state = null;
   }
   let input = options;
-  if (input.confirmed !== true) {
+  if (typeof options.note !== "string") {
     const rows = state?.losses ?? [];
     input = await formDialog({
       title: loc`GC: correct NPC Drained history`,
@@ -249,23 +209,9 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
           label: `${row.source} — ${row.role === "standard" ? loc`standard loss` : loc`lost career level`}`,
           checked: true
         })),
-        ...(!state
-          ? [
-              {
-                check: "unknownHistoryResolved",
-                agreed: true,
-                label: loc`The GC resolved all effects in this unreadable history before clearing it`
-              }
-            ]
-          : []),
         ...drainedEffectFields(actor, rows.length),
         { text: "reference", label: loc`Original result or table ruling reference`, maxlength: 1000 },
-        { text: "note", label: loc`Verified current effects and correction reason`, maxlength: 1000 },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC verified the remaining losses, statistics and all original recovery dice; no replacement roll is authorized`
-        }
+        { text: "note", label: loc`Verified current effects and correction reason`, maxlength: 1000 }
       ],
       validate: values => {
         try {
@@ -284,15 +230,13 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
     input = { ...input, retained: rows.flatMap((row, index) => (input[`keep${index}`] ? [row.id] : [])) };
   }
   if (
-    input.confirmed !== true ||
     !input.reference?.trim() ||
     !input.note?.trim() ||
-    (!state && input.unknownHistoryResolved !== true) ||
     !Array.isArray(input.retained) ||
     new Set(input.retained).size !== input.retained.length ||
     input.retained.some(id => !state?.stack.includes(id))
   )
-    throw Error(loc`Verify the original result, remaining losses and history correction.`);
+    throw Error(loc`Give the original result reference, the remaining losses and a correction note.`);
   return queueResources([actor], async () => {
     requireGC(actor);
     unchanged(actor, expected);

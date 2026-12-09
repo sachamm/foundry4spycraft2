@@ -346,7 +346,7 @@ test("malformed imported Drained flags do not break preparation and remain block
         s,
         items,
         { version: 1, levels: 20 },
-        { correctedLevels: 1, confirmed: true, note: "Unverified count", reviewer: "gc", at: 1 }
+        { correctedLevels: 5, note: "Too many levels", reviewer: "gc", at: 1 }
       ),
     /Drained level/
   );
@@ -356,7 +356,6 @@ test("malformed imported Drained flags do not break preparation and remain block
     { version: 1, levels: 20 },
     {
       correctedLevels: 0,
-      levelCountVerified: true,
       confirmed: true,
       note: "Verified no lost levels in imported history",
       reviewer: "gc",
