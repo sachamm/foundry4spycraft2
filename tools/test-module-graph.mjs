@@ -79,7 +79,7 @@ test("every system module is reachable from spycraft2.mjs", () => {
  * imported by the layer below. Lower a limit when edges are removed; never raise one.
  */
 const UPWARD_EDGE_LIMITS = {
-  "documents -> apps": 33,
+  "documents -> apps": 0,
   "rolls -> apps": 0,
   "services -> apps": 2,
   "apps -> sheets": 1,
@@ -125,5 +125,23 @@ test("the app-layer contributor list keeps the rolls layer's registration order"
       'import "./module/apps/roll-contributors.mjs";'
     ),
     "The entry point imports the contributor list first, so its order is the registration order."
+  );
+});
+
+test("every actorWorkflow call in module/documents is registered by module/apps/actor-workflows.mjs", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const actorDir = new URL("../module/documents/actor/", import.meta.url);
+  const called = new Set();
+  for (const file of readdirSync(actorDir)) {
+    if (!file.endsWith(".mjs")) continue;
+    const text = readFileSync(new URL(file, actorDir), "utf8");
+    for (const match of text.matchAll(/\bactorWorkflow\(\s*"([^"]+)"/g)) called.add(match[1]);
+  }
+  const { registeredActorWorkflows } = await import("../module/documents/actor/workflows.mjs");
+  await import("../module/apps/actor-workflows.mjs");
+  assert.deepEqual(
+    [...called].sort(),
+    registeredActorWorkflows(),
+    "Every actorWorkflow call must match a registration in module/apps/actor-workflows.mjs."
   );
 });

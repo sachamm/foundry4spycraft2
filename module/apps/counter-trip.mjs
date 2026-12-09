@@ -276,7 +276,7 @@ export async function takeCounterTrip(actor, input = {}) {
           await row.defending.unsetFlag("spycraft2", "tripCounterUse");
       });
     } catch (cleanup) {
-      throw new AggregateError([error, cleanup], loc`The unused counter-Trip needs GC review.`);
+      throw new AggregateError([error, cleanup], loc`The unused counter-Trip needs GC review.`, { cause: cleanup });
     }
     throw error;
   } finally {

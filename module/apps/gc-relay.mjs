@@ -359,7 +359,7 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
     outgoing = Math.max(0, outgoing - 1);
     const reason = loc`The request did not reach the GC (${error.message}).`;
     globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, false, reason, { ...request, state: "failed" });
-    throw new Error(reason);
+    throw new Error(reason, { cause: error });
   }
   outgoing = Math.max(0, outgoing - 1);
   globalThis.Hooks?.callAll?.("spycraft2.relayAnswered", action, !answer?.error, answer?.error ?? "", {

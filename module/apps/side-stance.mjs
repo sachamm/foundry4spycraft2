@@ -185,7 +185,8 @@ export async function withSideStanceAttack(actor, proof, perform) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`The Side Stance attack needs GC review; inspect its card before retrying.`
+        loc`The Side Stance attack needs GC review; inspect its card before retrying.`,
+        { cause: cleanup }
       );
     }
     if (receipt) return receipt;

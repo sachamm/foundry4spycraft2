@@ -126,7 +126,7 @@ export async function payMultipartActionDiceLocked(
       }
       try {
         if (!paymentRecordMatches(actor, record))
-          throw new Error(loc`The original payment reservation changed before refund.`);
+          throw new Error(loc`The original payment reservation changed before refund.`, { cause: error });
         const patch = multipartRefundPatch(actor.actionDiceFundingSystem, record),
           refunded = patch["flags.spycraft2.actionDiePayments." + id];
         try {
@@ -134,10 +134,13 @@ export async function payMultipartActionDiceLocked(
         } catch (rollback) {
           if (!paymentRecordMatches(actor, refunded)) throw rollback;
         }
-        if (!paymentRecordMatches(actor, refunded)) throw new Error(loc`The refund is missing from the log.`);
+        if (!paymentRecordMatches(actor, refunded))
+          throw new Error(loc`The refund is missing from the log.`, { cause: error });
       } catch (rollback) {
         await markMultipartActionDieReview(actor, record, rollback, { ...details, purpose: "Payment refund" });
-        throw new AggregateError([error, rollback], loc`The selected action-die balances need GC review.`);
+        throw new AggregateError([error, rollback], loc`The selected action-die balances need GC review.`, {
+          cause: rollback
+        });
       }
       throw error;
     }
