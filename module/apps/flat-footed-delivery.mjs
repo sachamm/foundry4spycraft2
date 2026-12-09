@@ -20,6 +20,30 @@ const sourcesOf = actor =>
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   );
 
+/** Where the started combat stands now, so a later step can tell whether a character's turn has come round since. */
+export function combatTurnMark() {
+  const combat = globalThis.game?.combat;
+  return combat?.started ? { combatUuid: combat.uuid, round: combat.round, turn: combat.turn ?? 0 } : null;
+}
+
+/**
+ * Whether the actor's turn has started since the mark was taken (its flat-footedness would have ended on its own by
+ * now), or the marked combat has ended. False with no mark, or when the actor is not in the marked combat.
+ */
+export function turnStartedSince(mark, actor) {
+  if (!mark) return false;
+  const combat = [...(globalThis.game?.combats ?? [])].find(c => c.uuid === mark.combatUuid);
+  if (!combat?.started) return true;
+  const turns = [...(combat.turns ?? [])],
+    n = turns.length,
+    index = turns.findIndex(c => c.actor?.uuid === actor?.uuid);
+  if (index < 0 || !n) return false;
+  const from = mark.round * n + mark.turn,
+    to = combat.round * n + (combat.turn ?? 0),
+    next = from + ((((index - from) % n) + n) % n || n);
+  return next <= to;
+}
+
 export async function queueFlatFootedEnd(message, target) {
   const check = message?.flags?.spycraft2;
   if (!check?.attackResolution?.hit || check.attackResolution.targetUuid !== target.uuid || !flatFooted(target))

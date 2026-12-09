@@ -21,7 +21,8 @@ import { sameValues } from "../../rules/equal.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { applyUndo, postUndo } from "../undo.mjs";
 import { assertDamageNotStarted } from "../../documents/actor/damage-hits.mjs";
-import { countClaims, undoCountShift } from "../../documents/actor/count-shifts.mjs";
+import { countClaims, undoCountShift, releaseCountShift } from "../../documents/actor/count-shifts.mjs";
+import { turnStartedSince } from "../flat-footed-delivery.mjs";
 import { deliverNpcDefenseDie, writeNpcDefenseDelivery, recoverNpcDefense } from "./npc-defense.mjs";
 import { esc } from "../../html.mjs";
 import { formDialog, fieldsMarkup, raw } from "../dialog-kit.mjs";
@@ -467,7 +468,9 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     initialSnapshot = initialCheck?.npcDefenseFinalized;
   if (!initialCheck?.gcPostHitDefense) throw Error(loc`Choose an attack with a finalized NPC Defense decision.`);
   if (!initialSnapshot)
-    throw Error(loc`This finalized Defense decision has no saved pre-settlement state. Use Undo or review by hand.`);
+    throw Error(
+      loc`This finalized Defense decision has no saved state from before the hit. Use Undo or review by hand.`
+    );
   const npc = await fromUuid(initialSnapshot.review?.targetUuid),
     attacker = await fromUuid(initialSnapshot.review?.attackerUuid);
   if (npc?.type !== "npc" || !npc.isOwner || !attacker?.isOwner)
@@ -475,7 +478,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   if (reason === undefined) {
     const input = await formDialog({
       title: loc`${npc.name}: reopen Defense decision`,
-      intro: loc`Paid Defense dice stay as rolled. Hit settlement on this attack is undone so you can correct Defense or spend dice again.`,
+      intro: loc`Paid Defense dice stay as rolled. What the hit did on this attack is undone so you can correct Defense or spend more dice.`,
       ok: loc`Reopen decision`,
       fields: [{ text: "reason", label: loc`Reason`, maxlength: 200, required: true }]
     });
@@ -494,7 +497,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       const row = countClaims(attacker)[check.gunplayCount.receiptKey];
       if (row && !["recorded", "undone", "reviewed"].includes(row.state))
         throw Error(
-          loc`This attack's Gunplay Count modifier already settled. Review its Count history before reopening.`
+          loc`This attack's Gunplay Count change already took effect. Review its Count history before reopening.`
         );
     }
     const reopened = reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason });
@@ -506,11 +509,17 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   if (initialCheck.gunplayCount?.receiptKey) {
     const row = countClaims(attacker)[initialCheck.gunplayCount.receiptKey];
     if (row?.state === "recorded") await undoCountShift(attacker, initialCheck.gunplayCount.receiptKey);
+    // Free the trigger so finalizing this attack as a hit again gives it its Gunplay modifier afresh.
+    if (["recorded", "undone"].includes(row?.state))
+      await releaseCountShift(attacker, initialCheck.gunplayCount.receiptKey);
   }
   const ffUndo = [...(game.messages ?? [])].find(
     m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attack.uuid && !m.flags?.spycraft2?.undo?.done
   );
-  if (ffUndo) {
+  // Flat-footedness ends when the NPC's own turn starts; once that has come round, the hit no longer matters to it.
+  if (ffUndo && turnStartedSince(initialSnapshot.turnMark, npc))
+    globalThis.ui?.notifications?.warn(loc`${npc.name} has had a turn since the hit, so flat-footed is not put back.`);
+  else if (ffUndo) {
     const restored = await applyUndo(ffUndo);
     if (restored === null) return null;
   }

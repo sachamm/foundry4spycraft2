@@ -315,7 +315,7 @@ export const REOPEN_OUTCOME_KEYS = [
 ];
 
 /** Capture the pending review and pre-settlement check fields before finalizing so the GC can reopen later. */
-export function npcDefenseFinalizedSnapshot(review, check, flavor) {
+export function npcDefenseFinalizedSnapshot(review, check, flavor, turnMark = null) {
   const { final: _final, reviewerId: _reviewerId, ...rest } = structuredClone(review);
   const pendingReview = { ...rest, state: "pending" };
   validateReview(pendingReview);
@@ -323,7 +323,12 @@ export function npcDefenseFinalizedSnapshot(review, check, flavor) {
   for (const key of REOPEN_OUTCOME_KEYS)
     if (Object.hasOwn(check ?? {}, key)) beforeOutcome[key] = structuredClone(check[key]);
   if (typeof flavor === "string") beforeOutcome.flavor = flavor;
-  return { version: 1, review: pendingReview, beforeOutcome };
+  return {
+    version: 1,
+    review: pendingReview,
+    beforeOutcome,
+    ...(turnMark ? { turnMark: structuredClone(turnMark) } : {})
+  };
 }
 
 /**
@@ -339,7 +344,9 @@ export function reopenNpcHitDefense(snapshot, check, { by, reason } = {}) {
     !snapshot.beforeOutcome ||
     typeof snapshot.beforeOutcome !== "object"
   )
-    throw Error(loc`This finalized Defense decision has no saved pre-settlement state. Use Undo or review by hand.`);
+    throw Error(
+      loc`This finalized Defense decision has no saved state from before the hit. Use Undo or review by hand.`
+    );
   validateReview(snapshot.review);
   if (snapshot.review.state !== "pending") throw Error(loc`Review the saved NPC post-hit Defense decision.`);
   if (

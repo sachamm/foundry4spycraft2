@@ -2,6 +2,7 @@ import { queueResources } from "../../services/transactions.mjs";
 import { loc } from "../../i18n.mjs";
 import { thresholds } from "../../rules/gc/fluid-initiative.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 
 export const COUNT_FLAGS = [
   "calledShotCount",
@@ -199,6 +200,23 @@ export async function undoCountShift(actor, key) {
       [`flags.spycraft2.countEvents.${row.id}.state`]: "undone"
     });
     await updateClaim(actor, key, { ...row, state: "undone" });
+    return row;
+  });
+}
+
+/**
+ * Forget an undone Count claim so the same trigger can shift the Count again, for example when the GC reopens the
+ * hit that caused it and finalizes it once more. The combatant keeps its old receipt (state "undone") as history; the
+ * next shift gets a fresh claim id and receipt.
+ */
+export async function releaseCountShift(actor, key) {
+  if (!game.user?.isGM || !actor?.isOwner) throw Error(loc`The GC reviews a logged Count modifier.`);
+  return queueResources([actor], async () => {
+    const row = countClaims(actor)[key];
+    if (!row) return null;
+    if (row.actorUuid !== actor.uuid || row.state !== "undone")
+      throw Error(loc`Undo this Count modifier before it can be applied again.`);
+    await actor.update(Object.fromEntries([deletionEntry(`flags.spycraft2.countShifts.${key}`)]));
     return row;
   });
 }

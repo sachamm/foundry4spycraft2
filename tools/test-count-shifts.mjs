@@ -4,7 +4,8 @@ import {
   countContextFor,
   recordCountShift,
   undoCountShift,
-  reviewCountShift
+  reviewCountShift,
+  releaseCountShift
 } from "../module/documents/actor/count-shifts.mjs";
 import { applyEndOfRound, recordFluidEvent } from "../module/apps/gc/combat.mjs";
 import {
@@ -26,7 +27,8 @@ let actor,
 function set(object, path, value) {
   const keys = path.split(".");
   for (const key of keys.slice(0, -1)) object = object[key] ??= {};
-  object[keys.at(-1)] = structuredClone(value);
+  if (keys.at(-1).startsWith("-=")) delete object[keys.at(-1).slice(2)];
+  else object[keys.at(-1)] = structuredClone(value);
 }
 function setup(count = 20) {
   loseCombatantResponse = loseMessageResponse = failCondition = false;
@@ -322,6 +324,26 @@ test("pending withdrawal keeps the trigger consumed across retries", async () =>
   assert.equal(fluid().modifiers.length, 0);
   await applyEndOfRound(combat, 1);
   assert.equal(combatant.initiative, 20);
+});
+
+test("a released undone claim lets the same trigger shift the Count again, with a new amount", async () => {
+  setup();
+  const { key, row } = await record(2);
+  await assert.rejects(releaseCountShift(actor, key), /Undo this Count modifier/);
+  await undoCountShift(actor, key);
+  assert.equal(fluid().modifiers.length, 0);
+  await releaseCountShift(actor, key);
+  assert.equal(actor.flags.spycraft2.countShifts[key], undefined);
+  delete message.flags.spycraft2.duelingSupremacy;
+  const again = await record(3);
+  assert.notEqual(again.row.id, row.id, "a fresh claim and receipt");
+  assert.deepEqual(
+    fluid().modifiers.map(m => m.amount),
+    [3]
+  );
+  assert.equal(combatant.flags.spycraft2.countEvents[row.id].state, "undone", "the old receipt stays as history");
+  game.user.isGM = false;
+  await assert.rejects(releaseCountShift(actor, key), /GC reviews/);
 });
 
 test("earlier-round and changed-amount triggers require review instead of free new modifiers", async () => {

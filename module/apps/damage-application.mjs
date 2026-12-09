@@ -6,7 +6,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { meleeReach } from "./map.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
-import { queueFlatFootedEnd, deliverFlatFootedEnd } from "./flat-footed-delivery.mjs";
+import { queueFlatFootedEnd, deliverFlatFootedEnd, combatTurnMark } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
 /**
  * The join between an attack, its target and the target's health.
@@ -798,7 +798,7 @@ export async function settleAttackResolution(
   if (!alreadySettled) {
     const finalizedSnapshot =
       npcDefenseReviewId && pending && !completingCover
-        ? npcDefenseFinalizedSnapshot(pending, check, message.flavor)
+        ? npcDefenseFinalizedSnapshot(pending, check, message.flavor, combatTurnMark())
         : null;
     await message.update({
       "flags.spycraft2.attackResolution": resolution,
@@ -1154,7 +1154,7 @@ rollPipeline.register({
     )
       controls.push({
         label: loc`GC: reopen NPC Defense decision`,
-        hint: loc`Undoes hit settlement and returns this decision to pending while keeping paid Defense dice.`,
+        hint: loc`Undoes what the hit did on this attack and returns the decision to pending. Paid Defense dice stay.`,
         placement: "card",
         run: () => reopenNpcHitDefenseDecision(message)
       });
