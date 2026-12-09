@@ -118,7 +118,7 @@ test("settlement requires both reciprocal resolved rolls, same Count, legal role
   assert.throws(() => plan(x, y, scope(a, d, { combat: { ...clock(), round: 4 } })));
   assert.throws(() => plan(x, { ...y, feint: { ...y.feint, combat: { ...defenderClock(), turn: 1 } } }, scope(a, d)));
 });
-test("ties use the greater recorded skill bonus, then an explicit p91 random tie-break confirmation", () => {
+test("ties use the greater recorded skill bonus, then the GC's random tie-break at the table", () => {
   const { a, d, am, dm } = pair(),
     x = am.flags.spycraft2,
     y = dm.flags.spycraft2;
@@ -128,9 +128,7 @@ test("ties use the greater recorded skill bonus, then an explicit p91 random tie
   y.rollData.total = 3;
   assert.throws(() => plan(x, y, scope(a, d)), /winner/);
   y.rollData.total = 2;
-  assert.throws(() => plan(x, y, scope(a, d)), /tie-break/);
-  assert.equal(plan(x, y, scope(a, d, { tieResolvedConfirmed: true })).tieResolved, true);
-  assert.throws(() => plan(x, y, scope(a, d, { tieResolvedConfirmed: "true" })));
+  assert.equal(plan(x, y, scope(a, d)).tieResolved, true);
 });
 test("history records only acting wins and rejects other successful Feints this round, retaining earlier rounds", () => {
   const { a, d, am, dm } = pair(),

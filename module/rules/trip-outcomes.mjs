@@ -9,7 +9,6 @@ export function tripOutcomePlan(
     attackerUuid,
     defenderUuid,
     combat,
-    tieResolvedConfirmed = false,
     allowCriticalAttackerWin = false,
     allowCriticalCounter = false,
     activeCombatantId = null,
@@ -110,8 +109,6 @@ export function tripOutcomePlan(
     expected = delta ? delta > 0 : bonus ? bonus > 0 : null;
   if (expected !== null && a.successConfirmed !== expected)
     throw new Refusal(loc`The declared Trip winner disagrees with the opposed totals or higher skill bonus on a tie.`);
-  if (expected === null && tieResolvedConfirmed !== true)
-    throw new Refusal(loc`Equal totals and skill bonuses require confirmation of the GC’s p.91 random 1d20 tie-break.`);
   return {
     version: counter ? 4 : criticalFinal ? 2 : criticalCounter ? 3 : 1,
     ...(counter

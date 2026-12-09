@@ -51,8 +51,6 @@ function pair(won = true) {
       tripAttackOpponentSize: "Medium",
       tripAttackAdjacent: true,
       tripAttackSizeDifference: 0,
-      tripAttackParticipantsConfirmed: true,
-      tripAttackHalfActionConfirmed: true,
       tripAttackCombat: clock()
     }).evidence,
     q = tripDefensePlan(d.system, "acrobatics", defend, {
@@ -61,7 +59,6 @@ function pair(won = true) {
       tripOpponentSize: "Medium",
       tripAdjacent: true,
       tripSizeDifference: 0,
-      tripIncomingConfirmed: true,
       tripDefenseCombat: d.mentalLeapCombatContext()
     }).evidence,
     base = {
@@ -140,7 +137,7 @@ test("paired clocks and reciprocal Sizes must agree with original own Count and 
   }
   assert.throws(() => pplan(pair(), { combat: { ...clock(), round: 4 } }), /original/);
 });
-test("opposed ties use higher recorded skill bonus then explicit random tie-break confirmation", () => {
+test("opposed ties use higher recorded skill bonus then the GC's random tie-break at the table", () => {
   const f = pair(),
     y = f.dm.flags.spycraft2;
   y.effectiveTotal = 20;
@@ -149,9 +146,7 @@ test("opposed ties use higher recorded skill bonus then explicit random tie-brea
   y.rollData.total = 3;
   assert.throws(() => pplan(f), /winner/);
   y.rollData.total = 2;
-  assert.throws(() => pplan(f), /tie-break/);
-  assert.equal(pplan(f, { tieResolvedConfirmed: true }).tieResolved, true);
-  assert.throws(() => pplan(f, { tieResolvedConfirmed: "true" }));
+  assert.equal(pplan(f).tieResolved, true);
 });
 test("all activated critical roles are explicitly held for their separate Trip sequence", () => {
   for (const side of ["am", "dm"])

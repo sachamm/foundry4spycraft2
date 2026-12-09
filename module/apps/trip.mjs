@@ -34,11 +34,6 @@ export function tripDefenseContent(key, actor) {
         value: 0
       },
       {
-        check: "tripIncomingConfirmed",
-        label: loc`The GC confirms a legal incoming Trip, participants, adjacency and Size difference`,
-        agreed: true
-      },
-      {
         note: loc`Finish both cards, then use Main's Trip outcomes. A critical attack win earns a final attack at −4, a critical defense a Counter-Trip; never a third Trip.`
       },
       raw(`</details>`)
