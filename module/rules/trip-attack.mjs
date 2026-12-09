@@ -47,8 +47,6 @@ export function tripAttackPlan(
     tripAttackOpponentSize = null,
     tripAttackAdjacent = false,
     tripAttackSizeDifference = null,
-    tripAttackParticipantsConfirmed = false,
-    tripAttackHalfActionConfirmed = false,
     tripAttackCombat = null,
     tripCounter = null
   } = {}
@@ -83,16 +81,14 @@ export function tripAttackPlan(
     tripAttackOpponentName.trim().length > 200 ||
     typeof tripAttackOpponentUuid !== "string" ||
     tripAttackOpponentUuid.length > 500 ||
-    ![tripAttackAdjacent, tripAttackParticipantsConfirmed, ...(counter ? [] : [tripAttackHalfActionConfirmed])].every(
-      v => v === true
-    ) ||
+    tripAttackAdjacent !== true ||
     !Number.isSafeInteger(tripAttackSizeDifference) ||
     Math.abs(tripAttackSizeDifference) > 11
   )
     return reject(
       counter
-        ? loc`Confirm the adjacent original attacker, both Sizes and a legal earned free reaction.`
-        : loc`Name the adjacent opposing character and confirm the participants, Size difference and available half action.`
+        ? loc`Confirm the original attacker is still adjacent and give both Sizes.`
+        : loc`Name the adjacent opposing character and give the Size difference.`
     );
   if (tripAttackSizeDifference < -1)
     return reject(loc`An ordinary Trip cannot target an opponent more than one Size category larger than you (p.361).`);
@@ -158,8 +154,6 @@ export function validateTripAttackProof(
         tripAttackOpponentSize: proof.opponentSize,
         tripAttackAdjacent: proof.adjacent,
         tripAttackSizeDifference: proof.sizeDifference,
-        tripAttackParticipantsConfirmed: proof.participantsConfirmed,
-        tripAttackHalfActionConfirmed: proof.halfActionConfirmed,
         tripAttackCombat: combat,
         ...(proof.version === 2 ? { tripCounter: proof.counterTrip } : {})
       }
@@ -219,8 +213,6 @@ rollPipeline.register({
       tripAttackOpponentSize = null,
       tripAttackAdjacent = false,
       tripAttackSizeDifference = null,
-      tripAttackParticipantsConfirmed = false,
-      tripAttackHalfActionConfirmed = false,
       tripAttackCombat = null,
       tripCounter = null
     } = input;
@@ -231,8 +223,6 @@ rollPipeline.register({
       tripAttackOpponentSize,
       tripAttackAdjacent,
       tripAttackSizeDifference,
-      tripAttackParticipantsConfirmed,
-      tripAttackHalfActionConfirmed,
       tripAttackCombat,
       tripCounter
     });

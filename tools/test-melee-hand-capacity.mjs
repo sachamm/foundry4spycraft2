@@ -212,8 +212,7 @@ test("Trip-defense skill refuses overfull holding before RNG and catches the sam
         synergySkill: "none",
         tripOpponentName: "Incoming opponent",
         tripAdjacent: true,
-        tripSizeDifference: 0,
-        tripIncomingConfirmed: true
+        tripSizeDifference: 0
       });
     if (phase === "before") await run();
     else await assert.rejects(run(), /changed|two hands/);

@@ -59,8 +59,7 @@ async function settleFeintOutcomeWork(actor, actingMessage, defendingMessage, in
       const plan = feintOutcomePlan(a, d, {
           attackerUuid: actor.uuid,
           defenderUuid: opponent.uuid,
-          combat: actor.mentalLeapCombatContext(),
-          tieResolvedConfirmed: input.tieResolvedConfirmed
+          combat: actor.mentalLeapCombatContext()
         }),
         history = feintHistoryPlan(opponent.system, plan, {
           sourceMessage: actingMessage.uuid,
@@ -141,11 +140,6 @@ export async function manageFeintOutcomes(actor, input = {}) {
             required: true
           },
           {
-            check: "tieResolvedConfirmed",
-            label: loc`If results AND skill bonuses tie, the GC used the p.91 random 1d20 tie-break to determine the declared winner`,
-            agreed: true
-          },
-          {
             note: loc`The winner of a critical success or the loser's critical failure gets +2 on the next attack on the other until the next round ends; pick that foe on the attack.`
           }
         ]
@@ -163,8 +157,7 @@ export async function manageFeintOutcomes(actor, input = {}) {
       actorUuid: actor.uuid,
       actingMessage: actingMessage?.uuid,
       defendingMessage: defendingMessage?.uuid,
-      opposedConfirmed: input.opposedConfirmed === true,
-      tieResolvedConfirmed: input.tieResolvedConfirmed === true
+      opposedConfirmed: input.opposedConfirmed === true
     });
   return settleFeintOutcome(actor, actingMessage, defendingMessage, input);
 }
@@ -180,12 +173,11 @@ registerRelay("settleFeint", {
     const esc = foundry.utils.escapeHTML;
     return loc`${esc(user.name)} asks to settle ${esc(characterName(actor))}'s Feint against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
   },
-  async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed, tieResolvedConfirmed }) {
+  async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed }) {
     const actor = actorUuid ? await fromUuid(actorUuid) : null;
     if (!actor) throw new Error(loc`The Feint checks are no longer there.`);
     await settleFeintOutcome(actor, await fromUuid(actingMessage), await fromUuid(defendingMessage), {
-      opposedConfirmed: opposedConfirmed === true,
-      tieResolvedConfirmed: tieResolvedConfirmed === true
+      opposedConfirmed: opposedConfirmed === true
     });
     return true;
   }

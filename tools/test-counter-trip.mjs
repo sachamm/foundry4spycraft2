@@ -57,10 +57,9 @@ test("no parent source, copied private facts, wrong actor or fabricated free che
   });
   assert.ok(unearned.blockedReason);
 });
-test("ordinary Size/adjacency/free-action confirmations remain mandatory without granting an implicit Size exception", async () => {
+test("ordinary Size, adjacency and free-action rules remain mandatory without granting an implicit Size exception", async () => {
   for (const patch of [
     { tripAttackAdjacent: false },
-    { tripAttackParticipantsConfirmed: false },
     { immediateConfirmed: false },
     { tripAttackSizeDifference: -2 },
     { tripAttackSizeDifference: 1 }
