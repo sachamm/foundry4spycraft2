@@ -4814,7 +4814,7 @@ for (const height of [768, 1000])
       await page.locator("[name=whirlingAttackerUuid]").selectOption(enemy.uuid);
       await page.locator("[name=whirlingAttackerLevel]").fill("3");
       await page.locator("[name=whirlingLevelConfirmed]").check();
-      await expect(page.locator("body")).toContainText("not its Tier-adjusted statistics");
+      await expect(page.locator("body")).toContainText("not Tier-adjusted");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const r = await page.locator("#confirm").boundingBox();
       expect(r.y).toBeGreaterThanOrEqual(0);

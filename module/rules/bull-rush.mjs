@@ -85,7 +85,7 @@ export function bullRushDefensePlan(
             loc`Still Standing: +4 unnamed bonus to this skill check resisting Bull Rush (p.66); this is not a dodge bonus.`
           ]
         : []),
-      loc`This is the ordinary targeted response with both characters on foot. The GC resolves the opposed result, pushed distance, obstructions, damage, sprawled/final attacks and other consequences separately.`
+      loc`The usual targeted response, both characters on foot. The GC settles the opposed result, push distance, obstacles, damage, sprawling and final attacks.`
     ]
   };
 }

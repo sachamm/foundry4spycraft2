@@ -102,7 +102,10 @@ export async function applyRestraintEscape(actor, message, options = {}) {
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`The successful opposed check grants one benefit, or two with a critical success/opponent critical failure. Breaking a pin leaves the character Held. Escaping a hold requires an immediate Standard Move of at least 5 ft., up to Speed (p.357).`
+          note:
+            loc`An opposed win grants one benefit, two on a critical (yours or the foe's).` +
+            " " +
+            loc`Breaking a pin leaves you Held; escaping a hold needs a 5 ft.+ Standard Move at once (p.357).`
         },
         {
           select: "benefit",

@@ -20,7 +20,7 @@ export function finalAttackOptions(input) {
   ])
     if (input[key])
       throw new Error(
-        loc`This control resolves one final Standard Attack. Resolve combined class declarations through their normal controls and GC use-count review; other actions cannot be combined.`
+        loc`This resolves one final Standard Attack. Combined class declarations use their own controls and the GC's count check; nothing else can be combined.`
       );
   return { ...standardAttackContextInput(input), attackAction: "standard", freeFinalAttack: true };
 }

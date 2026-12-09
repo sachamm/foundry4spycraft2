@@ -81,7 +81,7 @@ export async function takeTotalDefense(actor, options = {}) {
     try {
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: loc`Total Defense: +${4 + (record.equilibrium?.bonus ?? 0)} dodge Defense at declaration${record.equilibrium ? loc` (Total Defense +4, Equilibrium Basics +${record.equilibrium.bonus})` : ""} until the start of own Initiative Count in round ${record.dueRound}. Full action declared; included Standard Move ${record.movement.distanceFeet} / ${record.movement.maximumFeet} counted ft., movement resolved at the table. Dodge is lost when vulnerable.`,
+        content: loc`Total Defense: +${4 + (record.equilibrium?.bonus ?? 0)} dodge Defense${record.equilibrium ? loc` (Total Defense +4, Equilibrium Basics +${record.equilibrium.bonus})` : ""} until your Count in round ${record.dueRound}. Full action; Standard Move ${record.movement.distanceFeet} / ${record.movement.maximumFeet} counted ft., moved at the table. Lost when vulnerable.`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,

@@ -232,7 +232,9 @@ export function fogSmokePlan(system, { obscurant = "", obscurantDensity = "", vi
     skillModifier,
     targetDefenseBonus: row.defense,
     notes: [
-      loc`${row.label} ${obscurant}: visual increment ${visualDelta} ft.${firefighter ? loc` (Firefighter Training halves the smoke range penalty)` : ""}${visionCheck ? loc`; Vision-tag skill ${skillModifier}` : ""}; target Defense +${row.defense}. Apply that Defense modifier when adjudicating the target, separately from the attack bonus. Firefighter Training does not reduce the tagged-skill or Defense modifiers (pp.206,351).`
+      loc`${row.label} ${obscurant}: visual increment ${visualDelta} ft.${firefighter ? loc` (Firefighter Training halves the smoke range penalty)` : ""}${visionCheck ? loc`; Vision-tag skill ${skillModifier}` : ""}; target Defense +${row.defense}, applied to the target separately from the attack.` +
+        " " +
+        loc`Firefighter Training doesn't cut these (pp.206,351).`
     ]
   };
 }

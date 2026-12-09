@@ -12,7 +12,10 @@ export async function rollCheapShot(actor, options = {}) {
     const esc = foundry.utils.escapeHTML;
     input = await formDialog({
       title: loc`Cheap Shot Standard Attack`,
-      intro: loc`Pick the foe and an attribute or Speed before the attack. Cheap Shot: free action, attack −4, error +1. Flail Basics: +2 gear on the melee check (readied flail).`,
+      intro:
+        loc`Pick the foe and an attribute or Speed before the attack. Cheap Shot: free action, attack −4, error +1.` +
+        " " +
+        loc`Flail Basics: +2 gear on the melee check (readied flail).`,
       fields: [
         {
           select: "weaponId",

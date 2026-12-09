@@ -80,7 +80,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
         fields: [
           raw(`<p>${esc(loc`${attackerName} → cover protecting ${targetName}`)}</p>`),
           {
-            note: loc`This attack would hit without cover. It counts as successful against the cover before damage; any critical applies to its first contact. Total cover must be penetrated (p.345).`
+            note: loc`This attack would hit without cover, so it beats the cover before damage; a critical applies to its first contact. Total cover must be pierced (p.345).`
           },
           raw(
             `<label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`

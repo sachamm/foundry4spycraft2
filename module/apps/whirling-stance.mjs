@@ -66,7 +66,10 @@ export function whirlingDefenseContent(actor) {
     raw(loc`Whirling Stance — flanking attacker`),
     raw(`</summary>`),
     {
-      note: loc`While in Whirling Stance, characters with a lower career level cannot flank you. For this incoming attack, choose its attacker; the GC still confirms all ordinary flanking geometry and other participants. NPC career level uses current Threat Level, not its Tier-adjusted statistics (pp.179,452).`
+      note:
+        loc`In Whirling Stance, lower-level characters can't flank you. Pick this attacker; the GC confirms flanking.` +
+        " " +
+        loc`An NPC's level is its Threat Level, not Tier-adjusted (pp.179,452).`
     },
     raw(
       `<label>${loc`Attacker`} <select name="whirlingAttackerUuid"><option value="">${loc`Unrecorded attacker; GC level below`}</option>${attackCharacterTargetChoices()

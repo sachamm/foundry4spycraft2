@@ -92,15 +92,17 @@ export function trackingSkillPlan(
     errorIncrease = tableIncrease + speedIncrease;
   if (surface)
     notes.push(
-      loc`Tracking: ${surface.label}, terrain DC ${surface.dc}; trail age +${5 * ageSteps}, rain/snow +${5 * weatherSteps}${largeGroup ? loc`; target group >3: DC –5 (minimum 15), error increase –1 (minimum +0)` : ""}. Add the largest target's Size (Table 5.13) and any Cover Up. Error range +${tableIncrease}; pace +${speedIncrease}. ${trackingPace === "half" ? loc`Follow at no more than half Speed.` : trackingPace === "full" && trailSigns ? loc`Trail Signs removes the error penalty at up to full Speed.` : loc`Faster tracking retains its +2 error increase.`} Check each mile outdoors or 300 ft. indoors, and when the trail gets harder (p.167).`
+      loc`Tracking: ${surface.label}, terrain DC ${surface.dc}; age +${5 * ageSteps}, rain/snow +${5 * weatherSteps}${largeGroup ? loc`; target group >3: DC –5 (minimum 15), error increase –1 (minimum +0)` : ""}. Add the largest target's Size (Table 5.13) and Cover Up. Error +${tableIncrease}; pace +${speedIncrease}. ${trackingPace === "half" ? loc`Follow at no more than half Speed.` : trackingPace === "full" && trailSigns ? loc`Trail Signs removes the error penalty at up to full Speed.` : loc`Faster tracking retains its +2 error increase.`} Check per mile.`
     );
   if (basics)
     notes.push(
-      loc`Tracking Basics permits normal-time take 10 and adds Analysis as an eligible Tracking synergy. Success also reveals whether the trail-maker lost vitality/wounds and their conditions when the trail was made (p.207).`
+      loc`Tracking Basics: normal-time take 10 and Analysis as a Tracking synergy.` +
+        " " +
+        loc`Success also shows whether the trail-maker had lost health or had conditions when the trail was made (p.207).`
     );
   if (mastery)
     notes.push(
-      loc`Tracking Mastery permits take 20 even when the error range exceeds 1. Its complex Forensics challenge reduction executes when declaring or selecting the Forensics task scope (p.207).`
+      loc`Tracking Mastery: take 20 even when error is over 1. Its Forensics challenge reduction applies when you declare or pick the Forensics task (p.207).`
     );
   return {
     applicable: true,

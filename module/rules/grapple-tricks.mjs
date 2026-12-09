@@ -27,7 +27,7 @@ export const GRAPPLE_TRICKS = Object.freeze([
     feat: "Garrote Basics",
     page: 178,
     text: () =>
-      loc`Tighten the Noose: a threat or critical hit on a held opponent starts their suffocation saves as though they had held their breath for twice their Constitution in rounds, until released, escaped or dead.`
+      loc`Tighten the Noose: a threat or critical on a held foe starts their suffocation saves, as if breath was held 2× Con rounds, until released, escaped or dead.`
   },
   {
     id: "headButt",

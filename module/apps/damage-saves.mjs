@@ -79,7 +79,7 @@ export async function rollPendingDamageSave(actor, options = {}) {
           },
           {
             check: "confirmed",
-            label: loc`The GC confirms this save is being resolved in its correct damage-event context, including earlier pending results; the current save modifiers and conditions apply`,
+            label: loc`The GC confirms this save is in its right damage event, earlier pending results included; current save modifiers and conditions apply`,
             agreed: true
           },
           {

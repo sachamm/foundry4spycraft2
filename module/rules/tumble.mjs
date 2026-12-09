@@ -34,7 +34,7 @@ export function tumblePathPlan(
     tumbleAdjacentEnemySquares + tumbleOccupiedSquares === 0
   )
     return reject(
-      loc`The GC must confirm counted movement, enemy-occupied squares adjacent to/in the path (including suppressive-fire squares) and an otherwise legal half action ending in an unoccupied square.`
+      loc`The GC must confirm counted movement, foe-occupied squares next to or on the path (suppressive fire included) and a legal half action ending in a free square.`
     );
   if (!Array.isArray(system?.activeFeatNames) || system.activeFeatNames.some(n => typeof n !== "string" || !n.trim()))
     return reject(loc`Review the current qualified Tumble feat sources.`);
@@ -91,7 +91,7 @@ export function tumblePathPlan(
     notes: [
       loc`Tumble: ${tumbleDistanceFeet}/${normalMaximumFeet} counted ft.; DC ${dc} (${baseDC} base +${adjacentDC} additional adjacent squares +${occupiedDC} additional occupied path squares); separate error +${errorIncrease} (Table 2.13, p.109).`,
       ...(sources.length ? [loc`Equilibrium Mastery permits full current Speed instead of Speed−10 (p.194).`] : []),
-      loc`Threat/critical movement: ${threatMaximumFeet}/${criticalMaximumFeet} ft., once resolved. Count each enemy-occupied square once; suppressive-fire squares count as occupied. The GC moves tokens and settles the outcome.`
+      loc`Threat/critical movement: ${threatMaximumFeet}/${criticalMaximumFeet} ft., once resolved. Count each foe-occupied square once; suppressive-fire squares count as occupied. The GC moves tokens.`
     ]
   };
 }

@@ -300,7 +300,7 @@ export async function reviewLieutenantHistory(actor) {
     ok: { label: loc`Record review` },
     content: fieldsMarkup([
       {
-        note: loc`Verify when the owner gained Personal Lieutenant. Keep the lieutenant's existing build and original dice; correct any level difference through normal advancement.`
+        note: loc`Check when the owner gained Personal Lieutenant. Keep the lieutenant's build and dice; fix any level gap through normal advancement.`
       },
       raw(`<label>${loc`Owner UUID`} <input name="ownerUuid" value="${esc(original.ownerUuid)}" required /></label>`),
       raw(
@@ -404,7 +404,7 @@ export async function reviewCompanionLoss(owner, companionUuid) {
     ok: { label: loc`Record review` },
     content: fieldsMarkup([
       {
-        note: `${original.companionName}: ${loc`Verify the original loss and the owner's present balance. An uncertain charge is never repeated automatically. To reverse a mistake, include the refund in the balance below.`}`
+        note: `${original.companionName}: ${loc`Check the original loss and the owner's balance now. A doubtful charge is never repeated on its own; to undo a mistake, include the refund in the balance below.`}`
       },
       { note: `${loc`Original balance change`}: ${original.before} → ${original.after}` },
       {

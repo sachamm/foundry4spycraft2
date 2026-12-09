@@ -154,7 +154,7 @@ export function combatMovementPlan(
     notes: [
       ...(wireFu
         ? [
-            loc`Wire Fu permits movement through the air or along vertical surfaces. Ordinary action distance, conditions and other movement limits still apply. If the completed movement ends without a stable surface, start a fall from the height (p.408).`
+            loc`Wire Fu: move through the air or up walls, within normal distances and limits. If the move ends with no stable surface, fall from that height (p.408).`
           ]
         : []),
       ...(stanceMovement
