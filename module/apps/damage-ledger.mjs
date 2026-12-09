@@ -127,9 +127,19 @@ export async function applyAccumulatedDamage(actor, options = {}) {
           raw(
             `<label>${loc`Type`} <select name="kind"><option value="stress">${loc`Stress`}</option><option value="subdual">${loc`Subdual`}</option></select></label>`
           ),
-          raw(
-            `<label>${loc`Damage calculation`} <select name="damageMode"><option value="net">${loc`Final damage after all defenses`}</option><option value="stressBeforeResistance">${loc`Stress before campaign modifiers and prepared resistance`}</option><option value="fireStressBeforeDefenses">${loc`Fire stress before campaign modifiers, Firefighter Training and resistance`}</option><option value="subdualBeforeDefenses">${loc`Subdual before listed DR and resistance`}</option></select></label>`
-          ),
+          {
+            select: "damageMode",
+            label: loc`Damage calculation`,
+            options: [
+              ["net", loc`Final damage after all defenses`],
+              ["stressBeforeResistance", loc`Stress before campaign modifiers and prepared resistance`],
+              [
+                "fireStressBeforeDefenses",
+                loc`Fire stress before campaign modifiers, Firefighter Training and resistance`
+              ],
+              ["subdualBeforeDefenses", loc`Subdual before listed DR and resistance`]
+            ]
+          },
           {
             note: loc`Stress resistance: ${resistanceLabel}, subtracted for you. Enter stress damage (not fire damage) before resistance. Fire-stress mode also halves it for Firefighter Training. Final-damage mode takes the amount as it stands. DR never reduces stress.`
           },

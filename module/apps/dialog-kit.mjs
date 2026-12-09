@@ -19,6 +19,7 @@
  * or null when the dialog is closed.
  */
 import { esc, markup, markupFragment, raw, RawHTML } from "../html.mjs";
+import { fieldMarkup, optionsMarkup, fieldsMarkup } from "../dialog-fields.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { loc } from "../i18n.mjs";
 import { formValues, holdUntilValid } from "./hold-until-valid.mjs";
@@ -27,64 +28,9 @@ import { markRequiredFields } from "./required-fields.mjs";
 export { formValues, holdUntilValid };
 
 export { esc, markup, markupFragment, raw, RawHTML };
+export { fieldMarkup, optionsMarkup, fieldsMarkup };
 export { refuse } from "../error-notices.mjs";
 export { isLeadGM, primaryWriterFor } from "../writers.mjs";
-
-const attribute = (name, value) =>
-  value === undefined || value === null || value === false ? "" : markupFragment` ${raw(name)}="${value}"`;
-
-/**
- * One field as markup. A field is an object whose first key names its kind and holds the form field's name:
- *
- *   { text: name, label, maxlength?, value?, placeholder?, required? }
- *   { number: name, label, min?, max?, step?, value?, required? }
- *                                        required: the action cannot go ahead without it. It is outlined, its
- *                                        caption says "(required)" and the dialog stays open while it is empty.
- *   { check: name, label, checked?, agreed?, required? }   A tick box. With required (true, or a rule as for
- *                                        agreed) it opens ticked, says "(required)", and unticking it holds the
- *                                        dialog open (required-fields.mjs). With agreed: true it only says the GC agreed or the
- *                                        step is legal now: it is ticked and hidden, and the chat records the
- *                                        agreement when the action goes ahead (table-agreements.mjs). A rule in
- *                                        place of true ("kind=request") names the option it belongs to. Name any
- *                                        other declaration "…Confirmed": with "Trust the table" on, those are
- *                                        ticked when the dialog opens; other boxes never are.
- *   { select: name, label, options?, selected?, blank?, optionsHtml? }   options: [[value, label], …]; blank:
- *                                        label of an empty first choice; optionsHtml: raw(…) option elements
- *                                        built elsewhere, placed after the others
- *   { note: text }                       A paragraph
- *
- * Markup built elsewhere goes in as raw(…) or a markupFragment.
- */
-export function fieldMarkup(field) {
-  if (field instanceof RawHTML) return field;
-  if (!field) return raw("");
-  if ("text" in field)
-    return markupFragment`<label>${field.label} <input name="${field.text}"${attribute("value", field.value)}${attribute("placeholder", field.placeholder)}${attribute("maxlength", field.maxlength)}${raw(field.required ? " required" : "")} /></label>`;
-  if ("number" in field)
-    return markupFragment`<label>${field.label} <input name="${field.number}" type="number"${attribute("min", field.min)}${attribute("max", field.max)}${attribute("step", field.step)}${attribute("value", field.value)}${raw(field.required ? " required" : "")} /></label>`;
-  if ("check" in field)
-    return markupFragment`<label><input name="${field.check}" type="checkbox"${raw(field.checked ? " checked" : "")}${field.agreed === true ? raw(" data-sc2-agreed") : field.agreed ? markupFragment` data-sc2-agreed="${field.agreed}"` : ""}${field.required === true ? raw(" data-sc2-required") : field.required ? markupFragment` data-sc2-required="${field.required}"` : ""} /> ${field.label}</label>`;
-  if ("select" in field) {
-    const options = (field.options ?? []).map(
-      ([value, label]) =>
-        markupFragment`<option value="${value}"${raw(field.selected !== undefined && String(field.selected) === String(value) ? " selected" : "")}>${label}</option>`
-    );
-    const blank = field.blank === undefined ? "" : markupFragment`<option value="">${field.blank}</option>`;
-    return markupFragment`<label>${field.label} <select name="${field.select}">${blank}${options}${field.optionsHtml ?? ""}</select></label>`;
-  }
-  if ("note" in field) return markupFragment`<p>${field.note}</p>`;
-  throw new Error(`Unknown dialog field: ${Object.keys(field).join(", ")}`);
-}
-
-/** The body of an option dialog: an optional purpose line, then the fields in the order they are decided. */
-export function optionsMarkup({ intro, fields = [] }) {
-  return markup`<div class="spycraft2-roll-options">${intro ? markupFragment`<p>${intro}</p>` : ""}${fields.map(fieldMarkup)}</div>`;
-}
-
-/** Fields as markup, in order, for a dialog body that has no options wrapper of its own. */
-export function fieldsMarkup(fields = []) {
-  return markup`${fields.map(fieldMarkup)}`;
-}
 
 /** Put the keyboard in the first field a person fills in, so the submit button is not what Enter lands on first. */
 export function focusFirstField(content) {

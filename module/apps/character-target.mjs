@@ -68,9 +68,17 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
       note: loc`Melee threat and critical-cost benefits require a standard character. An observed character sheet supplies its type. For an unrecorded target or animal, enter the GC’s classification. Use Object / non-character for environmental targets.`
     },
     raw(picker),
-    raw(
-      `<label>${loc`GC classification for unrecorded target, animal or object`} <select name="targetCharacterType"><option value="">${loc`Use the selected sheet`}</option><option value="standard"${input.targetCharacterType === "standard" ? " selected" : ""}>${loc`Standard character`}</option><option value="special"${input.targetCharacterType === "special" ? " selected" : ""}>${loc`Special character`}</option><option value="object"${input.targetCharacterType === "object" ? " selected" : ""}>${loc`Object / non-character`}</option></select></label>`
-    ),
+    {
+      select: "targetCharacterType",
+      label: loc`GC classification for unrecorded target, animal or object`,
+      blank: loc`Use the selected sheet`,
+      selected: input.targetCharacterType,
+      options: [
+        ["standard", loc`Standard character`],
+        ["special", loc`Special character`],
+        ["object", loc`Object / non-character`]
+      ]
+    },
     raw(
       `<label>${loc`Unrecorded target name`} <input name="targetName" maxlength="200" value="${esc(fixedTargetName ?? input.targetName ?? "")}"${fixed ? " readonly" : ""} /></label>`
     ),

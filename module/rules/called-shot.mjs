@@ -5,6 +5,7 @@
  * from armor and other gear. Sharpshooter Mastery (p.183) reduces the attack penalty by 3 (minimum 0).
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { fieldsMarkup } from "../dialog-fields.mjs";
 import { loc } from "../i18n.mjs";
 
 export const CALLED_SHOT_ARMOR = Object.freeze({ none: 0, partial: 3, moderate: 6, full: 9 });
@@ -79,7 +80,26 @@ rollPipeline.register({
   dialog: () => [
     {
       at: 66,
-      html: `<details><summary>${loc`Called Shot (p.355)`}</summary><label>${loc`Target’s armor`} <select name="calledShot"><option value="">${loc`No Called Shot`}</option><option value="none">${loc`Called Shot, no armor (−0)`}</option><option value="partial">${loc`Partial (−3)`}</option><option value="moderate">${loc`Moderate (−6)`}</option><option value="full">${loc`Full (−9)`}</option></select></label><label><input type="checkbox" name="calledShotHelmet" /> ${loc`The target wears a helmet (−1 more)`}</label><label><input type="checkbox" name="calledShotAdjacent" /> ${loc`Melee or unarmed: the target is adjacent`}</label></details>`
+      html: fieldsMarkup([
+        {
+          details: loc`Called Shot (p.355)`,
+          fields: [
+            {
+              select: "calledShot",
+              label: loc`Target’s armor`,
+              blank: loc`No Called Shot`,
+              options: [
+                ["none", loc`Called Shot, no armor (−0)`],
+                ["partial", loc`Partial (−3)`],
+                ["moderate", loc`Moderate (−6)`],
+                ["full", loc`Full (−9)`]
+              ]
+            },
+            { check: "calledShotHelmet", label: loc`The target wears a helmet (−1 more)` },
+            { check: "calledShotAdjacent", label: loc`Melee or unarmed: the target is adjacent` }
+          ]
+        }
+      ])
     }
   ],
   read: ({ entered }) =>

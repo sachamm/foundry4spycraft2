@@ -195,7 +195,38 @@ export function standardAttackContextInput(input = {}) {
 /** Small quick-attack controls share the ranged attack's existing Aim/Brace/action semantics. */
 export function quickRangedAimContent(input = {}) {
   const action = input.attackAction;
-  return `<fieldset><legend>${loc`Aim, Brace and attack action`}</legend><label>${loc`Attack action`} <select name="attackAction"><option value="standard"${!["other", "autofire"].includes(action) ? " selected" : ""}>${loc`Standard Attack (Single-Shot for firearms)`}</option><option value="other"${action === "other" ? " selected" : ""}>${loc`Other attack (resolve its action modifiers at the table)`}</option>${action === "autofire" ? `<option value="autofire" selected>${loc`Autofire`}</option>` : ""}</select></label><label><input name="aimed" type="checkbox"${input.aimed === true ? " checked" : ""} /> ${loc`Aim was already taken separately and remains valid for this target; it has not moved more than 5 ft.`}</label><label><input name="braced" type="checkbox"${input.braced === true ? " checked" : ""} /> ${loc`Brace was already taken separately and remains valid; I have not moved and the target is within the chosen 90° cone.`}</label><label><input name="stableSurface" type="checkbox"${input.stableSurface === true ? " checked" : ""} /> ${loc`A stable bracing surface is available (unnecessary with Marksmanship Basics).`}</label></fieldset>`;
+  return fieldsMarkup([
+    {
+      fieldset: loc`Aim, Brace and attack action`,
+      fields: [
+        {
+          select: "attackAction",
+          label: loc`Attack action`,
+          selected: ["other", "autofire"].includes(action) ? action : "standard",
+          options: [
+            ["standard", loc`Standard Attack (Single-Shot for firearms)`],
+            ["other", loc`Other attack (resolve its action modifiers at the table)`],
+            ...(action === "autofire" ? [["autofire", loc`Autofire`]] : [])
+          ]
+        },
+        {
+          check: "aimed",
+          checked: input.aimed === true,
+          label: loc`Aim was already taken separately and remains valid for this target; it has not moved more than 5 ft.`
+        },
+        {
+          check: "braced",
+          checked: input.braced === true,
+          label: loc`Brace was already taken separately and remains valid; I have not moved and the target is within the chosen 90° cone.`
+        },
+        {
+          check: "stableSurface",
+          checked: input.stableSurface === true,
+          label: loc`A stable bracing surface is available (unnecessary with Marksmanship Basics).`
+        }
+      ]
+    }
+  ]);
 }
 export function quickRangedAimInput(input = {}) {
   const out = {};
@@ -341,9 +372,26 @@ export function meleeTrickContent(actor, input = {}) {
     raw(`<fieldset><legend>`),
     raw(loc`Melee feat trick`),
     raw(`</legend>`),
-    raw(
-      `<label>${loc`Trick`} <select name="meleeTrick"><option value="">${loc`None`}</option>${tricks.map(([k, d]) => `<option value="${k}"${input.meleeTrick === k ? " selected" : ""}>${d.source} — ${d.weaponLabel}${k === "threadNeedle" ? ", " + loc`hit holds the target` : k === "fend" ? ", " + loc`optional 5 ft move after hit or miss` : k === "entwine" ? ", " + loc`a hit holds the target` : k === "betweenRibs" ? ", " + loc`full action, hit inflicts 1 die of sneak attack damage` : `, ${d.attackBonus >= 0 ? "+" : ""}${d.attackBonus} attack, +${d.damageBonus} damage${d.threatIncrease ? `, +${d.threatIncrease} threat range` : ""}${d.grantedQuality ? ", takedown" : ""}`}</option>`).join("")}</select></label>`
-    ),
+    {
+      select: "meleeTrick",
+      label: loc`Trick`,
+      blank: loc`None`,
+      selected: input.meleeTrick,
+      options: tricks.map(([k, d]) => [
+        k,
+        `${d.source} — ${d.weaponLabel}${
+          k === "threadNeedle"
+            ? ", " + loc`hit holds the target`
+            : k === "fend"
+              ? ", " + loc`optional 5 ft move after hit or miss`
+              : k === "entwine"
+                ? ", " + loc`a hit holds the target`
+                : k === "betweenRibs"
+                  ? ", " + loc`full action, hit inflicts 1 die of sneak attack damage`
+                  : `, ${d.attackBonus >= 0 ? "+" : ""}${d.attackBonus} attack, +${d.damageBonus} damage${d.threatIncrease ? `, +${d.threatIncrease} threat range` : ""}${d.grantedQuality ? ", takedown" : ""}`
+        }`
+      ])
+    },
     {
       check: "meleeTrickFullActionConfirmed",
       label: loc`For a full-action trick, the GC confirms this is a full-action Standard Attack with the readied weapon`,
@@ -353,11 +401,25 @@ export function meleeTrickContent(actor, input = {}) {
       check: "meleeTrickOnlyConfirmed",
       label: loc`This is the only Melee/Unarmed Combat feat trick applied to this action`
     },
-    raw(
-      tricks.some(([key]) => key === "spearCharge")
-        ? `<fieldset><legend>${loc`Spear Charge movement (only for Spear Charge)`}</legend><p>${loc`Before attacking, use Main’s Record round movement for the total already moved, including this charge. Confirm the legal route, terrain and any movement exceptions with the GC. This control does not move tokens or spend movement again.`}</p><label>${loc`Completed counted route (ft.)`} <input name="spearChargeDistanceFeet" type="number" min="10" step="any" /></label><label>${loc`Distance moved toward this target (ft.)`} <input name="spearChargeTowardFeet" type="number" min="10" step="any" /></label><label><input data-sc2-agreed="meleeTrick=spearCharge" name="spearChargeRouteConfirmed" type="checkbox" /> ${loc`The GC confirms this legal route toward the target, including terrain and threatening opponents`}</label><label><input name="spearChargeMovementCompleted" type="checkbox" /> ${loc`I completed this movement immediately before this attack as part of its full action`}</label></fieldset>`
-        : ""
-    ),
+    tricks.some(([key]) => key === "spearCharge") && {
+      fieldset: loc`Spear Charge movement (only for Spear Charge)`,
+      fields: [
+        {
+          note: loc`Before attacking, use Main’s Record round movement for the total already moved, including this charge. Confirm the legal route, terrain and any movement exceptions with the GC. This control does not move tokens or spend movement again.`
+        },
+        { number: "spearChargeDistanceFeet", label: loc`Completed counted route (ft.)`, min: 10, step: "any" },
+        { number: "spearChargeTowardFeet", label: loc`Distance moved toward this target (ft.)`, min: 10, step: "any" },
+        {
+          check: "spearChargeRouteConfirmed",
+          agreed: "meleeTrick=spearCharge",
+          label: loc`The GC confirms this legal route toward the target, including terrain and threatening opponents`
+        },
+        {
+          check: "spearChargeMovementCompleted",
+          label: loc`I completed this movement immediately before this attack as part of its full action`
+        }
+      ]
+    },
     {
       note: loc`Declaring this spends no action. After a Thread the Needle hit, use Main’s Thread the Needle outcome. After a Fend attack, hit or miss, use Main’s Fend movement to note the 5 ft. move.`
     },

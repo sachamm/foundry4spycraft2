@@ -400,7 +400,28 @@ export async function reviewCompanionLoss(owner, companionUuid) {
     window: { title: loc`Review companion loss` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${esc(original.companionName)}: ${esc(loc`Verify the original loss and the owner's present balance. An uncertain charge is never repeated automatically. To reverse a mistake, include the refund in the balance below.`)}</p><p>${loc`Original balance change`}: ${original.before} → ${original.after}</p><label>${loc`Verified outcome`} <select name="outcome"><option value="charged">${loc`Companion lost; replacement next mission`}</option><option value="cancelled">${loc`Loss reversed; companion remains`}</option></select></label><label>${loc`Present balance after resolving this loss`} <input type="number" name="balance" step="1" value="${beforeBalance}" required /></label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: fieldsMarkup([
+      {
+        note: `${original.companionName}: ${loc`Verify the original loss and the owner's present balance. An uncertain charge is never repeated automatically. To reverse a mistake, include the refund in the balance below.`}`
+      },
+      { note: `${loc`Original balance change`}: ${original.before} → ${original.after}` },
+      {
+        select: "outcome",
+        label: loc`Verified outcome`,
+        options: [
+          ["charged", loc`Companion lost; replacement next mission`],
+          ["cancelled", loc`Loss reversed; companion remains`]
+        ]
+      },
+      {
+        number: "balance",
+        label: loc`Present balance after resolving this loss`,
+        step: 1,
+        value: beforeBalance,
+        required: true
+      },
+      raw(`<label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`)
+    ])
   });
   if (!input) return null;
   return queueResources([owner], async () => {
