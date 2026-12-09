@@ -519,6 +519,9 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   };
   // Check before asking for a reason, so the GC does not type one for an attack that cannot be reopened.
   assertEligible(initialCheck);
+  // A resumed reopening keeps the reason it was started with.
+  if (reason === undefined && initialCheck.npcDefenseReopening?.reason)
+    reason = initialCheck.npcDefenseReopening.reason;
   if (reason === undefined) {
     const input = await formDialog({
       title: loc`${characterName(npc)}: reopen Defense decision`,
@@ -530,14 +533,24 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     ({ reason } = input);
   }
   const resuming = !!initialCheck.npcDefenseReopening;
+  // Each run holds its own token on the mark. The GC keeping the hit, or a later run taking over, replaces or clears
+  // it, and this run then stops before its next step.
+  const token = foundry.utils.randomID();
+  const assertStillReopening = () => {
+    if (attack.flags?.spycraft2?.npcDefenseReopening?.token !== token)
+      throw new Refusal(loc`This reopening was stopped or taken over. Check the attack card before going on.`);
+  };
   // 1. Mark the attack, under the same locks that reserve its damage.
   const reserved = await queueResources(
     [npc, attacker],
     async () => {
       const check = attack.flags?.spycraft2;
       assertEligible(check);
-      if (!check.npcDefenseReopening)
-        await attack.update({ "flags.spycraft2.npcDefenseReopening": { by: game.user.id, reason } });
+      await attack.update(
+        check.npcDefenseReopening
+          ? { "flags.spycraft2.npcDefenseReopening.token": token }
+          : { "flags.spycraft2.npcDefenseReopening": { by: game.user.id, reason, token } }
+      );
       return true;
     },
     { messages: [attack] }
@@ -603,6 +616,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       return null;
     }
   }
+  assertStillReopening();
   // 3. Gunplay: withdraw the Count change and free its trigger, so finalizing as a hit again gives it afresh. These
   // run outside queueResources so nested actor transactions cannot deadlock.
   if (gunplayKey()) {
@@ -620,6 +634,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     [npc, attacker],
     async () => {
       const check = attack.flags?.spycraft2;
+      assertStillReopening();
       assertEligible(check);
       assertGunplayWithdrawn();
       const reopened = reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason });

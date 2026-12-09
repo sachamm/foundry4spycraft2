@@ -1081,6 +1081,23 @@ test("reopening returns this roll's weapon effects to the pending outcome, and p
   assert.equal(restoredWeapon, 1);
 });
 
+test("keeping the hit while a reopening is still running stops that reopening", async () => {
+  const ctx = await finalizedHit({ flatFooted: true });
+  const create = ctx.npc.createEmbeddedDocuments;
+  ctx.npc.createEmbeddedDocuments = async function (...args) {
+    // The GC keeps the hit while flat-footed is being put back.
+    await cancelNpcHitDefenseReopening(ctx.attack);
+    return create.apply(this, args);
+  };
+  await assert.rejects(
+    reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }),
+    /stopped or taken over/
+  );
+  assert.ok(ctx.attack.flags.spycraft2.gcPostHitDefense, "the finalized hit stands");
+  assert.equal(ctx.attack.flags.spycraft2.npcDefensePending, undefined);
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined);
+});
+
 test("reopening frees an undone Gunplay Count claim and warns when one was reviewed by hand", async () => {
   for (const state of ["undone", "reviewed"]) {
     const ctx = await finalizedHit();
