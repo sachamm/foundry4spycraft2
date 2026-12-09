@@ -1,6 +1,7 @@
 import { isLeadGM } from "./writers.mjs";
 import { loc } from "./i18n.mjs";
 import { systemDialog } from "./apps/dialog-theme.mjs";
+import { optionsMarkup } from "./dialog-fields.mjs";
 import { GC_TABLE_CATALOG } from "./data/gc-table-catalog.mjs";
 const SYSTEM = "spycraft2";
 const PACK = "spycraft2.gc-tables";
@@ -82,7 +83,20 @@ export function inputRollTableClass(Base) {
       const input = await systemDialog.input({
         window: { title: loc`The Table of Ouch` },
         rejectClose: false,
-        content: `<div class="spycraft2-roll-options"><p>${loc`Use after a valid critical-injury trigger. This draw posts the result without changing an actor. For tracked injuries, use the actor's injury workflow.`}</p><label>${loc`Damage suffered`} <input name="damage" type="number" min="0" step="1" required /></label><label>${loc`Injury die`} <select name="die"><option value="20">${loc`Normal: d20`}</option><option value="10">${loc`Guts applies: d10`}</option></select></label></div>`
+        content: optionsMarkup({
+          intro: loc`Use after a valid critical-injury trigger. This draw posts the result without changing an actor. For tracked injuries, use the actor's injury workflow.`,
+          fields: [
+            { number: "damage", label: loc`Damage suffered`, min: 0, step: 1, required: true },
+            {
+              select: "die",
+              label: loc`Injury die`,
+              options: [
+                ["20", loc`Normal: d20`],
+                ["10", loc`Guts applies: d10`]
+              ]
+            }
+          ]
+        })
       });
       // The v14 sheet reads roll.total even with no results. Zero is outside this table and uses no RNG.
       if (!input) return { roll: await new Roll("0").evaluate(), results: [] };

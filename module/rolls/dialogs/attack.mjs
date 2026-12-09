@@ -5,6 +5,7 @@
  * target (30) and the attack action (50) parts are registered by the app modules that own those fields.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
+import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { loc } from "../../i18n.mjs";
 
 /** A weapon with a range increment, whose attack takes a range modifier when the distance is known. */
@@ -16,7 +17,17 @@ const parts = [
   [
     40,
     ({ actor }) =>
-      `<label><input type="checkbox" name="targetFlanked" /> ${loc`I am flanking this opponent with this attack, satisfying the applicable position, ready-weapon and Reach/CQB requirements (p.341)`}</label><label><input type="checkbox" name="targetPinnedAdjacent" /> ${loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)`}</label>${actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter") ? `<label><input type="checkbox" name="targetAnimal" /> ${loc`This attack targets an animal (Scout Game Hunter, p.43)`}</label>` : ""}`
+      fieldsMarkup([
+        {
+          check: "targetFlanked",
+          label: loc`I am flanking this opponent with this attack, satisfying the applicable position, ready-weapon and Reach/CQB requirements (p.341)`
+        },
+        { check: "targetPinnedAdjacent", label: loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)` },
+        actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter") && {
+          check: "targetAnimal",
+          label: loc`This attack targets an animal (Scout Game Hunter, p.43)`
+        }
+      ])
   ],
   [
     60,

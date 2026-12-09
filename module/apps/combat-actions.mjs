@@ -79,14 +79,36 @@ export function fireActionContent(preview, item, actor = null) {
       : counted
         ? counted.loaded
         : (known ?? parseAmmunitionCode(item?.system?.ammo)?.capacity ?? "");
-  const option = (value, label, show = true) => (show ? `<option value="${value}">${label}</option>` : "");
   return fieldsMarkup([
     raw(`<fieldset class="spycraft2-fire-action"><legend>`),
     raw(loc`Fire action`),
     raw(`</legend>`),
-    raw(
-      `<label>${loc`Action`} <select name="fireAction">${option("", loc`One attack, as declared above`)}${option("burst", loc`Burst — Burst mode, 3 shots, error +1 (a Standard Attack)`, modes.includes("burst"))}${option("twoShotBurst", loc`Two-Shot Burst — Single-Shot or Burst mode, 2 shots, at most 2 hits (Autofire Basics)`, (modes.includes("single") || modes.includes("burst")) && actor?.system?.activeFeatNames?.includes("Autofire Basics") === true)}${option("autofire", loc`Autofire — Full Auto, 3 shots a volley, –1 a volley, error +2`, modes.includes("auto"))}${option("strafe", loc`Strafe — Full Auto, 3 shots a square, recoil doubled, error +2`, modes.includes("auto"))}${option("coverFire", loc`Cover Fire — 5 shots, the target saves (no attack check)`)}${option("suppressiveFire", loc`Suppressive Fire — 5 shots at an empty square (no attack check)`)}${option("suppressiveFinal", loc`Final attack from Suppressive Fire — 1 shot, –4`)}</select></label>`
-    ),
+    {
+      select: "fireAction",
+      label: loc`Action`,
+      options: [
+        ["", loc`One attack, as declared above`],
+        ...(modes.includes("burst") ? [["burst", loc`Burst — Burst mode, 3 shots, error +1 (a Standard Attack)`]] : []),
+        ...((modes.includes("single") || modes.includes("burst")) &&
+        actor?.system?.activeFeatNames?.includes("Autofire Basics") === true
+          ? [
+              [
+                "twoShotBurst",
+                loc`Two-Shot Burst — Single-Shot or Burst mode, 2 shots, at most 2 hits (Autofire Basics)`
+              ]
+            ]
+          : []),
+        ...(modes.includes("auto")
+          ? [
+              ["autofire", loc`Autofire — Full Auto, 3 shots a volley, –1 a volley, error +2`],
+              ["strafe", loc`Strafe — Full Auto, 3 shots a square, recoil doubled, error +2`]
+            ]
+          : []),
+        ["coverFire", loc`Cover Fire — 5 shots, the target saves (no attack check)`],
+        ["suppressiveFire", loc`Suppressive Fire — 5 shots at an empty square (no attack check)`],
+        ["suppressiveFinal", loc`Final attack from Suppressive Fire — 1 shot, –4`]
+      ]
+    },
     { number: "fireCount", label: loc`Volleys (Autofire) or squares (Strafe)`, min: 1, max: 100, step: 1, value: 1 },
     raw(
       `<label>${loc`Shots left in the weapon`} <input type="number" name="shotsRemaining" min="0" step="1" value="${capacity}"${known !== null || counted || weaponHasUnlimitedAmmunition(item) ? " readonly" : ""} /></label>`
@@ -105,14 +127,21 @@ export function fireActionContent(preview, item, actor = null) {
 
 /** Steel Rain's hurled-weapon fire actions: the Burst trick, Cover Fire and Suppressive Fire. */
 function steelRainContent() {
-  const option = (value, label) => `<option value="${value}">${label}</option>`;
   return fieldsMarkup([
     raw(`<fieldset class="spycraft2-fire-action"><legend>`),
     raw(loc`Fire action (Steel Rain)`),
     raw(`</legend>`),
-    raw(
-      `<label>${loc`Action`} <select name="fireAction">${option("", loc`One attack, as declared above`)}${option("burst", loc`Burst — 3 hurled weapons, error +1 (a Standard Attack)`)}${option("coverFire", loc`Cover Fire — 5 hurled weapons, the target saves (no attack check)`)}${option("suppressiveFire", loc`Suppressive Fire — 5 hurled weapons at an empty square (no attack check)`)}${option("suppressiveFinal", loc`Final attack from Suppressive Fire — 1 hurled weapon, –4`)}</select></label>`
-    ),
+    {
+      select: "fireAction",
+      label: loc`Action`,
+      options: [
+        ["", loc`One attack, as declared above`],
+        ["burst", loc`Burst — 3 hurled weapons, error +1 (a Standard Attack)`],
+        ["coverFire", loc`Cover Fire — 5 hurled weapons, the target saves (no attack check)`],
+        ["suppressiveFire", loc`Suppressive Fire — 5 hurled weapons at an empty square (no attack check)`],
+        ["suppressiveFinal", loc`Final attack from Suppressive Fire — 1 hurled weapon, –4`]
+      ]
+    },
     { number: "shotsRemaining", label: loc`Hurled weapons of this kind on you`, min: 0, step: 1 },
     raw(`<p class="hint">`),
     raw(loc`Each “shot” is one hurled weapon thrown. They are not deducted for you (p.182).`),
@@ -270,7 +299,31 @@ export async function coverFire(actor, item, input = {}) {
       const reason = coverFireTargetIssue(actor, item, target, values, { requireFacts: true });
       return reason ? { reason, field: "distanceFeet" } : true;
     },
-    content: `<div class="spycraft2-roll-options"><p>${input.halfAction ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.` : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`}</p><label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Not listed — the GC rolls the save`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Distance to this opponent (ft.)`} <input name="distanceFeet" type="number" min="0" value="${selected === input.targetActorUuid && Number.isFinite(Number(input.distanceFeet)) ? esc(input.distanceFeet) : ""}" required /></label><label><input type="checkbox" name="targetNotInMelee" data-sc2-choice /> ${loc`Opponent is not in melee (when no map measurement is available)`}</label></div>`
+    content: optionsMarkup({
+      intro: input.halfAction
+        ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`
+        : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`,
+      fields: [
+        {
+          select: "targetActorUuid",
+          label: loc`Opponent`,
+          blank: loc`Not listed — the GC rolls the save`,
+          selected,
+          options: targets.map(a => [a.uuid, a.name])
+        },
+        {
+          number: "distanceFeet",
+          label: loc`Distance to this opponent (ft.)`,
+          min: 0,
+          value:
+            selected === input.targetActorUuid && Number.isFinite(Number(input.distanceFeet)) ? input.distanceFeet : "",
+          required: true
+        },
+        raw(
+          `<label><input type="checkbox" name="targetNotInMelee" data-sc2-choice /> ${loc`Opponent is not in melee (when no map measurement is available)`}</label>`
+        )
+      ]
+    })
   });
   if (!chosen) return null;
   const target = chosen.targetActorUuid ? await fromUuid(chosen.targetActorUuid) : null;
