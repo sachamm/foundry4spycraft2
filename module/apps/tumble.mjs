@@ -21,11 +21,6 @@ export function tumblePathContent(key) {
     },
     { number: "tumbleOccupiedSquares", label: loc`Enemy-occupied squares in the path`, min: 0, step: 1, value: 0 },
     {
-      check: "tumbleRouteConfirmed",
-      label: loc`The GC confirms these counts, suppressive-fire squares, movement costs and an otherwise legal half action ending in an unoccupied square`,
-      agreed: true
-    },
-    {
       note: loc`The card gives the DC, error increase and movement allowance. Extra movement on a threat or critical needs its outcome; the rest is settled separately.`
     },
     raw(`</details>`)

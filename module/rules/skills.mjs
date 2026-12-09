@@ -100,8 +100,7 @@ const TUMBLE = Object.freeze({
   tumbleCircumstances: false,
   tumbleDistanceFeet: 0,
   tumbleAdjacentEnemySquares: 0,
-  tumbleOccupiedSquares: 0,
-  tumbleRouteConfirmed: false
+  tumbleOccupiedSquares: 0
 });
 const FALL = Object.freeze({
   fallDeclared: false,
