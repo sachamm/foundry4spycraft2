@@ -291,6 +291,59 @@ test("dynamic Grapple cooperation records opening/joined participation and Size-
   assert.match(cooperativeContent("athletics", actor), /cooperativeGrappleMax/);
 });
 
+// Sacha's ruling (2026-12-09, #234): for a mixed-Size group the GC sets the limit each time; nothing is enforced
+// beyond the largest Size row (8 participants).
+test("a mixed-Size grapple group counts the helpers the GC allows, from 1 to 7", () => {
+  const actor = { uuid: "Actor.leader", system: {} };
+  const named = cooperativeChecks("athletics", actor).find(c => c.id === "grapple");
+  const fields = {
+    check: "grapple",
+    cooperativeRole: "leader",
+    cooperativeGrappleMax: "gc",
+    cooperativeGrappleGcMax: "5",
+    cooperativeGrappleMode: "joined",
+    cooperativeGrappleConfirmed: true
+  };
+  const leader = cooperativeInput(fields, { actor, key: "athletics" }).cooperative;
+  assert.equal(leader.max, 5);
+  assert.equal(leader.grappleLimit, "gc");
+  for (const value of ["0", "8", "2.5", ""])
+    assert.throws(
+      () => cooperativeInput({ ...fields, cooperativeGrappleGcMax: value }, { actor, key: "athletics" }),
+      /helpers the GC allows/
+    );
+  // A solo roll ignores a half-filled GC limit.
+  assert.equal(
+    cooperativeInput({ ...fields, cooperativeRole: "", cooperativeGrappleGcMax: "9" }, { actor, key: "athletics" }),
+    null
+  );
+  // A Size row still allows only its own limit.
+  assert.throws(
+    () =>
+      validateCooperative({ role: "leader", max: 5, grappleMode: "joined", grappleConfirmed: true }, { check: named }),
+    /Confirm a simultaneous/
+  );
+  const source = message("GL", "Leader", {
+    actorUuid: actor.uuid,
+    checkKind: "skill",
+    skillKey: "athletics",
+    checkId: "grapple",
+    effectiveTotal: 30,
+    cooperative: leader
+  });
+  globalThis.game = { messages: Object.assign([source], { get: id => (id === "GL" ? source : null) }) };
+  const helper = cooperativeInput(
+    { check: "grapple", cooperativeRole: "helper", cooperativeLeader: "GL", cooperativeGrappleConfirmed: true },
+    { actor: { uuid: "Actor.helper", system: {} }, key: "athletics" }
+  ).cooperative;
+  assert.equal(helper.max, 5);
+  assert.equal(helper.grappleLimit, "gc");
+  const content = cooperativeContent("athletics", actor);
+  assert.match(content, /value="gc"/);
+  assert.match(content, /name="cooperativeGrappleGcMax" type="number" \/>/, "no browser limits on the GC's number");
+  assert.match(content, /data-when="cooperativeGrappleMax=gc"/);
+});
+
 test("the grapple tally counts each helper once and refuses an over-cap or mismatched group", async () => {
   const actor = { uuid: "Actor.leader", system: {} },
     coop = { role: "leader", setDC: false, max: 1, grappleConfirmed: true, grappleMode: "joined", priorSynergy: 0 };
@@ -466,4 +519,59 @@ test("the pipeline records the role and offers the tally on a leader's check", (
       .filter(c => c.id === "cooperativeControl").length,
     0
   );
+});
+
+test("a mixed-Size tally counts up to the GC's number and refuses one more", async () => {
+  const actor = { uuid: "Actor.leader", system: {} },
+    coop = { role: "leader", setDC: false, max: 2, grappleLimit: "gc", grappleConfirmed: true, grappleMode: "joined" };
+  const source = message("GL", "Leader", {
+    actorUuid: actor.uuid,
+    checkKind: "skill",
+    skillKey: "athletics",
+    checkId: "grapple",
+    rawTotal: 20,
+    effectiveTotal: 20,
+    naturalDie: 10,
+    cap: 40,
+    threat: 20,
+    cooperative: coop
+  });
+  const helper = uuid =>
+    message(uuid, uuid, {
+      actorUuid: `Actor.${uuid}`,
+      checkKind: "skill",
+      skillKey: "athletics",
+      checkId: "grapple",
+      effectiveTotal: 20,
+      cooperative: {
+        role: "helper",
+        leaderId: "GL",
+        dc: 15,
+        max: 2,
+        grappleLimit: "gc",
+        grappleMode: "joined",
+        grappleConfirmed: true
+      }
+    });
+  const warnings = [],
+    priorUI = globalThis.ui;
+  globalThis.ui = { notifications: { warn: text => warnings.push(text) } };
+  globalThis.fromUuidSync = () => actor;
+  game.messages = [source, helper("H1"), helper("H2")];
+  try {
+    await applyHelpers(source);
+    assert.equal(source.flags.spycraft2.effectiveTotal, 22);
+    game.messages.push(helper("H3"));
+    await applyHelpers(source);
+    assert.equal(source.flags.spycraft2.effectiveTotal, 22);
+    assert.match(warnings.at(-1), /Size limit/);
+    // A helper that rolled under a fixed Size row does not count toward the GC's limit.
+    game.messages.pop();
+    delete game.messages[2].flags.spycraft2.cooperative.grappleLimit;
+    warnings.length = 0;
+    await applyHelpers(source);
+    assert.match(warnings.at(-1), /Size limit/);
+  } finally {
+    globalThis.ui = priorUI;
+  }
 });

@@ -24,16 +24,18 @@
   grid-column: 2;
   grid-row: 2;
 }
-/* The agent's tabs: one row of equal, compact tabs (the shared look is in components.css). */
+/* The agent's tabs: one row of equal, compact tabs (the shared look is in components.css). They sit at the
+   28px compact floor of the style guide (5.5) and keep 13px text, so the bar gives its height back to the tab body. */
 .spycraft2.sheet.agent .sheet-tabs {
-  padding: 3px 0;
-  margin: 4px 0;
-  gap: 4px;
+  padding: 0;
+  margin: 2px 0;
+  gap: 2px;
 }
 .spycraft2.sheet.agent .sheet-tabs a {
   flex: 1;
-  min-height: var(--sc2-control);
-  padding: 3px 8px;
+  min-height: var(--sc2-control-compact);
+  padding: 2px 8px;
+  font-size: var(--sc2-text-s);
   text-align: center;
 }
 .spycraft2.sheet.agent .window-content > .tab {

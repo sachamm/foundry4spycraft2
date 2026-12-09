@@ -154,9 +154,17 @@ export function validateCooperative(cooperative, { check, checkMethod = "roll", 
   if (checkMethod !== "roll") throw new Refusal(loc`Nobody takes 10 or 20 in a cooperative check (p.91).`);
   if (
     check?.id === "grapple" &&
+    cooperative.grappleLimit === "gc" &&
+    !(Number.isInteger(cooperative.max) && cooperative.max >= 1 && cooperative.max <= 7)
+  )
+    throw new Refusal(loc`Enter the number of helpers the GC allows for this mixed-Size group, from 1 to 7.`);
+  if (
+    check?.id === "grapple" &&
     (cooperative.grappleConfirmed !== true ||
       !["opening", "joined"].includes(cooperative.grappleMode) ||
-      ![1, 3, 7].includes(cooperative.max) ||
+      !(cooperative.grappleLimit === "gc"
+        ? Number.isInteger(cooperative.max) && cooperative.max >= 1 && cooperative.max <= 7
+        : [1, 3, 7].includes(cooperative.max)) ||
       cooperative.setDC === true)
   )
     throw new Refusal(

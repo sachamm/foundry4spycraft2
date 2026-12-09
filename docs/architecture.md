@@ -127,12 +127,9 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   signed in across multiple browsers or active-GM authority changes mid-action. Per-actor item locks persist on the
   character document, work without an active GM, avoid separate client lock tables, and are covered by
   `registerLockRecovery`.
-- **Keep the current agent sheet tab sizing rather than shrinking tabs further** (CSS-14 half, `#249`).
-  `SpycraftAgentSheet.TABS.primary` (`module/sheets/actor-sheet.mjs`) renders five top-level tabs (Play, Skills, Gear,
-  Abilities, Dossier). Although shared `.spycraft2.application .sheet-tabs a` rules (`styles/components.css`) set
-  `min-height: 40px` and `padding: 6px 10px`, the more specific `.spycraft2.sheet.agent .sheet-tabs a` rules in
-  `styles/retro.css` already override agent tabs to `min-height: 32px` and `padding: 3px 8px` at `14px` text. That is
-  already below the 36px `--sc2-control` standard height in `docs/ui-style-guide.md` §5.5 and leaves only 4px above the
-  28px interactive floor. Shrinking the agent tabs further would violate the B-089 target-size constraint or the 13px
-  minimum text size (`--sc2-text-s`); leave any future tab-height harmonization or duplicate-selector cleanup to B-089
-  (`#231`) and B-165 (`#233`) with live Foundry visual verification.
+- **Agent sheet tabs sit at the 28px compact floor** (CSS-14 half, `#249`).
+  The five top-level agent tabs (Play, Skills, Gear, Abilities, Dossier) use `--sc2-control-compact` (28px) with 13px
+  (`--sc2-text-s`) text, and the tab bar has no padding of its own (`styles/sheet-agent.css`), so the bar returns about
+  10px to the tab body. 28px is the style guide's floor for in-row controls (5.5) and above the 24px WCAG 2.2 AA
+  minimum, so the B-089 target sizes hold. Other sheets keep the shared 40px tabs in `styles/components.css`.
+  `tools/tests/agent-ux.spec.mjs` checks the height stays from 28px to under 31px and the text at 13px.
