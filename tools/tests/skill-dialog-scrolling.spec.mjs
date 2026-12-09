@@ -1026,7 +1026,7 @@ test("combat persuasion side assignments remain reachable with a large cast at 7
     await render(page, 720);
     await page.locator('[name="action"]').selectOption("roll");
     await page.locator('[name="side_19"]').fill("Other side");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
