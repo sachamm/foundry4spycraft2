@@ -1,7 +1,7 @@
 import { actorPrompt } from "./prompts.mjs";
+import { actorWorkflow } from "./workflows.mjs";
 /** Career levels, vitality, granted feats and prerequisite checks. */
 import { refuse, refuseStep } from "../../error-notices.mjs";
-import { rollCareerVitality } from "../../apps/vitality.mjs";
 import { deferredSkillDeadline } from "../../rules/deferred-skills.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { featAcquisition, captureFeatAcquisition, historicalFeatEligibility } from "../../rules/feat-acquisition.mjs";
@@ -634,7 +634,7 @@ export const ActorProgression = Base =>
      * @param {number} index  zero-based index into the level progression (level 1 is always the maximum)
      */
     rollVitality(index) {
-      return rollCareerVitality(this, index);
+      return actorWorkflow("rollCareerVitality", this, index);
     }
 
     /** Remove the most recent career level. Deletes the class item when no levels remain. */

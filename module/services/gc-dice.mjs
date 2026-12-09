@@ -294,7 +294,7 @@ export function spendGCDice(count, perform, { purpose = "Critical activation", m
         await writePool(refund);
       } catch (refundError) {
         await holdPayment(review, loc`Refund could not be confirmed: ${refundError.message}`);
-        throw new AggregateError([error, refundError], loc`GC payment needs review.`);
+        throw new AggregateError([error, refundError], loc`GC payment needs review.`, { cause: refundError });
       }
       throw error;
     }
@@ -389,7 +389,7 @@ export async function recordGCHint(options = {}) {
           await writePool(restored);
         } catch (rollback) {
           await holdPayment(receipt, loc`Hint credit restoration could not be confirmed.`);
-          throw new AggregateError([error, rollback], loc`The GC hint needs review.`);
+          throw new AggregateError([error, rollback], loc`The GC hint needs review.`, { cause: rollback });
         }
         throw error;
       }

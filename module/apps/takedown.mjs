@@ -141,7 +141,8 @@ export async function rollTakedown(actor, input = {}) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`The takedown save needs GC review; preserve any posted result before retrying.`
+        loc`The takedown save needs GC review; preserve any posted result before retrying.`,
+        { cause: cleanup }
       );
     }
     if (save) return save;

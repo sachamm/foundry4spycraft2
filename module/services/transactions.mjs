@@ -100,7 +100,8 @@ export async function payLockedActionDice(actor, count, perform) {
       // Keep the original failure visible: losing it behind the refund error hides why the spend failed.
       throw new AggregateError(
         [error, refundError],
-        loc`${error?.message ?? error} The ${count} ${countNoun(count, loc`action die`, loc`action dice`)} spent ${count === 1 ? loc`was` : loc`were`} not refunded; restore ${count === 1 ? loc`it` : loc`them`} by hand.`
+        loc`${error?.message ?? error} The ${count} ${countNoun(count, loc`action die`, loc`action dice`)} spent ${count === 1 ? loc`was` : loc`were`} not refunded; restore ${count === 1 ? loc`it` : loc`them`} by hand.`,
+        { cause: refundError }
       );
     }
     throw error;

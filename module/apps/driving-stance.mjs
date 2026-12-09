@@ -158,7 +158,8 @@ export async function settleDrivingStance(actor, reference, input = {}) {
     } catch (cleanup) {
       throw new AggregateError(
         [error, cleanup],
-        loc`Driving Stance needs GC review; inspect the existing result before retrying.`
+        loc`Driving Stance needs GC review; inspect the existing result before retrying.`,
+        { cause: cleanup }
       );
     }
     if (receipt) return receipt;

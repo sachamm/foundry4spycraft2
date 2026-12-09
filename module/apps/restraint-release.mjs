@@ -195,7 +195,8 @@ export async function applyRestraintEscape(actor, message, options = {}) {
           });
           throw new AggregateError(
             [error, ...failures],
-            loc`The grapple release needs GC review before further actions.`
+            loc`The grapple release needs GC review before further actions.`,
+            { cause: error }
           );
         }
         throw error;
