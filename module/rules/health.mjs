@@ -5,6 +5,7 @@ import { shakenRules } from "./shaken.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { attributeCollapsePlan, attributeActionBlock } from "./attributes.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /**
  * Player/special character thresholds, p.331 and Table 5.13, p.349. Death is based on –10, not Constitution. Small
  * and smaller Sizes die sooner (Small −7, Tiny −5, Diminutive −4, …); the table gives larger Sizes no other number.
@@ -47,13 +48,13 @@ export function healingPlan(system, { vitalityDice = 0, woundDice = 0, inCombat 
 }
 export function healingResult(system, plan, dieResults = []) {
   if (dieResults.length !== plan.vitalityDice || dieResults.some(value => !Number.isFinite(value)))
-    throw new Error(loc`One result is required for each vitality healing die.`);
+    throw new Refusal(loc`One result is required for each vitality healing die.`);
   const bonuses = plan.vitalityBonuses;
   if (
     bonuses !== undefined &&
     (!Array.isArray(bonuses) || bonuses.length !== dieResults.length || bonuses.some(n => !Number.isFinite(n)))
   )
-    throw new Error(loc`One modifier is required for each selected vitality healing die.`);
+    throw new Refusal(loc`One modifier is required for each selected vitality healing die.`);
   const vitalityGain = Math.max(
       0,
       dieResults.reduce((sum, value, i) => sum + value + (bonuses?.[i] ?? plan.bonus), 0)
@@ -329,16 +330,16 @@ export function noFearPlan(system, combat) {
 export function recoveryRatePlan(system, { treatment = "none", interest = false, poorForaging = false } = {}) {
   const treatmentRates = { none: 1, success: 2, threat: 3, criticalSuccess: 5, error: 0 };
   if (typeof treatment !== "string" || !Object.hasOwn(treatmentRates, treatment))
-    throw new Error(loc`Choose a resolved Treatment outcome for the current day.`);
+    throw new Refusal(loc`Choose a resolved Treatment outcome for the current day.`);
   if (interest !== true && interest !== false)
-    throw new Error(loc`Confirm whether at least one hour is spent indulging in Interests.`);
+    throw new Refusal(loc`Confirm whether at least one hour is spent indulging in Interests.`);
   if (poorForaging !== true && poorForaging !== false)
-    throw new Error(loc`Confirm the current day’s failed Foraging outcome.`);
+    throw new Refusal(loc`Confirm the current day’s failed Foraging outcome.`);
   const quickHealer = system.activeFeatNames?.includes("Quick Healer") === true,
     timeMultiplier = quickHealer ? 0.5 : 1;
   const level = system.level ?? 0;
   if (!Number.isSafeInteger(level) || level < 0 || level > 20)
-    throw new Error(loc`Review the character’s Career Level before calculating recovery rates.`);
+    throw new Refusal(loc`Review the character’s Career Level before calculating recovery rates.`);
   const fastHealing = (system.originEffects ?? []).some(e => e.qualityKey === "fastHealing");
   const naturalMultiplier =
       treatment === "error" ? 0 : treatmentRates[treatment] + (fastHealing ? 1 : 0) - (poorForaging ? 0.5 : 0),

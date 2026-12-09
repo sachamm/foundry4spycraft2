@@ -3,6 +3,7 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { feintAttackTarget } from "./feint-bonus.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** All-out Attack, p.176: choose before the melee attack, not at damage time. */
 export function meleeTradeoffPlan(
   system,
@@ -11,7 +12,7 @@ export function meleeTradeoffPlan(
 ) {
   if (penalty === 0) return null;
   if (!Number.isSafeInteger(penalty) || penalty < 0)
-    throw Error(loc`Choose a nonnegative whole All-out Attack penalty before rolling.`);
+    throw new Refusal(loc`Choose a nonnegative whole All-out Attack penalty before rolling.`);
   const maximum = (system.abilities?.str?.mod ?? NaN) + 2;
   if (
     !system.activeFeatNames?.includes("All-out Attack") ||
@@ -20,7 +21,7 @@ export function meleeTradeoffPlan(
     !Number.isFinite(maximum) ||
     penalty > maximum
   )
-    throw Error(
+    throw new Refusal(
       loc`All-out Attack requires its earned feat, a melee attack and a penalty no greater than Strength modifier +2.`
     );
   const target = tradeoffTarget({ targetUuid, targetName, targetConfirmed });
@@ -43,7 +44,7 @@ export function validateMeleeTradeoffProof(
   if (!proof) return;
   const item = actor.items?.get?.(proof.weaponId) ?? [...(actor.items ?? [])].find(i => i.id === proof.weaponId);
   if (checkKind !== "attack" || !item || item.type !== "weapon" || item.uuid !== weaponUuid)
-    throw Error(loc`The All-out Attack weapon changed.`);
+    throw new Refusal(loc`The All-out Attack weapon changed.`);
   ownedWeaponTraining(actor, proof, { checkKind, weaponUuid, weaponProficiency, attackContext });
   if (rerollOf) {
     const c = globalThis.fromUuidSync?.(rerollOf)?.flags?.spycraft2;
@@ -55,7 +56,7 @@ export function validateMeleeTradeoffProof(
       c.superseded ||
       stable(c.attackContext?.meleeTradeoff) !== stable(proof)
     )
-      throw Error(loc`Use the original owned All-out Attack for its replacement.`);
+      throw new Refusal(loc`Use the original owned All-out Attack for its replacement.`);
     return;
   }
   const targetUuid =
@@ -79,14 +80,14 @@ export function validateMeleeTradeoffProof(
       }
     );
   if (stable(p) !== stable(proof))
-    throw Error(loc`The All-out Attack choice, target, Strength or qualified source changed before posting.`);
+    throw new Refusal(loc`The All-out Attack choice, target, Strength or qualified source changed before posting.`);
 }
 
 export function tradeoffTarget({ targetUuid = null, targetName = "", targetConfirmed = false } = {}) {
   let manualTargetName;
   if (typeof targetUuid !== "string" || !targetUuid) {
     if (typeof targetName !== "string" || !targetName.trim() || targetName.length > 200 || targetConfirmed !== true)
-      throw Error(
+      throw new Refusal(
         loc`Choose the target, or name the unrecorded target and obtain GC confirmation before making this attack.`
       );
     manualTargetName = targetName.trim();
@@ -120,7 +121,7 @@ rollPipeline.register({
     try {
       const manual = options.characterTarget?.source === "gcManual" ? options.characterTarget : null;
       if (manual && options.allOutTargetName?.trim() && manual.name !== options.allOutTargetName.trim())
-        throw Error(loc`Use the same named target for this attack’s classification and All-out Attack.`);
+        throw new Refusal(loc`Use the same named target for this attack’s classification and All-out Attack.`);
       plan = meleeTradeoffPlan(system, weapon, {
         penalty: options.allOutPenalty ?? 0,
         ranged,

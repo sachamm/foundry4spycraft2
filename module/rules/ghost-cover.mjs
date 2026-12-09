@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Ghost Mastery/Supremacy p.195; current opponent-specific invisibility, p.342.
  * A read-only circumstance plan, not a hidden-state/round/attack lifecycle controller.
  */
@@ -19,7 +20,7 @@ export function ghostCoverPlan(
 ) {
   if (declared === false) return null;
   if (declared !== true || confirmed !== true)
-    throw new Error(
+    throw new Refusal(
       loc`Confirm the Ghost character’s current hidden state, scenery cover and uninterrupted invisibility circumstances with the GC.`
     );
   const uuid = v => typeof v === "string" && /^Actor\.[A-Za-z0-9_-]+$/.test(v),
@@ -31,7 +32,7 @@ export function ghostCoverPlan(
     !name(actorName) ||
     !name(opponentName)
   )
-    throw new Error(loc`Choose distinct Ghost and opponent characters.`);
+    throw new Refusal(loc`Choose distinct Ghost and opponent characters.`);
   if (
     !system ||
     typeof system !== "object" ||
@@ -39,13 +40,14 @@ export function ghostCoverPlan(
     !Array.isArray(system.activeFeatNames) ||
     system.activeFeatNames.some(n => typeof n !== "string" || !n.trim())
   )
-    throw new Error(loc`Review the Ghost character’s current qualified feat sources.`);
+    throw new Refusal(loc`Review the Ghost character’s current qualified feat sources.`);
   const sources = ["Ghost Mastery", "Ghost Supremacy"].filter(n => system.activeFeatNames.includes(n));
-  if (!sources.length) throw new Error(loc`The selected character needs current qualified Ghost Mastery or Supremacy.`);
+  if (!sources.length)
+    throw new Refusal(loc`The selected character needs current qualified Ghost Mastery or Supremacy.`);
   if (typeof hiddenFromOpponent !== "boolean")
-    throw new Error(loc`Declare whether the Ghost character is currently hidden from this opponent.`);
+    throw new Refusal(loc`Declare whether the Ghost character is currently hidden from this opponent.`);
   if (!Number.isSafeInteger(sceneryCover) || sceneryCover < 0 || sceneryCover > 4)
-    throw new Error(loc`Choose the scenery cover grade from 0 to 4; personal cover does not count.`);
+    throw new Refusal(loc`Choose the scenery cover grade from 0 to 4; personal cover does not count.`);
   if (
     typeof visibleMaterialPercent !== "number" ||
     !Number.isFinite(visibleMaterialPercent) ||
@@ -55,7 +57,9 @@ export function ghostCoverPlan(
     !Number.isFinite(disturbingMovementFeet) ||
     disturbingMovementFeet < 0
   )
-    throw new Error(loc`Enter visible-material coverage (0–100 percent) and nonnegative disturbing movement in feet.`);
+    throw new Refusal(
+      loc`Enter visible-material coverage (0–100 percent) and nonnegative disturbing movement in feet.`
+    );
   const requiredSceneryCover = sources.includes("Ghost Supremacy") ? 2 : 3;
   const lostToMaterial = visibleMaterialPercent >= 25,
     lostToDisturbance = disturbingMovementFeet > 5;
@@ -108,5 +112,5 @@ export function validateGhostCoverProof(system, proof, currentContext = proof?.c
     proof.context.declared !== true ||
     canonical(ghostCoverPlan(system, currentContext)) !== canonical(proof)
   )
-    throw new Error(loc`The Ghost cover source or confirmed circumstances changed. Open the preview again.`);
+    throw new Refusal(loc`The Ghost cover source or confirmed circumstances changed. Open the preview again.`);
 }
