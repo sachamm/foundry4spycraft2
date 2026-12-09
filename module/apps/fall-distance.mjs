@@ -14,7 +14,6 @@ export function fallDistanceContent(key) {
     { check: "fallDeclared", label: loc`Calculate this fall’s damage distance` },
     { number: "fallDistanceFeet", label: loc`Fall distance (ft.)`, min: 0, step: "any" },
     { check: "fallSoftSurface", label: loc`The landing surface is soft or yielding` },
-    { check: "fallConfirmed", label: loc`The GC confirms this fall and landing surface`, agreed: true },
     {
       note: loc`After the check, Resolve falling damage picks the surface or dive, records the landing and posts impact and stress cards. Apply each card with its own controls.`
     },

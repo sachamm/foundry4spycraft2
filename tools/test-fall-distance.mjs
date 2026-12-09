@@ -50,11 +50,9 @@ test("higher feats and unrelated defenses do not invent a distance reduction or 
   assert.deepEqual(p(s).reductions, []);
   assert.equal(p(s).actualDistanceFeet, 30);
 });
-test("strict finite distance, boolean surface and GC confirmation reject ambiguous declarations", () => {
+test("strict finite distance and boolean surface reject ambiguous declarations", () => {
   for (const patch of [
     { fallDeclared: "true" },
-    { fallConfirmed: false },
-    { fallConfirmed: "true" },
     { fallSoftSurface: "true" },
     ...[-1, NaN, Infinity, "30", null, Number.MAX_SAFE_INTEGER + 1].map(fallDistanceFeet => ({ fallDistanceFeet }))
   ])
@@ -68,10 +66,7 @@ test("disabled declarations ignore stale fields and never read hidden or malform
     }
   };
   assert.equal(plan(s), null);
-  assert.equal(
-    p(s, { fallDeclared: false, fallDistanceFeet: "old", fallSoftSurface: "true", fallConfirmed: "true" }),
-    null
-  );
+  assert.equal(p(s, { fallDeclared: false, fallDistanceFeet: "old", fallSoftSurface: "true" }), null);
   validate(s, null);
 });
 test("proof preserves the source and calculation, supports native key order, and never mutates actors or caller input", () => {

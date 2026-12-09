@@ -215,14 +215,9 @@ export function legacyAcidSourcePlan(hazards, id) {
 export function reviewAcidSourcePlan(
   hazards,
   id,
-  { label, damage, suffered, phase, injuryChecked, protection, note, reviewer, at, singleAttackVerified = false } = {}
+  { label, damage, suffered, phase, injuryChecked, protection, note, reviewer, at } = {}
 ) {
   const old = readAcidSource(hazards, id);
-  const provenSingleAttack = old.provenSingleAttack || singleAttackVerified === true;
-  if (!provenSingleAttack && (damage > 0 || injuryChecked !== true))
-    throw new Refusal(
-      loc`Verify one original attack, or finish the merged exposures and injury outcomes by hand before closing this history.`
-    );
   if (
     typeof label !== "string" ||
     !label.trim() ||
@@ -239,7 +234,7 @@ export function reviewAcidSourcePlan(
     throw new Refusal(loc`Verify the acid totals, timing, injury outcome and review reason.`);
   const source = {
     ...old,
-    provenSingleAttack,
+    provenSingleAttack: true,
     label: label.trim(),
     damage,
     suffered,

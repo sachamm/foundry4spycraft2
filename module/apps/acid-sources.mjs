@@ -183,11 +183,6 @@ export async function reviewAcidSource(actor, id) {
       raw(
         `<label><input type="checkbox" name="injuryChecked"${original.injuryChecked ? " checked" : ""} /> ${loc`This attack's injury save and effects are already resolved`}</label>`
       ),
-      {
-        check: "singleAttackVerified",
-        label: loc`The GC verified that any remaining acid belongs to one original attack`,
-        agreed: true
-      },
       raw(`<label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`)
     ])
   });
