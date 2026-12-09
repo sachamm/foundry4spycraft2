@@ -2191,7 +2191,7 @@ test("Silver Tongue victory, correction and mission-end recovery dialogs keep th
     await render(page, 768, content);
     await page.locator("[name=targetActorUuid]").selectOption(target.uuid);
     await page.locator("[name=conflictId]").fill("mission1-seduction1");
-    await page.locator("[name=victoryConfirmed]").check();
+    await expect(page.locator("[name=victoryConfirmed]")).toHaveCount(0);
     await page.locator("[name=sourceAtVictoryConfirmed]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     let b = await page.locator("#confirm").boundingBox();
@@ -2202,19 +2202,19 @@ test("Silver Tongue victory, correction and mission-end recovery dialogs keep th
       targetActorUuid: target.uuid,
       targetName: target.name,
       conflictId: "seduction1",
-      victoryConfirmed: true,
       sourceAtVictoryConfirmed: true,
       confirmedBy: "GC",
       worldTime: 126
     });
     source.flags = { spycraft2: { silverTongueVictories: { [p.record.id]: p.record } } };
-    for (const open of [
-      () => correctSilverTongueVictory(source, p.record.id),
-      () => recoverSilverTongueAtMissionEnd(target)
+    for (const [open, box] of [
+      [() => correctSilverTongueVictory(source, p.record.id), 1],
+      [() => recoverSilverTongueAtMissionEnd(target), 0]
     ]) {
       await open();
       await render(page, 768, content);
-      await page.locator("[name=confirmed]").check();
+      await expect(page.locator("[name=confirmed]")).toHaveCount(box);
+      if (box) await page.locator("[name=confirmed]").check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);

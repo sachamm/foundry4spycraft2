@@ -101,8 +101,7 @@ function fixture({ grade = "neutral", total = 30 } = {}) {
       return message;
     };
   }
-  const reserve = actor =>
-    reserveCombatPersuasion(npc, { combat, actor: actor ?? actors[0], assignments, confirmed: true });
+  const reserve = actor => reserveCombatPersuasion(npc, { combat, actor: actor ?? actors[0], assignments });
   const begin = async actor => {
     const claim = await reserve(actor);
     const message = await rollCombatPersuasion(npc, { combat, claimId: claim.id, roll });
@@ -338,7 +337,7 @@ test("changed claim identity during check closure cannot recruit the NPC", async
   await assert.rejects(settleCombatPersuasion(f.npc, message), /Impress/);
   assert.equal(f.record().winner, undefined);
 });
-test("PC targets, villains, unstarted combats and unconfirmed declarations cannot consume attempts", async () => {
+test("PC targets, villains, unstarted combats and non-GC users cannot consume attempts", async () => {
   for (const mutate of [
     f => {
       f.npc.type = "agent";
@@ -358,7 +357,5 @@ test("PC targets, villains, unstarted combats and unconfirmed declarations canno
     await assert.rejects(f.reserve());
     assert.equal(f.npc.flags.spycraft2, undefined);
   }
-  const f = fixture();
-  await assert.rejects(reserveCombatPersuasion(f.npc, { actor: f.actors[0], assignments: f.assignments }));
   assert.equal(persuasionKey("A.B"), "A%2EB");
 });

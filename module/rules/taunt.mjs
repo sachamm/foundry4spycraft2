@@ -46,14 +46,7 @@ export function tauntCheckPlan(
   system,
   key,
   check,
-  {
-    method = "roll",
-    tauntOpponentUuid = "",
-    tauntOpponentName = "",
-    tauntInRangeConfirmed = false,
-    tauntIncomingLegalConfirmed = false,
-    tauntCombat = null
-  } = {}
+  { method = "roll", tauntOpponentUuid = "", tauntOpponentName = "", tauntCombat = null } = {}
 ) {
   const role =
       key === "manipulate" && check?.id === "taunt"
@@ -79,10 +72,6 @@ export function tauntCheckPlan(
         ? loc`Take the Taunt attack action during your Initiative Count in a started combat.`
         : loc`Resist a Taunt in a started combat.`
     );
-  if (role === "attacker" && tauntInRangeConfirmed !== true)
-    return reject(loc`Confirm with the GC that the opponent is within your CQB Range and can hear you.`);
-  if (role === "defender" && tauntIncomingLegalConfirmed !== true)
-    return reject(loc`The GC must confirm this answers a legal incoming Taunt.`);
   const evidence = {
     version: 1,
     source: "Taunt",
@@ -115,8 +104,6 @@ export function validateTauntProof(system, proof, { checkKind, skillKey, checkId
       method: checkMethod,
       tauntOpponentUuid: proof.opponentUuid,
       tauntOpponentName: proof.opponentName,
-      tauntInRangeConfirmed: proof.inRangeConfirmed === true,
-      tauntIncomingLegalConfirmed: proof.incomingLegalConfirmed === true,
       tauntCombat: combat
     }
   );
@@ -255,8 +242,6 @@ rollPipeline.register({
       method,
       tauntOpponentUuid: input.tauntOpponentUuid ?? "",
       tauntOpponentName: input.tauntOpponentName ?? "",
-      tauntInRangeConfirmed: input.tauntInRangeConfirmed === true,
-      tauntIncomingLegalConfirmed: input.tauntIncomingLegalConfirmed === true,
       tauntCombat: input.tauntCombat ?? null
     });
     return skillPlanTerm("taunt", plan, { noteAt: 191, blockAt: 171 });
