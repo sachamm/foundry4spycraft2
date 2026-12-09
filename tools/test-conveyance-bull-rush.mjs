@@ -24,10 +24,6 @@ const clock = () => ({ id: "combat", started: true, round: 1, turn: 0, ownTurnIn
     conveyanceBullRushTargetThreatening: true,
     conveyanceBullRushOtherThreatAdjacency: false,
     conveyanceBullRushPassesOtherThreat: false,
-    conveyanceBullRushControlConfirmed: true,
-    conveyanceBullRushStatsConfirmed: true,
-    conveyanceBullRushRouteConfirmed: true,
-    conveyanceBullRushContactConfirmed: true,
     conveyanceBullRushFullActionConfirmed: true,
     conveyanceBullRushCombat: clock(),
     ...patch
@@ -113,10 +109,8 @@ test("chosen-target adjacency exception does not waive other opponents; control/
     { conveyanceBullRushTargetName: "" },
     { conveyanceBullRushSize: "unknown" },
     { conveyanceBullRushTargetSize: "unknown" },
-    ...["Control", "Stats", "Route", "Contact", "FullAction"].map(n => ({
-      ["conveyanceBullRush" + n + "Confirmed"]: false
-    })),
-    { conveyanceBullRushStatsConfirmed: "true" }
+    { conveyanceBullRushFullActionConfirmed: false },
+    { conveyanceBullRushFullActionConfirmed: "true" }
   ])
     assert.ok(p("drive", sys(), patch).blockedReason, JSON.stringify(patch));
 });

@@ -21,16 +21,6 @@ export function bullRushDefenseContent(key) {
     },
     { check: "bullRushOnFootConfirmed", label: loc`Both characters are on foot; this is the chosen target’s response` },
     {
-      check: "bullRushContactConfirmed",
-      label: loc`The rushing character has legally entered my square`,
-      agreed: true
-    },
-    {
-      check: "bullRushIncomingConfirmed",
-      label: loc`The GC confirms this legal incoming Bull Rush, participants and Size difference`,
-      agreed: true
-    },
-    {
       note: loc`Mounted, vehicle and intervening-character checks use their own rules. Opposed result, pushes, obstacles, damage and final attacks are settled separately.`
     },
     raw(`</details>`)

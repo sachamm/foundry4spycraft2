@@ -37,9 +37,6 @@ export function bullRushAttackPlan(
     bullRushAttackSizeDifference = null,
     bullRushAttackDistanceFeet = null,
     bullRushAttackOnFootConfirmed = false,
-    bullRushAttackRouteConfirmed = false,
-    bullRushAttackContactConfirmed = false,
-    bullRushAttackFullActionConfirmed = false,
     bullRushAttackTargetThreatening = false,
     bullRushAttackOtherThreatAdjacency = false,
     bullRushAttackPassesOtherThreat = false,
@@ -57,12 +54,7 @@ export function bullRushAttackPlan(
     typeof bullRushAttackOpponentName !== "string" ||
     !bullRushAttackOpponentName.trim() ||
     bullRushAttackOpponentName.trim().length > 200 ||
-    ![
-      bullRushAttackOnFootConfirmed,
-      bullRushAttackRouteConfirmed,
-      bullRushAttackContactConfirmed,
-      bullRushAttackFullActionConfirmed
-    ].every(v => v === true) ||
+    bullRushAttackOnFootConfirmed !== true ||
     ![bullRushAttackTargetThreatening, bullRushAttackOtherThreatAdjacency, bullRushAttackPassesOtherThreat].every(
       v => typeof v === "boolean"
     ) ||
@@ -70,7 +62,7 @@ export function bullRushAttackPlan(
     Math.abs(bullRushAttackSizeDifference) > 11
   )
     return reject(
-      loc`The GC must confirm the on-foot opponent, straight legal route/contact, full action, threatening adjacency and Size difference (your Size minus the target’s).`
+      loc`Name the opponent, confirm both of you are on foot and give threatening adjacency and the Size difference (your Size minus the target’s).`
     );
   if (bullRushAttackOtherThreatAdjacency || bullRushAttackPassesOtherThreat)
     return reject(
@@ -154,9 +146,6 @@ export function validateBullRushAttackProof(
       bullRushAttackSizeDifference: proof.sizeDifference,
       bullRushAttackDistanceFeet: proof.distanceFeet,
       bullRushAttackOnFootConfirmed: proof.onFootConfirmed,
-      bullRushAttackRouteConfirmed: proof.routeConfirmed,
-      bullRushAttackContactConfirmed: proof.contactConfirmed,
-      bullRushAttackFullActionConfirmed: proof.fullActionConfirmed,
       bullRushAttackTargetThreatening: proof.targetThreatening,
       bullRushAttackOtherThreatAdjacency: proof.otherThreatAdjacency,
       bullRushAttackPassesOtherThreat: proof.passesOtherThreat,
@@ -210,9 +199,6 @@ rollPipeline.register({
       bullRushAttackSizeDifference = null,
       bullRushAttackDistanceFeet = null,
       bullRushAttackOnFootConfirmed = false,
-      bullRushAttackRouteConfirmed = false,
-      bullRushAttackContactConfirmed = false,
-      bullRushAttackFullActionConfirmed = false,
       bullRushAttackTargetThreatening = false,
       bullRushAttackOtherThreatAdjacency = false,
       bullRushAttackPassesOtherThreat = false,
@@ -224,9 +210,6 @@ rollPipeline.register({
       bullRushAttackSizeDifference,
       bullRushAttackDistanceFeet,
       bullRushAttackOnFootConfirmed,
-      bullRushAttackRouteConfirmed,
-      bullRushAttackContactConfirmed,
-      bullRushAttackFullActionConfirmed,
       bullRushAttackTargetThreatening,
       bullRushAttackOtherThreatAdjacency,
       bullRushAttackPassesOtherThreat,

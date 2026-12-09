@@ -79,10 +79,6 @@ export function conveyanceBullRushPlan(
     conveyanceBullRushTargetThreatening = false,
     conveyanceBullRushOtherThreatAdjacency = false,
     conveyanceBullRushPassesOtherThreat = false,
-    conveyanceBullRushControlConfirmed = false,
-    conveyanceBullRushStatsConfirmed = false,
-    conveyanceBullRushRouteConfirmed = false,
-    conveyanceBullRushContactConfirmed = false,
     conveyanceBullRushFullActionConfirmed = false,
     conveyanceBullRushCombat = null
   } = {}
@@ -103,13 +99,7 @@ export function conveyanceBullRushPlan(
   if (
     !named(conveyanceBullRushName) ||
     !named(conveyanceBullRushTargetName) ||
-    ![
-      conveyanceBullRushControlConfirmed,
-      conveyanceBullRushStatsConfirmed,
-      conveyanceBullRushRouteConfirmed,
-      conveyanceBullRushContactConfirmed,
-      conveyanceBullRushFullActionConfirmed
-    ].every(v => v === true) ||
+    conveyanceBullRushFullActionConfirmed !== true ||
     ![
       conveyanceBullRushTargetThreatening,
       conveyanceBullRushOtherThreatAdjacency,
@@ -117,9 +107,7 @@ export function conveyanceBullRushPlan(
       purelyMentalConfirmed
     ].every(v => typeof v === "boolean")
   )
-    return reject(
-      loc`The GC must confirm this conveyance/mount, appropriate controlling skill/focus, current Sizes/action allowance, direct legal route/contact and available full action.`
-    );
+    return reject(loc`Name the conveyance or mount and the target, and confirm the full action is available.`);
   if (conveyanceBullRushOtherThreatAdjacency || conveyanceBullRushPassesOtherThreat)
     return reject(
       loc`Other threatening opponents stop this Bull Rush; the chosen-target exception does not waive their movement restrictions.`
@@ -143,7 +131,7 @@ export function conveyanceBullRushPlan(
     conveyanceBullRushDistanceFeet > conveyanceBullRushAllowanceFeet
   )
     return reject(
-      loc`Enter the conveyance's full-action movement allowance (GC-confirmed) and a positive straight distance within it, in feet; not the operator's foot Speed.`
+      loc`Enter the conveyance's full-action movement allowance and a positive straight distance within it, in feet; not the operator's foot Speed.`
     );
   const blocked =
     restraintActionBlock(system) ||
@@ -214,10 +202,6 @@ export function validateConveyanceBullRushProof(
       conveyanceBullRushTargetThreatening: proof.targetThreatening,
       conveyanceBullRushOtherThreatAdjacency: proof.otherThreatAdjacency,
       conveyanceBullRushPassesOtherThreat: proof.passesOtherThreat,
-      conveyanceBullRushControlConfirmed: proof.controlConfirmed,
-      conveyanceBullRushStatsConfirmed: proof.statsConfirmed,
-      conveyanceBullRushRouteConfirmed: proof.routeConfirmed,
-      conveyanceBullRushContactConfirmed: proof.contactConfirmed,
       conveyanceBullRushFullActionConfirmed: proof.fullActionConfirmed,
       conveyanceBullRushCombat: combat
     }
@@ -277,10 +261,6 @@ rollPipeline.register({
       conveyanceBullRushTargetThreatening = false,
       conveyanceBullRushOtherThreatAdjacency = false,
       conveyanceBullRushPassesOtherThreat = false,
-      conveyanceBullRushControlConfirmed = false,
-      conveyanceBullRushStatsConfirmed = false,
-      conveyanceBullRushRouteConfirmed = false,
-      conveyanceBullRushContactConfirmed = false,
       conveyanceBullRushFullActionConfirmed = false,
       conveyanceBullRushCombat = null
     } = input;
@@ -297,10 +277,6 @@ rollPipeline.register({
       conveyanceBullRushTargetThreatening,
       conveyanceBullRushOtherThreatAdjacency,
       conveyanceBullRushPassesOtherThreat,
-      conveyanceBullRushControlConfirmed,
-      conveyanceBullRushStatsConfirmed,
-      conveyanceBullRushRouteConfirmed,
-      conveyanceBullRushContactConfirmed,
       conveyanceBullRushFullActionConfirmed,
       conveyanceBullRushCombat
     });

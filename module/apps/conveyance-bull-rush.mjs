@@ -39,26 +39,6 @@ export function conveyanceBullRushContent(key) {
       label: loc`Continuing past another threatening opponent’s adjacency`
     },
     {
-      check: "conveyanceBullRushControlConfirmed",
-      label: raw(loc`The GC confirms control of this ${esc(profile.label)} with the appropriate skill/focus`),
-      agreed: true
-    },
-    {
-      check: "conveyanceBullRushStatsConfirmed",
-      label: loc`The GC confirms current conveyance/target Sizes and the full-action movement allowance in feet`,
-      agreed: true
-    },
-    {
-      check: "conveyanceBullRushRouteConfirmed",
-      label: loc`The GC confirms this direct route, counted movement costs and no other threatening adjacency`,
-      agreed: true
-    },
-    {
-      check: "conveyanceBullRushContactConfirmed",
-      label: loc`This movement legally reaches the chosen target’s square`,
-      agreed: true
-    },
-    {
       check: "conveyanceBullRushFullActionConfirmed",
       label: loc`This full action is available now on my Initiative Count`
     },

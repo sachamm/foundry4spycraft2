@@ -28,21 +28,6 @@ export function bullRushAttackContent(key) {
     },
     { check: "bullRushAttackOnFootConfirmed", label: loc`Both characters are on foot` },
     {
-      check: "bullRushAttackRouteConfirmed",
-      label: loc`The GC confirms a direct legal route, counted costs and no other threatening adjacency`,
-      agreed: true
-    },
-    {
-      check: "bullRushAttackContactConfirmed",
-      label: loc`This movement legally reaches the chosen target’s square`,
-      agreed: true
-    },
-    {
-      check: "bullRushAttackFullActionConfirmed",
-      label: loc`The GC confirms this full action is available now, with the participants and Size difference`,
-      agreed: true
-    },
-    {
       note: loc`Still Standing applies to resistance, not this attacking roll. Take the full action and resolve token movement, opposed outcome, pushing, damage and other consequences separately.`
     },
     raw(`</details>`)
