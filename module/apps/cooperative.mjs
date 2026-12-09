@@ -77,8 +77,18 @@ export function cooperativeContent(key, actor) {
             options: [
               ["1", loc`1 helper: target smaller (2 participants)`],
               ["3", loc`3 helpers: same Size (4 participants)`],
-              ["7", loc`7 helpers: target one Size larger (8 participants)`]
+              ["7", loc`7 helpers: target one Size larger (8 participants)`],
+              ["gc", loc`Mixed Sizes: the GC sets the limit`, loc`The GC weighs each member's own limit above.`]
             ]
+          },
+          {
+            number: "cooperativeGrappleGcMax",
+            label: loc`Helpers the GC allows`,
+            min: 1,
+            max: 7,
+            step: 1,
+            when: "cooperativeGrappleMax=gc",
+            requiredWhen: "cooperativeGrappleMax=gc"
           },
           {
             check: "cooperativeGrappleConfirmed",
@@ -87,7 +97,7 @@ export function cooperativeContent(key, actor) {
           },
           raw(`<p class="hint">`),
           raw(
-            loc`For mixed Sizes, review every participant. Joining without helping another participant resolves in Initiative order instead of as a helper.`
+            loc`Mixed Sizes: each member's limit follows its own Size; the GC sets the group's. Joining without helping resolves in Initiative order.`
           ),
           raw(`</p></fieldset>`)
         ])
@@ -119,6 +129,10 @@ export function cooperativeContent(key, actor) {
   ]);
 }
 
+/** The helpers a grapple leader may count: a Size row's limit, or the number the GC set for a mixed-Size group. */
+const grappleMax = input =>
+  input.cooperativeGrappleMax === "gc" ? Number(input.cooperativeGrappleGcMax) : Number(input.cooperativeGrappleMax);
+
 /** What the section's fields mean for the roll. */
 export function cooperativeInput(input = {}, { actor, key } = {}) {
   if (Object.hasOwn(input, "cooperative") || !input.cooperativeRole) return null;
@@ -129,11 +143,15 @@ export function cooperativeInput(input = {}, { actor, key } = {}) {
     const cooperative = {
       role: "leader",
       setDC: input.cooperativeSetDC === true,
-      max: grapple ? Number(input.cooperativeGrappleMax) : limit.max,
+      max: grapple ? grappleMax(input) : limit.max,
       smallItem: limit.smallItem,
       special: limit.special,
       ...(grapple
-        ? { grappleConfirmed: input.cooperativeGrappleConfirmed === true, grappleMode: input.cooperativeGrappleMode }
+        ? {
+            grappleConfirmed: input.cooperativeGrappleConfirmed === true,
+            grappleMode: input.cooperativeGrappleMode,
+            ...(input.cooperativeGrappleMax === "gc" ? { grappleLimit: "gc" } : {})
+          }
         : {})
     };
     if (grapple) validateCooperative(cooperative, { check });
@@ -167,9 +185,12 @@ export function cooperativeInput(input = {}, { actor, key } = {}) {
     dc,
     ...(grapple
       ? {
-          max: leaderCheck?.cooperative?.max ?? Number(input.cooperativeGrappleMax),
+          max: leaderCheck?.cooperative?.max ?? grappleMax(input),
           grappleConfirmed: input.cooperativeGrappleConfirmed === true,
           grappleMode: leaderCheck?.cooperative?.grappleMode ?? input.cooperativeGrappleMode,
+          ...((leaderCheck ? leaderCheck.cooperative?.grappleLimit : input.cooperativeGrappleMax) === "gc"
+            ? { grappleLimit: "gc" }
+            : {}),
           setDC: leaderCheck?.cooperative?.setDC === true
         }
       : {})

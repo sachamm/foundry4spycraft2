@@ -156,7 +156,9 @@ export function validateCooperative(cooperative, { check, checkMethod = "roll", 
     check?.id === "grapple" &&
     (cooperative.grappleConfirmed !== true ||
       !["opening", "joined"].includes(cooperative.grappleMode) ||
-      ![1, 3, 7].includes(cooperative.max) ||
+      !(cooperative.grappleLimit === "gc"
+        ? Number.isInteger(cooperative.max) && cooperative.max >= 1 && cooperative.max <= 7
+        : [1, 3, 7].includes(cooperative.max)) ||
       cooperative.setDC === true)
   )
     throw new Refusal(
