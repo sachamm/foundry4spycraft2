@@ -40,15 +40,7 @@ export function feintCheckPlan(
   system,
   key,
   check,
-  {
-    method = "roll",
-    feintOpponentName = "",
-    feintOpponentUuid = "",
-    feintAdjacent = false,
-    feintTargetEligibleConfirmed = false,
-    feintLegalConfirmed = false,
-    feintCombat = null
-  } = {}
+  { method = "roll", feintOpponentName = "", feintOpponentUuid = "", feintAdjacent = false, feintCombat = null } = {}
 ) {
   const role =
       feintActingSkill(key, system) && check?.id === "feint"
@@ -69,11 +61,9 @@ export function feintCheckPlan(
     typeof feintOpponentName !== "string" ||
     !feintOpponentName.trim() ||
     feintOpponentName.trim().length > 200 ||
-    ![feintAdjacent, feintTargetEligibleConfirmed, feintLegalConfirmed].every(v => v === true)
+    feintAdjacent !== true
   )
-    return reject(
-      loc`Name the adjacent opponent and confirm the legal Feint and that its target has not already been targeted by a successful Feint this round (p.357).`
-    );
+    return reject(loc`Name the adjacent opponent of this Feint (p.357).`);
   let fencingBasics, flailBasics;
   try {
     fencingBasics = readiedFencingPlan(system);
@@ -158,8 +148,6 @@ export function validateFeintProof(
         feintOpponentName: proof.opponentName,
         feintOpponentUuid: proof.opponentUuid ?? "",
         feintAdjacent: proof.adjacent,
-        feintTargetEligibleConfirmed: proof.targetEligibleConfirmed,
-        feintLegalConfirmed: proof.legalConfirmed,
         feintCombat: combat
       }
     );
@@ -210,21 +198,12 @@ rollPipeline.register({
   kinds: ["skill"],
   order: 9220,
   terms({ system, skillKey, check, method, input }) {
-    const {
-      feintOpponentName = "",
-      feintOpponentUuid = "",
-      feintAdjacent = false,
-      feintTargetEligibleConfirmed = false,
-      feintLegalConfirmed = false,
-      feintCombat = null
-    } = input;
+    const { feintOpponentName = "", feintOpponentUuid = "", feintAdjacent = false, feintCombat = null } = input;
     const plan = feintCheckPlan(system, skillKey, check, {
       method,
       feintOpponentName,
       feintOpponentUuid,
       feintAdjacent,
-      feintTargetEligibleConfirmed,
-      feintLegalConfirmed,
       feintCombat
     });
     return skillPlanTerm("feint", plan, { noteAt: 30, blockAt: 10, bonusAt: 20 });

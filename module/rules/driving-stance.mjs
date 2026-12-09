@@ -101,15 +101,11 @@ export function drivingHit(actor, reference) {
 export function drivingFacts(actor, reference, input = {}) {
   const hit = drivingHit(actor, reference);
   if (
-    input.outcomeConfirmed !== true ||
     !["push", "blocked"].includes(input.outcome) ||
-    input.routeConfirmed !== true ||
     typeof input.follow !== "boolean" ||
     (input.outcome === "blocked" && input.follow)
   )
-    throw new Refusal(
-      loc`Confirm the push route or occupied/blocked destination; following is available only after a push.`
-    );
+    throw new Refusal(loc`Choose a push or an occupied/blocked destination; following is available only after a push.`);
   return {
     ...hit,
     outcome: input.outcome,
@@ -160,8 +156,6 @@ export function validateDrivingSource(actor, proof) {
   if (stableDriving(fresh) !== stableDriving(old)) throw new Refusal(loc`The Driving Stance hit or target changed.`);
   const expected = drivingFacts(actor, proof.sourceMessage, {
     outcome,
-    outcomeConfirmed: true,
-    routeConfirmed: true,
     follow: followFeet === 5
   });
   if (outcome === "blocked") {

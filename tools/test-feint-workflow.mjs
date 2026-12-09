@@ -169,12 +169,7 @@ test("Actor records both roles with authoritative bonus/attribute, ignores calle
     assert.equal(c.error, 2);
     assert.equal(c.feint.fencingBasics.gearBonus, 2);
     assert.equal(c.feint.role, key === "notice" ? "defender" : "attacker");
-    for (const patch of [
-      { method: "take10", safeToTake: true },
-      { feintAdjacent: "true" },
-      { feintTargetEligibleConfirmed: false },
-      { feintLegalConfirmed: false }
-    ]) {
+    for (const patch of [{ method: "take10", safeToTake: true }, { feintAdjacent: "true" }, { feintAdjacent: false }]) {
       rolls = 0;
       posts = [];
       await a.rollSkill(key, null, { check: id, ...opts(patch) });
@@ -236,8 +231,10 @@ test("dialog exposes unique Feint eligibility controls only on the two skills, a
     const before = posts.length;
     assert.equal(await a.rollSkill(key), null);
     assert.equal(posts.length, before);
-    for (const name of ["feintOpponentName", "feintAdjacent", "feintTargetEligibleConfirmed", "feintLegalConfirmed"])
+    for (const name of ["feintOpponentName", "feintAdjacent"])
       assert.equal(html.split('name="' + name + '"').length - 1, 1);
+    for (const name of ["feintTargetEligibleConfirmed", "feintLegalConfirmed"])
+      assert.ok(!html.includes('name="' + name + '"'));
   }
   assert.equal(feintContent("bluff"), "");
 });

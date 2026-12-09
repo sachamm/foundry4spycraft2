@@ -1,10 +1,5 @@
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
-import {
-  preparePowerStanceEntry,
-  powerStanceExitPatch,
-  reconcilePowerStanceInitiative,
-  powerCountEntryNeedsConfirmation
-} from "./power-stance.mjs";
+import { preparePowerStanceEntry, powerStanceExitPatch, reconcilePowerStanceInitiative } from "./power-stance.mjs";
 import { settleStanceDamage, manageStanceDamage } from "./stance-damage.mjs";
 import { stanceMovementSummary, stanceMovementSystem } from "./stance-movement.mjs";
 import { stanceMovementReviewPlan } from "../rules/stance-movement.mjs";
@@ -91,11 +86,6 @@ export function combatStanceContent(actor) {
       {
         note: loc`Prone Stance: +1 to skill checks in a Grapple, no prone attack penalty, sprawled makes you prone instead, and going prone keeps the stance (p.188).`
       },
-      raw(
-        actor.system.activeFeatNames?.includes("Great Sword Basics") && powerCountEntryNeedsConfirmation(actor)
-          ? `<label><input data-sc2-agreed type="checkbox" name="powerCountConfirmed" /> ${loc`For first Power Stance entry, the GC confirms the existing Count contains no Power Stance bonus`}</label>`
-          : ""
-      ),
       raw(
         Object.values(COMBAT_STANCES).some(s => s.movementLimitFeet && actor.system.activeFeatNames?.includes(s.feat))
           ? `<label>${loc`Total distance already moved this round (ft.; required for a stance with a movement cap)`} <input name="roundMovementFeet" type="number" min="${movement.feet}" step="any" value="${movement.feet}" /></label>`

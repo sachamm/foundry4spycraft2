@@ -169,8 +169,8 @@ export async function settleDrivingStance(actor, reference, input = {}) {
     active.delete(key(actor, r.id));
   }
 }
-export async function reviewDrivingStance(actor, { outcomeId, confirmed = false } = {}) {
-  if (!actor.isOwner || game.user.isGM !== true || confirmed !== true)
+export async function reviewDrivingStance(actor, { outcomeId } = {}) {
+  if (!actor.isOwner || game.user.isGM !== true)
     throw Error(loc`The owning GC must inspect all clients and posted Driving Stance cards.`);
   if (active.has(key(actor, outcomeId))) throw Error(loc`This client is still recording that Driving Stance outcome.`);
   return queueRuleState(actor, async () => {
@@ -241,16 +241,6 @@ export async function manageDrivingStance(actor, input = {}) {
             `<label>${loc`Outcome`} <select name="outcome"><option value="push">${loc`Free destination: push opponent 5 ft.`}</option><option value="blocked">${loc`Occupied or blocked: 1d4 subdual`}</option></select></label>`
           ),
           { check: "follow", label: loc`After the push, move 5 ft. toward that opponent` },
-          {
-            check: "routeConfirmed",
-            label: loc`The GC confirms the destination and legal push/follow route`,
-            agreed: true
-          },
-          {
-            check: "outcomeConfirmed",
-            label: loc`The GC confirms this hit’s outcome; for recovery, all clients are idle and existing cards were checked`,
-            agreed: true
-          },
           raw(`</div>`)
         ])
     });
@@ -258,7 +248,7 @@ export async function manageDrivingStance(actor, input = {}) {
   }
   if (input.operation) {
     const [k, id] = input.operation.split("|");
-    if (k === "review") return reviewDrivingStance(actor, { outcomeId: id, confirmed: input.outcomeConfirmed });
+    if (k === "review") return reviewDrivingStance(actor, { outcomeId: id });
     if (k !== "hit") throw Error(loc`Choose a listed Driving Stance hit.`);
     input = { ...input, sourceMessage: id };
   }

@@ -14,11 +14,6 @@ export function stillStandingSaveContent(system, key) {
     },
     { check: "resistingTakedown", label: loc`This Fortitude save resists that attack’s takedown` },
     {
-      check: "takedownAttackConfirmed",
-      agreed: true,
-      label: loc`The GC confirms this legal save follows a real hit from a takedown-quality attack`
-    },
-    {
       note: loc`Other damage events or effects that resemble takedown do not establish this attack-specific purpose. Resolve the save DC and its outcome separately.`
     }
   ].map(fieldMarkup)}</fieldset>`;
