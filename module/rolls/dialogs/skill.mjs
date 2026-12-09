@@ -1,8 +1,7 @@
 /**
- * The "skill" roll dialog. Its form up to the gear section is templates/rolls/skill-options.hbs; the rest is still
- * drawn as ordered parts below (HBS-05, #248). A rule adds its own piece by registering a `dialog` contributor for
- * "skill" with an `at` between the positions it belongs with. SKILL_DIALOG.anchors gives the position just inside the
- * end of each named section.
+ * The "skill" roll dialog, drawn from templates/rolls/skill-options.hbs (HBS-05, #248). A rule adds its own piece by
+ * registering a `dialog` contributor for "skill" with an `at` between the positions it belongs with; the template's
+ * slots place it. SKILL_DIALOG.anchors gives the position just inside the end of each named section.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { combatStanceState } from "../../rules/combat-stance.mjs";
@@ -213,6 +212,206 @@ const fieldSections = {
             ]
           }
         ])
+      : "",
+  contactFields: ({ actor, key }) =>
+    key === "networking"
+      ? fieldsMarkup([
+          {
+            select: "contactName",
+            label: loc`Contact being called`,
+            blank: loc`Unspecified / not a Contact check`,
+            options: (actor.system.contacts ?? []).filter(c => c.name?.trim()).map(c => [c.name, c.name])
+          },
+          {
+            number: "contactThreatLevel",
+            label: loc`Current mission Threat Level (for the selected Contact check)`,
+            requiredWhen: "check=contact;contactName!=",
+            min: 1,
+            max: 20,
+            step: 1
+          },
+          {
+            note: loc`For a contact feat’s initial associate, select their uniquely named Training record and configure that feat’s primary contact and GC-approved theme.`
+          }
+        ])
+      : "",
+  charmerFields: ({ actor, key }) =>
+    key === "impress" && actor.system.activeFeatNames?.includes("Charmer")
+      ? fieldsMarkup([
+          {
+            fieldset: loc`Charmer — Influence timing (p.202)`,
+            fields: [
+              { check: "charmer", label: loc`Use Charmer` },
+              { text: "charmerTarget", label: loc`NPC name`, maxlength: 200 },
+              {
+                select: "charmerDisposition",
+                label: loc`Disposition toward you`,
+                blank: loc`Choose disposition`,
+                options: [
+                  ["neutral", loc`Neutral`],
+                  ["intrigued", loc`Intrigued`],
+                  ["friendly", loc`Friendly`]
+                ]
+              },
+              {
+                select: "charmerDuration",
+                label: loc`Influence duration`,
+                options: [
+                  ["quick", loc`Quick: scene benefit (normally 1 minute)`],
+                  ["slow", loc`Slow: mission benefit (normally 10 minutes)`]
+                ]
+              },
+              {
+                check: "charmerNPCConfirmed",
+                agreed: "charmer=on",
+                label: loc`GC confirms this named NPC and their disposition toward me`
+              },
+              {
+                note: loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`
+              }
+            ]
+          }
+        ])
+      : "",
+  hardCoreFields: ({ actor, key }) =>
+    key === "impress" && actor.system.activeFeatNames?.includes("Hard Core")
+      ? fieldsMarkup([
+          {
+            fieldset: loc`Hard Core — Influence timing (p.203)`,
+            fields: [
+              { check: "hardCore", label: loc`Use Hard Core` },
+              { text: "hardCoreTarget", label: loc`NPC name`, maxlength: 200 },
+              {
+                select: "hardCoreDisposition",
+                label: loc`Disposition toward you`,
+                blank: loc`Choose disposition`,
+                options: [
+                  ["aloof", loc`Aloof`],
+                  ["unfriendly", loc`Unfriendly`],
+                  ["hostile", loc`Hostile`]
+                ]
+              },
+              {
+                select: "influenceDuration",
+                label: loc`Influence duration`,
+                options: [
+                  ["quick", loc`Quick: scene benefit (normally 1 minute)`],
+                  ["slow", loc`Slow: mission benefit (normally 10 minutes)`]
+                ]
+              },
+              {
+                check: "hardCoreNPCConfirmed",
+                agreed: "hardCore=on",
+                label: loc`GC confirms this named NPC and their disposition toward me`
+              },
+              {
+                note: loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`
+              }
+            ]
+          }
+        ])
+      : "",
+  wheelFields: ({ actor }) =>
+    actor.system.activeFeatNames?.includes("One Hand on the Wheel")
+      ? fieldsMarkup([
+          {
+            fieldset: loc`One Hand on the Wheel`,
+            fields: [
+              {
+                check: "wheelFreeManeuver",
+                label: loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`
+              },
+              {
+                check: "wheelFreeActionConfirmed",
+                agreed: "wheelFreeManeuver=on",
+                label: loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`
+              }
+            ]
+          }
+        ])
+      : "",
+  timingFields: () =>
+    fieldsMarkup([
+      {
+        select: "timingReduction",
+        label: loc`Time reduction (one source, p.102)`,
+        options: [
+          ["auto", loc`Choose fastest available (review minima for variable times)`],
+          ["none", loc`No reduction`],
+          ["take10", loc`Normal-time take 10 (class ability / forte)`],
+          ["falseStart", loc`False Start (take 20)`],
+          ["professional", loc`Mark of a Professional (unopposed)`],
+          ["class", loc`Applicable class time reduction`],
+          ["ambushMastery", loc`Ambush Mastery (quick ambush; error +2)`],
+          ["ambushSupremacy", loc`Ambush Supremacy (slow ambush; error +2)`],
+          ["irresistible", loc`Simply Irresistible (Impress/Networking)`],
+          ["contactMission", loc`Lower-Threat mission Contact time`],
+          ["contactFeat", loc`Initial contact feat (chosen contact)`],
+          ["charmer", loc`Charmer (confirmed Influence NPC)`],
+          ["hardCore", loc`Hard Core (confirmed Influence NPC)`],
+          ["solution", loc`10-Second Solution (declare below)`],
+          ["questionsI", loc`All the Right Questions I (Field Analyst 3; error +1)`],
+          ["questionsII", loc`All the Right Questions II (Field Analyst 7; error +2)`]
+        ]
+      },
+      { check: "unopposed", label: loc`Unopposed check` }
+    ]),
+  manhuntFields: ({ actor }) =>
+    actor.system.activeFeatNames?.some(n => ["Always Get Your Man", "Escape and Evasion Training"].includes(n))
+      ? fieldsMarkup([
+          {
+            select: "manhuntRole",
+            label: loc`Role for this manhunt check`,
+            blank: loc`Not a manhunt`,
+            options: [
+              ["predator", loc`Predator`],
+              ["prey", loc`Prey`]
+            ]
+          },
+          {
+            select: "chaseRole",
+            label: loc`Role for this chase Maneuver`,
+            blank: loc`Not a chase Maneuver`,
+            options: [
+              ["predator", loc`Predator`],
+              ["prey", loc`Prey`]
+            ]
+          }
+        ])
+      : "",
+  coverIdentityFields: ({ actor, key }) =>
+    key === "bluff" && actor.system.activeFeatNames?.includes("Superior Documentation")
+      ? fieldsMarkup([
+          {
+            fieldset: loc`Superior Documentation`,
+            fields: [
+              { check: "usingCoverIdentity", label: loc`Use the +1 gear bonus while using a cover identity` },
+              { text: "coverIdentityName", label: loc`Cover identity name`, maxlength: 200 },
+              {
+                check: "coverIdentityConfirmed",
+                agreed: "usingCoverIdentity=on",
+                label: loc`The GC confirms you are using this cover identity for this Bluff check`
+              }
+            ]
+          }
+        ])
+      : "",
+  bugFields: ({ actor, key }) =>
+    ["sleightOfHand", "sneak"].includes(key) && actor.system.activeFeatNames?.includes("Bug Basics")
+      ? fieldsMarkup([
+          {
+            fieldset: loc`Bug Basics — Stash Item only`,
+            fields: [
+              { check: "concealingBug", label: loc`Use the +2 gear bonus to conceal a bug` },
+              { text: "bugName", label: loc`Bug name`, maxlength: 200 },
+              {
+                check: "bugConcealmentConfirmed",
+                agreed: "concealingBug=on",
+                label: loc`The GC confirms this Stash Item check conceals this bug`
+              }
+            ]
+          }
+        ])
       : ""
 };
 
@@ -256,495 +455,29 @@ export function skillDialogContext(context) {
           item.system.quantity !== 0 &&
           !possessionUnavailable(item.system)
       ) ?? []
-    ).map(item => ({ id: item.id, name: item.name }))
+    ).map(item => ({ id: item.id, name: item.name })),
+    seductive: (actor.system.originEffects ?? []).some(effect => effect.qualityKey === "seductive"),
+    paranoid: Boolean(actor.system.campaignEffects?.socialCheckMorale),
+    manhuntPrey:
+      key === "blend" &&
+      actor.system.activeFeatNames?.some(n => ["Gorgeous", "The Look", "Simply Irresistible"].includes(n)),
+    fogSmoke: Object.entries(FOG_SMOKE).map(([id, row]) => ({ id, label: row.label })),
+    ambientLight: Object.entries(AMBIENT_LIGHT).map(([id, row]) => ({ id, label: row.label })),
+    localHeroSkills: LOCAL_HERO_OPPOSITION_SKILLS.map(id => ({ key: id, name: CONFIG.SPYCRAFT.skills[id].name })),
+    terrains: Object.entries(TERRAIN_TYPES).map(([id, label]) => ({ id, label })),
+    trackingSurfaces: Object.entries(TRACKING_SURFACES).map(([id, row]) => ({ id, label: row.label })),
+    iCanSwim: actor.system.activeFeatNames?.includes("I Can Swim"),
+    keyAbilities: ["str", "dex", "con", "int", "wis", "cha"].map(id => ({ key: id, label: id.toUpperCase() })),
+    brightIdeaSources: actor.limitedUseStatus
+      .filter(s => s.workflow === "brightIdea")
+      .map(s => ({ id: s.id, name: s.name, remaining: s.remaining })),
+    fundingControl: actor.actionDiceFundingControl(),
+    surchargeControl: actor.actionDiceSurchargeControl({ perBenefit: true, unrolled: true }),
+    paralyzed:
+      attributeCollapsePlan(actor.system).conditions.includes("Paralyzed") ||
+      Boolean(actor.system.conditionContext?.paralyzed)
   };
 }
-
-/** [position, render(context)] for the part of the form from 550 on, not yet in the template. */
-const parts = [
-  [
-    550,
-    ({ actor, key }) =>
-      key === "networking"
-        ? fieldsMarkup([
-            {
-              select: "contactName",
-              label: loc`Contact being called`,
-              blank: loc`Unspecified / not a Contact check`,
-              options: (actor.system.contacts ?? []).filter(c => c.name?.trim()).map(c => [c.name, c.name])
-            },
-            {
-              number: "contactThreatLevel",
-              label: loc`Current mission Threat Level (for the selected Contact check)`,
-              requiredWhen: "check=contact;contactName!=",
-              min: 1,
-              max: 20,
-              step: 1
-            },
-            {
-              note: loc`For a contact feat’s initial associate, select their uniquely named Training record and configure that feat’s primary contact and GC-approved theme.`
-            }
-          ])
-        : ""
-  ],
-  [
-    560,
-    () => `
-          <details><summary>${loc`Time and class circumstances`}</summary>
-            <label><input type="checkbox" name="inCombat" /> ${loc`Additional combat for this Medicine check`}</label>
-            <label><input type="checkbox" name="combatInSight" /> ${loc`Surgery: combat occurred within line of sight at any time during the check`}</label>
-            <label><input type="checkbox" name="complexTaskNearby" /> ${loc`Therapy: someone is performing a Complex Task in my presence`}</label>
-            <label><input type="checkbox" name="dramaticConflictNearby" /> ${loc`Therapy: someone is performing a Dramatic Conflict in my presence`}</label>
-            `
-  ],
-  [
-    570,
-    ({ actor }) =>
-      (actor.system.originEffects ?? []).some(effect => effect.qualityKey === "seductive")
-        ? `${actor.system.campaignEffects?.socialCheckMorale ? "" : `<label><input type="checkbox" name="shiftingDisposition" /> ${loc`Seductive: this check actually shifts disposition`}</label>`}<label><input type="checkbox" name="seductionConflict" /> ${loc`Seductive: this check is part of a seduction Dramatic Conflict`}</label>`
-        : ""
-  ],
-  [
-    575,
-    ({ actor }) =>
-      actor.system.campaignEffects?.socialCheckMorale
-        ? `<label><input type="checkbox" name="shiftingDisposition" /> ${loc`Paranoid: this check shifts a target's disposition`}</label><label><input type="checkbox" name="persuadingAction" /> ${loc`Paranoid: this check persuades a target to take an action`}</label>`
-        : ""
-  ],
-  [
-    580,
-    () => `
-            <label><input type="checkbox" name="oneHanded" /> ${loc`Only one hand available for this Hands-On check`}</label>
-            <label><input type="checkbox" name="noSharedLanguage" /> ${loc`No shared language or relevant local tongue for this Language check`}</label>
-            <label><input type="checkbox" name="bound" /> ${loc`Additional bound condition for this check`}</label>
-            <label><input type="checkbox" name="conveyingMessage" /> ${loc`Innuendo: conveying a message (adds Hands-On)`}</label>
-            <label>${loc`Ambush preparation (Tactics/Ambush only)`} <select name="ambushPreparation"><option value="slow">${loc`Slow: 10 minutes, no quick-check error increase`}</option><option value="quick">${loc`Quick: 1 minute, error range +2`}</option></select></label>
-            <label>${loc`Ambush role`} <select name="ambushRole"><option value="">${loc`Unspecified`}</option><option value="leader">${loc`Leader`}</option><option value="helper">${loc`Helper`}</option></select></label>
-            <label>${loc`Method`} <select name="method"><option value="roll">${loc`Roll`}</option><option value="take10">${loc`Take 10`}</option><option value="take20">${loc`Take 20`}</option></select></label>
-            <label><input type="checkbox" name="safeToTake" /> ${loc`Neither distracted nor endangered`}</label>
-            <label><input data-sc2-agreed="method=take10|take20" type="checkbox" name="gcTakingPermissionConfirmed" /> ${loc`GC permits taking 10/20 when this named check requires permission`}</label>
-            `
-  ],
-  [
-    590,
-    ({ actor, key }) =>
-      key === "blend" &&
-      actor.system.activeFeatNames?.some(n => ["Gorgeous", "The Look", "Simply Irresistible"].includes(n))
-        ? `<label><input type="checkbox" name="manhuntPrey" /> ${loc`This Blend check is made as the Prey during a manhunt (Gorgeous/The Look/Simply Irresistible)`}</label>`
-        : ""
-  ],
-  [
-    600,
-    () => `
-            `
-  ],
-  [
-    610,
-    ({ actor, key }) =>
-      key === "impress" && actor.system.activeFeatNames?.includes("Charmer")
-        ? fieldsMarkup([
-            {
-              fieldset: loc`Charmer — Influence timing (p.202)`,
-              fields: [
-                { check: "charmer", label: loc`Use Charmer` },
-                { text: "charmerTarget", label: loc`NPC name`, maxlength: 200 },
-                {
-                  select: "charmerDisposition",
-                  label: loc`Disposition toward you`,
-                  blank: loc`Choose disposition`,
-                  options: [
-                    ["neutral", loc`Neutral`],
-                    ["intrigued", loc`Intrigued`],
-                    ["friendly", loc`Friendly`]
-                  ]
-                },
-                {
-                  select: "charmerDuration",
-                  label: loc`Influence duration`,
-                  options: [
-                    ["quick", loc`Quick: scene benefit (normally 1 minute)`],
-                    ["slow", loc`Slow: mission benefit (normally 10 minutes)`]
-                  ]
-                },
-                {
-                  check: "charmerNPCConfirmed",
-                  agreed: "charmer=on",
-                  label: loc`GC confirms this named NPC and their disposition toward me`
-                },
-                {
-                  note: loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    620,
-    () => `
-            `
-  ],
-  [
-    630,
-    ({ actor, key }) =>
-      key === "impress" && actor.system.activeFeatNames?.includes("Hard Core")
-        ? fieldsMarkup([
-            {
-              fieldset: loc`Hard Core — Influence timing (p.203)`,
-              fields: [
-                { check: "hardCore", label: loc`Use Hard Core` },
-                { text: "hardCoreTarget", label: loc`NPC name`, maxlength: 200 },
-                {
-                  select: "hardCoreDisposition",
-                  label: loc`Disposition toward you`,
-                  blank: loc`Choose disposition`,
-                  options: [
-                    ["aloof", loc`Aloof`],
-                    ["unfriendly", loc`Unfriendly`],
-                    ["hostile", loc`Hostile`]
-                  ]
-                },
-                {
-                  select: "influenceDuration",
-                  label: loc`Influence duration`,
-                  options: [
-                    ["quick", loc`Quick: scene benefit (normally 1 minute)`],
-                    ["slow", loc`Slow: mission benefit (normally 10 minutes)`]
-                  ]
-                },
-                {
-                  check: "hardCoreNPCConfirmed",
-                  agreed: "hardCore=on",
-                  label: loc`GC confirms this named NPC and their disposition toward me`
-                },
-                {
-                  note: loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    640,
-    () => `
-            `
-  ],
-  [
-    650,
-    ({ actor }) =>
-      actor.system.activeFeatNames?.includes("One Hand on the Wheel")
-        ? fieldsMarkup([
-            {
-              fieldset: loc`One Hand on the Wheel`,
-              fields: [
-                {
-                  check: "wheelFreeManeuver",
-                  label: loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`
-                },
-                {
-                  check: "wheelFreeActionConfirmed",
-                  agreed: "wheelFreeManeuver=on",
-                  label: loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    660,
-    () =>
-      fieldsMarkup([
-        {
-          select: "timingReduction",
-          label: loc`Time reduction (one source, p.102)`,
-          options: [
-            ["auto", loc`Choose fastest available (review minima for variable times)`],
-            ["none", loc`No reduction`],
-            ["take10", loc`Normal-time take 10 (class ability / forte)`],
-            ["falseStart", loc`False Start (take 20)`],
-            ["professional", loc`Mark of a Professional (unopposed)`],
-            ["class", loc`Applicable class time reduction`],
-            ["ambushMastery", loc`Ambush Mastery (quick ambush; error +2)`],
-            ["ambushSupremacy", loc`Ambush Supremacy (slow ambush; error +2)`],
-            ["irresistible", loc`Simply Irresistible (Impress/Networking)`],
-            ["contactMission", loc`Lower-Threat mission Contact time`],
-            ["contactFeat", loc`Initial contact feat (chosen contact)`],
-            ["charmer", loc`Charmer (confirmed Influence NPC)`],
-            ["hardCore", loc`Hard Core (confirmed Influence NPC)`],
-            ["solution", loc`10-Second Solution (declare below)`],
-            ["questionsI", loc`All the Right Questions I (Field Analyst 3; error +1)`],
-            ["questionsII", loc`All the Right Questions II (Field Analyst 7; error +2)`]
-          ]
-        },
-        { check: "unopposed", label: loc`Unopposed check` }
-      ])
-  ],
-  [
-    670,
-    ({ actor }) =>
-      actor.system.activeFeatNames?.some(n => ["Always Get Your Man", "Escape and Evasion Training"].includes(n))
-        ? fieldsMarkup([
-            {
-              select: "manhuntRole",
-              label: loc`Role for this manhunt check`,
-              blank: loc`Not a manhunt`,
-              options: [
-                ["predator", loc`Predator`],
-                ["prey", loc`Prey`]
-              ]
-            },
-            {
-              select: "chaseRole",
-              label: loc`Role for this chase Maneuver`,
-              blank: loc`Not a chase Maneuver`,
-              options: [
-                ["predator", loc`Predator`],
-                ["prey", loc`Prey`]
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    680,
-    () => `
-            <label><input type="checkbox" name="crossCheckActive" /> ${loc`Cross-Check: triple time for an active check`}</label>
-            `
-  ],
-  [
-    690,
-    ({ actor, key }) =>
-      key === "bluff" && actor.system.activeFeatNames?.includes("Superior Documentation")
-        ? fieldsMarkup([
-            {
-              fieldset: loc`Superior Documentation`,
-              fields: [
-                { check: "usingCoverIdentity", label: loc`Use the +1 gear bonus while using a cover identity` },
-                { text: "coverIdentityName", label: loc`Cover identity name`, maxlength: 200 },
-                {
-                  check: "coverIdentityConfirmed",
-                  agreed: "usingCoverIdentity=on",
-                  label: loc`The GC confirms you are using this cover identity for this Bluff check`
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    700,
-    () => `
-            `
-  ],
-  [
-    710,
-    ({ actor, key }) =>
-      ["sleightOfHand", "sneak"].includes(key) && actor.system.activeFeatNames?.includes("Bug Basics")
-        ? fieldsMarkup([
-            {
-              fieldset: loc`Bug Basics — Stash Item only`,
-              fields: [
-                { check: "concealingBug", label: loc`Use the +2 gear bonus to conceal a bug` },
-                { text: "bugName", label: loc`Bug name`, maxlength: 200 },
-                {
-                  check: "bugConcealmentConfirmed",
-                  agreed: "concealingBug=on",
-                  label: loc`The GC confirms this Stash Item check conceals this bug`
-                }
-              ]
-            }
-          ])
-        : ""
-  ],
-  [
-    720,
-    () => `
-            <label><input type="checkbox" name="usingComputer" /> ${loc`Research is being performed using a computer`}</label>
-            <label><input type="checkbox" name="installingTrap" /> ${loc`Installation is setting a trap`}</label>
-            <label><input type="checkbox" name="surprise" /> ${loc`This check determines surprise`}</label>
-            <label><input type="checkbox" name="deafened" /> ${loc`Additional deafness for this check (Improved hearing cannot apply)`}</label>
-            <label><input type="checkbox" name="blinded" /> ${loc`Additional blindness for this check`}</label>
-            <label><input type="checkbox" name="targetDeafened" /> ${loc`This check targets a deafened character (Language cap −20)`}</label>
-            <label><input type="checkbox" name="requiresEyesight" /> ${loc`The GC confirms this check requires eyesight or eye-hand coordination`}</label>
-            <label><input type="checkbox" name="requiresHearing" /> ${loc`The GC confirms this check requires hearing`}</label>
-            <label><input type="checkbox" name="targetCharacter" /> ${loc`Night Training: this check targets a character`}</label>
-            <label>${loc`Distance to that character (ft., Night Training)`} <input name="distanceFeet" type="number" min="0" step="any" /></label>
-            <label><input type="checkbox" name="scentUsable" /> ${loc`Relying on scent for Tracking (Improved scent)`}</label>
-            <label>${loc`Fog/smoke`} <select name="obscurant"><option value="">${loc`Unspecified`}</option><option value="fog">${loc`Fog`}</option><option value="smoke">${loc`Smoke`}</option></select></label>
-            <label>${loc`Fog/smoke density`} <select name="obscurantDensity"><option value="">${loc`Unspecified`}</option>`
-  ],
-  [
-    730,
-    () =>
-      Object.entries(FOG_SMOKE)
-        .map(([id, row]) => `<option value="${id}">${row.label}</option>`)
-        .join("")
-  ],
-  [
-    740,
-    () => `</select></label>
-            <label>${loc`Ambient light`} <select name="ambientLight"><option value="">${loc`Unspecified / resolve at table`}</option>`
-  ],
-  [
-    750,
-    () =>
-      Object.entries(AMBIENT_LIGHT)
-        .map(([id, row]) => `<option value="${id}">${row.label}</option>`)
-        .join("")
-  ],
-  [
-    760,
-    () => `</select></label>
-          `
-  ],
-  [
-    770,
-    () => `</details>
-          <details><summary>${loc`Terrain feat circumstances`}</summary>
-            <label><input type="checkbox" name="homeTurf" /> ${loc`Within my home turf: five-block urban radius or one-mile wilderness radius of home`}</label>
-            <label>${loc`Local Hero: opposing skill`} <select name="opposingSkill"><option value="">${loc`Choose only for Local Hero opposition`}</option>`
-  ],
-  [
-    780,
-    ({ esc, key }) =>
-      LOCAL_HERO_OPPOSITION_SKILLS.map(
-        key => `<option value="${key}">${esc(CONFIG.SPYCRAFT.skills[key].name)}</option>`
-      ).join("")
-  ],
-  [
-    790,
-    () => `</select></label>
-            <label><input type="checkbox" name="targetingYou" /> ${loc`The opposing check targets me (Local Hero)`}</label>
-            <label>${loc`Terrain`} <select name="terrain"><option value="">${loc`Unspecified`}</option>`
-  ],
-  [
-    800,
-    () =>
-      Object.entries(TERRAIN_TYPES)
-        .map(([id, label]) => `<option value="${id}">${label}</option>`)
-        .join("")
-  ],
-  [
-    810,
-    () => `</select></label>
-            <label><input type="checkbox" name="underwater" /> ${loc`Underwater (general check penalty; Aquatic Training circumstances)`}</label>
-            <label><input type="checkbox" name="navigating" /> ${loc`This check is made to navigate`}</label>
-            <label><input type="checkbox" name="naturalSurface" /> ${loc`This footing/climbing check uses a natural surface`}</label>
-            <label><input type="checkbox" name="hearingCheck" /> ${loc`This Notice check uses hearing (Swamp Training)`}</label>
-            <label>${loc`City population here (0 outside a city)`} <input type="number" name="cityPopulation" min="0" step="1" value="0" /></label>
-            <label><input type="checkbox" name="nightAmbush" /> ${loc`This ambush is planned at night or in darkness (Night Training)`}</label>
-          `
-  ],
-  [
-    820,
-    () => `</details>
-          <details><summary>${loc`Tracking circumstances`}</summary>
-            <label>${loc`Surface (required for Survival/Tracking)`} <select name="trackingSurface"><option value="">${loc`Choose the trail surface`}</option>`
-  ],
-  [
-    830,
-    () =>
-      Object.entries(TRACKING_SURFACES)
-        .map(([id, row]) => `<option value="${id}">${row.label}</option>`)
-        .join("")
-  ],
-  [
-    840,
-    () => `</select></label>
-            <label>${loc`Hours since tracks were left`} <input type="number" name="trackingAgeHours" min="0" step="any" value="0" /></label>
-            <label>${loc`Hours of rain/snow since tracks were left`} <input type="number" name="trackingWeatherHours" min="0" step="any" value="0" /></label>
-            <label><input type="checkbox" name="trackingLargeGroup" /> ${loc`Target group has more than three characters`}</label>
-            <label>${loc`Tracking pace`} <select name="trackingPace"><option value="half">${loc`Up to half Speed`}</option><option value="full">${loc`Up to full Speed`}</option><option value="faster">${loc`Faster than full Speed`}</option></select></label>
-            <label><input type="checkbox" name="followingPhysicalTrail" /> ${loc`Following a physical trail (Tracking Mastery surprise bonus)`}</label>
-          `
-  ],
-  [
-    850,
-    () => `</details>
-          <details><summary>${loc`Nest — Sniper Perfect Killer`}</summary>
-            <label><input type="checkbox" name="nest" /> ${loc`Substitute Tactics skill bonus for Hide to avoid being spotted`}</label>
-            <label><input type="checkbox" name="nestHalfCoverConfirmed" /> ${loc`Half cover or better; avoiding detection`}</label>
-            <label>${loc`Tactics attribute`} <select name="nestAbility"><option value="">${loc`Tactics default`}</option><option value="wis">${loc`WIS`}</option><option value="cha">${loc`CHA`}</option></select></label>
-          `
-  ],
-  [
-    860,
-    () => `</details>
-          `
-  ],
-  [
-    870,
-    ({ actor }) =>
-      actor.system.activeFeatNames?.includes("I Can Swim")
-        ? `<label><input type="checkbox" name="iCanSwim" /> ${loc`I Can Swim: spend saved skill points in this skill as a free action before this check`}</label>`
-        : ""
-  ],
-  [
-    880,
-    () => `
-          <details><summary>${loc`Limited abilities and action dice`}</summary>
-            <label><input type="checkbox" name="cunningPlan" /> ${loc`Cunning Plan: Schemer 2, free action to reduce this error range by INT modifier (once/scene; twice at 7)`}</label>
-            <label><input type="checkbox" name="allAccordingToPlan" /> ${loc`All According to Plan: Schemer 4, use Intelligence for this check (session uses equal starting action dice)`}</label>
-            <label><input type="checkbox" name="iKnowWhatDoing" /> ${loc`…I Know What I’m Doing.: Stuntman 8, required bonus d10 for this STR/DEX check (once/scene)`}</label><label>${loc`DC for this bonus`} <input type="number" name="difficultyClass" data-sc2-required-when="iKnowWhatDoing=on" step="1" placeholder="${loc`Must exceed Career Level +20`}" /></label>
-            <label><input type="checkbox" name="tenSecondSolution" /> ${loc`10-Second Solution: Scientist 14, natural 20 on this Intelligence skill (once/session)`}</label><label><input type="checkbox" name="standaloneCheckConfirmed" /> ${loc`This check is outside any Complex Task or Dramatic Conflict`}</label>
-            <label><input type="checkbox" name="littleDetails" /> ${loc`Little Details: Athletics/Smash as a free action (shared session and round limits)`}</label>
-            <label><input type="checkbox" name="oneInAMillion" /> ${loc`One in a Million: Soldier 14, natural 20 on a STR/CON skill check (once/session)`}</label>
-            <label><input type="checkbox" name="breakthrough" /> ${loc`Breakthrough: Virtuoso 10, substitute the key skill’s total bonus (once/scene)`}</label><label>${loc`Key skill attribute`} <select name="breakthroughAbility"><option value="">${loc`Key skill default`}</option>`
-  ],
-  [
-    890,
-    () =>
-      ["str", "dex", "con", "int", "wis", "cha"].map(a => `<option value="${a}">${a.toUpperCase()}</option>`).join("")
-  ],
-  [
-    900,
-    () => `</select></label>
-            <label>${loc`Bright Idea source`} <select name="brightIdeaSource"><option value="">${loc`Automatic available source`}</option>`
-  ],
-  [
-    910,
-    ({ actor, esc }) =>
-      actor.limitedUseStatus
-        .filter(s => s.workflow === "brightIdea")
-        .map(s => `<option value="${esc(s.id)}">${loc`${esc(s.name)}: ${s.remaining} remaining`}</option>`)
-        .join("")
-  ],
-  [
-    920,
-    () => `</select></label>
-            <label><input type="checkbox" name="brightIdea" /> ${loc`Bright Idea: roll twice and choose (INT/WIS skill checks)`}</label>
-            `
-  ],
-  [930, ({ actor }) => actor.actionDiceFundingControl()],
-  [940, ({ actor }) => actor.actionDiceSurchargeControl({ perBenefit: true, unrolled: true })],
-  [
-    950,
-    () => `<label><input type="checkbox" name="hailMaryUntrained" /> ${loc`Hail Mary: remove untrained error increase (1 die)`}</label>
-            <label><input type="checkbox" name="hailMaryUncap" /> ${loc`Hail Mary: lift the result cap (3 dice)`}</label>
-            <label><input type="checkbox" name="hailMaryActive" /> ${loc`Hail Mary: make passive/secret check active (4 dice)`}</label>
-          `
-  ],
-  [
-    960,
-    () => `</details>
-          `
-  ],
-  [
-    970,
-    ({ actor }) =>
-      attributeCollapsePlan(actor.system).conditions.includes("Paralyzed") || actor.system.conditionContext?.paralyzed
-        ? `<label><input data-sc2-agreed type="checkbox" name="purelyMentalConfirmed" /> ${loc`The GC confirmed this is a purely mental action (paralysis)`}</label>`
-        : ""
-  ],
-  [
-    980,
-    () => `
-          <label>${loc`Situational modifier`} <input type="number" name="modifier" value="0" /></label>
-          <label><input type="checkbox" name="secret" /> ${loc`Secret when the check permits either type`}</label></div>`
-  ]
-];
 
 export const SKILL_DIALOG = Object.freeze({
   id: "skill",
@@ -763,7 +496,6 @@ export const SKILL_DIALOG = Object.freeze({
 rollPipeline.register({
   id: "skillDialog",
   dialogs: ["skill"],
-  dialog: context => parts.map(([at, render]) => ({ at, html: render(context) })),
   layout: (context, pieces) => renderRollDialog("skill", skillDialogContext(context), pieces)
 });
 
