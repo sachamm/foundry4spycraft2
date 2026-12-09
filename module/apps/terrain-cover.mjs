@@ -38,13 +38,7 @@ export function terrainCoverContent(system = {}, values = {}) {
                 ]
               }
             ]
-          : []),
-        {
-          check: "terrainCoverConfirmed",
-          checked: values.terrainCoverConfirmed === true,
-          agreed: true,
-          label: loc`The GC confirms the cover sources and selected home/submersion circumstances`
-        }
+          : [])
       ]
     }
   ]);

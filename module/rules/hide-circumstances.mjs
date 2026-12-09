@@ -13,8 +13,7 @@ export function hideCircumstancePlan(
     hideAreaPeople = null,
     hideApparentPlace = true,
     hideLocationKnown = false,
-    hideDistractionOpportunity = false,
-    hideCircumstancesConfirmed = false
+    hideDistractionOpportunity = false
   } = {}
 ) {
   const empty = { evidence: null, baseAbility: null, blockedReason: "", notes: [] },
@@ -23,14 +22,11 @@ export function hideCircumstancePlan(
   if (hideCircumstances !== true || key !== "sneak" || check?.id !== "hide")
     return reject(loc`Declare these current circumstances only for a Sneak/Hide check.`);
   if (
-    hideCircumstancesConfirmed !== true ||
     [hideApparentPlace, hideLocationKnown, hideDistractionOpportunity].some(v => typeof v !== "boolean") ||
     !Number.isSafeInteger(hideAreaPeople) ||
     hideAreaPeople < 0
   )
-    return reject(
-      loc`The GC must confirm the people in this 30-ft. × 30-ft. area, apparent hiding place and observer/distraction circumstances.`
-    );
+    return reject(loc`Enter the people in this 30-ft. × 30-ft. area and the hiding-place and observer circumstances.`);
   if (hideLocationKnown && !hideDistractionOpportunity)
     return reject(
       loc`An observer who knows your location must have a distraction opportunity before you can escape detection with Hide (p.161), including with Ghost Supremacy.`
@@ -62,7 +58,7 @@ export function hideCircumstancePlan(
     baseAbility,
     blockedReason: "",
     notes: [
-      loc`GC-confirmed Hide area: ${hideAreaPeople} people in 30 ft. × 30 ft.; normal key attribute ${baseAbility.toUpperCase()} (p.161), before any attribute substitution.`,
+      loc`Hide area: ${hideAreaPeople} people in 30 ft. × 30 ft.; normal key attribute ${baseAbility.toUpperCase()} (p.161), before any attribute substitution.`,
       ...(sources.length ? [loc`Ghost Supremacy permits this check without an apparent hiding place (p.195).`] : []),
       ...(hideLocationKnown
         ? [loc`The observer knows your location; the GC confirms an opportunity to duck away while distracted (p.161).`]
@@ -86,8 +82,7 @@ export function validateHideCircumstanceProof(
       hideAreaPeople: proof.areaPeople,
       hideApparentPlace: proof.apparentPlace,
       hideLocationKnown: proof.locationKnown,
-      hideDistractionOpportunity: proof.distractionOpportunity,
-      hideCircumstancesConfirmed: proof.confirmed
+      hideDistractionOpportunity: proof.distractionOpportunity
     }
   );
   const substituted =
