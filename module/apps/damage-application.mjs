@@ -1733,8 +1733,7 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
       const application = await applyShaken(actor, {
         id: `stress-${reference}`,
         grade,
-        source: loc`Failed stress damage save`,
-        confirmed: true
+        source: loc`Failed stress damage save`
       });
       if (!application)
         throw new Error(loc`Shaken was not logged. Review ownership and the stress event before retrying.`);

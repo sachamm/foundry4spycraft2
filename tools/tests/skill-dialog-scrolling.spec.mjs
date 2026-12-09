@@ -415,7 +415,8 @@ for (const stage of ["review", "undo"])
         await page.getByRole("combobox", { name: "Recovery", exact: true }).selectOption("finish");
         await page.getByLabel("GC review note", { exact: true }).fill("Recipient grants reviewed");
       }
-      await page.locator('[name="confirmed"]').check();
+      if (stage === "review") await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
+      else await page.locator('[name="confirmed"]').check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
       expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -437,7 +438,7 @@ test("legacy GC refund review keeps its session choice and final control reachab
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("combobox", { name: "Original payment", exact: true }).selectOption("current");
     await page.getByLabel("GC review note", { exact: true }).fill("Original payment and session checked");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -574,7 +575,7 @@ test("purchase-time skill policy review keeps the historical choice and final co
       .getByRole("combobox", { name: "Rules at that level's skill purchase", exact: true })
       .selectOption("normal");
     await page.getByLabel("Source or review note", { exact: true }).fill("Original normal-cost season");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -611,7 +612,7 @@ test("scene disposition source and expiry controls remain reachable at720px", as
     await page.getByLabel("Source occurrence (check link or unique use)", { exact: true }).fill("ChatMessage.source");
     await page.getByLabel("Seconds remaining before the source ends (blank for scene end)", { exact: true }).fill("30");
     await expect(page.locator('option[value="end"]')).toBeDisabled();
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);

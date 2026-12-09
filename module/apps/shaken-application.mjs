@@ -38,18 +38,12 @@ export async function applyShaken(actor, options = {}) {
         {
           check: "selfInflicted",
           label: loc`This condition is caused by my own action (Uncanny Dodge IV does not halve its Count penalty)`
-        },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms this new condition applies after all saves and immunities`
         }
       ]
     });
     if (!input) return null;
     input = { ...input, grade: Number(input.grade) };
   }
-  if (input.confirmed !== true) return null;
   return queueResources([actor], () => applyShakenLocked(actor, expected, input));
 }
 /** Call only inside queueResources with this actor already locked. */
@@ -195,8 +189,7 @@ export async function reviewShakenApplication(actor, options = {}) {
       { state: { totalGrade: 0 } },
       {
         ...review.record,
-        selfInflicted: typeof review.record.selfInflicted === "boolean" ? review.record.selfInflicted : undefined,
-        confirmed: true
+        selfInflicted: typeof review.record.selfInflicted === "boolean" ? review.record.selfInflicted : undefined
       },
       {},
       game.time.worldTime

@@ -185,11 +185,6 @@ export async function checkIncomingDefense(actor, known = {}) {
       value: 0
     },
     {
-      check: "humanShieldConfirmed",
-      label: loc`The GC confirmed this remaining component; it is supplied by a human shield`,
-      agreed: true
-    },
-    {
       note: loc`Use 0 without a human shield. The GC decides what remains after grade reductions. Counter-Terrorist 4+ with Safe Attack halves only this part.`
     },
     raw(`</fieldset>`)
@@ -260,7 +255,6 @@ export async function checkIncomingDefense(actor, known = {}) {
       homeTurfCoverSource: input.homeTurfCoverSource ?? "scenery",
       partialSubmersionCover: input.partialSubmersionCover ?? false,
       humanShieldDefense: shield,
-      humanShieldConfirmed: input.humanShieldConfirmed ?? false,
       personalCover: Math.max(grade(input.personalCover), hordeCoverFloor(input.hordeAdvantage)),
       sceneryCover: grade(input.sceneryCover),
       attackerSystem: source?.attacker.system,
