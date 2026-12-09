@@ -104,7 +104,7 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   contributor registers a `layout` that renders the template. Rule modules still add pieces through `rollPipeline`
   `dialog` contributors with an `at` position; the template prints them with `{{sc2slot from to}}`, so no rule module
   edits a shared template. Node tests compile the same files (`tools/lib/setup-roll-dialogs.mjs`, loaded by
-  `npm test`). The save, Knowledge, damage, follow-up, attack and ranged attack dialogs are templated; the skill dialog is templated up to its gear section, and its later sections follow.
+  `npm test`). Every roll dialog is templated: save, Knowledge, damage, follow-up, attack, ranged attack and skill.
 - **Keep explicit theme selectors and unlayered CSS rather than `light-dark()` or `@layer`** (C5, C7, `#245`).
   `styles/tokens.css` defines light tokens on the system roots and dark overrides via explicit `.theme-dark` /
   `.theme-light` selectors so mixed-theme Foundry setups (such as a dark UI hosting a light popped-out chat log, or
