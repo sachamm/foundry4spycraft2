@@ -242,9 +242,16 @@ export async function rollGearAcquisition(actor, options = {}) {
           },
           raw(`
    `),
-          raw(
-            `<label>${loc`Political feat option`} <select name="politicalOption"><option value="">${loc`Select only with a Political Request feat`}</option><option value="invitation">${loc`Invitation (Political Clout)`}</option><option value="extradition">${loc`Extradition (Political Favors)`}</option><option value="legalImmunity">${loc`Legal immunity (Political Immunity)`}</option></select></label>`
-          ),
+          {
+            select: "politicalOption",
+            label: loc`Political feat option`,
+            blank: loc`Select only with a Political Request feat`,
+            options: [
+              ["invitation", loc`Invitation (Political Clout)`],
+              ["extradition", loc`Extradition (Political Favors)`],
+              ["legalImmunity", loc`Legal immunity (Political Immunity)`]
+            ]
+          },
           raw(`
    `),
           { number: "politicalPowerRating", label: loc`Political Resource Power Rating`, min: 6, max: 6, value: 6 },

@@ -1981,20 +1981,77 @@ export async function applyDamage(message, options = {}) {
                 }
               : "",
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(appliedLabel).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid"><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
-        ordered,
-        selected,
-        actor =>
-          attack?.coverAwaiting && !coverAllowed(actor.uuid)
-            ? loc`${targetLabel(actor)} (not part of this cover review)`
-            : actor.isOwner || game.user?.isGM
-              ? targetLabel(actor)
-              : gcHere
-                ? loc`${targetLabel(actor)} (sent to the GC)`
-                : loc`${targetLabel(actor)} (needs the GC online)`,
-        actor =>
-          (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
-      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${startAmount}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its first contact.`}</p>` : ""}</div>`
+      content: optionsMarkup({
+        fields: [
+          applied.length && {
+            note: loc`Already applied to: ${applied.map(appliedLabel).join(", ")}.`,
+            className: "inventory-warning"
+          },
+          raw(
+            `<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p>`
+          ),
+          {
+            select: "targetUuid",
+            label: loc`Target`,
+            optionsHtml: raw(
+              `<option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>` +
+                targetOptions(
+                  ordered,
+                  selected,
+                  actor =>
+                    attack?.coverAwaiting && !coverAllowed(actor.uuid)
+                      ? loc`${targetLabel(actor)} (not part of this cover review)`
+                      : actor.isOwner || game.user?.isGM
+                        ? targetLabel(actor)
+                        : gcHere
+                          ? loc`${targetLabel(actor)} (sent to the GC)`
+                          : loc`${targetLabel(actor)} (needs the GC online)`,
+                  actor =>
+                    (!actor.isOwner && !gcHere && !game.user?.isGM) ||
+                    (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
+                )
+            )
+          },
+          !(gcHere || game.user?.isGM) && {
+            note: loc`No GC is online, so damage can only go to characters you own.`,
+            className: "hint"
+          },
+          { number: "damage", label: loc`Damage`, min: 0, step: 1, value: startAmount },
+          raw(sharedFields(profile, kindOfAttack)),
+          raw(criticalHint(crit)),
+          {
+            check: "critical",
+            checked: Boolean(crit.critical),
+            label: loc`An activated critical hit (a special character with vitality left takes it on wounds)`
+          },
+          {
+            number: "criticalDice",
+            label: loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`,
+            min: 0,
+            step: 1,
+            value: crit.criticalDice
+          },
+          { check: "blast", checked: Boolean(profile.blast), label: loc`The damage has a blast increment` },
+          choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) && {
+            number: "juggernaut",
+            label: loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`,
+            min: 0,
+            step: 1,
+            value: 0
+          },
+          {
+            note:
+              game.user?.isGM || !gcHere
+                ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`
+                : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`,
+            className: "hint"
+          },
+          attack?.coverAwaiting && {
+            note: loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its first contact.`,
+            className: "hint"
+          }
+        ]
+      })
     });
     if (!input) return null;
     input = { ...input, reviewType: true };
@@ -2624,7 +2681,18 @@ export async function applyBlast(message, options = {}) {
       position: { width: 700 },
       rejectClose: false,
       ok: { label: loc`Apply to those ticked` },
-      content: `<div class="spycraft2-roll-options"><p>${caught ? loc`Distances are measured from the targeted token at Ground Zero. Blast increment ${increment} ft.` : loc`Target the one token at Ground Zero to measure from the scene, or tick each character caught and enter its distance. Blast increment ${increment} ft.`}</p><table><thead><tr><th>${loc`Character`}</th><th>${loc`Feet from Ground Zero`}</th><th>${loc`Before cover`}</th><th>${loc`Blast path`}</th></tr></thead><tbody>${rows}</tbody></table>${sharedFields(profile, attackKind)}${blastGeometryFields()}</div>`
+      content: optionsMarkup({
+        intro: caught
+          ? loc`Distances are measured from the targeted token at Ground Zero. Blast increment ${increment} ft.`
+          : loc`Target the one token at Ground Zero to measure from the scene, or tick each character caught and enter its distance. Blast increment ${increment} ft.`,
+        fields: [
+          raw(
+            `<table><thead><tr><th>${loc`Character`}</th><th>${loc`Feet from Ground Zero`}</th><th>${loc`Before cover`}</th><th>${loc`Blast path`}</th></tr></thead><tbody>${rows}</tbody></table>`
+          ),
+          raw(sharedFields(profile, attackKind)),
+          raw(blastGeometryFields())
+        ]
+      })
     });
     if (!entered) return null;
     input = {

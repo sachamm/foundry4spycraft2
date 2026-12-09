@@ -70,9 +70,16 @@ export function cooperativeContent(key, actor) {
           raw(
             `<label>${loc`New or unlisted leader: participation`} <select name="cooperativeGrappleMode"><option value="opening">${loc`Opening together at the same Count`}</option><option value="joined">${loc`Already joined this grapple with the required full action`}</option></select></label>`
           ),
-          raw(
-            `<label>${loc`New or unlisted leader: maximum helpers, excluding the leader`} <select name="cooperativeGrappleMax"><option value="">${loc`Choose from Sizes…`}</option><option value="1">${loc`1 helper: target smaller (2 participants)`}</option><option value="3">${loc`3 helpers: same Size (4 participants)`}</option><option value="7">${loc`7 helpers: target one Size larger (8 participants)`}</option></select></label>`
-          ),
+          {
+            select: "cooperativeGrappleMax",
+            label: loc`New or unlisted leader: maximum helpers, excluding the leader`,
+            blank: loc`Choose from Sizes…`,
+            options: [
+              ["1", loc`1 helper: target smaller (2 participants)`],
+              ["3", loc`3 helpers: same Size (4 participants)`],
+              ["7", loc`7 helpers: target one Size larger (8 participants)`]
+            ]
+          },
           {
             check: "cooperativeGrappleConfirmed",
             label: loc`The GC confirms every participant, positions and Size limit: opening together requires the same Count and an adjacent target; an existing helper must have joined with the full action. A listed leader supplies its mode and limit.`,

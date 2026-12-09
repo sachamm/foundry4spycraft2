@@ -145,11 +145,17 @@ registerActorPrompts({
               ? `<label><input name="atHome" type="checkbox" /> ${loc`I am inside my home (Personal Stash)`}</label>`
               : ""
           ),
-          raw(
-            actor.system.activeFeatNames?.includes("Improvised Weapon Mastery")
-              ? `<p>${loc`Mastery: the object is adjacent and you choose the type of improvised weapon found. One search payment may be waived per combat; Shaken surcharges still apply.`}</p><label><input name="useMastery" type="checkbox" /> ${loc`Use Mastery's once-per-combat payment waiver (${actor.participatingCombat ? (actor.limitedUseStatus.find(s => s.id === improvisedMasterySpec(actor.system, actor.participatingCombat?.id)?.id)?.remaining ?? 0) : 0} remaining)`}</label>`
-              : ""
-          ),
+          ...(actor.system.activeFeatNames?.includes("Improvised Weapon Mastery")
+            ? [
+                {
+                  note: loc`Mastery: the object is adjacent and you choose the type of improvised weapon found. One search payment may be waived per combat; Shaken surcharges still apply.`
+                },
+                {
+                  check: "useMastery",
+                  label: loc`Use Mastery's once-per-combat payment waiver (${actor.participatingCombat ? (actor.limitedUseStatus.find(s => s.id === improvisedMasterySpec(actor.system, actor.participatingCombat?.id)?.id)?.remaining ?? 0) : 0} remaining)`
+                }
+              ]
+            : []),
           raw(actor.actionDiceFundingControl()),
           raw(actor.actionDiceSurchargeControl({ unrolled: true }))
         ]

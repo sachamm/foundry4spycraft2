@@ -4,6 +4,7 @@
  * KNOWLEDGE_DIALOG.anchors gives the position just inside the end of each named section.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
+import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { loc } from "../../i18n.mjs";
 
 /** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
@@ -30,7 +31,21 @@ const parts = [
     40,
     ({ actor }) =>
       actor.system.activeFeatNames?.includes("Card Shark")
-        ? `<label>${loc`Card Shark gambling Knowledge`} <select name="gamblingKnowledge"><option value="">${loc`Ordinary Knowledge scope`}</option><option value="rules">${loc`Gambling rules`}</option><option value="people">${loc`Major gamblers, their winnings and debts`}</option><option value="locations">${loc`Casinos and other gaming locations`}</option></select></label><p>${loc`A question in a selected Card Shark category is active. Taking 10/20 still requires Photographic Memory.`}</p>`
+        ? fieldsMarkup([
+            {
+              select: "gamblingKnowledge",
+              label: loc`Card Shark gambling Knowledge`,
+              blank: loc`Ordinary Knowledge scope`,
+              options: [
+                ["rules", loc`Gambling rules`],
+                ["people", loc`Major gamblers, their winnings and debts`],
+                ["locations", loc`Casinos and other gaming locations`]
+              ]
+            },
+            {
+              note: loc`A question in a selected Card Shark category is active. Taking 10/20 still requires Photographic Memory.`
+            }
+          ])
         : ""
   ],
   [

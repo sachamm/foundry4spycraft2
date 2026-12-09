@@ -3,7 +3,7 @@
  * choice or a change in play moves a maximum, the current value moves by the same amount. A hurt character who
  * gains a level keeps the damage taken; one who loses a maximum keeps the same damage taken.
  */
-import { same } from "./equal.mjs";
+import { sameValues } from "./equal.mjs";
 
 export const FOLLOWED_POOLS = ["vitality", "wounds", "actionDice"];
 /** An NPC has no action dice of its own; its vitality and wounds exist only while it is a special character. */
@@ -51,7 +51,9 @@ export function poolMaxPlan(system, seen, { pools = FOLLOWED_POOLS, emptyAtZero 
     if (keep || (seen?.kept && key in seen.kept)) (next.kept ??= {})[key] = keep ?? null;
     if (after !== value) patch[`system.${key}.value`] = after;
   }
-  if (!same(next, seen ?? null)) patch[`flags.spycraft2.${POOL_MAX_FLAG}`] = next;
+  // The stored record keeps the key order of earlier writes (an update merges into it), which is not the order this
+  // function builds: compare the content only, or a record with a memory would be written again on every check.
+  if (!sameValues(next, seen ?? null)) patch[`flags.spycraft2.${POOL_MAX_FLAG}`] = next;
   return patch;
 }
 

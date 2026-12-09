@@ -10,9 +10,17 @@ export async function calculateRecoveryRates(actor, options = {}) {
       rejectClose: false,
       content: optionsMarkup({
         fields: [
-          raw(
-            `<label>${loc`Resolved Medicine/Treatment for the current day`} <select name="treatment"><option value="none">${loc`None`}</option><option value="success">${loc`Success (×2)`}</option><option value="threat">${loc`Threat (×3)`}</option><option value="criticalSuccess">${loc`Activated critical success (×5)`}</option><option value="error">${loc`Any Treatment error today: cannot heal naturally`}</option></select></label>`
-          ),
+          {
+            select: "treatment",
+            label: loc`Resolved Medicine/Treatment for the current day`,
+            options: [
+              ["none", loc`None`],
+              ["success", loc`Success (×2)`],
+              ["threat", loc`Threat (×3)`],
+              ["criticalSuccess", loc`Activated critical success (×5)`],
+              ["error", loc`Any Treatment error today: cannot heal naturally`]
+            ]
+          },
           {
             check: "interest",
             label: loc`At least one hour indulging in one or more Interests (stress recovery only)`
