@@ -11,7 +11,7 @@ import { setConditionStatus } from "../rules/condition-status.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
-import { esc } from "../html.mjs";
+import { esc, markup, markupFragment } from "../html.mjs";
 import { loc } from "../i18n.mjs";
 import { currentFall, fallClock, claimFallLanding, finishFallLanding } from "./falling-time.mjs";
 import { fallingTimeStatus } from "../rules/falling-time.mjs";
@@ -308,7 +308,18 @@ export async function resolveFallingDamage(actor, message, options = {}) {
             card = await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
               ...(message.whisper?.length ? { whisper: [...message.whisper], blind: message.blind === true } : {}),
-              content: `<div class="spycraft2 chat-note"><p>${esc(component === "impact" ? loc`Falling impact: ${amount} ${result.kind} damage; AP ${result.armorPiercing}.` : loc`Falling stress: ${amount} damage.`)}</p><p>${esc(loc`Fall ${result.actualDistanceFeet} ft.; damage distance ${result.damageDistanceFeet} ft.; ${result.diceCount}d6. Dice: ${result.dice.join(", ") || "—"}; check reduction ${result.checkReduction}.`)}</p>${result.damageDivisor === 2 ? `<p>${esc(loc`Wire Fu: impact ×1/2; stress includes its ×1/2 multiplier. Combine stress multipliers additively before rounding down (pp.329,408).`)}</p>` : ""}${result.stressCampaignPolicy ? `<p>${esc(loc`Campaign stress multipliers included in this landing: ${result.stressCampaignPolicy.multipliers.join(", ")}; minimum ${result.stressCampaignPolicy.minimum}. Applying the stress card still checks resistance.`)}</p>` : ""}</div>`,
+              content: markup`<div class="spycraft2 chat-note">${[
+                component === "impact"
+                  ? loc`Falling impact: ${amount} ${result.kind} damage; AP ${result.armorPiercing}.`
+                  : loc`Falling stress: ${amount} damage.`,
+                loc`Fall ${result.actualDistanceFeet} ft.; damage distance ${result.damageDistanceFeet} ft.; ${result.diceCount}d6. Dice: ${result.dice.join(", ") || "—"}; check reduction ${result.checkReduction}.`,
+                result.damageDivisor === 2 &&
+                  loc`Wire Fu: impact ×1/2; stress includes its ×1/2 multiplier. Combine stress multipliers additively before rounding down (pp.329,408).`,
+                result.stressCampaignPolicy &&
+                  loc`Campaign stress multipliers included in this landing: ${result.stressCampaignPolicy.multipliers.join(", ")}; minimum ${result.stressCampaignPolicy.minimum}. Applying the stress card still checks resistance.`
+              ]
+                .filter(Boolean)
+                .map(line => markupFragment`<p>${line}</p>`)}</div>`,
               flags: {
                 spycraft2: {
                   actorUuid: actor.uuid,

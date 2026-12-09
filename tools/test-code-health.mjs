@@ -96,16 +96,20 @@ test("innerHTML assignments do not grow", () => {
   assert.ok(uses.length <= 4, `${uses.length} innerHTML assignments: ${[...new Set(uses)].join(", ")}`);
 });
 
-// Dialog bodies typed out as one long line of HTML are hard to review (B-202). New dialogs use formDialog and
-// fieldMarkup from module/apps/dialog-kit.mjs; this count can only fall. Lower it when a dialog is rebuilt.
-test("long single-line dialog HTML does not grow", () => {
-  const long = sources.flatMap(file =>
-    read(file)
-      .split("\n")
-      .filter(line => line.length > 400 && /<(label|fieldset|select|p)[ >]/.test(line))
-      .map(() => file)
-  );
-  assert.equal(long.length, 8, "Build the dialog from fieldMarkup fields, or lower the count if one was rebuilt.");
+// Dialog bodies typed out as one long line of HTML are hard to review (B-202). Dialogs use formDialog and
+// fieldMarkup from module/dialog-fields.mjs, and other markup is split into short pieces. Sample content in
+// module/data/ (character biographies) is prose, not dialog markup, and is not counted.
+test("no single-line dialog HTML", () => {
+  const long = sources
+    .filter(file => !file.startsWith("module/data/"))
+    .flatMap(file =>
+      read(file)
+        .split("\n")
+        .map((line, index) => ({ line, at: `${file}:${index + 1}` }))
+        .filter(({ line }) => line.length > 400 && /<(label|fieldset|select|p)[ >]/.test(line))
+        .map(({ at }) => at)
+    );
+  assert.deepEqual(long, [], "Build the dialog from fieldMarkup fields or split the markup into short pieces.");
 });
 
 test("every limited-use final attack goes through the one shared workflow (B-203)", () => {

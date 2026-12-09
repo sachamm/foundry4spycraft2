@@ -677,13 +677,23 @@ function clockClass() {
               ""
             )}</p><p class="sc2-clock-steps"><button type="button" data-action="advance">${loc`Move the clock…`}</button><button type="button" data-action="setDate">${loc`Set the date…`}</button></p>`
         : "";
+      const newTimer = [
+        `<div class="sc2-timer-new">`,
+        `<input type="text" name="label" maxlength="120" placeholder="${loc`What it is for`}" aria-label="${loc`Timer name`}" />`,
+        `<input type="number" name="count" min="1" step="1" value="1" aria-label="${loc`Length`}" />`,
+        `<select name="unit" aria-label="${loc`Unit`}">${unitOptions("round")}</select>`,
+        `<select name="actorUuid" class="sc2-timer-holder" aria-label="${loc`Kept on`}">${holderOptions()}</select>`,
+        `<label class="sc2-timer-shared"><input type="checkbox" name="shared" /> ${loc`Show everyone`}</label>`,
+        `<button type="button" data-action="quickTimer">${loc`Start timer`}</button>`,
+        "</div>"
+      ].join("");
       return `<section class="sc2-game-clock-body">${
         clockVisible()
           ? `<p class="sc2-clock-now">${esc(clockLabel())}</p>`
           : `<p class="muted">${loc`The GC keeps the time.`}</p>`
       }${combat ? `<p class="muted">${loc`Combat round ${combat.round}. Each round is ${ROUND_SECONDS} seconds.`}</p>` : ""}${gc}<h3>${loc`My timers`}</h3><ul class="sc2-timers">${
         own.map(timerRow).join("") || `<li class="muted">${loc`None running.`}</li>`
-      }</ul><div class="sc2-timer-new"><input type="text" name="label" maxlength="120" placeholder="${loc`What it is for`}" aria-label="${loc`Timer name`}" /><input type="number" name="count" min="1" step="1" value="1" aria-label="${loc`Length`}" /><select name="unit" aria-label="${loc`Unit`}">${unitOptions("round")}</select><select name="actorUuid" class="sc2-timer-holder" aria-label="${loc`Kept on`}">${holderOptions()}</select><label class="sc2-timer-shared"><input type="checkbox" name="shared" /> ${loc`Show everyone`}</label><button type="button" data-action="quickTimer">${loc`Start timer`}</button></div>${
+      }</ul>${newTimer}${
         shared.length
           ? `<h3>${loc`Shared timers`}</h3><ul class="sc2-timers">${shared.map(timerRow).join("")}</ul>`
           : ""

@@ -50,8 +50,39 @@ export async function checkNumericalAdvantage(actor) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const candidates = numericalAdvantageCandidates(actor),
     esc = foundry.utils.escapeHTML;
+  const cell = (name, label, attrs = "") => `<td><input name="${name}" aria-label="${esc(label)}"${attrs} /></td>`;
+  const row = (side, c) =>
+    [
+      `<tr data-side="${side}" data-character="${esc(c.actorUuid)}">`,
+      `<td>${esc(c.name)}</td>`,
+      cell(
+        `${side}Count__${c.key}`,
+        loc`${c.name}: physical count`,
+        ` type="number" min="0" step="1" value="${side === "own" ? c.defaultOwn : c.defaultEnemy}"`
+      ),
+      cell(
+        `${side}Team__${c.key}`,
+        loc`${c.name}: teammate group`,
+        ` value="${side === "own" && c.defaultOwn ? esc(c.defaultTeam) : ""}"`
+      ),
+      cell(`${side}Base__${c.key}`, loc`${c.name}: already counts as`, ` type="number" min="1" step="1" value="1"`),
+      cell(`${side}Source__${c.key}`, loc`${c.name}: other counting ability`),
+      "</tr>"
+    ].join("");
+  const headings = [
+    loc`Character / group`,
+    loc`Physical count`,
+    loc`Teammate group`,
+    loc`Already counts as`,
+    loc`Other counting ability`
+  ];
   const table = (side, title) =>
-    `<fieldset><legend>${title}</legend><table class="sc2-numerical-roster"><thead><tr><th>${loc`Character / group`}</th><th>${loc`Physical count`}</th><th>${loc`Teammate group`}</th><th>${loc`Already counts as`}</th><th>${loc`Other counting ability`}</th></tr></thead><tbody>${candidates.map(c => `<tr data-side="${side}" data-character="${esc(c.actorUuid)}"><td>${esc(c.name)}</td><td><input name="${side}Count__${c.key}" aria-label="${esc(loc`${c.name}: physical count`)}" type="number" min="0" step="1" value="${side === "own" ? c.defaultOwn : c.defaultEnemy}" /></td><td><input name="${side}Team__${c.key}" aria-label="${esc(loc`${c.name}: teammate group`)}" value="${side === "own" && c.defaultOwn ? c.defaultTeam : ""}" /></td><td><input name="${side}Base__${c.key}" aria-label="${esc(loc`${c.name}: already counts as`)}" type="number" min="1" step="1" value="1" /></td><td><input name="${side}Source__${c.key}" aria-label="${esc(loc`${c.name}: other counting ability`)}" /></td></tr>`).join("")}</tbody></table></fieldset>`;
+    [
+      `<fieldset><legend>${title}</legend><table class="sc2-numerical-roster">`,
+      `<thead><tr>${headings.map(heading => `<th>${heading}</th>`).join("")}</tr></thead>`,
+      `<tbody>${candidates.map(c => row(side, c)).join("")}</tbody>`,
+      "</table></fieldset>"
+    ].join("");
   const combatNote = runningCombat()
     ? loc`Counts come from the combat, by token disposition; neutral tokens start at zero. Check them and set teammate groups yourself. Players may not see hidden combatants, so the GC checks the full list.`
     : loc`No combat is running. Enter the roster manually.`;
