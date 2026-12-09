@@ -321,6 +321,7 @@ export function postUndo(
     gcDiceSession,
     gcDefenseDeliveryUuid,
     npcHitDefenseUndo,
+    flatFootedEndAttackUuid,
     declaredDCUndo,
     damageApplicationUndo,
     antagonist = null,
@@ -361,6 +362,7 @@ export function postUndo(
             : {}),
           ...(gcDefenseDeliveryUuid ? { gcDefenseDeliveryUuid } : {}),
           ...(npcHitDefenseUndo ? { npcHitDefenseUndo } : {}),
+          ...(flatFootedEndAttackUuid ? { flatFootedEndAttackUuid } : {}),
           ...(declaredDCUndo ? { declaredDCUndo } : {}),
           antagonist,
           dcBoost,
@@ -415,29 +417,30 @@ const chatDocument = uuid => {
   }
 };
 /**
- * A pending Defense review still stands as a die left it when everything but its Defense corrections matches, and the
- * corrections only add to the ones it had: a correction made after the die keeps that die's Undo.
+ * A pending Defense review still stands as a die left it when everything but its Defense corrections and reopenings
+ * matches, and those logs only add to what it had: a correction or reopening made after the die keeps that die's Undo.
  */
-const withoutCorrections = review => {
+const withoutHistory = review => {
   const rest = { ...(review ?? {}) };
   delete rest.corrections;
+  delete rest.reopenings;
   return rest;
 };
-const standsAsDieLeft = (pending, after) => {
-  const had = after?.corrections ?? [],
-    now = pending?.corrections ?? [];
-  return (
-    !!pending &&
-    same(withoutCorrections(pending), withoutCorrections(after)) &&
-    now.length >= had.length &&
-    same(now.slice(0, had.length), had)
-  );
+const prefixMatches = (had = [], now = []) => now.length >= had.length && same(now.slice(0, had.length), had);
+const standsAsDieLeft = (pending, after) =>
+  !!pending &&
+  same(withoutHistory(pending), withoutHistory(after)) &&
+  prefixMatches(after?.corrections, pending?.corrections) &&
+  prefixMatches(after?.reopenings, pending?.reopenings);
+/** The review before the die, with every Defense correction and reopening made since kept. */
+const beforeKeepingCorrections = (before, pending) => {
+  if (!pending?.corrections?.length && !pending?.reopenings?.length) return before;
+  return {
+    ...structuredClone(before),
+    ...(pending.corrections?.length ? { corrections: structuredClone(pending.corrections) } : {}),
+    ...(pending.reopenings?.length ? { reopenings: structuredClone(pending.reopenings) } : {})
+  };
 };
-/** The review before the die, with every Defense correction made since kept. */
-const beforeKeepingCorrections = (before, pending) =>
-  pending?.corrections?.length
-    ? { ...structuredClone(before), corrections: structuredClone(pending.corrections) }
-    : before;
 
 export function npcHitDefenseUndoReason(record) {
   const change = record?.npcHitDefenseUndo;

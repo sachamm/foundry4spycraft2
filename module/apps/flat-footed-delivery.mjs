@@ -20,6 +20,43 @@ const sourcesOf = actor =>
       .sort((a, b) => String(a[0]).localeCompare(String(b[0])))
   );
 
+/** Where the started combat stands now, so a later step can tell whether a character's turn has come round since. */
+export function combatTurnMark() {
+  const combat = globalThis.game?.combat;
+  return combat?.started
+    ? {
+        combatUuid: combat.uuid,
+        round: combat.round,
+        turn: combat.turn ?? 0,
+        order: [...(combat.turns ?? [])].map(c => c.id ?? null)
+      }
+    : null;
+}
+
+/**
+ * Whether the actor's turn has come round since the mark was taken (its flat-footedness may have ended on its own by
+ * now), or the marked combat has ended or been deleted. False with no mark, or when the actor is not in the marked
+ * combat. If combatants were added, removed or re-sorted since the mark, the old position cannot be read against the
+ * new order, so this answers true too. A skipped turn (reeling, surprise) still counts, so callers leave the decision
+ * to the GC when this is true.
+ */
+const sameOrder = (order, turns) => order.length === turns.length && turns.every((c, i) => (c.id ?? null) === order[i]);
+
+export function turnStartedSince(mark, actor) {
+  if (!mark) return false;
+  const combat = [...(globalThis.game?.combats ?? [])].find(c => c.uuid === mark.combatUuid);
+  if (!combat?.started) return true;
+  const turns = [...(combat.turns ?? [])],
+    n = turns.length,
+    index = turns.findIndex(c => c.actor?.uuid === actor?.uuid);
+  if (index < 0 || !n) return false;
+  if (mark.order && !sameOrder(mark.order, turns)) return true;
+  const from = mark.round * n + mark.turn,
+    to = combat.round * n + (combat.turn ?? 0),
+    next = from + ((((index - from) % n) + n) % n || n);
+  return next <= to;
+}
+
 export async function queueFlatFootedEnd(message, target) {
   const check = message?.flags?.spycraft2;
   if (!check?.attackResolution?.hit || check.attackResolution.targetUuid !== target.uuid || !flatFooted(target))
@@ -67,8 +104,11 @@ export async function deliverFlatFootedEnd(message) {
         return false;
       }
       if (flatFooted(actor))
-        await withUndo([actor], loc`Hit ends ${characterName(actor)}'s flat-footedness`, () =>
-          setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
+        await withUndo(
+          [actor],
+          loc`Hit ends ${characterName(actor)}'s flat-footedness`,
+          () => setConditionStatus(actor, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] }),
+          { flatFootedEndAttackUuid: message.uuid }
         );
       await message.update({ "flags.spycraft2.flatFootedEnd": { ...pending, state: "complete" } });
       return true;
