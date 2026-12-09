@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { esc, markup, markupFragment, raw } from "../module/html.mjs";
+import { fieldMarkup, fieldsMarkup, optionsMarkup } from "../module/dialog-fields.mjs";
 import { isLeadGM, primaryWriterFor } from "../module/writers.mjs";
 import * as kit from "../module/apps/dialog-kit.mjs";
 
@@ -37,8 +38,45 @@ test("markup escapes each value once, joins lists, skips empty values and keeps 
 });
 
 test("the dialog kit re-exports the shared helpers under one import", () => {
-  for (const name of ["esc", "markup", "markupFragment", "raw", "refuse", "isLeadGM", "primaryWriterFor"])
+  for (const name of [
+    "esc",
+    "markup",
+    "markupFragment",
+    "raw",
+    "fieldMarkup",
+    "fieldsMarkup",
+    "optionsMarkup",
+    "refuse",
+    "isLeadGM",
+    "primaryWriterFor"
+  ])
     assert.equal(typeof kit[name], "function", name);
+  assert.equal(kit.fieldMarkup, fieldMarkup);
+  assert.equal(kit.fieldsMarkup, fieldsMarkup);
+  assert.equal(kit.optionsMarkup, optionsMarkup);
+});
+
+test("fieldMarkup builds escaped fieldset, details, conditional required and note class attributes", () => {
+  const html = fieldsMarkup([
+    {
+      details: "A & B",
+      fields: [
+        {
+          fieldset: "Section <1>",
+          when: "mode=a",
+          fields: [
+            { number: "n", label: "Count", min: 1, requiredWhen: "mode=a;id=" },
+            { select: "s", label: "Pick", blank: "None", required: true, options: [["x", "<X>"]] },
+            { note: "Hint & note", className: "hint" }
+          ]
+        }
+      ]
+    }
+  ]);
+  assert.equal(
+    html,
+    '<details><summary>A &amp; B</summary><fieldset data-when="mode=a"><legend>Section &lt;1&gt;</legend><label>Count <input name="n" type="number" min="1" data-sc2-required-when="mode=a;id=" /></label><label>Pick <select name="s" required><option value="">None</option><option value="x">&lt;X&gt;</option></select></label><p class="hint">Hint &amp; note</p></fieldset></details>'
+  );
 });
 
 test("one writer per character: the active GC, else the connected owner whose id sorts first", () => {

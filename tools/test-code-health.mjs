@@ -105,7 +105,7 @@ test("long single-line dialog HTML does not grow", () => {
       .filter(line => line.length > 400 && /<(label|fieldset|select|p)[ >]/.test(line))
       .map(() => file)
   );
-  assert.equal(long.length, 77, "Build the dialog from fieldMarkup fields, or lower the count if one was rebuilt.");
+  assert.equal(long.length, 8, "Build the dialog from fieldMarkup fields, or lower the count if one was rebuilt.");
 });
 
 test("every limited-use final attack goes through the one shared workflow (B-203)", () => {

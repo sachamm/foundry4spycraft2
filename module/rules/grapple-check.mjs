@@ -14,7 +14,8 @@ import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { damageConversionPlan } from "./damage-conversion.mjs";
 import { weaponGrip, weaponUnavailable } from "./weapon-use.mjs";
-import { esc } from "../html.mjs";
+import { raw } from "../html.mjs";
+import { fieldsMarkup } from "../dialog-fields.mjs";
 
 export const GRAPPLE_CHECK = Object.freeze({
   id: "grapple",
@@ -276,7 +277,44 @@ rollPipeline.register({
 
 export function grappleCircumstancesContent(actor) {
   const weapons = [...(actor?.items ?? [])].filter(i => i.type === "weapon" && i.system.equipped === true);
-  return `<fieldset><legend>${loc`Grapple circumstances (Athletics)`}</legend><label><input name="grappleParticipantConfirmed" type="checkbox" /> ${loc`Held or pinned: the GC confirms I am a participant making the opposed Athletics check within a grapple (p.357).`}</label><label><input name="grappleSecondOpponent" type="checkbox" /> ${loc`This Grapple attempts a second opponent (−4)`}</label><label><input name="grappleHoldingTwo" type="checkbox" /> ${loc`I currently hold two opponents (−4 to Athletics; does not stack with the attempt penalty)`}</label><label><input name="grappleMuting" type="checkbox" /> ${loc`My Mute benefit still applies to this grapple check (−2)`}</label><label><input name="grappleDamageConversion" type="checkbox" /> ${loc`Convert damage for Injure or Use Opponent's Weapon (−4 unless a waiver applies)`}</label><label>${loc`My readied weapon for that conversion`} <select name="grappleConversionWeaponId"><option value="">${loc`Unarmed, or another participant's weapon (only my Bludgeon waiver)`}</option>${weapons.map(i => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join("")}</select></label><label>${loc`Original damage type when no own weapon is selected`} <select name="grappleConversionFrom"><option value="subdual">${loc`Subdual`}</option><option value="lethal">${loc`Lethal`}</option></select></label><p>${loc`Confirm legal holds and the selected benefit at the table. Two opponents is the maximum; the second-opponent and Mute declarations describe the current situation.`}</p></fieldset>`;
+  return fieldsMarkup([
+    {
+      fieldset: loc`Grapple circumstances (Athletics)`,
+      fields: [
+        {
+          check: "grappleParticipantConfirmed",
+          label: loc`Held or pinned: the GC confirms I am a participant making the opposed Athletics check within a grapple (p.357).`
+        },
+        { check: "grappleSecondOpponent", label: loc`This Grapple attempts a second opponent (−4)` },
+        {
+          check: "grappleHoldingTwo",
+          label: loc`I currently hold two opponents (−4 to Athletics; does not stack with the attempt penalty)`
+        },
+        { check: "grappleMuting", label: loc`My Mute benefit still applies to this grapple check (−2)` },
+        {
+          check: "grappleDamageConversion",
+          label: loc`Convert damage for Injure or Use Opponent's Weapon (−4 unless a waiver applies)`
+        },
+        {
+          select: "grappleConversionWeaponId",
+          label: loc`My readied weapon for that conversion`,
+          blank: loc`Unarmed, or another participant's weapon (only my Bludgeon waiver)`,
+          options: weapons.map(i => [i.id, i.name])
+        },
+        {
+          select: "grappleConversionFrom",
+          label: loc`Original damage type when no own weapon is selected`,
+          options: [
+            ["subdual", loc`Subdual`],
+            ["lethal", loc`Lethal`]
+          ]
+        },
+        {
+          note: loc`Confirm legal holds and the selected benefit at the table. Two opponents is the maximum; the second-opponent and Mute declarations describe the current situation.`
+        }
+      ]
+    }
+  ]);
 }
 
 rollPipeline.register({
@@ -288,7 +326,23 @@ rollPipeline.register({
     return [
       {
         at: 207,
-        html: `<details><summary>${loc`Grapple circumstances and feats`}</summary>${grappleCircumstancesContent(actor)}<label><input name="grappleJointLock" type="checkbox" /> ${loc`Escaping: my grappler used Joint Lock on me (−4)`}</label>${feats.includes("Horde Mastery") ? `<label><input name="grappleAdvantageConfirmed" type="checkbox" /> ${loc`Horde Mastery: the GC confirms a 2-to-1 or greater advantage`}</label>` : ""}${feats.includes("Garrote Basics") ? `<label><input name="grappleGarrote" type="checkbox" /> ${loc`Garrote Basics: I hold a readied garrote`}</label>` : ""}</details>`
+        html: fieldsMarkup([
+          {
+            details: loc`Grapple circumstances and feats`,
+            fields: [
+              raw(grappleCircumstancesContent(actor)),
+              { check: "grappleJointLock", label: loc`Escaping: my grappler used Joint Lock on me (−4)` },
+              feats.includes("Horde Mastery") && {
+                check: "grappleAdvantageConfirmed",
+                label: loc`Horde Mastery: the GC confirms a 2-to-1 or greater advantage`
+              },
+              feats.includes("Garrote Basics") && {
+                check: "grappleGarrote",
+                label: loc`Garrote Basics: I hold a readied garrote`
+              }
+            ]
+          }
+        ])
       }
     ];
   }

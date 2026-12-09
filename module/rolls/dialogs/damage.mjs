@@ -4,6 +4,7 @@
  * DAMAGE_DIALOG.anchors gives the position just inside the end of each named section.
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
+import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { loc } from "../../i18n.mjs";
 
 /** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
@@ -32,7 +33,21 @@ const parts = [
     40,
     ({ attackBonusHits, automaticAttackBonus, targetChoices }) =>
       attackBonusHits.length
-        ? `<label>${loc`Logged attack damage bonus`} <select name="attackDamageSourceUuid"><option value="">${loc`No logged attack bonus`}</option>${attackBonusHits.map(h => `<option value="${foundry.utils.escapeHTML(h.message.uuid)}"${automaticAttackBonus === h ? " selected" : ""}>${foundry.utils.escapeHTML(h.proof.source)} ${h.proof.sneakDice ? `+${h.proof.sneakDice}d6 sneak` : `+${h.proof.bonus}`} — ${foundry.utils.escapeHTML(targetChoices.actors.find(a => a.uuid === h.proof.targetUuid)?.name ?? h.proof.manualTargetName ?? "Recorded target")}</option>`).join("")}</select></label><p>${loc`Use this exact logged successful attack and target. Its damage bonus applies once and combines with ordinary weapon modifiers before minimum damage.`}</p>`
+        ? fieldsMarkup([
+            {
+              select: "attackDamageSourceUuid",
+              label: loc`Logged attack damage bonus`,
+              blank: loc`No logged attack bonus`,
+              selected: automaticAttackBonus?.message.uuid,
+              options: attackBonusHits.map(h => [
+                h.message.uuid,
+                `${h.proof.source} ${h.proof.sneakDice ? `+${h.proof.sneakDice}d6 sneak` : `+${h.proof.bonus}`} — ${targetChoices.actors.find(a => a.uuid === h.proof.targetUuid)?.name ?? h.proof.manualTargetName ?? "Recorded target"}`
+              ])
+            },
+            {
+              note: loc`Use this exact logged successful attack and target. Its damage bonus applies once and combines with ordinary weapon modifiers before minimum damage.`
+            }
+          ])
         : ""
   ],
   [
@@ -46,7 +61,21 @@ const parts = [
     80,
     ({ sideHits, targetChoices }) =>
       sideHits.length
-        ? `<label>${loc`Side Stance hit`} <select name="sideStanceSourceUuid"><option value="">${loc`Other attack / no Side Stance die`}</option>${sideHits.map(h => `<option value="${foundry.utils.escapeHTML(h.message.uuid)}"${sideHits.length === 1 ? " selected" : ""}>${loc`Round ${h.message.flags.spycraft2.rollCombat?.round ?? "?"} — ${foundry.utils.escapeHTML(targetChoices.actors.find(a => a.uuid === h.proof.targetUuid)?.name ?? "Recorded opponent")}`}</option>`).join("")}</select></label><p>${loc`The selected hit supplies one earned die, once. It is combined with this attack’s other sneak damage; leaving the stance after the hit does not remove its entitlement.`}</p>`
+        ? fieldsMarkup([
+            {
+              select: "sideStanceSourceUuid",
+              label: loc`Side Stance hit`,
+              blank: loc`Other attack / no Side Stance die`,
+              selected: sideHits.length === 1 ? sideHits[0].message.uuid : undefined,
+              options: sideHits.map(h => [
+                h.message.uuid,
+                loc`Round ${h.message.flags.spycraft2.rollCombat?.round ?? "?"} — ${targetChoices.actors.find(a => a.uuid === h.proof.targetUuid)?.name ?? "Recorded opponent"}`
+              ])
+            },
+            {
+              note: loc`The selected hit supplies one earned die, once. It is combined with this attack’s other sneak damage; leaving the stance after the hit does not remove its entitlement.`
+            }
+          ])
         : ""
   ],
   [

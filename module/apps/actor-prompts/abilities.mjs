@@ -101,9 +101,15 @@ registerActorPrompts({
       rejectClose: false,
       content: optionsMarkup({
         fields: [
-          raw(
-            `<p>${source === "quickDraw" ? loc`Twice per round, take Draw Weapon, Holster Weapon, Pick Up Weapon or Reload as a free action. Each action retains its ordinary limits (one two-handed weapon or two one-handed weapons for Draw/Holster/Pick Up; normal Reload amount).` + (actor.system.knifeBasics?.active ? loc` Knife Basics already makes drawing a knife a free action: do not spend a Quick Draw use to draw a knife.` : "") : loc`Once per round, take one additional non-attack half action as a free action; session uses equal starting action dice.`}</p>`
-          ),
+          {
+            note:
+              source === "quickDraw"
+                ? loc`Twice per round, take Draw Weapon, Holster Weapon, Pick Up Weapon or Reload as a free action. Each action retains its ordinary limits (one two-handed weapon or two one-handed weapons for Draw/Holster/Pick Up; normal Reload amount).` +
+                  (actor.system.knifeBasics?.active
+                    ? loc` Knife Basics already makes drawing a knife a free action: do not spend a Quick Draw use to draw a knife.`
+                    : "")
+                : loc`Once per round, take one additional non-attack half action as a free action; session uses equal starting action dice.`
+          },
           raw(
             source === "quickDraw"
               ? `<label>${loc`Action`} <select name="action">${Object.entries(QUICK_DRAW_ACTIONS)
@@ -164,13 +170,22 @@ registerActorPrompts({
               loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} ${countNoun(source.count, loc`feat`, loc`feats`)} in acquisition order, until this mission ends. All prerequisites apply. A prior temporary selection can qualify a later temporary selection; it cannot qualify permanent feats or expert classes.`
             )
           },
-          raw(
-            Array.from(
-              { length: source.count },
-              (_, i) =>
-                `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${choices.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>${source.tree === "basicCombat" ? `<label>${loc`Choice for selection ${i + 1}: Weapon Focus proficiency or Armor Basics/Mastery type`} <select name="choice${i}"><option value="">${loc`Choose only if required by this feat`}</option><optgroup label="Armor type"><option value="P">${loc`Partial`}</option><option value="M">${loc`Moderate`}</option><option value="F">${loc`Full`}</option></optgroup><optgroup label="Weapon Focus proficiency">${proficiencies}</optgroup></select></label>` : ""}`
-            ).join("")
-          ),
+          ...Array.from({ length: source.count }, (_, i) => [
+            {
+              select: `feat${i}`,
+              label: loc`Feat ${i + 1}`,
+              blank: loc`Choose a feat`,
+              options: choices.map(f => [f._id, f.name])
+            },
+            source.tree === "basicCombat" && {
+              select: `choice${i}`,
+              label: loc`Choice for selection ${i + 1}: Weapon Focus proficiency or Armor Basics/Mastery type`,
+              blank: loc`Choose only if required by this feat`,
+              optionsHtml: raw(
+                `<optgroup label="Armor type"><option value="P">${loc`Partial`}</option><option value="M">${loc`Moderate`}</option><option value="F">${loc`Full`}</option></optgroup><optgroup label="Weapon Focus proficiency">${proficiencies}</optgroup>`
+              )
+            }
+          ]).flat(),
           {
             check: "intelPhaseConfirmed",
             label: loc`I choose these during the current mission’s Intel Phase`,
@@ -188,14 +203,37 @@ registerActorPrompts({
           {
             note: loc`Choose two focuses or fortes in order. A forte must name a subdivision of a focus already possessed, including an earlier choice. Profession names and forte subdivisions require the GC’s ordinary approval. These choices expire with this feat.`
           },
-          raw(
-            [0, 1]
-              .map(i => {
-                const row = existing[i] ?? {};
-                return `<fieldset><legend>${loc`Choice ${i + 1}`}</legend><label>${loc`Type`} <select name="kind${i}"><option value="focus"${selected(row.kind, "focus")}>${loc`Focus`}</option><option value="forte"${selected(row.kind, "forte")}>${loc`Forte`}</option></select></label><label>${loc`Skill`} <select name="skill${i}">${groups.map(key => `<option value="${key}"${selected(row.skill, key)}>${esc(CONFIG.SPYCRAFT.skills[key].name)}</option>`).join("")}</select></label><label>${loc`Focus`} <input name="focus${i}" type="text" list="temporary-focus-names" value="${esc(row.focus ?? "")}" /></label><label>${loc`Forte subdivision (forte only)`} <input name="forte${i}" type="text" value="${esc(row.forte ?? "")}" /></label></fieldset>`;
-              })
-              .join("")
-          ),
+          ...[0, 1].map(i => {
+            const row = existing[i] ?? {};
+            return {
+              fieldset: loc`Choice ${i + 1}`,
+              fields: [
+                {
+                  select: `kind${i}`,
+                  label: loc`Type`,
+                  selected: row.kind,
+                  options: [
+                    ["focus", loc`Focus`],
+                    ["forte", loc`Forte`]
+                  ]
+                },
+                {
+                  select: `skill${i}`,
+                  label: loc`Skill`,
+                  selected: row.skill,
+                  options: groups.map(key => [key, CONFIG.SPYCRAFT.skills[key].name])
+                },
+                raw(
+                  `<label>${loc`Focus`} <input name="focus${i}" type="text" list="temporary-focus-names" value="${esc(row.focus ?? "")}" /></label>`
+                ),
+                {
+                  text: `forte${i}`,
+                  label: loc`Forte subdivision (forte only)`,
+                  value: row.forte ?? ""
+                }
+              ]
+            };
+          }),
           raw(`<datalist id="temporary-focus-names">`),
           raw(
             Object.values(CONFIG.SPYCRAFT.focuses)
@@ -377,9 +415,20 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           { note: loc`The entire group leaves when any one member meets a stated withdrawal condition.` },
-          raw(
-            `<label>${loc`Condition`} <select name="event"><option value="failedMorale">${loc`Failed Morale check`}</option><option value="criticalInjury">${loc`Critical injury`}</option>${police ? `<option value="vitalityLoss">${loc`Lost more than half maximum vitality (rounded down)`}</option><option value="woundLoss">${loc`Lost at least one wound point`}</option>` : `<option value="failedDamageSave">${loc`Failed Damage save`}</option>`}</select></label>`
-          ),
+          {
+            select: "event",
+            label: loc`Condition`,
+            options: [
+              ["failedMorale", loc`Failed Morale check`],
+              ["criticalInjury", loc`Critical injury`],
+              ...(police
+                ? [
+                    ["vitalityLoss", loc`Lost more than half maximum vitality (rounded down)`],
+                    ["woundLoss", loc`Lost at least one wound point`]
+                  ]
+                : [["failedDamageSave", loc`Failed Damage save`]])
+            ]
+          },
           raw(
             police
               ? `<label>${loc`Officer maximum vitality`} <input name="maxVitality" type="number" min="1" step="1" value="1" /></label><label>${loc`Total vitality lost by that officer`} <input name="vitalityLost" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost by that officer`} <input name="woundsLost" type="number" min="0" step="1" value="0" /></label>`

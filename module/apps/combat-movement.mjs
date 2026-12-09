@@ -102,11 +102,21 @@ export async function checkCombatMovement(actor, input = {}) {
             step: "any",
             value: 0
           },
-          raw(
-            stance.cappedActive
-              ? `<label>${loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`} <input name="stanceDistanceFeet" type="number" min="0" max="${stance.remainingFeet}" step="any" required /></label><p>${loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`}</p>`
-              : ""
-          ),
+          ...(stance.cappedActive
+            ? [
+                {
+                  number: "stanceDistanceFeet",
+                  label: loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`,
+                  min: 0,
+                  max: stance.remainingFeet,
+                  step: "any",
+                  required: true
+                },
+                {
+                  note: loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`
+                }
+              ]
+            : []),
           { text: "turnDegrees", label: loc`Run turns in degrees, comma separated`, placeholder: "90, 45" },
           raw(
             `<label><input name="adjacentThreateningOpponent" type="checkbox"${besideOpponent(actor) ? " checked" : ""} /> ${loc`Starting adjacent to a threatening opponent`}</label>`

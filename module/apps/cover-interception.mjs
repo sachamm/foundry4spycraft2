@@ -434,15 +434,65 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
           {
             note: loc`For each shot, list the cover it hits in order, with each Damage save and the damage that gets through. A special character as cover saves with Constitution (p.345); scenery and items use p.224.`
           },
-          raw(
-            originals
-              .map(row => {
-                const direct = row.index <= pending.basis.directHits,
-                  saved = previous?.rows?.[row.index - 1];
-                return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${esc(saveLine(row))}</p><label>${loc`Cover save bonus (after adjustments)`} <input name="coverBonus${row.index}" type="number" step="1" value="${specialCover && Number.isSafeInteger(coverCharacter.system?.abilities?.con?.value) ? coverCharacter.system.abilities.con.value : ""}" /></label><label>${loc`Damage save DC (after DR and other adjustments)`} <input name="coverDC${row.index}" type="number" min="1" step="1" value="${damageSaveDC(row.originalDamage)}" /></label><button type="button" data-cover-save="${row.index}">${loc`Roll cover save`}</button><p role="status" data-cover-save-status="${row.index}"></p><p class="hint">${loc`Roll each contact in order, then choose the cover outcome and damage remaining. This save does not apply damage to the cover.`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
-              })
-              .join("")
-          ),
+          ...originals.map(row => {
+            const direct = row.index <= pending.basis.directHits,
+              saved = previous?.rows?.[row.index - 1];
+            return {
+              fieldset: loc`Shot ${row.index}: original damage ${row.originalDamage}`,
+              fields: direct
+                ? [{ note: loc`Direct hit: full original damage reaches the protected target.` }]
+                : [
+                    ...(row.originalDamage > 0
+                      ? [
+                          { note: saveLine(row) },
+                          {
+                            number: `coverBonus${row.index}`,
+                            label: loc`Cover save bonus (after adjustments)`,
+                            step: 1,
+                            value:
+                              specialCover && Number.isSafeInteger(coverCharacter.system?.abilities?.con?.value)
+                                ? coverCharacter.system.abilities.con.value
+                                : ""
+                          },
+                          {
+                            number: `coverDC${row.index}`,
+                            label: loc`Damage save DC (after DR and other adjustments)`,
+                            min: 1,
+                            step: 1,
+                            value: damageSaveDC(row.originalDamage)
+                          },
+                          raw(`<button type="button" data-cover-save="${row.index}">${loc`Roll cover save`}</button>`),
+                          raw(`<p role="status" data-cover-save-status="${row.index}"></p>`),
+                          {
+                            note: loc`Roll each contact in order, then choose the cover outcome and damage remaining. This save does not apply damage to the cover.`,
+                            className: "hint"
+                          }
+                        ]
+                      : []),
+                    {
+                      select: `result${row.index}`,
+                      label: loc`Cover outcome`,
+                      blank: loc`Choose outcome…`,
+                      selected: saved?.result,
+                      options: [
+                        ["held", loc`Cover stopped the shot`],
+                        ["penetrated", loc`Shot penetrated all intervening cover`]
+                      ]
+                    },
+                    {
+                      number: `remaining${row.index}`,
+                      label: loc`Damage remaining after cover`,
+                      min: 0,
+                      max: Math.max(0, row.originalDamage),
+                      step: 1,
+                      value: saved?.remainingDamage ?? ""
+                    },
+                    raw(
+                      `<label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`
+                    )
+                  ]
+            };
+          }),
           { check: "confirmed", label: loc`Saves and original damage reviewed; no replacement damage rolled.` }
         ]
       })
