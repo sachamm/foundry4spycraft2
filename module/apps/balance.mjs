@@ -37,7 +37,7 @@ export function balanceSurfaceContent(key) {
       agreed: true
     },
     {
-      note: loc`The card lists the DC and number of checks required. This rolls one check; resolve remaining checks, movement and outcomes separately. Other DC modifiers remain separate.`
+      note: loc`The card gives the DC and number of checks needed. This rolls one check; the rest, movement, outcomes and other DC modifiers are settled separately.`
     },
     raw(`</details>`)
   ]);

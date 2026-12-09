@@ -43,7 +43,7 @@ export function bullRushAttackContent(key) {
       agreed: true
     },
     {
-      note: loc`Still Standing applies to resistance, not this attacking roll. Take the full action and resolve token movement, opposed outcome, pushing, damage and other consequences separately.`
+      note: loc`Still Standing applies to resisting, not this attack. Take the full action; the movement, outcome, push, damage and the rest are settled separately.`
     },
     raw(`</details>`)
   ]);

@@ -27,7 +27,7 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record whether Jack-of-All-Trades applied when skills were bought at this career level. This preserves allocated points; ranks are recalculated from the reviewed purchase-time costs. Current season rules do not determine earlier costs.`
+            note: loc`Record whether Jack-of-All-Trades applied when skills were bought at this career level. Points stay; ranks follow the costs at purchase time.`
           },
           raw(`
     `),

@@ -280,7 +280,7 @@ export const ActorOutcomes = Base =>
           });
         } catch (error) {
           ui.notifications.warn(
-            loc`The boost was applied to the original result, but its supplementary chat message could not be posted. The dice remain spent; check the original result before retrying.`
+            loc`The boost was applied to the original result, but its follow-up chat message couldn't be posted. The dice stay spent; check the original result before retrying.`
           );
         }
         return result;

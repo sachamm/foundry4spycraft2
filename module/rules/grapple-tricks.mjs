@@ -48,7 +48,7 @@ export const GRAPPLE_TRICKS = Object.freeze([
     feat: "Submission Basics",
     page: 188,
     text: () =>
-      loc`Snap!: when your unarmed damage hits an opponent you pin, try to break a limb of your choice; they make a Fortitude save (DC 10 + half the damage) or suffer a broken limb critical injury (p.332).`
+      loc`Snap!: when your unarmed damage hits a foe you pin, try to break a limb you pick: they save (Fort DC 10 + half the damage) or take a broken limb injury (p.332).`
   },
   {
     id: "boneGrind",

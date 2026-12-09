@@ -3186,7 +3186,7 @@ test("unrolled controls remain available without Shaken and explicitly distingui
   assert.ok(html.includes("unrolledPart__ordinary"));
   assert.ok(html.includes("unrolledPart__pool_mp"));
   assert.ok(html.includes("replace both funding selectors"));
-  assert.ok(html.includes("Payment dice are not rolled"));
+  assert.ok(html.includes("no dice are rolled"));
   assert.ok(a.actionDiceSurchargeControl({ unrolled: true }).includes("Split the full unrolled payment"));
 });
 
@@ -3536,7 +3536,7 @@ test("mixed-healing form parsing preserves disappeared source identifiers and in
   const html = mixedHealingFundingControl(a);
   assert.ok(html.includes("healingVitality__ordinary"));
   assert.ok(html.includes("healingWounds__pool_mp"));
-  assert.ok(html.includes("first nonzero benefit contribution"));
+  assert.ok(html.includes("first nonzero row"));
 });
 test("malformed empty or unknown wallet form identifiers cannot redirect a contribution into ordinary dice", () => {
   const a = mixedHealActor(3);

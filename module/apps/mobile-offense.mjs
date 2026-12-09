@@ -69,7 +69,7 @@ export async function takeMobileOffense(actor, options = {}) {
           label: loc`A legal Standard Move is actually in progress and this final attack occurs at the declared point against its target now`
         },
         {
-          note: loc`Set Single-Shot mode beforehand. No adjustments or other action combinations. Other class attack controls may be used with GC review of the Mobile Offense counter.`
+          note: loc`Set Single-Shot mode first. No adjustments or other combinations; other class attacks need the GC to check the Mobile Offense counter.`
         }
       ]
     });

@@ -9,7 +9,7 @@ export function disarmResponseContent(actor, weaponId = "") {
   return optionsMarkup({
     fields: [
       {
-        note: loc`Roll the opposed Standard Attack response for the exact readied weapon targeted by an incoming Disarm. Sure Grip gives +3 gear on this defense. Weapon transfer, counter-actions and conditions are resolved after comparing both results.`
+        note: loc`Roll the opposed Standard Attack for the readied weapon an incoming Disarm targets; Sure Grip gives +3 gear. The GC settles the rest.`
       },
       raw(
         `<label>${loc`Weapon being disarmed`} <select name="weaponId"><option value="">${loc`Choose the targeted weapon`}</option>${state.weapons.map(w => `<option value="${esc(w.id)}"${w.id === weaponId ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>`

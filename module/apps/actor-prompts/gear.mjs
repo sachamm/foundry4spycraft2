@@ -67,7 +67,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record mission Caliber in reserve setup first. Import the item and assign its ordinary paid mission pick. This ability permits one higher-Caliber pick; it does not grant an extra pick. Caliber V grants upgrades instead, with purchasing/effects adjudicated separately.`
+            note: loc`Set the mission Caliber in the reserve, then import the item with its paid mission pick. One pick may be a Caliber higher (not an extra one; upgrades at V).`
           },
           {
             select: "source",

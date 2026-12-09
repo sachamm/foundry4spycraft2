@@ -116,7 +116,7 @@ test("Deadly Precision and Whack add per die only to the correct damage type; Bl
   assert.throws(() =>
     sneakAttackDamagePlan(s, knife, { ...input, damageType: "lethal", damageConversion: "lethalToSubdual" })
   );
-  assert.match(p.notes, /Action dice boost only the base damage/);
+  assert.match(p.notes, /dice boost only base damage/);
 });
 globalThis.Actor = class {
   constructor() {

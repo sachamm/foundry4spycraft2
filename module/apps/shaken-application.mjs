@@ -160,7 +160,7 @@ export async function reviewShakenApplication(actor, options = {}) {
         fields: [
           {
             note: raw(
-              loc`${esc(review.source ?? loc`Unknown source`)}. Review and correct the source effects first. Keeping the event records its card; cancelling it requires ending its active Shaken source first. Neither choice removes independent effects.`
+              loc`${esc(review.source ?? loc`Unknown source`)}. Check and fix the source effects first. Keeping the event keeps its card; cancelling needs its active Shaken source ended. Other effects stay.`
             )
           },
           raw(

@@ -288,7 +288,7 @@ export async function manageThreadNeedle(actor, input = {}) {
       window: { title: loc`Thread the Needle — hold outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Standard weapon damage is resolved normally. Apply only this hit’s Held source; release removes only that source and preserves independent holds or pins. The trick does not start a Grapple or make its user vulnerable. Geometry and action costs remain with the GC.`}</p><label>${loc`Hit or logged hold`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Weapon damage resolves as usual. Apply only this hit's Held source; releasing removes only it. The trick starts no Grapple and doesn't make its user vulnerable.`}</p><label>${loc`Hit or logged hold`} <select name="sourceMessage">` +
         choices
           .map(
             ({ s, row }) =>

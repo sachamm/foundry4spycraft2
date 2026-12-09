@@ -57,7 +57,7 @@ export async function takeContempt(actor, options = {}) {
           label: loc`This is a legal final Standard Attack against that target now; action/position/target requirements are satisfied`
         },
         {
-          note: loc`Set Single-Shot mode first. No adjustments or other action combinations. For combined class declarations, use their normal controls and ask the GC to record the use in both round and combat counters.`
+          note: loc`Set Single-Shot mode first. No adjustments or other combinations. For combined class declarations, use their own controls; the GC logs the use in both counters.`
         }
       ]
     });

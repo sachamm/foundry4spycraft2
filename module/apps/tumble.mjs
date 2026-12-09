@@ -26,7 +26,7 @@ export function tumblePathContent(key) {
       agreed: true
     },
     {
-      note: loc`The card lists DC, error increase and movement allowance. Threat/critical extra movement requires its outcome; token movement, failure conditions and final attacks are resolved separately. Other options permitting an occupied endpoint require their own adjudication.`
+      note: loc`The card gives the DC, error increase and movement allowance. Extra movement on a threat or critical needs its outcome; the rest is settled separately.`
     },
     raw(`</details>`)
   ]);

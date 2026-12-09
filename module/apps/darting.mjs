@@ -127,7 +127,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Darting Weapon final attack`,
-      intro: loc`Take one logged final Standard Attack with a current melee or hurled weapon. No least-used or original-weapon restriction applies. Normal action and weapon requirements still apply; resolve combined class declarations through their ordinary controls and GC counter review.`,
+      intro: loc`Take one logged final Standard Attack with a melee or hurled weapon in hand. No least-used or same-weapon limit; usual action and weapon rules apply.`,
       fields: [
         { select: "weaponId", label: loc`Weapon`, optionsHtml: raw(choices) },
         raw(standardAttackContextContent(actor)),

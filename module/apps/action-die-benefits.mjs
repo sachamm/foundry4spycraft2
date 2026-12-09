@@ -86,7 +86,7 @@ export function unrolledPaymentFundingControl(actor) {
     raw(loc`Split the full unrolled payment`),
     raw(`</summary>`),
     {
-      note: loc`Optional: enter contributions totalling the full base cost plus Shaken surcharge for the benefits selected. These replace both funding selectors. Leave split-surcharge contributions at zero when using this option. Payment dice are not rolled.`
+      note: loc`Optional: contributions totalling base cost plus Shaken surcharge replace both funding selectors. Leave split surcharges at 0; no dice are rolled.`
     },
     {
       number: "unrolledPart__ordinary",

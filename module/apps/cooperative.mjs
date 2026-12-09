@@ -90,7 +90,7 @@ export function cooperativeContent(key, actor) {
           },
           {
             check: "cooperativeGrappleConfirmed",
-            label: loc`The GC confirms every participant, positions and Size limit: opening together requires the same Count and an adjacent target; an existing helper must have joined with the full action. A listed leader supplies its mode and limit.`,
+            label: loc`The GC confirms each participant, position and Size limit: opening together needs the same Count and an adjacent target; helpers join with the full action.`,
             agreed: true
           },
           raw(`<p class="hint">`),

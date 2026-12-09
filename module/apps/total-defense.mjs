@@ -30,7 +30,7 @@ export async function takeTotalDefense(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Spend one full action during your Initiative Count to gain +${4 + equilibrium.bonus} dodge Defense${equilibrium.bonus ? loc` (Total Defense +4, Equilibrium Basics +${equilibrium.bonus})` : ""} until the start of your next Initiative Count. You may make one Standard Move, up to ${rules.totalDefenseMoveFeet ?? "unresolved"} counted ft. Resolve token movement at the table; this control applies the timed Defense benefit.`
+            note: loc`Full action on your Count: +${4 + equilibrium.bonus} dodge Defense${equilibrium.bonus ? loc` (Total Defense +4, Equilibrium Basics +${equilibrium.bonus})` : ""} until your next Count, with one Standard Move up to ${rules.totalDefenseMoveFeet ?? "unresolved"} counted ft. Tokens move at the table.`
           },
           {
             number: "distanceFeet",

@@ -87,7 +87,7 @@ test("half damage rounds up and only an own resolved Opportunist hit with this w
   ];
   assert.throws(() => opportunistDamageSource(attack(), { ...facts, messages: rolled }), /already has its damage/);
   assert.ok(opportunistDamageSource(attack(), { ...facts, messages: rolled, rerollOf: "ChatMessage.d" }));
-  assert.match(opportunistNote({ source: "opportunist" }), /half damage, rounded up.*\(p\.175\)/);
+  assert.match(opportunistNote({ source: "opportunist" }), /half damage, round up.*\(p\.175\)/);
   assert.equal(opportunistNote({ source: "snapShot" }), "");
 });
 
