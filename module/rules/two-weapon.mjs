@@ -10,7 +10,7 @@ export function twoWeaponDeclarationPlan(
   system,
   combat,
   items,
-  { weaponIds, extraAttacks = 1, atStartOfInitiative = false, armedConfirmed = false } = {}
+  { weaponIds, extraAttacks = 1, atStartOfInitiative = false } = {}
 ) {
   if (!system.activeFeatNames?.includes("Two-Weapon Basics"))
     throw new Refusal(loc`Two-Weapon Basics has not been earned.`);
@@ -32,8 +32,8 @@ export function twoWeaponDeclarationPlan(
   const refresh = system.refreshAction;
   if (refresh?.state === "waiting" && refresh.combatId === combat.id && refresh.startRound === combat.round)
     throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
-  if (!Array.isArray(weaponIds) || weaponIds.length !== 2 || new Set(weaponIds).size !== 2 || armedConfirmed !== true)
-    throw new Refusal(loc`Confirm two distinct owned one-handed weapons readied at the start of this Count.`);
+  if (!Array.isArray(weaponIds) || weaponIds.length !== 2 || new Set(weaponIds).size !== 2)
+    throw new Refusal(loc`Choose two distinct owned one-handed weapons readied at the start of this Count.`);
   const pair = weaponIds.map(id => items.find(i => i.id === id));
   for (const item of pair) {
     const s = item?.system;
@@ -74,7 +74,7 @@ export function twoWeaponDeclarationPlan(
 }
 
 /** Validate one already-granted free-action Standard Attack; the other weapon need not remain readied. */
-export function twoWeaponFinalAttackPlan(system, combat, items, { weaponId, leastUsedConfirmed = false } = {}) {
+export function twoWeaponFinalAttackPlan(system, combat, items, { weaponId } = {}) {
   const state = twoWeaponStyleState({ ...system, twoWeaponCombatContext: combat }),
     record = system.twoWeaponStyle;
   if (!state.active || state.needsReview)
@@ -91,8 +91,8 @@ export function twoWeaponFinalAttackPlan(system, combat, items, { weaponId, leas
     system.refreshAction.startRound === combat.round
   )
     throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
-  if (leastUsedConfirmed !== true || !record.weaponIds.includes(weaponId))
-    throw new Refusal(loc`The GC must confirm the least-used original weapon; choose either in a tie.`);
+  if (!record.weaponIds.includes(weaponId))
+    throw new Refusal(loc`Choose the least-used of the two declared weapons; either in a tie.`);
   const item = items.find(i => i.id === weaponId),
     w = item?.system;
   if (

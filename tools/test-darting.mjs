@@ -14,7 +14,7 @@ import { drainedTimedBenefitRows, drainedTimedBenefitsPlan } from "../module/rul
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
 const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatantId: "own", ownTurnIndex: 1 }),
-  input = (n = 1) => ({ extraAttacks: n, atStartOfInitiative: true, confirmed: true }),
+  input = (n = 1) => ({ extraAttacks: n, confirmed: true }),
   base = () => ({
     activeFeatNames: ["Darting Weapon", "Flashing Weapon"],
     abilities: Object.fromEntries(["str", "dex", "con", "int", "wis", "cha"].map(k => [k, { value: 14, mod: 2 }])),
@@ -43,12 +43,7 @@ const clock = () => ({ id: "combat", started: true, round: 2, turn: 1, combatant
   });
 test("declaration requires earned one/two-attack choice and start of own Count, without requiring a pair or an already-readied weapon", () => {
   for (const n of [1, 2]) assert.equal(plan(base(), clock(), input(n)).penalty, n * 2);
-  for (const patch of [
-    { atStartOfInitiative: false },
-    { confirmed: false },
-    { extraAttacks: 3 },
-    { extraAttacks: 1.5 }
-  ])
+  for (const patch of [{ confirmed: false }, { extraAttacks: 3 }, { extraAttacks: 1.5 }])
     assert.throws(() => plan(base(), clock(), { ...input(), ...patch }));
   assert.throws(() => plan({ ...base(), activeFeatNames: ["Darting Weapon"] }, clock(), input(2)), /Flashing/);
   assert.throws(() => plan({ ...base(), activeFeatNames: [] }, clock(), input()), /earned/);
@@ -140,21 +135,16 @@ test("final attack permits any currently usable melee/unarmed/hurled weapon, inc
   const s = { ...base(), activeFeatNames: [], dartingStyle: record(2) };
   for (const key of Object.keys(cfg.proficiencies)) {
     const w = weapon("new", key),
-      call = () => finalPlan(s, clock(), [w], { weaponId: "new", confirmed: true });
+      call = () => finalPlan(s, clock(), [w], { weaponId: "new" });
     if (["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged", "hurled", "exoticHurled"].includes(key))
       assert.equal(call().weaponId, "new");
     else assert.throws(call, /melee or hurled/);
   }
-  assert.throws(
-    () => finalPlan(s, { ...clock(), turn: 0 }, [weapon()], { weaponId: "blade", confirmed: true }),
-    /Count/
-  );
+  assert.throws(() => finalPlan(s, { ...clock(), turn: 0 }, [weapon()], { weaponId: "blade" }), /Count/);
   assert.throws(() =>
-    finalPlan({ ...s, conditionContext: { pinned: true } }, clock(), [weapon()], { weaponId: "blade", confirmed: true })
+    finalPlan({ ...s, conditionContext: { pinned: true } }, clock(), [weapon()], { weaponId: "blade" })
   );
-  assert.ok(
-    finalPlan({ ...s, conditionContext: { held: true } }, clock(), [weapon()], { weaponId: "blade", confirmed: true })
-  );
+  assert.ok(finalPlan({ ...s, conditionContext: { held: true } }, clock(), [weapon()], { weaponId: "blade" }));
 });
 let serial = 0,
   response = null;
@@ -226,7 +216,7 @@ function actor(n = 0) {
   };
   return a;
 }
-const finalInput = { weaponId: "blade", confirmed: true };
+const finalInput = { weaponId: "blade" };
 test("real declaration serializes duplicate clicks, seeds the receipt epoch, retains committed writes and rejects stale dialog/source or malformed history", async () => {
   let a = actor();
   const r = await Promise.allSettled([declareDarting(a, input(2)), declareDarting(a, input(2))]);
@@ -304,7 +294,7 @@ test("hurled attacks require distance before reservation; invalid nested declara
 test("owning GC review resolves remaining tradeoff without reopening the used round, including unknown history; new rounds retain legitimate choices", async () => {
   let a = actor();
   await declareDarting(a, input());
-  await reviewDarting(a, { confirmed: true, resolution: "Remaining attacks and penalty resolved at table" });
+  await reviewDarting(a, { resolution: "Remaining attacks and penalty resolved at table" });
   assert.equal(a.system.dartingStyle, null);
   await assert.rejects(declareDarting(a, input()), /already been logged/);
   a.participatingCombat.round = 3;
@@ -312,7 +302,7 @@ test("owning GC review resolves remaining tradeoff without reopening the used ro
   assert.ok(await declareDarting(a, input()));
   a = actor(2);
   a.flags.spycraft2 = { dartingDeclarations: null };
-  await reviewDarting(a, { confirmed: true, resolution: "Review unknown history and resolve remaining tradeoff" });
+  await reviewDarting(a, { resolution: "Review unknown history and resolve remaining tradeoff" });
   await assert.rejects(declareDarting(a, input()), /already been logged/);
 });
 test("malformed saved tradeoffs hold attack/skill/Knowledge checks before RNG without preventing independent damage", async () => {

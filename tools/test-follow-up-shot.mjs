@@ -6,7 +6,7 @@ import { dartingStyleState } from "../module/rules/darting-state.mjs";
 const combat = { id: "c1", started: true, combatantId: "me", round: 3, turn: 0, ownTurnIndex: 0 };
 const sys = feats => ({ activeFeatNames: feats, conditionContext: {}, wounds: { value: 4 } });
 const declare = (feats, extraAttacks, kind = "followUp") =>
-  dartingDeclarationPlan(sys(feats), combat, { extraAttacks, kind, atStartOfInitiative: true, confirmed: true });
+  dartingDeclarationPlan(sys(feats), combat, { extraAttacks, kind, confirmed: true });
 
 test("Follow-Up Shot declares one final attack at −2; Hail of Fire two at −4", () => {
   const one = declare(["Follow-Up Shot"], 1);
@@ -39,11 +39,8 @@ test("Follow-Up Shot's final attacks need a firearm or heavy weapon", () => {
     system: { proficiency, equipped: true, carried: true, quantity: 1, sizeHands: "S/1h" }
   });
   const items = [weapon("gun", "handgun"), weapon("knife", "edged")];
-  assert.equal(dartingFinalAttackPlan(system, combat, items, { weaponId: "gun", confirmed: true }).weaponId, "gun");
-  assert.throws(
-    () => dartingFinalAttackPlan(system, combat, items, { weaponId: "knife", confirmed: true }),
-    /firearm or heavy weapon/
-  );
+  assert.equal(dartingFinalAttackPlan(system, combat, items, { weaponId: "gun" }).weaponId, "gun");
+  assert.throws(() => dartingFinalAttackPlan(system, combat, items, { weaponId: "knife" }), /firearm or heavy weapon/);
 });
 
 test("Two-Hit Combo and Warrior's Grace use the same tradeoff with unarmed attacks", () => {
@@ -64,8 +61,5 @@ test("Two-Hit Combo and Warrior's Grace use the same tradeoff with unarmed attac
       system: { proficiency: "handgun", equipped: true, carried: true, quantity: 1, sizeHands: "S/1h" }
     }
   ];
-  assert.throws(
-    () => dartingFinalAttackPlan(system, combat, items, { weaponId: "gun", confirmed: true }),
-    /unarmed attack/
-  );
+  assert.throws(() => dartingFinalAttackPlan(system, combat, items, { weaponId: "gun" }), /unarmed attack/);
 });
