@@ -3,6 +3,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 /** Baseline combat actions in play: the dialog sections that declare them and the buttons that settle them. */
 import { esc } from "../html.mjs";
 import { grappleBenefitDamageContributor } from "./grapple-damage.mjs";
+import { grappleMovementContributor } from "./grapple-movement.mjs";
 import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { animalGrappleBenefitAllowed, validateAnimalGrapple } from "../rules/animal-grapple.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -61,6 +62,7 @@ const post = (actor, lines, flags = null) =>
   });
 const whole = value => (value === "" || value === null || value === undefined ? null : Math.trunc(Number(value)));
 rollPipeline.register(grappleBenefitDamageContributor);
+rollPipeline.register(grappleMovementContributor);
 
 /* -------------------------------------------- */
 /*  Declaring a fire action                      */
@@ -1190,28 +1192,41 @@ export async function settleGrapple(actor, options = {}) {
   const tricks = grappleTrickLines(actor.system);
   if (tricks.length)
     benefits.push(loc`Your grapple tricks:`, `<ul>${tricks.map(line => `<li>${esc(line)}</li>`).join("")}</ul>`);
-  await post(actor, [
-    loc`Grapple: ${input.total} against ${input.opponentTotal}.`,
-    openingContext
-      ? openingContext.recorded
-        ? loc`Opening Sizes: ${openingContext.size} against ${openingContext.otherSize}; adjacency confirmed.`
-        : loc`Opening Size difference: ${openingContext.difference}; the GC confirmed unrecorded Sizes and adjacency.`
-      : "",
-    openingContext
-      ? loc`This target has ${openingContext.grapplers} ${countNoun(openingContext.grapplers, loc`grappler`, loc`grapplers`)}, including this character, against a Size-based limit of ${openingContext.limit}.`
-      : "",
-    openingContext?.secondOpponent
-      ? loc`Second-opponent benefit: the current opponent was held, not pinned, and the opposed Athletics result includes the −4 penalty.`
-      : "",
-    ...outcome.effects.map(esc),
-    sizeBonus ? loc`Size: the bigger character's result includes +${sizeBonus}.` : "",
-    ...benefits,
-    ...(await withUndo(
-      [actor, input.opponentUuid ? await fromUuid(input.opponentUuid) : null].filter(who => who?.isOwner),
-      loc`Grapple: ${characterName(actor)}`,
-      () => grappleConditions(actor, input, outcome)
-    ))
-  ]);
+  // Winning an opening grapple puts the winner in the opponent's square (p.356); the card offers that step on the map.
+  const entered =
+    input.opening && outcome.winner === "actor" && input.opponentUuid
+      ? {
+          actorUuid: actor.uuid,
+          checkKind: "grappleSettle",
+          grappleEnter: { version: 1, moverUuid: actor.uuid, targetUuid: input.opponentUuid }
+        }
+      : null;
+  await post(
+    actor,
+    [
+      loc`Grapple: ${input.total} against ${input.opponentTotal}.`,
+      openingContext
+        ? openingContext.recorded
+          ? loc`Opening Sizes: ${openingContext.size} against ${openingContext.otherSize}; adjacency confirmed.`
+          : loc`Opening Size difference: ${openingContext.difference}; the GC confirmed unrecorded Sizes and adjacency.`
+        : "",
+      openingContext
+        ? loc`This target has ${openingContext.grapplers} ${countNoun(openingContext.grapplers, loc`grappler`, loc`grapplers`)}, including this character, against a Size-based limit of ${openingContext.limit}.`
+        : "",
+      openingContext?.secondOpponent
+        ? loc`Second-opponent benefit: the current opponent was held, not pinned, and the opposed Athletics result includes the −4 penalty.`
+        : "",
+      ...outcome.effects.map(esc),
+      sizeBonus ? loc`Size: the bigger character's result includes +${sizeBonus}.` : "",
+      ...benefits,
+      ...(await withUndo(
+        [actor, input.opponentUuid ? await fromUuid(input.opponentUuid) : null].filter(who => who?.isOwner),
+        loc`Grapple: ${characterName(actor)}`,
+        () => grappleConditions(actor, input, outcome)
+      ))
+    ],
+    entered
+  );
   const taken = await grappleBenefitsChosen(actor, input, outcome);
   if (taken?.lines?.length)
     await post(
