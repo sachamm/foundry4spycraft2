@@ -421,7 +421,7 @@ export async function advanceConflict(id) {
       const input = await ask(
         loc`${conflict.name}: opposed check`,
         `
-        <p>${loc`Enter each final result with its Strategy modifier already applied (${esc(strategy(conflict, "predator").name)} ${signed(strategyModifier(conflict, "predator"))}; ${esc(strategy(conflict, "prey").name)} ${signed(strategyModifier(conflict, "prey"))}). Criticals only shift the Lead by 1; threats and errors otherwise do nothing here.`}</p>
+        <p>${loc`Enter each final result with its Strategy modifier included (${esc(strategy(conflict, "predator").name)} ${signed(strategyModifier(conflict, "predator"))}; ${esc(strategy(conflict, "prey").name)} ${signed(strategyModifier(conflict, "prey"))}). Criticals shift the Lead by 1 only; threats and errors do nothing here.`}</p>
         <p class="hint">${recentResultsHint()}</p>
         <div class="sc2-conflict-sides"><fieldset><legend>${esc(sideName(conflict, "predator"))} (${loc`Predator`})</legend>
           <label>${loc`Final result`} <input type="number" name="predator" required /></label>${critical("predator")}</fieldset>

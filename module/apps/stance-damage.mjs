@@ -335,7 +335,7 @@ export async function manageStanceDamage(actor, input = {}, options = {}) {
       window: { title },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Confirm and finish the melee hit in chat first. Record its additional fixed 2 damage once. Resolve the component’s defenses and health separately; stress ignores DR but retains applicable stress resistance. No action die can increase this fixed component.`}</p><label>${loc`Operation`} <select name="operation">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish the melee hit in chat, then record its fixed 2 damage once. Its defenses apply apart (stress ignores DR, not stress resistance); no die can raise it.`}</p><label>${loc`Operation`} <select name="operation">` +
         eligible
           .map(
             ({ m, p }, i) =>

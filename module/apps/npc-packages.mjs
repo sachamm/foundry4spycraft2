@@ -41,7 +41,7 @@ export function npcPackagePreview(plan) {
     <h3>${loc`Include from package`}</h3>${list(plan.added)}
     <h3>${loc`Retain other items`}</h3>${list(plan.retained)}
     <h3>${loc`Resulting XP calculation`}</h3><table><tbody>${plan.after.breakdown.map(r => `<tr><td>${esc(r.label)}</td><td>${r.xp}</td></tr>`).join("")}</tbody></table>
-    <p>${loc`Equipment uses catalog Calibers. Each feat purchase costs 2 XP, including prerequisite feats. Threat Level bands are optional suggestions, not additional core rules.`}</p></div>`;
+    <p>${loc`Equipment uses catalog Calibers. Each feat costs 2 XP, prerequisites included. Threat Level bands are optional suggestions, not core rules.`}</p></div>`;
 }
 
 /** A single v14 document update keeps item replacement and its XP profile together. */

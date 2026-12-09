@@ -805,7 +805,7 @@ export function installGameClock() {
   });
   game.settings.register("spycraft2", "advanceClockInCombat", {
     name: locKey`Advance the clock each combat round`,
-    hint: loc`Each combat round adds ${ROUND_SECONDS} seconds to the game clock, so timers, onset times and timed conditions keep pace with the fight. Going back a round takes the time off again.`,
+    hint: loc`Each combat round adds ${ROUND_SECONDS} seconds to the game clock, so timers and timed conditions keep pace. Going back a round takes the time off again.`,
     scope: "world",
     config: true,
     type: Boolean,

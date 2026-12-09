@@ -389,9 +389,9 @@ rollPipeline.register({
                 : plan.key === "impale"
                   ? loc`Impale: on a hit, +1 damage for every 2 points by which this attack result beats the target’s Defense. Roll damage from this hit; the GC confirms the target’s Defense then (p.180).`
                   : plan.key === "entwine"
-                    ? loc`Entwine: a hit deals the whip’s damage and leaves the target held until they escape, you release them or you move more than 10 ft. away; at the end of each round they stay held you may shift them into an open adjacent square (p.180).`
+                    ? loc`Entwine: a hit deals the whip's damage and holds the target until they escape, you let go or move 10+ ft. off; each round's end you may pull them a square.`
                     : plan.key === "fend"
-                      ? loc`Fend: after this Standard Attack, hit or miss, you may immediately move 5 ft. Record the completed move through Main’s Fend movement; this declaration does not move tokens or spend an additional action (p.179).`
+                      ? loc`Fend: after this Standard Attack, hit or miss, you may move 5 ft. at once. Record it with Main's Fend movement; declaring moves nothing, costs nothing (p.179).`
                       : loc` ${plan.source}: full-action Standard Attack; ${plan.attackBonus >= 0 ? "+" : ""}${plan.attackBonus} attack, +${plan.damageBonus} logged-hit damage${plan.threatIncrease ? `, +${plan.threatIncrease} threat range` : ""}${plan.grantedQuality ? ", takedown quality" : ""} (p.${MELEE_ATTACK_TRICKS[plan.key].page}).`
           ]
         : []

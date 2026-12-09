@@ -86,7 +86,7 @@ export async function checkAccumulatedDamage(actor) {
         ),
         raw(`</tbody></table>`),
         {
-          note: loc`Damage accumulates separately from vitality/wounds, causes no critical injuries, and cannot be boosted with action dice. These saves may use ordinary eligible save benefits. Recovery and condition application require separate resolution.`
+          note: loc`This damage adds up apart from vitality and wounds, causes no critical injuries and can't be boosted. Usual save benefits apply; recovery comes apart.`
         }
       ]
     })

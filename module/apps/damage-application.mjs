@@ -508,7 +508,7 @@ async function resolveAttackOnce(message, options = {}) {
           { number: "defense", label: loc`Defense, if different from the target's sheet`, min: 0, step: 1 },
           raw(`<p class="hint">`),
           raw(
-            loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`
+            loc`Cover adds to Defense; a miss caused only by cover hits the cover (p.345). Enter another Defense for a declared defense. Spend dice on the attack first.`
           ),
           raw(`</p><p class="hint">`),
           raw(loc`Resolving a miss against hidden Defense ends attack boosting.`),
@@ -1504,7 +1504,7 @@ export async function reviewDamageHitDialog(actor, message) {
       window: { title: loc`Review older attack damage` },
       position: { width: 560 },
       rejectClose: false,
-      content: `<p>${loc`Count all hits that already had damage rolled, including deleted cards and unknown interrupted results. These hits stay consumed. Existing damage cards remain valid; do not reroll them.`}</p><label>${loc`Hits already rolled`} <input name="legacyUsed" type="number" min="0" max="${message.flags.spycraft2.attackResolution.hits}" step="1" required /></label>`,
+      content: `<p>${loc`Count every hit whose damage was rolled, deleted cards and interrupted results included. Those hits stay used; their damage cards stand, so don't reroll them.`}</p><label>${loc`Hits already rolled`} <input name="legacyUsed" type="number" min="0" max="${message.flags.spycraft2.attackResolution.hits}" step="1" required /></label>`,
       ok: { label: loc`Record reviewed history` }
     });
     if (input) return reviewDamageHits(actor, message, { legacyUsed: Number(input.legacyUsed) });
@@ -2066,7 +2066,7 @@ export async function applyDamage(message, options = {}) {
             note:
               game.user?.isGM || !gcHere
                 ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`
-                : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`,
+                : loc`Damage to your own character applies here; anyone else's goes to the GC. Enter it before DR (read from the target). Special types follow their hazard rules.`,
             className: "hint"
           },
           attack?.coverAwaiting && {

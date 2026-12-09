@@ -314,7 +314,7 @@ test("a melee attack made in Circling Stance carries its target-Defense and auto
   a.system.combatStance = { version: 1, id: "c1", key: "circling" };
   assert.match(
     a.weaponAttack(a.items[0], opts()).notes,
-    /Circling Stance:.*only half its dodge bonus \(round up\).*step into a free square beside you/
+    /Circling Stance:.*keeps half its dodge bonus \(round up\).*then step aside/
   );
   a.system.combatStance = null;
   assert.doesNotMatch(a.weaponAttack(a.items[0], opts()).notes, /Circling Stance/);

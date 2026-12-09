@@ -386,7 +386,7 @@ export async function manageTakedown(actor, input = {}) {
       window: { title: loc`Takedown saves and outcomes` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish the attack and damage results in chat first. Apply health damage separately, then confirm what this character actually suffered. Takedown uses pre-DR damage as its Fortitude DC, plus 10 if this attack lost at least one wound point. Failure causes sprawled.`}</p><label>${loc`Operation`} <select name="operation">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish attack and damage in chat, apply damage, then confirm what this character took. Takedown Fort DC: pre-DR damage (+10 if a wound was lost); fail: sprawl.`}</p><label>${loc`Operation`} <select name="operation">` +
         (attacks.length && damages.length
           ? `<option value="new">${loc`New save for a reviewed damage event`}</option>`
           : "") +

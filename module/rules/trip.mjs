@@ -178,7 +178,7 @@ export function tripDefensePlan(
       ...(stillStanding.source
         ? [loc`Still Standing: +4 unnamed bonus to this skill check resisting Trip (p.66); this is not a dodge bonus.`]
         : []),
-      loc`Finish reciprocal logged checks in chat, then use Main’s Trip outcomes and any earned Trip final attack at−4. An original critical defensive win earns Main’s Counter-Trip; the second Trip never grants a third. Unrecorded opponents and weapon-quality variants remain for separate adjudication.`
+      loc`Finish the reciprocal checks in chat, then use Main's Trip outcomes and any final attack at −4. A critical defense earns a Counter-Trip; never a third Trip.`
     ]
   };
 }

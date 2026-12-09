@@ -225,7 +225,7 @@ export function incomingDefensePlan(system, options = {}) {
         : circling.stance
           ? [
               circling.active
-                ? loc`Circling Stance: this melee attacker has an unoccupied adjacent square, so your dodge bonus to Defense +${circling.originalDodgeBonus} becomes +${circling.retainedDodgeBonus}, rounded up, against this attack (p.179).`
+                ? loc`Circling Stance: this melee attacker has an empty square beside it, so your dodge bonus +${circling.originalDodgeBonus} becomes +${circling.retainedDodgeBonus}, rounded up, against this attack (p.179).`
                 : loc`Circling Stance: no reduction (${circling.unoccupiedAdjacentConfirmed ? loc`no positive dodge bonus applies to this attack` : loc`no unoccupied square adjacent to the attacker was confirmed`}) (p.179).`
             ]
           : []),

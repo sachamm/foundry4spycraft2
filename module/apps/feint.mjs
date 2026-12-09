@@ -35,7 +35,7 @@ export function feintContent(key, actor) {
       agreed: true
     },
     {
-      note: loc`For a logged opponent, confirm and resolve both participant checks in chat, then use Feint outcomes on Main. Unrecorded opponents retain manual outcomes. A critical next-attack bonus requires the opponent on that attack. Alternative skills and free actions require their separate workflows.`
+      note: loc`For a logged foe, resolve both checks in chat, then use Feint outcomes on Main. A critical next-attack bonus needs that foe on the attack.`
     },
     raw(`</details>`)
   ]);

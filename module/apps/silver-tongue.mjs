@@ -252,7 +252,7 @@ export async function recoverSilverTongueAtMissionEnd(actor, options = {}) {
   if (!Object.keys(input).length) {
     input = await formDialog({
       title: loc`GC: mission-end attribute recovery`,
-      intro: loc`End-of-mission recovery heals temporary Silver Tongue Wisdom damage (p.17). Permanent damage stays. Resolve pending victories first; this records recovery for the current mission and is separate from starting the next mission.`,
+      intro: loc`End-of-mission recovery heals temporary Silver Tongue Wisdom damage (p.17); permanent damage stays. Settle pending victories first.`,
       fields: [
         {
           check: "confirmed",

@@ -144,7 +144,7 @@ registerActorPrompts({
             `<label>${loc`Source of additional XP`} <input name="modifierReason" placeholder="${loc`GC-calculated Triumph or other bonus`}" /></label>`
           ),
           {
-            note: loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base automatically, rounded up. A title first earned this mission starts its XP benefit next mission. Enter Triumph and other separately calculated modifiers as other XP; exclude Crossroads from that amount.`
+            note: loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base, rounded up; a title earned this mission pays from the next. Enter Triumph and other modifiers as other XP.`
           },
           raw(
             xpPolicy.percent > 0

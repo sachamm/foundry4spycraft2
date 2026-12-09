@@ -25,7 +25,7 @@ export function combatStanceContent(actor) {
     fields: [
       {
         note: raw(
-          loc`Current stance: ${esc(current?.name ?? loc`Normal`)}. Entering a stance costs one half action; returning to normal is free. Only one stance applies. Helpless, prone, sprawled or any non-melee attack immediately ends it (p.177).`
+          loc`Current stance: ${esc(current?.name ?? loc`Normal`)}. Entering one costs a half action; back to normal is free. One at a time; helpless, prone, sprawled or a non-melee attack ends it (p.177).`
         )
       },
       raw(

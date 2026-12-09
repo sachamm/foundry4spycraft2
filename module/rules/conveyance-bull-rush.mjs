@@ -143,7 +143,7 @@ export function conveyanceBullRushPlan(
     conveyanceBullRushDistanceFeet > conveyanceBullRushAllowanceFeet
   )
     return reject(
-      loc`Enter the GC-confirmed current full-action conveyance movement allowance and a positive counted direct distance within it, in feet. Do not substitute the operator’s foot Speed.`
+      loc`Enter the conveyance's full-action movement allowance (GC-confirmed) and a positive straight distance within it, in feet; not the operator's foot Speed.`
     );
   const blocked =
     restraintActionBlock(system) ||

@@ -115,7 +115,7 @@ export async function discloseMark(actor, id, options = {}) {
         fields: [
           {
             note: raw(
-              loc`${esc(original.target)}: disclose the total bonuses for the three named skills. Include the relevant attribute/focus or other context where needed; this does not roll checks or disclose the rest of the target’s sheet.`
+              loc`${esc(original.target)}: show the total bonuses of the three named skills, with attribute or focus where it matters. No check is rolled and the rest of the sheet stays hidden.`
             )
           },
           raw(

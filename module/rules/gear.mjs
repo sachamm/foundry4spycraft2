@@ -467,7 +467,7 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
     [
       40,
       attacking && stanceKey === "circling"
-        ? loc`Circling Stance: if a square beside you is empty, this target counts only half its dodge bonus (round up) against this melee attack; select yourself in the target’s Incoming attack preview. Afterwards you step into a free square beside you of your choosing (p.179).`
+        ? loc`Circling Stance: beside an empty square, this target keeps half its dodge bonus (round up) on this melee attack (pick yourself in its preview), then step aside.`
         : ""
     ],
     [

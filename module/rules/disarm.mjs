@@ -95,7 +95,7 @@ export function disarmAttackPlan(
         : loc`Untrained Proficiency: 1 full action, time cannot be reduced; error increase includes the additional +2 (p.352).`,
       ...(expert
         ? [
-            loc`Expert Disarm: losing this check does not make you flat-footed or grant the opponent a bonus Disarm. A loss with critical success/failure may still grant the opponent a final attack.`
+            loc`Expert Disarm: losing this check doesn't leave you flat-footed or give the foe a bonus Disarm. A loss with a critical may still give the foe a final attack.`
           ]
         : []),
       loc`GC resolves the opposed check, landing/deviation, critical effects, weapon transfer and any final attack at the table.`

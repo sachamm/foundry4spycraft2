@@ -84,7 +84,7 @@ export async function checkNumericalAdvantage(actor) {
       "</table></fieldset>"
     ].join("");
   const combatNote = runningCombat()
-    ? loc`Counts come from the combat, by token disposition; neutral tokens start at zero. Check them and set teammate groups yourself. Players may not see hidden combatants, so the GC checks the full list.`
+    ? loc`Counts come from the combat by token disposition; neutral tokens start at 0. Check them and set teammate groups; the GC also checks hidden combatants.`
     : loc`No combat is running. Enter the roster manually.`;
   const input = await foundry.applications.api.DialogV2.input({
     window: { title: loc`Check numerical advantage` },
@@ -94,7 +94,7 @@ export async function checkNumericalAdvantage(actor) {
       fields: [
         raw(`<p>${esc(combatNote)}</p>`),
         {
-          note: loc`Enter the characters actually present; a group can share one Actor. Give teammates the same group label: allies in other groups don't share Tactical Advantage. A count of 0 with a label marks a remote helper.`
+          note: loc`Enter the characters present; a group may share one Actor. Teammates share a group label (other groups don't share Tactical Advantage); 0 is a remote helper.`
         },
         raw(table("own", loc`Your side`)),
         raw(table("enemy", loc`Opposition`)),

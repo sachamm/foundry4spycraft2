@@ -421,7 +421,7 @@ export function meleeTrickContent(actor, input = {}) {
       ]
     },
     {
-      note: loc`Declaring this spends no action. After a Thread the Needle hit, use Main’s Thread the Needle outcome. After a Fend attack, hit or miss, use Main’s Fend movement to note the 5 ft. move.`
+      note: loc`Declaring spends no action. After a Thread the Needle hit, use Main's Thread the Needle outcome; after a Fend attack, Main's Fend movement notes the 5 ft.`
     },
     {
       text: "meleeTrickTargetName",

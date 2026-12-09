@@ -2555,7 +2555,7 @@ test("Tumble path counts, movement and route confirmation remain reachable with 
     await page.locator("[name=tumbleAdjacentEnemySquares]").fill("2");
     await page.locator("[name=tumbleOccupiedSquares]").fill("3");
     await page.locator("[name=tumbleRouteConfirmed]").check();
-    await expect(page.locator("body")).toContainText("enemy suppressive fire");
+    await expect(page.locator("body")).toContainText("foe-occupied or suppressed square");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -3956,7 +3956,7 @@ test("Takedown declaration keeps applied-damage, wound-loss and GC target contro
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
-    await expect(page.locator("body")).toContainText("plus 10");
+    await expect(page.locator("body")).toContainText("+10 if a wound was lost");
     await expect(page.locator("[name=attackUuid]")).not.toContainText(attack.uuid);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
@@ -4382,7 +4382,7 @@ test("Power Count GC inclusion review explains historical Strength and keeps num
     await reviewPowerStanceInitiative(a, combat.id, c.id);
     await render(page, 768);
     await expect(page.locator("body")).toContainText("current Count 34");
-    await expect(page.locator("body")).toContainText("earlier Strength score");
+    await expect(page.locator("body")).toContainText("earlier Strength");
     await page.locator("[name=includedBonus]").fill("14");
     await page.locator("[name=resolution]").fill("Verified original Power bonus already included");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -4481,7 +4481,7 @@ for (const height of [768, 1000])
           await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
           await page.locator("[name=" + key + "]").check();
         }
-        await expect(page.locator("body")).toContainText("with armor check penalty and error range +1");
+        await expect(page.locator("body")).toContainText("armor check penalty, error +1");
         await page.locator("#confirm").scrollIntoViewIfNeeded();
         const r = await page.locator("#confirm").boundingBox();
         expect(r.y).toBeGreaterThanOrEqual(0);

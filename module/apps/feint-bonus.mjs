@@ -210,7 +210,7 @@ export async function reviewFeintBonuses(actor, input = {}) {
     if (!ids.length) return decline(loc`No interrupted Feint benefit is awaiting review.`);
     input = await formDialog({
       title: loc`Review interrupted Feint attack`,
-      intro: loc`First recover any interrupted resource lock. Check the original Feint and attack cards. A posted attack keeps its spent bonus. Only a confirmed missing attack releases the unused bonus, retaining its original opponent and expiry.`,
+      intro: loc`Recover any interrupted lock, then check the Feint and attack cards. A posted attack keeps its spent bonus; only a confirmed missing one frees it, same foe.`,
       fields: [
         {
           select: "attemptId",

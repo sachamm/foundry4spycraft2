@@ -41,7 +41,7 @@ export async function reviewDamageLedger(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Confirm the accumulated totals. An uninitialized ledger has no assumed zero balance. Resolve any recovery and conditions separately before recording a correction.`
+            note: loc`Confirm the accumulated totals; a new ledger doesn't assume zero. Settle any recovery and conditions before recording a correction.`
           },
           raw(
             `<label>${loc`Stress`} <input name="stress" type="number" min="0" step="1" value="${ledger ? esc(ledger.stress) : ""}" required /></label>`
