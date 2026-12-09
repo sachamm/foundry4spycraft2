@@ -234,7 +234,7 @@ export function fogSmokePlan(system, { obscurant = "", obscurantDensity = "", vi
     notes: [
       loc`${row.label} ${obscurant}: visual increment ${visualDelta} ft.${firefighter ? loc` (Firefighter Training halves the smoke range penalty)` : ""}${visionCheck ? loc`; Vision-tag skill ${skillModifier}` : ""}; target Defense +${row.defense}, applied to the target separately from the attack.` +
         " " +
-        loc`Firefighter Training doesn't cut these (pp.206,351).`
+        loc`Firefighter Training doesn't cut the tagged-skill or Defense modifiers (pp.206,351).`
     ]
   };
 }

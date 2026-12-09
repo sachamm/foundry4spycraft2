@@ -103,7 +103,7 @@ export async function applyRestraintEscape(actor, message, options = {}) {
       content: fieldsMarkup([
         {
           note:
-            loc`An opposed win grants one benefit, two on a critical (yours or the foe's).` +
+            loc`An opposed win grants one benefit, two on your critical success or the foe's critical failure.` +
             " " +
             loc`Breaking a pin leaves you Held; escaping a hold needs a 5 ft.+ Standard Move at once (p.357).`
         },
