@@ -354,7 +354,6 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
       ranged,
       operatingProficiency: weapon.proficiency,
       adjacent: options.reachAdjacent ?? null,
-      geometryConfirmed: options.reachGeometryConfirmed ?? false,
       defensive: options.disarm?.role === "defender"
     });
   } catch (error) {
