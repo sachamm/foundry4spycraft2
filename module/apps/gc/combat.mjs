@@ -70,7 +70,8 @@ const ask = (title, content, ok, validate = null, dialog = undefined) =>
 const options = (rows, selected) =>
   rows
     .map(
-      ([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`
+      ([value, label, detail]) =>
+        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
     )
     .join("");
 const setting = key => {
@@ -205,7 +206,7 @@ export async function jointActionDialog() {
     return refuse(loc`A Joint Action needs a leader and at least one other combatant with a Count.`);
   const name = c => labels.get(c.id) ?? c.name;
   const input = await ask(
-    loc`Joint Action`,
+    loc`Record a Joint Action`,
     `<p>${loc`The leader makes a Tactics check as a full action: DC 10 for each teammate or ally included, at most Charisma modifier + 1 of them. With success, all of them act on the leader's Count next round (p.358).`}</p>
     <label>${loc`Leader`} <select name="leader">${options(
       rolled.map(c => [c.id, `${name(c)}: ${c.initiative}`]),
@@ -615,9 +616,9 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
       : "");
   const immediate = new Set(["delay", "press", "ready"]);
   const input = await ask(
-    loc`Fluid initiative — Table 5.2`,
+    loc`Log a fluid initiative event`,
     `
-    <p>${loc`Logged modifiers apply when the round ends, limited to ±10 in a round. Delay, Press and a triggered Ready change the Count at once.`}</p>
+    <p>${loc`Logged modifiers apply when the round ends, limited to ±10 in a round (Table 5.2). Delay, Press and a triggered Ready change the Count at once.`}</p>
     <label>${loc`Combatant and Initiative Count`} <select name="combatantId">${options(rows, preset?.id ?? combat.combatant?.id)}</select></label>
     <label>${loc`Event`} <select name="id">${eventOptions}</select></label>
     <p class="hint" data-fluid-preview aria-live="polite"></p>
@@ -1045,14 +1046,14 @@ export async function surpriseRoundDialog(combat = game.combat) {
   if (!game.user.isGM) return null;
   if (!combat) return refuse(loc`Create the combat first.`);
   const input = await ask(
-    loc`Surprise round — p.323`,
+    loc`Set the surprise round`,
     `
-    <p>${loc`Enter each side's opposed team Blend/Stealth or Sneak/Hide result. The winners get a single free, half or full action in Initiative order (no splitting a full action, one free action at most).`}</p>
+    <p>${loc`Enter each side's opposed team Blend/Stealth or Sneak/Hide result (p.323). The winners get a single free, half or full action in Initiative order (no splitting a full action, one free action at most).`}</p>
     <label>${loc`Awareness`} <select name="aware">${options(
       [
-        ["none", loc`Neither side knows the other is there`],
-        ["some", loc`One group is concealing itself`],
-        ["all", loc`Everyone is aware (no surprise round)`]
+        ["none", loc`Neither side aware`, loc`Neither side knows the other is there.`],
+        ["some", loc`One side concealing`, loc`One group is concealing itself from the other.`],
+        ["all", loc`Everyone aware`, loc`No surprise round occurs.`]
       ],
       "none"
     )}</select></label>
@@ -2017,28 +2018,32 @@ export function trackerRowStates(actor, { health = false } = {}) {
 /** GC dialog: roll a base encounter distance, a deviation, a gas cloud's or a fire's spread, or look up a surface. */
 export async function combatReferenceDialog() {
   const input = await ask(
-    loc`Combat references`,
+    loc`Look up a combat reference`,
     `<label>${loc`Look up`} <select name="tool">${options([
-      ["encounter", loc`Base encounter distance (Table 5.1)`],
-      ["deviation", loc`Deviation of a miss (Table 5.11)`],
-      ["gas", loc`Gas cloud spread`],
-      ["fire", loc`Fire at the end of the round`],
-      ["surface", loc`Special surface (Table 5.3)`]
+      ["encounter", loc`Base encounter distance`, loc`Roll starting distance by location (Table 5.1).`],
+      [
+        "deviation",
+        loc`Deviation of a miss`,
+        loc`Roll scatter direction and distance by range increment (Table 5.11).`
+      ],
+      ["gas", loc`Gas cloud spread`, loc`Check cloud radius and drift for the wind and rounds elapsed.`],
+      ["fire", loc`Fire spread`, loc`Check end-of-round fire growth and save DC.`],
+      ["surface", loc`Special surface`, loc`Look up movement and footing effects for a surface (Table 5.3).`]
     ])}</select></label>
-    <label data-when="tool=encounter">${loc`Location (encounter)`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
-    <label data-when="tool=deviation">${loc`Range increment to the target (deviation)`} <input type="number" name="increment" min="1" max="10" value="1" /></label>
-    <label data-when="tool=gas">${loc`Rounds since release (gas)`} <input type="number" name="rounds" min="0" value="0" /></label>
-    <label data-when="tool=gas">${loc`Wind (gas)`} <select name="wind">${options([
+    <label data-when="tool=encounter">${loc`Location`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
+    <label data-when="tool=deviation">${loc`Range increment to the target`} <input type="number" name="increment" min="1" max="10" value="1" /></label>
+    <label data-when="tool=gas">${loc`Rounds since release`} <input type="number" name="rounds" min="0" value="0" /></label>
+    <label data-when="tool=gas">${loc`Wind`} <select name="wind">${options([
       ["none", loc`Still`],
       ["light", loc`Light`],
       ["moderate", loc`Moderate`],
       ["strong", loc`Strong or severe`]
     ])}</select></label>
-    <label data-when="tool=fire">${loc`Fire damage now (fire)`} <input type="number" name="fireDamage" min="1" max="100" value="10" /></label>
+    <label data-when="tool=fire">${loc`Fire damage now`} <input type="number" name="fireDamage" min="1" max="100" value="10" /></label>
     <label data-when="tool=fire">${loc`Lowest Damage save bonus next to the fire`} <input type="number" name="saveBonus" value="0" /></label>
-    <label data-when="tool=fire">${loc`Weather or other save modifier (fire)`} <input type="number" name="saveModifier" value="0" /></label>
+    <label data-when="tool=fire">${loc`Weather or other save modifier`} <input type="number" name="saveModifier" value="0" /></label>
     <label data-when="tool=surface">${loc`Surface`} <select name="surface">${options(Object.keys(SURFACES).map(key => [key, SURFACE_LABELS[key]]))}</select></label>
-    <label data-when="tool=surface">${loc`Speed for the move (surface)`} <input type="number" name="speed" min="0" value="30" /></label>`,
+    <label data-when="tool=surface">${loc`Speed for the move`} <input type="number" name="speed" min="0" value="30" /></label>`,
     loc`Look up`,
     // Refused inside the dialog, so the tool and the figures chosen stay; nothing is quietly clamped.
     values => {

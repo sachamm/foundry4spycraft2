@@ -7,7 +7,7 @@ import { countNoun, loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
 import { watchDialogSpace } from "./dialog-space.mjs";
 import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
-import { hasRequirements, markRequiredFields } from "./required-fields.mjs";
+import { hasRequirements, markRequiredFields, rulesHold } from "./required-fields.mjs";
 export { formValues } from "./hold-until-valid.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
@@ -73,6 +73,7 @@ export function themeSystemDialog(dialog) {
   nameMainButton(element);
   addCancelButton(dialog);
   enterFromSelect(element);
+  wireSelectDetails(element);
   // Cancel always closes: it skips the browser's field checks, which would otherwise hold the dialog open.
   for (const button of element.querySelectorAll?.('button[data-action="cancel"]') ?? []) button.formNoValidate = true;
   // What the action cannot go ahead without is ticked and tagged before the trust note counts the rest, and a
@@ -205,6 +206,50 @@ export function enterFromSelect(element) {
       element.querySelector('.form-footer button[data-action="ok"], .form-footer button[type="submit"]')?.click();
     }, 50);
   });
+}
+
+/**
+ * Show one detail line under each select whose options carry `data-detail`, so option labels stay short names
+ * (docs/ui-style-guide.md, Roll dialogs). Safe to call again on the same dialog.
+ */
+export function wireSelectDetails(element) {
+  const doc = element?.ownerDocument ?? globalThis.document;
+  if (!doc || !element?.querySelectorAll) return 0;
+  const form = element.querySelector?.("form") ?? element;
+  const valueOf = name => {
+    const control = form.querySelector?.(`[name="${name}"]`);
+    if (!control) return "";
+    return control.type === "checkbox" ? (control.checked ? "on" : "") : String(control.value ?? "");
+  };
+  let wired = 0;
+  for (const select of element.querySelectorAll("select")) {
+    if (select.dataset?.sc2SelectDetail || !select.querySelector?.("option[data-detail]")) continue;
+    const host = select.closest?.("label") ?? select;
+    if (host.nextElementSibling?.classList?.contains?.("sc2-check-detail")) continue;
+    select.dataset.sc2SelectDetail = "true";
+    const detail = doc.createElement("p");
+    detail.className = "hint sc2-check-detail";
+    if (select.name) detail.dataset.sc2DetailFor = select.name;
+    host.after?.(detail);
+    const whenRules = [];
+    for (let node = host; node && node !== form; node = node.parentElement) {
+      if (node.dataset?.when) whenRules.push(node.dataset.when);
+    }
+    const update = () => {
+      const selected = select.selectedOptions?.[0] ?? select.options?.[select.selectedIndex];
+      const text = selected?.dataset?.detail ?? "";
+      const visible = whenRules.length
+        ? whenRules.every(rule => rulesHold(rule, valueOf))
+        : !host.hidden && !host.closest?.("[hidden]");
+      detail.textContent = text;
+      detail.hidden = !text || !visible;
+    };
+    select.addEventListener?.("change", update);
+    if (whenRules.length) form.addEventListener?.("change", update);
+    update();
+    wired++;
+  }
+  return wired;
 }
 
 /**

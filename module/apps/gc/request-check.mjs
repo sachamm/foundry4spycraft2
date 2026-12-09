@@ -85,9 +85,15 @@ export async function requestSkillCheck() {
               .join("")
           )
         },
-        raw(
-          `<label>${loc`Who rolls`} <select name="mode"><option value="each">${loc`Each agent ticked`}</option><option value="highest">${loc`Team check: one success serves all`}</option><option value="lowest">${loc`Team check: every member must succeed`}</option></select></label>`
-        ),
+        {
+          select: "mode",
+          label: loc`Who rolls`,
+          options: [
+            ["each", loc`Each agent ticked`, loc`Every ticked agent rolls individually.`],
+            ["highest", loc`Team check (highest)`, loc`One success serves all; the highest bonus rolls.`],
+            ["lowest", loc`Team check (lowest)`, loc`Every member must succeed; the lowest bonus rolls.`]
+          ]
+        },
         { text: "note", label: loc`Note for the players (optional)`, maxlength: 200 },
         raw(`<p class="hint">`),
         raw(

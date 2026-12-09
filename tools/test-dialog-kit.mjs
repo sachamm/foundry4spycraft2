@@ -79,6 +79,22 @@ test("fieldMarkup builds escaped fieldset, details, conditional required and not
   );
 });
 
+test("fieldMarkup emits escaped data-detail on select options that provide a third element (B-044)", () => {
+  const html = fieldMarkup({
+    select: "mode",
+    label: "Who rolls",
+    selected: "highest",
+    options: [
+      ["each", "Each agent"],
+      ["highest", "Team check (highest)", 'One success serves "all" & highest bonus rolls.']
+    ]
+  });
+  assert.equal(
+    String(html),
+    '<label>Who rolls <select name="mode"><option value="each">Each agent</option><option value="highest" data-detail="One success serves &quot;all&quot; &amp; highest bonus rolls." selected>Team check (highest)</option></select></label>'
+  );
+});
+
 test("one writer per character: the active GC, else the connected owner whose id sorts first", () => {
   const owner = id => ({ id, active: true });
   const actor = { testUserPermission: (user, level) => level === "OWNER" && user.owns !== false };
