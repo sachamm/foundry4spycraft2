@@ -941,7 +941,7 @@ export function consoleContext() {
       spendDice: withKey(loc`Opens Spend dice with the acting NPC chosen`, "spendDice"),
       spendDiceAny: withKey(loc`Opens Spend dice: choose what the GC action dice buy and for whom`, "spendDice"),
       cardNextStep: withKey(
-        loc`Their newest chat card: presses its main button (Roll damage, Apply) and says which. The key also presses your own newest card when this combatant has none waiting`,
+        loc`Their newest chat card: presses its main button (Roll damage, Apply) and says which. With none waiting, it presses your own newest card`,
         "cardPrimary"
       )
     },

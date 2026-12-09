@@ -134,7 +134,10 @@ export async function reviewAcidSource(actor, id) {
     ok: { label: loc`Record review` },
     content: fieldsMarkup([
       {
-        note: loc`Verify one original attack, its damage and where it is in the round. Keep original dice. Resolve uncertain effects by hand. If earlier history combines attacks, finish those exposures manually and record no acid remaining; otherwise verify one original attack before continuing.`
+        note:
+          loc`Check one original attack, its damage and its place in the round; keep its dice and settle doubtful effects by hand.` +
+          " " +
+          loc`Merged old history: finish by hand, recording no acid left.`
       },
       raw(
         `<label>${loc`Attack name`} <input name="label" maxlength="100" value="${esc(original.label)}" required /></label>`

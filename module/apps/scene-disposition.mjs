@@ -43,7 +43,10 @@ export async function manageSceneDisposition(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record each successful disposition change once: a degree per source, two at most either way; opposites cancel. Only Intimacy and Fondness change.`
+            note:
+              loc`Record each successful disposition change once: a degree per source, two at most either way; opposites cancel. Only Intimacy and Fondness checks change it.` +
+              " " +
+              loc`This doesn't control an agent or decide Loyalty or combat allegiance.`
           },
           {
             note: loc`Effects end with this scene. Enter an earlier remaining duration when known, or end the source here when its rule ends it.`

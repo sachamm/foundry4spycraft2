@@ -175,7 +175,7 @@ export function conveyanceBullRushPlan(
     notes: [
       loc`Bull Rush with ${evidence.conveyanceName}: ${key.toUpperCase()}(${profile.ability.toUpperCase()}), full action; ${evidence.distanceFeet}/${evidence.allowanceFeet} GC-confirmed counted ft.; rushing Size ${evidence.conveyanceSize}, target ${evidence.targetSize}, Size bonus +${sizeBonus} (p.354).`,
       loc`Only the controlling skill and attribute are borrowed: no Armor Check Penalty, Maneuver-only bonuses, synergies, tags or free actions. General benefits apply.`,
-      loc`The GC supplies current conveyance facts and resolves movement, opposed outcome, pushing, obstructions, damage and other consequences. This does not model vehicle statistics or move a token.`
+      loc`The GC gives the conveyance's current facts and settles movement, the opposed result, pushes, obstacles and damage. Vehicles aren't modelled; tokens don't move.`
     ]
   };
 }

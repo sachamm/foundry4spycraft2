@@ -294,7 +294,7 @@ test("the GC review links ticked rows and remembers unticked ones", async () => 
   assert.equal(first.token.actorLink, true);
   assert.equal(second.token.actorLink, false);
   assert.deepEqual(saved.tokenLinkReviewDismissed, { "Scene.warehouse.Token.t2": true });
-  assert.match(content, /do not reach the character in the Actors list/);
+  assert.match(content, /changes through them miss the sheet/);
   delete globalThis.game;
   delete globalThis.ui;
 });

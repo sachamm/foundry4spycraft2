@@ -207,7 +207,7 @@ export async function jointActionDialog() {
   const name = c => labels.get(c.id) ?? c.name;
   const input = await ask(
     loc`Record a Joint Action`,
-    `<p>${loc`The leader makes a Tactics check as a full action: DC 10 for each teammate or ally included, at most Charisma modifier + 1 of them. With success, all of them act on the leader's Count next round (p.358).`}</p>
+    `<p>${loc`The leader rolls Tactics (full action): DC 10 per teammate or ally included, max Cha modifier + 1 of them.` + " " + loc`On success all act on the leader's Count next round (p.358).`}</p>
     <label>${loc`Leader`} <select name="leader">${options(
       rolled.map(c => [c.id, `${name(c)}: ${c.initiative}`]),
       combat.combatant?.id

@@ -86,7 +86,7 @@ export function ghostCoverPlan(
       ...(lostToDisturbance
         ? [loc`Invisibility is lost after more than 5 feet through a disturbing environment (p.342).`]
         : []),
-      loc`This preview confirms current circumstances only. Reestablishing hidden/invisible state, end-of-round hiding and loss of hidden state after an attack require their separate adjudication.`
+      loc`This preview confirms current circumstances only. Hiding again, end-of-round hiding and losing hidden after an attack are settled separately.`
     ]
   };
 }

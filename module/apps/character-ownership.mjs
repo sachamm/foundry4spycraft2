@@ -134,7 +134,7 @@ export async function reviewOwnership(proposals, { recheck = currentProposal } =
     window: { title: loc`Review character ownership` },
     position: { width: 520 },
     rejectClose: false,
-    content: `<p>${loc`These characters are missing the ownership the system would give them. Ticked rows are applied; unticked rows are not offered again unless something changes. Close the window to decide later.`}</p><div class="spycraft2-roll-options">${rows}</div>`,
+    content: `<p>${loc`These characters lack the ownership the system would give them.` + " " + loc`Ticked rows are applied; unticked ones aren't offered again unless things change. Close to decide later.`}</p><div class="spycraft2-roll-options">${rows}</div>`,
     ok: { label: loc`Apply ticked changes` }
   });
   if (!input) return { applied: 0 };

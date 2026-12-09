@@ -29,7 +29,7 @@ export async function reviewStanceMovement(actor, input = {}) {
             `<label>${loc`Total distance already moved this round (ft.)`} <input name="roundMovementFeet" type="number" min="${state.feet}" step="any" value="${state.feet}" required /></label>`
           ),
           {
-            note: loc`This records completed movement; check routes, move tokens and spend their actions at the table. A declared route check does not itself move the character or increase this total.`
+            note: loc`This records completed movement; routes, tokens and actions are handled at the table. A declared route check neither moves the character nor adds to this.`
           }
         ]
       })

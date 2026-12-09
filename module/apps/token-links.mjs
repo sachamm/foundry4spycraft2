@@ -288,7 +288,7 @@ export async function reviewTokenLinks(proposals) {
     window: { title: loc`Link character tokens` },
     position: { width: 560 },
     rejectClose: false,
-    content: `<p>${loc`These tokens of agents and their companions are not linked to their characters, so changes made through them do not reach the character in the Actors list. Ticked rows are linked; unticked rows are not offered again. Close the window to decide later.`}</p><div class="spycraft2-roll-options">${rows}</div>`,
+    content: `<p>${loc`These agent and companion tokens aren't linked to their characters, so changes through them miss the sheet.` + " " + loc`Ticked rows get linked; others aren't offered again. Close to decide later.`}</p><div class="spycraft2-roll-options">${rows}</div>`,
     ok: { label: loc`Link ticked tokens` }
   });
   if (!input) return { linked: 0 };

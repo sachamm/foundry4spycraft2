@@ -80,7 +80,7 @@ export async function calculateRecoveryRates(actor, options = {}) {
         raw(rows),
         raw(`</tbody></table>`),
         {
-          note: loc`These are the printed threshold rows using current derived stress/subdual thresholds; use the applicable current damage state. Rates apply only during the qualifying rest, Treatment or Interest period. This calculator does not change damage, injuries, conditions, time or resources.`
+          note: loc`These rows use current stress and subdual thresholds and damage. Rates apply only during qualifying rest, Treatment or Interest; nothing changes here.`
         }
       ]
     })

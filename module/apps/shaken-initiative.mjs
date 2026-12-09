@@ -170,7 +170,7 @@ export async function reviewShakenInitiative(actor, combatId, combatantId, optio
             )
           },
           {
-            note: loc`This Count already includes the Shaken penalty (−4 on Initiative checks). A new Count is final as entered. Choose a cause below only when a condition costs Count.`
+            note: loc`This Count already includes the Shaken penalty (−4 on Initiative checks). A new Count is final as entered; pick a cause below only when a condition costs Count.`
           },
           raw(
             `<label>${loc`Current Count includes`} <select name="includedPenalty"><option value="">${loc`Choose explicitly`}</option><option value="0">${loc`No Shaken penalty`}</option><option value="-2">${loc`The protected −2 Shaken penalty`}</option><option value="-4">${loc`The full −4 Shaken penalty`}</option></select></label>`

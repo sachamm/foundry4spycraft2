@@ -37,7 +37,7 @@ async function inputFor(actor, review) {
     content: optionsMarkup({
       fields: [
         {
-          note: loc`${review ? loc`Confirm changed cover. No cover ends the DR benefit immediately; regaining cover cannot restore that declaration.` : loc`During your Initiative Count, accept −2 to all attack and skill checks for one full round. DR equals the ordinary cover Reflex bonus while that cover remains.`} The penalty lasts until the start of your next Initiative Count, even if cover is lost. The GC confirms geometry; this control does not detect movement or line of sight.`
+          note: loc`${review ? loc`Confirm changed cover. No cover ends the DR benefit immediately; regaining cover cannot restore that declaration.` : loc`During your Initiative Count, accept −2 to all attack and skill checks for one full round. DR equals the ordinary cover Reflex bonus while that cover remains.`} The penalty lasts until your next Count, even if cover is lost. The GC confirms positions; this detects no movement or line of sight.`
         },
         {
           select: "personalCover",

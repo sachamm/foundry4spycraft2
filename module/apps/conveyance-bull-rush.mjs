@@ -43,7 +43,7 @@ export function conveyanceBullRushContent(key) {
       label: loc`This full action is available now on my Initiative Count`
     },
     {
-      note: loc`Use the conveyance’s applicable allowance, not your foot Speed. The GC supplies these current facts and resolves movement, opposed outcome, pushing, damage and other consequences separately.`
+      note: loc`Use the conveyance's allowance, not your foot Speed. The GC supplies these facts and settles movement, the opposed result, pushes and damage.`
     },
     raw(`</details>`)
   ]);

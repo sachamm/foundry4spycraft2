@@ -242,7 +242,7 @@ export async function rollCriticalInjury(actor, options = {}) {
   if (!Object.hasOwn(input, "id")) {
     input = await formDialog({
       title: loc`Roll critical injury — Table of Ouch`,
-      intro: loc`Use only after the GC resolves the injury trigger, critical activation or failed Fortitude save. This rolls the injury; it does not apply damage, injury effects or healing.`,
+      intro: loc`Use only after the GC settles the injury trigger, critical or failed Fortitude save. This rolls the injury; it applies no damage, effects or healing.`,
       fields: [
         { text: "id", label: loc`Unique injury event reference` },
         { text: "source", label: loc`Source / confirmed trigger` },

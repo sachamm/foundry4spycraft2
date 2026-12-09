@@ -109,8 +109,8 @@ export async function applyNpcDrained(actor, options = {}) {
       title: loc`GC: apply NPC Drained`,
       ok: loc`Apply Drained`,
       intro: special
-        ? loc`This special NPC loses effective career levels, stopping at level 1. Its original profile remains saved. The mission's Threat Level is shared and stays separate (pp.341,452).`
-        : loc`This standard NPC loses one selected quality and one step from every stat and named skill grade, stopping at grade I. Equipment Calibers stay separate. The original build remains saved (pp.341,441–444).`,
+        ? loc`This special NPC loses effective career levels, down to level 1. Its original profile stays saved; the shared mission Threat Level is unchanged (pp.341,452).`
+        : loc`This standard NPC loses a chosen quality and a step on every stat and named skill grade, down to I. Calibers stay; the original is kept (pp.341,441–444).`,
       fields: [
         { text: "source", label: loc`Resolved source or check`, value: options.source ?? "", maxlength: 1000 },
         ...(special
@@ -202,7 +202,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
     input = await formDialog({
       title: loc`GC: correct NPC Drained history`,
       ok: loc`Record verified history`,
-      intro: loc`Use this for a verified table resolution or imported history. Keep every loss that still applies. Existing recovery dice and manual changes must be resolved first; this correction rolls nothing.`,
+      intro: loc`Use this for a confirmed table ruling or imported history. Keep every loss that still applies; settle recovery dice and hand changes first. Nothing is rolled.`,
       fields: [
         ...rows.map((row, index) => ({
           check: `keep${index}`,
