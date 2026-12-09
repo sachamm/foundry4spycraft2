@@ -92,7 +92,9 @@ export function trackingSkillPlan(
     errorIncrease = tableIncrease + speedIncrease;
   if (surface)
     notes.push(
-      loc`Tracking: ${surface.label}, terrain DC ${surface.dc}; age +${5 * ageSteps}, rain/snow +${5 * weatherSteps}${largeGroup ? loc`; target group >3: DC –5 (minimum 15), error increase –1 (minimum +0)` : ""}. Add the largest target's Size (Table 5.13) and Cover Up. Error +${tableIncrease}; pace +${speedIncrease}. ${trackingPace === "half" ? loc`Follow at no more than half Speed.` : trackingPace === "full" && trailSigns ? loc`Trail Signs removes the error penalty at up to full Speed.` : loc`Faster tracking retains its +2 error increase.`} Check per mile.`
+      loc`Tracking: ${surface.label}, terrain DC ${surface.dc}; age +${5 * ageSteps}, rain/snow +${5 * weatherSteps}${largeGroup ? loc`; target group >3: DC –5 (minimum 15), error increase –1 (minimum +0)` : ""}. Add the largest target's Size (Table 5.13) and Cover Up. Error +${tableIncrease}; pace +${speedIncrease}. ${trackingPace === "half" ? loc`Follow at no more than half Speed.` : trackingPace === "full" && trailSigns ? loc`Trail Signs removes the error penalty at up to full Speed.` : loc`Faster tracking retains its +2 error increase.`}` +
+        " " +
+        loc`Check each mile outdoors or 300 ft. indoors, and whenever the trail gets harder.`
     );
   if (basics)
     notes.push(
