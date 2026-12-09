@@ -42,6 +42,8 @@ export function acquireDamageHit(ctx) {
       [actor],
       async () => {
         const check = flags(source);
+        if (check.npcDefenseReopening)
+          throw Error(loc`The GC is reopening this attack's NPC Defense decision. Roll damage once it is final again.`);
         if (check.coverInterception?.state === "complete")
           throw Error(loc`Use the original reviewed cover-damage cards. No new hit damage is available.`);
         const basis = attackDamageBasis(check, { actorUuid: actor.uuid, weaponUuid: ctx.weaponUuid });

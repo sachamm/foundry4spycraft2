@@ -458,9 +458,13 @@ function reopenUpdate(check, snapshot, reopened) {
 }
 
 /**
- * Reopen a finalized NPC Defense decision as pending without losing its paid GC dice. Undoes any eligible hit
- * settlement (Gunplay Count shift, flat-footed removal, confirmed outcome) first and refuses if damage, cover,
- * criticals, or a replacement attack already built on the finalized result.
+ * Reopen a finalized NPC Defense decision as pending without losing its paid GC dice. Undoes what the hit did that
+ * the system tracks (flat-footed removal, Gunplay Count shift, confirmed outcome) and refuses if damage, cover,
+ * criticals, or a replacement attack already built on the finalized result. Anything else the table did because of
+ * the hit (a follow-up attack, say) is for the GC to review.
+ *
+ * The attack is first marked as being reopened under its locks, so no damage can be reserved on it while the hit's
+ * effects are undone. If a step fails, the mark stays and reopening again resumes where it stopped.
  */
 export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   requireGC();
@@ -475,18 +479,9 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     attacker = await fromUuid(initialSnapshot.review?.attackerUuid);
   if (npc?.type !== "npc" || !npc.isOwner || !attacker?.isOwner)
     throw Error(loc`The NPC or attacking character is unavailable for this decision.`);
-  if (reason === undefined) {
-    const input = await formDialog({
-      title: loc`${npc.name}: reopen Defense decision`,
-      intro: loc`Paid Defense dice stay as rolled. What the hit did on this attack is undone so you can correct Defense or spend more dice.`,
-      ok: loc`Reopen decision`,
-      fields: [{ text: "reason", label: loc`Reason`, maxlength: 200, required: true }]
-    });
-    if (!input) return null;
-    ({ reason } = input);
-  }
-  const validateEligible = check => {
-    assertDamageNotStarted(attacker, attack);
+  const gunplayKey = () => attack.flags?.spycraft2?.gunplayCount?.receiptKey;
+  const assertEligible = check => {
+    if (!check.npcDefenseReopening) assertDamageNotStarted(attacker, attack);
     if (replacementAttackFor(attack.uuid))
       throw Error(loc`A replacement attack already carried this Defense decision forward. Review it by hand.`);
     if (unresolvedDelivery(npc, attack.uuid))
@@ -500,34 +495,77 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
           loc`This attack's Gunplay Count change already took effect. Review its Count history before reopening.`
         );
     }
-    const reopened = reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason });
-    const update = reopenUpdate(check, check.npcDefenseFinalized, reopened);
-    return { reopened, update };
+    return reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason: reason ?? "-" });
   };
-  validateEligible(initialCheck);
-  // Undo hit-settlement side effects outside queueResources so nested actor transactions cannot deadlock.
-  if (initialCheck.gunplayCount?.receiptKey) {
-    const row = countClaims(attacker)[initialCheck.gunplayCount.receiptKey];
-    if (row?.state === "recorded") await undoCountShift(attacker, initialCheck.gunplayCount.receiptKey);
-    // Free the trigger so finalizing this attack as a hit again gives it its Gunplay modifier afresh.
-    if (["recorded", "undone"].includes(row?.state))
-      await releaseCountShift(attacker, initialCheck.gunplayCount.receiptKey);
+  // Check before asking for a reason, so the GC does not type one for an attack that cannot be reopened.
+  assertEligible(initialCheck);
+  if (reason === undefined) {
+    const input = await formDialog({
+      title: loc`${npc.name}: reopen Defense decision`,
+      intro: loc`Paid Defense dice stay as rolled. What the hit did on this attack is undone so you can correct Defense or spend more dice.`,
+      ok: loc`Reopen decision`,
+      fields: [{ text: "reason", label: loc`Reason`, maxlength: 200, required: true }]
+    });
+    if (!input) return null;
+    ({ reason } = input);
   }
+  const resuming = !!initialCheck.npcDefenseReopening;
+  // 1. Mark the attack, under the same locks that reserve its damage.
+  await queueResources(
+    [npc, attacker],
+    async () => {
+      const check = attack.flags?.spycraft2;
+      assertEligible(check);
+      if (!check.npcDefenseReopening)
+        await attack.update({ "flags.spycraft2.npcDefenseReopening": { by: game.user.id, reason } });
+    },
+    { messages: [attack] }
+  );
+  const unmark = () =>
+    resuming ? null : attack.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseReopening")]));
+  // 2. Flat-footed first: it is the step the GC may cancel. Flat-footedness ends when the NPC's own turn starts, but
+  // a skipped turn (reeling, a lost surprise round) keeps it, which the turn order alone cannot tell, so once a turn
+  // has come round the GC decides with the hit's Undo card.
   const ffUndo = [...(game.messages ?? [])].find(
     m => m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid === attack.uuid && !m.flags?.spycraft2?.undo?.done
   );
-  // Flat-footedness ends when the NPC's own turn starts; once that has come round, the hit no longer matters to it.
   if (ffUndo && turnStartedSince(initialSnapshot.turnMark, npc))
-    globalThis.ui?.notifications?.warn(loc`${npc.name} has had a turn since the hit, so flat-footed is not put back.`);
+    globalThis.ui?.notifications?.warn(
+      loc`${npc.name} has had a turn since the hit, so flat-footed is not put back. If that turn was skipped, use the hit's Undo card.`
+    );
   else if (ffUndo) {
-    const restored = await applyUndo(ffUndo);
-    if (restored === null) return null;
+    let restored;
+    try {
+      restored = await applyUndo(ffUndo);
+    } catch (error) {
+      await unmark();
+      throw error;
+    }
+    if (restored === null) {
+      await unmark();
+      return null;
+    }
   }
+  // 3. Gunplay: withdraw the Count change and free its trigger, so finalizing as a hit again gives it afresh. These
+  // run outside queueResources so nested actor transactions cannot deadlock.
+  if (gunplayKey()) {
+    const row = countClaims(attacker)[gunplayKey()];
+    if (row?.state === "recorded") await undoCountShift(attacker, gunplayKey());
+    if (["recorded", "undone"].includes(row?.state)) await releaseCountShift(attacker, gunplayKey());
+    if (row?.state === "reviewed")
+      globalThis.ui?.notifications?.warn(
+        loc`This attack's Gunplay Count was already reviewed by hand. If it hits again, review its Count yourself.`
+      );
+  }
+  // 4. Reopen the decision and clear the mark in one write.
   return queueResources(
     [npc, attacker],
     async () => {
-      const liveCheck = attack.flags?.spycraft2;
-      const { reopened, update } = validateEligible(liveCheck);
+      const check = attack.flags?.spycraft2;
+      assertEligible(check);
+      const reopened = reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason });
+      const update = reopenUpdate(check, check.npcDefenseFinalized, reopened);
+      Object.assign(update, Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseReopening")]));
       await attack.update(update);
       return reopened;
     },

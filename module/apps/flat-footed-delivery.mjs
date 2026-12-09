@@ -27,8 +27,10 @@ export function combatTurnMark() {
 }
 
 /**
- * Whether the actor's turn has started since the mark was taken (its flat-footedness would have ended on its own by
- * now), or the marked combat has ended. False with no mark, or when the actor is not in the marked combat.
+ * Whether the actor's turn has come round since the mark was taken (its flat-footedness may have ended on its own by
+ * now), or the marked combat has ended or been deleted. False with no mark, or when the actor is not in the marked
+ * combat. Read from the current turn order: combatants added, removed or re-sorted since the mark can shift the answer,
+ * and a skipped turn (reeling, surprise) still counts, so callers leave the decision to the GC when this is true.
  */
 export function turnStartedSince(mark, actor) {
   if (!mark) return false;

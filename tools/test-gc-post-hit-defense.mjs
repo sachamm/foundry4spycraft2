@@ -860,6 +860,104 @@ test("reopening after the NPC's own turn has come leaves flat-footed off", async
   delete game.combat;
 });
 
+async function finalizedHit({ flatFooted = false } = {}) {
+  const ctx = appContext();
+  ctx.attack.flags.spycraft2.rawTotal = 16;
+  ctx.attack.flags.spycraft2.effectiveTotal = 16;
+  ctx.original = { ...ctx.original, total: 16, ...attackOutcome({ total: 16, defense: 10 }) };
+  if (flatFooted) giveFlatFooted(ctx);
+  else ctx.npc.statuses = new Set();
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await finish(ctx);
+  return ctx;
+}
+
+test("reopening checks eligibility before asking for a reason", async () => {
+  const ctx = await finalizedHit();
+  let asked = false;
+  foundry.applications.api.DialogV2.input = async () => ((asked = true), null);
+  ctx.attack.flags.spycraft2.damageApplicationStarted = true;
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack), /Damage already started/);
+  assert.equal(asked, false);
+  delete ctx.attack.flags.spycraft2.damageApplicationStarted;
+  ctx.attack.flags.spycraft2.flatFootedEnd = { state: "review" };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /queued flat-footed removal/);
+  delete ctx.attack.flags.spycraft2.flatFootedEnd;
+  game.messages.push({
+    id: "d",
+    uuid: "ChatMessage.d",
+    flags: {
+      spycraft2: { gcDefenseDelivery: { actorUuid: ctx.npc.uuid, attackUuid: ctx.attack.uuid, state: "rolling" } }
+    }
+  });
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /pending Defense die/);
+  game.messages.pop();
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined, "nothing was marked");
+});
+
+test("a failed flat-footed restore leaves the hit finalized and unmarked", async () => {
+  const ctx = await finalizedHit({ flatFooted: true });
+  ctx.npc.createEmbeddedDocuments = async () => {
+    throw Error("effect write failed");
+  };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }));
+  assert.ok(ctx.attack.flags.spycraft2.gcPostHitDefense, "still finalized");
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined);
+});
+
+test("a reopening cut off part-way blocks new damage and resumes on the next try", async () => {
+  const ctx = await finalizedHit();
+  const update = ctx.attack.update;
+  let failFinal = true;
+  ctx.attack.update = async function (change) {
+    if (failFinal && Object.hasOwn(change, "flags.spycraft2.npcDefensePending")) {
+      failFinal = false;
+      throw Error("lost write");
+    }
+    return update.call(this, change);
+  };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }), /lost write/);
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening.reason, "Cover was omitted");
+  const { acquireDamageHit } = await import("../module/documents/actor/damage-hits.mjs");
+  const reserve = acquireDamageHit({
+    checkKind: "damage",
+    actor: ctx.attacker,
+    options: { sourceAttack: { uuid: ctx.attack.uuid } }
+  });
+  await assert.rejects(
+    reserve(async () => null),
+    /reopening this attack/
+  );
+  const reopened = await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(reopened.state, "pending");
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined, "the mark is cleared with the reopening");
+});
+
+test("reopening frees an undone Gunplay Count claim and warns when one was reviewed by hand", async () => {
+  for (const state of ["undone", "reviewed"]) {
+    const ctx = await finalizedHit();
+    const key = "trigger-gunplayCount";
+    ctx.attacker.flags = {
+      spycraft2: { countShifts: { [key]: { actorUuid: ctx.attacker.uuid, state, id: "row1" } } }
+    };
+    ctx.attacker.update = async function (change) {
+      patchDoc(this, change);
+    };
+    ctx.attack.flags.spycraft2.gunplayCount = { amount: 2, receiptKey: key };
+    const warnings = [];
+    ui.notifications.warn = text => warnings.push(text);
+    await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+    assert.equal(ctx.attack.flags.spycraft2.gunplayCount, undefined);
+    if (state === "undone") {
+      assert.equal(ctx.attacker.flags.spycraft2.countShifts[key], undefined, "the trigger can shift the Count again");
+      assert.deepEqual(warnings, []);
+    } else {
+      assert.equal(ctx.attacker.flags.spycraft2.countShifts[key].state, "reviewed");
+      assert.match(warnings[0], /reviewed by hand/);
+    }
+  }
+});
+
 test("a reopened finalized decision keeps its paid die's Undo and preserves reopening history", async () => {
   const ctx = appContext();
   await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
