@@ -30,7 +30,7 @@ export async function declareDarting(actor, options = {}) {
           ]
         },
         { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
-        { check: "confirmed", label: loc`I accept this penalty for the full round` }
+        { check: "confirmed", label: loc`Accept this penalty for the full round` }
       ]
     });
     if (!input) return null;
@@ -50,7 +50,7 @@ export async function declareDarting(actor, options = {}) {
           ]
         },
         { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
-        { check: "confirmed", label: loc`I accept this penalty for the full round` }
+        { check: "confirmed", label: loc`Accept this penalty for the full round` }
       ]
     });
     if (!input) return null;
@@ -70,7 +70,7 @@ export async function declareDarting(actor, options = {}) {
           ]
         },
         { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
-        { check: "confirmed", label: loc`I accept this penalty for the full round` }
+        { check: "confirmed", label: loc`Accept this penalty for the full round` }
       ]
     });
     if (!input) return null;

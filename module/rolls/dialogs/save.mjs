@@ -34,7 +34,7 @@ const parts = [
     60,
     ({ key, options }) =>
       key === "ref"
-        ? `<label><input type="checkbox" name="reflexReducesDamage"${options?.reflexReducesDamage === true ? " checked disabled" : ""} /> ${loc`The source allows this Reflex save to reduce damage`}</label><label><input type="checkbox" name="flatFooted" /> ${loc`I am flat-footed against this attack or event`}</label>`
+        ? `<label><input type="checkbox" name="reflexReducesDamage"${options?.reflexReducesDamage === true ? " checked disabled" : ""} /> ${loc`The source allows this Reflex save to reduce damage`}</label><label><input type="checkbox" name="flatFooted" /> ${loc`Flat-footed against this attack or event`}</label>`
         : ""
   ],
   [
@@ -55,7 +55,7 @@ const parts = [
     90,
     ({ key }) =>
       key === "ref"
-        ? `<label><input type="checkbox" name="braced" /> ${loc`I am currently braced (apply the Brace Reflex penalty)`}</label><label><input type="checkbox" name="underwater" /> ${loc`I am underwater`}</label>`
+        ? `<label><input type="checkbox" name="braced" /> ${loc`Currently braced (apply the Brace Reflex penalty)`}</label><label><input type="checkbox" name="underwater" /> ${loc`Underwater`}</label>`
         : ""
   ],
   [

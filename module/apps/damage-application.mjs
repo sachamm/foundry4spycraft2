@@ -3236,7 +3236,7 @@ export async function reviewTargetDamageDialog(message) {
       raw(
         `<label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label>`
       ),
-      { check: "confirmedNoEffects", label: loc`I verified that no effects or dice occurred` },
+      { check: "confirmedNoEffects", label: loc`Verified that no effects or dice occurred` },
       raw(`<label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`)
     ]),
     ok: { label: loc`Record review` },

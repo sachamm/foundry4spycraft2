@@ -288,7 +288,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
         },
         { check: "oneHanded", label: loc`This Hands-On check uses one hand` },
         { check: "noSharedLanguage", label: loc`No shared language or relevant local tongue` },
-        { check: "conveyingMessage", label: loc`I am transmitting Innuendo` },
+        { check: "conveyingMessage", label: loc`Transmitting Innuendo` },
         { check: "blinded", label: loc`Additionally blinded for this check` },
         { check: "deafened", label: loc`Additionally deafened for this check` },
         { check: "requiresEyesight", label: loc`This task requires eyesight or eye-hand coordination` },

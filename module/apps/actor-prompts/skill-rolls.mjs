@@ -57,11 +57,11 @@ registerActorPrompts({
           raw(
             study
               ? ""
-              : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`
+              : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`Target observed for at least one round`}</label>`
           ),
           {
             check: "fullRoundConfirmed",
-            label: loc`I completed another full round studying this target`,
+            label: loc`Completed another full round studying this target`,
             required: true
           },
           ...((study?.rounds ?? 0) >= 4
@@ -103,7 +103,7 @@ registerActorPrompts({
           { check: "specialCharacterConfirmed", label: loc`The target is a special character` },
           {
             check: "onlyFreeActionsConfirmed",
-            label: loc`I performed no other non-free actions during the required search time`
+            label: loc`Only free actions taken during the search`
           }
         ]
       })

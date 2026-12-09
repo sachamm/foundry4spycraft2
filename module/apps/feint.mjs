@@ -24,7 +24,9 @@ export function feintContent(key, actor) {
     { check: "feintAdjacent", label: loc`The opponent is adjacent` },
     {
       check: "feintTargetEligibleConfirmed",
-      label: loc`The GC confirms ${acting ? loc`the opponent has` : loc`I have`} not already been targeted by a successful Feint this round`,
+      label: acting
+        ? loc`The GC confirms the opponent has not already been targeted by a successful Feint this round`
+        : loc`The GC confirms you have not already been targeted by a successful Feint this round`,
       agreed: true
     },
     {

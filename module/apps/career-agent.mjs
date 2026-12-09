@@ -165,7 +165,7 @@ export async function reviewCareerAgentReward(actor, options = {}) {
             `<label>${loc`Mission reward`} <select name="retainReward"><option value="retain">${loc`Keep logged: prevent another claim`}</option><option value="clear">${loc`Clear: allow a later claim`}</option></select></label>`
           ),
           { text: "reason", label: loc`Resolution / source`, maxlength: 1000, required: true },
-          { check: "confirmed", label: loc`I confirmed both balances and the mission reward disposition` }
+          { check: "confirmed", label: loc`Balances and mission reward disposition confirmed` }
         ]
       })
     });

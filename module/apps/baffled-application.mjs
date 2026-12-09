@@ -159,7 +159,7 @@ export async function reviewBaffledApplication(actor, options = {}) {
           `<label>${loc`Resolution`} <select name="disposition"><option value="keep">${loc`Keep the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label>`
         ),
         raw(`<label>${loc`GC explanation`} <input name="resolution" type="text" /></label>`),
-        { check: "confirmed", label: loc`I reviewed the sources and confirm the current condition states` }
+        { check: "confirmed", label: loc`Sources reviewed; current condition states confirmed` }
       ])
     });
     if (!input) return null;

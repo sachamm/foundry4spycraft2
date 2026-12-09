@@ -242,7 +242,7 @@ export async function manageTripOutcomes(actor, input = {}) {
               raw(
                 `<label>${loc`Interrupted outcome review`} <select name="reviewResolution"><option value="">${loc`Normal settlement / recovery`}</option><option value="alreadyApplied">${loc`Condition already occurred; preserve any later recovery`}</option><option value="applyPending">${loc`Condition still needs to be applied`}</option></select></label>`
               ),
-              { check: "reviewConfirmed", label: loc`I reviewed the condition history and interrupted paired cards` }
+              { check: "reviewConfirmed", label: loc`Condition history and interrupted paired cards reviewed` }
             ])
           : "") +
         "</div>"

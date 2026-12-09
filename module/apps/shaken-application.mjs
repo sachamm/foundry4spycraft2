@@ -167,7 +167,7 @@ export async function reviewShakenApplication(actor, options = {}) {
             `<label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Record the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label>`
           ),
           { text: "resolution", label: loc`Review note` },
-          { check: "confirmed", label: loc`I reviewed the source effects` }
+          { check: "confirmed", label: loc`Source effects reviewed` }
         ]
       })
     });

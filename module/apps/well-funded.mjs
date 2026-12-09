@@ -11,7 +11,7 @@ export async function useWellFunded(actor, options = {}) {
       title: loc`Well-Funded: come up with cash`,
       fields: [
         { text: "home", label: loc`Home`, maxlength: 200 },
-        { check: "atHome", label: loc`I am at my home` },
+        { check: "atHome", label: loc`At your home` },
         {
           note: loc`Once per mission, receive additional cash equal to $200 × your total Wealth. This records cash received; it does not change your Wealth allocation.`
         }

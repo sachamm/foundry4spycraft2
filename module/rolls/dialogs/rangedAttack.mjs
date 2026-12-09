@@ -50,9 +50,10 @@ const parts = [
         <div class="spycraft2-roll-options">
         ${limitedChoice(limitedChoices, "oneInAMillion", loc`One in a Million (Soldier 14; once/session)`)}
         ${sniperWeapon(item.system) ? limitedChoice(limitedChoices, "millionDollarSkill", loc`Million Dollar Skill: Sniper 10, roll twice and choose (once/round; eligible weapon)`) : ""}<label><input type="checkbox" name="targetVulnerable" /> ${loc`This opponent is vulnerable against this attack`}</label>
-        <label><input type="checkbox" name="targetFlanked" /> ${loc`I am flanking this opponent with this attack; applicable position, ready-weapon and Reach/CQB requirements are met (p.341)`}</label>
+        <label><input type="checkbox" name="targetFlanked" /> ${loc`Flanking this opponent`}</label>
+        <p class="hint sc2-option-hint">${loc`Requires legal position, ready weapon and Reach or CQB (p.341).`}</p>
         ${fieldsMarkup([
-          { check: "targetPinnedAdjacent", label: loc`Target is pinned and I am adjacent (+4 melee/unarmed attack)` },
+          { check: "targetPinnedAdjacent", label: loc`Target is pinned and adjacent (+4 melee/unarmed attack)` },
           cqbThreat(actor) && {
             check: "targetOpponentConfirmed",
             label: loc`This attack targets an opponent (CQB Mastery threat benefit)`
@@ -60,9 +61,9 @@ const parts = [
           hunter(actor) && { check: "targetAnimal", label: loc`This attack targets an animal (Scout Game Hunter)` },
           {
             check: "targetCrouchedNonAdjacent",
-            label: loc`Target is crouched and I am not adjacent (−1 ranged attack)`
+            label: loc`Target is crouched, not adjacent (−1 ranged attack)`
           },
-          { check: "targetProneNonAdjacent", label: loc`Target is prone and I am not adjacent (−2 ranged attack)` }
+          { check: "targetProneNonAdjacent", label: loc`Target is prone, not adjacent (−2 ranged attack)` }
         ])}
         ${(classFeatureLevels(actor?.system)?.sniper ?? 0) >= 2 && sniperWeapon(item.system) ? `<label><input type="checkbox" name="targetFlatFooted" /> ${loc`This opponent is flat-footed against this attack (Surprise Shot)`}</label>` : ""}
         ${limitedChoice(limitedChoices, "cunningPlan", loc`Cunning Plan: Schemer 2, free action to reduce error range (shared scene uses)`)}
@@ -148,7 +149,7 @@ const parts = [
     150,
     ({ preview }) =>
       preview.firearm
-        ? `<label><input type="checkbox" name="braced" /> ${loc`Brace remains valid: I have not moved and the target is in the chosen 90-degree cone`}</label><label><input type="checkbox" name="stableSurface" /> ${loc`I have a stable surface to brace against (unnecessary with Marksmanship Basics)`}</label>`
+        ? `<label><input type="checkbox" name="braced" /> ${loc`Brace already taken`}</label><p class="hint sc2-option-hint">${loc`Valid while you have not moved and the target is in the chosen 90-degree cone.`}</p><label><input type="checkbox" name="stableSurface" /> ${loc`Stable bracing surface`}</label><p class="hint sc2-option-hint">${loc`Unnecessary with Marksmanship Basics.`}</p>`
         : ""
   ],
   [

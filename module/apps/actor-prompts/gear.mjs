@@ -32,7 +32,7 @@ registerActorPrompts({
           { check: "opponentFinalConfirmed", label: loc`The GC confirms this opponent’s final result`, agreed: true },
           {
             check: "declaredBeforeRolling",
-            label: loc`I declare Master Thief instead of rolling this check`,
+            label: loc`Declare Master Thief instead of rolling`,
             required: true
           },
           { check: "secret", label: loc`Secret result (resolved by the GC)` }
@@ -56,7 +56,7 @@ registerActorPrompts({
             label: loc`The GC confirms this object qualifies as a Common Item`,
             agreed: true
           },
-          { check: "fullActionConfirmed", label: loc`I spend the required full action`, required: true }
+          { check: "fullActionConfirmed", label: loc`Spend the required full action`, required: true }
         ]
       })
     }),
@@ -142,7 +142,7 @@ registerActorPrompts({
           { check: "nonBarrenConfirmed", label: loc`This location is not barren`, required: true },
           raw(
             actor.system.activeFeatNames?.includes("Personal Stash")
-              ? `<label><input name="atHome" type="checkbox" /> ${loc`I am inside my home (Personal Stash)`}</label>`
+              ? `<label><input name="atHome" type="checkbox" /> ${loc`Inside your home (Personal Stash)`}</label>`
               : ""
           ),
           ...(actor.system.activeFeatNames?.includes("Improvised Weapon Mastery")

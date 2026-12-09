@@ -126,7 +126,7 @@ export async function discloseMark(actor, id, options = {}) {
               )
               .join("")
           ),
-          { check: "confirmed", label: loc`I confirm these are this target’s total skill bonuses when observed` }
+          { check: "confirmed", label: loc`Confirm target’s observed total skill bonuses` }
         ]
       })
     });
@@ -173,7 +173,7 @@ export async function correctMark(actor, id, options = {}) {
       intro: loc`Archive an erroneous observation. This does not refund its spent session use; ordinary counter review remains separate.`,
       fields: [
         { text: "reason", label: loc`Reason`, maxlength: 1000 },
-        { check: "confirmed", label: loc`I confirm this observation is erroneous` }
+        { check: "confirmed", label: loc`Confirm this observation is erroneous` }
       ]
     });
     if (!input) return null;

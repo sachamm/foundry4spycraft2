@@ -22,7 +22,11 @@ export function terrainCoverContent(system = {}, values = {}) {
               {
                 check: "homeTurfCover",
                 checked: values.homeTurfCover === true,
-                label: loc`Home Turf: I am within 5 blocks of my urban home or 1 mile of my wilderness home`
+                label: loc`Home Turf: near your home`
+              },
+              {
+                note: loc`Within 5 blocks of your urban home or 1 mile of your wilderness home.`,
+                className: "hint"
               },
               {
                 select: "homeTurfCoverSource",

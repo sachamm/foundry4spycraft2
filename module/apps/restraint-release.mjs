@@ -228,8 +228,8 @@ export async function reviewRestraintRelease(actor, message, options = {}) {
           `<label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Keep the reviewed benefit`}</option><option value="cancel">${loc`Cancel the benefit`}</option></select></label>`
         ),
         { text: "resolution", label: loc`GC explanation` },
-        { check: "movementResolvedConfirmed", label: loc`I separately resolved any required Escape Hold movement` },
-        { check: "confirmed", label: loc`I confirm the sources and disposition` }
+        { check: "movementResolvedConfirmed", label: loc`Required Escape Hold movement resolved separately` },
+        { check: "confirmed", label: loc`Confirm sources and disposition` }
       ])
     });
     if (!input) return null;

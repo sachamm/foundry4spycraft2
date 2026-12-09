@@ -30,7 +30,7 @@ export function disarmResponseContent(actor, weaponId = "") {
         label: loc`The attacker possesses the appropriate weapon proficiency (otherwise the Proficiency tag adds +2 error to both participants’ checks)`
       },
       { check: "lineOfSightConfirmed", label: loc`The attacker has line of sight to me`, required: true },
-      { check: "rangeConfirmed", label: loc`I am within the attacker’s Reach (melee/unarmed) or CQB Range (ranged)` },
+      { check: "rangeConfirmed", label: loc`Within attacker’s Reach or CQB Range` },
       {
         check: "confirmed",
         label: loc`The GC confirms a legal incoming Disarm targeting exactly this held weapon, the Sizes and attack mode`,

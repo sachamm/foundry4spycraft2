@@ -321,7 +321,7 @@ export async function takeStrikingAttack(actor, input = {}) {
           },
           {
             check: "alreadyInStanceConfirmed",
-            label: loc`I was already in this same Striking Stance when that entry occurred`
+            label: loc`Already in this Striking Stance on entry`
           },
           {
             check: "roundMovementConfirmed",
