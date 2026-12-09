@@ -45,6 +45,20 @@ export function registerSystemHelpers(handlebars) {
     return new handlebars.SafeString(html);
   });
   handlebars.registerHelper("sc2lt", (a, b) => Number(a) < Number(b));
+  // A roll dialog template's slot for rule modules' pieces (module/rolls/dialog-templates.mjs): every piece whose
+  // position is at least `from` and below `to` (no limit when `to` is left out), in order. The pieces are markup the
+  // contributors built and escaped.
+  handlebars.registerHelper("sc2slot", (from, ...rest) => {
+    const options = rest.pop(),
+      to = rest.length ? Number(rest[0]) : Infinity;
+    const pieces = options?.data?.root?.pieces ?? [];
+    return new handlebars.SafeString(
+      pieces
+        .filter(piece => piece.at >= Number(from) && piece.at < to)
+        .map(piece => piece.html)
+        .join("")
+    );
+  });
   // Tooltip attributes for a breakdown: plain text plus an HTML version with one row per line.
   handlebars.registerHelper("sc2tip", rows => {
     const lines = tipLines(rows);

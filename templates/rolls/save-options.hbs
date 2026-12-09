@@ -1,0 +1,43 @@
+{{!-- The save roll dialog (module/rolls/dialogs/save.mjs). Rule modules add their own fields through rollPipeline;
+     each sc2slot prints the pieces placed between its two positions. --}}
+<div class="spycraft2-roll-options">
+  {{sc2slot 0 15}}
+  <label>{{localize "SPYCRAFT.RollDialog.Save.Modifier"}} <input type="number" name="situationalModifier" step="1" value="0" /></label>
+  {{sc2slot 15 30}}
+  {{{stillStandingContent}}}
+  {{#if baffled}}<label><input type="checkbox" name="resistingBaffled" /> {{localize "SPYCRAFT.RollDialog.Save.ResistBaffled"}}</label>{{/if}}
+  {{sc2slot 30 40}}
+  {{#if fatigueBonus}}<label>{{localize "SPYCRAFT.RollDialog.Save.FatigueSave"}} <select name="fatigueCondition">
+    <option value="">{{localize "SPYCRAFT.RollDialog.Save.OtherSave"}}</option>
+    <option value="fatigue">{{localize "SPYCRAFT.RollDialog.Save.ResistFatigued"}}</option>
+    <option value="exhaustion">{{localize "SPYCRAFT.RollDialog.Save.ResistExhausted"}}</option>
+  </select></label>{{/if}}
+  {{sc2slot 40 60}}
+  {{#if reflex}}
+    <label><input type="checkbox" name="reflexReducesDamage"{{#if reducesDamage}} checked disabled{{/if}} /> {{localize "SPYCRAFT.RollDialog.Save.ReducesDamage"}}</label>
+    <label><input type="checkbox" name="flatFooted" /> {{localize "SPYCRAFT.RollDialog.Save.FlatFooted"}}</label>
+  {{/if}}
+  {{sc2slot 60 70}}
+  {{#if take10}}<label>{{localize "SPYCRAFT.RollDialog.Save.Method"}} <select name="checkMethod">
+    <option value="roll">{{localize "SPYCRAFT.RollDialog.Save.RollD20"}}</option>
+    <option value="take10">{{localize "SPYCRAFT.RollDialog.Save.Take10Evasion"}}</option>
+  </select></label>{{/if}}
+  {{sc2slot 70 80}}
+  {{#if securityBonus}}<label><input type="checkbox" name="securityDevice" /> {{localize "SPYCRAFT.RollDialog.Save.SecurityDevice"}}</label>{{/if}}
+  {{sc2slot 80 90}}
+  {{#if reflex}}
+    <label><input type="checkbox" name="braced" /> {{localize "SPYCRAFT.RollDialog.Save.Braced"}}</label>
+    <label><input type="checkbox" name="underwater" /> {{localize "SPYCRAFT.RollDialog.Save.Underwater"}}</label>
+  {{/if}}
+  {{sc2slot 90 100}}
+  {{#if poison}}<label><input type="checkbox" name="poison" /> {{localize "SPYCRAFT.RollDialog.Save.Poison"}}</label>{{/if}}
+  {{sc2slot 100 110}}
+  {{#if disease}}<label><input type="checkbox" name="disease" /> {{localize "SPYCRAFT.RollDialog.Save.Disease"}}</label>{{/if}}
+  {{sc2slot 110 120}}
+  {{#if avoidFire}}<label><input type="checkbox" name="avoidCatchingFire" /> {{localize "SPYCRAFT.RollDialog.Save.AvoidFire"}}</label>{{/if}}
+  {{sc2slot 120 130}}
+  {{#if smoke}}<label><input type="checkbox" name="smokeInhalation" /> {{localize "SPYCRAFT.RollDialog.Save.Smoke"}}</label>{{/if}}
+  {{sc2slot 130 140}}
+</div>
+{{!-- Pieces from 140 on (the feat reminders) follow the options wrapper, as before. --}}
+{{sc2slot 140}}

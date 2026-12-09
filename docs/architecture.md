@@ -98,13 +98,13 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   data and redraws the sheets already open through `renderOpenSheet` (`module/services/refresh.mjs`), which skips
   closed sheets without building one. The sheet's own Reset buttons therefore leave the redraw to that change, and
   resetting an NPC's damage track leaves it to the actor update. `tools/test-refresh.mjs` checks both.
-- **Keep `rollPipeline` contributor-assembled roll dialogs rather than monolithic `.hbs` templates** (HBS-05 part 3, `#248`).
-  The roll dialogs in `module/rolls/dialogs/` (`attack`, `damage`, `follow-ups`, `knowledge`, `rangedAttack`, `save`,
-  `skill`) are ordered `rollPipeline` contributor lists (`[position, render(context)]`) so independent rule modules can
-  plug in conditional fields at numeric anchors without editing a shared template. Moving those dialogs to static
-  `.hbs` templates would either centralize dozens of unrelated rule modules into one template or still inject
-  JS-built HTML fragments. Improving the readability of individual field builders stays with `dialog-kit.mjs` under
-  B-202 (`#239`).
+- **Roll dialogs are drawn from `.hbs` templates, with rule modules' pieces placed in slots** (HBS-05 part 3, `#248`).
+  Sacha chose on 2026-12-09 to move the roll dialogs to templates. A dialog's own fields live in
+  `templates/rolls/<dialog>-options.hbs`, compiled once at init (`module/rolls/dialog-templates.mjs`), and its base
+  contributor registers a `layout` that renders the template. Rule modules still add pieces through `rollPipeline`
+  `dialog` contributors with an `at` position; the template prints them with `{{sc2slot from to}}`, so no rule module
+  edits a shared template. Node tests compile the same files (`tools/lib/setup-roll-dialogs.mjs`, loaded by
+  `npm test`). The save, Knowledge and damage dialogs moved first; the others follow.
 - **Keep explicit theme selectors and unlayered CSS rather than `light-dark()` or `@layer`** (C5, C7, `#245`).
   `styles/tokens.css` defines light tokens on the system roots and dark overrides via explicit `.theme-dark` /
   `.theme-light` selectors so mixed-theme Foundry setups (such as a dark UI hosting a light popped-out chat log, or

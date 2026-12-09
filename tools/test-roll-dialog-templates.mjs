@@ -1,0 +1,135 @@
+// Roll dialogs drawn from .hbs templates (#248): the dialog's own fields come from its template, and rule modules'
+// pieces land in the template's slots by position.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RollPipeline } from "../module/rules/roll-pipeline.mjs";
+import { rollPipeline } from "../module/rolls/index.mjs";
+import { renderRollDialog } from "../module/rolls/dialog-templates.mjs";
+
+const names = html => [...html.matchAll(/name="([^"]+)"/g)].map(m => m[1]);
+
+test("the save dialog draws every one of its own fields from the template", () => {
+  const actor = {
+    system: {
+      conditionContext: { baffled: true },
+      mentalLeapState: { fatigueSaveBonus: 2 },
+      activeFeatNames: [],
+      defense: {}
+    }
+  };
+  const feats = new Set(["Swamp Training", "Disease Basics", "Firefighter Training"]);
+  const ref = rollPipeline.dialog({ dialog: "save", actor, feats, key: "ref", stillStandingContent: "<p>SS</p>" });
+  assert.match(ref, /^<div class="spycraft2-roll-options">/);
+  for (const name of [
+    "situationalModifier",
+    "resistingBaffled",
+    "fatigueCondition",
+    "reflexReducesDamage",
+    "flatFooted",
+    "braced",
+    "underwater",
+    "poison",
+    "disease",
+    "avoidCatchingFire"
+  ])
+    assert.ok(names(ref).includes(name), name);
+  assert.ok(!names(ref).includes("smokeInhalation"));
+  assert.ok(ref.indexOf("<p>SS</p>") > ref.indexOf("situationalModifier"));
+  const fort = rollPipeline.dialog({ dialog: "save", actor: { system: {} }, feats, key: "fort" });
+  assert.ok(names(fort).includes("smokeInhalation"));
+  for (const name of ["reflexReducesDamage", "flatFooted", "braced", "resistingBaffled", "fatigueCondition"])
+    assert.ok(!names(fort).includes(name), name);
+  const fixed = rollPipeline.dialog({
+    dialog: "save",
+    actor: { system: {} },
+    key: "ref",
+    options: { reflexReducesDamage: true }
+  });
+  assert.match(fixed, /name="reflexReducesDamage" checked disabled/);
+});
+
+test("a rule's piece lands in the template slot that holds its position", () => {
+  const pipeline = new RollPipeline();
+  pipeline.register({
+    id: "layout",
+    dialogs: ["save"],
+    layout: (ctx, pieces) => renderRollDialog("save", { reflex: true }, pieces)
+  });
+  pipeline.register({
+    id: "pieces",
+    dialogs: ["save"],
+    dialog: () => [
+      { at: 135, html: "<i>last</i>" },
+      { at: 1_000_000, html: "<i>after</i>" },
+      { at: 50, html: "<i>cover</i>" },
+      { at: 5, html: "<i>first</i>" }
+    ]
+  });
+  const html = pipeline.dialog({ dialog: "save" });
+  const at = text => html.indexOf(text);
+  assert.ok(at("<i>first</i>") < at("situationalModifier"));
+  assert.ok(at("situationalModifier") < at("<i>cover</i>"));
+  assert.ok(at("<i>cover</i>") < at("reflexReducesDamage"));
+  assert.ok(at("underwater") < at("<i>last</i>"));
+  assert.ok(at("<i>last</i>") < at("</div>"));
+  assert.ok(at("</div>") < at("<i>after</i>"), "the feat reminders' position follows the form, as before");
+  pipeline.register({ id: "second", dialogs: ["save"], layout: () => "" });
+  assert.throws(() => pipeline.dialog({ dialog: "save" }), /more than one layout/);
+});
+
+test("the Knowledge dialog lists skills, Bright Idea sources and its fields, with All or Nothing after the form", () => {
+  const prior = globalThis.CONFIG;
+  globalThis.CONFIG = { SPYCRAFT: { skills: { science: { name: "Science <x>" }, sneak: { name: "Sneak" } } } };
+  try {
+    const actor = {
+      system: { activeFeatNames: ["Card Shark"] },
+      limitedUseStatus: [
+        { id: "a1", name: "Bright Idea", remaining: 2, workflow: "brightIdea" },
+        { id: "b1", name: "Other", remaining: 1, workflow: "other" }
+      ]
+    };
+    const html = rollPipeline.dialog({ dialog: "knowledge", actor, esc: String });
+    for (const name of ["topic", "skill", "gamblingKnowledge", "focus", "method", "breakthroughAbility", "cunningPlan"])
+      assert.ok(names(html).includes(name), name);
+    assert.match(html, /<option value="science">Science &lt;x&gt;<\/option>/);
+    assert.match(html, /<option value="a1">Bright Idea: 2 remaining<\/option>/);
+    assert.doesNotMatch(html, /value="b1"/);
+    assert.match(html, /<option value="cha">CHA<\/option>/);
+    const plain = rollPipeline.dialog({
+      dialog: "knowledge",
+      actor: { system: {}, limitedUseStatus: [] },
+      esc: String
+    });
+    assert.ok(!names(plain).includes("gamblingKnowledge"));
+  } finally {
+    globalThis.CONFIG = prior;
+  }
+});
+
+test("the damage dialog preselects the target, the single Side Stance hit and the attack's facts", () => {
+  const hit = {
+    message: { uuid: "M.side", flags: { spycraft2: { rollCombat: { round: 3 } } } },
+    proof: { targetUuid: "A.t" }
+  };
+  const html = rollPipeline.dialog({
+    dialog: "damage",
+    actor: { system: {}, items: [] },
+    attackBonusHits: [],
+    sideHits: [hit],
+    targetChoices: {
+      actors: [
+        { uuid: "A.t", name: "Thug <1>" },
+        { uuid: "A.u", name: "Other" }
+      ]
+    },
+    attackFacts: { targetFlanked: true, distanceFeet: 30, braced: false }
+  });
+  assert.match(html, /<option value="A.t" selected>Thug &lt;1&gt;<\/option>/);
+  assert.match(html, /<option value="M.side" selected>Round 3 — Thug &lt;1&gt;<\/option>/);
+  assert.match(html, /name="includeSneakAttack" checked/);
+  assert.match(html, /name="successfulStandardAttack" checked/);
+  assert.match(html, /name="targetFlanked" checked/);
+  assert.match(html, /name="distanceFeet" min="0" step="any" value="30"/);
+  assert.match(html, /name="braced" \/>/);
+  assert.ok(!names(html).includes("attackDamageSourceUuid"));
+});
