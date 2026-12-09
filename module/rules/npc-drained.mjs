@@ -147,28 +147,21 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
     typeof input.source !== "string" ||
     !input.source.trim() ||
     input.source.length > 1000 ||
-    input.confirmed !== true ||
     !input.reviewer ||
     !Number.isFinite(input.at) ||
     !Number.isSafeInteger(input.levels) ||
     input.levels < 1
   )
-    throw new Refusal(loc`The GC must confirm the NPC Drained source and loss.`);
+    throw new Refusal(loc`Give the NPC Drained source and loss.`);
   if (record?.applications?.[input.id]) return { record, profile: system.npcProfile, applied: 0, duplicate: true };
   if (Object.values(record?.recoveries ?? {}).some(r => r?.state !== "completed"))
     throw new Refusal(loc`Finish or review the NPC's original recovery attempt before another Drained loss.`);
   if (old.profile?.enabled && old.profile.qualities?.some(q => q.id === "construct"))
     throw new Refusal(loc`Constructs cannot gain Drained.`);
   const manualStats = system.npcProfile?.enabled !== true;
-  if (manualStats && input.manualStatsHandled !== true)
-    throw new Refusal(loc`The GC must adjust this manual NPC's lost statistics separately before recording Drained.`);
   const classOptions =
     items.some(i => ["class", "origin"].includes(i.type)) ||
     (system.npcProfile?.qualities ?? []).some(q => ["classAbility", "talented", "specialty"].includes(q.id));
-  if (classOptions && input.classOptionsReviewed !== true)
-    throw new Refusal(
-      loc`Review the NPC's class-supplied and Origin benefits separately before recording their forfeiture.`
-    );
   const profile = structuredClone(system.npcProfile),
     rows = profile?.qualities ?? [];
   if (
@@ -203,15 +196,14 @@ export function npcDrainedApplicationPlan(system, items, record, input, qualityI
       const feat = items.find(i => i.type === "feat" && idOf(i) === target.id && !forfeitedFeats.has(idOf(i)));
       if (!feat) throw new Refusal(loc`Choose an owned NPC feat that has not already been forfeited.`);
       forfeit = { kind: "feat", id: idOf(feat), name: feat.name };
-    } else if (target?.kind === "manual" && input.manualQualityHandled === true) {
+    } else if (target?.kind === "manual") {
       forfeit = { kind: "manual", note: String(input.note ?? "").trim() };
       if (!forfeit.note) throw new Refusal(loc`Record the quality loss handled by the GC.`);
     } else if (
       target?.kind === "none" &&
       !(old.profile?.enabled && old.profile.qualities.length) &&
       !items.some(i => i.type === "feat" && !forfeitedFeats.has(idOf(i))) &&
-      !system.manualRole &&
-      input.noQualityConfirmed === true
+      !system.manualRole
     )
       forfeit = { kind: "none" };
     else throw new Refusal(loc`Choose the forfeited quality, or verify that none remains.`);
