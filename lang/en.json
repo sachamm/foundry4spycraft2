@@ -2299,6 +2299,16 @@
     "DistanceFromMap": "Measured from your current token to the target.",
     "DistanceFromLast": "Filled in from your last attack on this target with this weapon.",
     "IndirectFire": "Target was outside line of sight (Indirect/INT)"
+   },
+   "Attack": {
+    "Flanking": "Flanking this opponent",
+    "FlankingHint": "Requires legal position, ready weapon and Reach or CQB (p.341).",
+    "PinnedAdjacent": "Target is pinned and adjacent (+4 melee/unarmed attack)",
+    "Animal": "This attack targets an animal (Scout Game Hunter, p.43)",
+    "CqbDistance": "CQB target distance (feet)",
+    "CqbOpponent": "This attack targets an opponent (CQB Mastery threat benefit)",
+    "Distance": "Target distance in feet (optional; leave empty for a quick roll without a range modifier)",
+    "Modifier": "Situational modifier"
    }
   }
  }

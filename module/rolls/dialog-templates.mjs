@@ -17,6 +17,7 @@ export const ROLL_DIALOG_TEMPLATES = Object.freeze({
       "systems/spycraft2/templates/rolls/follow-up-options.hbs"
     ])
   ),
+  attack: "systems/spycraft2/templates/rolls/attack-options.hbs",
   damage: "systems/spycraft2/templates/rolls/damage-options.hbs",
   knowledge: "systems/spycraft2/templates/rolls/knowledge-options.hbs",
   save: "systems/spycraft2/templates/rolls/save-options.hbs"
