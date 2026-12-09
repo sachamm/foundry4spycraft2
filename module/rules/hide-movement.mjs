@@ -4,6 +4,7 @@ import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const GHOST = ["Ghost Basics", "Ghost Mastery", "Ghost Supremacy"];
 const same = (a, b) =>
   JSON.stringify(a, (_k, x) =>
@@ -152,7 +153,7 @@ export function validateHideMovementProof(
       c.superseded ||
       !same(c.hideMovement, proof)
     )
-      throw Error(loc`Use the original owned Hide movement check for this replacement.`);
+      throw new Refusal(loc`Use the original owned Hide movement check for this replacement.`);
     comparison = structuredClone(proof);
     delete comparison.stanceMovement;
     validationSystem = { ...system, combatStance: null };
@@ -182,7 +183,7 @@ export function validateHideMovementProof(
     p.blockedReason ||
     !same(p.evidence, comparison)
   )
-    throw new Error(
+    throw new Refusal(
       p.blockedReason || loc`The Hide route, current Speed, Ghost source or movement modifiers changed before posting.`
     );
 }

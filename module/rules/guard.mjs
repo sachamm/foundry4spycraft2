@@ -1,6 +1,7 @@
 import { weaponGrip, weaponUnavailable } from "./gear.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Guard (GAR), p.301: actual appropriate proficiency and a physically held weapon.
  * Family labels and feat names do not create a weapon quality.
  */
@@ -66,11 +67,11 @@ export function readiedGuardWeapons(system, items = []) {
 }
 export function guardDefensePlan(system, { ranged = false } = {}) {
   if (typeof ranged !== "boolean")
-    throw Error(loc`Declare whether the incoming attack is ranged before applying Guard.`);
+    throw new Refusal(loc`Declare whether the incoming attack is ranged before applying Guard.`);
   if (ranged) return { version: 1, ranged: true, weapons: [], bonus: 0 };
   const state = system.guardWeapons ?? { version: 1, weapons: [], blockedReason: "" };
   if (state.version !== 1 || typeof state.blockedReason !== "string" || state.blockedReason)
-    throw Error(state.blockedReason || loc`Prepare the readied Guard weapons.`);
+    throw new Refusal(state.blockedReason || loc`Prepare the readied Guard weapons.`);
   if (
     !Array.isArray(state.weapons) ||
     state.weapons.length > 2 ||
@@ -91,14 +92,16 @@ export function guardDefensePlan(system, { ranged = false } = {}) {
     new Set(state.weapons.map(w => w.id)).size !== state.weapons.length ||
     state.weapons.reduce((n, w) => n + w.hands, 0) > 2
   )
-    throw Error(loc`Review the current Guard weapon identity, proficiency, bonus and legal grip.`);
+    throw new Refusal(loc`Review the current Guard weapon identity, proficiency, bonus and legal grip.`);
   const weapons = state.weapons.map(w => ({ ...w })).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     bonus = weapons.reduce((n, w) => n + w.bonus, 0);
-  if (!Number.isSafeInteger(bonus)) throw Error(loc`Review the combined Guard weapon bonuses.`);
+  if (!Number.isSafeInteger(bonus)) throw new Refusal(loc`Review the combined Guard weapon bonuses.`);
   return { version: 1, ranged: false, weapons, bonus };
 }
 export function validateGuardDefenseProof(system, proof, { ranged = false } = {}) {
   if (!proof) return;
   if (stable(guardDefensePlan(system, { ranged })) !== stable(proof))
-    throw Error(loc`The readied Guard weapons, proficiency, quality or grip changed. Recheck this incoming attack.`);
+    throw new Refusal(
+      loc`The readied Guard weapons, proficiency, quality or grip changed. Recheck this incoming attack.`
+    );
 }

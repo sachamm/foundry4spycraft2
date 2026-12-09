@@ -1,6 +1,7 @@
 import { resourceStatus } from "./limited-uses.mjs";
 import { scopedUseSpec } from "./manual-uses.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export function limitedAttackUse(system, periods, options = {}) {
   const kind = options.unarmedTrick;
@@ -9,20 +10,20 @@ export function limitedAttackUse(system, periods, options = {}) {
   if (kind === "vitalize") {
     const target = options.characterTarget?.actorUuid || options.targetActorUuid;
     if (!target || options.vitalizeTeammateConfirmed !== true)
-      throw Error(loc`Choose and confirm the teammate for Vitalize before rolling.`);
+      throw new Refusal(loc`Choose and confirm the teammate for Vitalize before rolling.`);
     const source = find("vitalize");
-    if (!source) throw Error(loc`Vitalize is not currently available.`);
+    if (!source) throw new Refusal(loc`Vitalize is not currently available.`);
     const spec = scopedUseSpec(source, target);
     return { kind, targetActorUuid: target, sourceId: spec.id, uses: [{ id: spec.id, workflow: spec.workflow }] };
   }
   const declaration = find("hurricaneKick"),
     attacks = find("hurricaneKickAttacks");
-  if (!declaration || !attacks) throw Error(loc`Hurricane Kick is not currently available.`);
+  if (!declaration || !attacks) throw new Refusal(loc`Hurricane Kick is not currently available.`);
   const declared = resourceStatus(declaration, system.resourceUses, periods),
     used = resourceStatus(attacks, system.resourceUses, periods);
   if (declared.counterReview || used.counterReview || declared.used > 1 || (!declared.used && used.used))
-    throw Error(loc`Review this round's Hurricane Kick declaration and attack history.`);
-  if (!used.remaining) throw Error(loc`All five Hurricane Kick attacks have been used this round.`);
+    throw new Refusal(loc`Review this round's Hurricane Kick declaration and attack history.`);
+  if (!used.remaining) throw new Refusal(loc`All five Hurricane Kick attacks have been used this round.`);
   return {
     kind,
     sourceId: attacks.id,
@@ -37,7 +38,7 @@ export function limitedAttackUse(system, periods, options = {}) {
 export function oneWarningUse(system, evidence) {
   if (evidence?.target?.oneWarning !== true) return null;
   const spec = system.limitedUses?.find(row => row.id === "oneWarning");
-  if (!spec) throw Error(loc`One Warning is not currently available.`);
+  if (!spec) throw new Refusal(loc`One Warning is not currently available.`);
   const target = String(evidence.opponentName ?? "")
     .normalize("NFKC")
     .trim()
