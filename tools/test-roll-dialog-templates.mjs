@@ -105,3 +105,31 @@ test("the Knowledge dialog lists skills, Bright Idea sources and its fields, wit
     globalThis.CONFIG = prior;
   }
 });
+
+test("the damage dialog preselects the target, the single Side Stance hit and the attack's facts", () => {
+  const hit = {
+    message: { uuid: "M.side", flags: { spycraft2: { rollCombat: { round: 3 } } } },
+    proof: { targetUuid: "A.t" }
+  };
+  const html = rollPipeline.dialog({
+    dialog: "damage",
+    actor: { system: {}, items: [] },
+    attackBonusHits: [],
+    sideHits: [hit],
+    targetChoices: {
+      actors: [
+        { uuid: "A.t", name: "Thug <1>" },
+        { uuid: "A.u", name: "Other" }
+      ]
+    },
+    attackFacts: { targetFlanked: true, distanceFeet: 30, braced: false }
+  });
+  assert.match(html, /<option value="A.t" selected>Thug &lt;1&gt;<\/option>/);
+  assert.match(html, /<option value="M.side" selected>Round 3 — Thug &lt;1&gt;<\/option>/);
+  assert.match(html, /name="includeSneakAttack" checked/);
+  assert.match(html, /name="successfulStandardAttack" checked/);
+  assert.match(html, /name="targetFlanked" checked/);
+  assert.match(html, /name="distanceFeet" min="0" step="any" value="30"/);
+  assert.match(html, /name="braced" \/>/);
+  assert.ok(!names(html).includes("attackDamageSourceUuid"));
+});

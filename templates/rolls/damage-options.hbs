@@ -1,0 +1,50 @@
+{{!-- The damage roll dialog (module/rolls/dialogs/damage.mjs). Rule modules add their own fields through
+     rollPipeline; each sc2slot prints the pieces placed between its two positions. --}}
+{{sc2slot 0 10}}
+<div class="spycraft2-roll-options">
+  <label>{{localize "SPYCRAFT.RollDialog.Damage.TargetSheet"}} <select name="targetActorUuid">
+    <option value="">{{localize "SPYCRAFT.RollDialog.Damage.ManualTarget"}}</option>
+    {{#each targets}}<option value="{{uuid}}"{{#if selected}} selected{{/if}}>{{name}}</option>{{/each}}
+  </select></label>
+  <p>{{localize "SPYCRAFT.RollDialog.Damage.TargetNote"}}</p>
+  {{sc2slot 10 40}}
+  {{#if attackBonuses.length}}
+    <label>{{localize "SPYCRAFT.RollDialog.Damage.AttackBonus"}} <select name="attackDamageSourceUuid">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Damage.NoAttackBonus"}}</option>
+      {{#each attackBonuses}}<option value="{{uuid}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}
+    </select></label>
+    <p>{{localize "SPYCRAFT.RollDialog.Damage.AttackBonusNote"}}</p>
+  {{/if}}
+  {{sc2slot 40 50}}
+  <label><input type="checkbox" name="includeSneakAttack"{{#if sneakChecked}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Damage.IncludeSneak"}}</label>
+  {{sc2slot 50 80}}
+  {{#if sideStance.length}}
+    <label>{{localize "SPYCRAFT.RollDialog.Damage.SideStance"}} <select name="sideStanceSourceUuid">
+      <option value="">{{localize "SPYCRAFT.RollDialog.Damage.NoSideStance"}}</option>
+      {{#each sideStance}}<option value="{{uuid}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}
+    </select></label>
+    <p>{{localize "SPYCRAFT.RollDialog.Damage.SideStanceNote"}}</p>
+  {{/if}}
+  {{sc2slot 80 90}}
+  <label><input type="checkbox" name="successfulStandardAttack"{{#if standardChecked}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Damage.StandardAttack"}}</label>
+  {{sc2slot 90 120}}
+  <label><input type="checkbox" name="targetCharacter"{{#if characterChecked}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Damage.TargetCharacter"}}</label>
+  <label><input type="checkbox" name="targetFlanked"{{#if flanked}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Damage.Flanking"}}</label>
+  <label><input type="checkbox" name="targetHelpless" /> {{localize "SPYCRAFT.RollDialog.Damage.Helpless"}}</label>
+  <label><input type="checkbox" name="targetVulnerable" /> {{localize "SPYCRAFT.RollDialog.Damage.Vulnerable"}}</label>
+  <label><input type="checkbox" name="targetVitalsConfirmed" /> {{localize "SPYCRAFT.RollDialog.Damage.Vitals"}}</label>
+  <label>{{localize "SPYCRAFT.RollDialog.Damage.DamageType"}} <select name="damageType">
+    <option value="lethal">{{localize "SPYCRAFT.RollDialog.Damage.Lethal"}}</option>
+    <option value="subdual">{{localize "SPYCRAFT.RollDialog.Damage.Subdual"}}</option>
+  </select></label>
+  <label>{{localize "SPYCRAFT.RollDialog.Damage.Conversion"}} <select name="damageConversion">
+    <option value="none">{{localize "SPYCRAFT.RollDialog.Damage.None"}}</option>
+    <option value="lethalToSubdual">{{localize "SPYCRAFT.RollDialog.Damage.LethalToSubdual"}}</option>
+    <option value="subdualToLethal">{{localize "SPYCRAFT.RollDialog.Damage.SubdualToLethal"}}</option>
+  </select></label>
+  <label>{{localize "SPYCRAFT.RollDialog.Damage.Distance"}} <input type="number" name="distanceFeet" min="0" step="any"{{#if hasDistance}} value="{{distanceFeet}}"{{/if}} /></label>
+  <label><input type="checkbox" name="braced"{{#if braced}} checked{{/if}} /> {{localize "SPYCRAFT.RollDialog.Damage.Braced"}}</label>
+  {{sc2slot 120 130}}
+</div>
+{{!-- Pieces from 130 on (the feat reminders) follow the options wrapper, as before. --}}
+{{sc2slot 130}}

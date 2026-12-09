@@ -2259,6 +2259,33 @@
     "Standalone": "This check is outside any Complex Task or Dramatic Conflict",
     "CunningPlan": "Cunning Plan: Schemer 2, free action to reduce the error range (shared scene uses)",
     "PassiveNote": "The GC resolves class abilities on passive Knowledge checks. Named-skill abilities do not apply merely because that skill supplies Knowledge synergy."
+   },
+   "Damage": {
+    "TargetSheet": "Target sheet",
+    "ManualTarget": "Manual target: confirm immunities below",
+    "TargetNote": "A selected target sheet supplies its known armor protection. Other immunities and reachable vitals still require confirmation.",
+    "AttackBonus": "Logged attack damage bonus",
+    "NoAttackBonus": "No logged attack bonus",
+    "AttackBonusNote": "Use this exact logged successful attack and target. Its damage bonus applies once and combines with ordinary weapon modifiers before minimum damage.",
+    "IncludeSneak": "Include earned sneak attack damage",
+    "SideStance": "Side Stance hit",
+    "NoSideStance": "Other attack / no Side Stance die",
+    "SideStanceNote": "The selected hit adds one earned die, once, to this attack’s other sneak damage. Leaving the stance after the hit does not remove it.",
+    "StandardAttack": "This was a successful Standard Attack",
+    "TargetCharacter": "Target is a character, not an object",
+    "Flanking": "Flanking this target",
+    "Helpless": "Target is helpless",
+    "Vulnerable": "Target is vulnerable",
+    "Vitals": "Target is not immune to critical hits or sneak attack damage, is not hidden to me and has reachable vitals",
+    "DamageType": "Damage type",
+    "Lethal": "Lethal",
+    "Subdual": "Subdual",
+    "Conversion": "Conversion",
+    "None": "None",
+    "LethalToSubdual": "Lethal to subdual (requires Bludgeon)",
+    "SubdualToLethal": "Subdual to lethal (no sneak attack)",
+    "Distance": "Ranged target distance (feet)",
+    "Braced": "Bracing this two-handed weapon (Sniper dice)"
    }
   }
  }

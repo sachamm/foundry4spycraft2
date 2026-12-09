@@ -11,6 +11,7 @@ import { loc } from "../i18n.mjs";
 
 /** Each templated roll dialog and its file. */
 export const ROLL_DIALOG_TEMPLATES = Object.freeze({
+  damage: "systems/spycraft2/templates/rolls/damage-options.hbs",
   knowledge: "systems/spycraft2/templates/rolls/knowledge-options.hbs",
   save: "systems/spycraft2/templates/rolls/save-options.hbs"
 });
@@ -34,5 +35,5 @@ export function setRollDialogTemplate(id, template) {
 export function renderRollDialog(id, context, pieces = []) {
   const template = compiled.get(id);
   if (!template) throw new TypeError(loc`The ${id} roll dialog template is not loaded yet.`);
-  return template({ ...context, pieces }, { allowProtoPropertiesByDefault: false });
+  return template({ ...context, pieces }, { allowProtoPropertiesByDefault: false }).trim();
 }
