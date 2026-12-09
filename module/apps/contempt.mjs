@@ -36,7 +36,7 @@ export async function takeContempt(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Contempt final attack`,
-      intro: loc`Once per round, a free final Standard Attack against a standard character, up to your starting action-die count per combat (no dice spent). Special NPCs and agents don't qualify.`,
+      intro: loc`Once a round, a free final Standard Attack on a standard character, up to your starting action dice a combat (none spent). Not on special NPCs or agents.`,
       fields: [
         {
           select: "targetUuid",

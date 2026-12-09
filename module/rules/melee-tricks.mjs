@@ -387,7 +387,7 @@ rollPipeline.register({
               : plan.key === "threadNeedle"
                 ? loc`Thread the Needle: standard weapon damage on a hit; use Main’s Thread the Needle outcome to apply its source-specific Held condition. Escape, release or holder movement beyond 5 ft ends this hold (p.180).`
                 : plan.key === "impale"
-                  ? loc`Impale: on a hit, +1 damage for every 2 points by which this attack result beats the target’s Defense. Roll damage from this hit; the GC confirms the target’s Defense then (p.180).`
+                  ? loc`Impale: a hit adds +1 damage per 2 points the attack beats the target's Defense. Roll damage from this hit; the GC confirms that Defense then (p.180).`
                   : plan.key === "entwine"
                     ? loc`Entwine (p.180): a hit deals whip damage and holds the target until they escape, you let go or move over 10 ft. off.` +
                       " " +

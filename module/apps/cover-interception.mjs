@@ -93,7 +93,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
           ),
           raw(`<p class="hint">`),
           raw(
-            loc`For combined cover, randomly determine personal cover, scenery or both, then use their order. Use the best personal and scenery grades, capped at total cover. The later save review records each contact and any damage remaining.`
+            loc`For combined cover, roll whether personal cover, scenery or both is hit, then go in order with the best grades (total cover at most).`
           ),
           raw(`</p>`)
         ]
@@ -432,7 +432,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`For each shot, list the cover it hits in order, with each Damage save and the damage that gets through. A special character as cover saves with Constitution (p.345); scenery and items use p.224.`
+            note: loc`Per shot, list the cover hit in order, each Damage save and the damage through. A special character as cover saves with Con (p.345); scenery and items: p.224.`
           },
           ...originals.map(row => {
             const direct = row.index <= pending.basis.directHits,

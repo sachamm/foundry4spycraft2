@@ -216,7 +216,7 @@ export function localHeroOppositionPlan(
     homeTurf: homeTurf === true,
     blockedReason: reasons.join(" "),
     notes: [
-      loc`Local Hero: oppose the declared check targeting you using Networking. Use the GC-selected relevant key attribute; normal opposed-result and tie rules apply (pp.87,91,207).`
+      loc`Local Hero: oppose the declared check against you with Networking, using the GC's chosen key attribute; usual opposed and tie rules apply (pp.87,91,207).`
     ]
   };
 }

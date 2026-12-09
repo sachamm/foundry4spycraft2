@@ -47,7 +47,7 @@ export function knifeBasicsPlan(system, items = []) {
     knives,
     notes: active
       ? [
-          loc`Knife Basics: drawing a knife is a free action and any knife you carry counts as readied (p.179). This does not spend Quick Draw uses and does not place the knife in a hand; attacking still requires a free hand.`
+          loc`Knife Basics: drawing a knife is free and a carried knife counts as readied (p.179). No Quick Draw use and no knife put in hand; attacking needs a free hand.`
         ]
       : []
   };

@@ -249,7 +249,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Two-weapon final attack`,
-      intro: loc`One free Standard Attack with the weapon used least this round (your choice in a tie), in Single-Shot mode. Tricks apply; adjustments and action combinations do not.`,
+      intro: loc`One free Standard Attack with the weapon used least this round (your pick on a tie), in Single-Shot mode. Tricks apply; adjustments and combinations don't.`,
       fields: [
         { select: "weaponId", label: loc`Weapon`, optionsHtml: raw(choices) },
         raw(standardAttackContextContent(actor)),

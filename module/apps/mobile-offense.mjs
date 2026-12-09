@@ -19,7 +19,7 @@ export async function takeMobileOffense(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Mobile Offense during Standard Move`,
-      intro: loc`Once per round, a free final Standard Attack at any point during a Standard Move (even one granted outside your Count). Move the token yourself; the GC confirms the route.`,
+      intro: loc`Once a round, a free final Standard Attack at any point in a Standard Move (even one outside your Count). Move the token yourself; the GC confirms the route.`,
       fields: [
         {
           text: "offCountMoveSource",

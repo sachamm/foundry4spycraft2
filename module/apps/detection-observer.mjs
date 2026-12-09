@@ -62,7 +62,7 @@ export function detectionObserverContent(key) {
     raw(loc`Character-detection distraction`),
     raw(`</summary>`),
     {
-      note: loc`Only Notice/Awareness or Search/Perception against one agent character. Apply the observer’s distraction from Table 2.25 and Ghost Mastery’s additional−4 when the target has it.`
+      note: loc`Only Notice/Awareness or Search/Perception against one agent. Apply the observer's distraction (Table 2.25) and Ghost Mastery's extra −4 when the target has it.`
     },
     raw(
       `<label>${loc`Distraction`} <select name="detectionDistraction"><option value="">${loc`No selected distraction component`}</option><option value="minor">${loc`Minor: check−2, error+0`}</option><option value="moderate">${loc`Moderate: check−4, error+1`}</option><option value="major">${loc`Major: check−8, error+3`}</option></select></label>`

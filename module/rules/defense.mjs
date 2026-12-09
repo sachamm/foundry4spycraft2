@@ -236,7 +236,7 @@ export function incomingDefensePlan(system, options = {}) {
         : []),
       ...(guard.bonus
         ? [
-            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; both readied weapons stack with appropriate proficiency (p.301). This is separate from gear and dodge bonuses.`
+            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; two readied weapons stack with proficiency (p.301); not gear or dodge bonuses.`
           ]
         : []),
       ...(greatSword.source

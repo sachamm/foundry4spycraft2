@@ -153,7 +153,7 @@ test("document whack converts an error/negative result to the lowest positive su
   assert.equal(checkCandidates(r).error, false);
   assert.equal(a.system.resourceUses.manualAdjustment.used, 1);
   assert.equal(a.system.actionDice.value, 0);
-  assert.match(m.flavor, /failure reversed/);
+  assert.match(m.flavor, /a failure becomes the lowest success/);
   assert.throws(() => adjudicateCheck(r, false), /already reversed/);
   await assert.rejects(a.useManualAdjustment(m, input), /confirmed failed/);
 });

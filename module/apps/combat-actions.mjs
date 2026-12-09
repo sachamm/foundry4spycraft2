@@ -987,7 +987,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
         }
         if (id === "escape")
           lines.push(
-            loc`${esc(recipient?.name ?? loc`The freed participant`)} must immediately make a Standard Move of at least 5 ft., up to Speed. The GC reviews other holds, the group's exits in Initiative order and clearing Vulnerable when the grapple ends (p.357).`
+            loc`${esc(recipient?.name ?? loc`The freed participant`)} must at once make a Standard Move of 5 ft. or more, up to Speed. The GC reviews other holds, exits in Initiative order and Vulnerable ending (p.357).`
           );
       }
     }

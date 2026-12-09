@@ -75,7 +75,7 @@ export function ambientLightPlan(system, { ambientLight = "", visionCheck = fals
     blinded,
     nightTraining,
     notes: [
-      loc`Ambient light: ${row.label}.${ignored ? loc` ${sources.join(" / ")} ignores low ambient-light penalties.` : ""}${nightTraining ? loc` Night Training halves the visual-range penalty; tagged-skill and target Defense modifiers remain.` : ""}${visionCheck ? loc` Vision-tag check ${skillModifier >= 0 ? "+" : ""}${skillModifier}.` : ""}${blinded ? loc` No visual range: do not attempt a check requiring eyesight or eye-hand coordination without a specific exception. A Vision tag alone does not establish that eyesight is required.` : ""} Target Defense ${targetDefenseBonus >= 0 ? "+" : ""}${targetDefenseBonus} from this light (pp.350–351), applied to the target's Defense. Other senses and gear count apart.`
+      loc`Ambient light: ${row.label}.${ignored ? loc` ${sources.join(" / ")} ignores low ambient-light penalties.` : ""}${nightTraining ? loc` Night Training halves the visual-range penalty; tagged-skill and target Defense modifiers remain.` : ""}${visionCheck ? loc` Vision-tag check ${skillModifier >= 0 ? "+" : ""}${skillModifier}.` : ""}${blinded ? loc` No visual range: no check needing eyesight or eye-hand coordination without a specific exception. A Vision tag alone doesn't mean eyesight is needed.` : ""} Target Defense ${targetDefenseBonus >= 0 ? "+" : ""}${targetDefenseBonus} from this light (pp.350–351), on the target's Defense. Other senses and gear count separately.`
     ]
   };
 }

@@ -186,7 +186,7 @@ export function conveyanceBullRushPlan(
     sizeBonus,
     notes: [
       loc`Bull Rush with ${evidence.conveyanceName}: ${key.toUpperCase()}(${profile.ability.toUpperCase()}), full action; ${evidence.distanceFeet}/${evidence.allowanceFeet} GC-confirmed counted ft.; rushing Size ${evidence.conveyanceSize}, target ${evidence.targetSize}, Size bonus +${sizeBonus} (p.354).`,
-      loc`Only the controlling skill and attribute are borrowed. Armor Check Penalty has no effect; Maneuver-only bonuses, synergies, tags, taking permissions and free-action benefits do not apply. Generic applicable skill/focus benefits still apply.`,
+      loc`Only the controlling skill and attribute are borrowed: no Armor Check Penalty, Maneuver-only bonuses, synergies, tags or free actions. General benefits apply.`,
       loc`The GC supplies current conveyance facts and resolves movement, opposed outcome, pushing, obstructions, damage and other consequences. This does not model vehicle statistics or move a token.`
     ]
   };

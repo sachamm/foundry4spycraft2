@@ -53,10 +53,10 @@ export async function takeDropFollowUp(actor, key, options = {}) {
           raw(
             `<p>${
               d.ranged
-                ? loc`Once per round, when one of your ranged attacks leaves an opponent unconscious or dead, make one more ranged attack with the same weapon against another opponent (p.182).`
+                ? loc`Once a round, when your ranged attack leaves a foe unconscious or dead, make one more ranged attack with the same weapon on another foe (p.182).`
                 : actor.system.activeFeatNames?.includes("Cleave Mastery")
                   ? loc`Whenever your melee attack leaves a foe unconscious or dead, make one more melee attack with the same weapon on another foe (Cleave Mastery, p.177).`
-                  : loc`Once per round, when one of your melee attacks leaves an opponent unconscious or dead, make one more melee attack with the same weapon against another opponent (p.177).`
+                  : loc`Once a round, when your melee attack leaves a foe unconscious or dead, make one more melee attack with the same weapon on another foe (p.177).`
             }${!d.ranged && actor.system.activeFeatNames?.includes("Cleave Supremacy") ? `</p><p>${loc`Cleave Supremacy: you may move 5 ft. before this attack, as long as your total movement this way stays within your Speed (p.177).`}` : ""}</p>`
           ),
           raw(

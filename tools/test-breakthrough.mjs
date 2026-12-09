@@ -619,7 +619,7 @@ test("every named skill option applies ambient light only with its Vision tag; l
         ambientLight: "none"
       });
       assert.equal(dark.total, baseline.total - (vision ? 8 : 0));
-      if (vision) assert.match(dark.notes, /do not attempt a check requiring eyesight/);
+      if (vision) assert.match(dark.notes, /no check needing eyesight/);
     }
 });
 test("the skill path records lighting and Breakthrough retains the remaining ambient and equipment modifiers", async () => {
@@ -652,6 +652,6 @@ test("the skill path records lighting and Breakthrough retains the remaining amb
   });
   assert.equal(dark.flags.spycraft2.rollData.total, -3);
   assert.equal(dark.flags.spycraft2.ambientLight.blinded, true);
-  assert.match(dark.flavor, /requiring eyesight/);
+  assert.match(dark.flavor, /needing eyesight/);
   assert.equal(posts.length, 3);
 });
