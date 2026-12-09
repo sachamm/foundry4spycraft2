@@ -198,12 +198,11 @@ test("uncertain recovery dice block replay and a GC review consumes the original
   await assert.rejects(rollDrainedRecovery(actor, { confirmed: true }), /Unknown/);
   await assert.rejects(rollDrainedRecovery(actor, { confirmed: true }), /original attempt/);
   await assert.rejects(
-    reviewDrainedRecovery(actor, { mode: "success", note: "Incomplete verification" }),
-    /verify the original/
+    reviewDrainedRecovery(actor, { mode: "unknown", note: "No outcome chosen" }),
+    /succeeded or failed/
   );
   await reviewDrainedRecovery(actor, {
     mode: "failure",
-    actualOutcomeConfirmed: true,
     note: "Verified original failed check"
   });
   assert.equal(actor.flags.spycraft2.drained.recoveries.mission1.state, "completed");
@@ -314,7 +313,6 @@ test("a known posted recovery cannot be released as unused or changed to a contr
   await assert.rejects(
     reviewDrainedRecovery(actor, {
       mode: "success",
-      actualOutcomeConfirmed: true,
       note: "Contradictory successful claim"
     }),
     /disagrees/
