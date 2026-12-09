@@ -1,5 +1,6 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Survival/Tracking p.167 Table 2.48; Tracking feats p.207; Trail Signs pp.44,47. */
 export const TRACKING_SURFACES = {
   verySoft: {
@@ -73,10 +74,10 @@ export function trackingSkillPlan(
     s => ["scout", "sleuth"].includes(s.classId) && s.name === "Trail Signs"
   );
   if (!["half", "full", "faster"].includes(trackingPace))
-    throw new Error(loc`Choose half Speed, full Speed or faster than full Speed while tracking.`);
+    throw new Refusal(loc`Choose half Speed, full Speed or faster than full Speed while tracking.`);
   const hours = (value, label) => {
     if (!["number", "string"].includes(typeof value) || !Number.isFinite(Number(value)) || Number(value) < 0)
-      throw new Error(loc`Enter nonnegative ${label} hours.`);
+      throw new Refusal(loc`Enter nonnegative ${label} hours.`);
     return Number(value);
   };
   const ageHours = hours(trackingAgeHours, "trail age"),
@@ -86,7 +87,7 @@ export function trackingSkillPlan(
     largeGroup = trackingLargeGroup === true;
   const surface = Object.hasOwn(TRACKING_SURFACES, trackingSurface) ? TRACKING_SURFACES[trackingSurface] : null,
     speedIncrease = trackingPace === "faster" || (trackingPace === "full" && !trailSigns) ? 2 : 0;
-  if (trackingSurface && !surface) throw new Error(loc`Choose a listed Tracking surface.`);
+  if (trackingSurface && !surface) throw new Refusal(loc`Choose a listed Tracking surface.`);
   const tableIncrease = Math.max(0, (surface?.error ?? 0) + ageSteps + weatherSteps - (largeGroup ? 1 : 0)),
     errorIncrease = tableIncrease + speedIncrease;
   if (surface)
@@ -173,7 +174,7 @@ export function validateTrackingFeatProof(system, proof, { checkKind, skillKey, 
     !current ||
     JSON.stringify(current) !== JSON.stringify(proof)
   )
-    throw new Error(loc`The Tracking feat, trail/surprise context or supporting source changed before posting.`);
+    throw new Refusal(loc`The Tracking feat, trail/surprise context or supporting source changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

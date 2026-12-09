@@ -7,6 +7,7 @@
  * the unit it was set in. Pure rules; the Foundry side is in module/apps/game-clock.mjs.
  */
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const ROUND_SECONDS = 6;
 
@@ -32,10 +33,10 @@ const whole = value => Number.isSafeInteger(value) && value >= 0;
 
 /** Seconds in a count of a unit. Throws on a unit or count the clock cannot use. */
 export function unitSeconds(count, unit = "round") {
-  if (!Object.hasOwn(TIME_UNITS, unit)) throw new Error(loc`Choose rounds, minutes, hours, days or weeks.`);
-  if (!Number.isFinite(count) || count <= 0) throw new Error(loc`Enter a length of time above 0.`);
+  if (!Object.hasOwn(TIME_UNITS, unit)) throw new Refusal(loc`Choose rounds, minutes, hours, days or weeks.`);
+  if (!Number.isFinite(count) || count <= 0) throw new Refusal(loc`Enter a length of time above 0.`);
   const seconds = Math.round(count * TIME_UNITS[unit]);
-  if (!Number.isSafeInteger(seconds) || seconds < 1) throw new Error(loc`Enter a length of time above 0.`);
+  if (!Number.isSafeInteger(seconds) || seconds < 1) throw new Refusal(loc`Enter a length of time above 0.`);
   return seconds;
 }
 
@@ -45,8 +46,8 @@ export function unitSeconds(count, unit = "round") {
  * @param {number} now   world time in seconds
  */
 export function createTimer({ label = "", count = 1, unit = "round", shared = false, id } = {}, now = 0) {
-  if (!whole(now)) throw new Error(loc`The game clock has no time to start from.`);
-  if (typeof id !== "string" || !id) throw new Error(loc`A timer needs an id.`);
+  if (!whole(now)) throw new Refusal(loc`The game clock has no time to start from.`);
+  if (typeof id !== "string" || !id) throw new Refusal(loc`A timer needs an id.`);
   const seconds = unitSeconds(Number(count), unit);
   const name = String(label ?? "")
     .trim()

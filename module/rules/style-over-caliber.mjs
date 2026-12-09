@@ -7,6 +7,7 @@
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const STYLE_OVER_CALIBER_DAMAGE = "1d10+2";
 
@@ -22,7 +23,8 @@ export const styleOverCaliberEligible = (system, weapon) =>
 /** The weapon as its damage roll sees it: standard damage replaced when the player chose to. */
 export function styleOverCaliberWeapon(system, weapon, { styleOverCaliber = false } = {}) {
   if (styleOverCaliber !== true) return weapon;
-  if (!styleOverCaliberEligible(system, weapon)) throw new Error(loc`Style Over Caliber needs the feat and a pistol.`);
+  if (!styleOverCaliberEligible(system, weapon))
+    throw new Refusal(loc`Style Over Caliber needs the feat and a pistol.`);
   return { ...weapon, damage: STYLE_OVER_CALIBER_DAMAGE, styleOverCaliber: true };
 }
 
