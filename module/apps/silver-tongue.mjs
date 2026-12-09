@@ -157,11 +157,6 @@ export async function settleSilverTongueVictory(source, options = {}) {
             `<label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
           ),
           { text: "conflictId", label: loc`Stable seduction Conflict ID`, maxlength: 200, required: true },
-          {
-            check: "victoryConfirmed",
-            label: loc`The GC confirms this character won that seduction Conflict against this opponent`,
-            agreed: true
-          },
           { check: "sourceAtVictoryConfirmed", label: loc`Silver Tongue was active at that victory` }
         ]
       })
@@ -177,7 +172,6 @@ export async function settleSilverTongueVictory(source, options = {}) {
       targetActorUuid: target.uuid,
       targetName: target.name,
       conflictId: input.conflictId,
-      victoryConfirmed: input.victoryConfirmed,
       sourceAtVictoryConfirmed: input.sourceAtVictoryConfirmed,
       confirmedBy: game.user.id,
       worldTime: now(),
@@ -253,17 +247,11 @@ export async function recoverSilverTongueAtMissionEnd(actor, options = {}) {
     input = await formDialog({
       title: loc`GC: mission-end attribute recovery`,
       intro: loc`End-of-mission recovery heals temporary Silver Tongue Wisdom damage (p.17); permanent damage stays. Settle pending victories first.`,
-      fields: [
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms the current mission has ended and outstanding seduction victories have been settled`
-        }
-      ]
+      fields: [],
+      ok: loc`Heal Silver Tongue damage`
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) throw new Error(loc`Confirm the end of the current mission.`);
   const sources = actors().filter(
     a =>
       a.type === "agent" &&

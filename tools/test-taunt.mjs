@@ -24,7 +24,6 @@ const combat = (extra = {}) => ({
 const declare = (extra = {}) => ({
   tauntOpponentUuid: "Actor.t",
   tauntOpponentName: "Vex",
-  tauntInRangeConfirmed: true,
   tauntCombat: combat(),
   ...extra
 });
@@ -36,7 +35,7 @@ test("Taunt and Resist Taunt are named checks on Manipulate (Cha) and Sense Moti
   assert.deepEqual(tauntSkillChecks("notice", []), []);
 });
 
-test("the Taunt plan needs an opponent, the own Count, range, and a rolled check", () => {
+test("the Taunt plan needs an opponent, the own Count and a rolled check", () => {
   const check = { id: "taunt" };
   const plan = tauntCheckPlan({}, "manipulate", check, declare());
   assert.equal(plan.blockedReason, "");
@@ -46,15 +45,13 @@ test("the Taunt plan needs an opponent, the own Count, range, and a rolled check
     tauntCheckPlan({}, "manipulate", check, declare({ tauntCombat: combat({ turn: 0 }) })).blockedReason,
     /Initiative Count/
   );
-  assert.match(tauntCheckPlan({}, "manipulate", check, declare({ tauntInRangeConfirmed: false })).blockedReason, /CQB/);
   assert.match(tauntCheckPlan({}, "manipulate", check, { ...declare(), method: "take10" }).blockedReason, /taking 10/);
   const defend = tauntCheckPlan(
     {},
     "senseMotive",
     { id: "resist-taunt" },
     {
-      ...declare({ tauntCombat: combat({ turn: 0 }) }),
-      tauntIncomingLegalConfirmed: true
+      ...declare({ tauntCombat: combat({ turn: 0 }) })
     }
   );
   assert.equal(defend.evidence.role, "defender", "a response may be off the own Count");
