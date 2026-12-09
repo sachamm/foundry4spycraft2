@@ -191,7 +191,7 @@ export function combatOptionChecks(key, checks = []) {
 
 const NOTES = {
   anticipate: () =>
-    loc`Anticipate: DC 10 + the opponent's base attack bonus. Success gives a dodge bonus against that opponent for a full round; record it with "Anticipate result" on the sheet (p.354).`,
+    loc`Anticipate: DC 10 + the foe's base attack bonus. Success gives a dodge bonus against that foe for a full round; record it with "Anticipate result" (p.354).`,
   "joint-action": system =>
     loc`Joint Action: DC 10 per teammate, at most ${jointActionPlan(system, 1).most}. On a success everyone chosen acts on this Count next round; any failed check ends it (p.357).`,
   "stand-off": () =>

@@ -44,7 +44,7 @@ export function grappleDamageNote(system) {
     unarmed = system?.unarmed ?? { die: trained ? 4 : 3, extraDice: 0, damageBonus: str },
     dice = `${1 + (unarmed.extraDice ?? 0)}d${unarmed.die ?? 3}`,
     signedValue = n => (n < 0 ? `−${-n}` : `+${n}`);
-  return loc`Benefits that deal damage: Injure ${dice}${signedValue(unarmed.damageBonus ?? str)} (or a 1-handed weapon's); Throw ${dice}${signedValue((unarmed.damageBonus ?? str) + Math.max(1, str))}, and the opponent is sprawled and free; Sprawl 1d4${signedValue(str)} subdual, and you become prone.`;
+  return loc`Damage benefits: Injure ${dice}${signedValue(unarmed.damageBonus ?? str)} (or a 1-handed weapon's); Throw ${dice}${signedValue((unarmed.damageBonus ?? str) + Math.max(1, str))}, the foe sprawled and free; Sprawl 1d4${signedValue(str)} subdual, and you go prone.`;
 }
 
 /**

@@ -111,7 +111,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Review attributes, base bonuses, ranks and feats from before the first expert level; that class's own benefits can't qualify its entry.`
+            note: loc`Review attributes, base bonuses, ranks and feats from before the first expert level; its own benefits can't qualify it. Current requirements still apply.`
           },
           {
             select: "classId",

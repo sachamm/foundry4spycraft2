@@ -180,7 +180,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: burstError,
       shots: rule.shots,
       notes: [
-        loc`Burst: 3 shots, error range +${burstError}. One shot hits; two if the result beats Defense by 5, all three by 10. A critical hit applies only the first shot to wounds (p.354).`
+        loc`Burst: 3 shots, error +${burstError}. One hits; two if the result beats Defense by 5, all three by 10. A critical puts only the first shot on wounds (p.354).`
       ]
     };
   }
@@ -222,7 +222,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: rule.error,
       shots: chosen * rule.shotsEach,
       notes: [
-        loc`Autofire: ${chosen} ${countNoun(chosen, loc`volley`, loc`volleys`)}, ${chosen * rule.shotsEach} shots, attack –${chosen}, error range +2. One shot hits, plus one more for each 4 points the result is over Defense, up to ${chosen}. A critical hit applies only the first shot to wounds (p.353).`
+        loc`Autofire: ${chosen} ${countNoun(chosen, loc`volley`, loc`volleys`)}, ${chosen * rule.shotsEach} shots, attack –${chosen}, error +2. One hits, plus one per 4 points over Defense, up to ${chosen}. A critical puts only one shot on wounds (p.353).`
       ]
     };
   // The check's recoil penalty counts twice.

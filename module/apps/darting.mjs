@@ -19,7 +19,7 @@ export async function declareDarting(actor, options = {}) {
   if (!Object.hasOwn(input, "extraAttacks") && kind === "twoHit") {
     input = await formDialog({
       title: loc`Two-Hit Combo / Warrior’s Grace`,
-      intro: loc`At the start of your Initiative Count, gain final unarmed attacks and accept the attack/skill penalty until the start of your next Initiative Count (p.188). One such declaration per round, shared with Darting Weapon and Follow-Up Shot.`,
+      intro: loc`At your Count's start, gain final unarmed attacks at the attack/skill penalty until your next Count (p.188). One a round with Darting Weapon or Follow-Up Shot.`,
       fields: [
         {
           select: "extraAttacks",
@@ -39,7 +39,7 @@ export async function declareDarting(actor, options = {}) {
   if (!Object.hasOwn(input, "extraAttacks") && kind === "followUp") {
     input = await formDialog({
       title: loc`Follow-Up Shot / Hail of Fire`,
-      intro: loc`At the start of your Initiative Count, gain final attacks with a firearm or heavy weapon and accept the attack/skill penalty until the start of your next Initiative Count (pp.181–182). One such declaration per round, shared with Darting Weapon.`,
+      intro: loc`At your Count's start, gain final firearm or heavy weapon attacks at the attack/skill penalty to your next Count (pp.181–182); one a round with Darting Weapon.`,
       fields: [
         {
           select: "extraAttacks",
@@ -59,7 +59,7 @@ export async function declareDarting(actor, options = {}) {
   if (!Object.hasOwn(input, "extraAttacks")) {
     input = await formDialog({
       title: loc`Darting / Flashing Weapon`,
-      intro: loc`At the start of your Count, take the extra melee or hurled final attacks and the attack/skill penalty until your next Count. Any weapon may make them; Main tracks how many are left.`,
+      intro: loc`At the start of your Count, take the extra melee or hurled final attacks and the attack/skill penalty until your next Count. Any weapon may make them.`,
       fields: [
         {
           select: "extraAttacks",

@@ -159,7 +159,7 @@ export async function applyAccumulatedDamage(actor, options = {}) {
           { number: "armorPiercing", label: loc`Armor-piercing points`, min: 0, step: 1, value: 0 },
           { check: "armorPiercingAll", label: loc`This damage has AP(all)` },
           {
-            note: loc`AP reduces the listed DR before it becomes twice as effective. DR stopping the hit still causes 1 subdual bruising damage; prepared subdual resistance applies afterward. Use final damage when a special rule changes these defenses or accompanying effects.`
+            note: loc`AP cuts the listed DR before it doubles. DR that stops the hit still deals 1 subdual bruise; prepared subdual resistance applies after.`
           },
           raw(`</fieldset>`),
           { check: "criticalHit", label: loc`This event came from a critical hit` },

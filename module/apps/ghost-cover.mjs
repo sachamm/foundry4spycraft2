@@ -16,7 +16,7 @@ export function ghostCoverContent(opponent) {
     raw(loc`Ghost attacker’s scenery cover (optional)`),
     raw(`</summary>`),
     {
-      note: loc`Checks whether a hidden Ghost attacker is invisible to this character. Use the attacker's scenery cover (not personal cover), after GC adjustments and before any attack reductions.`
+      note: loc`Checks whether a hidden Ghost attacker is invisible to this character, from the attacker's scenery cover (not personal), after GC changes, before reductions.`
     },
     { check: "ghostCoverDeclared", label: loc`Check this Ghost attacker’s current invisibility` },
     raw(

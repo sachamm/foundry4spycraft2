@@ -212,7 +212,7 @@ export async function rollGearAcquisition(actor, options = {}) {
    `),
           raw(
             record.initialized === false
-              ? `<p>${loc`An earned free origin Resource pick or Personal Stash does not need a Reserve allocation. Allocate mission reserves before making ordinary Gear checks or Requests.`}</p>`
+              ? `<p>${loc`An earned free origin Resource pick or Personal Stash needs no Reserve. Allocate mission reserves before ordinary Gear checks or Requests.`}</p>`
               : ""
           ),
           raw(`

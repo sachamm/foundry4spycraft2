@@ -211,7 +211,7 @@ function buildBar() {
       "sc2-action",
       undefined,
       loc`Add a d${faces} to the roll in the chat box`,
-      loc`Adds a d${faces} to the /r roll in the chat box; right-click takes one away. Ctrl-click adds it and rolls at once, Shift-click with advantage, Option-click (Alt) with disadvantage.`
+      loc`Adds a d${faces} to the chat box's /r roll; right-click removes one. Ctrl-click adds and rolls, Shift-click with advantage, Option-click (Alt) with disadvantage.`
     );
     die.dataset.faces = String(faces);
     die.append(make("span", "sc2-chat-dice-face", `d${faces}`), make("span", "sc2-chat-dice-count"));

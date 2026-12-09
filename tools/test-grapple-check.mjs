@@ -275,7 +275,7 @@ test("Grapple Size limits, the bigger side's +4, the second-opponent and Mute pe
     both.notes.some(
       note =>
         note ===
-        "Benefits that deal damage: Injure 1d4+2 (or a 1-handed weapon's); Throw 1d4+4, and the opponent is sprawled and free; Sprawl 1d4+2 subdual, and you become prone."
+        "Damage benefits: Injure 1d4+2 (or a 1-handed weapon's); Throw 1d4+4, the foe sprawled and free; Sprawl 1d4+2 subdual, and you go prone."
     )
   );
   const escape = grappleCheckPlan(sys, "athletics", { id: "restraint-escape" }, { grappleOpponentSize: 2 });

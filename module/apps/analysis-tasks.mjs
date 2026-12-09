@@ -248,7 +248,7 @@ export async function manageAnalysisTasks(a, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Analysis tasks. Pressure requires Resolve(Con) before each Challenge; initialize accumulated damage in Health first. Deadlines use the GC’s game clock; a timely check may be settled later. Other skills and shared multi-actor tasks are resolved separately.`
+            note: loc`Analysis tasks. Pressure needs Resolve (Con) before each Challenge; set accumulated damage in Health first. Deadlines follow the GC's clock.`
           },
           raw(`<ul>`),
           raw(

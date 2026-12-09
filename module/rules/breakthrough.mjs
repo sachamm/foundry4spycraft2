@@ -75,7 +75,7 @@ export function breakthroughPlan(
     ...result,
     total,
     breakthrough: record,
-    notes: loc`${result.notes ?? ""} Breakthrough: substitute ${skill.name ?? key}${focus ? ` (${focus})` : ""} (${ability.toUpperCase()}) total bonus ${replacement.bonus}; check modifiers ${replacement.preservedBonus + replacement.preservedAdjustment >= 0 ? "+" : ""}${replacement.preservedBonus + replacement.preservedAdjustment} retained with normal named-bonus stacking. Target skill threat, error, cap and action permissions remain in effect (pp.85,87,92,101).`
+    notes: loc`${result.notes ?? ""} Breakthrough: use ${skill.name ?? key}${focus ? ` (${focus})` : ""} (${ability.toUpperCase()}) total bonus ${replacement.bonus}; modifiers ${replacement.preservedBonus + replacement.preservedAdjustment >= 0 ? "+" : ""}${replacement.preservedBonus + replacement.preservedAdjustment} kept. The target skill's threat, error, cap and actions apply (pp.85,87,92,101).`
   };
 }
 

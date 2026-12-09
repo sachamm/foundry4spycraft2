@@ -113,7 +113,7 @@ registerActorPrompts({
             agreed: true
           },
           {
-            note: loc`The token moves exactly 5 ft. in the rolled direction without using allowed movement. On other grids or open paths, confirm the move by hand.`
+            note: loc`The token moves exactly 5 ft. in the rolled direction without using allowed movement. On other grids or unclear paths, confirm the move by hand.`
           }
         ]
       })

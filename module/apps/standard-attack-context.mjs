@@ -64,7 +64,7 @@ export function meleeFireContextContent(input = {}) {
       `<label><input name="firingIntoMelee" type="checkbox"${input.firingIntoMelee === true ? " checked" : ""} /> ${loc`My target is engaged in melee (into melee)`}</label>`
     ),
     {
-      note: loc`Check both when shooting the opponent you are engaged with. Each normally applies −4 attack and +2 error; the applicable CQB feat waives its own pair of penalties.`
+      note: loc`Tick both when shooting the foe you're engaged with. Each is normally −4 attack and +2 error; the matching CQB feat waives its own pair.`
     },
     raw(`</fieldset>`)
   ]);
@@ -290,7 +290,7 @@ export function allOutAttackContent(actor, input = {}) {
       `<label>${loc`All-out Attack penalty (melee only; 0 for none)`} <input name="allOutPenalty" type="number" min="0" max="${maximum}" step="1" value="${Number.isSafeInteger(input.allOutPenalty) ? input.allOutPenalty : 0}" /></label>`
     ),
     {
-      note: loc`Choose before rolling: the attack suffers this penalty, its damage gains twice that amount, and a miss makes you flat-footed. Use the hit when rolling its damage.`
+      note: loc`Choose before rolling: the attack takes this penalty, its damage gains twice as much, and a miss leaves you flat-footed. Use the hit when rolling damage.`
     },
     raw(
       `<label>${loc`Name of unrecorded target (only when no target sheet is selected)`} <input name="allOutTargetName" maxlength="200" value="${foundry.utils.escapeHTML(input.allOutTargetName ?? "")}" /></label>`
@@ -405,7 +405,7 @@ export function meleeTrickContent(actor, input = {}) {
       fieldset: loc`Spear Charge movement (only for Spear Charge)`,
       fields: [
         {
-          note: loc`Before attacking, use Main’s Record round movement for the total already moved, including this charge. Confirm the legal route, terrain and any movement exceptions with the GC. This control does not move tokens or spend movement again.`
+          note: loc`Before attacking, record this round's total movement, this charge included, with Main's Record round movement; confirm the route with the GC. Tokens don't move.`
         },
         { number: "spearChargeDistanceFeet", label: loc`Completed counted route (ft.)`, min: 10, step: "any" },
         { number: "spearChargeTowardFeet", label: loc`Distance moved toward this target (ft.)`, min: 10, step: "any" },

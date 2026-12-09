@@ -145,7 +145,7 @@ export function coverPlan({
         : []),
       ...(grade
         ? [
-            loc`An attack that would hit without the cover Defense bonus hits the cover instead. The GC resolves cover Damage saves, penetration and which combined cover is hit.`
+            loc`An attack that would hit without the cover's Defense bonus hits the cover. The GC settles the cover's Damage saves, penetration and which cover is hit.`
           ]
         : [])
     ]

@@ -440,7 +440,7 @@ export async function startMission() {
     mission = getMission(),
     standing = missionStanding(mission);
   await say(
-    `<b>${loc`Mission ${esc(mission.name || "")} begins.`}</b> ${loc`Threat Level`} <b>${tl.value}</b>${loc`${tl.override ? " (fixed)" : ` (${tl.base}${tl.adjust ? ` ${signed(tl.adjust)}` : ""})`}, Caliber ${mission.caliber}.${tl.bonusDice ? loc` Each player character starts each session with ${tl.bonusDice} extra action di${tl.bonusDice === 1 ? "e" : "ce"} (p.61).` : ""} Base standing reward: Reputation ${standing.reputation} or Net Worth ${money(standing.netWorth)}. The GC's action dice come with each session, not the mission: ${teamActors(mission).length} + ${2 * mission.caliber} at the next Begin session (p.396).`}`
+    `<b>${loc`Mission ${esc(mission.name || "")} begins.`}</b> ${loc`Threat Level`} <b>${tl.value}</b>${loc`${tl.override ? " (fixed)" : ` (${tl.base}${tl.adjust ? ` ${signed(tl.adjust)}` : ""})`}, Caliber ${mission.caliber}.${tl.bonusDice ? loc` Each player character starts each session with ${tl.bonusDice} extra action di${tl.bonusDice === 1 ? "e" : "ce"} (p.61).` : ""} Base standing reward: Reputation ${standing.reputation} or Net Worth ${money(standing.netWorth)}. The GC's action dice come each session: ${teamActors(mission).length} + ${2 * mission.caliber} at the next Begin session (p.396).`}`
   );
   await rollLiquidations(teamActors(mission));
   // Each mission started moves the team's open injuries one step toward healed (p.332).

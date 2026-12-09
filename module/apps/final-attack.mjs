@@ -52,7 +52,7 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`A claim prevents the same event from granting another extra attack, even if a chat result was deleted. Keep it consumed if the attack rolled. Release it only after confirming no attack rolled. Saved round uses and other conditions have their own review controls.`
+            note: loc`A claim stops one event granting a second extra attack, even if its chat card was deleted. Keep it if the attack rolled; release it only once sure none did.`
           },
           {
             select: "key",

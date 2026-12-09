@@ -241,7 +241,7 @@ export async function rollDrainedRecovery(actor, options = {}) {
       : await formDialog({
           title: loc`Mission-end Drained recovery`,
           ok: loc`Roll recovery`,
-          intro: loc`At the end of each mission, one Resolve (Wis) check can restore the newest lost level. Its DC is 15 + 5 per currently Drained level. This does not clear stress damage.`,
+          intro: loc`At each mission's end, a Resolve (Wis) check can restore the newest lost level: DC 15 + 5 per Drained level. Stress damage stays.`,
           fields: [
             {
               check: "confirmed",

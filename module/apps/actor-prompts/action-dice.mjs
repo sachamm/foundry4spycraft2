@@ -131,7 +131,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Base mission XP +25 per awarded action die (at most 25 × Career Level), times the lower of Career Level and Threat Level. Awards so far: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
+            note: loc`(Base mission XP + 25 per awarded die, max 25 × Career Level) × the lower of Career Level and Threat Level. Awards so far: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
           },
           raw(
             `<label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label>`
