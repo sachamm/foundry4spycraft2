@@ -1,0 +1,320 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const messages = new Map();
+const actors = new Map();
+const scenes = new Map();
+const posted = [];
+let relayCalls = [];
+
+const makeActor = (uuid, name, statuses = [], extra = {}) => {
+  const actor = {
+    uuid,
+    name,
+    isOwner: true,
+    statuses: new Set(statuses),
+    system: { speed: 30, ...extra },
+    testUserPermission: () => true
+  };
+  actors.set(uuid, actor);
+  return actor;
+};
+
+const makeToken = (sceneId, id, actor, x, y, { isOwner = true, controlled = false } = {}) => ({
+  id,
+  uuid: `Scene.${sceneId}.Token.${id}`,
+  name: actor.name,
+  actor,
+  x,
+  y,
+  width: 1,
+  height: 1,
+  isOwner,
+  object: { controlled }
+});
+
+const makeScene = (id, tokens = []) => {
+  const scene = {
+    id,
+    uuid: `Scene.${id}`,
+    grid: { type: 1, size: 100, distance: 5, units: "ft", diagonals: 0 },
+    dimensions: { sceneX: 0, sceneY: 0, sceneWidth: 2000, sceneHeight: 1400 },
+    tokens,
+    walls: [],
+    async updateEmbeddedDocuments(type, updates) {
+      assert.equal(type, "Token");
+      for (const u of updates) {
+        const t = this.tokens.find(tok => tok.id === u._id);
+        if (t) Object.assign(t, { x: u.x, y: u.y });
+      }
+    }
+  };
+  scenes.set(scene.uuid, scene);
+  return scene;
+};
+
+const makeMessage = (id, flags, { isOwner = true, speaker = {} } = {}) => {
+  const msg = {
+    id,
+    uuid: `ChatMessage.${id}`,
+    isOwner,
+    speaker,
+    flags: { spycraft2: structuredClone(flags) },
+    async update(patch) {
+      for (const [k, v] of Object.entries(patch)) {
+        if (k.startsWith("flags.spycraft2.grappleMoved.-=")) {
+          const prop = k.slice("flags.spycraft2.grappleMoved.-=".length);
+          delete this.flags.spycraft2.grappleMoved?.[prop];
+        } else if (k.startsWith("flags.spycraft2.grappleMoved.")) {
+          const prop = k.slice("flags.spycraft2.grappleMoved.".length);
+          this.flags.spycraft2.grappleMoved ??= {};
+          this.flags.spycraft2.grappleMoved[prop] = v;
+        }
+      }
+    }
+  };
+  messages.set(msg.uuid, msg);
+  return msg;
+};
+
+globalThis.foundry = {
+  utils: { escapeHTML: s => String(s), randomID: () => "id1", deepClone: x => structuredClone(x) }
+};
+globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, ALTERNATING_1: 2 } };
+globalThis.CONFIG = { Canvas: { polygonBackends: {} } };
+globalThis.Hooks = { on() {}, once() {}, callAll() {} };
+globalThis.ui = { notifications: { info() {}, warn() {}, error() {} } };
+globalThis.ChatMessage = {
+  getSpeaker: ({ actor } = {}) => ({ alias: actor?.name ?? "GC" }),
+  create: async data => {
+    posted.push(data);
+    return data;
+  }
+};
+globalThis.fromUuid = async uuid => messages.get(uuid) ?? actors.get(uuid) ?? scenes.get(uuid) ?? null;
+globalThis.game = {
+  user: { id: "gm", isGM: true, name: "GC", can: () => true },
+  users: {
+    get: id => ({ id, name: "Player", isGM: false }),
+    activeGM: {
+      query: async (_q, payload) => {
+        relayCalls.push(payload);
+        return { value: true };
+      }
+    }
+  },
+  time: { worldTime: 100 },
+  settings: { get: () => true },
+  i18n: { localize: String }
+};
+globalThis.canvas = {
+  ready: true,
+  scene: null,
+  tokens: { placeables: [] },
+  stage: { on() {}, off() {} },
+  interface: {
+    grid: { addHighlightLayer() {}, destroyHighlightLayer() {}, highlightPosition() {} }
+  }
+};
+
+const { planGrappleMove, undoGrappleMove, grappleMovementContributor, armGrappleMove, disarmGrappleMove } =
+  await import("../module/apps/grapple-movement.mjs");
+const { handleRelay } = await import("../module/apps/gc-relay.mjs");
+
+test("ordered benefit eligibility lets Move run before Throw even after Throw cleared Held", async () => {
+  const winner = makeActor("Actor.w1", "Skylark");
+  // Live loser already lost Held/Pinned because Throw's condition change ran when the card was posted.
+  const loser = makeActor("Actor.l1", "Burglar", ["sprawled"]);
+  const tW = makeToken("s1", "tw1", winner, 600, 500);
+  const tL = makeToken("s1", "tl1", loser, 600, 500);
+  const scene = makeScene("s1", [tW, tL]);
+  const msg = makeMessage("m1", {
+    actorUuid: winner.uuid,
+    checkKind: "grappleBenefits",
+    grappleBenefits: {
+      version: 1,
+      winnerUuid: winner.uuid,
+      loserUuid: loser.uuid,
+      winnerTokenUuid: tW.uuid,
+      loserTokenUuid: tL.uuid,
+      benefits: ["move", "throw"],
+      eligibility: [
+        { heldTarget: true, pinnedTarget: false },
+        { heldTarget: true, pinnedTarget: false }
+      ]
+    }
+  });
+  // Step succeeds using index 0's recorded heldTarget, while Standard Move is refused because pinnedTarget was false.
+  const planned = await planGrappleMove({
+    messageUuid: msg.uuid,
+    key: "benefit-0",
+    kind: "step",
+    dx: 1,
+    dy: 0,
+    sceneUuid: scene.uuid
+  });
+  assert.equal(planned.plan.moves.length, 2);
+  await assert.rejects(
+    () =>
+      planGrappleMove({
+        messageUuid: msg.uuid,
+        key: "benefit-0",
+        kind: "standard",
+        dx: 2,
+        dy: 0,
+        sceneUuid: scene.uuid
+      }),
+    /pinned/
+  );
+});
+
+test("multi-token linked actor honors recorded tokenUuid and refuses ambiguous copies", async () => {
+  const agent = makeActor("Actor.a2", "Velvet");
+  const npc = makeActor("Actor.n2", "Guard");
+  const copyFar = makeToken("s2", "far", agent, 100, 100);
+  const copyAdj = makeToken("s2", "adj", agent, 500, 500);
+  const tNpc = makeToken("s2", "npc", npc, 600, 500);
+  const scene = makeScene("s2", [copyFar, copyAdj, tNpc]);
+
+  // With recorded token UUID, the adjacent copy is chosen even though copyFar is first in scene.tokens.
+  const msgWithToken = makeMessage("m2", {
+    actorUuid: agent.uuid,
+    checkKind: "grappleSettle",
+    grappleEnter: {
+      version: 1,
+      moverUuid: agent.uuid,
+      targetUuid: npc.uuid,
+      moverTokenUuid: copyAdj.uuid,
+      targetTokenUuid: tNpc.uuid
+    }
+  });
+  const planned = await planGrappleMove({
+    messageUuid: msgWithToken.uuid,
+    key: "enter",
+    kind: "enter",
+    dx: 0,
+    dy: 0,
+    sceneUuid: scene.uuid
+  });
+  assert.equal(planned.plan.moves[0].uuid, copyAdj.uuid);
+
+  // Without a recorded token UUID or controlled token, multiple copies refuse instead of silently picking the first.
+  const msgAmbiguous = makeMessage("m3", {
+    actorUuid: agent.uuid,
+    checkKind: "grappleSettle",
+    grappleEnter: { version: 1, moverUuid: agent.uuid, targetUuid: npc.uuid }
+  });
+  await assert.rejects(
+    () =>
+      planGrappleMove({
+        messageUuid: msgAmbiguous.uuid,
+        key: "enter",
+        kind: "enter",
+        dx: 0,
+        dy: 0,
+        sceneUuid: scene.uuid
+      }),
+    /Multiple tokens/
+  );
+});
+
+test("GC card-level Undo restores moved tokens and reopens the card entry", async () => {
+  const winner = makeActor("Actor.w3", "Skylark");
+  const loser = makeActor("Actor.l3", "Burglar", ["held"]);
+  const tW = makeToken("s3", "tw3", winner, 500, 500);
+  const tL = makeToken("s3", "tl3", loser, 600, 500);
+  const scene = makeScene("s3", [tW, tL]);
+  const msg = makeMessage("m4", {
+    actorUuid: winner.uuid,
+    checkKind: "grappleSettle",
+    grappleEnter: {
+      version: 1,
+      moverUuid: winner.uuid,
+      targetUuid: loser.uuid,
+      moverTokenUuid: tW.uuid,
+      targetTokenUuid: tL.uuid
+    }
+  });
+  // Execute via relay handler as GC.
+  const ans = await handleRelay(
+    {
+      action: "grappleMove",
+      userId: "player",
+      data: { messageUuid: msg.uuid, key: "enter", kind: "enter", dx: 0, dy: 0, sceneUuid: scene.uuid }
+    },
+    { user: { id: "player", name: "Player", isGM: false } }
+  );
+  assert.deepEqual(ans, { value: true });
+  assert.deepEqual([tW.x, tW.y], [600, 500]);
+  assert.ok(msg.flags.spycraft2.grappleMoved.enter.moves.length === 1);
+
+  // GC sees the Undo button on the card; non-GM does not.
+  const gmControls = grappleMovementContributor.chatControls({
+    actor: winner,
+    message: msg,
+    check: msg.flags.spycraft2,
+    user: { isGM: true }
+  });
+  assert.equal(gmControls.length, 1);
+  assert.match(gmControls[0].label, /Undo/);
+  const playerControls = grappleMovementContributor.chatControls({
+    actor: winner,
+    message: msg,
+    check: msg.flags.spycraft2,
+    user: { isGM: false }
+  });
+  assert.equal(playerControls, null);
+
+  // Running Undo restores the token and reopens the entry.
+  const undone = await undoGrappleMove(msg, "enter");
+  assert.equal(undone, true);
+  assert.deepEqual([tW.x, tW.y], [500, 500]);
+  assert.equal(msg.flags.spycraft2.grappleMoved.enter, undefined);
+});
+
+test("player moving an owned token from a GC-authored card relays to the GC so the card is marked", async () => {
+  relayCalls = [];
+  const prevUser = game.user;
+  const prevAdd = globalThis.addEventListener;
+  const prevRemove = globalThis.removeEventListener;
+  const keyListeners = [];
+  globalThis.addEventListener = (_ev, fn) => keyListeners.push(fn);
+  globalThis.removeEventListener = () => {};
+  try {
+    game.user = { id: "p1", isGM: false, name: "Player A", can: () => true };
+    const actor = makeActor("Actor.p4", "Skylark");
+    const t = makeToken("s4", "tp4", actor, 600, 500, { isOwner: true });
+    const scene = makeScene("s4", [t]);
+    canvas.scene = scene;
+    // Card is GC-authored, so message.isOwner is false for the player!
+    const msg = makeMessage(
+      "m5",
+      {
+        actorUuid: actor.uuid,
+        checkKind: "grappleBenefits",
+        grappleBenefits: {
+          version: 1,
+          winnerUuid: actor.uuid,
+          loserUuid: "Actor.other",
+          winnerTokenUuid: t.uuid,
+          benefits: ["escape"],
+          eligibility: [{ heldTarget: false, pinnedTarget: false }]
+        }
+      },
+      { isOwner: false }
+    );
+    const options = await armGrappleMove(msg, "benefit-0");
+    assert.ok(options.length > 0);
+    // Confirm the selected option via Enter key!
+    keyListeners.at(-1)({ key: "Enter", target: null, preventDefault() {}, stopPropagation() {} });
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(relayCalls.length, 1);
+    assert.equal(relayCalls[0].action, "grappleMove");
+    assert.equal(relayCalls[0].data.key, "benefit-0");
+  } finally {
+    disarmGrappleMove();
+    game.user = prevUser;
+    globalThis.addEventListener = prevAdd;
+    globalThis.removeEventListener = prevRemove;
+  }
+});

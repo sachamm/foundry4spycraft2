@@ -5,8 +5,10 @@ import {
   grappleGridStep,
   grappleMoveOptions,
   grappleMovePlan,
+  grappleNextOptionIndex,
   grappleOffsetFeet,
   grappleOptionAt,
+  grappleStanceRefusal,
   grappleTokenCentre,
   grappleWallBlocks
 } from "../module/rules/grapple-movement.mjs";
@@ -34,10 +36,16 @@ test("the grid must be square, in feet, with a whole-pixel 5-ft. step", () => {
   refused(() => grappleGridStep({ ...grid, size: 100, distance: 3 }), /whole-pixel/);
 });
 
-test("diagonals cost 5 ft., or every second one 10 ft. under the alternating rule", () => {
-  assert.equal(grappleOffsetFeet(3, 3), 15);
-  assert.equal(grappleOffsetFeet(3, 3, "alternating"), 20);
+test("diagonals default to Spycraft's alternating rule (every second diagonal costs 10 ft.)", () => {
+  assert.equal(grappleOffsetFeet(2, 2), 15);
+  assert.equal(grappleOffsetFeet(3, 3), 20);
+  assert.equal(grappleOffsetFeet(6, 6), 45);
+  assert.equal(grappleOffsetFeet(3, 3, "equal"), 15);
   assert.equal(grappleOffsetFeet(-4, 1, "alternating"), 20);
+  // Two diagonal squares cost 15 ft., exceeding Speed 10; six diagonals cost 45 ft., exceeding Speed 30.
+  const mover = token("B", 6, 5);
+  refused(() => grappleMovePlan("escape", frame({ mover, dx: 2, dy: -2, speed: 10 })), /15 ft\. is more than/);
+  refused(() => grappleMovePlan("escape", frame({ mover, dx: 6, dy: -6, speed: 30 })), /45 ft\. is more than/);
 });
 
 test("the winner of an opening grapple steps into the adjacent opponent's square", () => {
@@ -80,7 +88,7 @@ test("Move takes a 5-ft. step with every held opponent; a longer Move needs them
   refused(() => grappleMovePlan("step", frame({ mover, carried: [held] })), /Choose a square/);
 });
 
-test("Throw puts the opponent in an unoccupied square next to the grapple square", () => {
+test("Throw puts the opponent in an unoccupied square next to the grapple square, including large tokens", () => {
   const mover = token("A", 6, 5),
     target = token("B", 6, 5);
   const plan = grappleMovePlan("throw", frame({ mover, target, dx: 1, dy: -1, others: [token("C", 7, 5)] }));
@@ -91,6 +99,22 @@ test("Throw puts the opponent in an unoccupied square next to the grapple square
   );
   refused(() => grappleMovePlan("throw", frame({ mover, target, dx: 2, dy: 0 })), /next to the grapple square/);
   refused(() => grappleMovePlan("throw", frame({ mover, target: token("B", 7, 5), dx: 1 })), /share/);
+
+  // 2x2 thrower + 2x2 target at (4,4): shifting east by 2 squares lands at (6,4), adjacent to [4..6, 4..6].
+  const bigMover = token("BigA", 4, 4, [], 2),
+    bigTarget = token("BigB", 4, 4, [], 2);
+  const bigThrow = grappleMovePlan("throw", frame({ mover: bigMover, target: bigTarget, dx: 2, dy: 0 }));
+  assert.deepEqual(bigThrow.moves[0].to, { x: 600, y: 400 });
+  const bigOptions = grappleMoveOptions(["throw"], frame({ mover: bigMover, target: bigTarget }));
+  assert.ok(bigOptions.some(o => o.lead.x === 600 && o.lead.y === 400));
+  assert.ok(bigOptions.some(o => o.lead.x === 200 && o.lead.y === 400));
+
+  // 2x2 thrower at (4,4) + 1x1 target at (4,4): can throw east to (6,4) or south to (4,6) outside the 2x2 footprint.
+  const smallTarget = token("SmallB", 4, 4, [], 1);
+  const mixedOptions = grappleMoveOptions(["throw"], frame({ mover: bigMover, target: smallTarget }));
+  assert.equal(mixedOptions.length, 12);
+  assert.ok(mixedOptions.some(o => o.lead.x === 600 && o.lead.y === 400));
+  assert.ok(mixedOptions.some(o => o.lead.x === 400 && o.lead.y === 600));
 });
 
 test("Escape moves the freed participant 5 ft. or more, up to Speed, never onto another token", () => {
@@ -103,6 +127,27 @@ test("Escape moves the freed participant 5 ft. or more, up to Speed, never onto 
     /occupies/
   );
   refused(() => grappleMovePlan("escape", frame({ mover, dx: 0, dy: -1, speed: 0 })), /Speed/);
+});
+
+test("combat stances restrict voluntary grapple movement (Rooted and Forward Stance, p.187)", () => {
+  const mover = token("A", 6, 5),
+    pinned = token("B", 6, 5, ["held", "pinned"]);
+  assert.ok(grappleStanceRefusal("escape", "rooted"));
+  assert.equal(grappleStanceRefusal("throw", "rooted"), null);
+  refused(
+    () => grappleMovePlan("step", frame({ mover, carried: [pinned], dx: 1, stanceKey: "rooted" })),
+    /Rooted Stance/
+  );
+  refused(() => grappleMovePlan("escape", frame({ mover, dx: 1, speed: 30, stanceKey: "rooted" })), /Rooted Stance/);
+  // Throw moves the opponent, not the thrower, so Rooted Stance still permits Throw.
+  assert.ok(grappleMovePlan("throw", frame({ mover, target: pinned, dx: 1, stanceKey: "rooted" })));
+  // Forward Stance forbids Standard Move / Escape but still allows the bonus 5-ft. step.
+  refused(
+    () => grappleMovePlan("standard", frame({ mover, carried: [pinned], dx: 2, speed: 30, stanceKey: "forward" })),
+    /Forward Stance/
+  );
+  refused(() => grappleMovePlan("escape", frame({ mover, dx: 1, speed: 30, stanceKey: "forward" })), /Forward Stance/);
+  assert.ok(grappleMovePlan("step", frame({ mover, carried: [pinned], dx: 1, stanceKey: "forward" })));
 });
 
 test("no planned move leaves the scene, and only listed movements are planned", () => {
@@ -131,12 +176,12 @@ test("the legal squares are every open destination of the lead token", () => {
     plan.moves.some(m => m.to.y < 500)
   );
   assert.deepEqual(squares(thrown), ["5,5", "5,6", "6,6", "7,6"]);
-  // Move with a held opponent: one square; pinned: anywhere within Speed, as a step where one square is enough.
+  // Move with a held opponent: one square; pinned: anywhere within Speed (alternating diagonals exclude 2-diagonal corners at Speed 10).
   const held = token("B", 6, 5, ["held"]);
   assert.equal(grappleMoveOptions(["step", "standard"], frame({ mover, carried: [held], speed: 10 })).length, 8);
   const pinned = token("B", 6, 5, ["pinned"]);
   const run = grappleMoveOptions(["step", "standard"], frame({ mover, carried: [pinned], speed: 10 }));
-  assert.equal(run.length, 24);
+  assert.equal(run.length, 20);
   assert.equal(run.filter(o => o.kind === "step").length, 8);
   // Enter: just the opponent's square.
   assert.deepEqual(
@@ -146,9 +191,14 @@ test("the legal squares are every open destination of the lead token", () => {
   // A click inside a highlighted square finds its plan.
   assert.equal(grappleOptionAt(thrown, { x: 560, y: 690 }, target, 100)?.lead.y, 600);
   assert.equal(grappleOptionAt(thrown, { x: 760, y: 550 }, target, 100), null);
+  // Keyboard selection navigates highlighted squares via Arrow keys and Tab.
+  const idxRight = grappleNextOptionIndex(thrown, 0, "ArrowRight");
+  assert.notEqual(idxRight, 0);
+  assert.equal(grappleNextOptionIndex(thrown, 0, "Tab"), 1);
+  assert.equal(grappleNextOptionIndex(thrown, 0, "Tab", true), thrown.length - 1);
 });
 
-test("walls that stop movement block the straight path; open doors and pass-through walls do not", () => {
+test("walls stop straight crossings, joined corners and split wall endpoints; open doors and pass-through walls do not", () => {
   const from = grappleTokenCentre({ width: 1, height: 1 }, { x: 600, y: 500 }, 100),
     to = grappleTokenCentre({ width: 1, height: 1 }, { x: 600, y: 300 }, 100);
   assert.deepEqual(from, { x: 650, y: 550 });
@@ -158,6 +208,21 @@ test("walls that stop movement block the straight path; open doors and pass-thro
   assert.equal(grappleWallBlocks(from, to, [{ ...wall, door: 1, ds: 1 }]), false);
   assert.equal(grappleWallBlocks(from, to, [{ ...wall, door: 1, ds: 0 }]), true);
   assert.equal(grappleWallBlocks(from, { x: 650, y: 650 }, [wall]), false);
+
+  // Diagonal movement through a closed room corner at (500, 500) is blocked.
+  const roomWalls = [
+    { c: [300, 500, 500, 500], move: 20, door: 0, ds: 0 },
+    { c: [500, 300, 500, 500], move: 20, door: 0, ds: 0 }
+  ];
+  assert.equal(grappleWallBlocks({ x: 450, y: 450 }, { x: 550, y: 550 }, roomWalls), true);
+  // Straight movement through the shared endpoint of two collinear wall segments is blocked.
+  const splitWall = [
+    { c: [300, 500, 450, 500], move: 20, door: 0, ds: 0 },
+    { c: [450, 500, 600, 500], move: 20, door: 0, ds: 0 }
+  ];
+  assert.equal(grappleWallBlocks({ x: 450, y: 550 }, { x: 450, y: 450 }, splitWall), true);
+  // Moving parallel along the north side of the wall is not blocked.
+  assert.equal(grappleWallBlocks({ x: 350, y: 450 }, { x: 450, y: 450 }, roomWalls), false);
 });
 
 test("a benefits card offers movement for Move, Throw and Escape until each is made", () => {

@@ -42,8 +42,8 @@ export function grappleGridStep(grid) {
   return step;
 }
 
-/** Feet covered by an offset in squares: "alternating" counts every second diagonal as 10 ft., otherwise 5 ft. */
-export function grappleOffsetFeet(dx, dy, diagonal = "equal") {
+/** Feet covered by an offset in squares: alternating (every second diagonal costs 10 ft., p.325) by default. */
+export function grappleOffsetFeet(dx, dy, diagonal = "alternating") {
   const long = Math.max(Math.abs(dx), Math.abs(dy)),
     short = Math.min(Math.abs(dx), Math.abs(dy));
   return SQUARE_FEET * (diagonal === "equal" ? long : long + Math.floor(short / 2));
@@ -77,10 +77,19 @@ const pinned = token => token.statuses?.includes("pinned");
 /** The token a movement places: the opponent for a throw, otherwise the mover. */
 export const grappleLeadToken = (kind, { mover, target }) => (kind === "throw" ? target : mover);
 
+/** Check whether the mover's active combat stance forbids this grapple movement (p.187). */
+export function grappleStanceRefusal(kind, stanceKey = "") {
+  if (stanceKey === "rooted" && kind !== "throw")
+    return loc`Rooted Stance: you may not leave your current square (p.187).`;
+  if (stanceKey === "forward" && (kind === "standard" || kind === "escape"))
+    return loc`Forward Stance: move only with Acrobatics/Jump checks or your bonus 5-ft. step (p.187).`;
+  return null;
+}
+
 /**
  * Plan one grapple movement. Refuses anything the rules or the map do not allow; walls are checked by the caller.
  * @param {string} kind one of GRAPPLE_MOVES
- * @param {object} input { grid, sceneRect, mover, carried, target, others, dx, dy, speed, diagonal }
+ * @param {object} input { grid, sceneRect, mover, carried, target, others, dx, dy, speed, diagonal, stanceKey }
  *   mover     the token that acts: the grappler, thrower or escaping participant
  *   carried   held or pinned opponents brought along by a Move benefit
  *   target    the opponent whose square is entered, or the thrown opponent
@@ -100,10 +109,13 @@ export function grappleMovePlan(
     dx = 0,
     dy = 0,
     speed = 0,
-    diagonal = "equal"
+    diagonal = "alternating",
+    stanceKey = ""
   } = {}
 ) {
   if (!GRAPPLE_MOVES.includes(kind)) throw new Refusal(loc`Choose a listed grapple movement.`);
+  const stanceBlock = grappleStanceRefusal(kind, stanceKey);
+  if (stanceBlock) throw new Refusal(stanceBlock);
   const step = grappleGridStep(grid),
     size = grid.size;
   if (
@@ -137,13 +149,9 @@ export function grappleMovePlan(
 
   if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy) || (dx === 0 && dy === 0))
     throw new Refusal(loc`Choose a square to move to.`);
-  const feet = grappleOffsetFeet(dx, dy, diagonal);
-  if ((kind === "step" || kind === "throw") && Math.max(Math.abs(dx), Math.abs(dy)) !== 1)
-    throw new Refusal(
-      kind === "throw"
-        ? loc`A throw lands in a square next to the grapple square.`
-        : loc`A 5-ft. step moves one square. A longer Move needs every opponent pinned.`
-    );
+  const feet = kind === "throw" ? SQUARE_FEET : grappleOffsetFeet(dx, dy, diagonal);
+  if (kind === "step" && Math.max(Math.abs(dx), Math.abs(dy)) !== 1)
+    throw new Refusal(loc`A 5-ft. step moves one square. A longer Move needs every opponent pinned.`);
   if ((kind === "standard" || kind === "escape") && (!finite(speed) || speed <= 0))
     throw new Refusal(loc`Resolve this character's Speed before moving.`);
   if ((kind === "standard" || kind === "escape") && feet > speed)
@@ -164,6 +172,9 @@ export function grappleMovePlan(
     if (!validToken(target)) throw new Refusal(loc`Place the thrown opponent's token on the scene shown.`);
     if (!overlaps(box(target, size), moverBox))
       throw new Refusal(loc`The thrown opponent must share the thrower's grapple square.`);
+    // A thrown token must land adjacent to the thrower's full footprint without overlapping it.
+    if (!touching(moverBox, box(target, size, shift(target))))
+      throw new Refusal(loc`A throw lands in a square next to the grapple square.`);
     moving = [target];
   } else moving = [mover];
 
@@ -192,9 +203,16 @@ export function grappleMovePlan(
  */
 export function grappleMoveOptions(kinds, input, blocked = () => false) {
   const lead = kind => grappleLeadToken(kind, input);
+  const step = grappleGridStep(input.grid),
+    size = input.grid.size;
   const options = new Map();
   for (const kind of kinds) {
-    const reach = kind === "standard" || kind === "escape" ? Math.floor((Number(input.speed) || 0) / SQUARE_FEET) : 1;
+    let reach = 1;
+    if (kind === "standard" || kind === "escape") reach = Math.floor((Number(input.speed) || 0) / SQUARE_FEET);
+    else if (kind === "throw" && input.mover && input.target) {
+      const span = Math.max(input.mover.width + input.target.width, input.mover.height + input.target.height);
+      reach = Math.ceil((span * size) / step);
+    }
     const offsets =
       kind === "enter"
         ? [[0, 0]]
@@ -231,16 +249,56 @@ export function grappleOptionAt(options, point, token, gridSize) {
   );
 }
 
+/** Move the keyboard selection among highlighted squares using Arrow keys or Tab/Shift+Tab. */
+export function grappleNextOptionIndex(options, currentIndex, key, shiftKey = false) {
+  if (!options?.length) return -1;
+  const cur = currentIndex >= 0 && currentIndex < options.length ? currentIndex : 0;
+  if (key === "Tab") return (cur + (shiftKey ? -1 : 1) + options.length) % options.length;
+  const dirs = {
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0]
+  };
+  const dir = dirs[key];
+  if (!dir) return cur;
+  const [vx, vy] = dir,
+    from = options[cur].lead;
+  let best = -1,
+    bestScore = Infinity;
+  for (let i = 0; i < options.length; i++) {
+    if (i === cur) continue;
+    const dx = options[i].lead.x - from.x,
+      dy = options[i].lead.y - from.y;
+    const forward = dx * vx + dy * vy;
+    if (forward <= 0) continue;
+    const lateral = Math.abs(dx * vy - dy * vx);
+    // Prefer squares aligned with the pressed arrow, then closest along that direction.
+    const score = forward + lateral * 3;
+    if (score < bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  return best >= 0 ? best : (cur + (vx + vy > 0 ? 1 : -1) + options.length) % options.length;
+}
+
 /** The centre of a token at a position, in pixels. */
 export function grappleTokenCentre(token, at, gridSize) {
   return { x: at.x + (token.width * gridSize) / 2, y: at.y + (token.height * gridSize) / 2 };
 }
 
 const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+const onSegment = (a, b, p) =>
+  cross(a, b, p) === 0 &&
+  p.x >= Math.min(a.x, b.x) &&
+  p.x <= Math.max(a.x, b.x) &&
+  p.y >= Math.min(a.y, b.y) &&
+  p.y <= Math.max(a.y, b.y);
 
 /**
- * Whether a straight path crosses a wall that stops movement. Walls are { c: [x1, y1, x2, y2], move, door, ds }: a
- * wall with move 0 lets tokens through, and so does an open door (ds 1). Touching a wall's end does not count.
+ * Whether a straight path crosses or hits a wall that stops movement (including joined wall endpoints and corners).
+ * Walls are { c: [x1, y1, x2, y2], move, door, ds }: move 0 and open doors (ds 1) let tokens through.
  */
 export function grappleWallBlocks(from, to, walls = []) {
   return walls.some(wall => {
@@ -252,7 +310,13 @@ export function grappleWallBlocks(from, to, walls = []) {
       d2 = cross(a, b, to),
       d3 = cross(from, to, a),
       d4 = cross(from, to, b);
-    return d1 * d2 < 0 && d3 * d4 < 0;
+    return (
+      (d1 * d2 < 0 && d3 * d4 < 0) ||
+      onSegment(from, to, a) ||
+      onSegment(from, to, b) ||
+      onSegment(a, b, from) ||
+      onSegment(a, b, to)
+    );
   });
 }
 
@@ -274,9 +338,19 @@ export function grappleMoveButtonText(benefit) {
   }[benefit];
 }
 
+/** The GC undo button for a completed grapple movement, in the reader's language. */
+export function grappleUndoButtonText(benefit) {
+  return {
+    enter: loc`Undo grapple step`,
+    move: loc`Undo grapple move`,
+    throw: loc`Undo grapple throw`,
+    escape: loc`Undo grapple escape`
+  }[benefit];
+}
+
 /** What to do once the squares are shown, in the reader's language. */
 export function grappleMoveHint(kind) {
   return kind === "throw"
-    ? loc`Click a highlighted square to throw the opponent there. Esc cancels.`
-    : loc`Drag the token, or click a highlighted square. Esc cancels.`;
+    ? loc`Click a highlighted square, or use Arrow keys and Enter to throw the opponent there. Esc cancels.`
+    : loc`Drag the token, click a highlighted square, or use Arrow keys and Enter. Esc cancels.`;
 }

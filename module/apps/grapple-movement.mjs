@@ -1,8 +1,9 @@
 /**
  * Grapple forced movement on the map (p.356–357). A grapple card's button shows the legal squares on the scene; the
- * user then drags the token there, or clicks a highlighted square (a throw is always a click, since the thrower does
- * not own the opponent's token). The plan comes from the card's record, never from positions the client sends; a
- * player asks the GC's client to move tokens the player does not own, and the GC's client plans the move again.
+ * user then drags the token there, clicks a highlighted square, or selects one with Arrow keys and Enter (a throw is
+ * clicked or confirmed by keyboard, since the thrower does not own the opponent's token). The plan comes from the
+ * card's record, never from positions the client sends; a player asks the GC's client to move tokens or mark a card
+ * the player does not own, and the GC's client plans the move again.
  */
 import {
   GRAPPLE_BENEFIT_MOVES,
@@ -12,11 +13,16 @@ import {
   grappleMoveHint,
   grappleMoveOptions,
   grappleMovePlan,
+  grappleNextOptionIndex,
   grappleOptionAt,
+  grappleStanceRefusal,
   grappleTokenCentre,
+  grappleUndoButtonText,
   grappleWallBlocks
 } from "../rules/grapple-movement.mjs";
 import { combatMovementRules } from "../rules/combat-movement.mjs";
+import { combatStanceState } from "../rules/combat-stance.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { Refusal, refuse, refuseOrThrow } from "../error-notices.mjs";
 import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { movementInterceptors } from "./movement-interceptors.mjs";
@@ -27,7 +33,8 @@ const record = message => message?.flags?.spycraft2 ?? {};
 const HIGHLIGHT = "spycraft2.grappleMove";
 
 /**
- * Who moves for one entry on a grapple card: { kinds, moverUuid, targetUuid, carriedUuids }.
+ * Who moves for one entry on a grapple card:
+ * { kinds, moverUuid, moverTokenUuid, targetUuid, targetTokenUuid, carriedUuids, carriedTokenUuids, eligibility }.
  * `key` is "enter" on an opening card, or "benefit-<index>" on a benefits card.
  */
 export function grappleMoveParticipants(message, key) {
@@ -36,25 +43,67 @@ export function grappleMoveParticipants(message, key) {
   if (key === "enter") {
     const entry = check.checkKind === "grappleSettle" ? check.grappleEnter : null;
     if (!entry?.moverUuid || !entry.targetUuid) throw new Refusal(loc`This card does not offer grapple movement.`);
-    return { kinds: ["enter"], moverUuid: entry.moverUuid, targetUuid: entry.targetUuid, carriedUuids: [] };
+    return {
+      kinds: ["enter"],
+      moverUuid: entry.moverUuid,
+      moverTokenUuid: entry.moverTokenUuid ?? "",
+      targetUuid: entry.targetUuid,
+      targetTokenUuid: entry.targetTokenUuid ?? "",
+      carriedUuids: [],
+      carriedTokenUuids: [],
+      eligibility: null
+    };
   }
   const award = check.checkKind === "grappleBenefits" ? check.grappleBenefits : null,
     index = Number(/^benefit-(\d+)$/.exec(key)?.[1]),
     benefit = award?.benefits?.[index],
     kinds = GRAPPLE_BENEFIT_MOVES[benefit];
   if (!kinds) throw new Refusal(loc`This card does not offer grapple movement.`);
-  if (benefit === "escape")
+  const eligibility = award.eligibility?.[index] ?? null;
+  if (benefit === "escape") {
+    const recipient = eligibility?.recipientUuid;
     return {
       kinds,
-      moverUuid: award.eligibility?.[index]?.recipientUuid || award.winnerUuid,
+      moverUuid: recipient || award.winnerUuid,
+      moverTokenUuid: !recipient || recipient === award.winnerUuid ? (award.winnerTokenUuid ?? "") : "",
       targetUuid: "",
-      carriedUuids: []
+      targetTokenUuid: "",
+      carriedUuids: [],
+      carriedTokenUuids: [],
+      eligibility
     };
-  if (benefit === "throw") return { kinds, moverUuid: award.winnerUuid, targetUuid: award.loserUuid, carriedUuids: [] };
-  return { kinds, moverUuid: award.winnerUuid, targetUuid: "", carriedUuids: [award.loserUuid] };
+  }
+  if (benefit === "throw")
+    return {
+      kinds,
+      moverUuid: award.winnerUuid,
+      moverTokenUuid: award.winnerTokenUuid ?? "",
+      targetUuid: award.loserUuid,
+      targetTokenUuid: award.loserTokenUuid ?? "",
+      carriedUuids: [],
+      carriedTokenUuids: [],
+      eligibility
+    };
+  return {
+    kinds,
+    moverUuid: award.winnerUuid,
+    moverTokenUuid: award.winnerTokenUuid ?? "",
+    targetUuid: "",
+    targetTokenUuid: "",
+    carriedUuids: [award.loserUuid],
+    carriedTokenUuids: [award.loserTokenUuid ?? ""],
+    eligibility
+  };
 }
 
-function snapshot(token) {
+/** Snapshot a token; when `eligibility` records the grapple's ordered hold/pin state, honor it over later benefits. */
+function snapshot(token, eligibility = null) {
+  let statuses = [...(token.actor?.statuses ?? [])];
+  if (eligibility && typeof eligibility.heldTarget === "boolean") {
+    statuses = statuses.filter(s => s !== "held" && s !== "pinned");
+    if (eligibility.heldTarget) statuses.push("held");
+    if (eligibility.pinnedTarget) statuses.push("pinned");
+  }
   return {
     uuid: token.uuid,
     name: token.name,
@@ -62,20 +111,40 @@ function snapshot(token) {
     y: token.y,
     width: token.width,
     height: token.height,
-    statuses: [...(token.actor?.statuses ?? [])]
+    statuses
   };
 }
 
-/** How the scene counts diagonal steps. */
+/** How the scene counts diagonal steps: Spycraft 2.0 counts every second diagonal as 10 ft. (p.325) by default. */
 function diagonalRule(scene) {
   const modes = globalThis.CONST?.GRID_DIAGONALS ?? {},
     rule = scene.grid?.diagonals;
-  return [modes.ALTERNATING_1, modes.ALTERNATING_2, modes.EXACT, modes.APPROXIMATE].includes(rule)
-    ? "alternating"
-    : "equal";
+  return modes.EQUIDISTANT !== undefined && rule === modes.EQUIDISTANT ? "equal" : "alternating";
 }
 
-const tokenOf = (scene, actorUuid) => (actorUuid ? scene.tokens.find(t => t.actor?.uuid === actorUuid) : null);
+/**
+ * Resolve one participant's token on a scene: recorded token UUID first, then card speaker token, then a unique or
+ * single controlled token for that actor. Refuses ambiguous multi-token linked actors.
+ */
+function resolveToken(scene, actorUuid, tokenUuid = "", message = null) {
+  if (!actorUuid) return null;
+  if (tokenUuid) {
+    const exact = scene.tokens.find(t => t.uuid === tokenUuid && t.actor?.uuid === actorUuid);
+    if (exact) return exact;
+  }
+  const speakerToken = message?.speaker?.token;
+  if (speakerToken && message?.speaker?.actor && actorUuid.endsWith(`.${message.speaker.actor}`)) {
+    const bySpeaker = scene.tokens.find(t => t.id === speakerToken && t.actor?.uuid === actorUuid);
+    if (bySpeaker) return bySpeaker;
+  }
+  const matches = scene.tokens.filter(t => t.actor?.uuid === actorUuid);
+  if (matches.length <= 1) return matches[0] ?? null;
+  const controlled = matches.filter(t => t.object?.controlled);
+  if (controlled.length === 1) return controlled[0];
+  throw new Refusal(
+    loc`Multiple tokens for ${matches[0].name} are on this scene. Select the participating token first.`
+  );
+}
 
 /** Whether a wall stops the straight path: the canvas's own test on the scene shown, the scene's walls elsewhere. */
 function wallBetween(scene, from, to) {
@@ -101,44 +170,53 @@ function wallStopped(scene, plan) {
 }
 
 /** Everything the plan needs for one card entry on a scene. */
-async function grappleContext(messageUuid, key, sceneUuid) {
+async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) {
   const message = await fromUuid(messageUuid);
   if (!message) throw new Refusal(loc`The grapple card is no longer there.`);
   const who = grappleMoveParticipants(message, key);
   const scene = (sceneUuid ? await fromUuid(sceneUuid) : null) ?? globalThis.canvas?.scene;
   if (!scene) throw new Refusal(loc`Show the grapple's scene before moving tokens.`);
-  const moverToken = tokenOf(scene, who.moverUuid),
-    targetToken = tokenOf(scene, who.targetUuid),
-    carriedTokens = who.carriedUuids.map(uuid => tokenOf(scene, uuid));
+  const moverToken = resolveToken(scene, who.moverUuid, who.moverTokenUuid || tokenOverrides.moverTokenUuid, message),
+    targetToken = resolveToken(scene, who.targetUuid, who.targetTokenUuid || tokenOverrides.targetTokenUuid, message),
+    carriedTokens = who.carriedUuids.map((uuid, i) =>
+      resolveToken(scene, uuid, who.carriedTokenUuids?.[i] || tokenOverrides.carriedTokenUuids?.[i], message)
+    );
   if (!moverToken) throw new Refusal(loc`Place this character's token on the scene shown.`);
   if ((who.targetUuid && !targetToken) || carriedTokens.some(t => !t))
     throw new Refusal(loc`Place the opponent's token on the scene shown.`);
   const involved = new Set([moverToken, targetToken, ...carriedTokens].filter(Boolean).map(t => t.uuid));
   const d = scene.dimensions,
     grid = scene.grid;
+  const moverSystem = moverToken.actor?.system ?? {};
   return {
     message,
     who,
     scene,
+    tokens: {
+      moverTokenUuid: moverToken.uuid,
+      targetTokenUuid: targetToken?.uuid ?? "",
+      carriedTokenUuids: carriedTokens.map(t => t.uuid)
+    },
     input: {
       grid: { type: grid.type, size: grid.size, distance: grid.distance, units: grid.units },
       sceneRect: { x: d.sceneX, y: d.sceneY, width: d.sceneWidth, height: d.sceneHeight },
       mover: snapshot(moverToken),
       target: targetToken ? snapshot(targetToken) : null,
-      carried: carriedTokens.map(snapshot),
-      others: scene.tokens.filter(t => !involved.has(t.uuid)).map(snapshot),
-      speed: combatMovementRules(moverToken.actor?.system ?? {}).speed ?? 0,
-      diagonal: diagonalRule(scene)
+      carried: carriedTokens.map(t => snapshot(t, who.eligibility)),
+      others: scene.tokens.filter(t => !involved.has(t.uuid)).map(t => snapshot(t)),
+      speed: combatMovementRules(moverSystem).speed ?? 0,
+      diagonal: diagonalRule(scene),
+      stanceKey: combatStanceState(moverSystem)?.key ?? ""
     }
   };
 }
 
 /**
  * Plan a grapple movement on a scene from a card entry and the chosen square.
- * @param {object} request { messageUuid, key, kind, dx, dy, sceneUuid }
+ * @param {object} request { messageUuid, key, kind, dx, dy, sceneUuid, moverTokenUuid?, targetTokenUuid?, carriedTokenUuids? }
  */
 export async function planGrappleMove(request) {
-  const context = await grappleContext(request.messageUuid, request.key, request.sceneUuid);
+  const context = await grappleContext(request.messageUuid, request.key, request.sceneUuid, request);
   if (!context.who.kinds.includes(request.kind)) throw new Refusal(loc`Choose a movement this grapple benefit allows.`);
   const plan = grappleMovePlan(request.kind, { ...context.input, dx: Number(request.dx), dy: Number(request.dy) });
   const stopped = wallStopped(context.scene, plan);
@@ -155,15 +233,50 @@ export function grappleMoveLine(plan) {
   return loc`${names} move ${plan.feet} ft. together.`;
 }
 
-/** Move the planned tokens in one update and mark the card entry done. Runs on a client allowed to do both. */
+/** Move the planned tokens in one update and mark the card entry done with its before-image for GC undo. */
 async function applyGrappleMove({ plan, scene, message }, key, user) {
   await scene.updateEmbeddedDocuments(
     "Token",
     plan.moves.map(m => ({ _id: scene.tokens.find(t => t.uuid === m.uuid).id, x: m.to.x, y: m.to.y }))
   );
-  const mark = { kind: plan.kind, dx: plan.dx, dy: plan.dy, userId: user?.id ?? "", at: game.time?.worldTime ?? 0 };
-  if (message.isOwner || game.user?.isGM) await message.update({ [`flags.spycraft2.grappleMoved.${key}`]: mark });
+  const mark = {
+    kind: plan.kind,
+    dx: plan.dx,
+    dy: plan.dy,
+    sceneUuid: scene.uuid,
+    moves: plan.moves.map(m => ({ uuid: m.uuid, name: m.name, from: m.from, to: m.to })),
+    userId: user?.id ?? "",
+    at: game.time?.worldTime ?? 0
+  };
+  await message.update({ [`flags.spycraft2.grappleMoved.${key}`]: mark });
   return mark;
+}
+
+/** Restore tokens moved by a grapple card entry and reopen the entry on the card (GC only). */
+export async function undoGrappleMove(message, key) {
+  try {
+    if (game.user?.isGM !== true) throw new Refusal(loc`Only the GC can undo a grapple movement.`);
+    const mark = record(message).grappleMoved?.[key];
+    if (!mark?.moves?.length || !mark.sceneUuid)
+      throw new Refusal(loc`This grapple movement cannot be undone from the card.`);
+    const scene = await fromUuid(mark.sceneUuid);
+    if (!scene) throw new Refusal(loc`The grapple's scene is no longer available.`);
+    const updates = [];
+    for (const move of mark.moves) {
+      const token = scene.tokens.find(t => t.uuid === move.uuid);
+      if (token && move.from) updates.push({ _id: token.id, x: move.from.x, y: move.from.y });
+    }
+    if (updates.length) await scene.updateEmbeddedDocuments("Token", updates);
+    await message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.grappleMoved.${key}`)]));
+    const names = mark.moves.map(m => esc(m.name)).join(", ");
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker(),
+      content: `<p>${loc`Undid grapple movement: ${names} returned to prior positions.`}</p>`
+    });
+    return true;
+  } catch (error) {
+    return refuseOrThrow(error);
+  }
 }
 
 /** A player may move tokens only from a card whose character the player owns. */
@@ -188,8 +301,8 @@ registerRelay("grappleMove", {
   }
 });
 
-/** Make one planned movement: directly when this user owns every moved token, otherwise through the GC. */
-async function makeGrappleMove(message, key, option) {
+/** Make one planned movement: directly when this user owns every moved token AND the card, otherwise through the GC. */
+async function makeGrappleMove(message, key, option, tokens = {}) {
   const moverUuid = grappleMoveParticipants(message, key).moverUuid;
   const request = {
     messageUuid: message.uuid,
@@ -197,13 +310,15 @@ async function makeGrappleMove(message, key, option) {
     kind: option.kind,
     dx: option.dx,
     dy: option.dy,
-    sceneUuid: canvas.scene?.uuid ?? ""
+    sceneUuid: canvas.scene?.uuid ?? "",
+    ...tokens
   };
   const planned = await planGrappleMove(request);
-  const owned = planned.plan.moves.every(m => planned.scene.tokens.find(t => t.uuid === m.uuid)?.isOwner);
-  if (owned) await applyGrappleMove(planned, key, game.user);
+  const canUpdateCard = message.isOwner === true || game.user?.isGM === true;
+  const ownedTokens = planned.plan.moves.every(m => planned.scene.tokens.find(t => t.uuid === m.uuid)?.isOwner);
+  if (canUpdateCard && ownedTokens) await applyGrappleMove(planned, key, game.user);
   else if (gcAvailable()) await askGC("grappleMove", request);
-  else throw new Refusal(loc`No GC is online to move the opponent's token. Move it by hand.`);
+  else throw new Refusal(loc`No GC is online to record this grapple movement. Move the tokens by hand.`);
   const mover = await fromUuid(moverUuid);
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: mover }),
@@ -216,7 +331,7 @@ async function makeGrappleMove(message, key, option) {
 /*  Choosing the square on the scene             */
 /* -------------------------------------------- */
 
-/** The movement waiting for a square: { message, key, options, lead, kinds, gridSize }. */
+/** The movement waiting for a square: { message, key, options, lead, kind, size, tokens, selectedIndex }. */
 let armed = null;
 let listeners = null;
 /** Tokens sharing the lead token's square, made click-through while it waits so a drag picks the lead: [[token, mode]]. */
@@ -234,7 +349,7 @@ export function disarmGrappleMove() {
   }
   if (listeners) {
     canvas?.stage?.off?.("pointerdown", listeners.click);
-    globalThis.removeEventListener?.("keydown", listeners.key);
+    globalThis.removeEventListener?.("keydown", listeners.key, true);
     listeners = null;
   }
 }
@@ -245,29 +360,34 @@ async function chooseOption(option) {
   if (!current || !option) return null;
   try {
     disarmGrappleMove();
-    return await makeGrappleMove(current.message, current.key, option);
+    return await makeGrappleMove(current.message, current.key, option, current.tokens);
   } catch (error) {
     return refuseOrThrow(error);
   }
 }
 
-function highlight(options, lead, size) {
+function highlight(options, lead, size, selectedIndex = -1) {
   const grid = canvas.interface.grid;
   grid.destroyHighlightLayer(HIGHLIGHT);
   grid.addHighlightLayer(HIGHLIGHT);
-  for (const option of options)
+  for (const [index, option] of options.entries()) {
+    const selected = index === selectedIndex;
     for (let i = 0; i < lead.width; i++)
       for (let j = 0; j < lead.height; j++)
         grid.highlightPosition(HIGHLIGHT, {
           x: option.lead.x + i * size,
           y: option.lead.y + j * size,
-          color: 0x3aa655,
-          border: 0x1f6b33
+          color: selected ? 0xe8a838 : 0x3aa655,
+          border: selected ? 0xffffff : 0x1f6b33
         });
+  }
 }
 
+const isEditableTarget = target =>
+  !!target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
 /**
- * Show the legal squares for one card entry and wait for a drag or click there.
+ * Show the legal squares for one card entry and wait for a drag, click, or keyboard selection (Arrow keys + Enter).
  * @returns {Promise<object[]|null>} the legal plans shown
  */
 export async function armGrappleMove(message, key) {
@@ -275,14 +395,16 @@ export async function armGrappleMove(message, key) {
     disarmGrappleMove();
     if (!globalThis.canvas?.ready || !canvas.scene) throw new Refusal(loc`Show the grapple's scene first.`);
     const context = await grappleContext(message.uuid, key, canvas.scene.uuid);
+    const stanceBlocks = context.who.kinds.map(k => grappleStanceRefusal(k, context.input.stanceKey));
+    if (stanceBlocks.every(Boolean)) throw new Refusal(stanceBlocks[0]);
     const options = grappleMoveOptions(context.who.kinds, context.input, plan => !!wallStopped(context.scene, plan));
     if (!options.length)
       throw new Refusal(loc`No square is open for this grapple movement. The GC moves the tokens by hand.`);
     const kind = context.who.kinds[0],
       lead = grappleLeadToken(kind, context.input),
       size = context.input.grid.size;
-    highlight(options, lead, size);
-    armed = { message, key, options, lead, kind, size };
+    armed = { message, key, options, lead, kind, size, tokens: context.tokens, selectedIndex: 0 };
+    highlight(options, lead, size, armed.selectedIndex);
     if (kind !== "throw") {
       // Grapplers share a square, so the opponent's token may sit on top of the one to drag.
       const own = canvas.tokens.placeables.find(p => p.document.uuid === lead.uuid);
@@ -302,11 +424,32 @@ export async function armGrappleMove(message, key) {
         }
       },
       key: event => {
-        if (event.key === "Escape") disarmGrappleMove();
+        if (!armed) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          disarmGrappleMove();
+          return;
+        }
+        if (isEditableTarget(event.target)) return;
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          armed.selectedIndex = grappleNextOptionIndex(armed.options, armed.selectedIndex, event.key, event.shiftKey);
+          highlight(armed.options, armed.lead, armed.size, armed.selectedIndex);
+          return;
+        }
+        if (event.key === "Enter" || event.key === " ") {
+          const chosen = armed.options[armed.selectedIndex];
+          if (!chosen) return;
+          event.preventDefault();
+          event.stopPropagation();
+          chooseOption(chosen);
+        }
       }
     };
     canvas.stage.on("pointerdown", listeners.click);
-    globalThis.addEventListener?.("keydown", listeners.key);
+    globalThis.addEventListener?.("keydown", listeners.key, true);
     ui.notifications?.info(grappleMoveHint(kind));
     return options;
   } catch (error) {
@@ -329,28 +472,51 @@ export function grappleDragIntercept(token, movement) {
 movementInterceptors.add(grappleDragIntercept);
 globalThis.Hooks?.on?.("canvasTearDown", disarmGrappleMove);
 
-/** Card buttons that show the squares: Step into the square on an opening card, Move, Throw or Escape on a benefits card. */
+/** Card buttons that show the squares (and GC Undo once moved). */
 export const grappleMovementContributor = {
   id: "grappleMovement",
   order: 9602,
-  chatControls({ actor, message, check }) {
+  chatControls({ actor, message, check, user }) {
     if (!actor?.isOwner) return null;
     const done = check.grappleMoved ?? {};
-    if (check.checkKind === "grappleSettle" && check.grappleEnter?.moverUuid === actor.uuid && !done.enter)
-      return [
-        {
-          label: grappleMoveButtonText("enter"),
-          placement: "card",
-          emphasis: "primary",
-          run: () => armGrappleMove(message, "enter")
-        }
-      ];
+    if (check.checkKind === "grappleSettle" && check.grappleEnter?.moverUuid === actor.uuid) {
+      if (!done.enter)
+        return [
+          {
+            label: grappleMoveButtonText("enter"),
+            placement: "card",
+            emphasis: "primary",
+            run: () => armGrappleMove(message, "enter")
+          }
+        ];
+      if (user?.isGM && done.enter.moves?.length)
+        return [
+          {
+            label: grappleUndoButtonText("enter"),
+            placement: "card",
+            run: () => undoGrappleMove(message, "enter")
+          }
+        ];
+      return null;
+    }
     const award = check.checkKind === "grappleBenefits" ? check.grappleBenefits : null;
     if (!award || award.winnerUuid !== actor.uuid) return null;
-    return grappleBenefitMoves(award, done).map(row => ({
+    const controls = grappleBenefitMoves(award, done).map(row => ({
       label: grappleMoveButtonText(row.benefit),
       placement: "card",
       run: () => armGrappleMove(message, `benefit-${row.index}`)
     }));
+    if (user?.isGM) {
+      for (const [index, benefit] of award.benefits.entries()) {
+        if (!GRAPPLE_BENEFIT_MOVES[benefit]) continue;
+        if (done[`benefit-${index}`]?.moves?.length)
+          controls.push({
+            label: grappleUndoButtonText(benefit),
+            placement: "card",
+            run: () => undoGrappleMove(message, `benefit-${index}`)
+          });
+      }
+    }
+    return controls.length ? controls : null;
   }
 };

@@ -43,7 +43,7 @@ import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { grappleCardFacts } from "../rules/grapple-check.mjs";
 import { withUndo } from "./undo.mjs";
-import { measureAttack, measureInto } from "./map.mjs";
+import { actorToken, measureAttack, measureInto, targetedToken } from "./map.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { resolveHazardSave } from "./hazards.mjs";
 import { isLeadGM } from "../writers.mjs";
@@ -800,6 +800,16 @@ const grappleTargeted = () => {
   return targeted.length === 1 ? (targeted[0].actor?.uuid ?? "") : "";
 };
 
+function grappleParticipantTokenUuid(who, { preferTarget = false } = {}) {
+  if (!who) return "";
+  if (who.token?.uuid) return who.token.uuid;
+  if (preferTarget) {
+    const target = targetedToken();
+    if (target?.actor?.uuid === who.uuid && target.document?.uuid) return target.document.uuid;
+  }
+  return actorToken(who)?.document?.uuid ?? "";
+}
+
 /** The conditions a grapple can set or clear on a character the player does not own. */
 const GRAPPLE_CONDITIONS = ["held", "pinned", "sprawled", "prone", "mute", "vulnerable", "flat-footed"];
 
@@ -1195,12 +1205,19 @@ export async function settleGrapple(actor, options = {}) {
   if (tricks.length)
     benefits.push(loc`Your grapple tricks:`, `<ul>${tricks.map(line => `<li>${esc(line)}</li>`).join("")}</ul>`);
   // Winning an opening grapple puts the winner in the opponent's square (p.356); the card offers that step on the map.
+  const opponentActor = input.opponentUuid ? await fromUuid(input.opponentUuid) : null;
   const entered =
     input.opening && outcome.winner === "actor" && input.opponentUuid
       ? {
           actorUuid: actor.uuid,
           checkKind: "grappleSettle",
-          grappleEnter: { version: 1, moverUuid: actor.uuid, targetUuid: input.opponentUuid }
+          grappleEnter: {
+            version: 1,
+            moverUuid: actor.uuid,
+            targetUuid: input.opponentUuid,
+            moverTokenUuid: grappleParticipantTokenUuid(actor),
+            targetTokenUuid: grappleParticipantTokenUuid(opponentActor, { preferTarget: true })
+          }
         }
       : null;
   await post(
@@ -1242,6 +1259,12 @@ export async function settleGrapple(actor, options = {}) {
               version: 1,
               winnerUuid: taken.winner.uuid,
               loserUuid: taken.loser.uuid,
+              winnerTokenUuid: grappleParticipantTokenUuid(taken.winner, {
+                preferTarget: taken.winner.uuid !== actor.uuid
+              }),
+              loserTokenUuid: grappleParticipantTokenUuid(taken.loser, {
+                preferTarget: taken.loser.uuid !== actor.uuid
+              }),
               benefits: taken.chosen,
               eligibility: taken.eligibility
             }
