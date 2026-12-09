@@ -29,7 +29,6 @@ registerActorPrompts({
           { text: "focus", label: loc`Focus / check, if applicable` },
           { number: "opponentResult", label: loc`Opponent’s final result`, step: 1, required: true },
           { check: "opposedConfirmed", label: loc`This is an opposed skill check`, required: true },
-          { check: "opponentFinalConfirmed", label: loc`The GC confirms this opponent’s final result`, agreed: true },
           {
             check: "declaredBeforeRolling",
             label: loc`Declare Master Thief instead of rolling`,
@@ -51,11 +50,6 @@ registerActorPrompts({
           { text: "name", label: loc`Common Item`, required: true },
           { number: "weight", label: loc`Weight in pounds`, min: 0, step: "any", value: 0 },
           raw(`<label>${loc`Description`} <textarea name="description"></textarea></label>`),
-          {
-            check: "commonConfirmed",
-            label: loc`The GC confirms this object qualifies as a Common Item`,
-            agreed: true
-          },
           { check: "fullActionConfirmed", label: loc`Spend the required full action`, required: true }
         ]
       })

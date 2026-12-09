@@ -21,7 +21,7 @@ import { criticalPlan } from "../../rules/criticals.mjs";
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { applyCriticalChoice } from "../../rules/critical-effects.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
-import { criticalPresetContent, criticalOnlyPreset } from "../../documents/actor/outcomes.mjs";
+import { criticalPresetContent } from "../../documents/actor/outcomes.mjs";
 
 registerActorPrompts({
   "outcomes.boostCheck": (actor, { input, check, pools, currentShaken, message, esc }) =>
@@ -251,26 +251,17 @@ registerActorPrompts({
             ? "opponent"
             : applied.kind === "failure" && !applied.lineOfSight
               ? "lineOfSight"
-              : !applied.effectConfirmed
-                ? "effectConfirmed"
-                : !String(applied.effect ?? "").trim()
-                  ? "effect"
-                  : applied.kind === "success" && check.checkKind === "attack" && !applied.beforeDamage
-                    ? "beforeDamage"
-                    : null;
+              : !String(applied.effect ?? "").trim()
+                ? "effect"
+                : applied.kind === "success" && check.checkKind === "attack" && !applied.beforeDamage
+                  ? "beforeDamage"
+                  : null;
         return field ? { reason: plan.reason, field } : plan.reason;
       },
       render: (event, dialog) => {
         critical.form = (dialog?.element ?? event?.target)?.querySelector?.("form") ?? null;
-        // When the GC picks a ready-made effect, its set cost goes with the GC's agreement. A player's box is the
-        // player's own word that the GC agreed, so it is never ticked for them.
         const form = dialog?.element ?? event?.target;
-        const preset = form?.querySelector?.('[name="preset"]'),
-          agreed = form?.querySelector?.('[name="effectConfirmed"]');
-        if (game.user?.isGM)
-          preset?.addEventListener("change", () => {
-            if (agreed && preset.value) agreed.checked = true;
-          });
+        const preset = form?.querySelector?.('[name="preset"]');
         // The base cost shown is the chosen effect's own, so the cost the dialog checks is the one on screen.
         const cost = form?.querySelector?.('[name="baseCost"]');
         const typed = { value: cost?.value ?? "" };
@@ -422,11 +413,6 @@ registerActorPrompts({
           raw(`
         `),
           raw(
-            `<label><input data-sc2-agreed type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${game.user?.isGM ? loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below` : loc`The GC has agreed this effect is possible and its base cost is correct before the automatic modifiers below`}</label>`
-          ),
-          raw(`
-        `),
-          raw(
             message.flags.spycraft2.checkKind === "attack" && check.threatConfirmed
               ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>`
               : ""
@@ -549,7 +535,6 @@ registerActorPrompts({
           },
           { number: "difficultyClass", label: loc`GC-confirmed DC`, step: 1, required: true },
           { text: "device", label: loc`Target device`, required: true },
-          { check: "retryConfirmed", label: loc`The GC confirms this check may be retried`, agreed: true },
           { check: "halfActionConfirmed", label: loc`Spend one half action`, required: true },
           { check: "whackConfirmed", label: loc`Give the target device a whack`, required: true }
         ]

@@ -439,7 +439,6 @@ test("award review rejects malformed balances and edited mission paths without t
     { playerBalance: "" },
     { gcBalance: -1 },
     { gcBalance: 1.5 },
-    { confirmed: false },
     { retainAward: null },
     { resolution: "" }
   ])
@@ -449,10 +448,9 @@ test("award review rejects malformed balances and edited mission paths without t
         playerBalance: 4,
         gcBalance: 6,
         resolution: "Review",
-        confirmed: true,
         ...invalid
       }),
-      /Confirm/
+      /Choose the award/
     );
   a.flags.spycraft2.actionDieAwardReview.transaction.key = "ownership.default";
   await assert.rejects(a.reviewActionDieAward({ confirmed: true }), /saved award source/);

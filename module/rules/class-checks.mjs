@@ -127,14 +127,7 @@ export function hasMasterThief(system) {
 export function masterThiefPlan(
   system,
   cfg,
-  {
-    skillKey = "",
-    focus = "",
-    opponentResult,
-    opposedConfirmed = false,
-    opponentFinalConfirmed = false,
-    declaredBeforeRolling = false
-  } = {}
+  { skillKey = "", focus = "", opponentResult, opposedConfirmed = false, declaredBeforeRolling = false } = {}
 ) {
   if (!hasMasterThief(system)) throw new Refusal(loc`An earned Intruder Master Thief option is required.`);
   if (
@@ -142,10 +135,8 @@ export function masterThiefPlan(
     (system.skillTotals?.[skillKey]?.ranks ?? 0) < 4
   )
     throw new Refusal(loc`Choose an Intruder class skill in which you possess at least four ranks.`);
-  if (opposedConfirmed !== true || opponentFinalConfirmed !== true || declaredBeforeRolling !== true)
-    throw new Refusal(
-      loc`Declare Master Thief instead of rolling an opposed check and confirm the opponent’s final result.`
-    );
+  if (opposedConfirmed !== true || declaredBeforeRolling !== true)
+    throw new Refusal(loc`Declare Master Thief instead of rolling an opposed check.`);
   const opponent = Number(opponentResult),
     total = opponent + 1;
   if (
@@ -281,7 +272,7 @@ export function manualAdjustmentSource(system) {
 export function manualAdjustmentPlan(
   system,
   check,
-  { difficultyClass, device = "", retryConfirmed = false, halfActionConfirmed = false, whackConfirmed = false } = {}
+  { difficultyClass, device = "", halfActionConfirmed = false, whackConfirmed = false } = {}
 ) {
   const source = manualAdjustmentSource(system);
   if (!source || check?.checkKind !== "skill" || !source.skills.includes(check.skillKey))
@@ -295,10 +286,8 @@ export function manualAdjustmentPlan(
     check.successConfirmed !== false
   )
     throw new Refusal(loc`Choose a confirmed failed check before any critical activation, resolution or replacement.`);
-  if (!retryConfirmed || !halfActionConfirmed || !whackConfirmed || !String(device).trim())
-    throw new Refusal(
-      loc`Confirm the check may be retried, spend a half action, and identify the device being whacked.`
-    );
+  if (!halfActionConfirmed || !whackConfirmed || !String(device).trim())
+    throw new Refusal(loc`Spend a half action and identify the device being whacked.`);
   const dc = Number(difficultyClass);
   if (
     !["number", "string"].includes(typeof difficultyClass) ||
