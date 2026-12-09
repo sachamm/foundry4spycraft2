@@ -5,6 +5,7 @@
  */
 import { unarmedWeapon } from "./kick.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const BRAWLING_SUPREMACY = "Brawling Supremacy";
 
@@ -38,11 +39,11 @@ export function brawlingFinalEligible(system, check, checks = []) {
 
 export function brawlingFinalPlan(system, combat, check) {
   if (!system?.activeFeatNames?.includes(BRAWLING_SUPREMACY))
-    throw new Error(loc`Brawling Supremacy has not been earned.`);
+    throw new Refusal(loc`Brawling Supremacy has not been earned.`);
   if (!combat?.started || combat.id !== check?.rollCombat?.id || combat.round !== check.rollCombat.round)
-    throw new Error(loc`Make the Brawling Supremacy final attack in the round of the hits.`);
+    throw new Refusal(loc`Make the Brawling Supremacy final attack in the round of the hits.`);
   if (system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
-    throw new Error(loc`This character cannot take the final attack.`);
+    throw new Refusal(loc`This character cannot take the final attack.`);
   return {
     source: "brawlingSupremacy",
     combatId: combat.id,

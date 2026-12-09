@@ -7,6 +7,7 @@ import { campaignActionDice } from "./campaign-rules.mjs";
 import { loc } from "../i18n.mjs";
 import { favoredGearPoolStatus } from "./favored-gear-session.mjs";
 import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /**
  * The die a bonus pool rolls when spent: Spirited (p.408) raises every player character action die one type, bonus
@@ -21,13 +22,13 @@ const epoch = (periods, key) => String(periods?.[key] ?? "initial");
 export const UNRESTRICTED_POOL_SOURCES = Object.freeze(["masterPlan", "strut", "adrenalineJunkie", "fortunate"]);
 /** Stuntman 8, p.81: one compulsory d10, confined to its STR/DEX check, once per scene. */
 export function difficultSkillBonusPlan(system, result, { dc } = {}) {
-  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
-  if ((classFeatureLevels(system)?.stuntman ?? 0) < 8) throw new Error(loc`This bonus requires Stuntman level 8.`);
+  if (!allowsAdditionalActionDice(system)) throw new Refusal(loc`This companion cannot gain additional action dice.`);
+  if ((classFeatureLevels(system)?.stuntman ?? 0) < 8) throw new Refusal(loc`This bonus requires Stuntman level 8.`);
   if (result?.method !== "roll" || !["str", "dex"].includes(result.ability))
-    throw new Error(loc`This bonus requires a rolled Strength- or Dexterity-based skill check.`);
+    throw new Refusal(loc`This bonus requires a rolled Strength- or Dexterity-based skill check.`);
   const target = Number(dc);
   if (!Number.isSafeInteger(target) || target <= (system.level ?? 0) + 20)
-    throw new Error(loc`The DC must be more than 20 above Career Level.`);
+    throw new Refusal(loc`The DC must be more than 20 above Career Level.`);
   return {
     ...actionDiceGain(system, 10),
     source: "iKnowWhatDoing",
@@ -40,9 +41,9 @@ export function checkBonusPool(
   gain,
   { id, messageUuid, skillKey, ability, periods = system.usagePeriods } = {}
 ) {
-  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
+  if (!allowsAdditionalActionDice(system)) throw new Refusal(loc`This companion cannot gain additional action dice.`);
   if (!/^[A-Za-z0-9_-]+$/.test(id) || !messageUuid || system.bonusActionDice?.[id])
-    throw new Error(loc`A new bonus-pool identifier and its check are required.`);
+    throw new Refusal(loc`A new bonus-pool identifier and its check are required.`);
   return {
     id,
     source: gain.source,
@@ -156,7 +157,7 @@ export function hardKnocksGainPlan(system, check, { kind, careerDie = 4 } = {}) 
     return null;
   const gain = actionDiceGain(system, careerDie),
     value = (system.actionDice?.value ?? 0) + gain.units;
-  if (!Number.isSafeInteger(value)) throw new Error(loc`The bonus action-die balance exceeds a safe whole number.`);
+  if (!Number.isSafeInteger(value)) throw new Refusal(loc`The bonus action-die balance exceeds a safe whole number.`);
   return { ...gain, value, source: "School of Hard Knocks" };
 }
 
@@ -176,11 +177,11 @@ export function transferableCheckBonusPool(system, message, periods = system.usa
 
 /** Schemer 8, p.79: fixed d4 bonus dice, one mission use, lost at scene end. */
 export function masterPlanGainPlan(system) {
-  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
-  if ((classFeatureLevels(system)?.schemer ?? 0) < 8) throw new Error(loc`Master Plan requires Schemer level 8.`);
+  if (!allowsAdditionalActionDice(system)) throw new Refusal(loc`This companion cannot gain additional action dice.`);
+  if ((classFeatureLevels(system)?.schemer ?? 0) < 8) throw new Refusal(loc`Master Plan requires Schemer level 8.`);
   const modifier = system.abilities?.int?.mod;
   if (!Number.isSafeInteger(modifier) || modifier < 1)
-    throw new Error(loc`Master Plan requires a positive current Intelligence modifier to grant bonus dice.`);
+    throw new Refusal(loc`Master Plan requires a positive current Intelligence modifier to grant bonus dice.`);
   return {
     ...actionDiceGain(system, 4, modifier),
     intelligenceModifier: modifier,
@@ -190,7 +191,7 @@ export function masterPlanGainPlan(system) {
   };
 }
 export function masterPlanPool(system, gain, { id, periods = system.usagePeriods } = {}) {
-  if (!allowsAdditionalActionDice(system)) throw new Error(loc`This companion cannot gain additional action dice.`);
+  if (!allowsAdditionalActionDice(system)) throw new Refusal(loc`This companion cannot gain additional action dice.`);
   if (
     typeof id !== "string" ||
     !/^[A-Za-z0-9_-]+$/.test(id) ||
@@ -202,7 +203,7 @@ export function masterPlanPool(system, gain, { id, periods = system.usagePeriods
     ![4, 6].includes(gain.die) ||
     !Number.isFinite(system.worldTime)
   )
-    throw new Error(loc`Review the new Master Plan bonus-die grant and its identifier.`);
+    throw new Refusal(loc`Review the new Master Plan bonus-die grant and its identifier.`);
   return {
     id,
     source: "masterPlan",
@@ -432,7 +433,7 @@ export function actionDicePaymentPlan(system, { count, bonusPoolId = "", periods
         : loc`Shaken IV: no action dice may be spent at all (p.342).`
     };
   if (underminedSpendBlock(system)) return { blocked: true, reason: underminedSpendBlock(system) };
-  if (!Number.isSafeInteger(count) || count < 1) throw new Error(loc`Spend a positive whole number of action dice.`);
+  if (!Number.isSafeInteger(count) || count < 1) throw new Refusal(loc`Spend a positive whole number of action dice.`);
   const funding = actionDiceFundingContext(system, { bonusPoolId, periods });
   if (funding.blocked) return funding;
   if (count > funding.balance)
@@ -449,11 +450,11 @@ export function actionDicePaymentRefund(system, payment) {
     payment.paymentPath !==
       (payment.bonusPoolId ? "system.bonusActionDice." + payment.bonusPoolId + ".remaining" : "system.actionDice.value")
   )
-    throw new Error(loc`Review the original action-die payment source.`);
+    throw new Refusal(loc`Review the original action-die payment source.`);
   const current = payment.bonusPoolId ? system.bonusActionDice?.[payment.bonusPoolId] : null,
     balance = payment.bonusPoolId ? current?.remaining : system.actionDice?.value;
   if (payment.bonusPoolId && actionDicePoolFingerprint(current) !== payment.poolFingerprint)
-    throw new Error(loc`The bonus grant changed; do not refund a different source.`);
+    throw new Refusal(loc`The bonus grant changed; do not refund a different source.`);
   const restored = balance + payment.count;
   if (
     !Number.isSafeInteger(balance) ||
@@ -462,30 +463,30 @@ export function actionDicePaymentRefund(system, payment) {
     restored < 0 ||
     (payment.bonusPoolId && restored > current.granted)
   )
-    throw new Error(loc`The selected action-die balance cannot be safely restored.`);
+    throw new Refusal(loc`The selected action-die balance cannot be safely restored.`);
   return { [payment.paymentPath]: restored };
 }
 
 /** p.189: possessed dice include valid unspent temporary grants, not expired/forfeited balances. */
 export function possessedActionDice(system, { periods = system.usagePeriods } = {}) {
   if (system.actionDieAwardReview?.needsReview || system.actionDiceSettlementReview?.needsReview)
-    throw new Error(loc`Review the interrupted action-die balance before applying The Dice are Hot.`);
+    throw new Refusal(loc`Review the interrupted action-die balance before applying The Dice are Hot.`);
   const ordinary = system.actionDice?.value ?? 0;
   if (!Number.isSafeInteger(ordinary) || ordinary < 0)
-    throw new Error(loc`Review the ordinary action-die count before applying The Dice are Hot.`);
+    throw new Refusal(loc`Review the ordinary action-die count before applying The Dice are Hot.`);
   const sources = [];
   for (const [id, pool] of Object.entries(system.bonusActionDice ?? {})) {
     if (pool?.remaining === 0) continue;
     if (UNRESTRICTED_POOL_SOURCES.includes(pool?.source)) {
       const status = unrestrictedBonusPoolStatus(system, id, { periods });
-      if (status.needsReview) throw new Error(status.reason);
+      if (status.needsReview) throw new Refusal(status.reason);
       if (status.available)
         sources.push({ id, source: pool.source, label: status.label, die: pool.die, count: status.available });
       continue;
     }
     if (pool?.source === "favoredGear") {
       const status = favoredGearPoolStatus({ ...system, usagePeriods: periods }, id);
-      if (status.needsReview) throw new Error(status.reason);
+      if (status.needsReview) throw new Refusal(status.reason);
       if (status.available)
         sources.push({ id, source: pool.source, label: pool.label, die: pool.die, count: status.available });
       continue;
@@ -498,28 +499,28 @@ export function possessedActionDice(system, { periods = system.usagePeriods } = 
         !Number.isSafeInteger(pool.remaining) ||
         pool.remaining < 0
       )
-        throw new Error(loc`Review the compulsory bonus-die balance before applying The Dice are Hot.`);
+        throw new Refusal(loc`Review the compulsory bonus-die balance before applying The Dice are Hot.`);
       if (pool.forfeited || pool.session !== epoch(periods, "session")) continue;
       const message = system.bonusPoolChecks?.[pool.messageUuid],
         check = message?.flags?.spycraft2;
       if (!check)
-        throw new Error(loc`Review the missing check for a compulsory bonus die before applying The Dice are Hot.`);
+        throw new Refusal(loc`Review the missing check for a compulsory bonus die before applying The Dice are Hot.`);
       if (system.actorUuid && check.actorUuid !== system.actorUuid)
-        throw new Error(loc`Review the owner of the compulsory bonus die.`);
+        throw new Refusal(loc`Review the owner of the compulsory bonus die.`);
       if (check.resolved || check.superseded || check.criticalFailure) continue;
       const suspended = drainedTimedBenefitSuppressed(system, "bonusPool", id);
       const status = bonusPoolForCheck(suspended ? { ...system, drainedBenefitPolicy: null } : system, id, message, {
         periods
       });
-      if (!status.available) throw new Error(status.reason);
+      if (!status.available) throw new Refusal(status.reason);
       if (suspended) continue;
       sources.push({ id, source: pool.source, label: pool.label, die: pool.die, count: status.available });
       continue;
     }
-    throw new Error(loc`Review an unrecognized bonus-die balance before applying The Dice are Hot.`);
+    throw new Refusal(loc`Review an unrecognized bonus-die balance before applying The Dice are Hot.`);
   }
   const bonus = sources.reduce((n, s) => n + s.count, 0),
     total = ordinary + bonus;
-  if (!Number.isSafeInteger(total)) throw new Error(loc`The possessed action-die count exceeds a safe whole number.`);
+  if (!Number.isSafeInteger(total)) throw new Refusal(loc`The possessed action-die count exceeds a safe whole number.`);
   return { ordinary, bonus, total, sources };
 }

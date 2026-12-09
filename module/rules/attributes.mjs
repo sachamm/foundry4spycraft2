@@ -7,6 +7,7 @@ import { twoWeaponStyleState } from "./two-weapon-state.mjs";
 import { combatExpertiseState } from "./combat-expertise.mjs";
 import { shakenRules, shakenSkillPenalty } from "./shaken.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Attribute collapse p.15. Negative scores are legal damage results; do not silently clamp to zero. */
 const COLLAPSE = {
   str: {
@@ -89,16 +90,16 @@ export function wisdomCollapseEpisode(
   system,
   { choiceDie, durationDice, sleeping = false, stunned = false, unconscious = false } = {}
 ) {
-  if (!attributeCollapsePlan(system).wisdomEpisode) throw new Error(loc`Wisdom must currently be zero or lower.`);
+  if (!attributeCollapsePlan(system).wisdomEpisode) throw new Refusal(loc`Wisdom must currently be zero or lower.`);
   if (
     ![1, 2].includes(choiceDie) ||
     !Array.isArray(durationDice) ||
     durationDice.length !== 2 ||
     durationDice.some(d => !Number.isSafeInteger(d) || d < 1 || d > 10)
   )
-    throw new Error(loc`Use one d2 and exactly two d10 results.`);
+    throw new Refusal(loc`Use one d2 and exactly two d10 results.`);
   if ([sleeping, stunned, unconscious].some(v => typeof v !== "boolean"))
-    throw new Error(loc`Declare the applicable condition states.`);
+    throw new Refusal(loc`Declare the applicable condition states.`);
   const collapsed = attributeCollapsePlan(system),
     doubleDuration =
       sleeping ||

@@ -6,6 +6,7 @@ import { responseOwnSize } from "./trip.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** p.354 on-foot Bull Rush, chosen-target adjacency exception follows the user-confirmed p.326/p.354 ruling. */
 export function bullRushAttackSkillChecks(key, checks = []) {
   if (key !== "athletics") return checks;
@@ -168,9 +169,9 @@ export function validateBullRushAttackProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "str"))
-    throw Error(loc`The Bull Rush attacker attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Bull Rush attacker attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Bull Rush attack route, current Size/Speed, posture or Initiative Count changed before posting.`
     );
 }

@@ -8,6 +8,7 @@
 import { ammunitionConfiguration } from "./ammunition.mjs";
 import { campaignRules } from "./campaign-rules.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** Bottomless Clip uses the printed stockpile, without changing its saved supply. */
 export const unlimitedAmmunition = (weapon, effects = {}) =>
@@ -43,9 +44,9 @@ export function ammunitionState(weapon = {}) {
 /** The counts after firing. Throws when the weapon holds too few shots. */
 export function spendShotsPlan(state, shots) {
   if (!state?.tracked) return null;
-  if (!whole(shots) || shots < 1) throw new Error(loc`Enter the shots fired as a whole number, 1 or more.`);
+  if (!whole(shots) || shots < 1) throw new Refusal(loc`Enter the shots fired as a whole number, 1 or more.`);
   if (shots > state.loaded)
-    throw new Error(
+    throw new Refusal(
       loc`The weapon holds ${state.loaded} ${countNoun(state.loaded, loc`shot`, loc`shots`)} and this takes ${shots}. Reload first.`
     );
   return { shotsLoaded: state.loaded - shots, shotsSpare: state.spare, shots };
@@ -53,17 +54,17 @@ export function spendShotsPlan(state, shots) {
 
 /** The counts after one Reload action. Throws when there is nothing to load or no room for it. */
 export function reloadPlan(state) {
-  if (!state?.tracked) throw new Error(loc`This weapon has no ammunition code to count shots from.`);
+  if (!state?.tracked) throw new Refusal(loc`This weapon has no ammunition code to count shots from.`);
   const room = state.capacity - state.loaded;
-  if (room < 1) throw new Error(loc`The weapon is already full.`);
-  if (state.spare < 1) throw new Error(loc`No ammunition is left in reserve for this weapon.`);
+  if (room < 1) throw new Refusal(loc`The weapon is already full.`);
+  if (state.spare < 1) throw new Refusal(loc`No ammunition is left in reserve for this weapon.`);
   const moved = Math.min(room, state.spare, state.containerType === "S" ? SINGLE_FED_SHOTS : room);
   return { shotsLoaded: state.loaded + moved, shotsSpare: state.spare - moved, moved };
 }
 
 /** Back to the printed supply: a full weapon and every other load in reserve. */
 export function resupplyPlan(state) {
-  if (!state?.tracked) throw new Error(loc`This weapon has no ammunition code to count shots from.`);
+  if (!state?.tracked) throw new Refusal(loc`This weapon has no ammunition code to count shots from.`);
   return { shotsLoaded: null, shotsSpare: null };
 }
 

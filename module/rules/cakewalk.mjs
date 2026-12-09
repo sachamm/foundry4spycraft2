@@ -1,5 +1,6 @@
 import { SKILLS } from "./tables.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const keys = new Set(SKILLS.map(skill => skill.key));
 export const cakewalkMission = system => String(system.usagePeriods?.mission ?? "initial");
@@ -26,20 +27,20 @@ export function cakewalkSelectionPlan(
   const state = cakewalkSelectionState(system),
     modifier = system.abilities?.int?.mod;
   if (!state.enabled)
-    throw Error(loc`Cakewalk Intel selections apply only to player characters while Cakewalk is active.`);
+    throw new Refusal(loc`Cakewalk Intel selections apply only to player characters while Cakewalk is active.`);
   if (intelPhaseConfirmed !== true)
-    throw Error(loc`Confirm that these skills were chosen during this mission's Intel Phase.`);
-  if (!Number.isSafeInteger(modifier)) throw Error(loc`Review Intelligence before choosing Cakewalk skills.`);
+    throw new Refusal(loc`Confirm that these skills were chosen during this mission's Intel Phase.`);
+  if (!Number.isSafeInteger(modifier)) throw new Refusal(loc`Review Intelligence before choosing Cakewalk skills.`);
   if (
     !Array.isArray(skills) ||
     skills.some(key => !keys.has(key)) ||
     new Set(skills).size !== skills.length ||
     skills.length > Math.max(0, modifier)
   )
-    throw Error(loc`Choose distinct skills, up to the Intelligence modifier (minimum zero).`);
+    throw new Refusal(loc`Choose distinct skills, up to the Intelligence modifier (minimum zero).`);
   if (state.recorded || state.needsReview) {
     if (!isGM || review !== true || !String(note).trim())
-      throw Error(
+      throw new Refusal(
         loc`Cakewalk skills are already logged for this mission. The GC may correct them with a review note.`
       );
   }
