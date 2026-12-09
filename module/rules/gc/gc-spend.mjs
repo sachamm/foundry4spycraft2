@@ -5,6 +5,7 @@
 import { GC_DATA } from "../gc-tables.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { campaignErrorActivationCap } from "../campaign-rules.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 const G = GC_DATA.core.gcDice;
 export const GC_SPENDS = G.spends;
@@ -42,11 +43,11 @@ export function gcDieType(profile) {
  */
 export function planSpend(id, context = {}) {
   const spend = G.spends.find(entry => entry.id === id);
-  if (!spend) throw new Error(loc`Unknown GC action die use.`);
+  if (!spend) throw new Refusal(loc`Unknown GC action die use.`);
   const { npc = null, dramatic = false } = context;
-  if (spend.needsNpc && !npc) throw new Error(loc`Choose the NPC this applies to.`);
+  if (spend.needsNpc && !npc) throw new Refusal(loc`Choose the NPC this applies to.`);
   if (spend.dramaticOnly && !dramatic)
-    throw new Error(loc`This use is only available during a dramatic scene (p.424).`);
+    throw new Refusal(loc`This use is only available during a dramatic scene (p.424).`);
   let cost = spend.cost,
     die = spend.rolls === "d12" ? G.dcBoostDie : spend.rolls === "npc" ? gcDieType(npc) : null,
     notes = [];
@@ -54,7 +55,7 @@ export function planSpend(id, context = {}) {
     case "boostDC": {
       const limit = dramatic ? G.dramaticDcBoostLimit : G.dcBoostLimit;
       if ((context.alreadyBoostedDC ?? 0) >= limit)
-        throw new Error(
+        throw new Refusal(
           loc`Only ${limit} action di${limit === 1 ? "e" : "ce"} may boost one DC ${dramatic ? loc` in a dramatic scene` : ""}.`
         );
       break;
@@ -63,7 +64,7 @@ export function planSpend(id, context = {}) {
       const kind = context.checkKind === "attack" ? "attack" : "skill";
       // p.452: a standard NPC's criticals cannot be activated without treacherous (attacks) or prodigy (skills).
       if (npc.type !== "special" && !(kind === "attack" ? npc.treacherous : npc.prodigy))
-        throw new Error(
+        throw new Refusal(
           loc`A standard NPC needs the ${kind === "attack" ? "treacherous" : "prodigy"} quality before the GC may activate its ${kind === "attack" ? loc`critical hits` : loc`critical successes`} (p.452).`
         );
       cost = whole(context.dice, 1) ? context.dice : 1;
@@ -74,33 +75,33 @@ export function planSpend(id, context = {}) {
       // Comedy of Errors (p.406): a skill error costs at most this many dice to activate.
       const cap = campaignErrorActivationCap();
       if (context.checkKind !== "attack" && cap !== null && cost > cap)
-        throw new Error(
+        throw new Refusal(
           loc`Comedy of Errors: a skill error takes at most ${cap} ${countNoun(cap, loc`action die`, loc`action dice`)} to activate (p.406).`
         );
       break;
     }
     case "promote":
       if (npc.baseType !== "standard" || npc.promoted)
-        throw new Error(loc`Only a standard NPC that is not already promoted can be promoted.`);
+        throw new Refusal(loc`Only a standard NPC that is not already promoted can be promoted.`);
       notes.push(
         loc`Special for the rest of the mission; if defeated, XP is 300 per scene as a ‘full’ special NPC (p.452).`
       );
       break;
     case "saveNpc":
-      if (npc.type !== "special") throw new Error(loc`Only a special NPC can be saved from death or capture.`);
+      if (npc.type !== "special") throw new Refusal(loc`Only a special NPC can be saved from death or capture.`);
       if (dramatic && context.fromDeath !== false)
-        throw new Error(loc`A character who dies in a dramatic scene cannot be saved (p.424).`);
+        throw new Refusal(loc`A character who dies in a dramatic scene cannot be saved (p.424).`);
       cost = Math.max(0, spend.cost - (G.saveDiscount[npc.role] ?? 0));
       notes.push(loc`XP is awarded as if the NPC were defeated; the NPC may not return this mission.`);
       break;
     case "campaignQuality":
       if (!whole(context.qualityCost, 1))
-        throw new Error(loc`This campaign quality lists no die cost, so it cannot be bought mid-mission.`);
+        throw new Refusal(loc`This campaign quality lists no die cost, so it cannot be bought mid-mission.`);
       cost = context.qualityCost;
       notes.push(loc`Stays for the rest of the mission; XP reward unchanged.`);
       break;
     case "dramaticScene":
-      if (dramatic) throw new Error(loc`The current scene is already dramatic.`);
+      if (dramatic) throw new Refusal(loc`The current scene is already dramatic.`);
       notes.push(loc`Does not change the mission XP reward.`);
       break;
     case "event": {
@@ -109,16 +110,16 @@ export function planSpend(id, context = {}) {
         break;
       } // prompted by a Subplot or another rule
       if (!whole(context.eventCost, 1) || context.eventCost > 4)
-        throw new Error(loc`Choose an event intensity from 1 to 4 dice.`);
+        throw new Refusal(loc`Choose an event intensity from 1 to 4 dice.`);
       cost = Math.max(0, context.eventCost - (context.triggered ? 1 : 0));
       break;
     }
     case "knowsNothing":
-      if (npc.role === "mastermind") throw new Error(loc`A mastermind always knows something valuable.`);
+      if (npc.role === "mastermind") throw new Refusal(loc`A mastermind always knows something valuable.`);
       cost = npc.type === "special" || npc.role === "henchman" ? 2 : 1;
       break;
     case "terminalSituation":
-      if (context.inCombat) throw new Error(loc`A Terminal Situation can only be declared outside combat (p.350).`);
+      if (context.inCombat) throw new Refusal(loc`A Terminal Situation can only be declared outside combat (p.350).`);
       notes.push(
         loc`The victim has no way out and an opponent can see them: set unconscious, or wounds to −9, on the sheet.`
       );
@@ -147,7 +148,7 @@ export function actionDieTotal(faces, rolls, { explodeLow = false } = {}) {
   let total = 0,
     used = 0;
   for (const roll of rolls) {
-    if (!whole(roll, 1) || roll > faces) throw new Error(loc`Invalid action die result.`);
+    if (!whole(roll, 1) || roll > faces) throw new Refusal(loc`Invalid action die result.`);
     total += roll;
     used += 1;
     if (!(roll === faces || (explodeLow && roll === 1))) return { total, used, complete: true };

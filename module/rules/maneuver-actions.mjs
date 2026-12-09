@@ -1,5 +1,6 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const MANEUVER_SKILLS = ["acrobatics", "athletics", "drive", "survival", "tactics"];
 export function oneHandManeuverSource(system) {
   return system.activeFeatNames?.includes("One Hand on the Wheel")
@@ -85,6 +86,6 @@ export function oneHandManeuverUseProof(system, evidence, previous = null) {
     use.used > evidence.limit ||
     (previous && JSON.stringify(previous) !== JSON.stringify(use))
   )
-    throw new Error(loc`The reserved free Maneuver use changed before posting.`);
+    throw new Refusal(loc`The reserved free Maneuver use changed before posting.`);
   return structuredClone(use);
 }

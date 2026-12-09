@@ -8,6 +8,7 @@ import { combatStanceState } from "./combat-stance.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const INTENSE_BONUS = 2;
 export const intenseBenefitId = record => `${record?.combatId}:${record?.combatantId}:${record?.startRound}`;
@@ -32,12 +33,12 @@ export function intenseStanceState(system) {
 }
 
 export function intenseStancePlan(system, combat, { confirmed = false } = {}) {
-  if (combatStanceState(system ?? {})?.key !== "intense") throw new Error(loc`Enter Intense Stance first.`);
+  if (combatStanceState(system ?? {})?.key !== "intense") throw new Refusal(loc`Enter Intense Stance first.`);
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex)
-    throw new Error(loc`Declare it during your own Initiative Count in a started combat.`);
-  if (confirmed !== true) throw new Error(loc`Confirm you will make no attack checks for 1 full round.`);
+    throw new Refusal(loc`Declare it during your own Initiative Count in a started combat.`);
+  if (confirmed !== true) throw new Refusal(loc`Confirm you will make no attack checks for 1 full round.`);
   const s = intenseStanceState({ ...system, intenseCombatContext: combat });
-  if (s.holding || s.bonus || s.suspended) throw new Error(loc`Intense Stance is already building or paying off.`);
+  if (s.holding || s.bonus || s.suspended) throw new Refusal(loc`Intense Stance is already building or paying off.`);
   return { version: 1, combatId: combat.id, combatantId: combat.combatantId, startRound: combat.round };
 }
 

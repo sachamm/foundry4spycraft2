@@ -39,7 +39,7 @@ function validateReview(review) {
         review.original.cover.bonus > review.original.cover.grade * 2 ||
         review.original.defense < review.original.cover.bonus))
   )
-    throw Error(loc`Review the saved NPC post-hit Defense decision.`);
+    throw new Refusal(loc`Review the saved NPC post-hit Defense decision.`);
   if (
     review.corrections !== undefined &&
     (!Array.isArray(review.corrections) ||
@@ -55,7 +55,7 @@ function validateReview(review) {
           row.reason.length > 200
       ))
   )
-    throw Error(loc`Review the saved NPC Defense corrections.`);
+    throw new Refusal(loc`Review the saved NPC Defense corrections.`);
   if (
     review.reopenings !== undefined &&
     (!Array.isArray(review.reopenings) ||
@@ -84,10 +84,10 @@ function validateReview(review) {
       !Array.isArray(boost.rolls) ||
       !boost.rolls.length
     )
-      throw Error(loc`Review the NPC Defense dice and their source cards.`);
+      throw new Refusal(loc`Review the NPC Defense dice and their source cards.`);
     const result = actionDieTotal(boost.die, boost.rolls, { explodeLow: true });
     if (!result.complete || result.used !== boost.rolls.length || result.total !== boost.total)
-      throw Error(loc`The saved Defense boost must contain its complete dramatic-scene die.`);
+      throw new Refusal(loc`The saved Defense boost must contain its complete dramatic-scene die.`);
     ids.add(boost.id);
   }
 }
@@ -110,7 +110,7 @@ export function beginNpcHitDefense(
     !Array.isArray(feats) ||
     feats.some(name => typeof name !== "string")
   )
-    throw Error(loc`Only an unresolved hit on the NPC can enter its Defense decision.`);
+    throw new Refusal(loc`Only an unresolved hit on the NPC can enter its Defense decision.`);
   const review = {
     version: 1,
     id,
@@ -138,11 +138,13 @@ export function npcHitDefenseOutcome(review, check) {
     check.resolved ||
     rollEvidence(check) !== review.evidence
   )
-    throw Error(loc`The attack changed during the NPC Defense decision. Review its original result before continuing.`);
+    throw new Refusal(
+      loc`The attack changed during the NPC Defense decision. Review its original result before continuing.`
+    );
   const boost = review.boosts.reduce((sum, row) => sum + row.total, 0),
     base = npcHitBaseDefense(review),
     defense = base + boost;
-  if (!Number.isSafeInteger(defense)) throw Error(loc`The combined NPC Defense exceeds the supported range.`);
+  if (!Number.isSafeInteger(defense)) throw new Refusal(loc`The combined NPC Defense exceeds the supported range.`);
   let result = attackOutcome({
     total: check.effectiveTotal,
     defense,
@@ -153,7 +155,9 @@ export function npcHitDefenseOutcome(review, check) {
     validateCoverAttack(check, check.coverInterception?.record);
     result = coveredAttackOutcome(check.coverInterception.record, { defense });
     if (result.needsCoverReview.length)
-      throw Error(loc`The raised Defense requires additional cover saves. Keep the original damage for GC review.`);
+      throw new Refusal(
+        loc`The raised Defense requires additional cover saves. Keep the original damage for GC review.`
+      );
   }
   const baseDefense = base - (review.original.cover?.bonus ?? 0);
   return {
@@ -194,10 +198,12 @@ export function npcDefenseRerollProof(check, sourceAttackUuid) {
     !sourceAttackUuid ||
     (!previous && !current)
   )
-    throw Error(loc`Resolve the original failed attack and its paid NPC Defense before rerolling.`);
+    throw new Refusal(loc`Resolve the original failed attack and its paid NPC Defense before rerolling.`);
   const feats = current?.feats ?? previous?.feats;
   if (!Array.isArray(feats) || feats.some(name => typeof name !== "string"))
-    throw Error(loc`The original NPC Defense feat snapshot needs GC review before this legacy attack can reroll.`);
+    throw new Refusal(
+      loc`The original NPC Defense feat snapshot needs GC review before this legacy attack can reroll.`
+    );
   const sources = [...(previous?.boost?.sources ?? []), ...(current?.sources ?? [])],
     total = (previous?.boost?.total ?? 0) + (current?.total ?? 0);
   const { gcDefenseBoost: _lastBoost, ...original } = resolution;
@@ -249,7 +255,7 @@ export function npcDefenseRerollOutcome(proof, check) {
         saved.cover.bonus > saved.cover.grade * 2 ||
         saved.defense < saved.cover.bonus))
   )
-    throw Error(loc`Review the original target, Defense and paid dice before resolving this replacement attack.`);
+    throw new Refusal(loc`Review the original target, Defense and paid dice before resolving this replacement attack.`);
   const result = attackOutcome({
     total: check.effectiveTotal,
     defense: saved.defense,
@@ -269,11 +275,11 @@ export function addNpcHitDefenseDie(review, check, boost) {
   const old = review.boosts.find(row => row.id === boost.id);
   if (old) {
     if (JSON.stringify(old) !== JSON.stringify(boost))
-      throw Error(loc`This Defense card conflicts with its saved die.`);
+      throw new Refusal(loc`This Defense card conflicts with its saved die.`);
     return structuredClone(review);
   }
   if (review.state !== "pending" || !before.hit)
-    throw Error(loc`Another Defense die is available only while this attack still hits the NPC.`);
+    throw new Refusal(loc`Another Defense die is available only while this attack still hits the NPC.`);
   const next = { ...structuredClone(review), boosts: [...structuredClone(review.boosts), structuredClone(boost)] };
   validateReview(next);
   npcHitDefenseOutcome(next, check);
@@ -288,12 +294,13 @@ export function addNpcHitDefenseDie(review, check, boost) {
 export function correctNpcHitDefense(review, check, { defense, by, reason } = {}) {
   npcHitDefenseOutcome(review, check);
   if (review.state !== "pending")
-    throw Error(loc`Only a pending Defense decision can be corrected. Reopen or Undo a finalized one.`);
+    throw new Refusal(loc`Only a pending Defense decision can be corrected. Reopen or Undo a finalized one.`);
   const from = npcHitBaseDefense(review),
     text = typeof reason === "string" ? reason.trim() : "";
-  if (!Number.isSafeInteger(defense) || defense < 0) throw Error(loc`Enter the corrected Defense as a whole number.`);
-  if (defense === from) throw Error(loc`The corrected Defense is the same as the current one.`);
-  if (!text) throw Error(loc`Say why the Defense is being corrected.`);
+  if (!Number.isSafeInteger(defense) || defense < 0)
+    throw new Refusal(loc`Enter the corrected Defense as a whole number.`);
+  if (defense === from) throw new Refusal(loc`The corrected Defense is the same as the current one.`);
+  if (!text) throw new Refusal(loc`Say why the Defense is being corrected.`);
   const next = {
     ...structuredClone(review),
     corrections: [...structuredClone(review.corrections ?? []), { from, defense, by, reason: text.slice(0, 200) }]
