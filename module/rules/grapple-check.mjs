@@ -1,6 +1,7 @@
 import { grappleDamagePlan } from "./grapple-damage.mjs";
 import { npcWeaponTraining } from "./npc-weapons.mjs";
 import { grapplerLimit } from "./combat-actions.mjs";
+import { Refusal } from "../error-notices.mjs";
 /**
  * The Grapple action's opposed Athletics (Str) check as a named check (p.357), so grapple feats apply to it:
  * - Prone Stance (Submission Basics, p.188): +1 on skill checks made as part of a Grapple action.
@@ -56,7 +57,9 @@ export function grappleDamageNote(system) {
 export function grappleBenefitDamage(system, id, { proficient, convert = false } = {}) {
   if (!["injure", "throw", "sprawl"].includes(id)) return null;
   if (id === "throw" && convert)
-    throw Error(loc`Throw retains standard unarmed damage; conversion belongs to benefits that explicitly allow it.`);
+    throw new Refusal(
+      loc`Throw retains standard unarmed damage; conversion belongs to benefits that explicitly allow it.`
+    );
   const data = {
     activeFeatNames: [],
     classOptionSelections: [],

@@ -5,6 +5,7 @@
  */
 import { GC_DATA } from "../gc-tables.mjs";
 import { loc } from "../../i18n.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 const F = GC_DATA.core.fluidInitiative;
 const D = GC_DATA.core.dramaticScene;
@@ -19,14 +20,14 @@ const count = value => Number.isSafeInteger(value);
  */
 export function fluidModifier(id, { times = 1, amount = null, weapon = "", intBonus = 0 } = {}) {
   const event = eventById(id);
-  if (!event) throw new Error(loc`Unknown fluid initiative event.`);
-  if (!count(times) || times < 1) throw new Error(loc`Enter how many times the event applies.`);
+  if (!event) throw new Refusal(loc`Unknown fluid initiative event.`);
+  if (!count(times) || times < 1) throw new Refusal(loc`Enter how many times the event applies.`);
   let value;
   if (event.variable === "regroup") value = 5 + Math.max(0, count(intBonus) ? intBonus : 0);
   else if (event.variable === "diversion") {
-    if (!count(amount) || amount < 1 || amount > 8) throw new Error(loc`Enter the rolled 1d4 (or 2d4) Count loss.`);
+    if (!count(amount) || amount < 1 || amount > 8) throw new Refusal(loc`Enter the rolled 1d4 (or 2d4) Count loss.`);
     value = -amount;
-  } else if (event.setCount) throw new Error(loc`A triggered Ready action sets the Count directly.`);
+  } else if (event.setCount) throw new Refusal(loc`A triggered Ready action sets the Count directly.`);
   else value = event.amount * (event.oncePerRound ? 1 : times);
   return {
     id,
@@ -87,28 +88,28 @@ export function thresholds(value) {
 
 /** Delay: lower the Count by 1 per use, at most Initiative bonus + 10 times a round, never below 5. */
 export function delay(countNow, steps, { initiativeBonus = 0, usedThisRound = 0 } = {}) {
-  if (!count(steps) || steps < 1) throw new Error(loc`Enter how many Counts to delay.`);
+  if (!count(steps) || steps < 1) throw new Refusal(loc`Enter how many Counts to delay.`);
   const limit = Math.max(0, initiativeBonus + 10 - usedThisRound);
-  if (steps > limit) throw new Error(loc`Delay can lower your Count by ${limit} more this round.`);
+  if (steps > limit) throw new Refusal(loc`Delay can lower your Count by ${limit} more this round.`);
   if (countNow <= F.delayFloor)
-    throw new Error(
+    throw new Refusal(
       loc`At Count ${countNow}, Delay is unavailable: its minimum Count is ${F.delayFloor}. Choose another action.`
     );
-  if (countNow - steps < F.delayFloor) throw new Error(loc`Delay cannot lower the Count below ${F.delayFloor}.`);
+  if (countNow - steps < F.delayFloor) throw new Refusal(loc`Delay cannot lower the Count below ${F.delayFloor}.`);
   return { count: countNow - steps, used: usedThisRound + steps };
 }
 
 /** Press: Count 25+, once per round, −20 for one extra half action now. */
 export function press(countNow, { pressedThisRound = false } = {}) {
-  if (pressedThisRound) throw new Error(loc`A character may Press only once per round.`);
+  if (pressedThisRound) throw new Refusal(loc`A character may Press only once per round.`);
   if (countNow < F.pressMinimumCount)
-    throw new Error(loc`Press needs an Initiative Count of ${F.pressMinimumCount} or higher.`);
+    throw new Refusal(loc`Press needs an Initiative Count of ${F.pressMinimumCount} or higher.`);
   return { count: countNow - F.pressCost };
 }
 
 /** Ready: when the trigger happens at a lower Count, the character drops to it; otherwise unchanged. */
 export function readyTrigger(countNow, triggerCount) {
-  if (!Number.isFinite(triggerCount)) throw new Error(loc`Enter the Count at which the trigger occurred.`);
+  if (!Number.isFinite(triggerCount)) throw new Refusal(loc`Enter the Count at which the trigger occurred.`);
   return { count: Math.min(countNow, triggerCount) };
 }
 
@@ -138,7 +139,7 @@ export function surpriseRound({ groups, aware = "none", actingGroup = null }) {
     return { occurs: false, winners: [], reason: loc`All groups are aware of each other: no surprise round.` };
   const valid = (groups ?? []).filter(group => group?.id && Number.isFinite(group.result));
   if (valid.length < 2)
-    throw new Error(loc`Enter an opposed Blend/Stealth or Sneak/Hide result for at least two groups.`);
+    throw new Refusal(loc`Enter an opposed Blend/Stealth or Sneak/Hide result for at least two groups.`);
   const best = Math.max(...valid.map(group => group.result)),
     top = valid.filter(group => group.result === best);
   if (top.length > 1)
@@ -149,7 +150,7 @@ export function surpriseRound({ groups, aware = "none", actingGroup = null }) {
       reason: loc`The opposed check is tied: break the tie (p.91) and enter the results again.`
     };
   if (aware === "some") {
-    if (!actingGroup) throw new Error(loc`Choose the group that is trying to conceal itself.`);
+    if (!actingGroup) throw new Refusal(loc`Choose the group that is trying to conceal itself.`);
     return top[0].id === actingGroup
       ? { occurs: true, winners: [actingGroup] }
       : { occurs: false, winners: [], reason: loc`The acting group lost the opposed check: no surprise round.` };
