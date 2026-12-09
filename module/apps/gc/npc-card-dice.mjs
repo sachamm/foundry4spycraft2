@@ -241,7 +241,7 @@ export async function gcActivateThreat(message, actor, options = {}) {
               raw(`<label>${loc`GC-confirmed effect`} <textarea name="effect" required></textarea></label>`),
               { number: "baseCost", label: loc`Base cost in action dice`, min: 1, step: 1, value: 1, required: true }
             ])
-      }<p class="hint">${loc`The GC's action dice pay the final cost after applicable discounts and target-role adjustments. An attack Triumph includes a one-die critical; activate it before rolling damage.`}</p></div>`
+      }<p class="hint">${loc`The GC's action dice pay the final cost after discounts and role changes. An attack Triumph includes a one-die critical; activate it before rolling damage.`}</p></div>`
     });
     if (!input) return null;
   }

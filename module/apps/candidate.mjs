@@ -29,7 +29,7 @@ export async function reviewCandidate(item, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Use the original first-level scores before Candidate. This corrects acquisition history; later increases, temporary bonuses and damage do not allow a new choice.`
+            note: loc`Use the original first-level scores before Candidate. This fixes acquisition history; later raises, temporary bonuses and damage allow no new choice.`
           },
           raw(
             CANDIDATE_KEYS.map(

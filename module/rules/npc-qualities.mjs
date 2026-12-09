@@ -212,7 +212,7 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
       id: "captivating",
       name: loc`Captivating`,
       dc,
-      text: loc`Will DC ${dc} on first meeting each mission, or as a full action once per opponent per scene within CQB Range. Success: lose the next half action. Failure: fixated on the NPC.`,
+      text: loc`Will DC ${dc} on first meeting each mission, or a full action once per foe a scene in CQB Range. Success: lose the next half action. Failure: fixated on the NPC.`,
       page: 446
     });
   if (has("fearsome"))

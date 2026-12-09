@@ -415,7 +415,7 @@ export async function manageTakedown(actor, input = {}) {
         fieldsMarkup([
           {
             check: "confirmed",
-            label: loc`The GC reviewed the event and outcome; new-save amounts already include separately resolved modifiers and any wounds lost. For recovery, no client is still executing the save and posted results were checked.`,
+            label: loc`The GC reviewed the event and outcome; new-save amounts already include other modifiers and wounds lost. For recovery, no one is still rolling the save.`,
             agreed: true
           },
           {

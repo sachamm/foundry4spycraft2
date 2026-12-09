@@ -13,7 +13,7 @@ export async function checkBurrowMaterial(actor) {
     content: optionsMarkup({
       fields: [
         {
-          note: loc`Use the material’s Damage save bonus at one-inch thickness. Strength ${initial.strength} permits a bonus of +${initial.maximumMaterialSave} or less. This checks the rule; it does not move a token or alter the map.`
+          note: loc`Use the material's Damage save bonus at one-inch thickness; Strength ${initial.strength} allows +${initial.maximumMaterialSave} or less. This checks the rule; tokens and map stay as they are.`
         },
         { number: "damageSaveBonus", label: loc`One-inch material Damage save bonus`, step: 1, value: 6 },
         raw(

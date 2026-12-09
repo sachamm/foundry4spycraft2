@@ -73,7 +73,7 @@ export function numericalAdvantagePlan({ own = [], opposition = [], rosterConfir
         " " +
         loc`Copies don't multiply the doubling; an ability already counting someone as 2+ wins.`,
       loc`The counting benefit has no distance or presence rule; a declared zero-count provider may give it to confirmed teammates without joining the roster.`,
-      loc`These totals check numerical-advantage thresholds. Other feat conditions, actions, uses and effects require their own resolution. Joint Action DC stacking is separate.`
+      loc`These totals check numerical-advantage thresholds only. Other feat conditions, actions, uses and effects are settled separately, as is Joint Action DC stacking.`
     ]
   };
 }

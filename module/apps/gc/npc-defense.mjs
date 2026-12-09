@@ -318,8 +318,8 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
     throw Error(loc`Choose this NPC's interrupted Defense delivery.`);
   const recoveryHelp =
       initial.kind === "postHit"
-        ? loc`Use the natural results from this die, including explosions, in their original order. Recovery changes only the saved attack's Defense. It rolls no die and makes no new payment. Review the corresponding GC payment as spent.`
-        : loc`Use the natural results from this one die, including explosions. Saved results must stay in order. No die is rolled and no new payment is made. The boost keeps its original combat round; review the corresponding GC payment as spent.`,
+        ? loc`Use this die's natural results, explosions included, in order. Recovery changes only the saved attack's Defense: no roll, no new payment, the GC payment spent.`
+        : loc`Use the natural results of this one die, explosions included, in order. No die is rolled or paid; the boost keeps its round and the GC payment counts as spent.`,
     recoveryConfirmation =
       initial.kind === "postHit"
         ? loc`The GC confirms the die, saved attack and paid pool`

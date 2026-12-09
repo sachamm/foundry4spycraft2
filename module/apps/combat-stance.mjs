@@ -70,7 +70,7 @@ export function combatStanceContent(actor) {
         note: loc`Furious Stance: at each round's end in this stance, your Initiative Count rises by your melee attacks that round, which the GC's client counts (p.177).`
       },
       {
-        note: loc`Unbeatable Stance: +1 morale bonus to attack checks against an opponent your melee weapons have already damaged this combat; tick it in the attack dialog for the GC to confirm. Lost while you wield a finesse weapon (p.180).`
+        note: loc`Unbeatable Stance: +1 morale to attacks on a foe your melee weapons have damaged this combat (tick it in the attack dialog). Not with a finesse weapon (p.180).`
       },
       {
         note: loc`Shifting Stance: unarmed attacks halve the target's dodge bonus (pick this attacker in its preview); on a threat or critical you may move past it (p.186).`
