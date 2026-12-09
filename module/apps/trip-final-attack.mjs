@@ -147,7 +147,10 @@ export async function takeTripFinalAttack(actor, input = {}) {
         fieldsMarkup([
           raw(`<div class="spycraft2-roll-options">`),
           {
-            note: loc`Use one earned winning Trip opportunity immediately against its original opponent. This final Standard Attack suffers−4 and uses the shared final-attack allowance, including Nauseated. Choose an owned readied weapon and confirm current range, line of sight and action legality.`
+            note:
+              loc`Use an earned Trip opportunity at once on its original foe.` +
+              " " +
+              loc`It's a final Standard Attack at −4 (shared allowance, Nauseated included) with your readied weapon in range and sight.`
           },
           raw(`<label>`),
           raw(loc`Settled critical Trip`),

@@ -250,7 +250,7 @@ export function incomingDefensePlan(system, options = {}) {
         : []),
       ...(state.helpless || coupDeGraceException
         ? [
-            loc`The helpless-target +4 applies only within Melee Range. Coup de Grace normally requires an adjacent helpless opponent and its normal full action/shot; other character options require their exceptions. This check does not resolve the attack.`
+            loc`The helpless-target +4 applies only in Melee Range. Coup de Grace normally needs an adjacent helpless foe and its full action or shot; this doesn't resolve it.`
           ]
         : []),
       ...(system.armorFeatRules?.coupDeGraceRequiresHelpless

@@ -89,7 +89,7 @@ export function tumblePathPlan(
     notes: [
       loc`Tumble: ${tumbleDistanceFeet}/${normalMaximumFeet} counted ft.; DC ${dc} (${baseDC} base +${adjacentDC} additional adjacent squares +${occupiedDC} additional occupied path squares); separate error +${errorIncrease} (Table 2.13, p.109).`,
       ...(sources.length ? [loc`Equilibrium Mastery permits full current Speed instead of Speed−10 (p.194).`] : []),
-      loc`Threat/critical movement: ${threatMaximumFeet}/${criticalMaximumFeet} ft., once resolved. Count each enemy-occupied square once; suppressive-fire squares count as occupied. The GC moves tokens and settles the outcome.`
+      loc`Threat/critical movement: ${threatMaximumFeet}/${criticalMaximumFeet} ft., once resolved. Count each foe-occupied square once; suppressive-fire squares count as occupied. The GC moves tokens.`
     ]
   };
 }

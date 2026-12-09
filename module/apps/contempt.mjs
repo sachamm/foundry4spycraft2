@@ -47,7 +47,10 @@ export async function takeContempt(actor, options = {}) {
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
         {
-          note: loc`Set Single-Shot mode first. No adjustments or other combinations. For combined class declarations, use their own controls; the GC logs the use in both counters.`
+          note:
+            loc`Set Single-Shot mode first. No adjustments or other combinations.` +
+            " " +
+            loc`For combined class declarations, use their own controls and ask the GC to log the use in both counters.`
         }
       ]
     });

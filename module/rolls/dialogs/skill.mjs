@@ -132,7 +132,7 @@ const fieldSections = {
                       label: loc`One Warning (Spirit Moves): Threaten an uninjured target, once per opponent per combat`
                     },
                     {
-                      note: loc`The target must have lost 5 vitality or 1 wound to your attacks. CQB Mastery waives this requirement while you hold a readied ranged weapon. Glint of Madness waives it without requiring a weapon. Use your own Initiative Count.`
+                      note: loc`The target must have lost 5 vitality or 1 wound to your attacks; CQB Mastery (with a readied ranged weapon) or Glint of Madness waives it. Use your own Count.`
                     }
                   ]
                 : [

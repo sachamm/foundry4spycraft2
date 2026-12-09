@@ -525,7 +525,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`The old combined pool records ${status.legacyUsed} uses this session. Confirm which class supplied each use; the allocated total must match. This preserves past use and grants no dice.`
+            note: loc`The old shared pool logs ${status.legacyUsed} uses this session. Confirm which class supplied each use; the total must match. Past use stays and no dice are granted.`
           },
           raw(
             status.sources

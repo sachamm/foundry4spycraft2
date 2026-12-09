@@ -17,7 +17,7 @@ export async function rollDisarm(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Disarm opposed attack check`,
-      intro: loc`This rolls your part of the opposed Standard Attack check. The GC confirms the opponent’s held weapon Size and compares both results. A ranged attempt must be within CQB Range; a melee/unarmed attempt within Reach. A ranged weapon gains no weapon-Size bonus. This action is not a final attack.`,
+      intro: loc`This rolls your side of the opposed Standard Attack; the GC checks the foe's weapon Size. Ranged: in CQB Range, no Size bonus. Melee: in Reach. No final attack.`,
       fields: [
         { select: "weaponId", label: loc`Your readied weapon (or Unarmed Gear entry)`, optionsHtml: raw(choices) },
         { text: "opponentLabel", label: loc`Opponent / weapon`, maxlength: 160 },

@@ -174,7 +174,9 @@ export function balanceSurfacePlan(
             loc`Equilibrium Basics replaces the ordinary two movement checks with one; it does not waive the check or expand permitted movement.`
           ]
         : []),
-      loc`The GC confirms the applicable row at overlapping width boundaries, legal action/movement and other DC modifiers. This plans one check; resolve all required checks and their outcomes separately.`
+      loc`The GC confirms the row at overlapping widths, legal action and movement, and other DC modifiers.` +
+        " " +
+        loc`This plans one check; every check needed is settled separately.`
     ]
   };
 }

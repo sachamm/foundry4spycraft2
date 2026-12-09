@@ -19,7 +19,7 @@ test("Thread the Needle is a staff Standard Attack, no full action or numeric at
   assert.equal(c.attackContext.meleeTrick.attackBonus, 0);
   assert.equal(a.system.actionDice.value, 0);
   assert.match(meleeTrickContent(a), /hit holds the target/);
-  assert.match(c.baseFlavor, /source-specific Held/);
+  assert.match(c.baseFlavor, /applies its Held condition/);
 });
 test("wrong source/family/readiness, nonstandard/ranged/disarm, manual target and conflicting feat trick reject before RNG", async () => {
   for (const patch of [

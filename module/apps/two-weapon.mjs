@@ -100,7 +100,7 @@ export async function declareTwoWeapon(actor, options = {}) {
     try {
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: loc`Two-weapon declaration: ${record.extraAttacks} ${countNoun(record.extraAttacks, loc`final Standard Attack`, loc`final Standard Attacks`)}, using the least-used of the two declared weapons (choose in a tie). Attack/skill penalty −${record.penalty} until the start of own Count in round ${record.dueRound}.${state.handgunSkillWaiver ? loc` Both Guns Blazing waives the two-weapon skill penalty and the penalty on handgun attacks.` : ""} Main tracks the granted final attacks; confirm normal action requirements and least-used weapon at the table.`,
+        content: loc`Two weapons: ${record.extraAttacks} ${countNoun(record.extraAttacks, loc`final Standard Attack`, loc`final Standard Attacks`)}, with the less-used declared weapon (your pick on a tie). Attack/skill −${record.penalty} until your Count in round ${record.dueRound}.${state.handgunSkillWaiver ? loc` Both Guns Blazing waives the two-weapon skill penalty and the penalty on handgun attacks.` : ""} Main counts the attacks.`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,

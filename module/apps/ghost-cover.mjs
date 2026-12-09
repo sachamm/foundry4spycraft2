@@ -56,7 +56,7 @@ export function ghostCoverContent(opponent) {
       agreed: true
     },
     {
-      note: loc`This preview does not change hidden state, resolve the attack or automatically hide at round end. Hidden-attacker flanking, enemy unawareness and other targeting effects still need their normal declarations.`
+      note: loc`This preview doesn't change hidden state, resolve the attack or hide at round end. Hidden-attacker flanking and other effects need their usual declarations.`
     },
     raw(`</details>`)
   ]);

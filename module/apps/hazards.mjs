@@ -409,7 +409,7 @@ export async function exposeToContagion(actor, options = {}) {
           { number: "doses", label: loc`Doses`, min: 1, step: 1, value: 1 },
           raw(`<p class="hint">`),
           raw(
-            loc`The onset time is rolled now. When it has passed, roll the Fortitude save from the sheet. Extra doses of a contagion already at work lower its saves by 1 each (p.335).`
+            loc`The onset time is rolled now. Once it passes, roll the Fortitude save from the sheet. Each extra dose of a working contagion lowers its saves by 1 (p.335).`
           ),
           raw(`</p>`)
         ]

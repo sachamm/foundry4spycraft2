@@ -190,7 +190,7 @@ export async function checkIncomingDefense(actor, known = {}) {
       agreed: true
     },
     {
-      note: loc`Use 0 without a human shield. The GC determines which component remains after grade reductions. A Counter-Terrorist level 4+ halves only this component with Safe Attack; other cover and penetration remain separate.`
+      note: loc`Use 0 without a human shield. The GC decides what remains after grade reductions. Counter-Terrorist 4+ with Safe Attack halves only this part.`
     },
     raw(`</fieldset>`)
   ]);

@@ -1636,7 +1636,7 @@ export const ActorAbilities = Base =>
             guard();
             await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor: this }),
-              content: loc`${esc(source.name)}: ${plan.count} Tier II ${esc(plan.template)} assistants in ${esc(plan.city)}; non-combat help at the GC’s discretion until the end of the following scene, subject to their withdrawal conditions.${plan.kitGrade ? loc` Required-kit checks assume one appropriate grade I kit.` : ""} One mission use spent; no action die spent.`,
+              content: loc`${esc(source.name)}: ${plan.count} Tier II ${esc(plan.template)} assistants in ${esc(plan.city)}; non-combat help as the GC allows until the next scene ends, unless they withdraw.${plan.kitGrade ? loc` Required-kit checks assume one appropriate grade I kit.` : ""} One mission use; no action die.`,
               flags: {
                 spycraft2: {
                   actorUuid: this.uuid,
