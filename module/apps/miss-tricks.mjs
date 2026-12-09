@@ -38,7 +38,7 @@ export async function takeMissTrick(actor, options = {}) {
       );
     input = await formDialog({
       title: loc`Immediate miss trick: Double Twirl / Remiss`,
-      intro: loc`A resolved Standard Attack miss without an error permits one immediate final attack with the same weapon against the same opponent. This uses the shared final-attack allowance; it does not spend an action die.`,
+      intro: loc`A Standard Attack miss with no error allows one final attack at once, same weapon and foe. It uses the shared final-attack allowance, not an action die.`,
       fields: [
         {
           select: "messageId",

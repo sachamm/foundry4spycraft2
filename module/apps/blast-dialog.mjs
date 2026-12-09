@@ -72,7 +72,7 @@ export function blastGeometryFields() {
     },
     raw(`<p class="hint">`),
     raw(
-      loc`Blast travels in straight lines and stops at cover that passes its Damage save. A confined space adds 2d6 per increment cut off; a character smothering it removes their Constitution first (p.343). Each character then saves.`
+      loc`Blast runs in straight lines and stops at cover that makes its Damage save. A confined space adds 2d6 per lost increment; a smothering body subtracts its Con.`
     ),
     raw(`</p>`)
   ]);

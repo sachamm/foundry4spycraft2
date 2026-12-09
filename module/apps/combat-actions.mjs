@@ -1076,7 +1076,7 @@ export async function settleGrapple(actor, options = {}) {
             `<label>${loc`Opponent check card`} <select name="opponentCardUuid"><option value="">${loc`Enter result below`}</option>${cards.theirs.map(cardOption).join("")}</select></label>`
           ),
           {
-            note: loc`Both sides roll Athletics (Str); the Grasp tag and the Armor Check Penalty tag apply. The bigger character adds +4 for each Size category of difference (p.356). Enter the two results.`
+            note: loc`Both roll Athletics (Str) with the Grasp and Armor Check Penalty tags; the bigger one adds +4 per Size category of difference (p.356). Enter both results.`
           },
           raw(`<p class="hint">`),
           raw(recentResultsHint()),

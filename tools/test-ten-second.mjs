@@ -170,7 +170,7 @@ test("declared result records a natural-20 threat, lifts the cap and charges its
   assert.equal(checkCandidates(c).threat, true);
   assert.equal(a.system.resourceUses.tenSecondSolution.used, 1);
   assert.equal(a.system.actionDice.value, 1);
-  assert.match(m.flavor, /outside Complex Tasks/);
+  assert.match(m.flavor, /standalone Intelligence skill or Knowledge check/);
   assert.equal(await a.rollCheck("1d20 + @total", { total: 8 }, opts), null);
   session = "next";
   assert.ok(await a.rollCheck("1d20 + @total", { total: 8 }, opts));

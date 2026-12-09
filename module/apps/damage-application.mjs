@@ -3105,7 +3105,7 @@ rollPipeline.register({
       ? globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2?.attackContext?.calledShot
       : null;
     const assumes = called
-      ? loc`Applies the rolled damage as the card shows it: a Called Shot ignores the target's armor DR (p.355), other DR still counts, and no further boost. To change any of that, use Apply damage to a target.`
+      ? loc`Applies the damage as shown: a Called Shot ignores the target's armor DR (p.355), other DR counts, no more boosts. To change that, use Apply damage to a target.`
       : loc`Applies the rolled damage as the card shows it, with the target's armor and no further boost. To change any of that, use Apply damage to a target.`;
     if (
       targeted.length > 1 &&
@@ -3218,7 +3218,7 @@ export async function reviewTargetDamageDialog(message) {
     rejectClose: false,
     content: fieldsMarkup([
       {
-        note: loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`
+        note: loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice; release only if none happened. Saved Undo data can restore.`
       },
       raw(components ? `<ul>${components}</ul>` : ""),
       {

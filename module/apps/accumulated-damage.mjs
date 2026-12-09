@@ -11,7 +11,7 @@ export async function checkAccumulatedDamage(actor) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
   const input = await formDialog({
     title: loc`Stress/subdual thresholds`,
-    intro: loc`Check one new damage event using the GC-confirmed existing total and damage remaining after all defenses. Stress ignores all DR; subdual doubles applicable DR. Apply resistance and other defenses separately before entering damage.`,
+    intro: loc`Check one new damage event against the GC's existing total and damage left after defenses. Stress ignores DR; subdual doubles it. Apply resistances first.`,
     fields: [
       {
         select: "kind",

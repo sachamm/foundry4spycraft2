@@ -8,7 +8,7 @@ export function bullRushDefenseContent(key) {
     raw(loc`Resist Bull Rush (ordinary on-foot target)`),
     raw(`</summary>`),
     {
-      note: loc`Choose Resist Bull Rush above: Athletics/STR, Armor Check Penalty and action error+0. The larger character gains +4 per Size category; earned Still Standing adds +4 unnamed. This response is for the chosen target with both characters on foot.`
+      note: loc`Choose Resist Bull Rush above: Athletics/STR, Armor Check Penalty, error +0. The larger gets +4 per Size category; Still Standing adds +4. Both must be on foot.`
     },
     { text: "bullRushOpponentName", label: loc`Rushing opponent`, maxlength: 200 },
     {
