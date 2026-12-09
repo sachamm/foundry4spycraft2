@@ -17,7 +17,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Once per session, set one opposed Intruder class-skill result to the opponent’s final result +1. Requires at least four ranks in that skill. No die is rolled, so no action-die boost applies. This result cannot be an error or threat.`
+            note: loc`Once a session, set an opposed Intruder class-skill result to the opponent's final +1 (needs 4+ ranks). No die is rolled: no boost, error or threat.`
           },
           {
             select: "skillKey",
@@ -46,7 +46,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Use one Improvisation mission use to make a Common Item from materials at hand. No Gear check, Reserve Item or action die is spent. The full action is resolved at the table.`
+            note: loc`Use one Improvisation mission use to make a Common Item from what's at hand: no Gear check, Reserve Item or action die. The full action is played at the table.`
           },
           { text: "name", label: loc`Common Item`, required: true },
           { number: "weight", label: loc`Weight in pounds`, min: 0, step: "any", value: 0 },
@@ -98,7 +98,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Big Stick: mission weapon` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Set the mission Caliber in the reserve first, then give the weapon its Weapon pick. Big Stick lets one pick be one Caliber higher (at Caliber V, extra upgrades instead); it adds no pick.`}</p><label>${loc`Weapon`} <select name="itemId">${actor.items
+      content: `<div class="spycraft2-roll-options"><p>${loc`Set the mission Caliber in the reserve, then give the weapon its pick. Big Stick raises one pick a Caliber (extra upgrades at Caliber V); it adds no pick.`}</p><label>${loc`Weapon`} <select name="itemId">${actor.items
         .filter(i => i.type === "weapon")
         .map(item => `<option value="${item.id}">${loc`${esc(item.name)} (Caliber ${item.system.caliber})`}</option>`)
         .join(
@@ -112,7 +112,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Import the desired armor first, leaving its acquisition fields unassigned. Armor Use grants one piece within your earned grade, once per mission, without spending a mission pick. Existing selections cannot be replaced by deleting their item.`
+            note: loc`Import the armor first, acquisition fields blank. Armor Use grants one piece of your earned grade once a mission, without a pick; deleting an item frees none.`
           },
           {
             select: "itemId",
@@ -137,7 +137,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Spend one action die on a Gear check to turn up an improvised weapon no more than 4 squares away (pp.346–347). Improvised Weapon Basics adds +3. The GC describes the object and its exact location. Choose weapon statistics from your final result's Table 5.12 row or a lower row.`
+            note: loc`Spend an action die on a Gear check to find an improvised weapon within 4 squares (pp.346–347; Improvised Weapon Basics +3); use your Table 5.12 row or lower.`
           },
           { check: "nonBarrenConfirmed", label: loc`This location is not barren`, required: true },
           raw(

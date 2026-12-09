@@ -89,7 +89,7 @@ registerActorPrompts({
             agreed: true
           },
           {
-            note: loc`Direction 1 points to the top of the scene; 2–8 proceed clockwise. This involuntary movement does not count against allowed movement. The GC resolves the position, walls and hazards; recording a roll alone does not move a token.`
+            note: loc`Direction 1 is the top of the scene, 2–8 clockwise; this move uses no allowed movement. The roll moves no token: the GC places it around walls and hazards.`
           }
         ]
       })
@@ -113,7 +113,7 @@ registerActorPrompts({
             agreed: true
           },
           {
-            note: loc`The selected token moves exactly five feet in the frozen direction without spending allowed movement. Other grids and unresolved paths use manual reposition confirmation.`
+            note: loc`The token moves exactly 5 ft. in the rolled direction without using allowed movement. On other grids or open paths, confirm the move by hand.`
           }
         ]
       })
@@ -189,7 +189,7 @@ registerActorPrompts({
             agreed: true
           },
           {
-            note: loc`A second fatigue replaces Fatigued with Exhausted. Fatigue or exhaustion received while already Exhausted causes unconsciousness (pp.340–342). No action die is spent.`
+            note: loc`A second fatigue turns Fatigued into Exhausted; any more while Exhausted knocks you unconscious (pp.340–342). No action die is spent.`
           }
         ]
       })
@@ -207,7 +207,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Each applicable new cause receives a frozen 2d4-hour sleep requirement. The GC decides whether another application can affect an already unconscious character (p.340). Existing rolled requirements remain in force.`
+            note: loc`Each new cause sets a fixed 2d4-hour sleep. Requirements already rolled stand; the GC decides if another dose affects a character already unconscious (p.340).`
           },
           raw(
             newCauses
@@ -273,7 +273,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`The GC determines a new Frenzied/Terrified episode with equal probability every 2d10 minutes while Wisdom is zero or lower. This records the roll; the GC applies the condition and tracks the next episode.`
+            note: loc`While Wisdom is 0 or less, the GC rolls a new Frenzied or Terrified episode (even odds) every 2d10 minutes. This records the roll; the GC applies the condition.`
           },
           { check: "sleeping", label: loc`Currently asleep` },
           { check: "stunned", label: loc`Currently stunned` },
