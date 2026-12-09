@@ -2498,7 +2498,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
   }
 });
 
-test("the distinct Resist Trip response keeps opponent, Size and legality confirmation reachable", async ({ page }) => {
+test("the distinct Resist Trip response keeps opponent, adjacency and Size controls reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2591,9 +2591,7 @@ test("earned Still Standing shows a Fortitude-only attack-takedown purpose and G
   }
 });
 
-test("the on-foot Bull Rush response keeps named opponent, contact, Size and legality controls reachable", async ({
-  page
-}) => {
+test("the on-foot Bull Rush response keeps named opponent, on-foot and Size controls reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2614,8 +2612,8 @@ test("the on-foot Bull Rush response keeps named opponent, contact, Size and leg
     await page.locator("[name=bullRushOpponentName]").fill("Rushing opponent");
     await page.locator("[name=bullRushSizeDifference]").fill("1");
     await page.locator("[name=bullRushOnFootConfirmed]").check();
-    await page.locator("[name=bullRushContactConfirmed]").check();
-    await page.locator("[name=bullRushIncomingConfirmed]").check();
+    for (const name of ["bullRushContactConfirmed", "bullRushIncomingConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await expect(page.locator("body")).toContainText("Both must be on foot");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
@@ -2626,9 +2624,7 @@ test("the on-foot Bull Rush response keeps named opponent, contact, Size and leg
   }
 });
 
-test("the reachable on-foot Bull Rush attack keeps route, full-action and contact confirmations reachable", async ({
-  page
-}) => {
+test("the reachable on-foot Bull Rush attack keeps its on-foot confirmation reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2649,13 +2645,13 @@ test("the reachable on-foot Bull Rush attack keeps route, full-action and contac
     await page.locator("[name=bullRushAttackOpponentName]").fill("Non-threatening target");
     await page.locator("[name=bullRushAttackSizeDifference]").fill("1");
     await page.locator("[name=bullRushAttackDistanceFeet]").fill("30");
+    await page.locator("[name=bullRushAttackOnFootConfirmed]").check();
     for (const name of [
-      "bullRushAttackOnFootConfirmed",
       "bullRushAttackRouteConfirmed",
       "bullRushAttackContactConfirmed",
       "bullRushAttackFullActionConfirmed"
     ])
-      await page.locator("[name=" + name + "]").check();
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await expect(page.locator("body")).toContainText("its adjacency won't stop you");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
@@ -2666,7 +2662,7 @@ test("the reachable on-foot Bull Rush attack keeps route, full-action and contac
   }
 });
 
-test("all four conveyance Bull Rush profiles keep current Size/allowance and control confirmations reachable", async ({
+test("all four conveyance Bull Rush profiles keep current Size, allowance and full-action controls reachable", async ({
   page
 }) => {
   const previous = content;
@@ -2695,8 +2691,9 @@ test("all four conveyance Bull Rush profiles keep current Size/allowance and con
       await page.locator("[name=conveyanceBullRushAllowanceFeet]").fill("50");
       await page.locator("[name=conveyanceBullRushDistanceFeet]").fill("50");
       await page.locator("[name=conveyanceBullRushTargetThreatening]").check();
-      for (const suffix of ["Control", "Stats", "Route", "Contact", "FullAction"])
-        await page.locator("[name=conveyanceBullRush" + suffix + "Confirmed]").check();
+      await page.locator("[name=conveyanceBullRushFullActionConfirmed]").check();
+      for (const suffix of ["Control", "Stats", "Route", "Contact"])
+        await expect(page.locator("[name=conveyanceBullRush" + suffix + "Confirmed]")).toHaveCount(0);
       await expect(page.locator("body")).toContainText("with no Armor Check Penalty");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
@@ -3027,7 +3024,7 @@ test("combat stance and fixed Punishing damage dialogs keep confirmation reachab
   }
 });
 
-test("paired Feint outcome control keeps both receipts and opposed/tie confirmations reachable at768px", async ({
+test("paired Feint outcome control keeps both receipts and the opposed confirmation reachable at 768px", async ({
   page
 }) => {
   const previous = content,
@@ -3039,10 +3036,9 @@ test("paired Feint outcome control keeps both receipts and opposed/tie confirmat
     await render(page, 768);
     for (const name of ["actingMessage", "defendingMessage"])
       await expect(page.locator(`[name=${name}]`)).toHaveCount(1);
-    for (const name of ["opposedConfirmed"]) {
-      await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
-      await page.locator(`[name=${name}]`).check();
-    }
+    await page.locator("[name=opposedConfirmed]").scrollIntoViewIfNeeded();
+    await page.locator("[name=opposedConfirmed]").check();
+    await expect(page.locator("[name=tieResolvedConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -4476,10 +4472,8 @@ for (const height of [768, 1000])
         await page.locator("[name=tripAttackSizeDifference]").fill("-1");
         await expect(page.locator("[name=check] option[value=trip]")).toHaveCount(1);
         await expect(page.locator("[name=check] option[value=resist-trip]")).toHaveCount(1);
-        for (const key of ["tripAttackAdjacent"]) {
-          await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-          await page.locator("[name=" + key + "]").check();
-        }
+        await page.locator("[name=tripAttackAdjacent]").scrollIntoViewIfNeeded();
+        await page.locator("[name=tripAttackAdjacent]").check();
         await expect(page.locator("body")).toContainText("armor check penalty, error +1");
         await page.locator("#confirm").scrollIntoViewIfNeeded();
         const r = await page.locator("#confirm").boundingBox();
@@ -4492,7 +4486,7 @@ for (const height of [768, 1000])
     }
   );
 
-test("incoming Trip response retains independent defender confirmations alongside expanded attacking Trip controls", async ({
+test("incoming Trip response keeps the defender controls alongside expanded attacking Trip controls", async ({
   page
 }) => {
   const previous = content,
@@ -4515,11 +4509,10 @@ test("incoming Trip response retains independent defender confirmations alongsid
     await expect(page.locator("[name=tripAttackSizeDifference]")).toHaveCount(1);
     await page.locator("[name=tripOpponentName]").fill("Incoming Trip opponent");
     await page.locator("[name=tripSizeDifference]").fill("0");
-    for (const key of ["tripAdjacent"]) {
-      await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-      await page.locator("[name=" + key + "]").check();
-    }
-    await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).toHaveCount(0);
+    await page.locator("[name=tripAdjacent]").scrollIntoViewIfNeeded();
+    await page.locator("[name=tripAdjacent]").check();
+    for (const name of ["tripAttackHalfActionConfirmed", "tripAttackParticipantsConfirmed", "tripIncomingConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);

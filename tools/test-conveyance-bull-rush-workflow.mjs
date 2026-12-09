@@ -44,10 +44,6 @@ const clock = () => ({ id: "combat", started: true, round: 1, turn: 0, ownTurnIn
     conveyanceBullRushTargetThreatening: true,
     conveyanceBullRushOtherThreatAdjacency: false,
     conveyanceBullRushPassesOtherThreat: false,
-    conveyanceBullRushControlConfirmed: true,
-    conveyanceBullRushStatsConfirmed: true,
-    conveyanceBullRushRouteConfirmed: true,
-    conveyanceBullRushContactConfirmed: true,
     conveyanceBullRushFullActionConfirmed: true,
     conveyanceBullRushCombat: clock(),
     ...patch
@@ -202,8 +198,8 @@ test("Actor exposes all four profiles, parses conveyance facts, derives Size and
   for (const patch of [
     { conveyanceBullRushAllowanceFeet: "" },
     { conveyanceBullRushDistanceFeet: "51" },
-    { conveyanceBullRushControlConfirmed: false },
-    { conveyanceBullRushStatsConfirmed: "true" }
+    { conveyanceBullRushFullActionConfirmed: false },
+    { conveyanceBullRushFullActionConfirmed: "true" }
   ]) {
     const n = posts.length;
     await a.rollSkill("drive", null, { check: "conveyance-bull-rush", ...input(patch) });
@@ -211,7 +207,7 @@ test("Actor exposes all four profiles, parses conveyance facts, derives Size and
   }
 });
 test("RNG current Count, conveyance facts/focus and operator condition drift rejects without posting", async () => {
-  for (const change of ["round", "size", "allowance", "focus", "control", "condition"]) {
+  for (const change of ["round", "size", "allowance", "focus", "fullAction", "condition"]) {
     liveClock = clock();
     const a = new SpycraftActor(),
       request = { check: "conveyance-bull-rush", ...input() };
@@ -221,7 +217,7 @@ test("RNG current Count, conveyance facts/focus and operator condition drift rej
       if (change === "size") request.conveyanceBullRushSize = "Huge";
       if (change === "allowance") request.conveyanceBullRushAllowanceFeet = 60;
       if (change === "focus") request.focus = "Aircraft";
-      if (change === "control") request.conveyanceBullRushControlConfirmed = false;
+      if (change === "fullAction") request.conveyanceBullRushFullActionConfirmed = false;
       if (change === "condition") a.system.conditionContext.prone = true;
     };
     await assert.rejects(a.rollSkill("drive", null, request), /changed/);
