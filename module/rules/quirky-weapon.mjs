@@ -3,6 +3,7 @@ import { weaponSourceIdentity, ownedWeaponTraining } from "./weapon-training.mjs
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export function quirkyWeaponPlan(
   weapon,
   {
@@ -24,7 +25,9 @@ export function validateQuirkyWeaponProof(actor, proof, context = {}) {
       : (weapon.untrainedPenalty ?? -4),
     current = quirkyWeaponPlan(weapon, { trained, operatingProficiency, untrainedPenalty });
   if (stable(current) !== stable(proof))
-    throw Error(loc`The Quirky weapon source, operating proficiency or base untrained penalty changed before posting.`);
+    throw new Refusal(
+      loc`The Quirky weapon source, operating proficiency or base untrained penalty changed before posting.`
+    );
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

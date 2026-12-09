@@ -1,6 +1,7 @@
 import { deletionEntry } from "./record-patch.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const reserveValue = (actor, path) => path.split(".").reduce((o, key) => o?.[key], actor);
 export function getReserveReview(actor) {
   const stored = actor.flags?.spycraft2?.reserveTransactionReview,
@@ -38,7 +39,7 @@ export function reserveTransaction(actor, plan, before, attempt, beforeUse) {
       f => !Number.isSafeInteger(f.before) || f.before < 0 || !Number.isSafeInteger(f.reserved) || f.reserved < 0
     )
   )
-    throw new Error(loc`Review the whole-number Reserve balances before reserving another acquisition.`);
+    throw new Refusal(loc`Review the whole-number Reserve balances before reserving another acquisition.`);
   const abilityId = plan.abilityId ?? plan.requestAbility;
   return {
     id: attempt.id,
@@ -83,19 +84,19 @@ export function reserveRollbackPatch(actor, event) {
     actor.system.missionReserves?.epoch !== event.epoch ||
     !same(actor.system.missionReserves.attempts?.[event.id], event.attempt)
   )
-    throw new Error(loc`The reserved acquisition changed. Review its sources before restoring it.`);
+    throw new Refusal(loc`The reserved acquisition changed. Review its sources before restoring it.`);
   const patch = {};
   for (const f of event.fields) {
     const current = reserveValue(actor, f.path),
       value = current + f.before - f.reserved;
     if (!Number.isSafeInteger(current) || !Number.isSafeInteger(value) || value < 0)
-      throw new Error(loc`The Reserve balance needs GC review.`);
+      throw new Refusal(loc`The Reserve balance needs GC review.`);
     patch[f.path] = value;
   }
   if (event.ability) {
     const a = event.ability;
     if (!same(actor.system.resourceUses?.[a.id], a.reserved))
-      throw new Error(loc`The Request ability use changed. Preserve it for GC review.`);
+      throw new Refusal(loc`The Request ability use changed. Preserve it for GC review.`);
     if (a.before.present) {
       patch[`system.resourceUses.${a.id}`] = a.before.value;
       if (a.before.value && typeof a.before.value === "object")

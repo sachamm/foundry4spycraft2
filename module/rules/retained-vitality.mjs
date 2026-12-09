@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const removedVitalityKey = (careerLevel, classId, die) =>
   encodeURIComponent(`${careerLevel}:${classId}:d${die}`).replaceAll(".", "%2E");
@@ -15,7 +16,7 @@ export function removedVitalityRecord(entry, careerLevel, die, id, at) {
     entry.vitality > die ||
     !entry.classId
   )
-    throw Error(loc`Review the class and raw vitality before removing this career level.`);
+    throw new Refusal(loc`Review the class and raw vitality before removing this career level.`);
   return {
     version: 1,
     id,
@@ -48,7 +49,7 @@ export function retainedVitality(records, careerLevel, classId, die) {
       matching.vitality < 0 ||
       matching.vitality > die
     )
-      throw Error(loc`The retained vitality source is invalid. The GC must review its history.`);
+      throw new Refusal(loc`The retained vitality source is invalid. The GC must review its history.`);
     return {
       vitality: matching.vitality,
       careerEntryId: matching.careerEntryId ?? "",
@@ -65,6 +66,6 @@ export function retainedVitality(records, careerLevel, classId, die) {
       (r.vitality > 0 || r.vitalityRollId || r.vitalityReviewId || r.vitalityHistoryId)
   );
   if (prior && (prior.version !== 1 || typeof prior.id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(prior.id)))
-    throw Error(loc`The retained vitality history is invalid. The GC must review it.`);
+    throw new Refusal(loc`The retained vitality history is invalid. The GC must review it.`);
   return careerLevel > 1 && prior ? { vitality: 0, vitalityHistoryId: prior.id } : null;
 }

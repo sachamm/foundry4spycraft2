@@ -1,6 +1,7 @@
 import { loc } from "../i18n.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { sameValues, stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const norm = value =>
   String(value ?? "")
@@ -73,16 +74,16 @@ export function validateNpcWeaponTraining(context) {
   if (actor?.type !== "npc" || !options.weaponUuid) return;
   const item = [...(actor.items ?? [])].find(row => row.uuid === options.weaponUuid);
   if (!item && context.npcTrainingProof)
-    throw Error(loc`The NPC's original weapon is no longer present. Keep the dice for GC review.`);
+    throw new Refusal(loc`The NPC's original weapon is no longer present. Keep the dice for GC review.`);
   if (!item) return; // A manual attack without an owned weapon remains a separate GC declaration.
   const training = npcWeaponTraining(actor.system, { ...item.system, id: item.id });
-  if (training.blockedReason) throw Error(training.blockedReason);
+  if (training.blockedReason) throw new Refusal(training.blockedReason);
   const proof = stable(training);
   if (phase === "before") {
     context.npcTrainingProof = proof;
     context.npcTraining = training;
   } else if (phase === "after" && !sameValues(context.npcTrainingProof, proof))
-    throw Error(
+    throw new Refusal(
       loc`The NPC's weapon proficiency or built-in source changed during this attack. Keep the dice for GC review.`
     );
 }

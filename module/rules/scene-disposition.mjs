@@ -1,5 +1,6 @@
 import { npcUsesSceneDisposition } from "./gc/disposition.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** PCs and villain roles use p.458 scene effects, never NPC attitude grades. */
 export function usesSceneDisposition(type, system = {}) {
@@ -9,7 +10,7 @@ export function usesSceneDisposition(type, system = {}) {
 function entriesOf(record) {
   if (record == null) return [];
   if (record.version !== 1 || !Array.isArray(record.entries))
-    throw Error(loc`The GC must review the saved scene disposition effects.`);
+    throw new Refusal(loc`The GC must review the saved scene disposition effects.`);
   const ids = new Set();
   for (const row of record.entries) {
     if (
@@ -32,7 +33,7 @@ function entriesOf(record) {
       (row.expiresAt !== null && (!Number.isFinite(row.expiresAt) || row.expiresAt <= row.createdAt)) ||
       (row.ended !== undefined && typeof row.ended !== "boolean")
     )
-      throw Error(loc`The GC must review the saved scene disposition source and expiry.`);
+      throw new Refusal(loc`The GC must review the saved scene disposition source and expiry.`);
     ids.add(row.id);
   }
   return record.entries;
@@ -40,7 +41,7 @@ function entriesOf(record) {
 
 export function sceneDispositionState(record, { scene, worldTime, actingActorUuid } = {}) {
   if (typeof scene !== "string" || !scene || !Number.isFinite(worldTime))
-    throw Error(loc`Review the current scene and game time before applying disposition effects.`);
+    throw new Refusal(loc`Review the current scene and game time before applying disposition effects.`);
   const active = entriesOf(record).filter(
     row =>
       row.scene === scene &&
@@ -79,18 +80,18 @@ export function sceneDispositionChange(record, input) {
     typeof reviewerId !== "string" ||
     !reviewerId
   )
-    throw Error(loc`Confirm the successful source, affected character, direction and GC reviewer.`);
+    throw new Refusal(loc`Confirm the successful source, affected character, direction and GC reviewer.`);
   if (
     rows.some(
       row => row.scene === scene && row.sourceKey === sourceKey.trim() && row.actingActorUuid === actingActorUuid
     )
   )
-    throw Error(loc`This disposition source is already logged for that character in this scene.`);
+    throw new Refusal(loc`This disposition source is already logged for that character in this scene.`);
   const state = sceneDispositionState(record, { scene, worldTime, actingActorUuid }),
     degree = Math.max(-2, Math.min(2, state.degree + direction)),
     duration = input.durationSeconds ?? null;
   if (duration !== null && (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(worldTime + duration)))
-    throw Error(loc`Enter a positive source duration in seconds, or leave it until the scene ends.`);
+    throw new Refusal(loc`Enter a positive source duration in seconds, or leave it until the scene ends.`);
   return {
     version: 1,
     entries: [
@@ -114,7 +115,7 @@ export function sceneDispositionChange(record, input) {
 export function endSceneDispositionSource(record, { id, scene, worldTime, confirmed } = {}) {
   const state = sceneDispositionState(record, { scene, worldTime });
   if (confirmed !== true || !state.active.some(row => row.id === id))
-    throw Error(loc`Confirm an active disposition source to end early.`);
+    throw new Refusal(loc`Confirm an active disposition source to end early.`);
   return {
     version: 1,
     entries: entriesOf(record).map(row => (row.id === id ? { ...row, ended: true } : structuredClone(row)))

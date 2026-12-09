@@ -12,19 +12,20 @@ import { campaignRules } from "./campaign-rules.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { formatRange, outcomeLabel } from "./outcome-labels.mjs";
 import { checkCandidates, errorDecisionPending, triumphAt, triumphCheck } from "./check-candidates.mjs";
+import { Refusal } from "../error-notices.mjs";
 export { checkCandidates, errorDecisionPending };
 export function adjudicateCheck(check, succeeded) {
   if (check.manualAdjustment && !succeeded)
-    throw new Error(
+    throw new Refusal(
       loc`Manual Adjustment already reversed this failure. Review its effect before changing the outcome.`
     );
-  if (typeof succeeded !== "boolean") throw new Error(loc`Confirm whether the check succeeded or failed.`);
+  if (typeof succeeded !== "boolean") throw new Refusal(loc`Confirm whether the check succeeded or failed.`);
   if (check.checkKind === "attack" && check.effectiveTotal >= triumphAt(check) && !succeeded)
-    throw new Error(
+    throw new Refusal(
       loc`An attack Triumph is a critical hit (pp.330–331). Correct the result before marking it a miss.`
     );
   if ((check.criticalFailure && succeeded) || (check.criticalSuccess && !succeeded))
-    throw new Error(loc`Resolve the activated critical result before changing this outcome.`);
+    throw new Refusal(loc`Resolve the activated critical result before changing this outcome.`);
   const cap = Object.hasOwn(check, "boostCap") ? check.boostCap : check.cap;
   const result = resolveSkillResult(check.rawTotal, check.naturalDie, {
     cap,
