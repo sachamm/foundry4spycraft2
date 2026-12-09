@@ -27,7 +27,7 @@ export function glossary() {
     ],
     [
       loc`Threat and error`,
-      loc`A natural die result high enough to be a threat may become a critical success; one low enough to be an error may become a critical failure. Each needs an action die to take effect.`
+      loc`A natural threat may become a critical success, and a natural error a critical failure. Each needs an action die to take effect.`
     ],
     [
       loc`Triumph`,

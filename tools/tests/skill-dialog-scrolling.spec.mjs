@@ -2375,7 +2375,7 @@ test("Ghost attacker cover stays distinct from defender cover and all incoming-D
     await page.locator("[name=ghostVisibleMaterial]").fill("24.9");
     await page.locator("[name=ghostDisturbingMovement]").fill("5");
     await page.locator("[name=ghostCoverConfirmed]").check();
-    await expect(page.locator("body")).toContainText("not personal cover");
+    await expect(page.locator("body")).toContainText("(not personal)");
     await page.locator("[name=sceneryCover]").selectOption("1");
     await page.locator("[name=coupDeGraceExceptionSource]").fill("GC-confirmed ability");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -2488,7 +2488,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
     await page.locator("[name=fallDistanceFeet]").fill("50");
     await page.locator("[name=fallSoftSurface]").check();
     await page.locator("[name=fallConfirmed]").check();
-    await expect(page.locator("body")).toContainText("post impact and stress cards");
+    await expect(page.locator("body")).toContainText("posts impact and stress cards");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2520,7 +2520,7 @@ test("the distinct Resist Trip response keeps opponent, Size and legality confir
     await page.locator("[name=tripAdjacent]").check();
     await page.locator("[name=tripSizeDifference]").fill("1");
     await page.locator("[name=tripIncomingConfirmed]").check();
-    await expect(page.locator("body")).toContainText("adds its dodge bonus unless you are vulnerable");
+    await expect(page.locator("body")).toContainText("adds its dodge bonus unless vulnerable");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2617,7 +2617,7 @@ test("the on-foot Bull Rush response keeps named opponent, contact, Size and leg
     await page.locator("[name=bullRushOnFootConfirmed]").check();
     await page.locator("[name=bullRushContactConfirmed]").check();
     await page.locator("[name=bullRushIncomingConfirmed]").check();
-    await expect(page.locator("body")).toContainText("chosen target with both characters on foot");
+    await expect(page.locator("body")).toContainText("Both must be on foot");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2657,7 +2657,7 @@ test("the reachable on-foot Bull Rush attack keeps route, full-action and contac
       "bullRushAttackFullActionConfirmed"
     ])
       await page.locator("[name=" + name + "]").check();
-    await expect(page.locator("body")).toContainText("chosen target’s threatening adjacency does not stop");
+    await expect(page.locator("body")).toContainText("its adjacency won't stop you");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2698,7 +2698,7 @@ test("all four conveyance Bull Rush profiles keep current Size/allowance and con
       await page.locator("[name=conveyanceBullRushTargetThreatening]").check();
       for (const suffix of ["Control", "Stats", "Route", "Contact", "FullAction"])
         await page.locator("[name=conveyanceBullRush" + suffix + "Confirmed]").check();
-      await expect(page.locator("body")).toContainText("Armor Check Penalty is ignored");
+      await expect(page.locator("body")).toContainText("with no Armor Check Penalty");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);

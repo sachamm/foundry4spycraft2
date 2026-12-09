@@ -204,7 +204,7 @@ export function checkFlavor(check) {
     campaignRules().catchPhrase
   )
     notes.push(
-      loc`Catch Phrase: once per session a player or special character may say their line as a free action, for a morale bonus of twice their Charisma bonus (+1 at least) to Defense and Resist checks for half their career level in rounds, rounded up.`
+      `${loc`Catch Phrase: once a session, a player or special character may say their line as a free action.`} ${loc`It gives Defense and Resist a morale bonus of twice the Cha bonus (min +1) for half the career level in rounds, rounded up.`}`
     );
   if (check.triumphed) {
     notes.push(`<strong>${loc`Triumph.`}</strong>`);
@@ -272,7 +272,7 @@ export function checkFlavor(check) {
     );
   if (check.tenSecondSolution)
     notes.push(
-      loc`10-Second Solution: declared natural 20 on a standalone Intelligence skill or Knowledge check, outside Complex Tasks/Dramatic Conflicts. May become a critical success after confirming success; cannot be forcibly rerolled.`
+      loc`10-Second Solution: a declared natural 20 on a standalone Intelligence skill or Knowledge check. It may become a critical success and can't be forced to reroll.`
     );
   if (check.oneInAMillion)
     notes.push(

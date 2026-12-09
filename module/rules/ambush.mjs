@@ -62,7 +62,7 @@ export function ambushCheckPlan(system, key, check, { ambushPreparation = "slow"
             ]
           : [],
     notes: [
-      loc`${quick ? loc`Quick` : loc`Slow`} Ambush: normal preparation ${quick ? loc`1 minute` : loc`10 minutes`}${quick ? loc`; base error range +2` : ""}. With success, leader/helpers gain one standard half-action surprise round, +${quick ? 2 : 5} Initiative and ${quick ? 1 : 2}d6 sneak attack damage during that surprise round; adjudicate opposition and rewards at the table (p.168).`,
+      loc`${quick ? loc`Quick` : loc`Slow`} Ambush: preparation ${quick ? loc`1 minute` : loc`10 minutes`}${quick ? loc`; base error range +2` : ""}. On success, leader and helpers get a half-action surprise round with +${quick ? 2 : 5} Initiative and ${quick ? 1 : 2}d6 sneak damage (p.168).`,
       ...(crossCheckGranted ? [loc`Ambush Basics grants Cross-Check for this declared leader/helper (p.193).`] : []),
       ...(mastery
         ? [

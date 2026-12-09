@@ -29,7 +29,7 @@ export async function declareTwoWeapon(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Declare two-weapon combat`,
-      intro: loc`At the start of your Count, choose the full-round tradeoff (equip two one-handed weapons on Gear first). Each final attack is a free Standard Attack: tricks apply, adjustments do not (p.329). Take them from Main.`,
+      intro: loc`At the start of your Count, pick the full-round tradeoff (two one-handed weapons on Gear first). Each final attack is a free Standard Attack, tricks only.`,
       fields: [
         { select: "firstWeaponId", label: loc`First weapon`, optionsHtml: raw(choices) },
         { select: "secondWeaponId", label: loc`Second weapon`, optionsHtml: raw(choices) },

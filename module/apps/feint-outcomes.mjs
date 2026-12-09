@@ -146,7 +146,7 @@ export async function manageFeintOutcomes(actor, input = {}) {
             agreed: true
           },
           {
-            note: loc`A winning critical success or losing critical failure grants the winner +2 on the next attack against the loser until the end of the following round; select the opponent on that next attack to apply and consume the bonus.`
+            note: loc`The winner of a critical success or the loser's critical failure gets +2 on the next attack on the other until the next round ends; pick that foe on the attack.`
           }
         ]
       })

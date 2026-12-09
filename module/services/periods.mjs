@@ -407,7 +407,7 @@ export async function reviewUsagePeriod(options = {}) {
       intro: saved.reason ?? loc`Interrupted start`,
       fields: [
         {
-          note: loc`A new session discards old ordinary dice. Account for starting pools and any later changes. This review sets confirmed balances and counters; it does not add dice.`
+          note: loc`A new session drops old ordinary dice. Count starting pools and later changes; this review sets the confirmed balances and counters but adds no dice.`
         },
         {
           select: "mode",

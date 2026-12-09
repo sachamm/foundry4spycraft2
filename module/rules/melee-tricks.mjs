@@ -383,7 +383,7 @@ rollPipeline.register({
       notes: plan
         ? [
             plan.key === "betweenRibs"
-              ? loc`Between the Ribs: full-action Standard Attack with this readied knife. A hit inflicts 1 die of sneak attack damage: roll damage from this hit and include its sneak attack die. The general sneak attack conditions still apply (p.179).`
+              ? loc`Between the Ribs: full-action Standard Attack with this readied knife; a hit adds 1 sneak attack die to its damage. Usual sneak attack conditions apply (p.179).`
               : plan.key === "threadNeedle"
                 ? loc`Thread the Needle: standard weapon damage on a hit; use Main’s Thread the Needle outcome to apply its source-specific Held condition. Escape, release or holder movement beyond 5 ft ends this hold (p.180).`
                 : plan.key === "impale"

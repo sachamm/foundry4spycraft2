@@ -504,7 +504,7 @@ registerActorPrompts({
           raw(loc`How the cost is worked out`),
           raw(`</summary>`),
           {
-            note: loc`Feats that change a critical's cost apply on their own: Jinx makes the foe pay 1 less (min 0), then a Shaken payer adds the surcharge. The GC may pay for any.`
+            note: loc`Cost-changing feats apply on their own: Jinx makes the foe pay 1 less (min 0), then a Shaken payer adds the surcharge. Anyone, or the GC dice, may pay.`
           },
           raw(`</details>`)
         ]

@@ -434,7 +434,7 @@ export async function addTimerDialog(preset = {}) {
         { check: "shared", label: loc`Show this timer to everyone at the table` },
         raw(`<p class="hint">`),
         raw(
-          loc`A timer on a character is one of its effects: it counts combat rounds while the character is in a fight and game time otherwise. A round is ${ROUND_SECONDS} seconds. You are told when it ends.`
+          loc`A timer is one of the character's effects: it counts rounds while they fight and game time otherwise. A round is ${ROUND_SECONDS} seconds. You are told when it ends.`
         ),
         raw(`</p>`)
       ]

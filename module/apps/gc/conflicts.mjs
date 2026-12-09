@@ -1231,7 +1231,7 @@ export async function manageConflict(id) {
     ${
       conflict.chase
         ? `<fieldset><legend>${loc`Smash (p.365)`}</legend>
-      <p>${loc`A pilot in a powered aircraft at least 200 ft. above every opponent holds 1 Smash point per Lead point to the next highest opponent; a threat on a Maneuver check gains 1 (or costs the holder 1 when someone else scores it).`}</p>
+      <p>${loc`A pilot of a powered aircraft 200+ ft. above every foe holds 1 Smash point per Lead point over the next foe; a Maneuver threat adds 1 (or costs 1 if a foe's).`}</p>
       <label>${loc`Held by`} <select name="smashSide">${options(
         [
           ["", loc`Nobody`],

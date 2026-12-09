@@ -16,7 +16,7 @@ export function fallDistanceContent(key) {
     { check: "fallSoftSurface", label: loc`The landing surface is soft or yielding` },
     { check: "fallConfirmed", label: loc`The GC confirms this fall and landing surface`, agreed: true },
     {
-      note: loc`After the check, use Resolve falling damage to choose the surface or dive, record the landing condition, and post impact and stress cards. Apply each damage card through its normal controls.`
+      note: loc`After the check, Resolve falling damage picks the surface or dive, records the landing and posts impact and stress cards. Apply each card with its own controls.`
     },
     raw(`</details>`)
   ]);

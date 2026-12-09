@@ -419,7 +419,7 @@ export async function manageTakedown(actor, input = {}) {
             agreed: true
           },
           {
-            note: loc`An existing save uses its chat result for eligible boosts and replacements. Finish and confirm that result before applying its outcome. This control does not apply damage or spend an action.`
+            note: loc`An existing save uses its chat result for boosts and replacements. Settle and confirm it before applying the outcome; this deals no damage and spends no action.`
           },
           raw(`</div>`)
         ])

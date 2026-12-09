@@ -133,7 +133,7 @@ export function bullRushAttackPlan(
     evidence,
     sizeBonus,
     notes: [
-      loc`Bull Rush: one full action, opposed Athletics(STR), Armor Check Penalty and action error+0; ${bullRushAttackDistanceFeet}/${speed} counted ft. directly toward the target; your Size bonus +${sizeBonus} (p.354).`,
+      loc`Bull Rush: one full action, opposed Athletics (STR), Armor Check Penalty, error +0; ${bullRushAttackDistanceFeet}/${speed} counted ft. straight at the target; your Size bonus +${sizeBonus} (p.354).`,
       loc`Still Standing helps resist, not this check. The target threatening you doesn't stop this Bull Rush; other threatening opponents do. Resolve the movement, push and results at the table.`
     ]
   };

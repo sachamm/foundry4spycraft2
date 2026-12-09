@@ -15,7 +15,7 @@ export function conveyanceBullRushContent(key) {
     raw(`</summary>`),
     {
       note: raw(
-        loc`Choose Bull Rush (conveyance) above. Use ${key.toUpperCase()}/${profile.ability.toUpperCase()} for this ${esc(profile.label)}. Armor Check Penalty is ignored. This is a full-action Bull Rush, with no Maneuver-only synergies, bonuses or free-action benefits.${profile.focusRequired ? loc` Choose the vehicle’s Drive focus in the common Focus field above; unowned-focus rules still apply.` : ""}`
+        loc`Choose Bull Rush (conveyance) above, using ${key.toUpperCase()}/${profile.ability.toUpperCase()} for this ${esc(profile.label)}, with no Armor Check Penalty. A full-action Bull Rush: no Maneuver synergies or free actions.${profile.focusRequired ? loc` Choose the vehicle’s Drive focus in the common Focus field above; unowned-focus rules still apply.` : ""}`
       )
     },
     { text: "conveyanceBullRushName", label: loc`Conveyance or mount`, maxlength: 200 },

@@ -131,7 +131,7 @@ export async function checkIncomingDefense(actor, known = {}) {
     raw(loc`Cover from this attacker`),
     raw(`</legend>`),
     {
-      note: loc`Choose the best personal and best scenery cover facing the attacker, after any GC adjustments. Don't subtract Precision Takedown, CQB Supremacy or Sharpshooter Basics: they apply automatically.`
+      note: loc`Pick the best personal and scenery cover facing the attacker, after GC changes. Precision Takedown, CQB Supremacy and Sharpshooter Basics apply on their own.`
     },
     raw(
       Number.isSafeInteger(known.sceneryCover)

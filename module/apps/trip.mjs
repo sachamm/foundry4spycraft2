@@ -7,7 +7,7 @@ export function tripDefenseContent(key, actor) {
   if (key !== "acrobatics") return "";
   const esc = foundry.utils.escapeHTML;
   return (
-    `<details><summary>${loc`Resist Trip (ordinary incoming action)`}</summary><p>${loc`Choose Resist Trip above: Acrobatics (Dex) with armor check penalty and error range +1. Equilibrium Mastery adds its dodge bonus unless you are vulnerable; the larger side gains +4 per Size category.`}</p><p>${loc`My current Size:`} ` +
+    `<details><summary>${loc`Resist Trip (ordinary incoming action)`}</summary><p>${loc`Choose Resist Trip above: Acrobatics (Dex), armor check penalty, error +1. Equilibrium Mastery adds its dodge bonus unless vulnerable; larger: +4 per Size.`}</p><p>${loc`My current Size:`} ` +
     esc(responseOwnSize(actor?.system) ?? loc`GC review`) +
     `</p><label>${loc`Attacking character`} <select name="tripOpponentUuid"><option value="">${loc`Unrecorded attacker (manual outcomes)`}</option>` +
     attackCharacterTargetChoices()
