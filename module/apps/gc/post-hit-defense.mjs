@@ -287,9 +287,28 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
             ? `<p>${ctx.check.coverAwaiting ? loc`Triumph critically hit cover; only reviewed penetrating damage reaches this target. Defense may still reduce additional shots.` : loc`Triumph preserves one critical hit. Defense may still reduce additional burst or autofire hits.`}</p>`
             : ""
         ),
-        raw(
-          `<label>${loc`Decision`} <select name="action"><option value="finalize">${loc`Finalize the outcome`}</option>${canBoost ? `<option value="boost">${loc`Spend 1 GC die on Defense against this attack only`}</option>` : ""}${!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length === 0 ? `<option value="correct">${loc`Return the attack for a Defense correction (no dice spent)`}</option>` : ""}${!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length ? `<option value="fix">${loc`Correct the NPC's Defense and keep the paid dice`}</option>` : ""}</select></label>`
-        )
+        {
+          select: "action",
+          label: loc`Decision`,
+          options: [
+            ["finalize", loc`Finalize outcome`, loc`Lock in this hit or miss and allow damage and on-hit effects.`],
+            ...(canBoost
+              ? [["boost", loc`Spend 1 GC die`, loc`Boost this NPC's Defense against this attack only.`]]
+              : []),
+            ...(!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length === 0
+              ? [
+                  [
+                    "correct",
+                    loc`Return for correction`,
+                    loc`Return the attack for a Defense correction with no dice spent.`
+                  ]
+                ]
+              : []),
+            ...(!ctx.check.coverAwaiting && ctx.review.state === "pending" && ctx.review.boosts.length
+              ? [["fix", loc`Correct Defense`, loc`Update the NPC's Defense and keep the paid GC dice.`]]
+              : [])
+          ]
+        }
       ])
     });
     if (!input) return null;

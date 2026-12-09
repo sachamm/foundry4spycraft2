@@ -171,7 +171,11 @@ export async function spendGCDice(input = {}) {
     ]);
     const qualityRows = GC_DATA.campaignQualities
       .filter(quality => quality.gcDice)
-      .map(quality => [quality.id, quality.name, quality.gcDice]);
+      .map(quality => [
+        quality.id,
+        quality.name,
+        loc`${quality.gcDice} ${countNoun(quality.gcDice, loc`GC action die`, loc`GC action dice`)}.`
+      ]);
     const eventRows = GC_DATA.tables.events.map(event => [event.id, event.name]);
     let shownTerminalCost = null,
       updateCostLine;

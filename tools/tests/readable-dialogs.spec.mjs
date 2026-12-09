@@ -267,6 +267,8 @@ test("select options with data-detail show a detail line under the select and re
   const subDetail = page.locator('.sc2-check-detail[data-sc2-detail-for="sub"]');
   await expect(kindDetail).toBeVisible();
   await expect(kindDetail).toHaveText("Simple mode.");
+  await expect(kindDetail).toHaveAttribute("aria-live", "polite");
+  await expect(page.locator('[name="kind"]')).toHaveAccessibleDescription("Simple mode.");
   await expect(subDetail).toBeHidden();
 
   await page.locator('[name="kind"]').selectOption("extra");
