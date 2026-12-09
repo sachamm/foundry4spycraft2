@@ -8,6 +8,7 @@
  */
 import { combatStanceState } from "./combat-stance.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** Melee attacks a character made in one round of one combat, counted from posted check records. */
 export function furiousMeleeAttackCount(records, { actorUuid, combatId, round } = {}) {
@@ -39,9 +40,10 @@ export function furiousStanceRoundPlan(system, { initiative, combatId, round, co
   if (stance?.key !== "furious") return null;
   if (typeof combatId !== "string" || !combatId || !Number.isSafeInteger(round) || round < 1) return null;
   if (record?.combatId === combatId && Number.isSafeInteger(record.round) && record.round >= round) return null;
-  if (!Number.isSafeInteger(count) || count < 0) throw Error(loc`Review the melee attacks counted for Furious Stance.`);
+  if (!Number.isSafeInteger(count) || count < 0)
+    throw new Refusal(loc`Review the melee attacks counted for Furious Stance.`);
   if (typeof initiative !== "number" || !Number.isFinite(initiative))
-    throw Error(loc`Furious Stance needs a rolled Initiative Count.`);
+    throw new Refusal(loc`Furious Stance needs a rolled Initiative Count.`);
   return {
     initiative: initiative + count,
     record: { version: 1, combatId, round, added: count, stanceId: stance.id }

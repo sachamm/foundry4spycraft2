@@ -1,5 +1,6 @@
 import { classFeatureLevel } from "./class-features.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const id = value =>
   typeof value === "string" &&
@@ -26,7 +27,7 @@ export function directedDeclarationPlan(system, input, { fieldOfExpertise = [] }
     count < 4 ||
     input.confirmed !== true
   )
-    throw Error(loc`Choose a tutor with at least 4 ranks, an identical task and the teaching time.`);
+    throw new Refusal(loc`Choose a tutor with at least 4 ranks, an identical task and the teaching time.`);
   const brainTrust =
     classFeatureLevel(system, "virtuoso") >= 4 &&
     fieldOfExpertise.some(
@@ -74,9 +75,9 @@ export function directedOutcomePlan(declaration, check, observers, context, { er
     (check.criticalSuccess && !check.successConfirmed) ||
     (check.criticalFailure && check.successConfirmed)
   )
-    throw Error(loc`Resolve the original secret teaching check before applying its result.`);
+    throw new Refusal(loc`Resolve the original secret teaching check before applying its result.`);
   if (!Array.isArray(observers) || new Set(observers.map(row => row?.uuid)).size !== observers.length)
-    throw Error(loc`Choose distinct observers who watched the entire teaching check.`);
+    throw new Refusal(loc`Choose distinct observers who watched the entire teaching check.`);
   for (const observer of observers)
     if (
       !text(observer?.uuid) ||
@@ -86,13 +87,13 @@ export function directedOutcomePlan(declaration, check, observers, context, { er
       declaration.tutorRanks - observer.ranks < 4 ||
       observer.watched !== true
     )
-      throw Error(loc`Each observer needs at least 4 fewer ranks and must watch without taking other actions.`);
+      throw new Refusal(loc`Each observer needs at least 4 fewer ranks and must watch without taking other actions.`);
   if (!check.successConfirmed && !errorDice) return [];
   const penalty = errorDice > 0,
     critical = check.criticalSuccess === true,
     tutorBonus = check.directedTutorBonus;
   if (!penalty && declaration.brainTrust && !Number.isSafeInteger(tutorBonus))
-    throw Error(loc`Review the tutor's original skill bonus before applying Brain Trust.`);
+    throw new Refusal(loc`Review the tutor's original skill bonus before applying Brain Trust.`);
   return observers.map(observer => ({
     version: 1,
     id: declaration.id,
@@ -128,7 +129,7 @@ export function directedBenefitActive(record, context) {
     record.expiresAtSceneSequence <= record.sceneSequence ||
     (record.kind !== "penalty" && (!Number.isFinite(record.expiresAt) || record.expiresAt <= record.completedAt))
   )
-    throw Error(loc`Review this directed-check benefit and its original timing.`);
+    throw new Refusal(loc`Review this directed-check benefit and its original timing.`);
   return (
     context.worldTime >= record.completedAt &&
     context.sceneSequence >= record.sceneSequence &&
@@ -147,6 +148,6 @@ export function directedBenefitPlan(record, context, { skillKey, checkId, focus 
     record.focus !== focus ||
     identicalTask !== true
   )
-    throw Error(loc`Use this benefit only for the same task, skill check and focus before its original expiry.`);
+    throw new Refusal(loc`Use this benefit only for the same task, skill check and focus before its original expiry.`);
   return record;
 }

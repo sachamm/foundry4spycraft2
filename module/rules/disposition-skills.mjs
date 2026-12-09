@@ -4,6 +4,7 @@ import { dispositionCheckModifier, dispositionToward, DISPOSITIONS } from "./gc/
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { sceneDispositionState } from "./scene-disposition.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const D = GC_DATA.core.disposition;
 export function dispositionCheckName(key, check) {
@@ -69,7 +70,7 @@ export function dispositionSkillPlan(system, key, check, target = null) {
       system.promotion?.mission === String(system.usagePeriods?.mission ?? "initial"),
     diplomatic = special && effect.modifier > 0 ? (system.campaignEffects?.positiveDispositionBonus ?? 0) : 0;
   if (!Number.isSafeInteger(diplomatic) || diplomatic < 0)
-    throw Error(loc`Review the campaign's favorable-disposition skill bonus.`);
+    throw new Refusal(loc`Review the campaign's favorable-disposition skill bonus.`);
   const modifier = effect.modifier + diplomatic,
     priority = actual.tags.includes("Disposition") ? (gradeId === "supportive" ? 1 / 3 : grade.priority) : 1,
     evidence = {
@@ -121,7 +122,7 @@ function sceneSkillPlan(system, key, check, target, empty, name) {
       system.promotion?.mission === String(system.usagePeriods?.mission ?? "initial"),
     diplomatic = special && modifier > 0 ? (system.campaignEffects?.positiveDispositionBonus ?? 0) : 0;
   if (!Number.isSafeInteger(diplomatic) || diplomatic < 0)
-    throw Error(loc`Review the campaign's favorable-disposition skill bonus.`);
+    throw new Refusal(loc`Review the campaign's favorable-disposition skill bonus.`);
   const effect = {
     modifier,
     diplomatic,
