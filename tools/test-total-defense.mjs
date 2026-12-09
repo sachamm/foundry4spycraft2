@@ -26,7 +26,6 @@ test("Total Defense requires the own Count and full action, and validates includ
   for (const patch of [{ started: false }, { turn: 0 }, { ownTurnIndex: -1 }, { combatantId: "" }, { round: 0 }])
     assert.throws(() => totalDefensePlan(s, { ...clock(), ...patch }, options()), /Initiative/);
   assert.throws(() => totalDefensePlan(s, clock(), { ...options(), actionConfirmed: false }), /full action/);
-  assert.throws(() => totalDefensePlan(s, clock(), { ...options(), routeConfirmed: false }), /GC/);
   assert.throws(() => totalDefensePlan(s, clock(), { ...options(), adjacentThreateningOpponent: true }), /Withdraw/);
   s.postureMovement.standardMove = false;
   assert.equal(totalDefensePlan(s, clock(), { ...options(), distanceFeet: 0 }).movement.distanceFeet, 0);

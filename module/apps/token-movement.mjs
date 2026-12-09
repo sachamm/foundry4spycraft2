@@ -75,7 +75,6 @@ export function preTokenMovement(token, movement) {
     if (!positive(state.speed)) throw Error(loc`Resolve the character’s current Speed before moving.`);
     combatMovementPlan(c.actor.system, {
       distanceFeet: Math.min(feet, state.speed),
-      routeConfirmed: true,
       stanceDistanceFeet: movement.passed?.distance ?? feet,
       stanceCombat: stanceClock(c)
     });

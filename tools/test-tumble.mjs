@@ -14,7 +14,6 @@ const check = cfg.skills.acrobatics.checks.find(c => c.id === "tumble"),
     tumbleDistanceFeet: 20,
     tumbleAdjacentEnemySquares: 1,
     tumbleOccupiedSquares: 0,
-    tumbleRouteConfirmed: true,
     ...patch
   }),
   p = (s = sys(), patch = {}) => plan(s, "acrobatics", check, input(patch)),
@@ -94,8 +93,6 @@ test("strict exact scope, rolled method, real counts, distance and GC route conf
     { tumbleCircumstances: "true" },
     { method: "take10" },
     { method: "take20" },
-    { tumbleRouteConfirmed: false },
-    { tumbleRouteConfirmed: "true" },
     ...[-1, NaN, Infinity, "20", null].map(tumbleDistanceFeet => ({ tumbleDistanceFeet })),
     ...[-1, 1.5, "1", null, NaN].flatMap(n => [{ tumbleAdjacentEnemySquares: n }, { tumbleOccupiedSquares: n }])
   ])

@@ -2553,7 +2553,7 @@ test("Tumble path counts, movement and route confirmation remain reachable with 
     await page.locator("[name=tumbleDistanceFeet]").fill("30");
     await page.locator("[name=tumbleAdjacentEnemySquares]").fill("2");
     await page.locator("[name=tumbleOccupiedSquares]").fill("3");
-    await page.locator("[name=tumbleRouteConfirmed]").check();
+    await expect(page.locator("[name=tumbleRouteConfirmed]")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("foe-occupied or suppressed square");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
@@ -3136,7 +3136,7 @@ test("Side Stance entry, round-total review and capped route controls remain rea
     await render(page, 768);
     await page.locator("[name=distanceFeet]").fill("20");
     await page.locator("[name=stanceDistanceFeet]").fill("10");
-    await page.locator("[name=routeConfirmed]").check();
+    await expect(page.locator("[name=routeConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
