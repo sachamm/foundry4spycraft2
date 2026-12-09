@@ -100,6 +100,7 @@ import { evaluate, renderTemplate } from "./module/rules/formula.mjs";
 import { checkPrerequisites, describe } from "./module/rules/prerequisites.mjs";
 import { loc, locKey } from "./module/i18n.mjs";
 import { registerSystemHelpers } from "./module/handlebars-helpers.mjs";
+import { loadRollDialogTemplates } from "./module/rolls/dialog-templates.mjs";
 import { localizeConfig } from "./module/i18n-data.mjs";
 import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
@@ -385,6 +386,10 @@ Hooks.once("init", () => {
 
   // Partials are loaded by the sheet part that uses them (PARTS.x.templates), when that sheet first renders.
   registerSystemHelpers(Handlebars);
+  // Roll dialogs drawn from templates are compiled now, so each one renders at once when it opens.
+  loadRollDialogTemplates().catch(error =>
+    console.error(loc`Field Agent's Handbook | Roll dialog templates failed to load`, error)
+  );
 });
 
 // Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs).

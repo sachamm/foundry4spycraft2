@@ -1,0 +1,78 @@
+// Roll dialogs drawn from .hbs templates (#248): the dialog's own fields come from its template, and rule modules'
+// pieces land in the template's slots by position.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { RollPipeline } from "../module/rules/roll-pipeline.mjs";
+import { rollPipeline } from "../module/rolls/index.mjs";
+import { renderRollDialog } from "../module/rolls/dialog-templates.mjs";
+
+const names = html => [...html.matchAll(/name="([^"]+)"/g)].map(m => m[1]);
+
+test("the save dialog draws every one of its own fields from the template", () => {
+  const actor = {
+    system: {
+      conditionContext: { baffled: true },
+      mentalLeapState: { fatigueSaveBonus: 2 },
+      activeFeatNames: [],
+      defense: {}
+    }
+  };
+  const feats = new Set(["Swamp Training", "Disease Basics", "Firefighter Training"]);
+  const ref = rollPipeline.dialog({ dialog: "save", actor, feats, key: "ref", stillStandingContent: "<p>SS</p>" });
+  assert.match(ref, /^<div class="spycraft2-roll-options">/);
+  for (const name of [
+    "situationalModifier",
+    "resistingBaffled",
+    "fatigueCondition",
+    "reflexReducesDamage",
+    "flatFooted",
+    "braced",
+    "underwater",
+    "poison",
+    "disease",
+    "avoidCatchingFire"
+  ])
+    assert.ok(names(ref).includes(name), name);
+  assert.ok(!names(ref).includes("smokeInhalation"));
+  assert.ok(ref.indexOf("<p>SS</p>") > ref.indexOf("situationalModifier"));
+  const fort = rollPipeline.dialog({ dialog: "save", actor: { system: {} }, feats, key: "fort" });
+  assert.ok(names(fort).includes("smokeInhalation"));
+  for (const name of ["reflexReducesDamage", "flatFooted", "braced", "resistingBaffled", "fatigueCondition"])
+    assert.ok(!names(fort).includes(name), name);
+  const fixed = rollPipeline.dialog({
+    dialog: "save",
+    actor: { system: {} },
+    key: "ref",
+    options: { reflexReducesDamage: true }
+  });
+  assert.match(fixed, /name="reflexReducesDamage" checked disabled/);
+});
+
+test("a rule's piece lands in the template slot that holds its position", () => {
+  const pipeline = new RollPipeline();
+  pipeline.register({
+    id: "layout",
+    dialogs: ["save"],
+    layout: (ctx, pieces) => renderRollDialog("save", { reflex: true }, pieces)
+  });
+  pipeline.register({
+    id: "pieces",
+    dialogs: ["save"],
+    dialog: () => [
+      { at: 135, html: "<i>last</i>" },
+      { at: 1_000_000, html: "<i>after</i>" },
+      { at: 50, html: "<i>cover</i>" },
+      { at: 5, html: "<i>first</i>" }
+    ]
+  });
+  const html = pipeline.dialog({ dialog: "save" });
+  const at = text => html.indexOf(text);
+  assert.ok(at("<i>first</i>") < at("situationalModifier"));
+  assert.ok(at("situationalModifier") < at("<i>cover</i>"));
+  assert.ok(at("<i>cover</i>") < at("reflexReducesDamage"));
+  assert.ok(at("underwater") < at("<i>last</i>"));
+  assert.ok(at("<i>last</i>") < at("</div>"));
+  assert.ok(at("</div>") < at("<i>after</i>"), "the feat reminders' position follows the form, as before");
+  pipeline.register({ id: "second", dialogs: ["save"], layout: () => "" });
+  assert.throws(() => pipeline.dialog({ dialog: "save" }), /more than one layout/);
+});

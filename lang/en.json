@@ -2208,6 +2208,28 @@
    "Track": "Track another limited benefit",
    "Review": "Saved use history needs GC review.",
    "Automatic": "Use its roll or ability control; the GC can record or correct table-resolved uses here."
+  },
+  "RollDialog": {
+   "Save": {
+    "Modifier": "Modifier the GC set for this save (0 for none)",
+    "ResistBaffled": "This save resists becoming Baffled (+8)",
+    "FatigueSave": "Fatigue-related save",
+    "OtherSave": "Other save",
+    "ResistFatigued": "Resists becoming fatigued",
+    "ResistExhausted": "Resists becoming exhausted",
+    "ReducesDamage": "The source allows this Reflex save to reduce damage",
+    "FlatFooted": "Flat-footed against this attack or event",
+    "Method": "Method",
+    "RollD20": "Roll d20",
+    "Take10Evasion": "Take 10 (Evasion III)",
+    "SecurityDevice": "This Reflex save avoids a security device (Uncanny Dodge +4)",
+    "Braced": "Currently braced (apply the Brace Reflex penalty)",
+    "Underwater": "Underwater",
+    "Poison": "This save resists poison (owned Poison Basics / Swamp Training)",
+    "Disease": "This save resists disease (Disease Basics)",
+    "AvoidFire": "This Reflex save avoids catching fire (Firefighter Training)",
+    "Smoke": "This Fortitude save resists smoke inhalation (Firefighter Training)"
+   }
   }
  }
 }
