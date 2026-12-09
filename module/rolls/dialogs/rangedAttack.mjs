@@ -1,181 +1,84 @@
 /**
- * The "rangedAttack" roll dialog as ordered parts. Each part is one piece of the form; a rule adds its own piece by
- * registering a `dialog` contributor for "rangedAttack" with an `at` between the parts it belongs with.
- * RANGED_ATTACK_DIALOG.anchors gives the position just inside the end of each named section.
- * Each select is closed by the part that fills it, so a rule's piece placed between two parts never lands inside one.
+ * The "rangedAttack" roll dialog. Its own fields are in templates/rolls/ranged-attack-options.hbs (#248); a rule adds
+ * its own piece by registering a `dialog` contributor for "rangedAttack" with an `at` position, placed by the
+ * template's sc2slot. The template's fields sit at 10-40 (targets, mounts, fog), 60 (light), 70 (senses), 80 (mortar),
+ * 90 (grenade launcher), 100 (underbarrel), 110 (tripod), 140 (attack action and Aim), 150 (Brace), 170 (fire mode).
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { FOG_SMOKE, AMBIENT_LIGHT } from "../../rules/senses.mjs";
 import { FIRE_MODES } from "../../rules/firearms.mjs";
 import { aimMarked, aimTargetOf } from "../../rules/combat-actions.mjs";
-import { esc } from "../../html.mjs";
-import { fieldsMarkup } from "../../dialog-fields.mjs";
+import { renderRollDialog } from "../dialog-templates.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 import { sniperWeapon } from "../../rules/sniper.mjs";
 
 export { aimTargetOf };
 import { loc } from "../../i18n.mjs";
 
+/** A once-per-period ability's box: disabled, with the reason, when it cannot be chosen now. Nothing if not owned. */
 function limitedChoice(choices, id, label) {
   const status = choices.find(entry => entry.id === id);
-  if (!status) return "";
+  if (!status) return [];
   const reason = status.counterReview
     ? loc`Review this ability's use count before choosing it.`
     : !(status.remaining > 0)
       ? loc`No uses remain in the current period.`
       : "";
-  return `<label><input type="checkbox" name="${id}"${reason ? ` disabled aria-description="${esc(reason)}"` : ""} /> ${esc(label)}</label>`;
+  return [{ id, label, reason }];
 }
 const hunter = actor =>
   actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter");
 const cqbThreat = actor =>
   actor?.system?.activeFeatNames?.some(name => ["CQB Mastery", "CQB Supremacy"].includes(name));
 
-/** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
-const parts = [
-  [
-    10,
-    () => `
-        <p>${loc`Range increment`} `
-  ],
-  [20, ({ preview }) => preview.range],
-  [
-    30,
-    ({
-      actor,
-      item,
-      limitedChoices
-    }) => ` ${loc`ft. Recoil uses current Strength. Aim and Brace must already be taken.`}</p>
-        <label>${loc`Target distance (feet)`} <input type="number" name="distanceFeet" min="0" step="any" required /></label>
-        <div class="spycraft2-roll-options">
-        ${limitedChoice(limitedChoices, "oneInAMillion", loc`One in a Million (Soldier 14; once/session)`)}
-        ${sniperWeapon(item.system) ? limitedChoice(limitedChoices, "millionDollarSkill", loc`Million Dollar Skill: Sniper 10, roll twice and choose (once/round; eligible weapon)`) : ""}<label><input type="checkbox" name="targetVulnerable" /> ${loc`This opponent is vulnerable against this attack`}</label>
-        <label><input type="checkbox" name="targetFlanked" /> ${loc`Flanking this opponent`}</label>
-        <p class="hint sc2-option-hint">${loc`Requires legal position, ready weapon and Reach or CQB (p.341).`}</p>
-        ${fieldsMarkup([
-          { check: "targetPinnedAdjacent", label: loc`Target is pinned and adjacent (+4 melee/unarmed attack)` },
-          cqbThreat(actor) && {
-            check: "targetOpponentConfirmed",
-            label: loc`This attack targets an opponent (CQB Mastery threat benefit)`
-          },
-          hunter(actor) && { check: "targetAnimal", label: loc`This attack targets an animal (Scout Game Hunter)` },
-          {
-            check: "targetCrouchedNonAdjacent",
-            label: loc`Target is crouched, not adjacent (−1 ranged attack)`
-          },
-          { check: "targetProneNonAdjacent", label: loc`Target is prone, not adjacent (−2 ranged attack)` }
-        ])}
-        ${(classFeatureLevels(actor?.system)?.sniper ?? 0) >= 2 && sniperWeapon(item.system) ? `<label><input type="checkbox" name="targetFlatFooted" /> ${loc`This opponent is flat-footed against this attack (Surprise Shot)`}</label>` : ""}
-        ${limitedChoice(limitedChoices, "cunningPlan", loc`Cunning Plan: Schemer 2, free action to reduce error range (shared scene uses)`)}
-        <label><input type="checkbox" name="vehicleMounted" /> ${loc`This weapon is mounted on a vehicle for this attack`}</label>
-        <label>${loc`Mounted weapon’s normal firing time`} <select name="weaponOperationTime"><option value="">${loc`Unspecified / use its source`}</option><option value="half">${loc`1 half action`}</option><option value="full">${loc`1 full action`}</option><option value="twoHalf">${loc`2 half actions`}</option></select></label>
-        <label>${loc`Fog/smoke`} <select name="obscurant"><option value="">${loc`Unspecified`}</option><option value="fog">${loc`Fog`}</option><option value="smoke">${loc`Smoke`}</option></select></label>
-            <label>${loc`Fog/smoke density`} <select name="obscurantDensity"><option value="">${loc`Unspecified`}</option>`
-  ],
-  [
-    40,
-    () =>
-      Object.entries(FOG_SMOKE)
-        .map(([id, row]) => `<option value="${id}">${row.label}</option>`)
-        .join("") + "</select></label>"
-  ],
-  [
-    50,
-    () => `
-            <label>${loc`Ambient light`} <select name="ambientLight"><option value="">${loc`Unspecified / resolve at table`}</option>`
-  ],
-  [
-    60,
-    () =>
-      Object.entries(AMBIENT_LIGHT)
-        .map(([id, row]) => `<option value="${id}">${row.label}</option>`)
-        .join("") + "</select></label>"
-  ],
-  [
-    70,
-    ({ actor }) =>
-      fieldsMarkup([
-        { check: "blinded", label: loc`Additional blindness for this attack` },
-        { check: "deafened", label: loc`Additional deafness for this attack` },
-        actor?.system?.activeFeatNames?.includes("Night Training") && {
-          check: "targetCharacter",
-          label: loc`Target is a character (Night Training's nearby hearing exception)`
-        }
-      ])
-  ],
-  [
-    80,
-    ({ item }) =>
-      item.system.weaponCategory === "mortar"
-        ? `<label><input name="mortarSpaceConfirmed" type="checkbox" /> ${loc`Mortar is outdoors or in a very large indoor area suitable for its high-arc trajectory`}</label>`
-        : ""
-  ],
-  [
-    90,
-    ({ item }) =>
-      item.system.weaponCategory === "grenadeLauncher"
-        ? `<label><input type="checkbox" name="indirectFire" /> ${loc`Grenade launcher: indirect fire at a target outside line of sight (Indirect/INT; otherwise Tactical/DEX)`}</label>`
-        : ""
-  ],
-  [
-    100,
-    ({ item }) =>
-      ["underbarrel", "optionalUnderbarrel"].includes(item.system.mountRequirement)
-        ? `<label><input type="checkbox" name="underbarrelMountConfirmed" /> ${loc`Underbarrel version is attached to a compatible rifle’s available underbarrel location`}</label>`
-        : ""
-  ],
-  [
-    110,
-    ({ item }) =>
-      item.system.mountRequirement === "tripodOrVehicle"
-        ? `<label><input type="checkbox" name="usingIntegralTripod" /> ${loc`Automatic grenade launcher: integral tripod is in use (or declare vehicle attachment above)`}</label>`
-        : ""
-  ],
-  [
-    120,
-    () => `
-        `
-  ],
-  [
-    140,
-    ({
-      actor,
-      options
-    }) => `<label>${loc`Attack action`} <select name="attackAction"><option value="standard" selected>${loc`Standard Attack (Single-Shot for firearms)`}</option><option value="other">${loc`Other attack (resolve its action modifiers at the table)`}</option></select></label>
-        <label><input type="checkbox" name="aimed"${aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, aimTargetOf(options)) ? " checked" : ""} /> ${loc`Aim remains valid for this target; it has not moved more than 5 ft.`}</label>
-        `
-  ],
-  [
-    150,
-    ({ preview }) =>
-      preview.firearm
-        ? `<label><input type="checkbox" name="braced" /> ${loc`Brace already taken`}</label><p class="hint sc2-option-hint">${loc`Valid while you have not moved and the target is in the chosen 90-degree cone.`}</p><label><input type="checkbox" name="stableSurface" /> ${loc`Stable bracing surface`}</label><p class="hint sc2-option-hint">${loc`Unnecessary with Marksmanship Basics.`}</p>`
-        : ""
-  ],
-  [
-    160,
-    () => `
-        `
-  ],
-  [
-    170,
-    ({ esc, preview }) =>
-      preview.firearm
-        ? `<label>${loc`Fire mode`} <select name="fireMode">${preview.modes.map(mode => `<option value="${mode}" ${mode === preview.fireMode ? "selected" : ""}>${esc(FIRE_MODES[mode] ?? mode)}</option>`).join("")}</select></label>`
-        : ""
-  ],
-  [180, () => `</div>`]
-];
+/** What the template shows, from the acting character, the weapon, its preview and the roll options. */
+export function rangedAttackDialogContext({ actor, item, options, preview = {} }) {
+  const choices = actor?.limitedUseStatus ?? [],
+    system = item?.system ?? {},
+    sniper = sniperWeapon(system);
+  return {
+    range: preview.range,
+    limited: [
+      ...limitedChoice(choices, "oneInAMillion", loc`One in a Million (Soldier 14; once/session)`),
+      ...(sniper
+        ? limitedChoice(
+            choices,
+            "millionDollarSkill",
+            loc`Million Dollar Skill: Sniper 10, roll twice and choose (once/round; eligible weapon)`
+          )
+        : [])
+    ],
+    cqbThreat: cqbThreat(actor) === true,
+    gameHunter: hunter(actor) === true,
+    surpriseShot: (classFeatureLevels(actor?.system)?.sniper ?? 0) >= 2 && sniper,
+    cunningPlan: limitedChoice(
+      choices,
+      "cunningPlan",
+      loc`Cunning Plan: Schemer 2, free action to reduce error range (shared scene uses)`
+    ),
+    fogSmoke: Object.entries(FOG_SMOKE).map(([id, row]) => ({ id, label: row.label })),
+    ambientLight: Object.entries(AMBIENT_LIGHT).map(([id, row]) => ({ id, label: row.label })),
+    nightTraining: actor?.system?.activeFeatNames?.includes("Night Training") === true,
+    mortar: system.weaponCategory === "mortar",
+    grenadeLauncher: system.weaponCategory === "grenadeLauncher",
+    underbarrel: ["underbarrel", "optionalUnderbarrel"].includes(system.mountRequirement),
+    tripod: system.mountRequirement === "tripodOrVehicle",
+    aimed: aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, aimTargetOf(options)),
+    firearm: Boolean(preview.firearm),
+    fireModes: (preview.modes ?? []).map(mode => ({
+      id: mode,
+      label: FIRE_MODES[mode] ?? mode,
+      selected: mode === preview.fireMode
+    }))
+  };
+}
 
 export const RANGED_ATTACK_DIALOG = Object.freeze({ id: "rangedAttack", anchors: Object.freeze({}) });
 
 rollPipeline.register({
   id: "rangedAttackDialog",
   dialogs: ["rangedAttack"],
-  dialog: context => {
-    const prepared = { ...context, limitedChoices: context.actor?.limitedUseStatus ?? [] };
-    return parts.map(([at, render]) => ({ at, html: render(prepared) }));
-  }
+  layout: (context, pieces) => renderRollDialog("rangedAttack", rangedAttackDialogContext(context), pieces)
 });
 
 // The measured distance as a number (null when none was entered) and the vehicle mount as a yes or no.

@@ -1,54 +1,31 @@
 /**
- * The "attack" roll dialog as ordered parts. Each part is one piece of the form; a rule adds its own piece by
- * registering a `dialog` contributor for "attack" with an `at` between the parts it belongs with.
- * ATTACK_DIALOG.anchors gives the position just inside the end of each named section. The Reach geometry (20), the
- * target (30) and the attack action (50) parts are registered by the app modules that own those fields.
+ * The "attack" roll dialog. Its own fields are in templates/rolls/attack-options.hbs (#248); a rule adds its own piece
+ * by registering a `dialog` contributor for "attack" with an `at` position, placed by the template's sc2slot. The
+ * Reach geometry (20), the target (30) and the attack action (50) are registered by the app modules that own them;
+ * the template's own fields sit at 40 (circumstances), 60 (distance), 66 (modifier) and 68 (measured shot).
  */
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
-import { fieldsMarkup } from "../../dialog-fields.mjs";
+import { renderRollDialog } from "../dialog-templates.mjs";
 import { loc } from "../../i18n.mjs";
 
 /** A weapon with a range increment, whose attack takes a range modifier when the distance is known. */
 const rangedWeapon = item => Number(item?.system?.range) > 0;
 
-/** [position, render(context)] — context holds the acting character and the values the roll has worked out so far. */
-const parts = [
-  [10, () => `<div class="spycraft2-roll-options">`],
-  [
-    40,
-    ({ actor }) =>
-      fieldsMarkup([
-        { check: "targetFlanked", label: loc`Flanking this opponent` },
-        {
-          note: loc`Requires legal position, ready weapon and Reach or CQB (p.341).`,
-          className: "hint sc2-option-hint"
-        },
-        { check: "targetPinnedAdjacent", label: loc`Target is pinned and adjacent (+4 melee/unarmed attack)` },
-        actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter") && {
-          check: "targetAnimal",
-          label: loc`This attack targets an animal (Scout Game Hunter, p.43)`
-        }
-      ])
-  ],
-  [
-    60,
-    ({ item, needsCQB, options }) =>
-      needsCQB
-        ? `<label>${loc`CQB target distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required value="${Number.isFinite(options.distanceFeet) ? options.distanceFeet : ""}" /></label><label><input name="targetOpponentConfirmed" type="checkbox" /> ${loc`This attack targets an opponent (CQB Mastery threat benefit)`}</label>`
-        : rangedWeapon(item)
-          ? `<label>${loc`Target distance in feet (optional; leave empty for a quick roll without a range modifier)`} <input name="distanceFeet" type="number" min="0" step="any" value="${Number.isFinite(options.distanceFeet) ? options.distanceFeet : ""}" /></label>`
-          : ""
-  ],
-  [
-    66,
-    ({ options }) =>
-      `<label>${loc`Situational modifier`} <input name="situationalModifier" type="number" step="1" value="${Number(options.situationalModifier) || 0}" /></label>`
-  ],
-  // The measured-shot conditions the Gear tab's second attack button used to open a dialog of its own for: light,
-  // fog, mounts, bracing and the rest. Folded shut, so a plain shot is still one glance.
-  [68, context => measuredShotContent(context)],
-  [70, () => `</div>`]
-];
+/** What the template shows, from the acting character, the weapon and the roll options worked out so far. */
+export function attackDialogContext(context) {
+  const { actor, item, needsCQB, options = {} } = context;
+  return {
+    gameHunter:
+      actor?.system?.classOptionSelections?.some(s => s.classId === "scout" && s.name === "Game Hunter") === true,
+    needsCQB: Boolean(needsCQB),
+    ranged: rangedWeapon(item),
+    distanceFeet: Number.isFinite(options.distanceFeet) ? options.distanceFeet : "",
+    situationalModifier: Number(options.situationalModifier) || 0,
+    // The measured-shot conditions the Gear tab's second attack button used to open a dialog of its own for: light,
+    // fog, mounts, bracing and the rest. Folded shut, so a plain shot is still one glance.
+    measuredShot: measuredShotContent(context)
+  };
+}
 
 const fieldNames = html => new Set([...String(html).matchAll(/\bname="([^"]+)"/g)].map(match => match[1]));
 let nesting = false;
@@ -92,7 +69,7 @@ export const ATTACK_DIALOG = Object.freeze({ id: "attack", anchors: Object.freez
 rollPipeline.register({
   id: "attackDialog",
   dialogs: ["attack"],
-  dialog: context => parts.map(([at, render]) => ({ at, html: render(context) }))
+  layout: (context, pieces) => renderRollDialog("attack", attackDialogContext(context), pieces)
 });
 
 // The dialog's own fields: the chosen target and the plain circumstance boxes.

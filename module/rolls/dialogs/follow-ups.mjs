@@ -6,104 +6,47 @@
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { enteredDistance } from "../../rules/cqb.mjs";
 import { loc } from "../../i18n.mjs";
+import { renderRollDialog } from "../dialog-templates.mjs";
 
-/** dialog id → { title(context), parts: [[position, render(context)]] } */
+/** dialog id → { title(context), validate? }. Their fields are in templates/rolls/follow-up-options.hbs (#248). */
 export const FOLLOW_UP_DIALOGS = {
-  reachGeometry: {
-    title: () => loc`Reach weapon — target geometry`,
-    parts: [
-      [10, () => '<div class="spycraft2-roll-options">'],
-      // The fields themselves (at 20) come from module/apps/reach.mjs.
-      [90, () => "</div>"]
-    ]
-  },
-  mortarDamage: {
-    title: () => loc`Mortar damage circumstances`,
-    parts: [
-      [10, () => '<div class="spycraft2-roll-options">'],
-      [
-        20,
-        () =>
-          `<label><input name="mortarSpaceConfirmed" type="checkbox" /> ${loc`Mortar fired outdoors or in a very large indoor area suitable for its high-arc trajectory`}</label>`
-      ],
-      [90, () => "</div>"]
-    ]
-  },
-  launcherDamage: {
-    title: () => loc`Launcher damage circumstances`,
-    parts: [
-      [
-        10,
-        () =>
-          `<div class="spycraft2-roll-options"><p>${loc`Confirm the mount and firing mode used for the attack producing this damage.`}</p>`
-      ],
-      [
-        20,
-        ({ item }) =>
-          ["underbarrel", "optionalUnderbarrel"].includes(item.system.mountRequirement)
-            ? `<label><input type="checkbox" name="underbarrelMountConfirmed" /> ${loc`Underbarrel version was attached to a compatible rifle’s available underbarrel location`}</label>`
-            : ""
-      ],
-      [
-        30,
-        ({ item }) =>
-          item.system.mountRequirement === "tripodOrVehicle"
-            ? `<label><input type="checkbox" name="usingIntegralTripod" /> ${loc`Integral tripod was in use`}</label><label><input type="checkbox" name="vehicleMounted" /> ${loc`Launcher was attached to a vehicle`}</label>`
-            : ""
-      ],
-      [
-        40,
-        () =>
-          `<label><input type="checkbox" name="indirectFire" /> ${loc`Target was outside line of sight (Indirect/INT)`}</label>`
-      ],
-      [90, () => "</div>"]
-    ]
-  },
+  reachGeometry: { title: () => loc`Reach weapon — target geometry` },
+  mortarDamage: { title: () => loc`Mortar damage circumstances` },
+  launcherDamage: { title: () => loc`Launcher damage circumstances` },
   cqbDamageDistance: {
     title: () => loc`CQB damage target distance`,
     // An empty distance keeps the dialog open on its field, not closed with nothing rolled.
     validate: values =>
       values.distanceFeet === "" || !(Number(values.distanceFeet) >= 0)
         ? { reason: loc`Enter the target's distance in feet.`, field: "distanceFeet" }
-        : null,
-    parts: [
-      [
-        10,
-        () =>
-          `<div class="spycraft2-roll-options"><p>${loc`CQB Basics adds 1 damage against targets within current CQB Range. Enter the target distance for this damage; this does not take another attack or spend dice.`}</p>`
-      ],
-      [
-        20,
-        ({ options }) =>
-          `<label>${loc`Target distance (feet)`} <input name="distanceFeet" type="number" min="0" step="any" required autofocus value="${Number.isFinite(Number(options?.knownDistanceFeet)) && options?.knownDistanceFeet !== null && options?.knownDistanceFeet !== undefined ? Number(options.knownDistanceFeet) : ""}" /></label>`
-      ],
-      [
-        30,
-        ({ options }) =>
-          options?.knownDistanceFeet === null || options?.knownDistanceFeet === undefined
-            ? ""
-            : `<p class="hint">${options.knownDistanceFromMap ? loc`Measured from your current token to the target.` : loc`Filled in from your last attack on this target with this weapon.`}</p>`
-      ],
-      [90, () => "</div>"]
-    ]
+        : null
   },
-  killerInstinct: {
-    title: () => loc`Killer Instinct range`,
-    parts: [
-      [
-        10,
-        ({ actor }) =>
-          `<label><input type="checkbox" name="withinCQB" /> ${loc`The target is beyond Reach and within CQB range (${actor.system.cqbRange ?? 30} ft.)`}</label>`
-      ]
-    ]
-  }
+  killerInstinct: { title: () => loc`Killer Instinct range` }
 };
 
-for (const [id, { parts }] of Object.entries(FOLLOW_UP_DIALOGS)) {
+/** What the template shows for follow-up `id`, from the acting character, the weapon and the roll options. */
+export function followUpContext(id, { actor, item, options } = {}) {
+  const mount = item?.system?.mountRequirement,
+    known = options?.knownDistanceFeet,
+    hasKnown = known !== null && known !== undefined && Number.isFinite(Number(known));
+  return {
+    is: { [id]: true },
+    cqbRange: actor?.system?.cqbRange ?? 30,
+    underbarrel: id === "launcherDamage" && ["underbarrel", "optionalUnderbarrel"].includes(mount),
+    tripodOrVehicle: id === "launcherDamage" && mount === "tripodOrVehicle",
+    knownDistance: hasKnown ? Number(known) : "",
+    distanceFromMap:
+      id === "cqbDamageDistance" && known !== null && known !== undefined && Boolean(options?.knownDistanceFromMap),
+    distanceFromLastAttack:
+      id === "cqbDamageDistance" && known !== null && known !== undefined && !options?.knownDistanceFromMap
+  };
+}
+
+for (const id of Object.keys(FOLLOW_UP_DIALOGS)) {
   rollPipeline.register({
     id: `${id}Dialog`,
     dialogs: [id],
-    dialog: context => parts.map(([at, render]) => ({ at, html: render(context) }))
+    layout: (context, pieces) => renderRollDialog(id, followUpContext(id, context), pieces)
   });
 }
 
