@@ -41,12 +41,7 @@ export async function declareTwoWeapon(actor, options = {}) {
             ["2", loc`Mastery: 2 final attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "atStartOfInitiative", label: loc`This is the start of my Initiative Count` },
-        {
-          check: "armedConfirmed",
-          agreed: true,
-          label: loc`The GC confirms both weapons are actually readied in separate hands`
-        }
+        { check: "atStartOfInitiative", label: loc`This is the start of my Initiative Count` }
       ]
     });
     if (!input) return null;
@@ -63,8 +58,7 @@ export async function declareTwoWeapon(actor, options = {}) {
     const plan = twoWeaponDeclarationPlan(actor.system, combat, actor.items, {
         weaponIds: input.weaponIds ?? [input.firstWeaponId, input.secondWeaponId],
         extraAttacks,
-        atStartOfInitiative: input.atStartOfInitiative,
-        armedConfirmed: input.armedConfirmed
+        atStartOfInitiative: input.atStartOfInitiative
       }),
       key = roundKey(combat),
       history =
@@ -136,30 +130,18 @@ export async function reviewTwoWeapon(actor, options = {}) {
       }),
     before = snapshot();
   let input = options;
-  if (!Object.hasOwn(input, "confirmed")) {
+  if (!Object.hasOwn(input, "resolution")) {
     input = await formDialog({
       title: loc`Review two-weapon tradeoff`,
       intro: loc`Check the remaining penalty and final attacks at the table before clearing this. Clearing keeps the round's use and grants no more final attacks.`,
-      fields: [
-        { text: "resolution", label: loc`Resolution` },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC has resolved the remaining tradeoff and confirms clearing this saved record`
-        }
-      ]
+      fields: [{ text: "resolution", label: loc`Resolution` }]
     });
     if (!input) return null;
   }
   return queueResources([actor], async () => {
     if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only an owning GC can clear this record.`);
     if (snapshot() !== before) throw new Error(loc`The tradeoff or Count changed. Review it again.`);
-    if (
-      input.confirmed !== true ||
-      typeof input.resolution !== "string" ||
-      !input.resolution.trim() ||
-      input.resolution.length > 500
-    )
+    if (typeof input.resolution !== "string" || !input.resolution.trim() || input.resolution.length > 500)
       throw new Error(loc`Confirm the GC resolution before clearing a tradeoff.`);
     const id = foundry.utils.randomID(),
       previous = structuredClone(actor.system.twoWeaponStyle ?? null),
@@ -240,7 +222,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
       );
   const before = JSON.stringify({ record: actor.system.twoWeaponStyle, combat: expertiseCombatContext(actor) });
   let input = options;
-  if (!Object.hasOwn(input, "leastUsedConfirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     const esc = foundry.utils.escapeHTML,
       choices = (actor.system.twoWeaponStyle?.weaponIds ?? [])
         .map(id => actor.items.get(id))
@@ -252,12 +234,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
       intro: loc`One free Standard Attack with the weapon used least this round (your pick on a tie), in Single-Shot mode. Tricks apply; adjustments and combinations don't.`,
       fields: [
         { select: "weaponId", label: loc`Weapon`, optionsHtml: raw(choices) },
-        raw(standardAttackContextContent(actor)),
-        {
-          check: "leastUsedConfirmed",
-          agreed: true,
-          label: loc`The GC confirms this is the least-used weapon and this free final attack is legal now`
-        }
+        raw(standardAttackContextContent(actor))
       ]
     });
     if (!input) return null;

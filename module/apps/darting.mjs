@@ -29,7 +29,6 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Warrior’s Grace: 2 final unarmed attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
         { check: "confirmed", label: loc`Accept this penalty for the full round` }
       ]
     });
@@ -49,7 +48,6 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Hail of Fire: 2 final attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
         { check: "confirmed", label: loc`Accept this penalty for the full round` }
       ]
     });
@@ -69,7 +67,6 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Flashing Weapon: 2 final attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "atStartOfInitiative", agreed: true, label: loc`The GC confirms the start of my Initiative Count` },
         { check: "confirmed", label: loc`Accept this penalty for the full round` }
       ]
     });
@@ -117,7 +114,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
   if (state.suspended) throw new Error(state.suspensionLabel);
   const before = snapshot(actor);
   let input = options;
-  if (!Object.hasOwn(input, "confirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     const esc = foundry.utils.escapeHTML,
       kind =
         dartingStyleState({ ...actor.system, dartingCombatContext: expertiseCombatContext(actor) }).kind ?? "darting",
@@ -133,8 +130,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
         loc`Combined class declarations use their own controls and the GC's count check.`,
       fields: [
         { select: "weaponId", label: loc`Weapon`, optionsHtml: raw(choices) },
-        raw(standardAttackContextContent(actor)),
-        { check: "confirmed", agreed: true, label: loc`The GC confirms this final attack is legal now` }
+        raw(standardAttackContextContent(actor))
       ]
     });
     if (!input) return null;
@@ -192,26 +188,18 @@ export async function reviewDarting(actor, options = {}) {
       }),
     before = capture();
   let input = options;
-  if (!Object.hasOwn(input, "confirmed")) {
+  if (!Object.hasOwn(input, "resolution")) {
     input = await formDialog({
       title: loc`Review Darting Weapon tradeoff`,
       intro: loc`Resolve the remaining penalty and attacks at the table before clearing this saved declaration. Review preserves the used round and cannot grant more attacks.`,
-      fields: [
-        { text: "resolution", label: loc`GC resolution`, maxlength: 500 },
-        { check: "confirmed", agreed: true, label: loc`The GC resolved the remaining tradeoff` }
-      ]
+      fields: [{ text: "resolution", label: loc`GC resolution`, maxlength: 500 }]
     });
     if (!input) return null;
   }
   return queueResources([actor], async () => {
     if (!game.user.isGM || !actor.isOwner || capture() !== before)
       throw new Error(loc`The Darting Weapon review source or ownership changed.`);
-    if (
-      input.confirmed !== true ||
-      typeof input.resolution !== "string" ||
-      !input.resolution.trim() ||
-      input.resolution.length > 500
-    )
+    if (typeof input.resolution !== "string" || !input.resolution.trim() || input.resolution.length > 500)
       throw new Error(loc`Confirm the GC resolution.`);
     const old = structuredClone(actor.system.dartingStyle ?? null),
       c = expertiseCombatContext(actor),
