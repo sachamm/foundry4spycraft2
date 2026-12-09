@@ -315,7 +315,7 @@ export const REOPEN_OUTCOME_KEYS = [
 ];
 
 /** Capture the pending review and pre-settlement check fields before finalizing so the GC can reopen later. */
-export function npcDefenseFinalizedSnapshot(review, check, flavor, turnMark = null) {
+export function npcDefenseFinalizedSnapshot(review, check, flavor, turnMark = null, targetFlatFooted = false) {
   const { final: _final, reviewerId: _reviewerId, ...rest } = structuredClone(review);
   const pendingReview = { ...rest, state: "pending" };
   validateReview(pendingReview);
@@ -327,7 +327,8 @@ export function npcDefenseFinalizedSnapshot(review, check, flavor, turnMark = nu
     version: 1,
     review: pendingReview,
     beforeOutcome,
-    ...(turnMark ? { turnMark: structuredClone(turnMark) } : {})
+    ...(turnMark ? { turnMark: structuredClone(turnMark) } : {}),
+    ...(targetFlatFooted ? { targetFlatFooted: true } : {})
   };
 }
 

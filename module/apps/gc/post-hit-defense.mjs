@@ -479,7 +479,14 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     attacker = await fromUuid(initialSnapshot.review?.attackerUuid);
   if (npc?.type !== "npc" || !npc.isOwner || !attacker?.isOwner)
     throw Error(loc`The NPC or attacking character is unavailable for this decision.`);
-  const gunplayKey = () => attack.flags?.spycraft2?.gunplayCount?.receiptKey;
+  // The card's marker names the Count claim; if writing that marker failed, the claim is still found from the
+  // attack's own trigger, provided it names this attack as its source.
+  const gunplayKey = (check = attack.flags?.spycraft2) => {
+    if (check?.gunplayCount?.receiptKey) return check.gunplayCount.receiptKey;
+    const triggerId = check?.countContext?.triggerId,
+      key = triggerId ? `${triggerId}-gunplayCount` : null;
+    return key && countClaims(attacker)[key]?.sourceUuid === attack.uuid ? key : null;
+  };
   const assertEligible = check => {
     if (!check.npcDefenseReopening) assertDamageNotStarted(attacker, attack);
     if (replacementAttackFor(attack.uuid))
@@ -488,8 +495,8 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       throw Error(loc`Recover the pending Defense die before reopening this decision.`);
     if (check.flatFootedEnd?.state === "review")
       throw Error(loc`Review the queued flat-footed removal on this attack before reopening.`);
-    if (check.gunplayCount?.receiptKey) {
-      const row = countClaims(attacker)[check.gunplayCount.receiptKey];
+    if (gunplayKey(check)) {
+      const row = countClaims(attacker)[gunplayKey(check)];
       if (row && !["recorded", "undone", "reviewed"].includes(row.state))
         throw Error(
           loc`This attack's Gunplay Count change already took effect. Review its Count history before reopening.`
@@ -511,16 +518,19 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   }
   const resuming = !!initialCheck.npcDefenseReopening;
   // 1. Mark the attack, under the same locks that reserve its damage.
-  await queueResources(
+  const reserved = await queueResources(
     [npc, attacker],
     async () => {
       const check = attack.flags?.spycraft2;
       assertEligible(check);
       if (!check.npcDefenseReopening)
         await attack.update({ "flags.spycraft2.npcDefenseReopening": { by: game.user.id, reason } });
+      return true;
     },
     { messages: [attack] }
   );
+  // Another client holds a lock: nothing is marked, so nothing may be undone yet.
+  if (reserved !== true) return null;
   const unmark = () =>
     resuming ? null : attack.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseReopening")]));
   // 2. Flat-footed first: it is the step the GC may cancel. Flat-footedness ends when the NPC's own turn starts, but
@@ -536,6 +546,16 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   else if (ffUndo && turnStartedSince(initialSnapshot.turnMark, npc))
     globalThis.ui?.notifications?.warn(
       loc`${npc.name} has had a turn since the hit, so flat-footed is not put back. If that turn was skipped, use the hit's Undo card.`
+    );
+  else if (
+    !ffUndo &&
+    initialSnapshot.targetFlatFooted &&
+    !(npc.statuses?.has("flat-footed") || npc.statuses?.has("flatFooted")) &&
+    !turnStartedSince(initialSnapshot.turnMark, npc)
+  )
+    // The hit took flat-footed off but left no Undo card (its effect carried other changes and was kept).
+    globalThis.ui?.notifications?.warn(
+      loc`The hit ended ${npc.name}'s flat-footedness and it cannot be put back automatically. Set it by hand if needed.`
     );
   else if (ffUndo) {
     let restored;

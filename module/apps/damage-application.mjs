@@ -798,7 +798,13 @@ export async function settleAttackResolution(
   if (!alreadySettled) {
     const finalizedSnapshot =
       npcDefenseReviewId && pending && !completingCover
-        ? npcDefenseFinalizedSnapshot(pending, check, message.flavor, combatTurnMark())
+        ? npcDefenseFinalizedSnapshot(
+            pending,
+            check,
+            message.flavor,
+            combatTurnMark(),
+            !!(target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted"))
+          )
         : null;
     await message.update({
       "flags.spycraft2.attackResolution": resolution,

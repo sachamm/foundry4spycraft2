@@ -860,8 +860,9 @@ test("reopening after the NPC's own turn has come leaves flat-footed off", async
   delete game.combat;
 });
 
-async function finalizedHit({ flatFooted = false } = {}) {
+async function finalizedHit({ flatFooted = false, countContext = null } = {}) {
   const ctx = appContext();
+  if (countContext) ctx.attack.flags.spycraft2.countContext = countContext;
   ctx.attack.flags.spycraft2.rawTotal = 16;
   ctx.attack.flags.spycraft2.effectiveTotal = 16;
   ctx.original = { ...ctx.original, total: 16, ...attackOutcome({ total: 16, defense: 10 }) };
@@ -973,6 +974,32 @@ test("reopening frees an undone Gunplay Count claim and warns when one was revie
       assert.match(warnings[0], /reviewed by hand/);
     }
   }
+});
+
+test("reopening finds a Gunplay claim from the attack's trigger when the card's marker is missing", async () => {
+  const ctx = await finalizedHit({ countContext: { triggerId: "trig1" } });
+  const key = "trig1-gunplayCount";
+  ctx.attacker.flags = {
+    spycraft2: {
+      countShifts: { [key]: { actorUuid: ctx.attacker.uuid, sourceUuid: ctx.attack.uuid, state: "undone", id: "r" } }
+    }
+  };
+  ctx.attacker.update = async function (change) {
+    patchDoc(this, change);
+  };
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(ctx.attacker.flags.spycraft2.countShifts[key], undefined, "the claim was found and freed");
+});
+
+test("a flat-footed removal with no Undo card is handed to the GC", async () => {
+  const ctx = await finalizedHit({ flatFooted: true });
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseFinalized.targetFlatFooted, true);
+  for (const m of game.messages)
+    if (m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid) m.flags.spycraft2.undo.done = true;
+  const warnings = [];
+  ui.notifications.warn = text => warnings.push(text);
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.match(warnings.join(" "), /cannot be put back automatically/);
 });
 
 test("a reopened finalized decision keeps its paid die's Undo and preserves reopening history", async () => {
