@@ -104,7 +104,7 @@ registerActorPrompts({
           {
             note:
               source === "quickDraw"
-                ? loc`Twice per round, take Draw Weapon, Holster Weapon, Pick Up Weapon or Reload as a free action. Each action retains its ordinary limits (one two-handed weapon or two one-handed weapons for Draw/Holster/Pick Up; normal Reload amount).` +
+                ? loc`Twice a round, Draw, Holster, Pick Up or Reload a weapon as a free action, each with its usual limits (one two-handed or two one-handed weapons).` +
                   (actor.system.knifeBasics?.active
                     ? loc` Knife Basics already makes drawing a knife a free action: do not spend a Quick Draw use to draw a knife.`
                     : "")
@@ -167,7 +167,7 @@ registerActorPrompts({
         fields: [
           {
             note: raw(
-              loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} ${countNoun(source.count, loc`feat`, loc`feats`)} in acquisition order, until this mission ends. All prerequisites apply. A prior temporary selection can qualify a later temporary selection; it cannot qualify permanent feats or expert classes.`
+              loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} ${countNoun(source.count, loc`feat`, loc`feats`)} in order until the mission ends. Prerequisites apply; a temporary pick can qualify a later one, not permanent feats or classes.`
             )
           },
           ...Array.from({ length: source.count }, (_, i) => [
@@ -201,7 +201,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Choose two focuses or fortes in order. A forte must name a subdivision of a focus already possessed, including an earlier choice. Profession names and forte subdivisions require the GC’s ordinary approval. These choices expire with this feat.`
+            note: loc`Pick two focuses or fortes in order; a forte subdivides a focus you have (earlier picks count). The GC approves Professions and fortes. Both end with the feat.`
           },
           ...[0, 1].map(i => {
             const row = existing[i] ?? {};
@@ -252,7 +252,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Gain two temporary Advanced Skill feats in acquisition order until this mission ends. All prerequisites apply; level-one-only feats remain unavailable at Scientist 10+. Repeatable self-grants follow each feat’s own restrictions.`
+            note: loc`Gain two Advanced Skill feats in order until the mission ends. Prerequisites apply; no level-1-only feats at Scientist 10+; repeatable ones keep their limits.`
           },
           raw(
             [0, 1]
@@ -305,7 +305,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Add your starting action-die count (${actor.system.actionDice.max}) to one attribute for up to ten rounds, then be exhausted for twice as long (ending in the same Count counts as one round). Exhausted again means unconscious.`
+            note: loc`Add your starting action dice (${actor.system.actionDice.max}) to one attribute for up to 10 rounds, then be exhausted twice as long (same Count: 1 round). Exhausted again: unconscious.`
           },
           raw(
             `<label>${loc`Attribute`} <select name="ability"><option value="dex">${loc`Dexterity`}</option><option value="int">${loc`Intelligence`}</option><option value="wis">${loc`Wisdom`}</option></select></label>`
@@ -350,7 +350,7 @@ registerActorPrompts({
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Record one event after the GC resolves defenses and determines final wound loss. This subtracts that wound loss and grants at most one bonus die for an eligible event, within the session limit. It does not resolve damage defenses, critical injuries or death.`
+          note: loc`Record one event after the GC settles defenses and final wound loss: it removes that loss and grants at most one bonus die, within the session limit.`
         },
         { text: "eventRef", label: loc`Unique attack/fall/damage-event reference`, required: true },
         { number: "loss", label: loc`Final wound loss`, min: 1, step: 1, value: 1 },
@@ -447,7 +447,7 @@ registerActorPrompts({
         fields: [
           {
             note: raw(
-              loc`Before this skill check, spend current-level points only in ${esc(CONFIG.SPYCRAFT.skills[key].name)}. Class/cross-class costs, discounts, linked ranks and rank limits apply normally. Training costs one point per rank. Allocated ranks remain purchased even if the following check is cancelled.`
+              loc`Before this check, spend this level's points in ${esc(CONFIG.SPYCRAFT.skills[key].name)} only, at normal costs and limits (Training 1 per rank). Ranks bought stay if the check is cancelled.`
             )
           },
           raw(
@@ -476,7 +476,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`As a full action, gain one unpossessed non-virtual Basic Skill feat until this session ends. Uses per mission equal your number of eligible Advanced Skill feats; granted Basic Skill feats do not increase this limit.`
+            note: loc`Full action: gain a non-virtual Basic Skill feat you lack until the session ends. Uses a mission: your eligible Advanced Skill feats (not granted ones).`
           },
           {
             select: "featId",
@@ -498,7 +498,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Gain one temporary Basic Skill feat until this mission ends. Choose a feat you do not already possess. It supplies no permanent feat slot or permanent prerequisite qualification.`
+            note: loc`Gain a Basic Skill feat you lack until the mission ends. It gives no permanent feat slot and meets no permanent prerequisite.`
           },
           {
             select: "featId",

@@ -479,7 +479,7 @@ registerActorPrompts({
           raw(`
         `),
           {
-            note: loc`If any contribution is entered, these fields replace both source selectors. Total the final cost after automatic reductions and the payer's Shaken surcharge; only the selected payer may contribute.`
+            note: loc`A contribution entered here replaces both source selectors. Total the cost after reductions and the payer's Shaken surcharge; only that payer adds to it.`
           },
           raw(
             fundingActors
@@ -504,7 +504,7 @@ registerActorPrompts({
           raw(loc`How the cost is worked out`),
           raw(`</summary>`),
           {
-            note: loc`Your feats and abilities that change a critical's cost apply automatically. Jinx makes the opponent pay 1 less (minimum 0). A Shaken payer adds the surcharge after that. The GC can pay from any character or the GC dice.`
+            note: loc`Feats that change a critical's cost apply on their own: Jinx makes the foe pay 1 less (min 0), then a Shaken payer adds the surcharge. The GC may pay for any.`
           },
           raw(`</details>`)
         ]
@@ -545,7 +545,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Use after a failed eligible check, before any critical failure is activated. One half action reverses a retryable failure within effective class level +20, at the lowest positive grade. No action die is spent; one session use is consumed.`
+            note: loc`After a failed eligible check, before a critical failure: a half action makes a retryable failure within class level +20 a bare success. 1 session use, no die.`
           },
           { number: "difficultyClass", label: loc`GC-confirmed DC`, step: 1, required: true },
           { text: "device", label: loc`Target device`, required: true },
@@ -562,7 +562,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record one request after the GC provides or refuses the hint. No action die is charged and the GC gains no die. A refusal grants the source’s bonus dice, without award XP.`
+            note: loc`Record one request once the GC gives or refuses the hint. No action die is charged and the GC gains none; a refusal grants the source's bonus dice, no XP.`
           },
           {
             select: "source",

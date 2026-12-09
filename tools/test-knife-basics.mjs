@@ -225,7 +225,7 @@ test("Circling Stance uses the shared half-action stance lifecycle, has no movem
   assert.equal(combatStanceState(circlingSystem("circling", [])), null);
   const a = make();
   assert.match(combatStanceContent(a), /Circling Stance<\/option>/);
-  assert.match(combatStanceContent(a), /counts only half its dodge bonus \(round up\)/);
+  assert.match(combatStanceContent(a), /keeps half its dodge bonus \(round up/);
   assert.doesNotMatch(combatStanceContent(make([])), /Circling Stance<\/option>/);
 });
 test("Circling halves a positive dodge bonus rounding up, for every bonus from 0 to 12", () => {

@@ -20,7 +20,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Review the level this character had when the last mission began, or explicitly approve a starting level or special level grant. This records permission for this mission period and changes no levels or XP.`
+            note: loc`Review this character's level at the last mission's start, or approve a starting level or special grant. Records permission only; levels and XP stay.`
           },
           raw(
             `<label>${loc`Review type`} <select name="mode"><option value="history">${loc`Original level at the last mission's start`}</option><option value="grant">${loc`Starting level or GC level grant`}</option></select></label>`
@@ -44,7 +44,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Each additional feat costs 2 attribute points. Alternatively, each surrendered creation feat choice adds 2 attribute points. Named granted feats and later-level choices cannot be surrendered.`
+            note: loc`Each extra feat costs 2 attribute points; each creation feat pick you give up adds 2. Named granted feats and picks from later levels can't be given up.`
           },
           raw(
             `<label>${loc`Additional feats`} <input name="bought" type="number" min="0" max="${Math.floor(budget / 2)}" step="1" value="${Number(expected.trade?.bought ?? 0)}" /></label>`
@@ -74,7 +74,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Select the qualities and character type that applied at creation. Creation allowances follow this record across seasons. Current campaign rules govern advancement and play.`
+            note: loc`Pick the qualities and character type from creation. Creation allowances follow this record across seasons; current campaign rules govern advancement and play.`
           },
           raw(
             CREATION_QUALITIES.map(
@@ -111,7 +111,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Review the original attributes, base bonuses, ranks and feats before the first expert level. Do not use that class's later benefits to qualify its entry. Current requirements are checked separately; this review cannot waive them.`
+            note: loc`Review attributes, base bonuses, ranks and feats from before the first expert level; that class's own benefits can't qualify its entry.`
           },
           {
             select: "classId",
@@ -143,7 +143,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record the original scores including Origin benefits, before later increases, damage or temporary effects. This review changes no current attribute or health value.`
+            note: loc`Record the original scores with Origin benefits, before later raises, damage or temporary effects. Current attributes and health don't change.`
           },
           raw(
             CREATION_ABILITIES.map(
@@ -168,7 +168,7 @@ registerActorPrompts({
             note: loc`Cost: ${quote.record.cost} XP. XP: ${quote.record.beforeXP} → ${quote.record.afterXP}. Required minimum: ${quote.record.minimumXP}.`
           },
           {
-            note: loc`One additional permanent feat choice, once for this mission. Choose a qualifying feat on the Feats tab after purchasing. Normal prerequisites and acquisition timing still apply.`
+            note: loc`One more permanent feat pick, once this mission; choose it on the Feats tab after buying. Normal prerequisites and timing apply.`
           },
           {
             check: "missionCompleteConfirmed",

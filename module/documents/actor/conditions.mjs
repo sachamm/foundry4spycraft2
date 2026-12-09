@@ -70,19 +70,19 @@ export const ActorConditions = Base =>
       const rules = {
         nauseated: {
           label: loc`Nauseated`,
-          text: loc`No Concentration skill checks and at most one final attack per round across all sources. Only one half action per round; the GC tracks that action budget at the table (p.342).`
+          text: loc`No Concentration checks, one final attack a round at most from any source, and only one half action a round, which the GC tracks (p.342).`
         },
         held: {
           label: loc`Held`,
-          text: loc`Vulnerable; no movement or non-free actions except a full-action Athletics (STR) Escape check with Armor Check Penalty (p.342). Escape success is adjudicated with the holder; this control reviews the current state.`
+          text: loc`Vulnerable; no move or non-free action but a full-action Athletics (STR) Escape, with Armor Check Penalty (p.342). The GC settles the Escape with the holder.`
         },
         pinned: {
           label: loc`Pinned`,
-          text: loc`Held and vulnerable; no movement or actions except a full-action Athletics (STR) Escape check with Armor Check Penalty. Adjacent melee/unarmed attackers gain +4. The holder controls speech and receives half cover; the GC resolves those interactions (p.342).`
+          text: loc`Held, vulnerable; only a full-action Athletics (STR) Escape (Armor Check Penalty). Adjacent melee +4; your holder has half cover and controls your speech.`
         },
         baffled: {
           label: loc`Baffled`,
-          text: loc`Skill bonuses are halved, rounded up; saves resisting further Baffled gain +8. A second new application replaces Baffled with Incompetent (p.340). This control reviews the current state.`
+          text: loc`Skill bonuses halved, round up; saves against more Baffled +8. A second new dose turns Baffled into Incompetent (p.340). This shows the current state.`
         },
         incompetent: {
           label: loc`Incompetent`,
@@ -90,7 +90,7 @@ export const ActorConditions = Base =>
         },
         prone: {
           label: loc`Prone`,
-          text: loc`No Standard Move, Bull Rush, Run or Withdraw. May crawl with ordinary 5-ft. bonus steps and Brace as a free action. Melee attacks −2; non-adjacent ranged attackers −2 (p.342).`
+          text: loc`No Standard Move, Bull Rush, Run or Withdraw. Crawl with normal 5-ft. steps; Brace is free. Melee attacks −2; ranged attacks from beyond adjacency −2 (p.342).`
         },
         sprawled: {
           label: loc`Sprawled`,
@@ -106,17 +106,17 @@ export const ActorConditions = Base =>
           id: "sleep",
           aliases: ["sleeping", "asleep"],
           label: loc`Sleeping`,
-          text: loc`Only passive actions; blinded and helpless. Wakes upon a new touch, any damage, or a successful Notice/Awareness check (p.342). Confirm waking with the GC; other sources of blindness or unconsciousness remain separate.`
+          text: loc`Passive actions only; blinded and helpless. Wakes on a new touch, any damage or a successful Notice/Awareness check (p.342), with GC confirmation.`
         },
         drunk: {
           label: loc`Drunk`,
-          text: loc`−2 Dexterity-/Wisdom-based checks. At each round start while standing, reposition 5 ft. randomly without counting against allowed movement. Recovery requires four full hours asleep (p.341); the GC resolves random repositioning.`
+          text: loc`−2 on Dexterity- and Wisdom-based checks. While standing, move 5 ft. in a random direction at each round start (free). Ends after four hours asleep (p.341).`
         },
         blinded: {
           id: "blind",
           aliases: ["blinded"],
           label: loc`Blinded`,
-          text: loc`Vulnerable; half Speed. Vision checks −8 and cap −20; targets gain +8 Defense and opponents gain +2 attacks against you. Cannot make checks requiring eyesight or eye-hand coordination (pp.340,351).`
+          text: loc`Vulnerable; half Speed. Vision checks −8 (cap −20); targets get +8 Defense, attacks on you +2. No checks needing sight or eye-hand coordination (pp.340,351).`
         },
         deafened: {
           id: "deaf",
