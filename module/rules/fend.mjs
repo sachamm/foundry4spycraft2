@@ -48,24 +48,12 @@ export function sameFendTiming(original, current) {
     original.activeCombatantId === current.activeCombatantId
   );
 }
-/** Record a GC-confirmed completed 5 ft move once; do not move tokens or invent a Standard Move action. */
+/** Record a completed 5 ft move once; do not move tokens or invent a Standard Move action. */
 export function fendMovementPlan(
   system,
-  {
-    timing,
-    originalTiming,
-    totalFeet,
-    immediateConfirmed = false,
-    routeConfirmed = false,
-    movementCompleted = false
-  } = {}
+  { timing, originalTiming, totalFeet, immediateConfirmed = false, movementCompleted = false } = {}
 ) {
-  if (
-    immediateConfirmed !== true ||
-    routeConfirmed !== true ||
-    movementCompleted !== true ||
-    !sameFendTiming(originalTiming, timing)
-  )
+  if (immediateConfirmed !== true || movementCompleted !== true || !sameFendTiming(originalTiming, timing))
     throw new Refusal(
       loc`Confirm Fend’s legal 5 ft move completed immediately after this Standard Attack, during the same active participant’s Count.`
     );

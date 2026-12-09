@@ -26,7 +26,6 @@ const hit = (ranged = false, patch = {}, context = {}) => ({
 });
 const system = feats => ({ activeFeatNames: feats, conditionContext: {}, wounds: { value: 5 } });
 const confirmed = {
-  droppedConfirmed: true,
   immediateConfirmed: true,
   anotherOpponentConfirmed: true,
   actorUuid: "Actor.a"
@@ -69,8 +68,8 @@ test("the plan needs the earned feat, the GC's confirmations and a different opp
   assert.equal(p.round, 3);
   assert.throws(() => plan([], hit(false)), /has not been earned/);
   assert.throws(() => plan(["Cleave Basics"], hit(true)), /melee hit/);
-  for (const k of ["droppedConfirmed", "immediateConfirmed", "anotherOpponentConfirmed"])
-    assert.throws(() => plan(["Cleave Basics"], hit(false), { [k]: false }), /GC must confirm/);
+  for (const k of ["immediateConfirmed", "anotherOpponentConfirmed"])
+    assert.throws(() => plan(["Cleave Basics"], hit(false), { [k]: false }), /Confirm that/);
   assert.throws(() => plan(["Cleave Basics"], hit(false), { targetUuid: "Actor.dropped" }), /different opponent/);
   assert.throws(
     () =>
@@ -135,7 +134,6 @@ test("the Cleave control posts one extra attack with the same weapon and spends 
   });
   const input = {
     messageId: "trigger",
-    droppedConfirmed: true,
     immediateConfirmed: true,
     anotherOpponentConfirmed: true
   };

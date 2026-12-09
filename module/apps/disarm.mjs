@@ -9,7 +9,7 @@ export async function rollDisarm(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const clock = JSON.stringify(expertiseCombatContext(actor));
   let input = options;
-  if (!Object.hasOwn(input, "confirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     const esc = foundry.utils.escapeHTML,
       choices = actor.items
         .filter(i => i.type === "weapon")
@@ -33,25 +33,15 @@ export async function rollDisarm(actor, options = {}) {
           label: loc`The opponent holds the declared weapon; unarmed opponents cannot be disarmed`
         },
         { check: "lineOfSightConfirmed", required: true, label: loc`Line of sight to the opponent` },
-        { check: "rangeConfirmed", label: loc`The opponent is within my Reach (melee/unarmed) or CQB Range (ranged)` },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms this weapon Size, legal Disarm and action/ammunition costs`
-        }
+        { check: "rangeConfirmed", label: loc`The opponent is within my Reach (melee/unarmed) or CQB Range (ranged)` }
       ]
     });
     if (!input) return null;
   }
   const context = Object.fromEntries(
-      [
-        "confirmed",
-        "opponentLabel",
-        "opponentWeaponSize",
-        "opponentArmedConfirmed",
-        "lineOfSightConfirmed",
-        "rangeConfirmed"
-      ].map(k => [k, input[k]])
+      ["opponentLabel", "opponentWeaponSize", "opponentArmedConfirmed", "lineOfSightConfirmed", "rangeConfirmed"].map(
+        k => [k, input[k]]
+      )
     ),
     opts = await completeCharacterTarget(actor, actor.items.get(input.weaponId)?.system, {
       ...standardAttackContextInput(input),
