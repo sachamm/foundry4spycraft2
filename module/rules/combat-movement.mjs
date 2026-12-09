@@ -3,6 +3,7 @@ import { combatStanceState } from "./combat-stance.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Movement actions pp.326,348,359,361; Combat Mobility/Mobile Defense pp.172,175. */
 export function combatMovementRules(system) {
   const mobility = system.activeFeatNames?.includes("Combat Mobility") === true,
@@ -46,15 +47,15 @@ export function combatMovementPlan(
   } = {}
 ) {
   if (!["standardMove", "run", "totalDefense", "withdraw"].includes(action))
-    throw new Error(loc`Choose Standard Move, Run, Total Defense or Withdraw.`);
+    throw new Refusal(loc`Choose Standard Move, Run, Total Defense or Withdraw.`);
   if (
     typeof wireFu !== "boolean" ||
     typeof endsOnStableSurface !== "boolean" ||
     !["ground", "air", "vertical"].includes(routeDirection)
   )
-    throw Error(loc`Review the route direction and final stable surface.`);
+    throw new Refusal(loc`Review the route direction and final stable surface.`);
   if (routeDirection !== "ground" && !wireFu)
-    throw Error(
+    throw new Refusal(
       loc`This movement route needs an active Wire Fu campaign quality or a separately adjudicated movement ability.`
     );
   if (
@@ -66,53 +67,53 @@ export function combatMovementPlan(
       withdrawBetweenOpponents
     ].some(v => typeof v !== "boolean")
   )
-    throw new Error(loc`Confirm each movement circumstance.`);
+    throw new Refusal(loc`Confirm each movement circumstance.`);
   const block = restraintActionBlock(system) || attributeActionBlock(system, { kind: "skill", ability: "dex" });
-  if (block || system.wounds?.value < 0) throw new Error(block || loc`This character cannot take a movement action.`);
+  if (block || system.wounds?.value < 0) throw new Refusal(block || loc`This character cannot take a movement action.`);
   const rules = combatMovementRules(system);
   const stanceKey = combatStanceState(system)?.key;
-  if (action === "run" && stanceKey === "open") throw new Error(loc`Open Stance allows no Run actions (p.189).`);
+  if (action === "run" && stanceKey === "open") throw new Refusal(loc`Open Stance allows no Run actions (p.189).`);
   if (stanceKey === "rooted" && distanceFeet > 0)
-    throw new Error(loc`Rooted Stance: you may not leave your current square (p.187).`);
+    throw new Refusal(loc`Rooted Stance: you may not leave your current square (p.187).`);
   if (stanceKey === "forward" && distanceFeet > 0)
-    throw new Error(loc`Forward Stance: move only with Acrobatics/Jump checks or your bonus 5-ft. step (p.187).`);
+    throw new Refusal(loc`Forward Stance: move only with Acrobatics/Jump checks or your bonus 5-ft. step (p.187).`);
   if (rules.speed === null || system.conditionSpeedReview)
-    throw new Error(loc`Resolve the character’s current Speed before checking movement.`);
+    throw new Refusal(loc`Resolve the character’s current Speed before checking movement.`);
   if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
-    throw new Error(loc`Enter a nonnegative counted movement distance in feet.`);
+    throw new Refusal(loc`Enter a nonnegative counted movement distance in feet.`);
   if (!Array.isArray(turnDegrees) || turnDegrees.some(d => !Number.isFinite(d) || d < 0 || d > 180))
-    throw new Error(loc`Enter each direction change as an angle from 0 to 180 degrees.`);
+    throw new Refusal(loc`Enter each direction change as an angle from 0 to 180 degrees.`);
   if (adjacentThreateningOpponent && action !== "withdraw" && !(action === "standardMove" && rules.mobility))
-    throw new Error(
+    throw new Refusal(
       loc`While adjacent to a threatening opponent, choose Withdraw in the Action list, or a movement exception (p.326). Combat Mobility permits Standard Move away.`
     );
   if (passesThreateningAdjacency)
-    throw new Error(
+    throw new Refusal(
       loc`Stop upon entering adjacency with a threatening opponent (p.326); Combat Mobility does not remove this stopping rule.`
     );
   if (action === "withdraw" && system.postureMovement?.withdraw === false)
-    throw new Error(loc`The current posture or immobility prevents Withdraw.`);
+    throw new Refusal(loc`The current posture or immobility prevents Withdraw.`);
   if (action === "withdraw" && adjacentThreateningOpponent) {
     const firstFeet = withdrawBetweenOpponents ? 10 : 5;
     if (distanceFeet < firstFeet)
-      throw Error(
+      throw new Refusal(
         loc`Withdraw must clear the starting opponents within the first ${firstFeet} ft.; enter at least that distance.`
       );
     if (!withdrawClearsFirstSquare)
-      throw Error(
+      throw new Refusal(
         loc`Confirm that Withdraw leaves no opponent adjacent within the first ${firstFeet} ft. of the route.`
       );
   }
   if (action === "run" && system.canRun !== true)
-    throw new Error(loc`A condition stops this character from running (see Conditions). Use Standard Move instead.`);
+    throw new Refusal(loc`A condition stops this character from running (see Conditions). Use Standard Move instead.`);
   if (
     (action === "standardMove" || (distanceFeet > 0 && action === "totalDefense")) &&
     system.postureMovement?.standardMove === false
   )
-    throw new Error(loc`The current posture or immobility prevents Standard Move movement.`);
+    throw new Refusal(loc`The current posture or immobility prevents Standard Move movement.`);
   const stanceMovement = stanceMovementRoutePlan(system, { combat: stanceCombat, distanceFeet: stanceDistanceFeet });
   if (stanceMovement && distanceFeet > 0 && stanceDistanceFeet <= 0)
-    throw Error(loc`A moving route must add a positive distance toward the stance limit.`);
+    throw new Refusal(loc`A moving route must add a positive distance toward the stance limit.`);
   const maximumFeet =
     action === "run"
       ? rules.runFeet
@@ -122,16 +123,16 @@ export function combatMovementPlan(
           ? rules.withdrawFeet
           : rules.standardMoveFeet;
   if (distanceFeet > maximumFeet)
-    throw new Error(loc`The declared counted distance exceeds this action’s ${maximumFeet} ft. allowance.`);
+    throw new Refusal(loc`The declared counted distance exceeds this action’s ${maximumFeet} ft. allowance.`);
   const turns = turnDegrees.filter(d => d > 0);
   if (action === "run" && (turns.length > rules.maximumRunTurns || turns.some(d => d > rules.maximumRunTurnDegrees)))
-    throw new Error(
+    throw new Refusal(
       loc`Run permits ${rules.maximumRunTurns} ${countNoun(rules.maximumRunTurns, loc`direction change`, loc`direction changes`)}, each at most ${rules.maximumRunTurnDegrees} degrees.`
     );
   // The numbers are checked first, so a route that cannot work says why before anyone is asked to agree it.
   // Standing still has no route to agree (Total Defense in place, for one).
   if (routeConfirmed !== true && !(Number(distanceFeet) === 0))
-    throw new Error(
+    throw new Refusal(
       loc`The route fits this action. Tick the box agreeing it with the GC (route, distance, terrain, threatening opponents) to finish the check.`
     );
   return {

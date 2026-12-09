@@ -1,6 +1,7 @@
 import { TABLES } from "./tables.mjs";
 import { ownedCrossroadsTitle, crossroadsMissionKey } from "./crossroads-xp.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const titles = TABLES.crossroads;
 const keys = Object.keys(titles).sort((a, b) => titles[a].level - titles[b].level);
@@ -34,7 +35,7 @@ export function crossroadsSessionPolicy(system) {
       typeof review.reviewerId !== "string" ||
       !review.reviewerId
     )
-      throw Error(loc`Review the saved session Crossroads eligibility record.`);
+      throw new Refusal(loc`Review the saved session Crossroads eligibility record.`);
     eligibleTitle = review.eligibleTitle;
     source = "gc-review";
     reviewId = review.id;
@@ -45,7 +46,7 @@ export function crossroadsSessionPolicy(system) {
       (reset.crossroadsTitle &&
         (!Number.isSafeInteger(reset.level) || reset.level < titles[reset.crossroadsTitle].level))
     )
-      throw Error(loc`Review the session-start Crossroads title and career level.`);
+      throw new Refusal(loc`Review the session-start Crossroads title and career level.`);
     eligibleTitle = reset.crossroadsTitle;
     source = "session-start";
   } else {
@@ -81,7 +82,7 @@ export function crossroadsSessionReviewPlan(system, { id, eligibleTitle, note, r
     !system.actorUuid ||
     !Number.isFinite(system.worldTime)
   )
-    throw Error(loc`Confirm this session's title eligibility and a bounded GC review note.`);
+    throw new Refusal(loc`Confirm this session's title eligibility and a bounded GC review note.`);
   return {
     version: 1,
     id,
@@ -100,7 +101,8 @@ export function crossroadsSessionReviewPlan(system, { id, eligibleTitle, note, r
 export function nextSessionStartingDice(system) {
   const starting = system.actionDice?.max,
     calculation = system.actionDice?.crossroadsCalculation;
-  if (!Number.isSafeInteger(starting) || starting < 0) throw Error(loc`Review the prepared starting action-die count.`);
+  if (!Number.isSafeInteger(starting) || starting < 0)
+    throw new Refusal(loc`Review the prepared starting action-die count.`);
   if (!system.crossroadsTitle) return starting;
   const owned = ownedCrossroadsTitle(system);
   if (
@@ -110,11 +112,11 @@ export function nextSessionStartingDice(system) {
     calculation.nextBonus !== titles[owned].actionDice ||
     ![1, 2].includes(calculation.multiplier)
   )
-    throw Error(loc`Prepare the character's Crossroads starting-dice calculation before beginning a session.`);
+    throw new Refusal(loc`Prepare the character's Crossroads starting-dice calculation before beginning a session.`);
   const result = calculation.fixed
     ? starting
     : starting + (calculation.nextBonus - calculation.currentBonus) * calculation.multiplier;
   if (!Number.isSafeInteger(result) || result < 0)
-    throw Error(loc`Review the next session's starting action-die count.`);
+    throw new Refusal(loc`Review the next session's starting action-die count.`);
   return result;
 }
