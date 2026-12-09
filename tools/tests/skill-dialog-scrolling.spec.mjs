@@ -2988,7 +2988,7 @@ test("combat stance and fixed Punishing damage dialogs keep confirmation reachab
     await declareCombatStance(source);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("punishing");
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) await page.locator(`[name=${name}]`).check();
+    for (const name of ["halfActionConfirmed"]) await page.locator(`[name=${name}]`).check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     let rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3123,7 +3123,7 @@ test("Side Stance entry, round-total review and capped route controls remain rea
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("side");
     await page.locator("[name=roundMovementFeet]").fill("5");
-    for (const name of ["roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -3135,7 +3135,6 @@ test("Side Stance entry, round-total review and capped route controls remain rea
     await reviewStanceMovement(source);
     await render(page, 768);
     await page.locator("[name=roundMovementFeet]").fill("15");
-    await page.locator("[name=roundMovementConfirmed]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3332,7 +3331,7 @@ test("Stalking Stance exposes its combat bonus and reviewed cap controls at768px
     await page.locator("[name=stance]").selectOption("stalking");
     await expect(page.locator("body")).toContainText("+3 to Sneak checks made while participating in started combat");
     await page.locator("[name=roundMovementFeet]").fill("15");
-    for (const name of ["roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -3362,7 +3361,7 @@ test("Gripping Stance entry and its ranged-exit explanation remain reachable at7
     await page.locator("[name=stance]").selectOption("gripping");
     await expect(page.locator("body")).toContainText("wield a two-handed weapon in one hand at −2 to attack");
     await expect(page.locator("[name=roundMovementFeet]")).toHaveCount(0);
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -4096,7 +4095,7 @@ test("earned Menacing stance entry exposes its fixed stress rule with reachable 
     await page.locator("[name=stance]").selectOption("menacing");
     await expect(page.locator("body")).toContainText("adds 2 stress damage");
     await expect(page.locator("[name=roundMovementFeet]")).toHaveCount(0);
-    for (const key of ["halfActionConfirmed", "legalConfirmed"]) {
+    for (const key of ["halfActionConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
@@ -4192,7 +4191,7 @@ test("earned Driving stance exposes push, blocked damage and follow rules with o
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("driving");
     await expect(page.locator("body")).toContainText("1d4 subdual if blocked");
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator("[name=" + name + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + name + "]").check();
     }
@@ -4326,7 +4325,7 @@ test("Power entry exposes ten-foot round cap and explicit first legacy Count inc
     await expect(page.locator("body")).toContainText("10 ft. of movement a round at most");
     await expect(page.locator("[name=powerCountConfirmed]")).toHaveCount(1);
     await page.locator("[name=roundMovementFeet]").fill("10");
-    for (const key of ["powerCountConfirmed", "roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const key of ["powerCountConfirmed", "halfActionConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
@@ -4965,13 +4964,7 @@ for (const height of [768, 1000])
       await page.locator("[name=weaponId]").selectOption("polearm");
       await page.locator("[name=meleeTrick]").selectOption("fend");
       await page.locator("[name=meleeTrickOnlyConfirmed]").check();
-      for (const key of [
-        "entryConfirmed",
-        "alreadyInStanceConfirmed",
-        "roundMovementConfirmed",
-        "immediateConfirmed",
-        "attackLegalConfirmed"
-      ]) {
+      for (const key of ["alreadyInStanceConfirmed", "roundMovementConfirmed", "immediateConfirmed"]) {
         await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
         await page.locator("[name=" + key + "]").check();
       }

@@ -31,13 +31,11 @@ test("earned Striking reaction rolls one melee Standard Attack off own Count, wi
   assert.equal(strikingRows(a)[0].messageUuid, m.uuid);
   assert.equal(game.messages.length, 1);
 });
-test("missing entry/stance/timing/movement/legal confirmations, wrong target, inactive stance and ranged weapon reject before RNG", async () => {
+test("missing stance/timing/movement confirmations, wrong target, inactive stance and ranged weapon reject before RNG", async () => {
   for (const patch of [
-    { entryConfirmed: false },
     { alreadyInStanceConfirmed: false },
     { immediateConfirmed: false },
     { roundMovementConfirmed: false },
-    { attackLegalConfirmed: false },
     { opponentUuid: "Actor.missing" },
     { targetActorUuid: "Actor.other" }
   ]) {

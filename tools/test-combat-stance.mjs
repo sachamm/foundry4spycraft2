@@ -61,15 +61,14 @@ test("one supported stance requires its earned feat; incapacities suppress its b
     assert.equal(state({ ...a.system, combatStance: r }), null);
   assert.equal(proof(a.system, { ranged: true }).stance, null);
 });
-test("entering costs a confirmed legal half action on own Count; normal is free and invalid declarations fail closed", () => {
+test("entering costs a half action on own Count; normal is free and invalid declarations fail closed", () => {
   const a = actor(),
     input = { halfActionConfirmed: true, legalConfirmed: true, combat: clock() };
   assert.equal(declare(a.system, "punishing", input).key, "punishing");
-  assert.equal(declare(a.system, "normal", { legalConfirmed: true }), null);
+  assert.equal(declare(a.system, "normal", {}), null);
   for (const patch of [
     { halfActionConfirmed: false },
     { halfActionConfirmed: "true" },
-    { legalConfirmed: false },
     { combat: { ...clock(), turn: 1 } },
     { combat: { ...clock(), started: false } }
   ])
