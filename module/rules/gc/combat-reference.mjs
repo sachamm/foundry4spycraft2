@@ -6,6 +6,7 @@
  */
 import { loc } from "../../i18n.mjs";
 import { damageSaveDC } from "../vehicles.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 /** Table 5.1: dice × feet per point; indoors is line of sight. */
 export const ENCOUNTER_DISTANCES = {
@@ -41,7 +42,7 @@ export const ENCOUNTER_LABELS = {
  */
 export function encounterDistance(location, rolled, senseLimit = null) {
   const entry = ENCOUNTER_DISTANCES[location];
-  if (!entry) throw new Error(loc`Choose the location.`);
+  if (!entry) throw new Refusal(loc`Choose the location.`);
   if (!entry.dice) return { lineOfSight: true, feet: null, limited: false };
   const feet = Math.max(0, Math.trunc(Number(rolled) || 0)) * entry.feet,
     limit = Number.isFinite(senseLimit) && senseLimit > 0 ? senseLimit : null;
@@ -140,7 +141,7 @@ export const SURFACE_LABELS = {
  */
 export function surfaceMove(surface, speed) {
   const entry = SURFACES[surface];
-  if (!entry) throw new Error(loc`Choose a listed surface.`);
+  if (!entry) throw new Refusal(loc`Choose a listed surface.`);
   const budget = Math.max(0, Math.trunc(Number(speed) || 0));
   if (entry.cost === null) return { squares: null, feet: null, bonusStep: false };
   const squares = Math.floor(budget / entry.cost);
@@ -182,7 +183,7 @@ export const GAS_WIND = {
  */
 export function gasIncrements(rounds, wind = "none") {
   const w = GAS_WIND[wind];
-  if (!w) throw new Error(loc`Choose the wind.`);
+  if (!w) throw new Refusal(loc`Choose the wind.`);
   const r = Math.max(0, Math.trunc(Number(rounds) || 0));
   return Math.min(w.most, GAS_GROWTH.filter(at => r >= at).length);
 }
@@ -194,7 +195,7 @@ export function gasIncrements(rounds, wind = "none") {
  */
 export function gasClearing(lingerRoll, wind = "none") {
   const w = GAS_WIND[wind];
-  if (!w) throw new Error(loc`Choose the wind.`);
+  if (!w) throw new Refusal(loc`Choose the wind.`);
   if (w.clears === Infinity) return { lingerMinutes: 0, minutesPerIncrement: 0, immediate: true };
   return {
     lingerMinutes: Math.max(0, Math.trunc(Number(lingerRoll) || 0)),
@@ -223,9 +224,9 @@ export const FIRE_DAMAGE_CAP = 100;
  */
 export function fireSpreadPlan({ damage, saveBonus, d20, penalty = 0, growth = 0 }) {
   for (const value of [damage, saveBonus, d20, penalty, growth])
-    if (!Number.isSafeInteger(value)) throw new Error(loc`Enter whole numbers for the fire and its save.`);
-  if (damage < 1 || damage > FIRE_DAMAGE_CAP) throw new Error(loc`Enter the fire's damage, from 1 to 100.`);
-  if (d20 < 1 || d20 > 20) throw new Error(loc`The save die must be from 1 to 20.`);
+    if (!Number.isSafeInteger(value)) throw new Refusal(loc`Enter whole numbers for the fire and its save.`);
+  if (damage < 1 || damage > FIRE_DAMAGE_CAP) throw new Refusal(loc`Enter the fire's damage, from 1 to 100.`);
+  if (d20 < 1 || d20 > 20) throw new Refusal(loc`The save die must be from 1 to 20.`);
   const dc = damageSaveDC(damage),
     total = d20 + saveBonus + penalty;
   if (total >= dc + 5) return { dc, total, outcome: "dying", squares: 0, damage: Math.floor(damage / 2) };

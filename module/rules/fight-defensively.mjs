@@ -9,6 +9,7 @@
  */
 import { ownCountDurationActive, validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const FIGHT_DEFENSIVELY_PENALTY = 4;
 export const FIGHT_DEFENSIVELY_DODGE = 2;
@@ -42,13 +43,13 @@ export function fightDefensivelyState(system) {
 }
 
 export function fightDefensivelyPlan(system, combat, { confirmed = false, enraged = false } = {}) {
-  if (enraged) throw new Error(loc`An enraged character cannot fight defensively.`);
+  if (enraged) throw new Refusal(loc`An enraged character cannot fight defensively.`);
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex)
-    throw new Error(loc`Fight defensively at the start of this character’s Initiative Count in a started combat.`);
+    throw new Refusal(loc`Fight defensively at the start of this character’s Initiative Count in a started combat.`);
   if (confirmed !== true)
-    throw new Error(loc`Confirm the free action and the −4 attack/skill penalty for the full round.`);
+    throw new Refusal(loc`Confirm the free action and the −4 attack/skill penalty for the full round.`);
   if (fightDefensivelyState({ ...system, fightDefensivelyCombatContext: combat }).active)
-    throw new Error(loc`This character is already fighting defensively this round.`);
+    throw new Refusal(loc`This character is already fighting defensively this round.`);
   return {
     version: 1,
     combatId: combat.id,
