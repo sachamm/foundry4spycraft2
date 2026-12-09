@@ -425,7 +425,10 @@ export async function rollGearAcquisition(actor, options = {}) {
             note: loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request takes a Reserve pick and dice equal to its Caliber; a Gear check a Reserve Common Item.`
           },
           {
-            note: loc`Privileged and Rescuer give one Caliber II Resource a mission with no pick or check. Boost before the result.`
+            note: loc`Privileged and Rescuer give one Caliber II Resource a mission with no pick or check.`
+          },
+          {
+            note: loc`Boost the check before its result.`
           }
         ]
       })

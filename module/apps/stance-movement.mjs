@@ -20,7 +20,7 @@ export async function reviewStanceMovement(actor, input = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record how far this character has moved this round, before entering a stance included. Repeating it spends nothing; re-entering a stance keeps it.`
+            note: loc`Record how far this character has moved this round, including before entering a stance. Repeating it spends nothing; re-entering a stance keeps it.`
           },
           raw(
             `<p>${state.cappedActive ? state.stanceName + ": " + state.limitFeet + loc` ft. maximum this round; ` + state.remainingFeet + loc` ft. remains.` : loc`No active stance movement cap. A capped stance cannot be entered after exceeding its round movement limit.`}</p>`

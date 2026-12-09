@@ -179,7 +179,7 @@ export async function manageCheapShots(actor) {
           note:
             loc`Resolve the attack or Fortitude save in chat first. A hit affects the target; a miss leaves the attacker flat-footed.` +
             " " +
-            loc`The target may save to recover once a minute (DC 20).`
+            loc`The target may save to recover once a minute, starting now (DC 20).`
         },
         {
           select: "operation",

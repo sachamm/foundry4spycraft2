@@ -30,7 +30,7 @@ export async function takeTotalDefense(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Full action on your Count: +${4 + equilibrium.bonus} dodge Defense${equilibrium.bonus ? loc` (Total Defense +4, Equilibrium Basics +${equilibrium.bonus})` : ""} until your next Count, with one Standard Move up to ${rules.totalDefenseMoveFeet ?? "unresolved"} counted ft. Tokens move at the table.`
+            note: loc`Full action on your Count: +${4 + equilibrium.bonus} dodge Defense${equilibrium.bonus ? loc` (Total Defense +4, Equilibrium Basics +${equilibrium.bonus})` : ""} until the start of your next Count; you may make one Standard Move up to ${rules.totalDefenseMoveFeet ?? "unresolved"} counted ft. Tokens move by hand.`
           },
           {
             number: "distanceFeet",

@@ -656,7 +656,7 @@ export async function suppressiveFire(actor, item, input = {}) {
   if (shots !== null && shots < SUPPRESSIVE_FIRE.shots) return refuse(loc`Suppressive Fire takes 5 shots.`);
   await post(actor, [
     loc`Suppressive Fire with ${esc(item.name)}: 5 shots into an empty square in range. For a round, a foe crossing it draws a final attack at –4 (1 more shot each, no Aim).`,
-    loc`A foe crossing it also takes –4 to attacks and skill checks until the start of your next Initiative Count (p.361).`,
+    loc`A foe crossing it also takes –4 to attacks and skill checks until the start of the attacker's next Initiative Count (p.361).`,
     loc`Roll each final attack from the ranged attack dialog with the fire action "Final attack from Suppressive Fire".`
   ]);
   await spendWeaponShots(item, SUPPRESSIVE_FIRE.shots);
