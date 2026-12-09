@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Shaken grades and numerical effects, p.342. Sources add grades; no effects beyond IV are invented. */
 const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4 };
 const statusGrade = id => {
@@ -202,9 +203,9 @@ export function shakenApplicationPlan(
     confirmed !== true ||
     !Number.isFinite(at)
   )
-    throw new Error(loc`Confirm a new Shaken event with its unique reference, source and grade I–IV.`);
+    throw new Refusal(loc`Confirm a new Shaken event with its unique reference, source and grade I–IV.`);
   if (selfInflicted !== undefined && typeof selfInflicted !== "boolean")
-    throw new Error(loc`Declare whether this new source is caused by the character’s own action.`);
+    throw new Refusal(loc`Declare whether this new source is caused by the character’s own action.`);
   const previous = Object.hasOwn(history, id) ? history[id] : null;
   if (previous) {
     if (
@@ -214,15 +215,15 @@ export function shakenApplicationPlan(
         typeof previous.selfInflicted === "boolean" &&
         previous.selfInflicted !== selfInflicted)
     )
-      throw new Error(loc`This Shaken reference already records another event.`);
+      throw new Refusal(loc`This Shaken reference already records another event.`);
     return { duplicate: true, record: previous };
   }
   if (JSON.stringify(current) !== JSON.stringify(expected))
-    throw new Error(loc`Shaken sources changed. Review them before applying this event.`);
+    throw new Refusal(loc`Shaken sources changed. Review them before applying this event.`);
   if (current.state.needsReview)
-    throw new Error(loc`Review the existing Shaken sources before applying another event.`);
+    throw new Refusal(loc`Review the existing Shaken sources before applying another event.`);
   const total = current.state.totalGrade + grade;
-  if (!Number.isSafeInteger(total)) throw new Error(loc`The accumulated Shaken grade is unsafe.`);
+  if (!Number.isSafeInteger(total)) throw new Refusal(loc`The accumulated Shaken grade is unsafe.`);
   return {
     duplicate: false,
     record: {
