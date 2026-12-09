@@ -524,7 +524,7 @@ export async function markCard(message, key, value = true, { quiet = false, entr
 export function installGCRelay() {
   game.settings.register("spycraft2", "relayAutoApprove", {
     name: locKey`Apply players' requests without asking`,
-    hint: locKey`When a player hits or treats a character they don't own, the GC's screen applies it. Off: each waits for Allow in the GC's chat. On: only requests that don't match their card (raised damage, someone else's card) wait.`,
+    hint: locKey`When a player hits or treats a character they don't own, the GC's screen applies it. Off: each waits for Allow. On: only raised damage or others' cards wait.`,
     scope: "world",
     config: true,
     type: Boolean,

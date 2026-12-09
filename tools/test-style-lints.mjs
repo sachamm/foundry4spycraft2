@@ -60,8 +60,12 @@ for (const [name, pattern] of Object.entries(HARD))
 const RATCHET = {
   "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 0],
   "the first person": [/^I |I am/, 88],
-  "more than 160 characters": [/^.{161,}$/s, 388]
+  "more than 160 characters": [/^.{161,}$/s, 360]
 };
+test("no string in lang/en.json has more than 160 characters", () => {
+  const found = Object.entries(en).filter(([, value]) => /^.{161,}$/s.test(value));
+  assert.equal(found.length, 0, `${found.length} found:${sample(found)}`);
+});
 for (const [name, [pattern, cap]] of Object.entries(RATCHET))
   test(`strings with ${name} do not grow past ${cap}`, () => {
     const found = hits(pattern);
