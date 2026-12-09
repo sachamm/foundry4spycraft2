@@ -85,7 +85,7 @@ export function fendMovementPlan(
     );
   const record = stanceMovementReviewPlan(
     { ...system, worldTime: timing.worldTime },
-    { combat: timing.combat, totalFeet, confirmed: true }
+    { combat: timing.combat, totalFeet }
   );
   return {
     version: 1,

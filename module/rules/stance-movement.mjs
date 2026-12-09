@@ -34,9 +34,8 @@ export function stanceMovementState(system, combat = null) {
 /** The GC reviews the TOTAL already moved, making repeat saves idempotent. */
 export function stanceMovementReviewPlan(
   system,
-  { combat = null, totalFeet, confirmed = false, enteringSide = false, enteringStance = null } = {}
+  { combat = null, totalFeet, enteringSide = false, enteringStance = null } = {}
 ) {
-  if (confirmed !== true) throw new Refusal(loc`The GC must confirm the total distance already moved this round.`);
   const current = stanceMovementState(system, combat);
   if (!Number.isFinite(totalFeet) || totalFeet < current.feet)
     throw new Refusal(loc`Enter a finite round total at least as large as the movement; it cannot go backwards.`);
