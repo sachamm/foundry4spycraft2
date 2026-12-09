@@ -232,7 +232,7 @@ export async function manageTripOutcomes(actor, input = {}) {
       window: { title: loc`Trip outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish both checks in chat and mark the winner: a losing defender is sprawled, a losing attacker flat-footed. Criticals earn a −4 final attack or counter-Trip.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish both checks in chat and mark the winner: a losing defender is sprawled, a losing attacker flat-footed.`} ${loc`An attacker's critical earns a −4 final attack; a defender's, a counter-Trip.`}</p><label>${loc`Attacking Trip`} <select name="actingMessage">` +
         options(acting) +
         `</select></label><label>${loc`Resist Trip`} <select name="defendingMessage">` +
         options(defending) +

@@ -237,6 +237,7 @@ test("Clobber rides the Grapple check; Joint Lock hampers escape; Berserker Supr
   const one = skillTrickPlan(sys, "athletics", { id: "grapple" }, { skillTrick: "clobber" });
   assert.equal(one.sizeBonus, -2);
   assert.match(one.notes[0], /weapon's damage 2 times/);
+  assert.match(one.notes[0], /can't attack them again this round/);
   assert.equal(
     skillTrickPlan(sys, "athletics", { id: "grapple" }, { skillTrick: "clobber", skillTrickTwoHanded: true }).sizeBonus,
     -4

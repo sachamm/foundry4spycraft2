@@ -131,7 +131,7 @@ export async function manageFeintOutcomes(actor, input = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Pick the two checks of one logged Feint, finish boosts and criticals, and mark winner and loser in chat. The loser is flat-footed; the GC settles others' foes.`
+            note: loc`Pick one logged Feint's two checks, finish boosts and criticals, mark winner and loser. The loser is flat-footed. If you don't own the foe, the GC settles it.`
           },
           { select: "actingMessage", label: loc`Acting Sleight of Hand check`, optionsHtml: raw(options(acting)) },
           { select: "defendingMessage", label: loc`Opposing Notice check`, optionsHtml: raw(options(defending)) },
