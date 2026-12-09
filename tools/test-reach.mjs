@@ -71,3 +71,14 @@ test("a defensive opposed check does not attack a target or gain weapon Reach an
     assert.equal(p.evidence.geometryConfirmed, false);
   }
 });
+test("roll evidence still covers the Reach geometry flag stored on older attack cards", async () => {
+  const { rollEvidence } = await import("../module/rules/outcomes.mjs");
+  const card = geometry => ({
+    attackContext: { reach: { listedFeet: 5 }, reachAdjacent: false, reachGeometryConfirmed: geometry }
+  });
+  assert.notEqual(rollEvidence(card(true)), rollEvidence(card(false)));
+  assert.equal(
+    rollEvidence(card(undefined)),
+    rollEvidence({ attackContext: { reach: { listedFeet: 5 }, reachAdjacent: false } })
+  );
+});

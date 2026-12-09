@@ -352,7 +352,9 @@ export function rollEvidence(check) {
       ? [
           {
             reach: check.attackContext.reach,
-            reachAdjacent: check.attackContext.reachAdjacent
+            reachAdjacent: check.attackContext.reachAdjacent,
+            // Kept so cards posted while Reach geometry was a GC box keep their evidence.
+            reachGeometryConfirmed: check.attackContext.reachGeometryConfirmed
           }
         ]
       : []),
