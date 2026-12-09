@@ -1135,7 +1135,9 @@ test("agent sheet tabs preserve minimum click target height and readable text at
     );
     expect(tabs).toHaveLength(labels.length);
     for (const tab of tabs) {
-      expect(tab.height, `${width}px ${tab.text} height`).toBeGreaterThanOrEqual(32);
+      // The compact floor (style guide 5.5): nothing interactive is under 28px tall (#249, B-089).
+      expect(tab.height, `${width}px ${tab.text} height`).toBeGreaterThanOrEqual(28);
+      expect(tab.height, `${width}px ${tab.text} height`).toBeLessThan(34);
       expect(tab.fontSize, `${width}px ${tab.text} fontSize`).toBeGreaterThanOrEqual(13);
     }
     expect(await page.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
