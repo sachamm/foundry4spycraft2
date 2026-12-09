@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const active = new WeakMap();
 export const useReservation = (actor, id) => active.get(actor)?.records.find(row => row.id === id) ?? null;
 export const currentUseReservation = actor => active.get(actor) ?? null;
@@ -33,6 +34,6 @@ export function validateUseReservations(actor) {
       record.used !== expected.used ||
       String(actor.usagePeriods[expected.period] ?? "initial") !== expected.epoch
     )
-      throw Error(loc`An ability source, period or reserved use changed before its roll completed.`);
+      throw new Refusal(loc`An ability source, period or reserved use changed before its roll completed.`);
   }
 }

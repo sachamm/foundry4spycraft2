@@ -3,6 +3,7 @@ import { restraintActionBlock } from "./restraints.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Tumble and Table2.13 p.109; Equilibrium Mastery p.194. Plans one rolled half action. */
 export function tumblePathPlan(
   system,
@@ -110,7 +111,7 @@ export function validateTumblePathProof(system, proof, { checkKind, skillKey, ch
     }
   );
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Tumble path, current Speed, movement condition or qualified Equilibrium source changed before posting.`
     );
 }

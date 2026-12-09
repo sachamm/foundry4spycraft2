@@ -6,6 +6,7 @@ import { simulatorJockey } from "./driving-feats.mjs";
 import { VEHICLE_RULES } from "./tables.mjs";
 import { SIZE_CODES, sizeCode, vehicleClass } from "./vehicles.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /* ---------------------------------------------------------------------- */
 /*  Qualities                                                              */
@@ -63,7 +64,7 @@ export const heavyArmorDice = qualities => Math.max(0, qualityNumber(qualities, 
  * vehicle's Damage save bonus. Armor-piercing lowers that bonus first. Animals can take 0; the others take at least 1.
  */
 export function secondaryDamage({ damage, saveBonus = 0, armorPiercing = 0, minimum = 1 }) {
-  if (!Number.isSafeInteger(damage) || damage < 0) throw new Error(loc`Damage must be a whole number.`);
+  if (!Number.isSafeInteger(damage) || damage < 0) throw new Refusal(loc`Damage must be a whole number.`);
   const bonus = Math.max(0, (Number(saveBonus) || 0) - Math.max(0, Number(armorPiercing) || 0));
   return Math.max(minimum, damage - bonus);
 }
@@ -185,7 +186,7 @@ export function maneuverDifficulty(driver, { stunt = "", fast = false } = {}) {
     error = 0;
   if (stunt) {
     const row = MANEUVER_STUNTS[stunt];
-    if (!row) throw new Error(loc`Choose a listed stunt.`);
+    if (!row) throw new Refusal(loc`Choose a listed stunt.`);
     dc += row[0];
     error += row[1];
     if (feats.includes("Get Radical!")) {
