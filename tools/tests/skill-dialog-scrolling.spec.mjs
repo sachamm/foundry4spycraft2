@@ -1,4 +1,5 @@
 // Register every roll contributor first, as the system entry point does.
+import "../lib/setup-roll-dialogs.mjs";
 import "../../module/apps/roll-contributors.mjs";
 import { test, expect } from "@playwright/test";
 import { startDirectedCheck, directedBenefitContent } from "../../module/apps/directed-checks.mjs";
