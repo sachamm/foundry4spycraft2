@@ -251,7 +251,7 @@ export async function recoverShare(source, ability, input, ask) {
       ok: { label: loc`Record delivery review` },
       content: fieldsMarkup([
         {
-          note: loc`Stop the original action and inspect each recipient. Logged deliveries stay consumed even if their feats were later removed. Keep the original selection; do not choose new feats.`
+          note: loc`Stop the original action and check each recipient. Logged deliveries stay used even if their feats were removed. Keep the original pick; choose no new feats.`
         },
         {
           select: "action",

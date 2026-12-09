@@ -265,7 +265,7 @@ export function campaignMissionBonusPicks(system, items = []) {
     assignments.push({ id: item.id, sourceItemId: s.campaignBonusOf, count, funded });
     if (!valid || funded < count)
       warnings.push(
-        loc`${item.name}: review its Big Budget extra mission item. It needs an unused same-category Caliber I allowance and cannot also spend a paid pick or exceed its bundle quantity.`
+        loc`${item.name}: review its Big Budget extra mission item: it needs an unused same-category Caliber I allowance; no paid pick and no more than its bundle.`
       );
   }
   const ordinary = validMission ? campaignPickCaliber(mission.caliber, effects) : null;

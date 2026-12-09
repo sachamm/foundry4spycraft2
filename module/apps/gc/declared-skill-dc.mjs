@@ -444,7 +444,7 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
       ok: { label: loc`Record GC review` },
       content: fieldsMarkup([
         {
-          note: loc`Stop the original client's action and check its roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`
+          note: loc`Stop the original player's action and check its roll first. A posted check stays. Release this only if nothing was rolled; otherwise use it up, no reroll.`
         },
         {
           select: "outcome",

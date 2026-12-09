@@ -51,7 +51,7 @@ test("Shifting Stance halves the target's dodge bonus, rounded up, against a con
   assert.throws(() =>
     circlingDefensePlan({ attackerSystem: attacker, ranged: true, unarmedConfirmed: true, dodgeBonus: 5 })
   );
-  assert.match(shiftingStanceNote(attacker, fists, false), /opposite side/);
+  assert.match(shiftingStanceNote(attacker, fists, false), /free far side/);
   assert.equal(shiftingStanceNote(attacker, { proficiency: "edged" }, false), "");
   const circling = {
     activeFeatNames: ["Knife Basics"],

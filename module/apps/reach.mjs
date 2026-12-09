@@ -6,7 +6,7 @@ export function reachContextContent(input = {}) {
   const adjacency = input.reachAdjacent === true ? "adjacent" : input.reachAdjacent === false ? "nonadjacent" : "";
   return markup`<fieldset><legend>${loc`Reach weapon geometry`}</legend>${[
     {
-      note: loc`Required when the attacking weapon has RCH. The GC confirms adjacency and a legal target within this attack’s Reach; no token measurement or movement is automated.`
+      note: loc`Needed when the weapon has RCH. The GC confirms adjacency and a legal target within this attack's Reach; tokens aren't measured or moved.`
     },
     {
       select: "reachAdjacency",

@@ -422,7 +422,13 @@ export async function rollGearAcquisition(actor, options = {}) {
           raw(`
    `),
           {
-            note: loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request uses a Reserve pick and costs action dice equal to its Caliber; Privileged and Rescuer give one Caliber II Resource a mission with no pick or check. A Gear check uses a Reserve Common Item. Boost before the result.`
+            note: loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request takes a Reserve pick and dice equal to its Caliber; a Gear check a Reserve Common Item.`
+          },
+          {
+            note: loc`Privileged and Rescuer give one Caliber II Resource a mission with no pick or check.`
+          },
+          {
+            note: loc`Boost the check before its result.`
           }
         ]
       })
@@ -913,7 +919,7 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
         content: optionsMarkup({
           fields: [
             {
-              note: loc`The acquisition result is closed. Record the delivery roll total (${spec.formula}), before its time multiplier. Do not reroll a result that already occurred; adjudicate an unknown result separately.`
+              note: loc`The acquisition result is closed. Record the delivery roll total (${spec.formula}) before its time multiplier. Don't reroll a result that happened.`
             },
             raw(
               `<label>${loc`Delivery roll total`} <input name="deliveryTotal" type="number" min="${bounds.minimum}" max="${bounds.maximum}" step="1" required /></label>`

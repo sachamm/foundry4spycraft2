@@ -983,7 +983,7 @@ export async function reviewLegacyGCRefund(message, input = {}) {
       ok: { label: loc`Record refund review` },
       content: fieldsMarkup([
         {
-          note: loc`The character changes are already undone. This note lacks the original GC session. Check that payment before returning ${initial.gcDice} dice; an earlier session's dice do not carry into the current pool.`
+          note: loc`The character changes are already undone, but this note lacks the original GC session. Check that payment before returning ${initial.gcDice} dice.`
         },
         raw(
           `<label>${loc`Original payment`} <select name="outcome"><option value="earlier">${loc`Earlier session; do not credit this pool`}</option><option value="current">${loc`Current session; return the dice`}</option></select></label>`

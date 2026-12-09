@@ -59,7 +59,7 @@ export async function takeMobileOffense(actor, options = {}) {
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor)),
         {
-          note: loc`Set Single-Shot mode beforehand. No adjustments or other action combinations. Other class attack controls may be used with GC review of the Mobile Offense counter.`
+          note: loc`Set Single-Shot mode first. No adjustments or other combinations; other class attacks need the GC to check the Mobile Offense counter.`
         }
       ]
     });

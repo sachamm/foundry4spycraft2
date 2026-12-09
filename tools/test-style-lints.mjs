@@ -61,7 +61,7 @@ const RATCHET = {
   "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 0],
   // Only the four strings naming the "I Can Swim" feat remain.
   "the first person": [/^I |I am/, 4],
-  "more than 160 characters": [/^.{161,}$/s, 124]
+  "more than 160 characters": [/^.{161,}$/s, 62]
 };
 test("no non-feat user-facing string uses the first person (B-104)", () => {
   const found = hits(/^I |I am/).filter(([, value]) => !/^I Can Swim\b/.test(value));

@@ -60,7 +60,7 @@ export async function trackFall(actor, input = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record the fall when it begins. Its height sets the landing time; damage reductions do not shorten the descent. In combat the current Count is saved, including falls outside this character's own turn.`
+            note: loc`Record the fall as it starts: its height sets the landing time (damage reductions don't shorten it). In combat the current Count is saved, even off-turn.`
           },
           { number: "feet", label: loc`Fall height (feet)`, min: 0, step: "any", required: true },
           { check: "confirmed", label: loc`The fall begins now, from this confirmed height` }

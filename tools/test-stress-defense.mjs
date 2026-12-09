@@ -339,7 +339,7 @@ test("the fire-stress dialog requires a current feat/resistance snapshot and exp
   response = { ...raw, damageMode: "fireStressBeforeDefenses" };
   assert.equal((await applyAccumulatedDamage(a)).newDamage, 4);
   assert.match(dialogs[0].content, /fireStressBeforeDefenses/);
-  assert.match(dialogs[0].content, /not fire damage/);
+  assert.match(dialogs[0].content, /\(not fire\) damage/);
   a = actor();
   a.system.activeFeatNames = ["Firefighter Training"];
   await reviewDamageLedger(a, baseline);

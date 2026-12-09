@@ -238,7 +238,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         if (
           await systemDialog.confirm({
             window: { title: loc`Clear the mission record` },
-            content: `<p class="bad">${loc`This cannot be undone.`}</p><p>${loc`Remove every objective, complication and antagonist from the mission record? To keep a copy, use Plan the next mission after the mission ends: it files the record in a journal entry.`}</p>`,
+            content: `<p class="bad">${loc`This cannot be undone.`}</p><p>${loc`Remove every objective, complication and antagonist from the mission? To keep a copy, use Plan the next mission once it ends (it files a journal entry).`}</p>`,
             yes: { label: loc`Clear the record`, default: false },
             no: { label: loc`Cancel`, default: true }
           })

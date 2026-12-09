@@ -82,7 +82,7 @@ export async function takeCombatInstincts(actor, options = {}) {
             : ""
         ),
         {
-          note: loc`One free-action Standard Attack, even outside your Count; set Single-Shot first. No adjustments or combinations; the GC checks the feat counter.`
+          note: loc`One free Standard Attack, even outside your Count; set Single-Shot first. No adjustments or combinations; other class attacks need a GC feat-counter check.`
         }
       ]
     });
