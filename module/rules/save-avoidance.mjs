@@ -1,5 +1,6 @@
 import { classFeatureLevels } from "./class-features.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** pp.29,33,37–38,84: combine legacy grades, capped by the highest class offering. */
 export function uncannyDodgePlan(system) {
@@ -53,7 +54,7 @@ export function evasionPlan(system) {
 }
 export function evasionSaveContext(system, { flatFooted = false, reflexReducesDamage = false } = {}) {
   if (typeof flatFooted !== "boolean" || typeof reflexReducesDamage !== "boolean")
-    throw new Error(loc`Declare flat-footedness and whether this Reflex save can reduce damage.`);
+    throw new Refusal(loc`Declare flat-footedness and whether this Reflex save can reduce damage.`);
   return {
     version: 1,
     grade: evasionPlan(system).grade,
@@ -80,11 +81,11 @@ export function reflexDamagePlan(
     typeof context.flatFooted !== "boolean" ||
     typeof context.reflexReducesDamage !== "boolean"
   )
-    throw new Error(loc`Choose an original Reflex save with its Evasion context.`);
+    throw new Refusal(loc`Choose an original Reflex save with its Evasion context.`);
   if (confirmed !== true || typeof succeeded !== "boolean")
-    throw new Error(loc`The GC must confirm the source damage, ordinary successful-save damage and outcome.`);
+    throw new Refusal(loc`The GC must confirm the source damage, ordinary successful-save damage and outcome.`);
   if (typeof check.successConfirmed === "boolean" && succeeded !== check.successConfirmed)
-    throw new Error(loc`The save outcome changed; use its currently confirmed outcome.`);
+    throw new Refusal(loc`The save outcome changed; use its currently confirmed outcome.`);
   if (
     !Number.isSafeInteger(damage) ||
     damage < 0 ||
@@ -92,7 +93,7 @@ export function reflexDamagePlan(
     normalSuccessDamage < 0 ||
     normalSuccessDamage > damage
   )
-    throw new Error(
+    throw new Refusal(
       loc`Enter whole source damage and ordinary successful-save damage between zero and the source damage.`
     );
   const ordinary = succeeded ? normalSuccessDamage : damage,

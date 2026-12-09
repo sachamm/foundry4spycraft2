@@ -1,6 +1,7 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Stone Cold p.205: being considered armed satisfies Intimidate's exact weapon gear requirement. */
 export function stoneColdSkillPlan(system, key, check) {
   // Stone Cold (p.205) and Martial Arts (p.186) both count the character as armed for Intimidate.
@@ -57,7 +58,7 @@ export function validateStoneColdProof(system, proof, { checkKind, skillKey, che
     !current ||
     JSON.stringify(current) !== JSON.stringify(proof)
   )
-    throw new Error(loc`The Stone Cold source, armed check or combat save context changed before posting.`);
+    throw new Refusal(loc`The Stone Cold source, armed check or combat save context changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

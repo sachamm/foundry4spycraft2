@@ -9,6 +9,7 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const rows = system => (Array.isArray(system?.snakeStrikes) ? system.snakeStrikes : []);
 
@@ -21,14 +22,14 @@ export function snakeStrikePlan(
   combat,
   { targetUuid = "", weaponId = "", weaponUuid = "", feintWonConfirmed = false, posted = [] } = {}
 ) {
-  if (!system?.activeFeatNames?.includes("Snake Strike")) throw new Error(loc`Snake Strike has not been earned.`);
-  if (!combat?.started || typeof combat.id !== "string") throw new Error(loc`Use Snake Strike in a started combat.`);
-  if (!targetUuid || !weaponId) throw new Error(loc`Choose the opponent and the weapon you draw.`);
+  if (!system?.activeFeatNames?.includes("Snake Strike")) throw new Refusal(loc`Snake Strike has not been earned.`);
+  if (!combat?.started || typeof combat.id !== "string") throw new Refusal(loc`Use Snake Strike in a started combat.`);
+  if (!targetUuid || !weaponId) throw new Refusal(loc`Choose the opponent and the weapon you draw.`);
   if (rows(system).some(r => r.combatId === combat.id && r.targetUuid === targetUuid))
-    throw new Error(loc`Snake Strike was already used against this opponent this combat.`);
+    throw new Refusal(loc`Snake Strike was already used against this opponent this combat.`);
   if (weaponUsedThisCombat(weaponUuid, combat.id, posted))
-    throw new Error(loc`Snake Strike draws a weapon you have not used yet this combat.`);
-  if (feintWonConfirmed !== true) throw new Error(loc`The GC must confirm the Feint succeeded.`);
+    throw new Refusal(loc`Snake Strike draws a weapon you have not used yet this combat.`);
+  if (feintWonConfirmed !== true) throw new Refusal(loc`The GC must confirm the Feint succeeded.`);
   return { version: 1, combatId: combat.id, round: combat.round, targetUuid, weaponId };
 }
 

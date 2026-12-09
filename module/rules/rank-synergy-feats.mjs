@@ -1,5 +1,6 @@
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Faceless p.195, Traceless p.196, Silver Tongue p.205; Ghost Basics p.195: automatic named-rank synergy. */
 const SOURCES = [
   { feat: "Faceless", targets: ["blend"], skill: "sneak" },
@@ -100,7 +101,7 @@ export function validateRankSynergyFeatProof(system, proof, { checkKind, skillKe
     !p.evidence ||
     JSON.stringify(p.evidence) !== JSON.stringify(proof)
   )
-    throw new Error(
+    throw new Refusal(
       loc`The rank-synergy feat, supporting ranks, language or Hide-target context changed before posting.`
     );
 }

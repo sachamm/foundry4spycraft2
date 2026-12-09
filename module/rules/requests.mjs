@@ -2,6 +2,7 @@ import { classFeatureLevels } from "./class-features.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { originRuleName } from "./rule-name.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const ORIGIN_RESOURCE_PICKS = {
   requestPrivileged: { origin: "Privileged", type: "talent", resource: "legalImmunity", page: 20 },
   requestRescuer: { origin: "Rescuer", type: "specialty", resource: "medicalAssistance", page: 24 }
@@ -184,7 +185,7 @@ export function localHeroRequestBonus(system, { homeTurf = false } = {}) {
 export function requestBenefitContext(system, id = "") {
   if (!id) return null;
   const source = system.limitedUses?.find(s => s.id === id && s.workflow === "requestBenefit");
-  if (!source) throw new Error(loc`The selected Request benefit is no longer available.`);
+  if (!source) throw new Refusal(loc`The selected Request benefit is no longer available.`);
   return {
     version: 1,
     id,

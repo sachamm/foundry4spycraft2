@@ -1,5 +1,6 @@
 import { combatStanceState } from "./combat-stance.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const stablePower = v =>
   JSON.stringify(v, (_k, x) =>
     x && typeof x === "object" && !Array.isArray(x)
@@ -26,11 +27,11 @@ export function powerStanceBonus(system) {
   if (combatStanceState(system)?.key !== "power") return 0;
   const score = system.abilities?.str?.value;
   if (!Number.isSafeInteger(score) || score < 1)
-    throw Error(loc`Review the current Strength score before applying Power Stance to Initiative Count.`);
+    throw new Refusal(loc`Review the current Strength score before applying Power Stance to Initiative Count.`);
   return score;
 }
 export function powerStanceInitiativeMarker(system, initiative) {
-  if (initiative !== null && !countValid(initiative)) throw Error(loc`Review the finite Initiative Count.`);
+  if (initiative !== null && !countValid(initiative)) throw new Refusal(loc`Review the finite Initiative Count.`);
   const bonus = initiative === null ? 0 : powerStanceBonus(system);
   return {
     version: 1,
@@ -85,7 +86,7 @@ export function powerStanceInitiativePlan(system, { initiative, record, untracke
 }
 export function reviewedPowerStanceInitiativePlan(system, { initiative, record } = {}, includedBonus) {
   if (!Number.isSafeInteger(includedBonus) || includedBonus < 0)
-    throw Error(loc`Confirm the whole nonnegative Power Stance bonus already included in this Count.`);
+    throw new Refusal(loc`Confirm the whole nonnegative Power Stance bonus already included in this Count.`);
   const p = powerStanceInitiativePlan(system, {
     initiative,
     record: {
@@ -96,6 +97,6 @@ export function reviewedPowerStanceInitiativePlan(system, { initiative, record }
       needsReview: false
     }
   });
-  if (p.needsReview) throw Error(p.reason);
+  if (p.needsReview) throw new Refusal(p.reason);
   return { ...p, changed: true, record: { ...record, ...p.record } };
 }

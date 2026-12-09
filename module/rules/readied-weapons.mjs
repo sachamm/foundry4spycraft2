@@ -2,6 +2,7 @@ import { finesseWeaponPlan } from "./finesse.mjs";
 import { weaponGrip, weaponUnavailable } from "./weapon-use.mjs";
 import { cqbRangedWeapon } from "./cqb.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Gear represents a physically held/readied personal weapon with equipped+carried flags.
  * Ammunition and proficiency are not prerequisites for merely holding the weapon.
  */
@@ -125,7 +126,7 @@ export function readiedMeleeFeatSource(system, { name, family, bonus, finesse = 
   const names = system.activeFeatNames ?? [],
     weapons = system.readiedMeleeWeapons ?? [];
   if (!Array.isArray(names) || names.some(n => typeof n !== "string") || !Array.isArray(weapons))
-    throw Error(loc`Review the current qualified melee feats and readied weapon families.`);
+    throw new Refusal(loc`Review the current qualified melee feats and readied weapon families.`);
   if (!names.includes(name)) return null;
   const nonFinesseSword = family === "oneHandedSword" && finesse === false,
     held = weapons.filter(w => w?.family === family && (!nonFinesseSword || w.finesse !== true));
@@ -143,22 +144,22 @@ export function readiedMeleeFeatSource(system, { name, family, bonus, finesse = 
     ) ||
     new Set(held.map(w => w.id)).size !== held.length
   )
-    throw Error(loc`Review the held melee weapon identity and legal grip.`);
+    throw new Refusal(loc`Review the held melee weapon identity and legal grip.`);
   if (held.length) {
     const ready = system.disarmWeapons;
     if (
       ready !== undefined &&
       (ready?.version !== 1 || !Array.isArray(ready.weapons) || typeof ready.blockedReason !== "string")
     )
-      throw Error(loc`Review the physically held weapon capacity.`);
-    if (ready?.blockedReason) throw Error(ready.blockedReason);
+      throw new Refusal(loc`Review the physically held weapon capacity.`);
+    if (ready?.blockedReason) throw new Refusal(ready.blockedReason);
     const physical = ready?.weapons ?? weapons;
     if (
       physical.some(w => !w || typeof w.id !== "string" || !w.id || ![1, 2].includes(w.hands)) ||
       new Set(physical.map(w => w.id)).size !== physical.length ||
       physical.reduce((n, w) => n + w.hands, 0) > 2
     )
-      throw Error(
+      throw new Refusal(
         loc`Review which weapons are actually held: melee feat benefits require legal grips within two hands.`
       );
     if (
@@ -174,7 +175,7 @@ export function readiedMeleeFeatSource(system, { name, family, bonus, finesse = 
           )
       )
     )
-      throw Error(loc`The melee feat weapon is not physically held with its grip.`);
+      throw new Refusal(loc`The melee feat weapon is not physically held with its grip.`);
   }
   return held.length
     ? {

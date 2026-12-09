@@ -1,5 +1,6 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Ambient light, pp.350–351, Table 5.14. Blank means circumstances were not supplied. */
 export const AMBIENT_LIGHT = {
   none: {
@@ -54,7 +55,7 @@ export function lowLightVisionSources(system) {
 export function ambientLightPlan(system, { ambientLight = "", visionCheck = false } = {}) {
   if (!ambientLight) return { specified: false, skillModifier: 0, targetDefenseBonus: 0, notes: [] };
   const row = Object.hasOwn(AMBIENT_LIGHT, ambientLight) ? AMBIENT_LIGHT[ambientLight] : null;
-  if (!row) throw new Error(loc`Choose a listed ambient-light condition.`);
+  if (!row) throw new Refusal(loc`Choose a listed ambient-light condition.`);
   const sources = lowLightVisionSources(system),
     ignored = sources.length > 0 && ["faint", "dim"].includes(ambientLight);
   const nightTraining =
@@ -217,7 +218,7 @@ export function fogSmokePlan(system, { obscurant = "", obscurantDensity = "", vi
   if (!obscurant && !obscurantDensity)
     return { specified: false, skillModifier: 0, targetDefenseBonus: 0, visualDelta: 0, notes: [] };
   if (!["fog", "smoke"].includes(obscurant) || !Object.hasOwn(FOG_SMOKE, obscurantDensity))
-    throw new Error(loc`Choose fog or smoke and its listed density together.`);
+    throw new Refusal(loc`Choose fog or smoke and its listed density together.`);
   const row = FOG_SMOKE[obscurantDensity],
     firefighter = obscurant === "smoke" && system.activeFeatNames?.includes("Firefighter Training") === true,
     visualDelta = firefighter ? -Math.floor(Math.abs(row.visual) / 2) : row.visual,
