@@ -50,7 +50,7 @@ async function hit(a = make()) {
   Object.assign(m.flags.spycraft2, { resolved: true, successConfirmed: true });
   return { a, m };
 }
-const record = (a, m, input = { damageConfirmed: true }) => settleMenacingDamage(a, m, input);
+const record = (a, m, input = {}) => settleMenacingDamage(a, m, input);
 test("earned Menacing enters with one legal own-turn half action, shares single-stance state and has no movement cap or Defense/Speed bonus", () => {
   const a = make(),
     s = a.system,
@@ -122,10 +122,7 @@ test("unresolved, miss, superseded, ranged, defensive opposed check, skill and m
 test("concurrent and repeated calls share one fixed receipt and ignore caller amounts or damage types", async () => {
   const { a, m } = await hit(),
     count = game.messages.length,
-    [x, y] = await Promise.all([
-      record(a, m, { damageConfirmed: true, amount: 999, damageType: "lethal" }),
-      record(a, m)
-    ]);
+    [x, y] = await Promise.all([record(a, m, { amount: 999, damageType: "lethal" }), record(a, m)]);
   assert.equal(x, y);
   assert.equal(x.flags.spycraft2.stanceDamage.amount, 2);
   assert.equal(x.flags.spycraft2.stanceDamage.damageType, "stress");
@@ -202,11 +199,11 @@ test("already-posted legacy Punishing receipts remain idempotent without creatin
 });
 test("legacy Punishing API still records subdual through the shared source and cannot turn a Menacing hit into subdual", async () => {
   let { a, m } = await hit(make("punishing"));
-  const subdual = await settlePunishingDamage(a, m, { damageConfirmed: true });
+  const subdual = await settlePunishingDamage(a, m);
   assert.equal(subdual.flags.spycraft2.punishingDamage.damageType, "subdual");
   assert.equal(subdual.flags.spycraft2.stanceDamage.damageType, "subdual");
   ({ a, m } = await hit());
-  await assert.rejects(settlePunishingDamage(a, m, { damageConfirmed: true }), /Punishing Stance/);
+  await assert.rejects(settlePunishingDamage(a, m), /Punishing Stance/);
   const stress = await record(a, m);
   assert.equal(stress.flags.spycraft2.stanceDamage.damageType, "stress");
 });
@@ -234,7 +231,7 @@ test("two final-stamp failures retain the posted component for exact GC attachme
     fixed = game.messages.find(m => m.flags.spycraft2?.stanceDamage);
   assert.equal(row.receiptUuid, null);
   await assert.rejects(record(a, m), /interrupted/);
-  await reviewStanceDamage(a, { reservationId: row.reservationId, confirmed: true });
+  await reviewStanceDamage(a, { reservationId: row.reservationId });
   assert.equal(stanceDamageUseRows(a)[0].receiptUuid, fixed.uuid);
   assert.equal(game.messages.length, count);
   assert.equal(await record(a, m), fixed);
@@ -255,7 +252,7 @@ test("GC cannot attach a component whose fixed amount was tampered with", async 
     r = a.flags.spycraft2.stanceDamageUses[0];
   r.receiptUuid = null;
   fixed.flags.spycraft2.menacingDamage.amount = 999;
-  await assert.rejects(reviewStanceDamage(a, { reservationId: r.reservationId, confirmed: true }), /does not match/);
+  await assert.rejects(reviewStanceDamage(a, { reservationId: r.reservationId }), /does not match/);
   assert.equal(r.receiptUuid, null);
 });
 test("recording can run inside an existing base resource callback without nesting another base queue", async () => {
@@ -277,7 +274,7 @@ test("GC review cannot race a component still recording on this client", async (
   const pending = record(a, m);
   await enteredPromise;
   const use = stanceDamageUseRows(a)[0];
-  await assert.rejects(reviewStanceDamage(a, { reservationId: use.reservationId, confirmed: true }), /still recording/);
+  await assert.rejects(reviewStanceDamage(a, { reservationId: use.reservationId }), /still recording/);
   release();
   assert.ok(await pending);
 });

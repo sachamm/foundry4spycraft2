@@ -18,8 +18,6 @@ test("Fan Service: Feint with Impress (Cha) as well as Sleight of Hand", () => {
   const plan = feintCheckPlan(fan, "impress", feint, {
     feintOpponentName: "Vex",
     feintAdjacent: true,
-    feintTargetEligibleConfirmed: true,
-    feintLegalConfirmed: true,
     feintCombat: combat
   });
   assert.equal(plan.blockedReason, "");

@@ -2579,7 +2579,7 @@ test("earned Still Standing shows a Fortitude-only attack-takedown purpose and G
     await a.rollSave("fort", { askContext: true });
     await render(page, 768, content);
     await page.locator("[name=resistingTakedown]").check();
-    await page.locator("[name=takedownAttackConfirmed]").check();
+    await expect(page.locator("[name=takedownAttackConfirmed]")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("takedown-quality attack");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
@@ -2806,10 +2806,12 @@ test("ordinary Feint and response dialogs keep eligibility, hand controls and co
       await source.rollSkill(key);
       await render(page, 768);
       await page.locator("[name=check]").selectOption(key === "notice" ? "resist-feint" : "feint");
-      for (const name of ["feintOpponentName", "feintAdjacent", "feintTargetEligibleConfirmed", "feintLegalConfirmed"])
+      for (const name of ["feintOpponentName", "feintAdjacent"])
         await expect(page.locator(`[name=${name}]`)).toHaveCount(1);
+      for (const name of ["feintTargetEligibleConfirmed", "feintLegalConfirmed"])
+        await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
       await page.locator("[name=feintOpponentName]").fill("Adjacent QA opponent");
-      for (const name of ["feintAdjacent", "feintTargetEligibleConfirmed", "feintLegalConfirmed"]) {
+      for (const name of ["feintAdjacent"]) {
         await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
         await page.locator(`[name=${name}]`).check();
       }
@@ -3013,7 +3015,7 @@ test("combat stance and fixed Punishing damage dialogs keep confirmation reachab
     };
     await managePunishingDamage(source);
     await render(page, 768);
-    await page.locator("[name=damageConfirmed]").check();
+    await expect(page.locator("[name=damageConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -4158,7 +4160,7 @@ test("Menacing fixed component and GC recovery labels remain readable with confi
     await expect(page.locator("[name=operation]")).toContainText("GC review interrupted Menacing Stance component");
     await expect(page.locator("body")).not.toContainText("privateNonce");
     await page.locator("[name=operation]").selectOption("review|privateNonce");
-    await page.locator("[name=damageConfirmed]").check();
+    await expect(page.locator("[name=damageConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4235,10 +4237,8 @@ test("Driving push and blocked outcome control names its opponent and keeps rout
     await expect(page.locator("[name=operation]")).toContainText("Driving opponent · round 4");
     await page.locator("[name=outcome]").selectOption("blocked");
     await expect(page.locator("body")).toContainText("1d4 subdual");
-    for (const name of ["routeConfirmed", "outcomeConfirmed"]) {
-      await page.locator("[name=" + name + "]").scrollIntoViewIfNeeded();
-      await page.locator("[name=" + name + "]").check();
-    }
+    for (const name of ["routeConfirmed", "outcomeConfirmed"])
+      await expect(page.locator("[name=" + name + "]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4287,7 +4287,7 @@ test("Driving interrupted GC review uses human labels and keeps recovery confirm
     await render(page, 768);
     await expect(page.locator("[name=operation]")).toContainText("GC review interrupted blocked damage");
     await expect(page.locator("body")).not.toContainText("privateDriving");
-    await page.locator("[name=outcomeConfirmed]").check();
+    await expect(page.locator("[name=outcomeConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4317,9 +4317,9 @@ test("Power entry exposes ten-foot round cap and explicit first legacy Count inc
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("power");
     await expect(page.locator("body")).toContainText("10 ft. of movement a round at most");
-    await expect(page.locator("[name=powerCountConfirmed]")).toHaveCount(1);
+    await expect(page.locator("[name=powerCountConfirmed]")).toHaveCount(0);
     await page.locator("[name=roundMovementFeet]").fill("10");
-    for (const key of ["powerCountConfirmed", "halfActionConfirmed"]) {
+    for (const key of ["halfActionConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
@@ -4811,7 +4811,7 @@ for (const height of [768, 1000])
       await page.locator("[name=whirlingAttackerUuid]").scrollIntoViewIfNeeded();
       await page.locator("[name=whirlingAttackerUuid]").selectOption(enemy.uuid);
       await page.locator("[name=whirlingAttackerLevel]").fill("3");
-      await page.locator("[name=whirlingLevelConfirmed]").check();
+      await expect(page.locator("[name=whirlingLevelConfirmed]")).toHaveCount(0);
       await expect(page.locator("body")).toContainText("not Tier-adjusted");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const r = await page.locator("#confirm").boundingBox();

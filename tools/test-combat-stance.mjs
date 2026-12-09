@@ -192,7 +192,7 @@ test("damage follows original resolved stance hit after leaving, never adds to b
   assert.notEqual(rollEvidence(c), before);
   assert.doesNotThrow(() => validate(a, null, {}));
 });
-test("fixed subdual receipt settles once under concurrent/repeated calls and rejects unconfirmed or foreign hits", async () => {
+test("fixed subdual receipt settles once under concurrent/repeated calls and rejects foreign hits", async () => {
   const a = actor(),
     m = { uuid: "ChatMessage.hit", flags: { spycraft2: hit(a) } };
   game.messages = [m];
@@ -201,11 +201,7 @@ test("fixed subdual receipt settles once under concurrent/repeated calls and rej
     game.messages.push(m);
     return m;
   };
-  await assert.rejects(settlePunishingDamage(a, m), /Confirm/);
-  const [x, y] = await Promise.all([
-    settlePunishingDamage(a, m, { damageConfirmed: true }),
-    settlePunishingDamage(a, m, { damageConfirmed: true })
-  ]);
+  const [x, y] = await Promise.all([settlePunishingDamage(a, m), settlePunishingDamage(a, m)]);
   assert.equal(x, y);
   assert.equal(game.messages.filter(m => m.flags?.spycraft2?.checkKind === "stanceDamage").length, 1);
   assert.equal(x.flags.spycraft2.punishingDamage.amount, 2);
@@ -213,5 +209,5 @@ test("fixed subdual receipt settles once under concurrent/repeated calls and rej
   assert.equal(x.rolls, undefined);
   a.system.combatStance = null;
   assert.equal(await settlePunishingDamage(a, m), x);
-  await assert.rejects(settlePunishingDamage({ ...a, uuid: "foreign" }, m, { damageConfirmed: true }), /own/);
+  await assert.rejects(settlePunishingDamage({ ...a, uuid: "foreign" }, m), /own/);
 });

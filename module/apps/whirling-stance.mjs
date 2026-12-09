@@ -84,11 +84,6 @@ export function whirlingDefenseContent(actor) {
       max: 20,
       step: 1
     },
-    {
-      check: "whirlingLevelConfirmed",
-      label: loc`The GC confirms the unrecorded attacker’s career level`,
-      agreed: true
-    },
     raw(`</details>`)
   ]);
 }
@@ -111,8 +106,6 @@ export function whirlingDefensePreview(actor, input = {}) {
           : typeof input.whirlingAttackerLevel === "string" && input.whirlingAttackerLevel.trim()
             ? Number(input.whirlingAttackerLevel)
             : null;
-      if (input.whirlingLevelConfirmed !== true)
-        throw Error(loc`The GC must confirm an unrecorded flanking attacker’s career level.`);
     }
   }
   return {

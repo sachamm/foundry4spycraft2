@@ -36,9 +36,6 @@ test("both participants require adjacency, target eligibility this round and a l
       { feintOpponentName: 1 },
       { feintAdjacent: false },
       { feintAdjacent: "true" },
-      { feintTargetEligibleConfirmed: false },
-      { feintTargetEligibleConfirmed: "true" },
-      { feintLegalConfirmed: false },
       { feintCombat: null },
       { feintCombat: { ...clock(), started: false } }
     ])

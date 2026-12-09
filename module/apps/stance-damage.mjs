@@ -181,8 +181,6 @@ async function perform(actor, facts, input) {
       throw Error(loc`An interrupted stance component awaits GC review.`);
     }
     if (existing) return { existing };
-    if (input.damageConfirmed !== true)
-      throw Error(loc`Confirm this hit and resolve its separate damage component after the target’s defenses.`);
     const reservationId = foundry.utils.randomID(),
       proof = { ...facts, reservationId };
     await write(actor, [
@@ -291,8 +289,8 @@ export async function settleStanceDamage(actor, reference, input = {}, options =
 export function settleMenacingDamage(actor, message, input = {}) {
   return settleStanceDamage(actor, message, input, { expectedKey: "menacing" });
 }
-export async function reviewStanceDamage(actor, { reservationId, confirmed = false } = {}) {
-  if (!actor.isOwner || game.user.isGM !== true || confirmed !== true)
+export async function reviewStanceDamage(actor, { reservationId } = {}) {
+  if (!actor.isOwner || game.user.isGM !== true)
     throw Error(loc`The owning GC must review the stance component and check every client for a posted card.`);
   return queueRuleState(actor, async () => {
     const rows = stanceDamageUseRows(actor),
@@ -365,7 +363,7 @@ export async function manageStanceDamage(actor, input = {}, options = {}) {
               )
               .join("")
           : "") +
-        `</select></label><label><input data-sc2-agreed name="damageConfirmed" type="checkbox" /> ${loc`The GC confirms this hit’s separate component; for review, no client is still recording it and I checked for a posted card`}</label></div>`
+        "</select></label></div>"
     });
     if (!input) return null;
   }
@@ -373,7 +371,6 @@ export async function manageStanceDamage(actor, input = {}, options = {}) {
   if (typeof input.operation !== "string") throw Error(loc`Choose a logged stance hit or component review.`);
   const [kind, id] = input.operation.split("|");
   if (kind === "attack") return settleStanceDamage(actor, id, input, options);
-  if (kind === "review")
-    return reviewStanceDamage(actor, { reservationId: id, confirmed: input.damageConfirmed === true });
+  if (kind === "review") return reviewStanceDamage(actor, { reservationId: id });
   throw Error(loc`Choose a listed stance damage operation.`);
 }

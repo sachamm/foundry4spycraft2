@@ -23,18 +23,6 @@ export function feintContent(key, actor) {
     { text: "feintOpponentName", label: loc`Unrecorded opponent name`, maxlength: 200 },
     { check: "feintAdjacent", label: loc`The opponent is adjacent` },
     {
-      check: "feintTargetEligibleConfirmed",
-      label: acting
-        ? loc`The GC confirms the opponent has not already been targeted by a successful Feint this round`
-        : loc`The GC confirms you have not already been targeted by a successful Feint this round`,
-      agreed: true
-    },
-    {
-      check: "feintLegalConfirmed",
-      label: loc`The GC confirms the participants and ${acting ? loc`the legal half action is available now` : loc`this is a legal incoming Feint`}`,
-      agreed: true
-    },
-    {
       note: loc`For a logged foe, resolve both checks in chat, then use Feint outcomes on Main. A critical next-attack bonus needs that foe on the attack.`
     },
     raw(`</details>`)

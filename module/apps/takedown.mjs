@@ -126,8 +126,7 @@ export async function rollTakedown(actor, input = {}) {
         askContext: input.askContext !== false,
         takedown: proof,
         takedownLease: lease,
-        resistingTakedown: true,
-        takedownAttackConfirmed: true
+        resistingTakedown: true
       }),
       save = posted();
     if (result && !save) throw Error(loc`The takedown save posted no matching card.`);
