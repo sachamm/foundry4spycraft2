@@ -56,6 +56,22 @@ function validateReview(review) {
       ))
   )
     throw new Refusal(loc`Review the saved NPC Defense corrections.`);
+  if (
+    review.reopenings !== undefined &&
+    (!Array.isArray(review.reopenings) ||
+      review.reopenings.some(
+        row =>
+          !Number.isSafeInteger(row?.defense) ||
+          row.defense < 0 ||
+          typeof row.hit !== "boolean" ||
+          typeof row.by !== "string" ||
+          !row.by ||
+          typeof row.reason !== "string" ||
+          !row.reason.trim() ||
+          row.reason.length > 200
+      ))
+  )
+    throw new Refusal(loc`Review the saved NPC Defense reopenings.`);
   const ids = new Set();
   for (const boost of review.boosts) {
     if (
@@ -155,7 +171,8 @@ export function npcHitDefenseOutcome(review, check) {
       total: boost,
       feats: [...review.feats],
       sources: review.boosts.map(row => ({ id: row.id, sourceUuid: row.sourceUuid })),
-      ...(review.corrections?.length ? { corrections: structuredClone(review.corrections) } : {})
+      ...(review.corrections?.length ? { corrections: structuredClone(review.corrections) } : {}),
+      ...(review.reopenings?.length ? { reopenings: structuredClone(review.reopenings) } : {})
     }
   };
 }
@@ -272,12 +289,12 @@ export function addNpcHitDefenseDie(review, check, boost) {
 /**
  * The GC corrects the NPC's Defense (a wrong value or cover read at the hit) without undoing paid dice: every die
  * already rolled stays in the review with its source card, and the correction is kept beside them. Only a decision
- * that is still pending can be corrected; a finalized one goes through Undo.
+ * that is still pending can be corrected; reopen a finalized one first.
  */
 export function correctNpcHitDefense(review, check, { defense, by, reason } = {}) {
   npcHitDefenseOutcome(review, check);
   if (review.state !== "pending")
-    throw new Refusal(loc`Only a pending Defense decision can be corrected. Undo a finalized one.`);
+    throw new Refusal(loc`Only a pending Defense decision can be corrected. Reopen or Undo a finalized one.`);
   const from = npcHitBaseDefense(review),
     text = typeof reason === "string" ? reason.trim() : "";
   if (!Number.isSafeInteger(defense) || defense < 0)
@@ -290,5 +307,91 @@ export function correctNpcHitDefense(review, check, { defense, by, reason } = {}
   };
   validateReview(next);
   npcHitDefenseOutcome(next, check);
+  return next;
+}
+
+/** Check fields that confirmCheckOutcome / adjudicateCheck writes during finalization and reopening puts back. */
+export const REOPEN_OUTCOME_KEYS = [
+  "successConfirmed",
+  "errorConfirmed",
+  "threatConfirmed",
+  "triumphed",
+  "effectiveTotal",
+  "capped",
+  "flawlessSearch",
+  "automaticSkillSuccess"
+];
+
+/** Capture the pending review and pre-settlement check fields before finalizing so the GC can reopen later. */
+export function npcDefenseFinalizedSnapshot(review, check, flavor, turnMark = null, targetFlatFooted = false) {
+  const { final: _final, reviewerId: _reviewerId, ...rest } = structuredClone(review);
+  const pendingReview = { ...rest, state: "pending" };
+  validateReview(pendingReview);
+  const beforeOutcome = {};
+  for (const key of REOPEN_OUTCOME_KEYS)
+    if (Object.hasOwn(check ?? {}, key)) beforeOutcome[key] = structuredClone(check[key]);
+  if (typeof flavor === "string") beforeOutcome.flavor = flavor;
+  return {
+    version: 1,
+    review: pendingReview,
+    beforeOutcome,
+    ...(turnMark ? { turnMark: structuredClone(turnMark) } : {}),
+    ...(targetFlatFooted ? { targetFlatFooted: true } : {})
+  };
+}
+
+/**
+ * Reopen a finalized NPC Defense decision as pending without losing its paid GC dice. The caller undoes any hit
+ * settlement (flat-footed removal, Gunplay Count shift) and restores the pre-settlement outcome fields from the
+ * saved snapshot. Each reopening (finalized Defense, hit/miss, who and why) is kept on the review and carried onto
+ * the next final gcPostHitDefense record.
+ */
+export function reopenNpcHitDefense(snapshot, check, { by, reason } = {}) {
+  if (
+    snapshot?.version !== 1 ||
+    !snapshot.review ||
+    !snapshot.beforeOutcome ||
+    typeof snapshot.beforeOutcome !== "object"
+  )
+    throw new Refusal(
+      loc`This finalized Defense decision has no saved state from before the hit. Use Undo or review by hand.`
+    );
+  validateReview(snapshot.review);
+  if (snapshot.review.state !== "pending") throw new Refusal(loc`Review the saved NPC post-hit Defense decision.`);
+  if (
+    check?.checkKind !== "attack" ||
+    check.npcDefensePending ||
+    check.gcPostHitDefense?.reviewId !== snapshot.review.id ||
+    check.actorUuid !== snapshot.review.attackerUuid ||
+    check.attackResolution?.targetUuid !== snapshot.review.targetUuid ||
+    !Number.isSafeInteger(check.attackResolution?.defense) ||
+    typeof check.attackResolution?.hit !== "boolean"
+  )
+    throw new Refusal(loc`Choose a finalized NPC Defense decision on its original attack card.`);
+  if (check.resolved || check.superseded)
+    throw new Refusal(loc`This attack has already been finished or replaced and cannot be reopened.`);
+  if (check.coverAwaiting || check.coverInterception)
+    throw new Refusal(loc`Cover-intercepted attacks cannot be reopened here. Review the cover saves by hand.`);
+  if (check.criticalSuccess || check.criticalFailure || check.criticalDeclined || check.manualAdjustment)
+    throw new Refusal(
+      loc`Undo or resolve the activated critical or manual adjustment before reopening this Defense decision.`
+    );
+  const text = typeof reason === "string" ? reason.trim() : "";
+  if (typeof by !== "string" || !by) throw new Refusal(loc`The GC decides post-hit NPC Defense.`);
+  if (!text) throw new Refusal(loc`Say why the Defense decision is being reopened.`);
+  const next = {
+    ...structuredClone(snapshot.review),
+    state: "pending",
+    reopenings: [
+      ...structuredClone(snapshot.review.reopenings ?? []),
+      {
+        defense: check.attackResolution.defense,
+        hit: check.attackResolution.hit,
+        by,
+        reason: text.slice(0, 200)
+      }
+    ]
+  };
+  validateReview(next);
   return next;
 }
