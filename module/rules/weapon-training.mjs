@@ -2,6 +2,7 @@ import { launcherOperationPlan } from "./firearms.mjs";
 import { npcWeaponTraining } from "./npc-weapons.mjs";
 import { builtInQuality } from "./origins.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Immutable owned source, distinct from a substituted operating proficiency. */
 export function weaponSourceIdentity(weapon, { operatingProficiency = weapon?.proficiency ?? null } = {}) {
   return {
@@ -27,7 +28,7 @@ export function ownedWeaponTraining(
     item?.type !== "weapon" ||
     (weaponUuid && item.uuid !== weaponUuid)
   )
-    throw Error(loc`The owned attack weapon changed or is no longer present.`);
+    throw new Refusal(loc`The owned attack weapon changed or is no longer present.`);
   const weapon = { ...item.system, id: item.id ?? item._id, name: item.name },
     context = attackContext.launcherOperation,
     launcher = launcherOperationPlan(weapon, {
@@ -38,9 +39,9 @@ export function ownedWeaponTraining(
     }),
     operatingProficiency = launcher.applicable ? launcher.proficiency : weapon.proficiency;
   if (launcher.blocked || operatingProficiency !== weaponProficiency)
-    throw Error(loc`The operating proficiency or launcher context changed before posting.`);
+    throw new Refusal(loc`The operating proficiency or launcher context changed before posting.`);
   const npcTraining = actor.type === "npc" ? npcWeaponTraining(actor.system, weapon) : null;
-  if (npcTraining?.blockedReason) throw Error(npcTraining.blockedReason);
+  if (npcTraining?.blockedReason) throw new Refusal(npcTraining.blockedReason);
   const trained = npcTraining
     ? npcTraining.trained
     : actor.type !== "agent" ||

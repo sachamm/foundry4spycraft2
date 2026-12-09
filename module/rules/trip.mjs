@@ -7,6 +7,7 @@ import { uncannyDodgePlan } from "./defense.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const TRIP_SIZES = Object.freeze([
   "Nuisance",
   "Fine",
@@ -26,7 +27,7 @@ export function responseOwnSize(system) {
   const size = system?.size;
   if (size === undefined) return null;
   if (typeof size !== "string" || !size.trim() || size.trim().length > 200)
-    throw Error(loc`Review the character’s current Size before this response.`);
+    throw new Refusal(loc`Review the character’s current Size before this response.`);
   return size.trim();
 }
 /** p.361 opposed response; p.352 action error +1 applies to every check in the action. */
@@ -208,11 +209,11 @@ export function validateTripDefenseProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "dex"))
-    throw Error(loc`The Trip response key attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Trip response key attribute or substitution source changed before posting.`);
   const candidate = proof.version === 1 && p.evidence ? { ...p.evidence, version: 1 } : p.evidence;
   if (proof.version === 1 && candidate) delete candidate.ownSize;
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(candidate) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Trip-defense circumstances, vulnerability or qualified Covert feat sources changed before posting.`
     );
 }

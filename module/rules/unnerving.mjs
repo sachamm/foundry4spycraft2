@@ -1,5 +1,6 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Unnerving, p.451. Additional stress requires damage actually inflicted by an unarmed/melee attack. */
 export function unnervingGrade(system) {
   // An agent's origin or an NPC's quality, whichever gives more dice.
@@ -26,9 +27,9 @@ export function unnervingEligible(system, check) {
 }
 export function unnervingPlan(system, check, { target = "", damageInflictedConfirmed = false } = {}) {
   if (!unnervingEligible(system, check))
-    throw new Error(loc`Unnerving requires an unspent unarmed/melee damage record and a currently selected quality.`);
+    throw new Refusal(loc`Unnerving requires an unspent unarmed/melee damage record and a currently selected quality.`);
   if (typeof target !== "string" || !target.trim() || damageInflictedConfirmed !== true)
-    throw new Error(
+    throw new Refusal(
       loc`Name the target and confirm this attack actually inflicted at least one point of damage after defenses.`
     );
   const grade = check.unnervingAvailableGrade;

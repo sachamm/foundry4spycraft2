@@ -1,6 +1,7 @@
 import { originRuleName, ruleName } from "./rule-name.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { focusName, knownFocus } from "./focus-names.mjs";
+import { Refusal } from "../error-notices.mjs";
 const norm = value =>
   String(value ?? "")
     .trim()
@@ -355,9 +356,9 @@ export function temporaryFocusPlan(
     feat.system.featKind !== "temporary" ||
     system.featStatus?.[feat.id]?.ok !== true
   )
-    throw new Error(loc`Choose an active temporary Depth of Study feat.`);
+    throw new Refusal(loc`Choose an active temporary Depth of Study feat.`);
   if (!Array.isArray(choices) || choices.length > 2 || (!allowPartial && choices.length !== 2))
-    throw new Error(loc`Choose exactly two focuses or fortes for this temporary feat.`);
+    throw new Refusal(loc`Choose exactly two focuses or fortes for this temporary feat.`);
   const owned = Object.fromEntries(
       ["cultures", "drive", "profession", "science"].map(key => [key, [...(ownedFocuses[key] ?? [])]])
     ),
@@ -371,21 +372,21 @@ export function temporaryFocusPlan(
       typeof row.focus !== "string" ||
       !row.focus.trim()
     )
-      throw new Error(loc`Each temporary choice needs a focus skill, a focus, and its choice type.`);
+      throw new Refusal(loc`Each temporary choice needs a focus skill, a focus, and its choice type.`);
     const focus = focusName(row.skill, row.focus, cfg),
       forte = String(row.forte ?? "").trim();
     if (row.skill !== "profession" && !cfg.focuses[row.skill]?.includes(focus))
-      throw new Error(loc`Choose a focus from the skill’s printed list.`);
+      throw new Refusal(loc`Choose a focus from the skill’s printed list.`);
     if (row.kind === "focus") {
       if (owned[row.skill].some(v => norm(v) === norm(focus)))
-        throw new Error(loc`This focus is already possessed or selected.`);
-      if (forte) throw new Error(loc`A focus choice cannot also select a forte.`);
+        throw new Refusal(loc`This focus is already possessed or selected.`);
+      if (forte) throw new Refusal(loc`A focus choice cannot also select a forte.`);
       owned[row.skill].push(focus);
     } else {
       if (!owned[row.skill].some(v => norm(v) === norm(focus)) || !forte)
-        throw new Error(loc`A forte needs a previously owned focus and a named subdivision.`);
+        throw new Refusal(loc`A forte needs a previously owned focus and a named subdivision.`);
       if (fortes.some(v => v.skill === row.skill && norm(v.focus) === norm(focus) && norm(v.forte) === norm(forte)))
-        throw new Error(loc`This forte is already possessed or selected.`);
+        throw new Refusal(loc`This forte is already possessed or selected.`);
       fortes.push({ skill: row.skill, focus, forte });
     }
     out.push({ kind: row.kind, skill: row.skill, focus, forte });
