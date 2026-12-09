@@ -23,7 +23,7 @@ const requiredAttr = value =>
  *                                        it only says the GC agreed or the step is legal now: it is ticked and hidden,
  *                                        and the chat records the agreement when the action goes ahead.
  *   { select: name, label, options?, selected?, blank?, optionsHtml?, required?, when? }
- *                                        options: [[value, label], …]; blank: label of an empty first choice;
+ *                                        options: [[value, label, detail?], …]; blank: label of an empty first choice;
  *                                        optionsHtml: raw(…) option elements built elsewhere, placed after the others.
  *   { note: text, className?, when? }    A paragraph.
  *   { fieldset: legend, fields, when? }  A grouped section with a legend.
@@ -43,8 +43,8 @@ export function fieldMarkup(field) {
     return markupFragment`<label${when}><input name="${field.check}" type="checkbox"${raw(field.checked ? " checked" : "")}${field.agreed === true ? raw(" data-sc2-agreed") : field.agreed ? markupFragment` data-sc2-agreed="${field.agreed}"` : ""}${field.required === true ? raw(" data-sc2-required") : field.required ? markupFragment` data-sc2-required="${field.required}"` : ""} /> ${field.label}</label>`;
   if ("select" in field) {
     const options = (field.options ?? []).map(
-      ([value, label]) =>
-        markupFragment`<option value="${value}"${raw(field.selected !== undefined && String(field.selected) === String(value) ? " selected" : "")}>${label}</option>`
+      ([value, label, detail]) =>
+        markupFragment`<option value="${value}"${attribute("data-detail", detail)}${raw(field.selected !== undefined && String(field.selected) === String(value) ? " selected" : "")}>${label}</option>`
     );
     const blank = field.blank === undefined ? "" : markupFragment`<option value="">${field.blank}</option>`;
     return markupFragment`<label${when}>${field.label} <select name="${field.select}"${attribute("data-sc2-required-when", field.requiredWhen)}${requiredAttr(field.required)}>${blank}${options}${field.optionsHtml ?? ""}</select></label>`;

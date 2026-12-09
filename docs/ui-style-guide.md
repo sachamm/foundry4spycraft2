@@ -454,7 +454,7 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 6. "What the system does for you" disclosure, last and collapsed (`installResolutionGuide(root, kind, { append: true })` in `module/apps/resolution-guide.mjs`).
 7. Footer: one primary that names the result ("Roll attack: Beretta 92"), and Cancel. Enter submits; Esc cancels.
 
-- Dropdown options are names; mechanics for the selected option appear as one line under the select. Put the detail on the option as `data-detail`; `module/apps/skill-dialog-ux.mjs` shows it in `.sc2-check-detail`.
+- Dropdown options are names; mechanics for the selected option appear as one line under the select. Put the detail on the option as `data-detail`; `wireSelectDetails` in `module/apps/dialog-theme.mjs` (and `module/apps/skill-dialog-ux.mjs` for skill checks) shows it in `.sc2-check-detail`.
 - A box that would only say the GC agreed, or that the step is legal now, is not shown. Mark it `data-sc2-agreed` (`agreed: true` in a dialog-kit field): it stays in the form ticked, and when the action goes ahead its own chat card carries the agreement (flag `agreedAtTable`). A step shown on a card already in the chat (a Defense sent to an attack card, a critical activated on it) logs nothing more. Only an action with no card at all logs one line saying what was done, by whom and for which character (`module/apps/table-agreements.mjs`). The agreement wording is not shown on the card: the table settled it aloud. A box whose value changes the result stays a visible control.
 - What the action cannot go ahead without is marked as such. A tick box it needs (rapid communication and a minute for a Request, the half action a stance takes) is marked `data-sc2-required` (`required: true` in a dialog-kit field, or a rule such as `"kind=request"` when one option needs it): it opens ticked and says "(required)". A text box, number or list it needs carries `required` (or `data-sc2-required-when="choice=on"` while an option needs it): it is outlined and its caption says "(required)" (`module/apps/required-fields.mjs`).
 - A dialog never closes on an entry it would refuse. A missing required entry, or a reason from the dialog's `validate`, holds it open with the reason above the buttons and the choices kept (`holdUntilValid` in `module/apps/hold-until-valid.mjs`).
@@ -704,7 +704,7 @@ PR 63 fixed 82 items. The shared pieces it added, to reuse instead of rebuilding
 | A per-kind minimum sheet width                 | `MIN_WIDTHS` in `module/sheets/sheet-placement.mjs`                                         |
 | GC confirmations ticked for the GC             | `trustConfirmations()` in `module/apps/dialog-theme.mjs`                                    |
 | "What the system does for you" in a dialog     | `installResolutionGuide()` in `module/apps/resolution-guide.mjs`                            |
-| Detail line under a select                     | `data-detail` on the option; `.sc2-check-detail` in `module/apps/skill-dialog-ux.mjs`       |
+| Detail line under a select                     | `data-detail` on the option; `.sc2-check-detail` in `module/apps/dialog-theme.mjs`         |
 | A keyboard shortcut                            | the table in `module/apps/keybindings.mjs`                                                  |
 | Label and value pairs in the console           | `.gc-facts` in `styles/gc-console.css`                                                      |
 

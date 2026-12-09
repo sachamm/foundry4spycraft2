@@ -62,9 +62,11 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
   const submit = dialog.element.querySelector('[data-action="ok"]');
   const ability = root.querySelector('[name="ability"]');
   // One line under the select says what the chosen check uses, so the options themselves stay short names.
-  const detail = doc.createElement("p");
+  const checkHost = check.closest("label") ?? check;
+  const detail = root.querySelector('.sc2-check-detail[data-sc2-detail-for="check"]') ?? doc.createElement("p");
   detail.className = "hint sc2-check-detail";
-  (check.closest("label") ?? check).after(detail);
+  detail.dataset.sc2DetailFor = "check";
+  checkHost.after(detail);
   function update() {
     detail.textContent = check.selectedOptions[0]?.dataset.detail ?? "";
     detail.hidden = !detail.textContent;

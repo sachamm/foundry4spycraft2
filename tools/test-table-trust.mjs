@@ -111,3 +111,72 @@ test("an option dialog that answers null when closed gets a Cancel button; one w
   assert.equal(withCancel(own), own);
   assert.equal(withCancel({}).buttons, undefined);
 });
+
+test("wireSelectDetails shows a detail line under any select with option data-detail and tracks changes (B-044)", async () => {
+  const { wireSelectDetails } = await import("../module/apps/dialog-theme.mjs");
+  const listeners = new Map();
+  const addListener = (target, type, fn) => {
+    const list = listeners.get(target) ?? [];
+    list.push([type, fn]);
+    listeners.set(target, list);
+  };
+  const emit = (target, type) => {
+    for (const [t, fn] of listeners.get(target) ?? []) if (t === type) fn();
+  };
+  let inserted = null;
+  const optionA = { value: "a", dataset: { detail: "Details for A." } };
+  const optionB = { value: "b", dataset: {} };
+  const host = {
+    hidden: false,
+    dataset: { when: "kind=special" },
+    parentElement: null,
+    nextElementSibling: null,
+    closest: () => null,
+    after: node => {
+      inserted = node;
+      host.nextElementSibling = node;
+    }
+  };
+  const select = {
+    name: "choice",
+    dataset: {},
+    selectedIndex: 0,
+    options: [optionA, optionB],
+    get selectedOptions() {
+      return [this.options[this.selectedIndex]];
+    },
+    closest: selector => (selector === "label" ? host : null),
+    querySelector: selector => (selector === "option[data-detail]" ? optionA : null),
+    addEventListener: (type, fn) => addListener(select, type, fn)
+  };
+  const kindControl = { type: "select-one", value: "other" };
+  const form = {
+    querySelector: selector => (selector === '[name="kind"]' ? kindControl : null),
+    addEventListener: (type, fn) => addListener(form, type, fn)
+  };
+  host.parentElement = form;
+  const doc = {
+    createElement: () => ({ className: "", dataset: {}, textContent: "", hidden: false })
+  };
+  const root = {
+    ownerDocument: doc,
+    querySelector: selector => (selector === "form" ? form : null),
+    querySelectorAll: selector => (selector === "select" ? [select] : [])
+  };
+
+  assert.equal(wireSelectDetails(root), 1);
+  assert.equal(wireSelectDetails(root), 0, "calling twice does not add a duplicate detail line");
+  assert.equal(inserted.className, "hint sc2-check-detail");
+  assert.equal(inserted.dataset.sc2DetailFor, "choice");
+  assert.equal(inserted.textContent, "Details for A.");
+  assert.equal(inserted.hidden, true, "hidden while conditional parent rule does not hold");
+
+  kindControl.value = "special";
+  emit(form, "change");
+  assert.equal(inserted.hidden, false, "visible once conditional parent rule holds");
+
+  select.selectedIndex = 1;
+  emit(select, "change");
+  assert.equal(inserted.textContent, "");
+  assert.equal(inserted.hidden, true, "hidden when selected option has no data-detail");
+});
