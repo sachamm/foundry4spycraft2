@@ -3,6 +3,7 @@ import { validOwnCountClock, ownCountDurationActive } from "./own-count-duration
 import { coverPlan } from "./cover.mjs";
 import { loc } from "../i18n.mjs";
 import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
+import { Refusal } from "../error-notices.mjs";
 const validId = s => typeof s === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(s);
 function terrainRecordCover(system, r) {
   if (!r.terrainCover) return coverPlan({ personalCover: r.personalCover, sceneryCover: r.sceneryCover });
@@ -13,7 +14,7 @@ function terrainRecordCover(system, r) {
   if (c?.partialSubmersionCover === true) active.push("Aquatic Training");
   validateTerrainCoverProof({ ...system, activeFeatNames: active }, p);
   if (r.personalCover !== p.personalCover || r.sceneryCover !== p.sceneryCover || r.reflexBonus !== p.grade)
-    throw new Error(loc`The saved terrain cover grades changed.`);
+    throw new Refusal(loc`The saved terrain cover grades changed.`);
   const current = terrainCoverPlan(system, {
     ...c,
     homeTurfCover: c.homeTurfCover && system.activeFeatNames?.includes("Home Turf") === true,
@@ -98,9 +99,9 @@ export function superiorCoverPlan(
     terrainCoverConfirmed = false
   } = {}
 ) {
-  if (!system.activeFeatNames?.includes("Superior Cover")) throw new Error(loc`Superior Cover has not been earned.`);
+  if (!system.activeFeatNames?.includes("Superior Cover")) throw new Refusal(loc`Superior Cover has not been earned.`);
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex)
-    throw new Error(loc`Declare Superior Cover during this character’s Initiative Count in a started combat.`);
+    throw new Refusal(loc`Declare Superior Cover during this character’s Initiative Count in a started combat.`);
   const cover = coverPlan({
     personalCover,
     sceneryCover,
@@ -110,11 +111,11 @@ export function superiorCoverPlan(
     partialSubmersionCover,
     terrainCoverConfirmed
   });
-  if (!cover.reflexBonus) throw new Error(loc`Superior Cover requires cover.`);
+  if (!cover.reflexBonus) throw new Refusal(loc`Superior Cover requires cover.`);
   if (confirmed !== true || typeof note !== "string" || !note.trim() || note.length > 300)
-    throw new Error(loc`Confirm the current cover, its source and the full-round attack/skill penalty.`);
+    throw new Refusal(loc`Confirm the current cover, its source and the full-round attack/skill penalty.`);
   if (superiorCoverState(system).needsReview)
-    throw new Error(loc`Review the existing Superior Cover declaration before replacing it.`);
+    throw new Refusal(loc`Review the existing Superior Cover declaration before replacing it.`);
   return {
     version: 1,
     combatId: combat.id,
@@ -144,9 +145,9 @@ export function superiorCoverReviewPlan(
 ) {
   const state = superiorCoverState(system);
   if (state.needsReview || !state.active)
-    throw new Error(loc`Superior Cover is not an active valid full-round declaration.`);
+    throw new Refusal(loc`Superior Cover is not an active valid full-round declaration.`);
   if (confirmed !== true || typeof note !== "string" || !note.trim() || note.length > 300)
-    throw new Error(loc`Confirm the current cover and a source/review note.`);
+    throw new Refusal(loc`Confirm the current cover and a source/review note.`);
   const cover = coverPlan({
     personalCover,
     sceneryCover,
@@ -157,7 +158,7 @@ export function superiorCoverReviewPlan(
     terrainCoverConfirmed
   });
   if (state.coverLost && cover.reflexBonus > 0)
-    throw new Error(loc`Losing cover ended this DR benefit. A new declaration requires your Initiative Count.`);
+    throw new Refusal(loc`Losing cover ended this DR benefit. A new declaration requires your Initiative Count.`);
   const { terrainCover: priorTerrainCover, ...prior } = system.superiorCover;
   return {
     ...prior,

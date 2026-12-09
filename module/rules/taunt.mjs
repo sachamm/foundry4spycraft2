@@ -15,6 +15,7 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const TAUNT_PAGE = 361;
 
@@ -120,7 +121,7 @@ export function validateTauntProof(system, proof, { checkKind, skillKey, checkId
     }
   );
   if (checkKind !== "skill" || !p.evidence || JSON.stringify(p.evidence) !== JSON.stringify(proof))
-    throw new Error(p.blockedReason || loc`The Taunt participants or Initiative Count changed before posting.`);
+    throw new Refusal(p.blockedReason || loc`The Taunt participants or Initiative Count changed before posting.`);
 }
 
 /**
@@ -130,7 +131,7 @@ export function validateTauntProof(system, proof, { checkKind, skillKey, checkId
  */
 export function tauntOutcome(acting, defending = null, { declared = "", tieWinner = "" } = {}) {
   if (acting?.taunt?.role !== "attacker" || acting.resolved !== true || acting.superseded)
-    throw new Error(loc`Resolve the Taunt check in chat first.`);
+    throw new Refusal(loc`Resolve the Taunt check in chat first.`);
   let attackerWon, critical;
   if (defending) {
     const q = defending.taunt;
@@ -141,19 +142,19 @@ export function tauntOutcome(acting, defending = null, { declared = "", tieWinne
       defending.actorUuid !== acting.taunt.opponentUuid ||
       q.opponentUuid !== acting.actorUuid
     )
-      throw new Error(loc`Pair the Taunt with the opponent’s resolved Resist Taunt check.`);
+      throw new Refusal(loc`Pair the Taunt with the opponent’s resolved Resist Taunt check.`);
     const a = acting.effectiveTotal,
       d = defending.effectiveTotal;
-    if (!Number.isFinite(a) || !Number.isFinite(d)) throw new Error(loc`Both checks need a final result.`);
+    if (!Number.isFinite(a) || !Number.isFinite(d)) throw new Refusal(loc`Both checks need a final result.`);
     if (a === d && !["attacker", "defender"].includes(tieWinner))
-      throw new Error(loc`The results are tied: break the tie (p.91) and name the winner.`);
+      throw new Refusal(loc`The results are tied: break the tie (p.91) and name the winner.`);
     attackerWon = a > d || (a === d && tieWinner === "attacker");
     critical = attackerWon
       ? acting.criticalSuccess === true || defending.criticalFailure === true
       : defending.criticalSuccess === true || acting.criticalFailure === true;
   } else {
     if (!["won", "wonCritical", "lost", "lostCritical"].includes(declared))
-      throw new Error(loc`Choose how the opposed Taunt ended.`);
+      throw new Refusal(loc`Choose how the opposed Taunt ended.`);
     attackerWon = declared.startsWith("won");
     critical = declared.endsWith("Critical");
   }
