@@ -352,8 +352,7 @@ export function rollEvidence(check) {
       ? [
           {
             reach: check.attackContext.reach,
-            reachAdjacent: check.attackContext.reachAdjacent,
-            reachGeometryConfirmed: check.attackContext.reachGeometryConfirmed
+            reachAdjacent: check.attackContext.reachAdjacent
           }
         ]
       : []),

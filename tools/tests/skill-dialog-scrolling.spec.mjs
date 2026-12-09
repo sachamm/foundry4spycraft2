@@ -5000,14 +5000,14 @@ for (const height of [768, 1000])
   });
 
 for (const height of [768, 1000])
-  test(`Reach geometry keeps explicit adjacency and GC confirmation accessible at ${height}px`, async ({ page }) => {
+  test(`Reach geometry keeps explicit adjacency accessible at ${height}px`, async ({ page }) => {
     const previous = content;
     try {
       const { reachContextContent } = await import("../../module/apps/reach.mjs");
       content = '<div class="spycraft2-roll-options">' + reachContextContent() + "</div>";
       await render(page, height);
       await page.locator("[name=reachAdjacency]").selectOption("adjacent");
-      await page.locator("[name=reachGeometryConfirmed]").check();
+      await expect(page.locator("[name=reachGeometryConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);

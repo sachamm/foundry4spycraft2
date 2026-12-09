@@ -333,13 +333,13 @@ export const ActorAttackRolls = Base =>
       if (
         options.disarm?.role !== "defender" &&
         reachIncreaseFeet(item.system.qualities ?? "") &&
-        (typeof options.reachAdjacent !== "boolean" || options.reachGeometryConfirmed !== true)
+        typeof options.reachAdjacent !== "boolean"
       ) {
         const input = await actorPrompt("attack-rolls.rollAttack3", this, { item, options });
         if (!input) return null;
         options = { ...options, ...actorWorkflow("reachContextInput", input) };
-        if (typeof options.reachAdjacent !== "boolean" || options.reachGeometryConfirmed !== true)
-          throw Error(loc`Confirm target adjacency and legal Reach geometry before this attack.`);
+        if (typeof options.reachAdjacent !== "boolean")
+          throw Error(loc`Choose whether the Reach target is adjacent before this attack.`);
       }
       const completedTarget = await actorWorkflow("completeCharacterTarget", this, item.system, options, {
         prompt: !options.freeFinalAttack
@@ -650,7 +650,6 @@ export const ActorAttackRolls = Base =>
             laser: laserWeapon(w),
             reach: atk.reach,
             reachAdjacent: options.reachAdjacent ?? null,
-            reachGeometryConfirmed: options.reachGeometryConfirmed === true,
             meleeFeatTrick: atk.meleeTrick?.key ?? null,
             meleeTrick: atk.meleeTrick,
             bullseye: atk.bullseye,

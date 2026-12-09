@@ -40,7 +40,7 @@ const system = (trained = true) => ({
     range: 0,
     recoil: 0
   }),
-  opts = { attackAction: "standard", reachAdjacent: true, reachGeometryConfirmed: true },
+  opts = { attackAction: "standard", reachAdjacent: true },
   attack = (s = system(), w = weapon(), o = opts) => weaponAttack(s, w, cfg, "agent", o);
 test("real weapon math applies adjacent minus five once and qualified Polearm Basics waives only that penalty", () => {
   const s = system(),
@@ -91,14 +91,13 @@ function context(a, p = attack(a.system, a.items[0].system).reach) {
     attackContext: {
       reach: p,
       reachAdjacent: p.adjacent,
-      reachGeometryConfirmed: p.geometryConfirmed,
       ranged: false,
       attackAction: "standard"
     }
   };
 }
 test("owned-source proof binds training, family, qualities, identity and geometry; zero-quality proof catches late gains", () => {
-  for (const change of ["quality", "training", "family", "category", "identity", "adjacency", "confirmed", "feat"]) {
+  for (const change of ["quality", "training", "family", "category", "identity", "adjacency", "feat"]) {
     const a = sourceActor();
     if (change === "feat") a.system.activeFeatNames = ["Polearm Basics"];
     const p = attack(a.system, a.items[0].system).reach,
@@ -110,7 +109,6 @@ test("owned-source proof binds training, family, qualities, identity and geometr
     if (change === "category") a.items[0].system.weaponCategory = "changed";
     if (change === "identity") c.weaponUuid = "Foreign.Item";
     if (change === "adjacency") c.attackContext.reachAdjacent = false;
-    if (change === "confirmed") c.attackContext.reachGeometryConfirmed = false;
     if (change === "feat") a.system.activeFeatNames = [];
     assert.throws(() => validate(a, p, c), /changed|pending/);
   }
@@ -137,7 +135,7 @@ test("Reach and geometry are immutable optional evidence while absent historical
     n.attackContext.reach[key] = "changed";
     assert.equal(rollEvidenceMatches(e, n), false, key);
   }
-  for (const key of ["reachAdjacent", "reachGeometryConfirmed"]) {
+  for (const key of ["reachAdjacent"]) {
     const n = structuredClone(c);
     n.attackContext[key] = false;
     assert.equal(rollEvidenceMatches(e, n), false, key);
@@ -174,17 +172,13 @@ test("original owned unresolved replacement retains earned waiver after feat los
     globalThis.fromUuidSync = lookup;
   }
 });
-test("shared input retains strict explicit adjacency and GC geometry without accepting caller-created quality or penalty", () => {
+test("shared input retains strict explicit adjacency without accepting caller-created quality or penalty", () => {
   assert.deepEqual(reachContextInput({}), {});
   for (const b of [false, true])
-    assert.deepEqual(
-      reachContextInput({ reachAdjacency: b ? "adjacent" : "nonadjacent", reachGeometryConfirmed: true }),
-      { reachAdjacent: b, reachGeometryConfirmed: true }
-    );
+    assert.deepEqual(reachContextInput({ reachAdjacency: b ? "adjacent" : "nonadjacent" }), { reachAdjacent: b });
   assert.equal(
     standardAttackContextInput({
       reachAdjacency: "adjacent",
-      reachGeometryConfirmed: true,
       reach: { attackPenalty: 99 }
     }).reachAdjacent,
     true
@@ -192,7 +186,6 @@ test("shared input retains strict explicit adjacency and GC geometry without acc
   for (const x of [
     { reachAdjacent: 1 },
     { reachAdjacency: "near" },
-    { reachGeometryConfirmed: 1 },
     { reachAdjacent: false, reachAdjacency: "adjacent" }
   ])
     assert.throws(() => reachContextInput(x), /Reach/);
@@ -247,8 +240,7 @@ test("Actor prompts for omitted Reach geometry, cancelled geometry rolls nothing
     assert.equal(dialogs, 1);
     const a = actor();
     foundry.applications.api.DialogV2.input = async () => ({
-      reachAdjacency: "adjacent",
-      reachGeometryConfirmed: true
+      reachAdjacency: "adjacent"
     });
     const m = await a.rollAttack(a.items[0], { attackAction: "standard" });
     assert.equal(m.flags.spycraft2.rollData.total, attack().total);
@@ -275,7 +267,7 @@ test("Actor holds untrained adjacent route before RNG while nonadjacent untraine
   assert.equal(m.flags.spycraft2.attackContext.trained, false);
 });
 test("before/after RNG guards reject source/feat/geometry changes, including a late quality gain from a zero proof", async () => {
-  for (const change of ["quality", "qualityGain", "training", "feat", "family", "adjacency", "confirmed", "removed"]) {
+  for (const change of ["quality", "qualityGain", "training", "feat", "family", "adjacency", "removed"]) {
     const a = actor(true, change === "qualityGain" ? "" : "RCH (+5 ft.)"),
       o = { ...opts };
     if (change === "feat") a.system.activeFeatNames = ["Polearm Basics"];
@@ -287,7 +279,6 @@ test("before/after RNG guards reject source/feat/geometry changes, including a l
       if (change === "feat") a.system.activeFeatNames = [];
       if (change === "family") a.items[0].system.meleeFamily = "spear";
       if (change === "adjacency") o.reachAdjacent = false;
-      if (change === "confirmed") o.reachGeometryConfirmed = false;
       if (change === "removed") a.items.splice(0, 1);
     };
     await assert.rejects(a.rollAttack(a.items[0], o), /changed|no longer exists/);
