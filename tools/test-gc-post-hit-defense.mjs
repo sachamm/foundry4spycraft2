@@ -1032,6 +1032,31 @@ test("a Gunplay withdrawal refused by a lock keeps the reopening unfinished", as
   assert.deepEqual(ctx.attack.flags.spycraft2.gunplayCount, { amount: 2, receiptKey: key });
 });
 
+test("reopening returns this roll's weapon effects to the pending outcome, and puts them back if the write fails", async () => {
+  const ctx = await finalizedHit();
+  const calls = [];
+  let restoredWeapon = 0;
+  ctx.attacker.syncRollErrorEffect = async (check, messageId) => {
+    calls.push({ successConfirmed: check.successConfirmed, messageId });
+    return async () => restoredWeapon++;
+  };
+  const update = ctx.attack.update;
+  let fail = true;
+  ctx.attack.update = async function (change) {
+    if (fail && Object.hasOwn(change, "flags.spycraft2.npcDefensePending")) {
+      fail = false;
+      throw Error("lost write");
+    }
+    return update.call(this, change);
+  };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }), /lost write/);
+  assert.deepEqual(calls, [{ successConfirmed: undefined, messageId: ctx.attack.uuid }]);
+  assert.equal(restoredWeapon, 1, "the weapon is put back with the failed write");
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(calls.length, 2);
+  assert.equal(restoredWeapon, 1);
+});
+
 test("reopening frees an undone Gunplay Count claim and warns when one was reviewed by hand", async () => {
   for (const state of ["undone", "reviewed"]) {
     const ctx = await finalizedHit();

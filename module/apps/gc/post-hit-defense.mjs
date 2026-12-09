@@ -28,6 +28,7 @@ import { esc } from "../../html.mjs";
 import { formDialog, fieldsMarkup, raw } from "../dialog-kit.mjs";
 import { loc } from "../../i18n.mjs";
 import { Refusal } from "../../error-notices.mjs";
+import { characterName } from "../../rules/token-numbers.mjs";
 
 const periods = () => {
   const p = readSetting("usagePeriods", {});
@@ -455,7 +456,7 @@ function reopenUpdate(check, snapshot, reopened) {
     }
   if (Object.hasOwn(snapshot.beforeOutcome, "flavor")) update.flavor = snapshot.beforeOutcome.flavor;
   npcHitDefenseOutcome(reopened, restored);
-  return update;
+  return { update, restored };
 }
 
 /**
@@ -520,7 +521,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   assertEligible(initialCheck);
   if (reason === undefined) {
     const input = await formDialog({
-      title: loc`${npc.name}: reopen Defense decision`,
+      title: loc`${characterName(npc)}: reopen Defense decision`,
       intro: loc`Paid Defense dice stay as rolled. What the hit did on this attack is undone so you can correct Defense or spend more dice.`,
       ok: loc`Reopen decision`,
       fields: [{ text: "reason", label: loc`Reason`, maxlength: 200, required: true }]
@@ -560,12 +561,12 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
     );
   if (initialCheck.npcDefenseReopening?.flatFootedByHand)
     globalThis.ui?.notifications?.warn(
-      loc`Check that ${npc.name} is flat-footed again: restoring it failed on an earlier try.`
+      loc`Check that ${characterName(npc)} is flat-footed again: restoring it failed on an earlier try.`
     );
   else if (ffUndo && turnStartedSince(initialSnapshot.turnMark, npc)) {
     await attack.update({ "flags.spycraft2.npcDefensePassedUndos": [...passedOver, ffUndo.id] });
     globalThis.ui?.notifications?.warn(
-      loc`${npc.name} has had a turn since the hit, so flat-footed is not put back. If that turn was skipped, use the hit's Undo card.`
+      loc`${characterName(npc)} has had a turn since the hit, so flat-footed is not put back. If that turn was skipped, use the hit's Undo card.`
     );
   } else if (
     !ffUndo &&
@@ -575,7 +576,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   )
     // The hit took flat-footed off but left no Undo card (its effect carried other changes and was kept).
     globalThis.ui?.notifications?.warn(
-      loc`The hit ended ${npc.name}'s flat-footedness and it cannot be put back automatically. Set it by hand if needed.`
+      loc`The hit ended ${characterName(npc)}'s flat-footedness and it cannot be put back automatically. Set it by hand if needed.`
     );
   else if (ffUndo) {
     let restored;
@@ -586,9 +587,12 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       // the reopening mark and hand the condition to the GC rather than pass over it on the next try.
       if (ffUndo.flags?.spycraft2?.undo?.done) {
         await attack.update({ "flags.spycraft2.npcDefenseReopening.flatFootedByHand": true });
-        throw new Refusal(loc`Flat-footed could not be put back on ${npc.name}. Set it by hand, then reopen again.`, {
-          cause: error
-        });
+        throw new Refusal(
+          loc`Flat-footed could not be put back on ${characterName(npc)}. Set it by hand, then reopen again.`,
+          {
+            cause: error
+          }
+        );
       }
       await unmark();
       throw error;
@@ -618,13 +622,21 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       assertEligible(check);
       assertGunplayWithdrawn();
       const reopened = reopenNpcHitDefense(check.npcDefenseFinalized, check, { by: game.user.id, reason });
-      const update = reopenUpdate(check, check.npcDefenseFinalized, reopened);
+      const { update, restored } = reopenUpdate(check, check.npcDefenseFinalized, reopened);
       Object.assign(update, Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseReopening")]));
-      // A damage roll opened and cancelled before reopening leaves a ledger on the old Defense; with no hit used
-      // it can go, so the corrected attack reserves damage afresh.
-      if (damageHitCount(attacker, attack) === 0)
-        await attacker.update(Object.fromEntries([deletionEntry(`flags.spycraft2.attackDamageHits.${attack.id}`)]));
-      await attack.update(update);
+      // Weapon effects tied to this roll's confirmed outcome (an improvised weapon broken on a miss) follow the
+      // outcome back to pending; a failed write puts them back.
+      const restoreWeapon = await attacker.syncRollErrorEffect?.(restored, attack.uuid ?? attack.id);
+      try {
+        // A damage roll opened and cancelled before reopening leaves a ledger on the old Defense; with no hit used
+        // it can go, so the corrected attack reserves damage afresh.
+        if (damageHitCount(attacker, attack) === 0)
+          await attacker.update(Object.fromEntries([deletionEntry(`flags.spycraft2.attackDamageHits.${attack.id}`)]));
+        await attack.update(update);
+      } catch (error) {
+        await restoreWeapon?.();
+        throw error;
+      }
       return reopened;
     },
     { messages: [attack] }
