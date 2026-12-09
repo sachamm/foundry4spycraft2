@@ -22,7 +22,7 @@ import {
   cancelNpcHitDefenseReopening
 } from "../module/apps/gc/post-hit-defense.mjs";
 import { applyUndo } from "../module/apps/undo.mjs";
-import { turnStartedSince } from "../module/apps/flat-footed-delivery.mjs";
+import { combatTurnMark, turnStartedSince } from "../module/apps/flat-footed-delivery.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
 const check = (total = 18) => ({
@@ -826,6 +826,29 @@ test("whether the NPC's turn has started since a hit is read from the combat's t
   assert.equal(turnStartedSince(mark, { uuid: "Actor.absent" }), false, "not a combatant");
   combat.started = false;
   assert.equal(turnStartedSince(mark, npc), true, "the fight has ended");
+  // A roster change since the hit: the saved position no longer lines up, so the GC decides.
+  const third = { uuid: "Actor.third" },
+    roster = {
+      uuid: "Combat.r",
+      started: true,
+      round: 1,
+      turn: 0,
+      turns: [
+        { id: "a", actor: other },
+        { id: "n", actor: npc },
+        { id: "t", actor: third }
+      ]
+    };
+  game.combats = [roster];
+  game.combat = roster;
+  const marked = combatTurnMark();
+  assert.deepEqual(marked.order, ["a", "n", "t"]);
+  roster.turn = 2;
+  assert.equal(turnStartedSince(marked, npc), true, "the NPC acted");
+  roster.turns.shift();
+  roster.turn = 1;
+  assert.equal(turnStartedSince(marked, npc), true, "still true after the first combatant leaves");
+  delete game.combat;
   game.combats = [];
 });
 
@@ -851,7 +874,8 @@ test("reopening after the NPC's own turn has come leaves flat-footed off", async
   assert.deepEqual(ctx.attack.flags.spycraft2.npcDefenseFinalized.turnMark, {
     combatUuid: "Combat.c",
     round: 1,
-    turn: 0
+    turn: 0,
+    order: [null, null]
   });
   combat.turn = 1;
   await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });

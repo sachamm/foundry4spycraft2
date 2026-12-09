@@ -23,15 +23,25 @@ const sourcesOf = actor =>
 /** Where the started combat stands now, so a later step can tell whether a character's turn has come round since. */
 export function combatTurnMark() {
   const combat = globalThis.game?.combat;
-  return combat?.started ? { combatUuid: combat.uuid, round: combat.round, turn: combat.turn ?? 0 } : null;
+  return combat?.started
+    ? {
+        combatUuid: combat.uuid,
+        round: combat.round,
+        turn: combat.turn ?? 0,
+        order: [...(combat.turns ?? [])].map(c => c.id ?? null)
+      }
+    : null;
 }
 
 /**
  * Whether the actor's turn has come round since the mark was taken (its flat-footedness may have ended on its own by
  * now), or the marked combat has ended or been deleted. False with no mark, or when the actor is not in the marked
- * combat. Read from the current turn order: combatants added, removed or re-sorted since the mark can shift the answer,
- * and a skipped turn (reeling, surprise) still counts, so callers leave the decision to the GC when this is true.
+ * combat. If combatants were added, removed or re-sorted since the mark, the old position cannot be read against the
+ * new order, so this answers true too. A skipped turn (reeling, surprise) still counts, so callers leave the decision
+ * to the GC when this is true.
  */
+const sameOrder = (order, turns) => order.length === turns.length && turns.every((c, i) => (c.id ?? null) === order[i]);
+
 export function turnStartedSince(mark, actor) {
   if (!mark) return false;
   const combat = [...(globalThis.game?.combats ?? [])].find(c => c.uuid === mark.combatUuid);
@@ -40,6 +50,7 @@ export function turnStartedSince(mark, actor) {
     n = turns.length,
     index = turns.findIndex(c => c.actor?.uuid === actor?.uuid);
   if (index < 0 || !n) return false;
+  if (mark.order && !sameOrder(mark.order, turns)) return true;
   const from = mark.round * n + mark.turn,
     to = combat.round * n + (combat.turn ?? 0),
     next = from + ((((index - from) % n) + n) % n || n);
