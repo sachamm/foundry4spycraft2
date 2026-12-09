@@ -1,6 +1,6 @@
 /**
  * Grapple forced movement on a square map (p.356–357). Pure planning: the app layer reads token positions and walls,
- * and applies the positions planned here.
+ * shows the legal squares, and applies the positions planned here.
  *
  *   enter     the winner of an opening grapple steps into the opponent's square
  *   step      Move benefit: a bonus 5-ft. step, bringing held or pinned opponents along
@@ -9,23 +9,12 @@
  *   escape    Escape Hold: the freed participant moves 5 ft. or more, up to Speed
  *
  * Tokens are { uuid, name, x, y, width, height, statuses } with x, y in pixels and width, height in squares.
+ * A movement is given as an offset in whole squares, { dx, dy }, of the token that is placed (the lead token).
  */
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 
 export const GRAPPLE_MOVES = ["enter", "step", "standard", "throw", "escape"];
-
-/** Compass directions with the top of the scene as north. */
-export const GRAPPLE_DIRECTIONS = [
-  { id: "n", dx: 0, dy: -1 },
-  { id: "ne", dx: 1, dy: -1 },
-  { id: "e", dx: 1, dy: 0 },
-  { id: "se", dx: 1, dy: 1 },
-  { id: "s", dx: 0, dy: 1 },
-  { id: "sw", dx: -1, dy: 1 },
-  { id: "w", dx: -1, dy: 0 },
-  { id: "nw", dx: -1, dy: -1 }
-];
 
 /** Which kinds of movement a grapple benefit allows. */
 export const GRAPPLE_BENEFIT_MOVES = { move: ["step", "standard"], throw: ["throw"], escape: ["escape"] };
@@ -53,6 +42,13 @@ export function grappleGridStep(grid) {
   return step;
 }
 
+/** Feet covered by an offset in squares: "alternating" counts every second diagonal as 10 ft., otherwise 5 ft. */
+export function grappleOffsetFeet(dx, dy, diagonal = "equal") {
+  const long = Math.max(Math.abs(dx), Math.abs(dy)),
+    short = Math.min(Math.abs(dx), Math.abs(dy));
+  return SQUARE_FEET * (diagonal === "equal" ? long : long + Math.floor(short / 2));
+}
+
 function validToken(token) {
   return (
     !!token &&
@@ -78,19 +74,34 @@ const insideScene = (b, rect) =>
 const held = token => token.statuses?.includes("held") || token.statuses?.includes("pinned");
 const pinned = token => token.statuses?.includes("pinned");
 
+/** The token a movement places: the opponent for a throw, otherwise the mover. */
+export const grappleLeadToken = (kind, { mover, target }) => (kind === "throw" ? target : mover);
+
 /**
  * Plan one grapple movement. Refuses anything the rules or the map do not allow; walls are checked by the caller.
  * @param {string} kind one of GRAPPLE_MOVES
- * @param {object} input { grid, sceneRect, mover, carried, target, others, direction, squares, speed }
+ * @param {object} input { grid, sceneRect, mover, carried, target, others, dx, dy, speed, diagonal }
  *   mover     the token that acts: the grappler, thrower or escaping participant
  *   carried   held or pinned opponents brought along by a Move benefit
  *   target    the opponent whose square is entered, or the thrown opponent
  *   others    every other token on the scene, which destinations must not overlap
- * @returns {{ kind, direction, squares, feet, moves: {uuid, name, from, to}[] }}
+ *   dx, dy    the lead token's offset in squares (ignored for enter)
+ * @returns {{ kind, dx, dy, feet, moves: {uuid, name, from, to}[] }}
  */
 export function grappleMovePlan(
   kind,
-  { grid, sceneRect, mover, carried = [], target = null, others = [], direction = "", squares = 1, speed = 0 } = {}
+  {
+    grid,
+    sceneRect,
+    mover,
+    carried = [],
+    target = null,
+    others = [],
+    dx = 0,
+    dy = 0,
+    speed = 0,
+    diagonal = "equal"
+  } = {}
 ) {
   if (!GRAPPLE_MOVES.includes(kind)) throw new Refusal(loc`Choose a listed grapple movement.`);
   const step = grappleGridStep(grid),
@@ -117,23 +128,27 @@ export function grappleMovePlan(
       throw new Refusal(loc`The opponent's square runs past the scene edge. Move the tokens by hand.`);
     return {
       kind,
-      direction: "",
-      squares: 1,
+      dx: (to.x - mover.x) / step,
+      dy: (to.y - mover.y) / step,
       feet: SQUARE_FEET,
       moves: [{ uuid: mover.uuid, name: mover.name ?? "", from: { x: mover.x, y: mover.y }, to }]
     };
   }
 
-  const heading = GRAPPLE_DIRECTIONS.find(d => d.id === direction);
-  if (!heading) throw new Refusal(loc`Choose a direction for the grapple movement.`);
-  const count = kind === "step" || kind === "throw" ? 1 : Number(squares);
-  if (!Number.isSafeInteger(count) || count < 1) throw new Refusal(loc`Enter a whole number of squares, 1 or more.`);
-  const feet = count * SQUARE_FEET;
+  if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy) || (dx === 0 && dy === 0))
+    throw new Refusal(loc`Choose a square to move to.`);
+  const feet = grappleOffsetFeet(dx, dy, diagonal);
+  if ((kind === "step" || kind === "throw") && Math.max(Math.abs(dx), Math.abs(dy)) !== 1)
+    throw new Refusal(
+      kind === "throw"
+        ? loc`A throw lands in a square next to the grapple square.`
+        : loc`A 5-ft. step moves one square. A longer Move needs every opponent pinned.`
+    );
   if ((kind === "standard" || kind === "escape") && (!finite(speed) || speed <= 0))
     throw new Refusal(loc`Resolve this character's Speed before moving.`);
   if ((kind === "standard" || kind === "escape") && feet > speed)
     throw new Refusal(loc`${feet} ft. is more than this character's Speed of ${speed} ft.`);
-  const offset = { x: heading.dx * step * count, y: heading.dy * step * count };
+  const offset = { x: dx * step, y: dy * step };
   const shift = token => ({ x: token.x + offset.x, y: token.y + offset.y });
 
   let moving;
@@ -159,7 +174,7 @@ export function grappleMovePlan(
     const to = shift(token),
       destination = box(token, size, to);
     if (!insideScene(destination, sceneRect))
-      throw new Refusal(loc`${token.name || loc`A token`} would leave the scene. Choose another direction.`);
+      throw new Refusal(loc`${token.name || loc`A token`} would leave the scene. Choose another square.`);
     const blocker = staying.find(other => overlaps(destination, box(other, size)));
     if (blocker)
       throw new Refusal(
@@ -167,7 +182,53 @@ export function grappleMovePlan(
       );
     return { uuid: token.uuid, name: token.name ?? "", from: { x: token.x, y: token.y }, to };
   });
-  return { kind, direction: heading.id, squares: count, feet, moves };
+  return { kind, dx, dy, feet, moves };
+}
+
+/**
+ * Every legal plan for the given kinds, one per destination of the lead token: the squares to highlight.
+ * `blocked(plan)` lets the caller drop plans a wall stops. The first kind listed wins a shared destination.
+ * @returns {object[]} plans, each with `lead`: the lead token's destination
+ */
+export function grappleMoveOptions(kinds, input, blocked = () => false) {
+  const lead = kind => grappleLeadToken(kind, input);
+  const options = new Map();
+  for (const kind of kinds) {
+    const reach = kind === "standard" || kind === "escape" ? Math.floor((Number(input.speed) || 0) / SQUARE_FEET) : 1;
+    const offsets =
+      kind === "enter"
+        ? [[0, 0]]
+        : Array.from({ length: (2 * reach + 1) ** 2 }, (_, i) => [
+            (i % (2 * reach + 1)) - reach,
+            Math.floor(i / (2 * reach + 1)) - reach
+          ]);
+    for (const [dx, dy] of offsets) {
+      let plan;
+      try {
+        plan = grappleMovePlan(kind, { ...input, dx, dy });
+      } catch (error) {
+        if (error?.name === "Refusal") continue;
+        throw error;
+      }
+      const to = plan.moves.find(m => m.uuid === lead(kind)?.uuid)?.to;
+      if (!to || options.has(`${to.x},${to.y}`) || blocked(plan)) continue;
+      options.set(`${to.x},${to.y}`, { ...plan, lead: to });
+    }
+  }
+  return [...options.values()];
+}
+
+/** The plan whose lead token lands on the square containing a point, if any. */
+export function grappleOptionAt(options, point, token, gridSize) {
+  return (
+    options.find(
+      o =>
+        point.x >= o.lead.x &&
+        point.y >= o.lead.y &&
+        point.x < o.lead.x + token.width * gridSize &&
+        point.y < o.lead.y + token.height * gridSize
+    ) ?? null
+  );
 }
 
 /** The centre of a token at a position, in pixels. */
@@ -203,32 +264,19 @@ export function grappleBenefitMoves(award, done = {}) {
     .filter(row => row.kinds.length && !done?.[`benefit-${row.index}`]);
 }
 
-/** Text for each movement kind, in the reader's language. */
-export function grappleMoveText(kind) {
+/** The card button for each movement, in the reader's language. */
+export function grappleMoveButtonText(benefit) {
   return {
     enter: loc`Step into the opponent's square`,
-    step: loc`Move: 5-ft. step with held opponents`,
-    standard: loc`Move: Standard Move with pinned opponents`,
-    throw: loc`Throw the opponent into an adjacent square`,
-    escape: loc`Escape: move 5 ft. or more`
-  }[kind];
+    move: loc`Move on the map`,
+    throw: loc`Throw on the map`,
+    escape: loc`Escape on the map`
+  }[benefit];
 }
 
-/** The card button for a benefit's movement, in the reader's language. */
-export function grappleMoveButtonText(benefit) {
-  return { move: loc`Move on the map`, throw: loc`Throw on the map`, escape: loc`Escape on the map` }[benefit];
-}
-
-/** Direction names, in the reader's language. */
-export function grappleDirectionText(id) {
-  return {
-    n: loc`North`,
-    ne: loc`Northeast`,
-    e: loc`East`,
-    se: loc`Southeast`,
-    s: loc`South`,
-    sw: loc`Southwest`,
-    w: loc`West`,
-    nw: loc`Northwest`
-  }[id];
+/** What to do once the squares are shown, in the reader's language. */
+export function grappleMoveHint(kind) {
+  return kind === "throw"
+    ? loc`Click a highlighted square to throw the opponent there. Esc cancels.`
+    : loc`Drag the token, or click a highlighted square. Esc cancels.`;
 }
