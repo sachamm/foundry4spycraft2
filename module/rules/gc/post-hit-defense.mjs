@@ -3,6 +3,7 @@ import { coveredAttackOutcome, validateCoverAttack } from "../cover-interception
 import { rollEvidence } from "../outcomes.mjs";
 import { actionDieTotal } from "./gc-spend.mjs";
 import { loc } from "../../i18n.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 function validateReview(review) {
   if (
@@ -70,7 +71,7 @@ function validateReview(review) {
           row.reason.length > 200
       ))
   )
-    throw Error(loc`Review the saved NPC Defense reopenings.`);
+    throw new Refusal(loc`Review the saved NPC Defense reopenings.`);
   const ids = new Set();
   for (const boost of review.boosts) {
     if (
@@ -345,11 +346,11 @@ export function reopenNpcHitDefense(snapshot, check, { by, reason } = {}) {
     !snapshot.beforeOutcome ||
     typeof snapshot.beforeOutcome !== "object"
   )
-    throw Error(
+    throw new Refusal(
       loc`This finalized Defense decision has no saved state from before the hit. Use Undo or review by hand.`
     );
   validateReview(snapshot.review);
-  if (snapshot.review.state !== "pending") throw Error(loc`Review the saved NPC post-hit Defense decision.`);
+  if (snapshot.review.state !== "pending") throw new Refusal(loc`Review the saved NPC post-hit Defense decision.`);
   if (
     check?.checkKind !== "attack" ||
     check.npcDefensePending ||
@@ -359,18 +360,18 @@ export function reopenNpcHitDefense(snapshot, check, { by, reason } = {}) {
     !Number.isSafeInteger(check.attackResolution?.defense) ||
     typeof check.attackResolution?.hit !== "boolean"
   )
-    throw Error(loc`Choose a finalized NPC Defense decision on its original attack card.`);
+    throw new Refusal(loc`Choose a finalized NPC Defense decision on its original attack card.`);
   if (check.resolved || check.superseded)
-    throw Error(loc`This attack has already been finished or replaced and cannot be reopened.`);
+    throw new Refusal(loc`This attack has already been finished or replaced and cannot be reopened.`);
   if (check.coverAwaiting || check.coverInterception)
-    throw Error(loc`Cover-intercepted attacks cannot be reopened here. Review the cover saves by hand.`);
+    throw new Refusal(loc`Cover-intercepted attacks cannot be reopened here. Review the cover saves by hand.`);
   if (check.criticalSuccess || check.criticalFailure || check.criticalDeclined || check.manualAdjustment)
-    throw Error(
+    throw new Refusal(
       loc`Undo or resolve the activated critical or manual adjustment before reopening this Defense decision.`
     );
   const text = typeof reason === "string" ? reason.trim() : "";
-  if (typeof by !== "string" || !by) throw Error(loc`The GC decides post-hit NPC Defense.`);
-  if (!text) throw Error(loc`Say why the Defense decision is being reopened.`);
+  if (typeof by !== "string" || !by) throw new Refusal(loc`The GC decides post-hit NPC Defense.`);
+  if (!text) throw new Refusal(loc`Say why the Defense decision is being reopened.`);
   const next = {
     ...structuredClone(snapshot.review),
     state: "pending",

@@ -3,6 +3,7 @@ import { loc } from "../../i18n.mjs";
 import { thresholds } from "../../rules/gc/fluid-initiative.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 export const COUNT_FLAGS = [
   "calledShotCount",
@@ -210,12 +211,12 @@ export async function undoCountShift(actor, key) {
  * next shift gets a fresh claim id and receipt.
  */
 export async function releaseCountShift(actor, key) {
-  if (!game.user?.isGM || !actor?.isOwner) throw Error(loc`The GC reviews a logged Count modifier.`);
+  if (!game.user?.isGM || !actor?.isOwner) throw new Refusal(loc`The GC reviews a logged Count modifier.`);
   return queueResources([actor], async () => {
     const row = countClaims(actor)[key];
     if (!row) return null;
     if (row.actorUuid !== actor.uuid || row.state !== "undone")
-      throw Error(loc`Undo this Count modifier before it can be applied again.`);
+      throw new Refusal(loc`Undo this Count modifier before it can be applied again.`);
     await actor.update(Object.fromEntries([deletionEntry(`flags.spycraft2.countShifts.${key}`)]));
     return row;
   });

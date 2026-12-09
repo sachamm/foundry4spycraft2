@@ -7,6 +7,7 @@ import {
 } from "../../rules/attack-damage-hits.mjs";
 import { loc } from "../../i18n.mjs";
 import { rememberGrappleDamage } from "./grapple-damage.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 const leases = new WeakMap();
 const book = actor => actor.flags?.spycraft2?.attackDamageHits ?? {};
@@ -43,7 +44,9 @@ export function acquireDamageHit(ctx) {
       async () => {
         const check = flags(source);
         if (check.npcDefenseReopening)
-          throw Error(loc`The GC is reopening this attack's NPC Defense decision. Roll damage once it is final again.`);
+          throw new Refusal(
+            loc`The GC is reopening this attack's NPC Defense decision. Roll damage once it is final again.`
+          );
         if (check.coverInterception?.state === "complete")
           throw Error(loc`Use the original reviewed cover-damage cards. No new hit damage is available.`);
         const basis = attackDamageBasis(check, { actorUuid: actor.uuid, weaponUuid: ctx.weaponUuid });

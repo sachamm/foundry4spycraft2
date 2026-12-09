@@ -27,6 +27,7 @@ import { deliverNpcDefenseDie, writeNpcDefenseDelivery, recoverNpcDefense } from
 import { esc } from "../../html.mjs";
 import { formDialog, fieldsMarkup, raw } from "../dialog-kit.mjs";
 import { loc } from "../../i18n.mjs";
+import { Refusal } from "../../error-notices.mjs";
 
 const periods = () => {
   const p = readSetting("usagePeriods", {});
@@ -470,15 +471,15 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   requireGC();
   const initialCheck = attack?.flags?.spycraft2,
     initialSnapshot = initialCheck?.npcDefenseFinalized;
-  if (!initialCheck?.gcPostHitDefense) throw Error(loc`Choose an attack with a finalized NPC Defense decision.`);
+  if (!initialCheck?.gcPostHitDefense) throw new Refusal(loc`Choose an attack with a finalized NPC Defense decision.`);
   if (!initialSnapshot)
-    throw Error(
+    throw new Refusal(
       loc`This finalized Defense decision has no saved state from before the hit. Use Undo or review by hand.`
     );
   const npc = await fromUuid(initialSnapshot.review?.targetUuid),
     attacker = await fromUuid(initialSnapshot.review?.attackerUuid);
   if (npc?.type !== "npc" || !npc.isOwner || !attacker?.isOwner)
-    throw Error(loc`The NPC or attacking character is unavailable for this decision.`);
+    throw new Refusal(loc`The NPC or attacking character is unavailable for this decision.`);
   // The card's marker names the Count claim; if writing that marker failed, the claim is still found from the
   // attack's own trigger, provided it names this attack as its source.
   const gunplayKey = (check = attack.flags?.spycraft2) => {
@@ -490,15 +491,15 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
   const assertEligible = check => {
     if (!check.npcDefenseReopening) assertDamageNotStarted(attacker, attack);
     if (replacementAttackFor(attack.uuid))
-      throw Error(loc`A replacement attack already carried this Defense decision forward. Review it by hand.`);
+      throw new Refusal(loc`A replacement attack already carried this Defense decision forward. Review it by hand.`);
     if (unresolvedDelivery(npc, attack.uuid))
-      throw Error(loc`Recover the pending Defense die before reopening this decision.`);
+      throw new Refusal(loc`Recover the pending Defense die before reopening this decision.`);
     if (check.flatFootedEnd?.state === "review")
-      throw Error(loc`Review the queued flat-footed removal on this attack before reopening.`);
+      throw new Refusal(loc`Review the queued flat-footed removal on this attack before reopening.`);
     if (gunplayKey(check)) {
       const row = countClaims(attacker)[gunplayKey(check)];
       if (row && !["recorded", "undone", "reviewed"].includes(row.state))
-        throw Error(
+        throw new Refusal(
           loc`This attack's Gunplay Count change already took effect. Review its Count history before reopening.`
         );
     }
@@ -567,7 +568,7 @@ export async function reopenNpcHitDefenseDecision(attack, { reason } = {}) {
       // the reopening mark and hand the condition to the GC rather than pass over it on the next try.
       if (ffUndo.flags?.spycraft2?.undo?.done) {
         await attack.update({ "flags.spycraft2.npcDefenseReopening.flatFootedByHand": true });
-        throw Error(loc`Flat-footed could not be put back on ${npc.name}. Set it by hand, then reopen again.`, {
+        throw new Refusal(loc`Flat-footed could not be put back on ${npc.name}. Set it by hand, then reopen again.`, {
           cause: error
         });
       }
@@ -618,7 +619,7 @@ export async function cancelNpcHitDefenseReopening(attack) {
   requireGC();
   const check = attack?.flags?.spycraft2;
   if (!check?.npcDefenseReopening || !check.gcPostHitDefense)
-    throw Error(loc`This attack has no unfinished NPC Defense reopening.`);
+    throw new Refusal(loc`This attack has no unfinished NPC Defense reopening.`);
   await attack.update(Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseReopening")]));
   globalThis.ui?.notifications?.warn(
     loc`The hit stands. Check flat-footed and the Gunplay Count by hand: a step already undone stays undone.`
