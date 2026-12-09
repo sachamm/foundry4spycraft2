@@ -1,10 +1,11 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Complex Analysis challenge counts: Forensic Genius p.209 and Tracking Mastery p.207. */
 export function analysisChallengeCount(system, base, { forensics = false } = {}) {
   const raw = typeof base === "string" && base.trim() ? Number(base) : base;
   if (!Number.isSafeInteger(raw) || raw < 2)
-    throw new Error(
+    throw new Refusal(
       loc`Enter the GC’s whole unmodified Complex Analysis Task Challenge count: at least 2 (pp.99–100). Feat reductions may lower the required count to 1.`
     );
   const forensicGenius = system.activeFeatNames?.includes("Forensic Genius") === true,
@@ -90,7 +91,7 @@ export function validateTrackingTaskProof(system, proof, { checkKind, skillKey, 
     !expected ||
     JSON.stringify(expected) !== JSON.stringify(proof)
   )
-    throw new Error(loc`The Tracking Mastery Forensics task source or challenge count changed before posting.`);
+    throw new Refusal(loc`The Tracking Mastery Forensics task source or challenge count changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

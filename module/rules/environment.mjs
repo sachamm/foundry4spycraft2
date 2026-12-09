@@ -1,5 +1,6 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** General underwater checks p.349; Aquatic quality p.446. */
 export function hasAquaticQuality(system) {
   return (system.originEffects ?? []).some(effect => effect.qualityKey === "aquatic");
@@ -65,11 +66,11 @@ export function burrowCapabilities(system) {
 }
 export function burrowMaterialPlan(system, { damageSaveBonus, action = "move", followerHasBurrow = false } = {}) {
   const capability = burrowCapabilities(system);
-  if (!capability) throw new Error(loc`An active Burrow quality and valid Strength score are required.`);
+  if (!capability) throw new Refusal(loc`An active Burrow quality and valid Strength score are required.`);
   if (!Number.isSafeInteger(damageSaveBonus))
-    throw new Error(loc`Enter the material’s whole Damage save bonus at one-inch thickness.`);
-  if (!["move", "run"].includes(action)) throw new Error(loc`Choose movement or a Run action.`);
-  if (typeof followerHasBurrow !== "boolean") throw new Error(loc`Declare whether the follower possesses Burrow.`);
+    throw new Refusal(loc`Enter the material’s whole Damage save bonus at one-inch thickness.`);
+  if (!["move", "run"].includes(action)) throw new Refusal(loc`Choose movement or a Run action.`);
+  if (typeof followerHasBurrow !== "boolean") throw new Refusal(loc`Declare whether the follower possesses Burrow.`);
   const materialAllowed = damageSaveBonus <= capability.maximumMaterialSave,
     allowed = materialAllowed && action !== "run",
     ordinaryFollowersBlocked = allowed && damageSaveBonus <= 6;

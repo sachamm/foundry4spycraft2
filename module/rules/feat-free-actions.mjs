@@ -3,6 +3,7 @@ import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { loc } from "../i18n.mjs";
 import { totalDefenseState } from "./total-defense.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /**
  * Feats that let an ordinary action be taken as a free (or half) action a set number of times per round. The action
@@ -100,23 +101,23 @@ function roundActionPlan(
   { action = "", description = "", confirmed = false, advantageConfirmed = false } = {}
 ) {
   const d = ROUND_ACTION_FEATS[source];
-  if (!system.activeFeatNames?.includes(d.feat)) throw new Error(loc`${d.feat} has not been earned.`);
+  if (!system.activeFeatNames?.includes(d.feat)) throw new Refusal(loc`${d.feat} has not been earned.`);
   if (!validOwnCountClock(combat) || (!d.anyCount && combat.turn !== combat.ownTurnIndex))
-    throw new Error(
+    throw new Refusal(
       d.anyCount
         ? loc`Use this in a started combat.`
         : loc`Use this free action during this character’s Initiative Count in a started combat.`
     );
   const blocked =
     restraintActionBlock(system, { free: d.cost === "free" }) || attributeActionBlock(system, { kind: "attack" });
-  if (blocked) throw new Error(blocked);
-  if (!d.actions.includes(action)) throw new Error(loc`Choose one of the actions this feat converts.`);
+  if (blocked) throw new Refusal(blocked);
+  if (!d.actions.includes(action)) throw new Refusal(loc`Choose one of the actions this feat converts.`);
   if (d.advantage && advantageConfirmed !== true)
-    throw new Error(loc`The GC must confirm your side has a 2-to-1 or greater advantage.`);
+    throw new Refusal(loc`The GC must confirm your side has a 2-to-1 or greater advantage.`);
   if (d.totalDefense && !totalDefenseState(system).active)
-    throw new Error(loc`Weather the Storm works while you benefit from Total Defense.`);
+    throw new Refusal(loc`Weather the Storm works while you benefit from Total Defense.`);
   if (confirmed !== true || typeof description !== "string" || !description.trim() || description.length > 1000)
-    throw new Error(loc`Describe the legal action and confirm its circumstances with the GC.`);
+    throw new Refusal(loc`Describe the legal action and confirm its circumstances with the GC.`);
   return {
     version: 1,
     source: d.label ?? d.feat,
@@ -160,28 +161,28 @@ export function featFreeActionPlan(
     });
   const name = FREE_ACTION_FEATS[source];
   if (!name || !system.activeFeatNames?.includes(name))
-    throw new Error(loc`Choose an earned Quick Draw or Surge of Speed feat.`);
+    throw new Refusal(loc`Choose an earned Quick Draw or Surge of Speed feat.`);
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex)
-    throw new Error(loc`Use this free action during this character’s Initiative Count in a started combat.`);
+    throw new Refusal(loc`Use this free action during this character’s Initiative Count in a started combat.`);
   const mental = source === "surgeOfSpeed" && purelyMentalConfirmed === true;
   const blocked =
     restraintActionBlock(system, { free: true }) ||
     attributeActionBlock(system, { kind: mental ? "mentalAbility" : "skill", ability: mental ? "" : "dex" });
-  if (blocked) throw new Error(blocked);
+  if (blocked) throw new Refusal(blocked);
   if (system.conditionContext?.bound === true && source === "quickDraw")
-    throw new Error(loc`Bound: weapon handling requires the use of your hands.`);
+    throw new Refusal(loc`Bound: weapon handling requires the use of your hands.`);
   if (
     system.refreshAction?.state === "waiting" &&
     system.refreshAction.combatId === combat.id &&
     system.refreshAction.startRound === combat.round
   )
-    throw new Error(loc`Refresh forfeited this round’s chance to act.`);
+    throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
   if (confirmed !== true || typeof description !== "string" || !description.trim() || description.length > 1000)
-    throw new Error(loc`Describe the legal action and confirm its circumstances with the GC.`);
+    throw new Refusal(loc`Describe the legal action and confirm its circumstances with the GC.`);
   if (source === "quickDraw" && !Object.hasOwn(QUICK_DRAW_ACTIONS, action))
-    throw new Error(loc`Quick Draw permits only Draw Weapon, Holster Weapon, Pick Up Weapon or Reload.`);
+    throw new Refusal(loc`Quick Draw permits only Draw Weapon, Holster Weapon, Pick Up Weapon or Reload.`);
   if (source === "surgeOfSpeed" && (action !== "nonAttackHalfAction" || nonAttackHalfActionConfirmed !== true))
-    throw new Error(loc`Surge of Speed requires one non-attack half action.`);
+    throw new Refusal(loc`Surge of Speed requires one non-attack half action.`);
   return {
     version: 1,
     source: name,
