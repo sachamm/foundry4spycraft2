@@ -1,5 +1,6 @@
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Bug Basics p.208: only the two named Stash Item checks made to conceal bugs. */
 export function bugConcealmentPlan(
   system,
@@ -45,7 +46,7 @@ export function validateBugConcealmentProof(system, proof, { checkKind, skillKey
     !current.evidence ||
     JSON.stringify(current.evidence) !== JSON.stringify(proof)
   )
-    throw new Error(loc`The Bug Basics source or declared bug concealment changed before posting.`);
+    throw new Refusal(loc`The Bug Basics source or declared bug concealment changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

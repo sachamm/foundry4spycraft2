@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const equipmentBenefits = new Set(["draw", "second", "gear", "useWeapon"]);
 
@@ -9,7 +10,7 @@ export const animalGrappleBenefitAllowed = (system, benefit) =>
 export function validateAnimalGrapple(system, { benefits = [], weapon = null, heldOpponents = 0 } = {}) {
   if (system?.npcType !== "animal") return;
   if (weapon || heldOpponents > 0 || benefits.some(id => !animalGrappleBenefitAllowed(system, id)))
-    throw Error(
+    throw new Refusal(
       loc`Animals cannot use equipment, manipulate the opponent's gear or grapple a second opponent during a grapple (p.445).`
     );
 }

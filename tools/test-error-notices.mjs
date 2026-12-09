@@ -104,3 +104,11 @@ test("a catch block shows a refusal but lets a fault through", () => {
   assert.throws(() => refuseStepOrThrow(fault), TypeError);
   assert.equal(warned.length, 2, "a fault is not shown as a rule's refusal");
 });
+
+test("rule modules throw Refusal for rule refusals", async () => {
+  const { actionDieAwardPlan } = await import("../module/rules/action-dice.mjs");
+  assert.throws(
+    () => actionDieAwardPlan({ actionDice: { current: 1 } }, { count: 0 }),
+    error => error instanceof Refusal && isRefusal(error)
+  );
+});

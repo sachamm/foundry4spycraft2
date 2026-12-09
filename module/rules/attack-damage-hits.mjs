@@ -1,6 +1,7 @@
 import { sameValues } from "./equal.mjs";
 import { loc } from "../i18n.mjs";
 import { validateCoverAttackBasis } from "./cover-interception.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 const identity = value => typeof value === "string" && value.length > 0;
 const STATES = new Set(["reserved", "started", "rolled", "posted", "needsReview", "consumed", "cancelled"]);
@@ -22,7 +23,7 @@ export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
       pending.basis?.weaponUuid !== weaponUuid ||
       pending.basis?.interceptedHits < 1
     )
-      throw Error(loc`Review the original cover interception before rolling its damage.`);
+      throw new Refusal(loc`Review the original cover interception before rolling its damage.`);
     validateCoverAttackBasis(check, pending.basis);
     const basis = pending.basis;
     return {
@@ -60,7 +61,7 @@ export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
     !Number.isSafeInteger(r.defense) ||
     r.defense < 0
   )
-    throw Error(loc`Resolve this attack as a hit before rolling damage for it.`);
+    throw new Refusal(loc`Resolve this attack as a hit before rolling damage for it.`);
   return {
     version: 1,
     actorUuid,
@@ -77,7 +78,7 @@ export function attackDamageBasis(check, { actorUuid, weaponUuid } = {}) {
 
 export function newDamageHitLedger(basis, { legacyUsed = 0 } = {}) {
   if (!Number.isSafeInteger(legacyUsed) || legacyUsed < 0 || legacyUsed > basis.hits)
-    throw Error(loc`Review how many of this attack's hits already had damage rolled.`);
+    throw new Refusal(loc`Review how many of this attack's hits already had damage rolled.`);
   return { version: 1, basis: structuredClone(basis), legacyUsed, slots: [] };
 }
 
@@ -90,7 +91,7 @@ export function validateDamageHitLedger(ledger, basis) {
     ledger.legacyUsed < 0 ||
     ledger.legacyUsed > basis.hits
   )
-    throw Error(loc`The attack's logged hit count or damage history changed. Ask the GC to review it.`);
+    throw new Refusal(loc`The attack's logged hit count or damage history changed. Ask the GC to review it.`);
   const claims = new Set(),
     indices = new Set();
   for (const row of ledger.slots) {
@@ -103,7 +104,7 @@ export function validateDamageHitLedger(ledger, basis) {
       !STATES.has(row.state) ||
       (row.state !== "cancelled" && indices.has(row.index))
     )
-      throw Error(loc`Review the reserved damage hits and their delivery history.`);
+      throw new Refusal(loc`Review the reserved damage hits and their delivery history.`);
     claims.add(row.claimId);
     if (row.state !== "cancelled") indices.add(row.index);
   }
@@ -113,11 +114,12 @@ export function validateDamageHitLedger(ledger, basis) {
 export function reserveDamageHit(ledger, basis, claimId) {
   validateDamageHitLedger(ledger, basis);
   if (!identity(claimId) || ledger.slots.some(row => row.claimId === claimId))
-    throw Error(loc`Finish the original damage roll instead of reserving its hit again.`);
+    throw new Refusal(loc`Finish the original damage roll instead of reserving its hit again.`);
   const used = new Set(ledger.slots.filter(row => row.state !== "cancelled").map(row => row.index));
   let index = ledger.legacyUsed + 1;
   while (used.has(index)) index++;
-  if (index > basis.hits) throw Error(loc`Every hit of this attack already has a damage roll or a pending delivery.`);
+  if (index > basis.hits)
+    throw new Refusal(loc`Every hit of this attack already has a damage roll or a pending delivery.`);
   return {
     ...structuredClone(ledger),
     slots: [...structuredClone(ledger.slots), { claimId, index, state: "reserved" }]
@@ -128,7 +130,7 @@ export function damageHitClaim(ledger, basis, { claimId, hitIndex }) {
   validateDamageHitLedger(ledger, basis);
   const row = ledger.slots.find(slot => slot.claimId === claimId);
   if (!row || row.index !== hitIndex || row.state === "cancelled")
-    throw Error(loc`Use the damage hit reserved by this attack's original roll.`);
+    throw new Refusal(loc`Use the damage hit reserved by this attack's original roll.`);
   return row;
 }
 
@@ -140,7 +142,7 @@ export function damageHitsStarted(ledger) {
 export function damageApplicationKey(check, messageId) {
   const id = check?.sourceAttack?.claimId ?? check?.grappleDamage?.claimId ?? messageId;
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id))
-    throw Error(loc`Review the damage card's stable application identity.`);
+    throw new Refusal(loc`Review the damage card's stable application identity.`);
   return `${check?.sourceAttack?.claimId ? "hit" : check?.grappleDamage?.claimId ? "grapple" : "roll"}-${id}`;
 }
 

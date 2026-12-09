@@ -9,6 +9,7 @@
  * Either leaves at the end of the scene if not used. Other numbers follow NPC Grade II, IV, VI or VIII.
  */
 import { countNoun, loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const CONTACT_PEOPLE = Object.freeze({
   page: 458,
@@ -70,15 +71,15 @@ export function reviewContactPeople(contact) {
  */
 export function summonPlan(contact, index, { mission, threatLevel, checkSucceeded = false } = {}) {
   const person = contact?.people?.[index];
-  if (!person) throw new Error(loc`That consultant or specialist is no longer listed. Open the contact again.`);
+  if (!person) throw new Refusal(loc`That consultant or specialist is no longer listed. Open the contact again.`);
   if (!checkSucceeded)
-    throw new Error(
+    throw new Refusal(
       loc`Summoning needs a successful Contact check with ${contact.name || loc`this contact`} first (p.144).`
     );
   if (person.summoned && person.summoned === String(mission))
-    throw new Error(loc`Each consultant and specialist comes once per mission; this one has already been called.`);
+    throw new Refusal(loc`Each consultant and specialist comes once per mission; this one has already been called.`);
   if (!Number.isSafeInteger(threatLevel) || threatLevel < 1)
-    throw new Error(loc`Start the mission first: the summoned person works at the team's Threat Level.`);
+    throw new Refusal(loc`Start the mission first: the summoned person works at the team's Threat Level.`);
   const g = grade(person.grade);
   const base = {
     kind: person.kind,

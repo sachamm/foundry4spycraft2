@@ -1,5 +1,6 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const choices = ["str", "dex", "con", "int", "wis", "cha", "speed"];
 export const cheapShotScene = system => String(system.usagePeriods?.scene ?? "initial");
 export function cheapShotRecords(system) {
@@ -23,14 +24,14 @@ export function cheapShotRecords(system) {
         (r.repeat !== undefined && typeof r.repeat !== "boolean")
     )
   )
-    throw Error(loc`The GC must review malformed Cheap Shot history.`);
+    throw new Refusal(loc`The GC must review malformed Cheap Shot history.`);
   const current = rows.filter(r => r.scene === cheapShotScene(system));
   // Submission Supremacy (p.188) allows further Cheap Shots in a scene, each with a different penalty.
   if (
     current.length > 1 &&
     (current.slice(1).some(r => r.repeat !== true) || new Set(current.map(r => r.choice)).size !== current.length)
   )
-    throw Error(loc`The GC must review competing successful Cheap Shots in this scene.`);
+    throw new Refusal(loc`The GC must review competing successful Cheap Shots in this scene.`);
   return current;
 }
 /** Submission Basics (p.188): the penalties of a Cheap Shot on a successful unarmed attack are doubled. */
@@ -65,16 +66,16 @@ export function cheapShotApplyPlan(
     !Number.isFinite(p.madeAt) ||
     p.madeAt > now
   )
-    throw Error(loc`Use a resolved successful Cheap Shot from this current scene.`);
+    throw new Refusal(loc`Use a resolved successful Cheap Shot from this current scene.`);
   const rows = cheapShotRecords(system),
     prior = rows.find(r => r.sourceMessage === sourceMessage);
   if (prior) {
     if (prior.choice !== p.choice || prior.madeAt !== p.madeAt || prior.attackerUuid !== check.actorUuid)
-      throw Error(loc`The applied Cheap Shot card changed; review its original target history.`);
+      throw new Refusal(loc`The applied Cheap Shot card changed; review its original target history.`);
     return { record: prior, existing: true };
   }
   if (rows.length && !(supremacy === true && !rows.some(r => r.choice === p.choice)))
-    throw Error(
+    throw new Refusal(
       supremacy === true
         ? loc`Submission Supremacy: choose a penalty this combatant has not already suffered this scene.`
         : loc`This combatant already suffered a successful Cheap Shot this scene, even if its penalty has ended.`
@@ -98,11 +99,11 @@ export function cheapShotApplyPlan(
 }
 export function cheapShotRecoveryPlan(system, { sourceMessage, now } = {}) {
   const r = cheapShotRecords(system).find(r => r.sourceMessage === sourceMessage);
-  if (!r || r.recovered) throw Error(loc`Choose an active Cheap Shot from the current scene.`);
+  if (!r || r.recovered) throw new Refusal(loc`Choose an active Cheap Shot from the current scene.`);
   if (r.attemptId && r.attemptResolved !== true)
-    throw Error(loc`Resolve or review the previous reserved recovery attempt first.`);
+    throw new Refusal(loc`Resolve or review the previous reserved recovery attempt first.`);
   if (!Number.isFinite(now) || now < r.madeAt || (r.lastSaveAt !== null && now < r.lastSaveAt + 60))
-    throw Error(loc`A Cheap Shot recovery save is available once per minute, available immediately at DC 20.`);
+    throw new Refusal(loc`A Cheap Shot recovery save is available once per minute, available immediately at DC 20.`);
   return {
     version: 1,
     sourceMessage,
@@ -139,7 +140,7 @@ export function validateCheapShotRecoveryProof(
     proof.version !== 1 ||
     proof.dc !== 20 - 2 * Math.floor((proof.at - r.madeAt) / 60)
   )
-    throw Error(loc`The Cheap Shot recovery source, attempt or Fortitude DC changed.`);
+    throw new Refusal(loc`The Cheap Shot recovery source, attempt or Fortitude DC changed.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).
