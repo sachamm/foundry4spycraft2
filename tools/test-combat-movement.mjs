@@ -109,9 +109,8 @@ test("movement declarations enforce Speed, posture, Run permissions, counted pat
   const s = system();
   for (const distanceFeet of [-1, NaN, Infinity, "30", null, true])
     assert.throws(() => combatMovementPlan(s, { ...input(), distanceFeet }));
-  for (const key of ["routeConfirmed", "passesThreateningAdjacency", "adjacentThreateningOpponent"])
+  for (const key of ["passesThreateningAdjacency", "adjacentThreateningOpponent"])
     assert.throws(() => combatMovementPlan(s, { ...input(), [key]: "true" }));
-  assert.throws(() => combatMovementPlan(s, { ...input(), routeConfirmed: false }), /GC/);
   assert.throws(() => combatMovementPlan(s, { ...input(), distanceFeet: 30.01 }), /allowance/);
   assert.throws(() => combatMovementPlan(s, { ...input(), action: "run", turnDegrees: [1] }), /direction/);
   for (const turnDegrees of ["90", [NaN], [-1], [181], ["90"], [null]])

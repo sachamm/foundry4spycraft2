@@ -66,7 +66,6 @@ export function mobileOffensePlan(
     {
       action: "standardMove",
       distanceFeet: moveDistanceFeet,
-      routeConfirmed: true,
       adjacentThreateningOpponent,
       passesThreateningAdjacency
     }

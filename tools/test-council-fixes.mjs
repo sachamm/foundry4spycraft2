@@ -205,7 +205,7 @@ test("a skill's open checks are offered before secret, passive and gear-only one
   assert.equal(needsGear(checks[1]), false, "optional gear is not a requirement");
 });
 
-test("standing still needs no GC route confirmation; moving still does", () => {
+test("movement needs no GC route confirmation, standing still or moving", () => {
   const system = {
     activeFeatNames: [],
     speed: 30,
@@ -216,10 +216,7 @@ test("standing still needs no GC route confirmation; moving still does", () => {
   };
   const still = combatMovementPlan(system, { action: "totalDefense", distanceFeet: 0 });
   assert.equal(still.distanceFeet, 0);
-  assert.throws(
-    () => combatMovementPlan(system, { action: "totalDefense", distanceFeet: 10 }),
-    /agreeing it with the GC/
-  );
+  assert.equal(combatMovementPlan(system, { action: "totalDefense", distanceFeet: 10 }).distanceFeet, 10);
 });
 
 test("a quick attack rolls at once only with one target that is not the attacker", () => {

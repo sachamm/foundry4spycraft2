@@ -41,11 +41,6 @@ export async function takeTotalDefense(actor, options = {}) {
           },
           { check: "adjacentThreateningOpponent", label: loc`Starting adjacent to a threatening opponent` },
           { check: "passesThreateningAdjacency", label: loc`Movement continues after entering threatening adjacency` },
-          {
-            check: "routeConfirmed",
-            label: loc`The GC confirms the route, counted distance, terrain and threatening opponents (only when moving)`,
-            agreed: true
-          },
           { check: "actionConfirmed", label: loc`Spend full action for Total Defense`, checked: true }
         ]
       })
