@@ -1803,7 +1803,7 @@ test("fire-stress mode and the existing defense controls keep the full damage di
     await render(page, 800, content);
     await page.locator("[name=damageMode]").selectOption("fireStressBeforeDefenses");
     await page.locator("[name=newDamage]").fill("13");
-    await expect(page.locator("body")).toContainText("(not fire damage)");
+    await expect(page.locator("body")).toContainText("(not fire) damage");
     await page.locator("[name=confirmed]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
@@ -2418,7 +2418,7 @@ test("Hide crowd and hiding-place declarations keep confirmation reachable along
     await page.locator("[name=hideLocationKnown]").check();
     await page.locator("[name=hideDistractionOpportunity]").check();
     await page.locator("[name=hideCircumstancesConfirmed]").check();
-    await expect(page.locator("body")).toContainText("Fewer than 10 people in a 30 ft. square area uses Dexterity");
+    await expect(page.locator("body")).toContainText("Under 10 people in a 30 ft. square uses Dex");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2454,7 +2454,7 @@ test("Balance surface row, movement and cumulative modifiers remain reachable wi
     await page.locator("[name=balanceBuckled]").check();
     await page.locator("[name=balanceSlippery]").check();
     await page.locator("[name=balanceConfirmed]").check();
-    await expect(page.locator("body")).toContainText("card lists the DC and number of checks");
+    await expect(page.locator("body")).toContainText("card gives the DC and number of checks");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -4994,7 +4994,7 @@ for (const height of [768, 1000])
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
       expect(b.y + b.height).toBeLessThanOrEqual(height);
-      await expect(page.locator("body")).toContainText("grants no new attack");
+      await expect(page.locator("body")).toContainText("grants no attack");
     } finally {
       globalThis.game = oldGame;
       content = oldContent;
@@ -5014,7 +5014,7 @@ for (const height of [768, 1000])
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
       expect(b.y + b.height).toBeLessThanOrEqual(height);
-      await expect(page.locator("body")).toContainText("no token measurement");
+      await expect(page.locator("body")).toContainText("measured or moved");
     } finally {
       content = previous;
     }
@@ -5097,7 +5097,7 @@ for (const height of [768, 1000])
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
       expect(b.y + b.height).toBeLessThanOrEqual(height);
-      await expect(page.locator("body")).toContainText("preserves independent holds");
+      await expect(page.locator("body")).toContainText("releasing removes only it");
     } finally {
       content = previous;
       globalThis.game = oldGame;

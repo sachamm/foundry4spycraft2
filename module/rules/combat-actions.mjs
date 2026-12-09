@@ -236,7 +236,9 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
     error: rule.error,
     shots: chosen * rule.shotsEach,
     notes: [
-      loc`Strafe: ${chosen} ${countNoun(chosen, loc`adjacent square`, loc`adjacent squares`)}, ${chosen * rule.shotsEach} shots, recoil penalty doubled (${2 * recoil} in all), error range +2. One result against each target in turn, whose Defense rises by 2 for each target so far. A critical hit applies to one opponent's wounds (p.359).`
+      loc`Strafe: ${chosen} ${countNoun(chosen, loc`adjacent square`, loc`adjacent squares`)}, ${chosen * rule.shotsEach} shots, recoil doubled (${2 * recoil} in all), error +2. One result per target in turn, Defense +2 per target so far (this one included).` +
+        " " +
+        loc`A critical affects one foe's wounds (p.359).`
     ]
   };
 }

@@ -8,7 +8,7 @@ export function hideCircumstanceContent(key) {
     raw(loc`Hide area and hiding opportunity`),
     raw(`</summary>`),
     {
-      note: loc`Sneak/Hide only. Fewer than 10 people in a 30 ft. square area uses Dexterity; 10 or more uses Charisma. Ghost Supremacy lets you hide in plain sight, but someone who knows where you are must be distracted.`
+      note: loc`Sneak/Hide only. Under 10 people in a 30 ft. square uses Dex, 10+ Cha. Ghost Supremacy: hide in plain sight; anyone who knows where you are must be distracted.`
     },
     { check: "hideCircumstances", label: loc`Use these confirmed current Hide circumstances` },
     { number: "hideAreaPeople", label: loc`People in the current 30-ft. ×30-ft. area`, min: 0, step: 1 },

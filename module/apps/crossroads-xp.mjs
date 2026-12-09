@@ -71,8 +71,8 @@ async function reviewCrossroads(actor, options, sessionMode) {
       ok: { label: loc`Record eligibility` },
       content: `<div class="spycraft2-roll-options"><p>${
         sessionMode
-          ? loc`Record the title benefit eligible when this session began. A title earned during this session changes starting dice next session. This review preserves the current dice balance and held title.`
-          : loc`Record the title whose XP benefit was already eligible when this mission began. A title earned during this mission starts its XP benefit next mission. This records eligibility only; it does not change the held title, award XP or replay an earlier settlement.`
+          ? loc`Record the title benefit that applied when this session began; one earned during it changes starting dice next session. The dice balance and held title stay.`
+          : loc`Record the title whose XP benefit applied when this mission began; one earned during it pays from next mission. No XP or title changes.`
       }</p><label>${sessionMode ? loc`Title eligible for this session` : loc`Title eligible for this mission`} <select name="eligibleTitle" required><option value="choose">${loc`Choose the starting eligibility`}</option><option value="none"${policy.eligibleTitle === "" ? " selected" : ""}>${loc`No Crossroads benefit yet`}</option>${availableTitles
         .map(
           row =>

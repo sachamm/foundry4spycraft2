@@ -178,7 +178,7 @@ export async function reviewHazardResolution(actor, message, options = {}) {
               : ""
           ),
           {
-            note: loc`Review the conditions, health, attributes, dice and reports first. Keep the existing outcome without replaying it. Release only if applying this result produced no effects or dice.`
+            note: loc`Check conditions, health, attributes, dice and reports first. Keep the outcome without replaying it; release only if this result caused nothing.`
           },
           raw(
             `<label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects and close this result`}</option><option value="release">${loc`Verified no effects and no dice; release this result`}</option></select></label>`

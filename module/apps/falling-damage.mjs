@@ -45,7 +45,7 @@ export async function recordUncontrolledFall(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record a landing when no Acrobatics/Falling check was made. The character takes the ordinary impact and becomes Sprawled; qualified distance and per-die benefits still apply.`
+            note: loc`Record a landing with no Acrobatics/Falling check: the character takes the normal impact and is Sprawled; distance and per-die benefits still apply.`
           },
           { number: "distanceFeet", label: loc`Fall distance (feet)`, min: 0, step: "any", required: true },
           raw(

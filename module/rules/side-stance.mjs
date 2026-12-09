@@ -125,7 +125,7 @@ rollPipeline.register({
       noteAt: 90,
       notes: plan.dice
         ? [
-            loc`Side Stance: the next attack against a successfully Feinted opponent uses the one pending sneak die; it is spent even if this attack misses. Apply it only with a qualifying successful Standard Attack’s damage (pp.178,339).`
+            loc`Side Stance: the next attack on a Feinted foe uses the pending sneak die, spent even on a miss; add it to a successful Standard Attack's damage (pp.178,339).`
           ]
         : []
     };

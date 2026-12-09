@@ -133,7 +133,7 @@ export async function reviewTwoWeapon(actor, options = {}) {
   if (!Object.hasOwn(input, "resolution")) {
     input = await formDialog({
       title: loc`Review two-weapon tradeoff`,
-      intro: loc`Review the remaining penalty and final attacks at the table before clearing this declaration. Clearing preserves the declared round’s use and never grants more final attacks. A new round’s legitimate choice remains separate.`,
+      intro: loc`Check the remaining penalty and final attacks at the table before clearing this. Clearing keeps the round's use and grants no more final attacks.`,
       fields: [{ text: "resolution", label: loc`Resolution` }]
     });
     if (!input) return null;

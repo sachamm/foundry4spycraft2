@@ -138,7 +138,7 @@ export function dispositionTargetContent(key) {
     raw(loc`Disposition toward this character`),
     raw(`</summary>`),
     {
-      note: loc`Select one target. NPCs use their attitude; PCs and villains use active scene effects for this acting character. The GC records successful sources and ends them early when required. Private targets require the GC.`
+      note: loc`Pick one target. NPCs use their attitude; agents and villains use this character's active scene effects, which the GC tracks. Private targets need the GC.`
     },
     raw(
       `<label>${loc`Disposition target`} <select name="dispositionTargetUuid"><option value="">${loc`No selected disposition target`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`

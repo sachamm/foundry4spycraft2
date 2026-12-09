@@ -79,7 +79,9 @@ export const kickDamageBonus = system => Math.max(0, system?.abilities?.str?.mod
 /** Shifting Stance's reminder on an unarmed attack made in it. */
 export function shiftingStanceNote(system, weapon, ranged) {
   return !ranged && unarmedWeapon(weapon) && combatStanceState(system)?.key === "shifting"
-    ? loc`Shifting Stance: the target’s dodge bonus to Defense is halved, rounded up (select this attacker in the target’s Incoming attack preview). On a threat or critical hit you may move to the opposite side of the opponent, if that square is unoccupied (p.186).`
+    ? loc`Shifting Stance: the target's dodge bonus is halved, round up (pick this attacker in its preview).` +
+        " " +
+        loc`On a threat or critical you may move to its free far side (p.186).`
     : "";
 }
 
