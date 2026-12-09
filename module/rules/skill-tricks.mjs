@@ -46,7 +46,7 @@ const EFFECTS = {
       (system?.activeFeatNames?.includes("Darting Weapon") ? 1 : 0) +
       (system?.activeFeatNames?.includes("Flashing Weapon") ? 1 : 0);
     return (
-      loc`Clobber: ${twoHanded ? "−4 (2-handed weapon)" : "−2 (1-handed weapon)"}; success: unarmed damage (${u}), then the weapon's damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown; foe moves a square.` +
+      loc`Clobber: ${twoHanded ? "−4 (2-handed weapon)" : "−2 (1-handed weapon)"}; success: unarmed damage (${u}), then the weapon's damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown; foe moves to an open adjacent square.` +
       " " +
       loc`The grapple ends either way, and you can't attack them again this round.`
     );

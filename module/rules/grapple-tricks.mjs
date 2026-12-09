@@ -16,9 +16,9 @@ export const GRAPPLE_TRICKS = Object.freeze([
     text: system => {
       const repeats = 1 + (has(system, "Darting Weapon") ? 1 : 0) + (has(system, "Flashing Weapon") ? 1 : 0);
       return (
-        loc`Clobber: Athletics (Str), −2 1-handed or −4 2-handed. Success: unarmed damage plus the weapon's damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown; foe moves 1 square.` +
+        loc`Clobber: Athletics (Str), −2 1-handed or −4 2-handed. Success: unarmed damage plus the weapon's damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown.` +
         " " +
-        loc`The grapple ends either way.`
+        loc`The foe moves to an open adjacent square. The grapple ends either way.`
       );
     }
   },

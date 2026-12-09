@@ -153,7 +153,7 @@ const fieldSections = {
             details: loc`Included Hide ground movement`,
             fields: [
               {
-                note: loc`For a rolled Sneak/Hide check, with the ground movement modifier and its error increase. Ghost Basics doubles the Speed allowance; other moves are apart.`
+                note: loc`For a rolled Sneak/Hide check, with the ground movement modifier and its error increase. Ghost Basics doubles the Speed allowance; other moves are separate.`
               },
               { check: "hideMovement", label: loc`Declare movement included in this Hide action` },
               { number: "hideDistanceFeet", label: loc`Counted movement (ft.)`, min: 0, step: "any", value: 0 },

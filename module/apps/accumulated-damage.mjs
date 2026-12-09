@@ -86,7 +86,7 @@ export async function checkAccumulatedDamage(actor) {
         ),
         raw(`</tbody></table>`),
         {
-          note: loc`This damage adds up apart from vitality and wounds, causes no critical injuries and can't be boosted. Usual save benefits apply; recovery comes apart.`
+          note: loc`This damage adds up apart from vitality and wounds, causes no critical injuries and can't be boosted. Usual save benefits apply; recovery is separate.`
         }
       ]
     })

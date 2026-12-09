@@ -151,7 +151,7 @@ export async function settleSilverTongueVictory(source, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`After winning a seduction Conflict, deal 1 temporary Wisdom damage to the foe, never below 6 (p.205). Reuse the Conflict ID on retries; the Conflict ends apart.`
+            note: loc`After winning a seduction Conflict, deal 1 temporary Wisdom damage to the foe, never below 6 (p.205). Reuse its ID on retries; this doesn't end the Conflict.`
           },
           raw(
             `<label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`

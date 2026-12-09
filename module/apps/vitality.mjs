@@ -192,7 +192,7 @@ export async function reviewCareerVitality(actor, index, options = {}) {
           { text: "note", label: loc`Source/review note`, maxlength: 500, required: true },
           { check: "confirmed", label: loc`The GC confirms this raw result and review`, agreed: true },
           {
-            note: loc`Constitution and other vitality bonuses apply apart; current vitality isn't healed. First-career vitality is always maximum; dice can't boost it (pp.60–61).`
+            note: loc`Constitution and other vitality bonuses are separate; current vitality isn't healed. First-career vitality is always maximum; dice can't boost it (pp.60–61).`
           }
         ]
       })
