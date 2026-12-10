@@ -428,7 +428,7 @@ test("RAW p.398 ordinary helpful hints add one GC die and no character dice, XP 
   for (const input of [{ text: "" }, { text: "  " }]) await assert.rejects(recordGCHint(input), /Enter the hint/);
   const a = new SpycraftActor(),
     before = structuredClone(a.system);
-  await recordGCHint({ text: "<clue>", helpfulConfirmed: true });
+  await recordGCHint({ text: "<clue>" });
   assert.equal(settings.gcActionDice.value, 6);
   assert.deepEqual(a.system, before);
   assert.equal(posts.length, 1);
@@ -436,10 +436,10 @@ test("RAW p.398 ordinary helpful hints add one GC die and no character dice, XP 
   assert.ok(!posts[0].content.includes("<clue>"));
   assert.equal(posts[0].flags.spycraft2.actionDiceAllowed, false);
   game.user.isGM = false;
-  await assert.rejects(recordGCHint({ text: "clue", helpfulConfirmed: true }), /Only the GC/);
+  await assert.rejects(recordGCHint({ text: "clue" }), /Only the GC/);
   game.user.isGM = true;
   settings.gcActionDice.value = Number.MAX_SAFE_INTEGER;
-  await assert.rejects(recordGCHint({ text: "clue", helpfulConfirmed: true }), /safe whole/);
+  await assert.rejects(recordGCHint({ text: "clue" }), /safe whole/);
 });
 test("GC hint committed credit/post/final writes keep one credit; rejected posts restore only their own gain", async () => {
   for (const boundary of ["credit", "post", "final", "reject"]) {
@@ -468,11 +468,11 @@ test("GC hint committed credit/post/final writes keep one credit; rejected posts
         throw Error("setting committed");
     };
     if (boundary === "reject") {
-      await assert.rejects(recordGCHint({ text: "clue", helpfulConfirmed: true }), /post rejected/);
+      await assert.rejects(recordGCHint({ text: "clue" }), /post rejected/);
       assert.equal(settings.gcActionDice.value, 7);
       assert.equal(posts.length, 0);
     } else {
-      await recordGCHint({ text: "clue", helpfulConfirmed: true });
+      await recordGCHint({ text: "clue" });
       assert.equal(settings.gcActionDice.value, 6);
       assert.equal(posts.length, 1);
     }
@@ -492,9 +492,9 @@ test("uncertain GC hint restoration holds the balance for review without posting
     if (args[2].settlementReview?.outcome === "cancelled") throw Error("rollback rejected");
     return set(...args);
   };
-  await assert.rejects(recordGCHint({ text: "clue", helpfulConfirmed: true }), /needs review/);
+  await assert.rejects(recordGCHint({ text: "clue" }), /needs review/);
   assert.equal(settings.gcActionDice.value, 6);
-  await assert.rejects(recordGCHint({ text: "another", helpfulConfirmed: true }), /interrupted/);
+  await assert.rejects(recordGCHint({ text: "another" }), /interrupted/);
   game.settings.set = set;
   await reviewGCDiceSettlement({ value: 5, confirmed: true, resolution: "No hint posted; confirmed credit removed" });
   assert.equal(settings.gcActionDice.value, 5);

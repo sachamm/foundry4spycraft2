@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { esc, markup, markupFragment, raw } from "../module/html.mjs";
 import { fieldMarkup, fieldsMarkup, optionsMarkup } from "../module/dialog-fields.mjs";
 import { isLeadGM, primaryWriterFor } from "../module/writers.mjs";
@@ -118,4 +119,13 @@ test("a check field marked as a choice is never ticked for the table (#232)", ()
   const html = String(fieldMarkup({ check: "sameConfirmed", choice: true, label: "Same source" }));
   assert.match(html, /name="sameConfirmed" type="checkbox" data-sc2-choice/);
   assert.doesNotMatch(String(fieldMarkup({ check: "x", label: "X" })), /data-sc2-choice/);
+});
+
+test("the NPC purely-mental and same-grapple boxes are choices, never ticked for the table (#232)", () => {
+  const source = readFileSync(new URL("../module/apps/gc/npc-play.mjs", import.meta.url), "utf8");
+  const kitBoxes = [...source.matchAll(/\{\s*check: "(purelyMentalConfirmed|grappleAllSourcesConfirmed)",([^}]*)\}/g)];
+  const rawBoxes = [...source.matchAll(/<input name="purelyMentalConfirmed"[^>]*>/g)];
+  assert.ok(kitBoxes.length >= 2 && rawBoxes.length >= 1);
+  for (const [, name, rest] of kitBoxes) assert.match(rest, /choice: true/, name);
+  for (const [box] of rawBoxes) assert.match(box, /data-sc2-choice/);
 });

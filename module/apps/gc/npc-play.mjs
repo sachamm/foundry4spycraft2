@@ -186,7 +186,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           : []),
         raw(qualityCheckContent(actor.system.qualityEffects)),
         ...(actor.system.conditionContext?.paralyzed
-          ? [{ check: "purelyMentalConfirmed", label: loc`This recovery is a purely mental action` }]
+          ? [{ check: "purelyMentalConfirmed", choice: true, label: loc`This recovery is a purely mental action` }]
           : []),
         { check: "secret", label: loc`Secret (GC only)` }
       ]
