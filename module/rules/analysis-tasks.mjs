@@ -259,12 +259,8 @@ export function analysisTaskCheckPlan(
   };
 }
 /** The owning GC may record the opponents’ decision without requiring a boost or a payment. */
-export function analysisTaskSettlementDecision(check, { errorActivationDeclinedConfirmed = false } = {}) {
+export function analysisTaskSettlementDecision(check) {
   if (!check || check.criticalFailure || !errorDecisionPending(check)) return structuredClone(check);
-  if (errorActivationDeclinedConfirmed !== true)
-    throw new Refusal(
-      loc`The GC must confirm opponents declined error activation, or finish activating the critical failure first.`
-    );
   return { ...structuredClone(check), errorActivationDeclined: true };
 }
 export function analysisTaskOutcomeEvidence(check) {
@@ -277,14 +273,7 @@ export function analysisTaskOutcomeEvidence(check) {
     activation: check.criticalActivation ?? null
   });
 }
-export function settleAnalysisTaskPlan(
-  system,
-  id,
-  check,
-  { actorUuid, messageUuid, sourceEffectsResolved = false, at = 0 } = {}
-) {
-  if (sourceEffectsResolved !== true)
-    throw new Refusal(loc`The GC must finish critical activation decisions and all other Challenge effects first.`);
+export function settleAnalysisTaskPlan(system, id, check, { actorUuid, messageUuid, at = 0 } = {}) {
   const t = system.analysisTasks?.[id],
     plan = analysisTaskCheckPlan(
       analysisTaskReceiptSystem(system, t),
@@ -378,12 +367,12 @@ export function validateAnalysisTaskRoll(
   if (checkKind !== "skill" || p.blockedReason || !same(untimedContext(context), p.context))
     throw new Refusal(p.blockedReason || loc`The task or its current Challenge changed before the check completed.`);
 }
-export function expireAnalysisTaskPlan(system, id, { at, confirmed = false } = {}) {
+export function expireAnalysisTaskPlan(system, id, { at } = {}) {
   const t = system.analysisTasks?.[id];
   if (!analysisTaskValid(t) || t.id !== id || t.status !== "active" || !t.timing)
     throw new Refusal(loc`Choose an active task with a deadline.`);
-  if (confirmed !== true || !Number.isFinite(at) || at < t.timing.deadline)
-    throw new Refusal(loc`The GC must confirm the task’s time limit has elapsed.`);
+  if (!Number.isFinite(at) || at < t.timing.deadline)
+    throw new Refusal(loc`The task’s time limit has not elapsed yet.`);
   return { ...structuredClone(t), status: "failed", timedOutAt: at };
 }
 

@@ -117,21 +117,17 @@ test("unchanged favored items retain historical wallets and complete new-level c
   replaceFirst(f);
   assert.throws(() => favoredGearLevelChoicePlan(f.system, f.items, levelInput), /already chosen/);
 });
-test("a first Favored Gear feat acquired after session start needs a verified reset and GC confirmation of the empty starting selection", () => {
+test("a first Favored Gear feat acquired after session start needs a verified session-start reset", () => {
   const f = fixture([1]);
   f.system.level = 10;
   f.system.sessionDiceReset = { session: "s1", actorUuid: "Actor.a", level: 9 };
-  assert.throws(() => favoredGearLevelChoicePlan(f.system, f.items, levelInput), /no favored items/);
-  const p = favoredGearLevelChoicePlan(f.system, f.items, { ...levelInput, emptyStartConfirmed: true });
+  const p = favoredGearLevelChoicePlan(f.system, f.items, levelInput);
   assert.equal(p.receipt.items[0].status, "levelChoice");
   assert.equal(p.receipt.emptyStartReview.userId, "gc");
   assert.equal(p.receipt.discarded, 0);
   assert.deepEqual(p.retiredPools, []);
   f.system.sessionDiceReset.favoredGearPending = true;
-  assert.throws(
-    () => favoredGearLevelChoicePlan(f.system, f.items, { ...levelInput, emptyStartConfirmed: true }),
-    /session-start/
-  );
+  assert.throws(() => favoredGearLevelChoicePlan(f.system, f.items, levelInput), /session-start/);
 });
 test("level replacements require a new level, complete approved selections and bounded confirmed history", () => {
   const f = fixture();
@@ -650,12 +646,11 @@ test("lost review responses preserve the wallet writes, original evidence and re
   assert.equal(result.review.reviewerId, "gc");
   assert.equal(f.a.system.actionDice.value, 4);
 });
-test("manual-history review requires complete values and a GC attestation", async () => {
+test("manual-history review requires complete values and the GC", async () => {
   for (const patch of [
     { ordinaryBalance: "" },
     { ordinaryBalance: -1 },
     { note: "" },
-    { confirmed: false },
     { careerLevel: "" },
     { rows: [] }
   ]) {

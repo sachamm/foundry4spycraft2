@@ -172,7 +172,7 @@ export function taskPressureStressProof(task, check, stressMessage, damageEvent,
 export function taskPressureResultPlan(
   task,
   check,
-  { actorUuid, messageUuid, sourceEffectsResolved = false, stressMessage = null, damageEvent = null, at = 0 } = {}
+  { actorUuid, messageUuid, stressMessage = null, damageEvent = null, at = 0 } = {}
 ) {
   const state = taskPressureState(task),
     binding = check?.analysisTask;
@@ -204,11 +204,7 @@ export function taskPressureResultPlan(
     check.successConfirmed !== (check.effectiveTotal >= binding.challengeDC && !check.criticalFailure)
   )
     throw new Refusal(loc`The pressure outcome must match its final result and the GC-confirmed Challenge DC.`);
-  if (
-    sourceEffectsResolved !== true ||
-    typeof check.successConfirmed !== "boolean" ||
-    (!check.criticalFailure && errorDecisionPending(check))
-  )
+  if (typeof check.successConfirmed !== "boolean" || (!check.criticalFailure && errorDecisionPending(check)))
     throw new Refusal(loc`The GC must resolve success, activation decisions and other pressure-check effects first.`);
   if (
     (check.criticalSuccess && (!check.successConfirmed || check.criticalFailure)) ||
@@ -233,9 +229,9 @@ export function taskPressureResultPlan(
 export function taskPressureAttemptPlan(
   task,
   check,
-  { actorUuid, messageUuid, sourceEffectsResolved = false, stressMessage = null, damageEvent = null, at = 0 } = {}
+  { actorUuid, messageUuid, stressMessage = null, damageEvent = null, at = 0 } = {}
 ) {
-  const { state, binding } = taskPressureResultPlan(task, check, { actorUuid, messageUuid, sourceEffectsResolved, at });
+  const { state, binding } = taskPressureResultPlan(task, check, { actorUuid, messageUuid, at });
   const stress = check.successConfirmed
     ? { raw: 0, damageEventId: null, stressMessageUuid: null }
     : taskPressureStressProof(task, check, stressMessage, damageEvent, { actorUuid, messageUuid });
