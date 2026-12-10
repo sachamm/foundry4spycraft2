@@ -706,3 +706,85 @@ test("a GC-hidden token neither shows as a gap on a player's client nor is named
     game.user = prevUser;
   }
 });
+
+test("a player's own move goes through the GC when the scene holds a token the GC has hidden", async () => {
+  relayCalls = [];
+  const prevUser = game.user;
+  const prevAdd = globalThis.addEventListener;
+  const keyListeners = [];
+  globalThis.addEventListener = (_ev, fn) => keyListeners.push(fn);
+  try {
+    game.user = { id: "p1", isGM: false, name: "Player A", can: () => true };
+    const actor = makeActor("Actor.p19", "Skylark");
+    const t = makeToken("s19", "tp19", actor, 600, 500);
+    const ambusher = { ...makeToken("s19", "hid19", makeActor("Actor.h19", "Ambusher"), 700, 500), hidden: true };
+    const scene = makeScene("s19", [t, ambusher]);
+    canvas.scene = scene;
+    const msg = makeMessage("m19", {
+      actorUuid: actor.uuid,
+      checkKind: "grappleBenefits",
+      grappleBenefits: {
+        version: 1,
+        winnerUuid: actor.uuid,
+        loserUuid: "Actor.other",
+        winnerTokenUuid: t.uuid,
+        benefits: ["escape"],
+        eligibility: [{}]
+      }
+    });
+    assert.ok((await armGrappleMove(msg, "benefit-0")).length > 0);
+    keyListeners.at(-1)({ key: "Enter", target: null, preventDefault() {}, stopPropagation() {} });
+    await new Promise(r => setTimeout(r, 20));
+    // The player owns the card and the token, yet the move is the GC's to check: nothing moved here.
+    assert.equal(relayCalls.length, 1);
+    assert.equal(relayCalls[0].action, "grappleMove");
+    assert.deepEqual([t.x, t.y], [600, 500]);
+    assert.equal(msg.flags.spycraft2.grappleMoved, undefined);
+  } finally {
+    disarmGrappleMove();
+    game.user = prevUser;
+    globalThis.addEventListener = prevAdd;
+  }
+});
+
+test("pressing a large token to drag it never chooses a square; a click without travel does", async () => {
+  const prevStage = canvas.stage;
+  const handlers = {};
+  canvas.stage = { on: (ev, fn) => (handlers[ev] = fn), off: ev => delete handlers[ev] };
+  const pointer = (x, y) => ({ button: 0, getLocalPosition: () => ({ x, y }), stopPropagation() {} });
+  try {
+    const winner = makeActor("Actor.w20", "Skylark");
+    const loser = makeActor("Actor.l20", "Burglar", ["held"]);
+    const tW = { ...makeToken("s20", "tw20", winner, 500, 500), width: 2, height: 2 };
+    const tL = makeToken("s20", "tl20", loser, 500, 500);
+    const scene = makeScene("s20", [tW, tL]);
+    canvas.scene = scene;
+    const msg = makeMessage("m20", {
+      actorUuid: winner.uuid,
+      checkKind: "grappleBenefits",
+      grappleBenefits: {
+        version: 1,
+        winnerUuid: winner.uuid,
+        loserUuid: loser.uuid,
+        winnerTokenUuid: tW.uuid,
+        loserTokenUuid: tL.uuid,
+        benefits: ["move"],
+        eligibility: [{ heldTarget: true, pinnedTarget: false }]
+      }
+    });
+    assert.ok((await armGrappleMove(msg, "benefit-0")).length > 0);
+    // Press on the token's centre and drag away: no square is chosen.
+    handlers.pointerdown(pointer(600, 600));
+    handlers.pointerup(pointer(900, 600));
+    await new Promise(r => setTimeout(r, 20));
+    assert.deepEqual([tW.x, tW.y], [500, 500]);
+    // A plain click on a highlighted square east of the token chooses it.
+    handlers.pointerdown(pointer(750, 550));
+    handlers.pointerup(pointer(752, 551));
+    await new Promise(r => setTimeout(r, 20));
+    assert.notDeepEqual([tW.x, tW.y], [500, 500]);
+  } finally {
+    disarmGrappleMove();
+    canvas.stage = prevStage;
+  }
+});

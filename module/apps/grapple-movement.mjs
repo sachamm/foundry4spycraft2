@@ -407,7 +407,11 @@ async function makeGrappleMove(message, key, option, tokens = {}) {
   const planned = await planGrappleMove(request);
   const canUpdateCard = message.isOwner === true || game.user?.isGM === true;
   const ownedTokens = planned.plan.moves.every(m => planned.scene.tokens.find(t => t.uuid === m.uuid)?.isOwner);
-  if (canUpdateCard && ownedTokens) await applyGrappleMove(planned, key, game.user);
+  // A player's plan leaves GC-hidden tokens out, so with any on the scene only the GC's re-plan can tell whether the
+  // square is really free.
+  const moved = new Set(planned.plan.moves.map(m => m.uuid));
+  const hiddenElsewhere = game.user?.isGM !== true && planned.scene.tokens.some(t => t.hidden && !moved.has(t.uuid));
+  if (canUpdateCard && ownedTokens && !hiddenElsewhere) await applyGrappleMove(planned, key, game.user);
   // askGC throws when the GC declines, the request expires or fails; anything but the relay's `true` is not a move.
   else if (gcAvailable()) {
     if ((await askGC("grappleMove", request)) !== true)
@@ -449,7 +453,8 @@ export function disarmGrappleMove() {
     /* The canvas is already gone. */
   }
   if (listeners) {
-    canvas?.stage?.off?.("pointerdown", listeners.click);
+    canvas?.stage?.off?.("pointerdown", listeners.press);
+    canvas?.stage?.off?.("pointerup", listeners.click);
     globalThis.removeEventListener?.("keydown", listeners.key, true);
     listeners = null;
   }
@@ -562,10 +567,20 @@ export async function armGrappleMove(message, key) {
       for (const [token] of passThrough) token.eventMode = "none";
       own?.control?.({ releaseOthers: true });
     }
+    // A square is chosen on release, and only by a press that did not travel: pressing a large token to start a drag
+    // lands inside squares that overlap its own, and must not choose one.
+    let pressedAt = null;
     listeners = {
+      press: event => {
+        pressedAt = event.button === 0 && armed ? event.getLocalPosition(canvas.stage) : null;
+      },
       click: event => {
-        if (event.button !== 0 || !armed) return;
-        const option = grappleOptionAt(armed.options, event.getLocalPosition(canvas.stage), armed.lead, armed.size);
+        const from = pressedAt;
+        pressedAt = null;
+        if (event.button !== 0 || !armed || !from) return;
+        const point = event.getLocalPosition(canvas.stage);
+        if (Math.hypot(point.x - from.x, point.y - from.y) > armed.size / 4) return;
+        const option = grappleOptionAt(armed.options, point, armed.lead, armed.size);
         if (option) {
           event.stopPropagation?.();
           chooseOption(option).catch(reportFailure);
@@ -596,7 +611,8 @@ export async function armGrappleMove(message, key) {
         }
       }
     };
-    canvas.stage.on("pointerdown", listeners.click);
+    canvas.stage.on("pointerdown", listeners.press);
+    canvas.stage.on("pointerup", listeners.click);
     globalThis.addEventListener?.("keydown", listeners.key, true);
     ui.notifications?.info(grappleMoveHint(kind));
     return options;
