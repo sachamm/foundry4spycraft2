@@ -51,6 +51,8 @@ export async function runChatAction(button, run) {
     finished = false;
   let shared = false;
   let identified = false;
+  // A step that posts a card of its own: the keyboard goes on there.
+  let followId = null;
   const requests = new Set();
   const alone = () => {
     if (inFlight > 1) shared = true;
@@ -114,6 +116,7 @@ export async function runChatAction(button, run) {
   try {
     const refusedBefore = refusalCount();
     const result = await run();
+    if (result?.documentName === "ChatMessage" && result.id && result.id !== messageId) followId = result.id;
     // Three endings. A refusal is already on screen as a notice (see refuse()): the handler returned false, or a
     // nested step refused and its value was lost on the way up. null is a dialog the user closed, which needs no
     // status line. Anything else ran to the end.
@@ -184,23 +187,31 @@ export async function runChatAction(button, run) {
     button.disabled = finished;
     button.removeAttribute?.("aria-busy");
     // A dialog may deliberately have taken focus. Only recover focus that fell back to the page body.
+    const copyOf = id => {
+      // The copy in the chat log, not a hidden pop-up copy of the same card.
+      const copies = [...doc.querySelectorAll("[data-message-id]")].filter(
+        node => node.dataset.messageId === id && !node.closest(".deleting")
+      );
+      return (
+        copies.find(node => node.closest("#chat-log, .chat-log")) ?? copies.find(node => !node.closest("[hidden]"))
+      );
+    };
+    // A card's next step, or its result line when no step is marked as next: never an optional extra, which a
+    // habitual second press would then spend.
+    const nextOn = card =>
+      card?.querySelector("button[data-roll-control].sc2-primary-action:not([disabled])") ??
+      card?.querySelector(".sc2-result-guide .sc2-guide-title");
     const recover = () => {
       const active = doc?.activeElement;
       // Lost: on the page, or parked on a card's frame (where Space would still pause the game).
       const parked = active?.matches?.("[data-message-id]") && active.dataset.messageId === messageId;
-      if (!focused || (active !== doc.body && !parked)) return;
-      // The copy in the chat log, not a hidden pop-up copy of the same card.
-      const copies = [...doc.querySelectorAll("[data-message-id]")].filter(
-        node => node.dataset.messageId === messageId && !node.closest(".deleting")
-      );
-      const message =
-        copies.find(node => node.closest("#chat-log, .chat-log")) ?? copies.find(node => !node.closest("[hidden]"));
+      const onOldCard = !!followId && active?.closest?.("[data-message-id]")?.dataset.messageId === messageId;
+      if (!focused || (active !== doc.body && !parked && !onOldCard)) return;
+      const next = followId ? nextOn(copyOf(followId)) : null;
       const destination =
-        button.isConnected && !button.disabled
-          ? button
-          : (message?.querySelector("button[data-roll-control]:not([disabled])") ??
-            message?.querySelector(".sc2-result-guide .sc2-guide-title"));
-      if (destination) {
+        next ??
+        (button.isConnected && !button.disabled && !button.closest("[hidden]") ? button : nextOn(copyOf(messageId)));
+      if (destination && destination !== active) {
         if (destination.tagName !== "BUTTON") destination.tabIndex = -1;
         settleChatScroll(destination, { block: "nearest", inline: "nearest" });
         destination.focus({ preventScroll: true });

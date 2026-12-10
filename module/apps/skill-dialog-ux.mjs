@@ -1,6 +1,7 @@
 import { loc } from "../i18n.mjs";
 import { organizeOptions } from "./dialog-sections.mjs";
 import { installResolutionGuide } from "./resolution-guide.mjs";
+import { holdUntilValid } from "./hold-until-valid.mjs";
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -58,7 +59,48 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
     const control = root.querySelector(`[name="${name}"]`);
     if (control) quick.append(control.closest("label") ?? control);
   }
+  // The focus a check uses changes its ranks: it sits under the check itself, not below the options.
+  const focusLabel = root.querySelector("label.sc2-owned-focus");
+  const focusChoice = focusLabel?.querySelector('select[name="focus"]') ?? null;
+  if (focusLabel) {
+    // Its suggestion list and its hint come with it.
+    const company = [];
+    for (let next = focusLabel.nextElementSibling; next?.matches?.("datalist, p.hint"); next = next.nextElementSibling)
+      company.push(next);
+    const after = check.closest("label");
+    if (after?.parentElement === quick) after.after(focusLabel, ...company);
+  }
   root.prepend(quick);
+  // A check named after one of the skill's focuses (a Science field) uses that focus, owned or not.
+  const focusForCheck = () => {
+    if (!focusChoice) return;
+    const name = (check.selectedOptions[0]?.textContent ?? "")
+      .replace(/ · [^·]*$/, "")
+      .replace(/\s+Check$/i, "")
+      .trim()
+      .toLowerCase();
+    const match = [...focusChoice.options].find(option => option.value && option.value.toLowerCase() === name);
+    if (match) focusChoice.value = match.value;
+  };
+  focusForCheck();
+  check.addEventListener("change", focusForCheck);
+  // With several focuses and none picked, the first press of Roll says what that costs; the second goes ahead.
+  if (
+    focusChoice &&
+    [...focusChoice.options].filter(option => !option.closest("optgroup") && option.value).length > 1
+  ) {
+    // One press may be checked more than once: the warning stands for a moment, then counts as read.
+    let warnedAt = 0;
+    focusChoice.addEventListener("change", () => (warnedAt = 0));
+    holdUntilValid(dialog.element, () => {
+      if (focusChoice.value || focusChoice.disabled) return null;
+      if (warnedAt && Date.now() - warnedAt > 600) return null;
+      if (warnedAt) return loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
+      warnedAt = Date.now();
+      focusChoice.focus({ preventScroll: true });
+      return loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
+    });
+  }
   const submit = dialog.element.querySelector('[data-action="ok"]');
   const ability = root.querySelector('[name="ability"]');
   // One line under the select says what the chosen check uses, so the options themselves stay short names.

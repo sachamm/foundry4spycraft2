@@ -2375,6 +2375,7 @@
     "FocusNamed": "Focus this check uses",
     "FocusNone": "None of mine (half ranks count)",
     "FocusOthers": "Not yours (half ranks count)",
+    "FocusTypedHint": "Type the focus this check needs, in full. Without it, half your ranks count.",
     "FocusOwnedHint": "Pick the focus this check needs. Without it, half your ranks count.",
     "Forte": "An owned forte applies",
     "SynergySkill": "Synergy skill",
