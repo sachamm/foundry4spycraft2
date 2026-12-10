@@ -348,13 +348,7 @@ test("a failed refund preserves its review until the GC confirms a bounded whole
   await assert.rejects(heal(a), /balance needs review/);
   assert.equal(a.system.vitality.value, 4);
   assert.equal(a.system.bonusActionDice.mp.remaining, 3);
-  for (const patch of [
-    { balance: 5 },
-    { balance: -1 },
-    { balance: 1.5 },
-    { healthReviewed: false },
-    { resolution: "" }
-  ])
+  for (const patch of [{ balance: 5 }, { balance: -1 }, { balance: 1.5 }, { resolution: "" }])
     await assert.rejects(
       a.reviewActionDiceSettlement({
         balance: 4,

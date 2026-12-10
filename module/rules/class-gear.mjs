@@ -7,19 +7,10 @@ export function hasImprovisation(system) {
 }
 export function improvisationPlan(
   system,
-  {
-    name = "",
-    weight = 0,
-    description = "",
-    commonConfirmed = false,
-    fullActionConfirmed = false,
-    id = "",
-    at = 0
-  } = {}
+  { name = "", weight = 0, description = "", fullActionConfirmed = false, id = "", at = 0 } = {}
 ) {
   if (!hasImprovisation(system)) throw new Refusal(loc`An earned Intruder Improvisation option is required.`);
-  if (commonConfirmed !== true || fullActionConfirmed !== true)
-    throw new Refusal(loc`Confirm this is a Common Item and spend the required full action.`);
+  if (fullActionConfirmed !== true) throw new Refusal(loc`Spend the required full action.`);
   name = String(name).trim();
   weight = Number(weight);
   if (!name || !Number.isFinite(weight) || weight < 0)

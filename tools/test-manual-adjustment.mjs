@@ -80,7 +80,6 @@ test("only retryable confirmed failures before activation qualify; errors and ne
     { difficultyClass: null },
     { difficultyClass: 22.5 },
     { difficultyClass: Infinity },
-    { retryConfirmed: false },
     { halfActionConfirmed: false },
     { whackConfirmed: false },
     { device: "" }
@@ -191,7 +190,7 @@ test("secret checks stay GC-only and source/DC/physical confirmations are valida
   await assert.rejects(a.useManualAdjustment(m, input), /GC resolves/);
   game.user.isGM = true;
   assert.equal(a.system.resourceUses.manualAdjustment, undefined);
-  for (const patch of [{ difficultyClass: 23 }, { retryConfirmed: false }, { halfActionConfirmed: false }])
+  for (const patch of [{ difficultyClass: 23 }, { halfActionConfirmed: false }])
     await assert.rejects(a.useManualAdjustment(m, { ...input, ...patch }));
   assert.equal(a.system.resourceUses.manualAdjustment, undefined);
   dialog = () => null;

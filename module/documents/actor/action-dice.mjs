@@ -703,7 +703,7 @@ export const ActorActionDice = Base =>
         },
         expected = JSON.stringify(state());
       let input = options;
-      if (input.healthReviewed === undefined) {
+      if (input.resolution === undefined) {
         const esc = foundry.utils.escapeHTML,
           current = state();
         input = await actorPrompt("action-dice.reviewActionDiceSettlement", this, { esc, saved, current });
@@ -718,13 +718,12 @@ export const ActorActionDice = Base =>
           pool = p.bonusPoolId ? this.system.bonusActionDice?.[p.bonusPoolId] : null,
           balance = Number(input.balance);
         if (
-          input.healthReviewed !== true ||
           typeof input.resolution !== "string" ||
           !input.resolution.trim() ||
           !Number.isSafeInteger(balance) ||
           balance < 0
         )
-          throw new Error(loc`The GC must confirm the corrected whole-die balance and record the resolution.`);
+          throw new Error(loc`Enter the corrected whole-die balance and record the resolution.`);
         if (p.bonusPoolId && (actionDicePoolFingerprint(pool) !== p.poolFingerprint || balance > pool.granted))
           throw new Error(loc`The original bonus grant changed or the confirmed balance exceeds its grant.`);
         const useUpdates = {};
@@ -1071,7 +1070,7 @@ export const ActorActionDice = Base =>
         }),
         expected = JSON.stringify(state());
       let input = options;
-      if (input.confirmed === undefined) {
+      if (input.resolution === undefined) {
         const current = state(),
           esc = foundry.utils.escapeHTML;
         input = await actorPrompt("action-dice.reviewActionDieAward", this, { esc, saved, current });
@@ -1091,13 +1090,12 @@ export const ActorActionDice = Base =>
               playerBalance = number(input.playerBalance),
               gcBalance = number(input.gcBalance);
             if (
-              input.confirmed !== true ||
               typeof input.retainAward !== "boolean" ||
               ![playerBalance, gcBalance].every(v => Number.isSafeInteger(v) && v >= 0) ||
               typeof input.resolution !== "string" ||
               !input.resolution.trim()
             )
-              throw new Error(loc`Confirm the award disposition, whole-die balances and resolution.`);
+              throw new Error(loc`Choose the award disposition, whole-die balances and resolution.`);
             const current = this.system.actionDieAwards?.[key] ?? null;
             if (!same(current, tx.beforeLedger) && !same(current, tx.afterLedger))
               throw new Error(
@@ -1339,7 +1337,7 @@ export const ActorActionDice = Base =>
         }),
         expected = JSON.stringify(state());
       let input = options;
-      if (input.confirmed === undefined) {
+      if (input.resolution === undefined) {
         input = await actorPrompt("action-dice.reviewMissionXP", this, { saved });
         if (!input) return null;
         input = {
@@ -1354,14 +1352,13 @@ export const ActorActionDice = Base =>
           throw new Error(loc`XP or the saved mission settlement changed. Review the current values.`);
         const xp = typeof input.xp === "string" && !input.xp.trim() ? NaN : Number(input.xp);
         if (
-          input.confirmed !== true ||
           typeof input.retainSettlement !== "boolean" ||
           !Number.isSafeInteger(xp) ||
           xp < 0 ||
           typeof input.resolution !== "string" ||
           !input.resolution.trim()
         )
-          throw new Error(loc`Confirm the whole XP balance, settlement disposition and resolution.`);
+          throw new Error(loc`Enter the whole XP balance, settlement disposition and resolution.`);
         const current = this.system.missionXPRewards?.[key] ?? null;
         if (current !== null && !same(current, tx.record))
           throw new Error(loc`The mission reward changed; preserve it for review.`);

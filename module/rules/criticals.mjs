@@ -42,7 +42,6 @@ export function criticalPlan(
     kind = "success",
     baseCost = 1,
     effect = "",
-    effectConfirmed = false,
     beforeDamage = false,
     opponent = false,
     lineOfSight = false,
@@ -97,7 +96,7 @@ export function criticalPlan(
   const lowestCost = kind === "success" && check.checkKind === "attack" && criticalInjuryCostShift() < 0 ? 0 : 1;
   if (!Number.isSafeInteger(baseCost) || baseCost < lowestCost || (check.checkKind === "attack" && baseCost > 4))
     return reject(loc`Choose the effect’s whole-number table cost (1–4 for attack results).`);
-  if (!effectConfirmed || !String(effect).trim())
+  if (!String(effect).trim())
     return reject(
       loc`Name the critical effect the GC allows and its base cost. No dice are spent when no critical effect is possible.`
     );
