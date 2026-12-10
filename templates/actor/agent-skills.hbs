@@ -16,8 +16,10 @@
   {{#if isGM}}{{#if @root.editMode}}<p class="edit-only"><button type="button" data-action="manageAnalysisTasks">{{localize "SPYCRAFT.Template.ActorAgentSkills.ComplexAnalysisTasksGC"}}</button></p>{{/if}}{{/if}}
   <div class="skill-filters"><label>{{localize "SPYCRAFT.Template.ActorAgentSkills.FindASkill"}} <input type="search" class="skill-search" placeholder="{{localize 'SPYCRAFT.Template.ActorAgentSkills.NameOrAttribute'}}" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentSkills.FindASkill'}}" /></label><label><input type="checkbox" class="trained-filter" /> {{localize "SPYCRAFT.Template.ActorAgentSkills.TrainedSkillsOnly"}}</label><span class="skill-count" aria-live="off"></span></div>
   <p class="play-only hint">{{localize "SPYCRAFT.Template.ActorAgentSkills.ChooseASkillNameOrBonus"}}</p>
-  {{#if skillLevel}}{{#if @root.editMode}}<p class="hint edit-only skill-legend">{{localize "SPYCRAFT.Skill.CostLegend"}}</p>{{/if}}
-  {{#if @root.editMode}}<p class="hint edit-only">{{localize "SPYCRAFT.Template.ActorAgentSkills.ChooseVersatilitySkillsOnClassesThe"}}</p>{{/if}}{{/if}}
+  {{#if skillLevel}}{{#if @root.editMode}}<details class="edit-only skill-help" data-key="skill-help"><summary>{{localize "SPYCRAFT.Skill.HelpSummary"}}</summary>
+    <p class="hint skill-legend">{{localize "SPYCRAFT.Skill.CostLegend"}}</p>
+    <p class="hint">{{localize "SPYCRAFT.Template.ActorAgentSkills.ChooseVersatilitySkillsOnClassesThe"}}</p>
+  </details>{{/if}}{{/if}}
   <div class="skills-table-wrap" tabindex="0" role="region" aria-label="{{localize 'SPYCRAFT.Skill.Label'}}"><table class="skills-table">
     <colgroup>
       <col class="skill-name-col" />

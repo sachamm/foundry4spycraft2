@@ -65,6 +65,8 @@ export function requestPossessionApproval(actor) {
         proofs: Object.fromEntries(items.map(item => [item.id, signature(item)]))
       };
       await actor.update(Object.fromEntries([replacementEntry("flags.spycraft2.gearApprovalRequest", request)]));
+      // The GC's answer can take a while: the player is told at once that the request went out.
+      ui.notifications.info(loc`Sent to the GC for approval. You will be told when they answer.`);
       try {
         const count = await askGC("approvePossessions", { actorUuid: actor.uuid, requestId: request.id });
         const text =

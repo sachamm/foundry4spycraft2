@@ -1579,6 +1579,18 @@ export function installFluidInitiativeHooks() {
       start.setAttribute("aria-label", loc`Begin combat`);
     }
     const combat = game.combat;
+    // A new GC meets the tracker first: it points to the console, where NPC turns, attacks and damage are run.
+    if (game.user?.isGM && combat && root && !root.querySelector(".spycraft2-console-pointer")) {
+      const pointer = document.createElement("button");
+      pointer.type = "button";
+      pointer.className = "spycraft2-console-pointer";
+      pointer.textContent = loc`Run turns in the GC Console`;
+      pointer.dataset.tooltip = loc`NPC turns, attacks, damage and the next step of each card are run from the GC Console.`;
+      pointer.addEventListener("click", () => game.spycraft2?.gc?.open?.());
+      const footer = root.querySelector(".combat-controls, footer, .directory-footer");
+      if (footer) footer.before(pointer);
+      else root.append(pointer);
+    }
     for (const combatant of combat?.combatants ?? []) {
       const row = root?.querySelector?.(`[data-combatant-id="${combatant.id}"]`);
       // The acting row says so to a screen reader too, not by its highlight alone.
@@ -2174,8 +2186,44 @@ export async function addSelectedToFight() {
   return fight;
 }
 
-/** End the fight the console runs; Foundry's own end-combat question confirms it. */
+/** The conditions an actor carries, by the names the status list gives them. */
+const lingeringConditions = actor => {
+  const known = globalThis.CONFIG?.statusEffects ?? [];
+  return [...(actor?.statuses ?? [])]
+    .map(id => known.find(status => status.id === id)?.name)
+    .filter(Boolean)
+    .map(name => game.i18n.localize(name));
+};
+
+/**
+ * End the fight the console runs. The question uses the system's own verbs and says what stays behind: conditions on
+ * the combatants are not cleared by ending a fight, so the GC is told which remain.
+ */
 export async function endFight(fight = game.combat) {
   if (!fight) return refuse(loc`No fight is running.`);
-  return fight.endCombat();
+  const lingering = [...(fight.combatants ?? [])]
+    .filter(combatant => !combatant.isDefeated)
+    .map(combatant => ({ name: combatantName(combatant), conditions: lingeringConditions(combatant.actor) }))
+    .filter(entry => entry.conditions.length);
+  const stays = lingering.length
+    ? `<p>${loc`Conditions stay until you lift them:`} ${lingering
+        .map(entry => `${esc(entry.name)} (${esc(entry.conditions.join(", "))})`)
+        .join("; ")}.</p>`
+    : "";
+  const rounds = Math.max(0, Number(fight.round) || 0);
+  const ok = await systemDialog.confirm({
+    window: { title: loc`End combat` },
+    content: `<p>${loc`The tracker is cleared and turn order ends. Damage already applied stays.`}</p>${stays}`,
+    yes: { label: loc`End combat` },
+    no: { label: loc`Keep fighting` },
+    rejectClose: false
+  });
+  if (!ok) return null;
+  await fight.delete();
+  ui.notifications.info(
+    rounds > 0
+      ? loc`The fight is over after ${rounds} ${countNoun(rounds, loc`round`, loc`rounds`)}.`
+      : loc`The fight is over.`
+  );
+  return true;
 }
