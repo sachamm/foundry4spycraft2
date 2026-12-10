@@ -379,6 +379,8 @@ export function ownedFocusChoice(actor, key) {
   return {
     ownedFocuses,
     otherFocuses,
+    // A skill whose focuses have no fixed list (Profession) keeps a typed field, with the owned ones offered.
+    focusTyped: ownedFocuses.length > 0 && !Array.isArray(listed),
     focusListId: ownedFocuses.length ? `sc2-owned-focuses-${Math.random().toString(36).slice(2, 8)}` : "",
     focusDefault: ownedFocuses.length === 1 ? ownedFocuses[0] : ""
   };
@@ -389,8 +391,9 @@ export function skillDialogContext(context) {
   const { actor, key, choices = "", abilities = "", restraintRollSource = { sources: [] } } = context;
   const sources = key === "athletics" ? (restraintRollSource?.sources ?? []) : [];
   const taskPressure = key === "resolve" && pressuredTask(actor);
-  const { ownedFocuses, otherFocuses, focusListId, focusDefault } = ownedFocusChoice(actor, key);
+  const { ownedFocuses, otherFocuses, focusTyped, focusListId, focusDefault } = ownedFocusChoice(actor, key);
   return {
+    focusTyped,
     ownedFocuses,
     otherFocuses,
     focusListId,

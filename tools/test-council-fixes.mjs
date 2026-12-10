@@ -919,6 +919,10 @@ test("a skill with named focuses asks for the focus on the dialog's first view",
       // A focus the agent lacks can still be named, and is never listed twice.
       assert.deepEqual(choice.otherFocuses, owned.length ? ["A", "B"].filter(f => !owned.includes(f)) : []);
     }
+    // Profession focuses have no fixed list: the field stays typed, so any focus can be named.
+    const typed = ownedFocusChoice({ system: { focusTotals: { profession: ["Journalist"] } } }, "profession");
+    assert.equal(typed.focusTyped, true);
+    assert.equal(ownedFocusChoice({ system: { focusTotals: { drive: ["A"] } } }, "drive").focusTyped, false);
   } finally {
     CONFIG.SPYCRAFT.focuses = before;
   }

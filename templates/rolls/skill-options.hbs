@@ -40,12 +40,14 @@
   {{sc2slot 380 400}}
   {{{ghostFields}}}
   {{sc2slot 400 410}}
-  {{#if focusListId}}<label class="sc2-owned-focus">{{localize "SPYCRAFT.RollDialog.Skill.FocusNamed"}} <select name="focus" aria-describedby="{{focusListId}}">
+  {{#if focusListId}}{{#if focusTyped}}<label class="sc2-owned-focus">{{localize "SPYCRAFT.RollDialog.Skill.FocusNamed"}} <input name="focus"{{#if focusDefault}} value="{{focusDefault}}"{{/if}} list="{{focusListId}}-owned" aria-describedby="{{focusListId}}" /></label>
+  <datalist id="{{focusListId}}-owned">{{#each ownedFocuses}}<option value="{{this}}"></option>{{/each}}</datalist>
+  {{else}}<label class="sc2-owned-focus">{{localize "SPYCRAFT.RollDialog.Skill.FocusNamed"}} <select name="focus" aria-describedby="{{focusListId}}">
     {{#unless focusDefault}}<option value="" selected>{{localize "SPYCRAFT.RollDialog.Skill.FocusNone"}}</option>{{/unless}}
     {{#each ownedFocuses}}<option value="{{this}}"{{#if (sc2eq this ../focusDefault)}} selected{{/if}}>{{this}}</option>{{/each}}
     {{#if focusDefault}}<option value="">{{localize "SPYCRAFT.RollDialog.Skill.FocusNone"}}</option>{{/if}}
     {{#if otherFocuses.length}}<optgroup label="{{localize "SPYCRAFT.RollDialog.Skill.FocusOthers"}}">{{#each otherFocuses}}<option value="{{this}}">{{this}}</option>{{/each}}</optgroup>{{/if}}
-  </select></label>
+  </select></label>{{/if}}
   <p class="hint" id="{{focusListId}}">{{localize "SPYCRAFT.RollDialog.Skill.FocusOwnedHint"}}</p>{{/if}}
   <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.FocusSection"}}</summary>
     {{#unless focusListId}}<label>{{localize "SPYCRAFT.RollDialog.Skill.Focus"}} <input name="focus"{{#if focusDefault}} value="{{focusDefault}}"{{/if}} /></label>{{/unless}}
