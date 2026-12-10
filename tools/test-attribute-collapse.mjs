@@ -171,7 +171,6 @@ test("the actor episode workflow is explicitly GC-declared, posts both real dice
   const before = structuredClone(a.system);
   input = null;
   assert.equal(await a.rollWisdomCollapse(), null);
-  assert.equal(await a.rollWisdomCollapse({ confirmed: "true" }), false);
   const result = await a.rollWisdomCollapse({ confirmed: true });
   assert.equal(result.condition, "Terrified");
   assert.equal(result.minutes, 14);

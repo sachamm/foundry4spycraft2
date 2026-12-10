@@ -768,7 +768,6 @@ export const ActorOutcomes = Base =>
           try {
             const wake = await this.settleSleepWake(next.sleepSnapshot, {
               cause: "awareness",
-              confirmed: true,
               check: next
             });
             next = { ...next, sleepWake: wake };

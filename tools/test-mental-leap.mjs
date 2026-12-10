@@ -123,12 +123,11 @@ test("unnamed active bonuses stack while exhaustion penalties apply once; overla
   assert.equal(mentalLeapState({ ...s, mentalLeapRecovery: recovery }).unconscious, false);
   assert.equal(mentalLeapState({ ...s, mentalLeapRecovery: { ...recovery, at: 7201 } }).unconscious, true);
 });
-test("additional GC-confirmed fatigue while exhausted records unconsciousness, manual conditions get exact non-stacking attribute/speed/run/save scope, invalid history is flagged", () => {
+test("additional fatigue while exhausted records unconsciousness, manual conditions get exact non-stacking attribute/speed/run/save scope, invalid history is flagged", () => {
   let s = bare();
   s.mentalLeaps = [endMentalLeapPlan(s, record(), { freeActionConfirmed: true })];
   const e = mentalLeapFatigueEvent(s, { id: "fatigue", confirmed: true });
   assert.equal(mentalLeapState({ ...s, mentalLeapFatigueEvents: [e] }).unconscious, true);
-  assert.throws(() => mentalLeapFatigueEvent(s, { id: "f", confirmed: false }), /Confirm/);
   assert.throws(() => mentalLeapFatigueEvent({ ...s, worldTime: 12 }, { id: "f", confirmed: true }), /exhausted/);
   let p = mentalLeapState({ ...bare(), conditionContext: { fatigued: true } });
   assert.equal(p.bonuses.dex, -2);

@@ -244,16 +244,11 @@ export function mentalLeapState(system) {
     recoveryAvailable: onsets.length > 0
   };
 }
-export function mentalLeapFatigueEvent(system, { id, confirmed = false } = {}) {
+export function mentalLeapFatigueEvent(system, { id } = {}) {
   const state = mentalLeapState(system);
   if (!state.exhausted) throw new Refusal(loc`This escalation requires an exhausted character.`);
-  if (
-    confirmed !== true ||
-    !id ||
-    (system.mentalLeapFatigueEvents ?? []).some(e => e.id === id) ||
-    !time(system.worldTime)
-  )
-    throw new Refusal(loc`Confirm another fatigue/exhaustion application and its game-time clock.`);
+  if (!id || (system.mentalLeapFatigueEvents ?? []).some(e => e.id === id) || !time(system.worldTime))
+    throw new Refusal(loc`Record a new fatigue/exhaustion application and its game-time clock.`);
   // Stored on the character and compared when the history is reviewed: a fixed value, not translated text.
   return { id, at: system.worldTime, reason: "Fatigued or exhausted again while already exhausted: unconscious." };
 }
@@ -375,24 +370,17 @@ function sleepHistory(sleep, now) {
 /** Freeze each GC-applicable new cause independently; a repeated confirmation never rerolls it. */
 export function unconsciousSleepPlan(
   system,
-  {
-    confirmed = false,
-    reviewLegacyNoNewCause = false,
-    restart = false,
-    ignoredCauseKeys = [],
-    rollHoursByCause = {}
-  } = {}
+  { reviewLegacyNoNewCause = false, restart = false, ignoredCauseKeys = [], rollHoursByCause = {} } = {}
 ) {
   const state = mentalLeapState(system);
   if (
     !state.recoveryAvailable ||
-    confirmed !== true ||
     !time(system.worldTime) ||
     typeof restart !== "boolean" ||
     typeof reviewLegacyNoNewCause !== "boolean" ||
     !keysValid(ignoredCauseKeys)
   )
-    throw new Refusal(loc`Confirm current unconsciousness causes and the start of sleep.`);
+    throw new Refusal(loc`Review current unconsciousness causes and the start of sleep.`);
   const previous = system.mentalLeapSleep,
     history = sleepHistory(previous, system.worldTime),
     causes = state.unconsciousCauses,
@@ -477,20 +465,15 @@ export function unconsciousSleepPlan(
     }
   };
 }
-export function unconsciousSleepCompletionPlan(
-  system,
-  { fullSleepConfirmed = false, reviewLegacyNoNewCause = false, earlierRequirementsConfirmed = false } = {}
-) {
+export function unconsciousSleepCompletionPlan(system, { reviewLegacyNoNewCause = false } = {}) {
   const state = mentalLeapState(system),
     sleep = system.mentalLeapSleep,
     history = sleepHistory(sleep, system.worldTime);
-  if (!state.recoveryAvailable || !sleep || sleep.completedAt !== null || fullSleepConfirmed !== true)
-    throw new Refusal(loc`Confirm every retained requirement’s full hours of sleep.`);
+  if (!state.recoveryAvailable || !sleep || sleep.completedAt !== null)
+    throw new Refusal(loc`There is no tracked sleep to complete.`);
   const keys = state.unconsciousCauses.map(c => c.key).sort();
   if (history.legacy ? reviewLegacyNoNewCause !== true : !sameKeys(sleep.causeKeys, keys))
     throw new Refusal(loc`New or unreviewed unconsciousness causes require review before recovery.`);
-  if (history.legacyReviewRequired && earlierRequirementsConfirmed !== true)
-    throw new Refusal(loc`The GC must review and confirm all earlier retained sleep requirements.`);
   const dueAt = Math.max(...history.requirements.map(r => r.dueAt), sleep.previousDueAt ?? -Infinity);
   if (sleep.dueAt !== dueAt || system.worldTime < dueAt)
     throw new Refusal(loc`Complete a valid sleep interval after its due time.`);
@@ -507,7 +490,7 @@ export function unconsciousSleepCompletionPlan(
     causeKeys: keys,
     requirements: history.requirements,
     reviewedLegacyNoNewCause: history.legacy ? reviewLegacyNoNewCause : sleep.reviewedLegacyNoNewCause === true,
-    earlierRequirementsConfirmed: history.legacyReviewRequired ? earlierRequirementsConfirmed : false,
+    earlierRequirementsConfirmed: history.legacyReviewRequired === true,
     completedAt: system.worldTime,
     fullSleepConfirmed: true
   };

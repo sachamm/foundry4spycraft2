@@ -26,9 +26,9 @@ export function sleepingSourceSnapshot(actor) {
     return { state: "unknown", signature: null };
   return { state: "sleeping", signature: JSON.stringify(sources) };
 }
-export function sleepWakePlan(current, event, { cause, confirmed = false, check = null } = {}) {
-  if (!["newTouch", "damage", "awareness"].includes(cause) || confirmed !== true)
-    return { blocked: true, reason: loc`Confirm a new touch, damage, or successful Notice/Awareness event.` };
+export function sleepWakePlan(current, event, { cause, check = null } = {}) {
+  if (!["newTouch", "damage", "awareness"].includes(cause))
+    return { blocked: true, reason: loc`Choose a new touch, damage, or successful Notice/Awareness event.` };
   if (
     cause === "awareness" &&
     !(
