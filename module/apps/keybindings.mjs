@@ -8,6 +8,7 @@ import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { settleChatScroll } from "./chat-follow.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { rollPendingDamageSave } from "./damage-saves.mjs";
 import { settlePendingDamageSave } from "./damage-settlement.mjs";
@@ -409,7 +410,7 @@ function showPressed(button) {
     globalThis.ui.sidebar.toggleExpanded?.(true);
     globalThis.ui.sidebar.changeTab?.("chat", "primary");
   }
-  card.scrollIntoView?.({ block: "nearest" });
+  settleChatScroll(card, { block: "nearest" });
   card.classList?.add("sc2-pressed");
   setTimeout(() => card.classList?.remove("sc2-pressed"), 1500);
 }
@@ -1293,7 +1294,9 @@ function installChoiceControlShortcuts(handlers) {
         )
       );
       for (const { id, restricted, onDown } of handlers) {
-        if (!choice && id !== "mySheet") continue;
+        // The GC Console opens with the focus in its tool search: the GC's turn keys (Alt+N, Alt+1…) work from there.
+        const consoleSearch = !!event.target?.closest?.(".sc2-tool-search") && event.altKey;
+        if (!choice && !consoleSearch && id !== "mySheet") continue;
         if (restricted && !game.user?.isGM) continue;
         const keys = game.keybindings.get?.("spycraft2", id) ?? [];
         const match = keys.some(

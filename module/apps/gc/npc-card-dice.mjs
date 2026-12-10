@@ -466,9 +466,7 @@ export function playerCriticalControls({ actor, check, message, user }) {
   return [
     {
       label:
-        check.checkKind === "attack"
-          ? loc`Ask GC to activate critical hit…`
-          : loc`Ask GC to activate critical success…`,
+        check.checkKind === "attack" ? loc`Ask GC to activate critical hit` : loc`Ask GC to activate critical success`,
       placement: "card",
       key: "requestCritical",
       ...(!reason && check.checkKind === "attack" ? { emphasis: "primary" } : {}),

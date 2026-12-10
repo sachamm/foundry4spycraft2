@@ -287,7 +287,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
     mission = getMission();
   const input = await cancellable(systemDialog.input, {
     window: { title: loc`Add NPC to scene` },
-    position: { width: 520 },
+    position: { width: 560 },
     rejectClose: false,
     ok: { label: loc`Place on the scene` },
     buttons: [cancelButton()],
@@ -324,7 +324,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
   if (actor?.pack)
     actor =
       (input.fresh ? null : importedCopy(input.uuid, game.actors, actor)) ??
-      (await game.actors.importFromCompendium(game.packs.get(actor.pack), actor.id, {}, { spycraft2Placing: true }));
+      (await importKeepingSidebarTab(() =>
+        game.actors.importFromCompendium(game.packs.get(actor.pack), actor.id, {}, { spycraft2Placing: true })
+      ));
   if (actor?.type !== "npc") return refuse(loc`That NPC could not be found.`);
   const prototype = await actor.getTokenDocument();
   // A Minion squad has as many members as the team, twice as many under Horde (pp.447–448).
@@ -437,4 +439,18 @@ export async function addNpcToScene({ uuid = null } = {}) {
     }
   ).catch(() => null);
   return tokens.length === 1 ? tokens[0] : tokens;
+}
+
+/**
+ * Foundry shows the Actors directory after an import from a compendium. The GC asked from the GC Console (or any other
+ * tab) and is working there: the sidebar goes back to the tab it was on.
+ */
+async function importKeepingSidebarTab(run) {
+  const sidebar = globalThis.ui?.sidebar,
+    before = sidebar?.tabGroups?.primary;
+  try {
+    return await run();
+  } finally {
+    if (before && sidebar?.tabGroups?.primary !== before) sidebar.changeTab?.(before, "primary");
+  }
 }

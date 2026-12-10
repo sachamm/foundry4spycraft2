@@ -511,7 +511,7 @@ async function resolveAttackOnce(message, options = {}) {
             loc`Cover adds to Defense; a miss caused only by cover hits the cover (p.345). Enter another Defense for a declared defense. Spend dice on the attack first.`
           ),
           raw(`</p><p class="hint">`),
-          raw(loc`Resolving a miss against hidden Defense ends attack boosting.`),
+          raw(loc`Spend action dice on the attack before you resolve: after a miss no more can be added.`),
           raw(`</p>`)
         ]
       })
@@ -1308,7 +1308,7 @@ rollPipeline.register({
             ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
             : known
               ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
-              : { hint: loc`Resolving a miss against hidden Defense ends attack boosting.` }),
+              : { hint: loc`Spend action dice on the attack before you resolve: after a miss no more can be added.` }),
           placement: "card",
           // Resolving again is a correction, not the next step: it stays available but quiet.
           ...(check.attackResolution ? { emphasis: "quiet" } : known ? {} : { emphasis: "primary" }),

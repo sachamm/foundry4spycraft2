@@ -368,8 +368,12 @@ export async function startMission() {
   // A second press, or a stale button, must not wipe the results of the run in progress.
   if (before.active) return decline(loc`The mission is already active. End it first to start a new run.`);
   // An ended record still holds the last run's results. Starting it again is a new run, so they are cleared first.
+  // A record never started or ended has no earlier run: marks made before the first start (an antagonist faced in a
+  // fight run first) are this run's own, so it starts directly and keeps them.
+  const firstRun = !before.ended && !before.startedAt;
   const hadResults =
     !before.active &&
+    !firstRun &&
     ((before.objectives ?? []).some(objective => objective.complete) ||
       (before.antagonists ?? []).some(antagonist => antagonist.encountered) ||
       (before.infractions ?? []).length > 0 ||
@@ -422,19 +426,21 @@ export async function startMission() {
     // When this run began: a Triumph on a card after it counts for the team's XP (p.331).
     startedAt: Date.now(),
     ended: false,
-    infractions: [],
-    scenesPlayed: 0,
+    infractions: firstRun ? (mission.infractions ?? []) : [],
+    scenesPlayed: firstRun ? (mission.scenesPlayed ?? 0) : 0,
     standingPaid: {},
     reportPosted: false,
     // The last run's Marked for Death events go; this run's liquidation rolls add their own.
     scriptedEvents: (mission.scriptedEvents ?? []).filter(entry => entry.source !== "liquidation"),
-    objectives: (mission.objectives ?? []).map(objective => ({ ...objective, complete: false })),
+    objectives: (mission.objectives ?? []).map(objective => (firstRun ? objective : { ...objective, complete: false })),
     // A promotion lasts one mission (p.398), so a new run starts the NPC as standard again.
-    antagonists: (mission.antagonists ?? []).map(({ promoted: _promoted, ...antagonist }) => ({
-      ...antagonist,
-      encountered: false,
-      ...(antagonist.full ? {} : { scenes: 1 })
-    }))
+    antagonists: firstRun
+      ? (mission.antagonists ?? [])
+      : (mission.antagonists ?? []).map(({ promoted: _promoted, ...antagonist }) => ({
+          ...antagonist,
+          encountered: false,
+          ...(antagonist.full ? {} : { scenes: 1 })
+        }))
   }));
   const tl = await fixThreatLevel(),
     mission = getMission(),

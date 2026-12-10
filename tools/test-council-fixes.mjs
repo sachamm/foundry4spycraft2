@@ -302,16 +302,18 @@ test("Begin combat names whoever has no Initiative and can roll for NPCs first",
   globalThis.game = { ...globalThis.game, user: { isGM: true } };
   globalThis.ChatMessage = { create: data => whispers.push(data) };
   let asked;
+  const asks = [];
   globalThis.foundry = {
     ...globalThis.foundry,
-    applications: { api: { DialogV2: { wait: async options => ((asked = options), "roll") } } }
+    applications: { api: { DialogV2: { wait: async options => (asks.push((asked = options)), "roll") } } }
   };
   globalThis.ui = { notifications: { info() {}, warn() {} } };
   assert.equal(await confirmInitiativeBeforeStart(combat), false, "players are reminded before it begins");
-  assert.match(asked.content, /Vector, Guard/);
+  assert.match(asks[0].content, /Vector, Guard/);
   assert.equal(npc.initiative, 12);
   assert.deepEqual(whispers[0].whisper, ["u1"]);
-  assert.equal(asked.buttons[0].label, "Roll 1 NPC");
+  assert.equal(asks[0].buttons[0].label, "Roll for Guard (no player)");
+  assert.equal(asks.length, 2, "with players still to roll the GC is asked again after the roll");
   assert.equal(await confirmInitiativeBeforeStart(combat), false);
   assert.equal(
     asked.buttons.some(button => button.action === "roll"),

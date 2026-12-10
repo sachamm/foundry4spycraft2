@@ -109,7 +109,19 @@ export function fireActionContent(preview, item, actor = null) {
         ["suppressiveFinal", loc`Final attack from Suppressive Fire — 1 shot, –4`]
       ]
     },
-    { number: "fireCount", label: loc`Volleys (Autofire) or squares (Strafe)`, min: 1, max: 100, step: 1, value: 1 },
+    // Only a Full Auto weapon can fire volleys or strafe: a single-shot weapon is never asked for a count.
+    ...(modes.includes("auto")
+      ? [
+          {
+            number: "fireCount",
+            label: loc`Volleys (Autofire) or squares (Strafe)`,
+            min: 1,
+            max: 100,
+            step: 1,
+            value: 1
+          }
+        ]
+      : []),
     raw(
       `<label>${loc`Shots left in the weapon`} <input type="number" name="shotsRemaining" min="0" step="1" value="${capacity}"${known !== null || counted || weaponHasUnlimitedAmmunition(item) ? " readonly" : ""} /></label>`
     ),

@@ -115,6 +115,9 @@ export async function confirmInitiativeBeforeStart(combat) {
   if (!missing.length || !game.user?.isGM) return true;
   const npcs = missing.filter(c => !c.hasPlayerOwner);
   const names = missing.map(c => esc(c.name)).join(", ");
+  // Those rolled here have no player: a named agent among them is not an "NPC" to the GC reading the button.
+  const rollLabel =
+    npcs.length === 1 ? loc`Roll for ${npcs[0]?.name} (no player)` : loc`Roll for ${npcs.length} with no player`;
   const choice = await systemDialog.wait({
     window: { title: loc`Begin combat` },
     content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,
@@ -124,7 +127,7 @@ export async function confirmInitiativeBeforeStart(combat) {
         ? [
             {
               action: "roll",
-              label: npcs.length === 1 ? loc`Roll 1 NPC` : loc`Roll ${npcs.length} NPCs`,
+              label: rollLabel,
               default: true
             }
           ]
@@ -135,7 +138,11 @@ export async function confirmInitiativeBeforeStart(combat) {
   });
   if (!choice) return false;
   if (choice === "begin") return true;
-  if (choice === "roll" && npcs.length) await combat.rollInitiative(npcs.map(c => c.id));
+  if (choice === "roll" && npcs.length) {
+    await combat.rollInitiative(npcs.map(c => c.id));
+    // Players still to roll: ask again, now between reminding them and beginning, rather than reminding unasked.
+    return unrolledCombatants(combat).length ? confirmInitiativeBeforeStart(combat) : true;
+  }
   missing = unrolledCombatants(combat).filter(c => c.hasPlayerOwner);
   if (missing.length) {
     for (const entry of missing) {

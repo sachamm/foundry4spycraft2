@@ -610,6 +610,9 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
   }
 
   async close(options) {
+    // Escape closes what is on top (a token HUD, a dialog) and then every window: the console in its own window is
+    // the GC's standing tool and stays; its X closes it.
+    if (options?.closeKey && this.isPopout) return this;
     this._clearHover();
     return super.close(options);
   }
@@ -1270,7 +1273,8 @@ export function registerGCConsoleTab() {
         if (entry)
           lastCardFeedback = {
             turn: feedbackTurn(game.combat),
-            text: loc`Applied ${entry.damage} damage to ${entry.name}.`
+            // The card's own summary gives what got through (and the rolled figure); the bare rolled number misled.
+            text: entry.summary ? `${entry.summary}.` : loc`Applied ${entry.damage} damage to ${entry.name}.`
           };
       }
       refreshSoon();

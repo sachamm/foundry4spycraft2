@@ -457,7 +457,9 @@ export function measureInto(actor, reach = {}) {
       if (!doc) return;
       const note = doc.createElement("p");
       note.className = "spycraft2-map-measure hint";
-      note.textContent = loc`Map distance and Reach are unavailable. Choose a target with a token, or confirm the distance with the GC.`;
+      note.textContent = game.user?.isGM
+        ? loc`Map distance and Reach are unavailable. Choose a target with a token to measure from the map, or enter the distance.`
+        : loc`Map distance and Reach are unavailable. Choose a target with a token, or confirm the distance with the GC.`;
       (element.querySelector(".spycraft2-roll-options") ?? element).prepend(note);
     };
     try {
