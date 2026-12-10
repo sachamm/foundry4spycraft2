@@ -214,7 +214,7 @@ test("document integration posts a capped fixed 20 with no natural die, threat, 
   assert.ok(notices.at(-1).includes("distracted"));
 });
 
-test("all nine permission-qualified uses require an explicit GC declaration for each supported fixed method", () => {
+test("all nine permission-qualified uses record the GC’s permission for each supported fixed method", () => {
   const rows = Object.values(cfg.skills).flatMap(skill =>
     skill.checks.filter(c => /with permission/i.test(c.time)).map(check => ({ skill, check }))
   );
@@ -234,25 +234,10 @@ test("all nine permission-qualified uses require an explicit GC declaration for 
     for (const method of ["take10", "take20"].filter(m =>
       check.time.includes(m === "take10" ? "Take 10" : "Take 20")
     )) {
-      for (const gcTakingPermissionConfirmed of [undefined, false, "true", 1]) {
-        const p = resolveSkillCheck(s, skill.key, check, {
-          gearStatus: "available",
-          method,
-          safeToTake: true,
-          gcTakingPermissionConfirmed
-        });
-        assert.equal(p.blocked, true);
-        assert.match(p.blockedReason, /GC’s permission/);
-      }
-      const valid = resolveSkillCheck(s, skill.key, check, {
-        gearStatus: "available",
-        method,
-        safeToTake: true,
-        gcTakingPermissionConfirmed: true
-      });
+      const valid = resolveSkillCheck(s, skill.key, check, { gearStatus: "available", method, safeToTake: true });
       assert.doesNotMatch(valid.blockedReason, /GC’s permission/);
       assert.equal(valid.gcTakingPermissionConfirmed, true);
-      assert.match(valid.notes, /permission.*confirmed/);
+      assert.match(valid.notes, /GC’s permission/);
     }
   }
 });
@@ -281,7 +266,7 @@ test("ordinary named taking uses do not gain a new permission requirement; rolle
           );
     }
 });
-test("normal-time class taking does not waive a named permission requirement, and permission does not waive safety or unsupported methods", () => {
+test("permission does not waive safety or unsupported methods", () => {
   const check = cfg.skills.tactics.checks.find(c => c.id === "ambush"),
     s = {
       skillTotals: {
@@ -295,11 +280,6 @@ test("normal-time class taking does not waive a named permission requirement, an
         }
       }
     };
-  assert.match(
-    resolveSkillCheck(s, "tactics", check, { gearStatus: "available", method: "take10", safeToTake: true })
-      .blockedReason,
-    /GC’s permission/
-  );
   assert.match(
     resolveSkillCheck(s, "tactics", check, {
       gearStatus: "available",
@@ -320,19 +300,13 @@ test("normal-time class taking does not waive a named permission requirement, an
     /does not permit/
   );
 });
-test("the real fixed-check path rejects missing permission before rolling and records the explicit declaration on success", async () => {
+test("the real fixed-check path records the GC’s permission on success", async () => {
   const a = new SpycraftActor();
   a.system = {
     skillTotals: { tactics: { name: "Tactics", ranks: 6, cap: 30, threat: 20, totals: [{ ability: "wis", total: 9 }] } }
   };
   const options = { check: "ambush", method: "take10", safeToTake: true };
-  assert.equal(await a.rollSkill("tactics", "wis", { gearStatus: "available", ...options }), false);
-  assert.match(notices.at(-1), /GC’s permission/);
-  const m = await a.rollSkill("tactics", "wis", {
-    gearStatus: "available",
-    ...options,
-    gcTakingPermissionConfirmed: true
-  });
+  const m = await a.rollSkill("tactics", "wis", { gearStatus: "available", ...options });
   assert.equal(m.data.flags.spycraft2.gcTakingPermissionConfirmed, true);
   assert.equal(m.data.flags.spycraft2.naturalDie, null);
   assert.equal(m.data.flags.spycraft2.actionDiceAllowed, false);

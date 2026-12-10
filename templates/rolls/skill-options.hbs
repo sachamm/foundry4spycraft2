@@ -9,7 +9,7 @@
   {{sc2slot 20 30}}
   {{#if restraintSources}}<p>{{localize "SPYCRAFT.RollDialog.Skill.RestraintSources" sources=restraintSources}}</p>{{/if}}
   {{sc2slot 30 40}}
-  {{#if severalRestraints}}<label><input data-sc2-agreed name="grappleAllSourcesConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Skill.SameGrapple"}}</label>{{/if}}
+  {{#if severalRestraints}}<label><input name="grappleAllSourcesConfirmed" type="checkbox" data-sc2-choice /> {{localize "SPYCRAFT.RollDialog.Skill.SameGrapple"}}</label>{{/if}}
   {{sc2slot 40 50}}
   <label>{{localize "SPYCRAFT.RollDialog.Skill.Check"}} <select name="check">{{sc2slot 50 60}}{{{choices}}}{{sc2slot 60 70}}</select></label>
   <label>{{localize "SPYCRAFT.RollDialog.Skill.Attribute"}} <select name="ability">{{sc2slot 70 80}}{{{abilities}}}{{sc2slot 80 90}}</select></label>
@@ -25,7 +25,6 @@
   {{sc2slot 140 160}}
   {{#if taskPressure}}
     <label>{{localize "SPYCRAFT.RollDialog.Skill.ChallengeDC"}}<input name="taskChallengeDC" type="number" step="1" min="0" /></label>
-    <label><input data-sc2-agreed="taskChallengeDC!=" name="taskChallengeDCConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Skill.ChallengeDCConfirmed"}}</label>
   {{/if}}
   {{sc2slot 160 180}}
   {{#if analysisTasks}}</details>{{/if}}
@@ -68,7 +67,6 @@
       {{sc2slot 480 490}}{{#each proficiencies}}<option value="{{key}}">{{label}}</option>{{/each}}{{sc2slot 490 500}}
     </select></label>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkDC"}} <input name="weaponWorkDC" data-sc2-required-when="weaponWork=on" type="number" min="0" step="1" /></label>
-    <label><input data-sc2-agreed="weaponWorkDC!=" name="weaponWorkConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkConfirmed"}}</label>
     <p>{{localize "SPYCRAFT.RollDialog.Skill.WeaponWorkNote"}}</p>
     {{sc2slot 500 510}}
   </details>
@@ -117,7 +115,6 @@
       <option value="take20">{{localize "SPYCRAFT.RollDialog.Skill.Take20"}}</option>
     </select></label>
     <label><input type="checkbox" name="safeToTake" /> {{localize "SPYCRAFT.RollDialog.Skill.SafeToTake"}}</label>
-    <label><input data-sc2-agreed="method=take10|take20" type="checkbox" name="gcTakingPermissionConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.TakingPermission"}}</label>
     {{sc2slot 580 590}}
     {{#if manhuntPrey}}<label><input type="checkbox" name="manhuntPrey" /> {{localize "SPYCRAFT.RollDialog.Skill.ManhuntPrey"}}</label>{{/if}}
     {{sc2slot 590 610}}
@@ -243,7 +240,7 @@
     {{sc2slot 950 960}}
   </details>
   {{sc2slot 960 970}}
-  {{#if paralyzed}}<label><input data-sc2-agreed type="checkbox" name="purelyMentalConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.PurelyMental"}}</label>{{/if}}
+  {{#if paralyzed}}<label><input type="checkbox" name="purelyMentalConfirmed" data-sc2-choice /> {{localize "SPYCRAFT.RollDialog.Skill.PurelyMental"}}</label>{{/if}}
   {{sc2slot 970 980}}
   <label>{{localize "SPYCRAFT.RollDialog.Skill.Modifier"}} <input type="number" name="modifier" value="0" /></label>
   <label><input type="checkbox" name="secret" /> {{localize "SPYCRAFT.RollDialog.Skill.Secret"}}</label>

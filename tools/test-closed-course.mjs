@@ -194,10 +194,6 @@ test("the source is required and ordinary fixed-result, safety, focus and Gear O
   assert.equal(p.missingFocus, true);
   assert.equal(p.synergy, 1);
   assert.equal(resolveSkillCheck(state(), "drive", check("drive"), { gearStatus: "missing" }).blocked, true);
-  assert.equal(
-    resolveSkillCheck(state(), "drive", check("drive"), { ...opts, method: "take10", safeToTake: true }).blocked,
-    true
-  );
   const fixed = resolveSkillCheck(state(), "drive", check("drive"), {
     ...opts,
     method: "take10",
