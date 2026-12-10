@@ -2189,7 +2189,9 @@ export async function addSelectedToFight() {
 /** The conditions an actor carries, by the names the status list gives them. */
 const lingeringConditions = actor => {
   const known = globalThis.CONFIG?.statusEffects ?? [];
+  // Flat-footed belongs to the fight and goes with it.
   return [...(actor?.statuses ?? [])]
+    .filter(id => id !== "flat-footed")
     .map(id => known.find(status => status.id === id)?.name)
     .filter(Boolean)
     .map(name => game.i18n.localize(name));

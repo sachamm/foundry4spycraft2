@@ -90,7 +90,13 @@ export function focusWithinDialog(element) {
   if (!element?.addEventListener || element.dataset.sc2FocusWithin) return;
   element.dataset.sc2FocusWithin = "true";
   const controls = () =>
-    [...element.querySelectorAll('button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]')].filter(
+    // A fold's summary takes Tab too: without it, Tab from a summary counted as outside the ring and jumped to the
+    // dialog's first field.
+    [
+      ...element.querySelectorAll(
+        'button, input:not([type="hidden"]), select, textarea, a[href], [tabindex], details > summary'
+      )
+    ].filter(
       control =>
         !control.disabled &&
         control.tabIndex >= 0 &&

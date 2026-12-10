@@ -842,6 +842,7 @@ export async function addObjective({ another = false, edit = null } = {}) {
     <label>${loc`Name (state exactly how it is completed)`} <input name="name" value="${esc(edit?.name ?? "")}" /></label>
     <label>${loc`Grade for a custom objective`} <input type="number" name="grade" min="1" max="5" value="${edit?.grade ?? 1}" /></label>
     <label><input type="checkbox" name="critical"${edit?.critical ? " checked" : ""} /> ${loc`Critical objective (failing it causes exposure)`}</label>
+    <p class="hint">${loc`A mission with no critical objective is worth 50 XP less, so mark at least one.`}</p>
     ${edit ? "" : `<label><input type="checkbox" name="another"${another ? " checked" : ""} /> ${loc`Add another after this one`}</label>`}`,
     edit ? loc`Save objective` : loc`Add objective`,
     // A custom objective needs its own words: a blank one would be saved as "Objective".
@@ -1490,7 +1491,7 @@ export async function missionReport({ planned = false, whisper = true } = {}) {
     })
     .join("<br>");
   await say(
-    `<b>${loc`${planned ? "Planned" : "Earned"} mission XP — ${esc(mission.name || "mission")}`}</b> ${loc`(Threat Level ${tl}, Caliber ${mission.caliber})`}<br>${table || "Nothing recorded yet."}<br><b>${loc`Base reward: ${xp.total}`}</b>${xp.warnings.length ? `<br><span class="bad">${xp.warnings.map(esc).join("<br>")}</span>` : ""}<br><br><b>${loc`Per character`}</b> (p.440)<br>${characters}<br><br>${loc`Standing: Reputation ${signed(standing?.reputation ?? 0)} or Net Worth +${money(standing?.netWorth ?? 0)} each. Settle XP from each agent's Classes tab; the dialog is pre-filled from this record.`}`,
+    `<b>${loc`${planned ? "Planned" : "Earned"} mission XP — ${esc(mission.name || "mission")}`}</b> ${loc`(Threat Level ${tl}, Caliber ${mission.caliber})`}<br>${table || "Nothing recorded yet."}<br><b>${loc`Base reward: ${xp.total}`}</b>${xp.warnings.length ? `<br><span class="bad">${xp.warnings.map(esc).join("<br>")}</span>` : ""}<br><br><b>${loc`Per character`}</b> (p.440)<br>${characters}<br><br>${loc`Standing: Reputation ${signed(standing?.reputation ?? 0)} or Net Worth +${money(standing?.netWorth ?? 0)} each.`} ${loc`To settle XP, open each agent's sheet in Edit: Abilities tab, “GC session and resource tools”, Settle mission XP.`}`,
     whisper
   );
   // The earned report of an ended mission is part of settling it: Wrap-up then points on to the next mission.

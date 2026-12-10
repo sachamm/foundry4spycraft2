@@ -365,11 +365,14 @@ export async function checkIncomingDefense(actor, known = {}) {
             CONFIG.SPYCRAFT?.proficiencies?.[key]?.label ?? key
           ])
         },
-      // The rarer circumstances stay folded unless the card already set one of them.
+      // The rarer circumstances stay folded. Those the card already set are counted on the fold's own line, so a
+      // newcomer sees one line and not nine boxes, and nothing set is hidden without a word.
       raw(
-        `<details class="sc2-defense-more"${Object.keys(fields).some(key => known[key] === true) ? " open" : ""}><summary>${loc`Other circumstances`}</summary>${Object.entries(
-          fields
-        )
+        `<details class="sc2-defense-more"><summary>${loc`Other circumstances`}${
+          Object.keys(fields).some(key => known[key] === true)
+            ? ` <span class="hint">(${loc`${Object.keys(fields).filter(key => known[key] === true).length} already set from the attack`})</span>`
+            : ""
+        }</summary>${Object.entries(fields)
           .map(
             ([key, label]) =>
               `<label><input name="${key}" type="checkbox"${known[key] === true ? " checked" : ""} /> ${label}</label>`

@@ -124,9 +124,14 @@ export async function runChatAction(button, run) {
     } else if (result === false && (sentToGC || gcFailed) && (!shared || identified)) {
       // Only an explicit decline passes over this step. A failed or expired query stays available to retry.
       if (gcRefused) declined(gcReason);
-      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
-        notice: true
-      });
+      say(
+        gcReason
+          ? loc`Not done: ${gcReason}`
+          : loc`Not done: the GC did not carry out the request. Ask them, then try again.`,
+        {
+          notice: true
+        }
+      );
     } else if (result === false) say(loc`Not done.`, { notice: true });
     else if (result === null) status?.remove();
     // A step that says how it ended (a Defense sent or not sent) has its own words on the card.
@@ -141,9 +146,14 @@ export async function runChatAction(button, run) {
       // The declined step stays on the card for a second try, but no longer as its next step: the keyboard passes
       // over it and it loses its primary look until the card is redrawn.
       if (gcRefused) declined(gcReason);
-      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
-        notice: true
-      });
+      say(
+        gcReason
+          ? loc`Not done: ${gcReason}`
+          : loc`Not done: the GC did not carry out the request. Ask them, then try again.`,
+        {
+          notice: true
+        }
+      );
     } else if (sentToGC) {
       // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
       // press does not send the GC the same request again.
