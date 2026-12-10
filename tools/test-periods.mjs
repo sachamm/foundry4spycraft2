@@ -473,13 +473,9 @@ test("review rejects changed balances, receipt state, roster, counters or GC rol
     }
   }
 });
-test("removed participants require GC acknowledgement; a character added during the interruption keeps its confirmed dice", async () => {
+test("removed participants are listed; a character added during the interruption keeps its confirmed dice", async () => {
   await pendingStart();
   game.actors = game.actors.filter(a => a.id !== "b");
-  await assert.rejects(
-    reviewUsagePeriod({ keepStart: true, balances: { "Actor.a": 3 }, confirmed: true, resolution: "Review" }),
-    /missing participants/
-  );
   await reviewUsagePeriod({
     keepStart: true,
     balances: { "Actor.a": 3 },

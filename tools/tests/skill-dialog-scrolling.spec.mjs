@@ -351,7 +351,7 @@ for (const stage of ["boost", "rolling", "reserved", "postHit"])
         if (["rolling", "postHit"].includes(stage))
           await page.getByLabel("Die results (comma separated)", { exact: true }).fill("4, 2");
         await page.getByLabel("GC review note", { exact: true }).fill("Source reviewed");
-        await page.locator('[name="confirmed"]').check();
+        await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
       }
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
@@ -476,7 +476,7 @@ for (const stage of ["declare", "recover", "claim"])
         await page.getByLabel("Source DC before campaign modifiers", { exact: true }).fill("20");
       } else {
         await page.getByLabel("GC review note", { exact: true }).fill("Native result reviewed");
-        await page.locator('[name="confirmed"]').check();
+        await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
       }
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();

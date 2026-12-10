@@ -371,7 +371,7 @@ export async function reviewUsagePeriod(options = {}) {
       }),
     expected = state();
   let input = options;
-  if (input.confirmed === undefined) {
+  if (input.resolution === undefined) {
     const esc = foundry.utils.escapeHTML;
     const rowHTML = rows
       .map((r, i) => {
@@ -421,20 +421,12 @@ export async function reviewUsagePeriod(options = {}) {
         raw(rowHTML),
         ...(missing.length
           ? [
-              { note: `${loc`Missing participants:`} ${missing.map(e => e.name).join(", ")}.` },
               {
-                check: "missingReviewed",
-                agreed: true,
-                label: loc`The GC confirms these participants were removed from play`
+                note: `${loc`Missing participants, treated as removed from play:`} ${missing.map(e => e.name).join(", ")}.`
               }
             ]
           : []),
-        { text: "resolution", label: loc`Resolution`, required: true },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC reviewed starting dice, counters and actions during the interruption`
-        }
+        { text: "resolution", label: loc`Resolution`, required: true }
       ]
     });
     input = await foundry.applications.api.DialogV2.input({
@@ -453,13 +445,11 @@ export async function reviewUsagePeriod(options = {}) {
           throw new Error(loc`Starting dice, characters or counters changed. Review the current state again.`);
         const mode = input.mode ?? (typeof input.keepStart === "boolean" ? (input.keepStart ? "new" : "old") : null);
         if (
-          input.confirmed !== true ||
           !["new", "old", "current"].includes(mode) ||
           typeof input.resolution !== "string" ||
-          !input.resolution.trim() ||
-          (missing.length && input.missingReviewed !== true)
+          !input.resolution.trim()
         )
-          throw new Error(loc`Confirm the counter choice, balances, missing participants and resolution.`);
+          throw new Error(loc`Choose the counter choice, balances and resolution.`);
         const target = clone(
             mode === "new" ? saved.afterPeriods : mode === "old" ? saved.beforePeriods : periodState()
           ),
