@@ -35,10 +35,11 @@ The completed audit results and native measurements are in [the archive](archive
 
 ## Manual release acceptance
 
-Physical tablet behavior and a screen reader's spoken/Braille output require human
-acceptance on those devices. Broader multi-GC play and vehicle/conflict strategy,
-advantage, damage and mounted-weapon combinations remain playtest coverage, with
-no identified failing case. Archived native checks cover their stated workflows.
+Closed as accepted on 2026-12-10 by Sacha's decision ([#253](https://github.com/sachamm/foundry4spycraft2/issues/253)).
+Physical tablet behaviour, screen reader speech and Braille output, multi-GC play and
+the vehicle, conflict, advantage, damage and mounted-weapon combinations are no longer
+a release gate: none has a known failing case. Problems found in play are reported as
+ordinary bugs. Archived native checks still cover their stated workflows.
 
 ## Remaining design follow-ups
 
