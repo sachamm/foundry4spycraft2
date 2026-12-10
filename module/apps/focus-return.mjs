@@ -332,7 +332,9 @@ export function installFocusReturn(doc = globalThis.document) {
     const dialog = event.target?.closest?.(".application.dialog, dialog");
     if (!dialog?.querySelector?.(".spycraft2-roll-options")) return false;
     return event.type === "keydown"
-      ? event.key === "Enter" && !event.target.matches?.("textarea, button:not([data-action='ok'])")
+      ? (event.key === "Enter" && !event.target.matches?.("textarea, button:not([data-action='ok'])")) ||
+          // Space on the dialog's own button sends it too.
+          (event.key === " " && !!event.target.matches?.('[data-action="ok"]'))
       : !!event.target.closest?.('[data-action="ok"]');
   };
   const note = event => {
