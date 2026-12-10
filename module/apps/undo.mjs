@@ -976,7 +976,7 @@ export async function reviewLegacyGCRefund(message, input = {}) {
     initial.gcDiceRefundReview?.state === "submitting"
       ? initial.gcDiceRefundReview.session
       : String(readSetting("usagePeriods", {})?.session ?? "initial");
-  if (initial.gcDiceRefundReview?.state !== "submitting" && input.confirmed !== true) {
+  if (initial.gcDiceRefundReview?.state !== "submitting" && !Object.hasOwn(input ?? {}, "outcome")) {
     input = await systemDialog.input({
       window: { title: loc`Review old GC refund` },
       rejectClose: false,
@@ -988,8 +988,7 @@ export async function reviewLegacyGCRefund(message, input = {}) {
         raw(
           `<label>${loc`Original payment`} <select name="outcome"><option value="earlier">${loc`Earlier session; do not credit this pool`}</option><option value="current">${loc`Current session; return the dice`}</option></select></label>`
         ),
-        { text: "note", label: loc`GC review note`, required: true },
-        { check: "confirmed", label: loc`The GC checked the original payment and session`, agreed: true }
+        { text: "note", label: loc`GC review note`, required: true }
       ])
     });
   }
@@ -1009,12 +1008,8 @@ export async function reviewLegacyGCRefund(message, input = {}) {
         throw Error(loc`The old refund changed during review. Review the current note again.`);
       let intent = current.gcDiceRefundReview;
       if (intent?.state !== "submitting") {
-        if (
-          input.confirmed !== true ||
-          !["current", "earlier"].includes(input.outcome) ||
-          !String(input.note ?? "").trim()
-        )
-          throw Error(loc`Confirm the original session and give the GC's refund review note.`);
+        if (!["current", "earlier"].includes(input.outcome) || !String(input.note ?? "").trim())
+          throw Error(loc`Choose the original session and give the GC's refund review note.`);
         intent = {
           version: 1,
           state: "submitting",

@@ -63,10 +63,9 @@ export function sceneDispositionState(record, { scene, worldTime, actingActorUui
 
 /** One successfully applied source contributes one degree; repeated source IDs cannot replay it. */
 export function sceneDispositionChange(record, input) {
-  const { id, scene, worldTime, actingActorUuid, sourceKey, source, direction, confirmed, reviewerId } = input;
+  const { id, scene, worldTime, actingActorUuid, sourceKey, source, direction, reviewerId } = input;
   const rows = entriesOf(record);
   if (
-    confirmed !== true ||
     typeof id !== "string" ||
     !id ||
     rows.some(row => row.id === id) ||
@@ -80,7 +79,7 @@ export function sceneDispositionChange(record, input) {
     typeof reviewerId !== "string" ||
     !reviewerId
   )
-    throw new Refusal(loc`Confirm the successful source, affected character, direction and GC reviewer.`);
+    throw new Refusal(loc`Enter the successful source, affected character, direction and GC reviewer.`);
   if (
     rows.some(
       row => row.scene === scene && row.sourceKey === sourceKey.trim() && row.actingActorUuid === actingActorUuid
@@ -112,10 +111,10 @@ export function sceneDispositionChange(record, input) {
   };
 }
 
-export function endSceneDispositionSource(record, { id, scene, worldTime, confirmed } = {}) {
+export function endSceneDispositionSource(record, { id, scene, worldTime } = {}) {
   const state = sceneDispositionState(record, { scene, worldTime });
-  if (confirmed !== true || !state.active.some(row => row.id === id))
-    throw new Refusal(loc`Confirm an active disposition source to end early.`);
+  if (!state.active.some(row => row.id === id))
+    throw new Refusal(loc`Choose an active disposition source to end early.`);
   return {
     version: 1,
     entries: entriesOf(record).map(row => (row.id === id ? { ...row, ended: true } : structuredClone(row)))

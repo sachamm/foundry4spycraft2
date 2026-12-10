@@ -18,7 +18,7 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
     }));
   if (!levels.length) throw Error(loc`Add a career level before reviewing skill-cost history.`);
   let input = options;
-  if (input.confirmed !== true)
+  if (!Object.hasOwn(input, "policy"))
     input = await systemDialog.input({
       window: { title: loc`${characterName(actor)}: skill-cost history` },
       position: { width: 620 },
@@ -50,14 +50,7 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
           ),
           raw(`
     `),
-          raw(`<label>${loc`Source or review note`} <input name="note" type="text" required /></label>`),
-          raw(`
-    `),
-          {
-            check: "confirmed",
-            label: loc`The GC confirms these purchase-time rules from the character's history`,
-            agreed: true
-          }
+          raw(`<label>${loc`Source or review note`} <input name="note" type="text" required /></label>`)
         ]
       })
     });
@@ -72,14 +65,8 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
     )
       throw Error(loc`The character or skill-purchase history changed during review. Reopen it.`);
     const level = Number(input.level);
-    if (
-      !Number.isSafeInteger(level) ||
-      level < 1 ||
-      level > before.length ||
-      !["normal", "all"].includes(input.policy) ||
-      input.confirmed !== true
-    )
-      throw Error(loc`Choose a career level and confirm its historical skill-cost rules.`);
+    if (!Number.isSafeInteger(level) || level < 1 || level > before.length || !["normal", "all"].includes(input.policy))
+      throw Error(loc`Choose a career level and its historical skill-cost rules.`);
     const record = skillPurchasePolicyRecord(
         level,
         { allSkillsClass: input.policy === "all" ? 1 : 0 },

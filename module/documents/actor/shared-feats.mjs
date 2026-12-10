@@ -244,7 +244,7 @@ export async function recoverShare(source, ability, input, ask) {
   if (input.grantId && input.grantId !== initial.id)
     throw Error(loc`Review the shared-feat selection on its current source card.`);
   if (!pending(initial)) return initial;
-  if (input.confirmed !== true) {
+  if (!Object.hasOwn(input, "action")) {
     input = await ask({
       window: { title: loc`Review shared-feat grants` },
       rejectClose: false,
@@ -261,12 +261,7 @@ export async function recoverShare(source, ability, input, ask) {
             ["finish", loc`Complete undelivered grants`, loc`Only grants confirmed never delivered are completed.`]
           ]
         },
-        { text: "note", label: loc`GC review note`, required: true },
-        {
-          check: "confirmed",
-          label: loc`The original action has stopped and the GC checked recipient history`,
-          agreed: true
-        }
+        { text: "note", label: loc`GC review note`, required: true }
       ])
     });
   }
@@ -278,7 +273,6 @@ export async function recoverShare(source, ability, input, ask) {
       let claim = current(source, ability);
       if (
         !sameValues(claim, initial) ||
-        input.confirmed !== true ||
         !["consume", "finish"].includes(input.action) ||
         !String(input.note ?? "").trim()
       )

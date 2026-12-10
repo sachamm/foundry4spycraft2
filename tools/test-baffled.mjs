@@ -158,9 +158,8 @@ test("references deduplicate completed events and reject source reuse; concurren
   assert.equal(b.statuses.has("baffled"), true);
   assert.equal(b.statuses.has("incompetent"), false);
 });
-test("unconfirmed/invalid events never mutate; a stale dialog cannot affect replacement sources", async () => {
+test("invalid events never mutate; a stale dialog cannot affect replacement sources", async () => {
   const a = actor();
-  assert.equal(await applyBaffled(a, { ...event(), confirmed: false }), null);
   for (const id of ["", "a.b", "constructor", "__proto__"])
     await assert.rejects(applyBaffled(a, event(id)), /reference/);
   assert.equal(a.calls.length, 0);

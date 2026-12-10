@@ -182,9 +182,8 @@ test("duplicate event references cannot add another grade or resurrect an ended 
   assert.equal(state(a).grade, 0);
   await assert.rejects(applyShaken(a, event("event", 3)), /another event/);
 });
-test("unconfirmed, malformed, unsafe and missing-source applications never create a condition", async () => {
+test("malformed, unsafe and missing-source applications never create a condition", async () => {
   for (const patch of [
-    { confirmed: false },
     { id: "__proto__" },
     { id: "bad.id" },
     { grade: 0 },
@@ -195,8 +194,7 @@ test("unconfirmed, malformed, unsafe and missing-source applications never creat
     { source: "x".repeat(501) }
   ]) {
     const a = actor();
-    if (patch.confirmed === false) assert.equal(await applyShaken(a, { ...event(), ...patch }), null);
-    else await assert.rejects(applyShaken(a, { ...event(), ...patch }));
+    await assert.rejects(applyShaken(a, { ...event(), ...patch }));
     assert.equal(a.effects.length, 0);
   }
   const a = actor(),

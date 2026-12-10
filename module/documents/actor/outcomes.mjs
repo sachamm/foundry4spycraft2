@@ -726,7 +726,7 @@ export const ActorOutcomes = Base =>
         if (check.damageSave && succeeded !== check.effectiveTotal >= check.damageSave.dc)
           return refuseStep(loc`The confirmed outcome must match this damage save’s final result and logged DC.`);
         if (options.campaignDC) {
-          const planned = campaignSkillDCPlan(check, { baseDC: options.campaignDC.baseDC, confirmed: true });
+          const planned = campaignSkillDCPlan(check, { baseDC: options.campaignDC.baseDC });
           if (
             JSON.stringify(planned) !== JSON.stringify(options.campaignDC) ||
             planned.succeeded !== succeeded ||

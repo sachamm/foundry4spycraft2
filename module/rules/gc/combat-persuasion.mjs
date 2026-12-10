@@ -64,6 +64,6 @@ export function combatPersuasionResult(claim, binding, check, { actorUuid, comba
     throw new Refusal(loc`Choose this attempt's Impress/Persuasion check from this combat.`);
   const result = persuadeToJoin(claim.grade, check.effectiveTotal, { triumph: check.effectiveTotal >= 75 });
   if (result.dc === null || !check.campaignSkillDCPolicy) return result;
-  const campaignDC = campaignSkillDCPlan(check, { baseDC: result.dc, confirmed: true });
+  const campaignDC = campaignSkillDCPlan(check, { baseDC: result.dc });
   return { ...result, dc: campaignDC.dc, success: campaignDC.succeeded, campaignDC };
 }
