@@ -31,7 +31,7 @@ export function getBaffledReview(actor) {
       ? stored
       : (local ?? stored ?? {});
 }
-export function baffledApplicationPlan(current, expected, { id, source, confirmed }, history = {}, at = 0) {
+export function baffledApplicationPlan(current, expected, { id, source }, history = {}, at = 0) {
   if (
     typeof id !== "string" ||
     !/^[A-Za-z0-9_-]{1,80}$/.test(id) ||
@@ -39,10 +39,9 @@ export function baffledApplicationPlan(current, expected, { id, source, confirme
     typeof source !== "string" ||
     !source.trim() ||
     source.length > 500 ||
-    confirmed !== true ||
     !Number.isFinite(at)
   )
-    throw new Refusal(loc`Confirm a new Baffled event with its unique reference and source.`);
+    throw new Refusal(loc`Enter a new Baffled event with its unique reference and source.`);
   const previous = Object.hasOwn(history, id) ? history[id] : null;
   if (previous) {
     if (previous.source !== source.trim())

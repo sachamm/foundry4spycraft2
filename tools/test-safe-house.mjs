@@ -69,7 +69,7 @@ test("all eight eligible Lifestyle tiers produce exactly Lifestyle minus two and
   s.activeFeatNames = [];
   assert.equal(safeHouseSource(s), null);
 });
-test("city threshold is exactly10000 and strict scene-opening/location declarations are required without inventing a nearby house outside qualifying cities", () => {
+test("city threshold is exactly10000 and a strict scene-opening declaration is required without inventing a nearby house outside qualifying cities", () => {
   for (const population of [0, 1, 9999, 10000, 10001]) {
     const p = safeHouseDeclarationPlan(source(), { ...input, population });
     assert.equal(p.record.route, population >= 10000 ? "withinTenMiles" : "nearestCity");
@@ -77,7 +77,6 @@ test("city threshold is exactly10000 and strict scene-opening/location declarati
   for (const patch of [
     { atSceneStartConfirmed: false },
     { atSceneStartConfirmed: "true" },
-    { locationConfirmed: 1 },
     { currentLocation: "" },
     { population: -1 },
     { population: 1.5 },
@@ -314,7 +313,7 @@ test("stale placement or ownership changes are rejected and an erroneous declara
   };
   await assert.rejects(a.placeSafeHouse(r.id), /changed/);
   dialogHook = null;
-  await assert.rejects(a.correctSafeHouseRecord(r.id, { confirmed: false, reason: "Wrong location" }), /Confirm/);
+  await assert.rejects(a.correctSafeHouseRecord(r.id, { reason: " " }), /Explain/);
   await a.correctSafeHouseRecord(r.id, { confirmed: true, reason: "Synthetic erroneous declaration reviewed" });
   assert.equal(Object.keys(a.system.safeHouses).length, 0);
   assert.equal(a.flags.spycraft2.safeHouseCorrections.length, 1);

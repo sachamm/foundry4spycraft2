@@ -14,15 +14,12 @@ export function safeHouseSource(system) {
 /** p.209: declaration facts; the GC supplies the exact location in the following placement step. */
 export function safeHouseDeclarationPlan(
   system,
-  { atSceneStartConfirmed = false, locationConfirmed = false, currentLocation = "", population } = {}
+  { atSceneStartConfirmed = false, currentLocation = "", population } = {}
 ) {
   const source = safeHouseSource(system);
   if (!source)
     throw new Refusal(loc`An active Safe House feat, Lifestyle 3+ and an active Tradecraft selection are required.`);
-  if (atSceneStartConfirmed !== true || locationConfirmed !== true)
-    throw new Refusal(
-      loc`Confirm this is the scene-opening declaration and the GC-confirmed current location and population.`
-    );
+  if (atSceneStartConfirmed !== true) throw new Refusal(loc`Confirm this is the scene-opening declaration.`);
   if (!text(currentLocation) || !Number.isSafeInteger(population) || population < 0)
     throw new Refusal(loc`Record the current location and its whole-number city population (0 outside a city).`);
   const records = Object.entries(system.safeHouses ?? {}),

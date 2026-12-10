@@ -15,30 +15,22 @@ test("campaign DC resolution applies Cakewalk's own floor and Medicine adjustmen
     [12, 10],
     [8, 8]
   ])
-    assert.equal(campaignSkillDCPlan(check({ skillDC: -5, skillDCMinimum: 10 }), { baseDC, confirmed: true }).dc, dc);
-  assert.equal(campaignSkillDCPlan(check({ skillDC: 5, medicineDC: 5 }), { baseDC: 15, confirmed: true }).dc, 25);
-  assert.equal(
-    campaignSkillDCPlan(check({ skillDC: 5, medicineDC: 5 }, "athletics"), { baseDC: 15, confirmed: true }).dc,
-    20
-  );
-  assert.equal(campaignSkillDCPlan(check({ medicineDC: -5 }), { baseDC: 20, confirmed: true }).succeeded, true);
-  assert.equal(
-    campaignSkillDCPlan(check({ medicineDC: -5 }, "medicine", 14), { baseDC: 20, confirmed: true }).succeeded,
-    false
-  );
+    assert.equal(campaignSkillDCPlan(check({ skillDC: -5, skillDCMinimum: 10 }), { baseDC }).dc, dc);
+  assert.equal(campaignSkillDCPlan(check({ skillDC: 5, medicineDC: 5 }), { baseDC: 15 }).dc, 25);
+  assert.equal(campaignSkillDCPlan(check({ skillDC: 5, medicineDC: 5 }, "athletics"), { baseDC: 15 }).dc, 20);
+  assert.equal(campaignSkillDCPlan(check({ medicineDC: -5 }), { baseDC: 20 }).succeeded, true);
+  assert.equal(campaignSkillDCPlan(check({ medicineDC: -5 }, "medicine", 14), { baseDC: 20 }).succeeded, false);
   assert.equal(campaignSkillDCPolicy({}), null);
 });
 
 test("source DC must be explicitly confirmed and recorded modifiers and results must remain valid", () => {
   const c = check({ skillDC: 5 });
-  for (const baseDC of [NaN, Infinity, -1, 1.5, "20"])
-    assert.throws(() => campaignSkillDCPlan(c, { baseDC, confirmed: true }));
-  assert.throws(() => campaignSkillDCPlan(c, { baseDC: 20 }));
+  for (const baseDC of [NaN, Infinity, -1, 1.5, "20"]) assert.throws(() => campaignSkillDCPlan(c, { baseDC }));
   for (const extra of [
     { superseded: true },
     { checkKind: "attack" },
     { effectiveTotal: NaN },
     { campaignSkillDCPolicy: null }
   ])
-    assert.throws(() => campaignSkillDCPlan({ ...c, ...extra }, { baseDC: 20, confirmed: true }));
+    assert.throws(() => campaignSkillDCPlan({ ...c, ...extra }, { baseDC: 20 }));
 });

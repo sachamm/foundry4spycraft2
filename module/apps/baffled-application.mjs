@@ -55,17 +55,11 @@ export async function applyBaffled(actor, options = {}) {
           note: loc`A second application replaces Baffled with Incompetent (p.340). Use the state controls to correct or end an existing condition.`
         },
         raw(`<label>${loc`Event reference`} <input name="id" type="text" /></label>`),
-        raw(`<label>${loc`Source`} <input name="source" type="text" /></label>`),
-        {
-          check: "confirmed",
-          label: loc`The GC confirms this new Baffled effect applies after any resistance save`,
-          agreed: true
-        }
+        raw(`<label>${loc`Source`} <input name="source" type="text" /></label>`)
       ])
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) return null;
   return queueResources([actor], async () => {
     if (!actor.isOwner) throw new Error(loc`Ownership changed.`);
     if (getBaffledReview(actor).needsReview)

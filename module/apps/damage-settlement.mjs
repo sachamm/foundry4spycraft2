@@ -128,7 +128,6 @@ export async function settlePendingDamageSave(actor, options = {}) {
           id: plan.applicationId,
           grade: plan.grade,
           source: "Stress damage: " + current.source,
-          confirmed: true,
           selfInflicted: plan.selfInflicted
         });
       if (plan.unconscious && !actor.statuses?.has("unconscious")) {

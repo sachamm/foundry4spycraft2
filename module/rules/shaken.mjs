@@ -188,7 +188,7 @@ export function shakenApplicationSnapshot(actor) {
 export function shakenApplicationPlan(
   current,
   expected,
-  { id, grade, source, confirmed, selfInflicted } = {},
+  { id, grade, source, selfInflicted } = {},
   history = {},
   at = 0
 ) {
@@ -200,10 +200,9 @@ export function shakenApplicationPlan(
     typeof source !== "string" ||
     !source.trim() ||
     source.length > 500 ||
-    confirmed !== true ||
     !Number.isFinite(at)
   )
-    throw new Refusal(loc`Confirm a new Shaken event with its unique reference, source and grade I–IV.`);
+    throw new Refusal(loc`Enter a new Shaken event with its unique reference, source and grade I–IV.`);
   if (selfInflicted !== undefined && typeof selfInflicted !== "boolean")
     throw new Refusal(loc`Declare whether this new source is caused by the character’s own action.`);
   const previous = Object.hasOwn(history, id) ? history[id] : null;

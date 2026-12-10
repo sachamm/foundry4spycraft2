@@ -26,7 +26,6 @@ export async function useSafeHouse(actor, options = {}) {
       fields: [
         { text: "currentLocation", label: loc`Current location`, maxlength: 200 },
         { number: "population", label: loc`Current city population (0 outside a city)`, min: "0", step: "1" },
-        { check: "locationConfirmed", agreed: true, label: loc`The GC confirms this location and population` },
         { check: "atSceneStartConfirmed", label: loc`This is the declaration at the start of this scene` },
         {
           note: loc`In a city of 10,000+, the house is within 10 miles; else the GC puts it in the nearest such city. Home quality: Lifestyle −2. Houses are lost at mission end.`
@@ -177,24 +176,14 @@ export async function correctSafeHouseRecord(actor, id, options = {}) {
           {
             note: loc`This archives an erroneous declaration. It does not refund mission or scene uses; review the counters separately if needed.`
           },
-          { text: "reason", label: loc`Reason`, maxlength: 1000, required: true },
-          {
-            check: "confirmed",
-            label: loc`The GC confirms this declaration is erroneous and should be archived`,
-            agreed: true
-          }
+          { text: "reason", label: loc`Reason`, maxlength: 1000, required: true }
         ]
       })
     });
     if (!input) return null;
   }
-  if (
-    input.confirmed !== true ||
-    typeof input.reason !== "string" ||
-    !input.reason.trim() ||
-    input.reason.length > 1000
-  )
-    throw new Error(loc`Confirm the erroneous declaration and explain the correction.`);
+  if (typeof input.reason !== "string" || !input.reason.trim() || input.reason.length > 1000)
+    throw new Error(loc`Explain the correction to the erroneous declaration.`);
   return queueResources([actor], async () => {
     if (
       !game.user?.isGM ||

@@ -13,12 +13,12 @@ export function campaignSkillDCPolicy(effects = {}) {
   };
 }
 
-export function campaignSkillDCPlan(check, { baseDC, confirmed = false } = {}) {
+export function campaignSkillDCPlan(check, { baseDC } = {}) {
   const policy = check.campaignSkillDCPolicy;
   if (check.checkKind !== "skill" || check.superseded || !policy || policy.version !== 1)
     throw new Refusal(loc`Choose an original skill check with its campaign DC policy.`);
-  if (confirmed !== true || !Number.isSafeInteger(baseDC) || baseDC < 0 || !Number.isFinite(check.effectiveTotal))
-    throw new Refusal(loc`Confirm the source's whole base DC and this check's final result.`);
+  if (!Number.isSafeInteger(baseDC) || baseDC < 0 || !Number.isFinite(check.effectiveTotal))
+    throw new Refusal(loc`Enter the source's whole base DC; the check needs a final result.`);
   const dc = skillDCFromPolicy(baseDC, policy, check.skillKey);
   return {
     version: 1,

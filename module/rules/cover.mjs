@@ -21,7 +21,6 @@ export function coverPlan({
   attackerWeapon = null,
   precisionAttackerSystem = null,
   humanShieldDefense = 0,
-  humanShieldConfirmed = false,
   distanceFeet,
   opponentConfirmed = false,
   defenderSystem = null,
@@ -83,21 +82,18 @@ export function coverPlan({
   if (
     !Number.isSafeInteger(humanShieldDefense) ||
     humanShieldDefense < 0 ||
-    humanShieldDefense > Math.min(listedDefenseBonus, 2 * personalCover) ||
-    typeof humanShieldConfirmed !== "boolean"
+    humanShieldDefense > Math.min(listedDefenseBonus, 2 * personalCover)
   )
     throw new Refusal(
       loc`Review the remaining human-shield Defense component after grade reductions; it cannot exceed personal or total remaining cover Defense.`
     );
-  if (humanShieldDefense > 0 && !humanShieldConfirmed)
-    throw new Refusal(loc`The GC must confirm the remaining human-shield Defense component after grade reductions.`);
   const humanShieldEffective = safeAttack ? Math.floor(humanShieldDefense / 2) : humanShieldDefense,
     safeAttackReduction = humanShieldDefense - humanShieldEffective;
   return {
     ...(terrainCover ? { terrainCover } : {}),
     humanShieldDefense,
     humanShieldEffective,
-    humanShieldConfirmed,
+    humanShieldConfirmed: true,
     safeAttack,
     safeAttackReduction,
     listedDefenseBonus,

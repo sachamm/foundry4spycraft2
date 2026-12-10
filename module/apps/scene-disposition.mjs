@@ -34,7 +34,7 @@ export async function manageSceneDisposition(actor, options = {}) {
     state = sceneDispositionState(start.record, start),
     id = foundry.utils.randomID();
   let input = options;
-  if (input.confirmed !== true) {
+  if (!Object.keys(input).length) {
     input = await systemDialog.input({
       window: { title: loc`${characterName(actor)}: scene disposition effects` },
       position: { width: 620 },
@@ -96,12 +96,7 @@ export async function manageSceneDisposition(actor, options = {}) {
               .join("")
           ),
           raw(`</select></label>
-      `),
-          {
-            check: "confirmed",
-            label: loc`The GC confirms this source succeeded and its direction and duration apply, or confirms its early end`,
-            agreed: true
-          }
+      `)
         ]
       })
     });
@@ -122,8 +117,7 @@ export async function manageSceneDisposition(actor, options = {}) {
       record = endSceneDispositionSource(current.record, {
         id: input.endId,
         scene,
-        worldTime: current.worldTime,
-        confirmed: input.confirmed
+        worldTime: current.worldTime
       });
     else if (input.action === "record" || input.action === undefined) {
       if (!candidates().some(a => a.uuid === input.actingActorUuid))
