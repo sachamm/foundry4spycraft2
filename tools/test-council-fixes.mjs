@@ -909,4 +909,5 @@ test("a skill with named focuses keeps the focus choice on the dialog's first vi
 test("a tool used from the console search keeps the focus", async () => {
   const source = await readFile(new URL("../module/apps/tool-search.mjs", import.meta.url), "utf8");
   assert.match(source, /used\.focus\?\.\(\{ preventScroll: true \}\)/);
+  assert.match(source, /active === root\.ownerDocument\.body/);
 });

@@ -198,7 +198,12 @@ export async function runChatAction(button, run) {
     };
     recover();
     // The card is often redrawn a moment after its step ends, which drops the focus again: look once more then.
-    if (focused && typeof setTimeout === "function") for (const wait of [150, 600]) setTimeout(recover, wait);
+    // A press anywhere in between is the user's own choice of place, and ends the looking.
+    if (focused && typeof setTimeout === "function") {
+      let chosen = false;
+      doc.addEventListener?.("pointerdown", () => (chosen = true), { once: true, capture: true });
+      for (const wait of [150, 600]) setTimeout(() => chosen || recover(), wait);
+    }
   }
 }
 
