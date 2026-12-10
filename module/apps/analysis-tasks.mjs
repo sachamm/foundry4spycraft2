@@ -107,7 +107,7 @@ export async function settleAnalysisTask(a, id, message, options = {}) {
     clearForWork(a);
     if (!same(current(a, id), expectedTask) || !same(message.flags?.spycraft2, expectedCheck))
       throw new Error(loc`The task or Challenge card changed before settlement.`);
-    const decision = analysisTaskSettlementDecision(expectedCheck, options),
+    const decision = analysisTaskSettlementDecision(expectedCheck),
       after = await taskAfter(a, id, decision, message, options, game.time?.worldTime ?? 0),
       key = foundry.utils.randomID(),
       marker = {
@@ -304,11 +304,6 @@ export async function manageAnalysisTasks(a, options = {}) {
           raw(`</fieldset><fieldset><legend>`),
           raw(loc`Settle Challenge or fail an expired task`),
           raw(`</legend>`),
-          {
-            check: "deadlineElapsedConfirmed",
-            label: loc`The GC confirms the deadline elapsed and no timely Challenge remains to settle`,
-            agreed: true
-          },
           raw(
             `<label>${loc`Task`}<select name="taskId">${tasks
               .filter(([, t]) => t.status === "active")
@@ -318,16 +313,6 @@ export async function manageAnalysisTasks(a, options = {}) {
           raw(
             `<label>${loc`Logged check`}<select name="messageUuid">${messages.map(m => `<option value="${esc(m.uuid)}">${esc(m.flags.spycraft2.checkId)} — ${esc(m.flags.spycraft2.effectiveTotal)} (${esc(m.id)})</option>`).join("")}</select></label>`
           ),
-          {
-            check: "errorActivationDeclinedConfirmed",
-            label: loc`The GC confirms opponents declined to activate this error (only when no critical failure was activated)`,
-            agreed: true
-          },
-          {
-            check: "sourceEffectsResolved",
-            label: loc`The GC finished activation decisions and all other Challenge effects`,
-            agreed: true
-          },
           raw(`</fieldset>`),
           review && {
             fieldset: loc`Interrupted update`,
@@ -380,15 +365,14 @@ export async function manageAnalysisTasks(a, options = {}) {
     return prepareAnalysisTaskPressure(a, input.taskId, await fromUuid(input.messageUuid), input);
   if (input.action === "pressureApplyStress")
     return applyAnalysisTaskPressureStress(a, input.taskId, await fromUuid(input.messageUuid), input);
-  if (input.action === "expire")
-    return expireAnalysisTask(a, input.taskId, { confirmed: input.deadlineElapsedConfirmed });
+  if (input.action === "expire") return expireAnalysisTask(a, input.taskId);
   if (input.action === "settle") return settleAnalysisTask(a, input.taskId, await fromUuid(input.messageUuid), input);
   if (["reviewKeep", "reviewUndo"].includes(input.action))
     return reviewAnalysisTaskSettlement(a, { ...input, keep: input.action === "reviewKeep" });
   throw new Error(loc`Choose a supported task action.`);
 }
 
-export async function expireAnalysisTask(a, id, { confirmed = false } = {}) {
+export async function expireAnalysisTask(a, id) {
   gc(a);
   clearForWork(a);
   const before = copy(current(a, id));
@@ -396,7 +380,7 @@ export async function expireAnalysisTask(a, id, { confirmed = false } = {}) {
     gc(a);
     clearForWork(a);
     if (!same(current(a, id), before)) throw new Error(loc`The task changed while preparing its deadline result.`);
-    const after = expireAnalysisTaskPlan(a.system, id, { at: game.time?.worldTime ?? null, confirmed });
+    const after = expireAnalysisTaskPlan(a.system, id, { at: game.time?.worldTime ?? null });
     const pending = game.messages?.contents?.some(m => {
       const c = m.flags?.spycraft2;
       return (
@@ -462,7 +446,7 @@ async function taskAfter(a, id, check, message, options, at) {
   return result.task;
 }
 function pressureParent(a, id, message, options) {
-  const check = analysisTaskSettlementDecision(message?.flags?.spycraft2, options),
+  const check = analysisTaskSettlementDecision(message?.flags?.spycraft2),
     task = current(a, id);
   if (!check || check.successConfirmed !== false) throw new Error(loc`Choose the task’s failed pressure check.`);
   validateAnalysisTaskReceipt(a.system, check.analysisTask, {

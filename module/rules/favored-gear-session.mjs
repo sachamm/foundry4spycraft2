@@ -142,7 +142,7 @@ export function favoredGearSessionPlan(system, items, { id, actorUuid, missionCa
 export function favoredGearLevelChoicePlan(
   system,
   items,
-  { id, actorUuid, missionCaliber, careerDie, note, confirmed = false, emptyStartConfirmed = false, userId } = {}
+  { id, actorUuid, missionCaliber, careerDie, note, confirmed = false, userId } = {}
 ) {
   const level = system.level,
     saved = current(system),
@@ -202,14 +202,9 @@ export function favoredGearLevelChoicePlan(
     );
   if (
     !saved &&
-    (reset?.session !== epoch(system, "session") ||
-      reset?.actorUuid !== actorUuid ||
-      reset.favoredGearPending === true ||
-      emptyStartConfirmed !== true)
+    (reset?.session !== epoch(system, "session") || reset?.actorUuid !== actorUuid || reset.favoredGearPending === true)
   )
-    throw new Refusal(
-      loc`The GC must verify the session-start record and confirm that no favored items were held then.`
-    );
+    throw new Refusal(loc`The GC must verify the session-start record before recording new-level favored items.`);
   if (
     ![4, 6, 8, 10, 12].includes(careerDie) ||
     !Number.isSafeInteger(system.actionDice?.value) ||

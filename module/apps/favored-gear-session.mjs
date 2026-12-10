@@ -63,11 +63,6 @@ export async function recordFavoredGearLevelChoices(actor, options = {}) {
           raw(`<ul>`),
           raw(rows.map(row => `<li>${esc(row.name)} — ${loc`Caliber ${row.caliber}`}</li>`).join("")),
           raw(`</ul>`),
-          raw(
-            !record(actor)
-              ? `<label><input data-sc2-agreed name="emptyStartConfirmed" type="checkbox" /> ${loc`The GC checked the session-start record: no favored items were held at that time`}</label>`
-              : ""
-          ),
           { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
           {
             check: "confirmed",
@@ -231,12 +226,7 @@ export async function reviewFavoredGearSession(actor, options = {}) {
                 )
             ]
           })),
-          { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
-          {
-            check: "confirmed",
-            label: loc`The GC confirms these balances and each item's access history`,
-            agreed: true
-          }
+          { text: "note", label: loc`GC review note`, maxlength: 500, required: true }
         ]
       })
     });
@@ -248,7 +238,6 @@ export async function reviewFavoredGearSession(actor, options = {}) {
       remaining: numeric(input[`remaining_${i}`])
     }));
   }
-  if (input.confirmed !== true) throw Error(loc`The GC must confirm the Favored Gear history.`);
   const careerLevel = numeric(input.careerLevel),
     careerDie = CONFIG.SPYCRAFT.tables.levels[careerLevel]?.actionDie;
   if (!Number.isSafeInteger(careerLevel) || careerLevel < 1 || careerLevel > 20)
@@ -417,13 +406,13 @@ export async function settleFavoredGearSession(actor, options = {}) {
           raw(
             options.fresh === true
               ? ""
-              : `<label><input data-sc2-agreed name="firstSettlementConfirmed" type="checkbox" /> ${loc`The GC confirms these Favored Gear adjustments have not already been handled this session`}</label><p class="hint">${loc`If already handled manually, cancel and have the GC review the dice and access history before recording another settlement.`}</p>`
+              : `<p class="hint">${loc`If already handled manually, cancel and have the GC review the dice and access history before recording another settlement.`}</p>`
           )
         ]
       })
     });
     if (!input) return null;
-    if (options.fresh !== true && (!game.user?.isGM || input.firstSettlementConfirmed !== true))
+    if (options.fresh !== true && !game.user?.isGM)
       throw Error(loc`The GC must review unknown Favored Gear history before adding or discarding dice.`);
     input.choices = Object.fromEntries(rows.map((row, i) => [row.itemUuid, input[`choice_${i}`]]));
   }
