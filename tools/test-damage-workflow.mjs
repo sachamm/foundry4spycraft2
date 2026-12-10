@@ -2960,11 +2960,7 @@ test("missing, unreviewed or inappropriate assistance changes no conditions", as
     benefitRecipients: [ally.uuid],
     benefitRecipientsConfirmed: true
   };
-  for (const patch of [
-    { benefitRecipientsConfirmed: false },
-    { benefitRecipients: ["Actor.missing"] },
-    { benefits: ["injure"] }
-  ]) {
+  for (const patch of [{ benefitRecipients: ["Actor.missing"] }, { benefits: ["injure"] }]) {
     await assert.rejects(settleGrapple(winner, { ...input, ...patch }));
     assert.deepEqual([...ally.statuses], ["pinned"]);
     assert.deepEqual([...foe.statuses], ["held"]);

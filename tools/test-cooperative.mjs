@@ -251,13 +251,12 @@ test("dynamic Grapple cooperation records opening/joined participation and Size-
   assert.equal(leader.setDC, false);
   for (const [field, value] of [
     ["cooperativeGrappleMax", "4"],
-    ["cooperativeGrappleConfirmed", false],
     ["cooperativeSetDC", true],
     ["cooperativeGrappleMode", "independent"]
   ])
     assert.throws(
       () => cooperativeInput({ ...fields, [field]: value }, { actor, key: "athletics" }),
-      /Confirm a simultaneous/
+      /Choose a simultaneous/
     );
   for (const max of [1, 3, 7])
     for (const grappleMode of ["opening", "joined"])
@@ -321,7 +320,7 @@ test("a mixed-Size grapple group counts the helpers the GC allows, from 1 to 7",
   assert.throws(
     () =>
       validateCooperative({ role: "leader", max: 5, grappleMode: "joined", grappleConfirmed: true }, { check: named }),
-    /Confirm a simultaneous/
+    /Choose a simultaneous/
   );
   const source = message("GL", "Leader", {
     actorUuid: actor.uuid,

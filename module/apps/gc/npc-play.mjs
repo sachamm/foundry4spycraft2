@@ -320,11 +320,6 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           value: 0
         },
         {
-          check: "grappleContextConfirmed",
-          label: loc`The GC confirms the participants, proficiency and Size difference`,
-          agreed: true
-        },
-        {
           check: "grappleAllSourcesConfirmed",
           label: loc`All current Held/Pinned sources belong to this same grapple; otherwise review them separately`
         },

@@ -124,8 +124,7 @@ export function dispositionSkillContext(input, key, acting) {
             worldTime: game.time?.worldTime ?? 0
           }
         : {}),
-      ...(frozen ? { combatPersuasion: frozen } : {}),
-      confirmed: !!frozen || input.dispositionTargetConfirmed === true
+      ...(frozen ? { combatPersuasion: frozen } : {})
     }
   };
 }
@@ -146,11 +145,6 @@ export function dispositionTargetContent(key) {
     raw(
       `<label>${loc`Disposition target`} <select name="dispositionTargetUuid"><option value="">${loc`No selected disposition target`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
     ),
-    {
-      check: "dispositionTargetConfirmed",
-      label: loc`The GC confirms this check targets that character and its disposition effects apply`,
-      agreed: true
-    },
     raw(`</details>`)
   ]);
 }
@@ -160,7 +154,6 @@ export function validateDispositionSkillProof(proof, { actor, checkKind, skillKe
     target = dispositionSkillContext(
       {
         dispositionTargetUuid: proof.targetActorUuid,
-        dispositionTargetConfirmed: proof.targetConfirmed,
         ...(proof.combatPersuasion ? { combatPersuasion: proof.combatPersuasion } : {})
       },
       skillKey,
@@ -186,7 +179,6 @@ export function targetSkillContext(input, key) {
       targetSkillSystem: null,
       targetSkillActorUuid: "",
       targetSkillActorName: "",
-      targetSkillConfirmed: false,
       targetSkillPurpose: ""
     };
   if (typeof id !== "string") throw new Error(loc`Choose a listed target character.`);
@@ -199,7 +191,6 @@ export function targetSkillContext(input, key) {
     targetSkillSystem: a.system,
     targetSkillActorUuid: a.uuid,
     targetSkillActorName: a.name,
-    targetSkillConfirmed: input.targetSkillConfirmed === true,
     targetSkillPurpose: input.targetSkillPurpose ?? ""
   };
 }
@@ -228,11 +219,6 @@ export function targetSkillEffectContent(key) {
         ["motives", loc`Motives`]
       ]
     },
-    {
-      check: "targetSkillConfirmed",
-      label: loc`The GC confirms this check targets the selected character and any selected information-gathering purpose`,
-      agreed: true
-    },
     raw(`</details>`)
   ]);
 }
@@ -241,7 +227,6 @@ export function validateTargetSkillEffectProof(proof, { checkKind, skillKey, che
   const c = targetSkillContext(
       {
         targetSkillActorUuid: proof.targetActorUuid,
-        targetSkillConfirmed: proof.targetConfirmed,
         targetSkillPurpose: proof.purpose ?? ""
       },
       skillKey
@@ -253,7 +238,6 @@ export function validateTargetSkillEffectProof(proof, { checkKind, skillKey, che
       {
         actorUuid: c.targetSkillActorUuid,
         actorName: c.targetSkillActorName,
-        confirmed: c.targetSkillConfirmed,
         purpose: c.targetSkillPurpose
       }
     );

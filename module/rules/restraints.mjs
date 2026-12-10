@@ -39,7 +39,7 @@ export function restraintSkillContext(
   system,
   key,
   check,
-  { grappleProficient = null, grappleSizeDifference = null, grappleContextConfirmed = false } = {}
+  { grappleProficient = null, grappleSizeDifference = null } = {}
 ) {
   const state = restraintState(system),
     escape = !!state && key === "athletics" && check?.id === "restraint-escape",
@@ -49,8 +49,7 @@ export function restraintSkillContext(
   const valid =
       typeof grappleProficient === "boolean" &&
       Number.isSafeInteger(grappleSizeDifference) &&
-      Math.abs(grappleSizeDifference) <= 20 &&
-      grappleContextConfirmed === true,
+      Math.abs(grappleSizeDifference) <= 20,
     untrained = valid && grappleProficient === false;
   return {
     state,
@@ -61,9 +60,7 @@ export function restraintSkillContext(
     proficient: valid ? grappleProficient : null,
     errorIncrease: untrained ? 2 : 0,
     timeLocked: untrained,
-    blockedReason: valid
-      ? ""
-      : loc`Confirm the opposed Grapple participants, applicable proficiency and Size difference with the GC.`,
+    blockedReason: valid ? "" : loc`Choose the applicable proficiency and Size difference for this Grapple.`,
     check: {
       ...(escape ? restraintSkillChecks(system, key).at(-1) : check),
       time: untrained ? "2 Full Actions" : "1 Full Action",
