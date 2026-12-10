@@ -113,3 +113,9 @@ test("only the active GC's own client leads", () => {
   assert.equal(isLeadGM({ user: { id: "gm", isGM: true }, users: {} }), false);
   assert.equal(isLeadGM({}), false);
 });
+
+test("a check field marked as a choice is never ticked for the table (#232)", () => {
+  const html = String(fieldMarkup({ check: "sameConfirmed", choice: true, label: "Same source" }));
+  assert.match(html, /name="sameConfirmed" type="checkbox" data-sc2-choice/);
+  assert.doesNotMatch(String(fieldMarkup({ check: "x", label: "X" })), /data-sc2-choice/);
+});

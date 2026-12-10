@@ -186,13 +186,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           : []),
         raw(qualityCheckContent(actor.system.qualityEffects)),
         ...(actor.system.conditionContext?.paralyzed
-          ? [
-              {
-                check: "purelyMentalConfirmed",
-                agreed: true,
-                label: loc`The GC confirms this recovery is a purely mental action`
-              }
-            ]
+          ? [{ check: "purelyMentalConfirmed", label: loc`This recovery is a purely mental action` }]
           : []),
         { check: "secret", label: loc`Secret (GC only)` }
       ]
@@ -321,13 +315,14 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
         },
         {
           check: "grappleAllSourcesConfirmed",
+          choice: true,
           label: loc`All current Held/Pinned sources belong to this same grapple; otherwise review them separately`
         },
         raw(`</fieldset></details>
       `),
         raw(
           actor.system.conditionContext?.paralyzed
-            ? `<label><input data-sc2-agreed name="purelyMentalConfirmed" type="checkbox" /> ${loc`The GC confirms this is a purely mental action`}</label>`
+            ? `<label><input name="purelyMentalConfirmed" type="checkbox" data-sc2-choice /> ${loc`This is a purely mental action`}</label>`
             : ""
         ),
         raw(`

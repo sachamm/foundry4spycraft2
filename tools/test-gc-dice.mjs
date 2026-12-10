@@ -425,8 +425,7 @@ test("RAW p.398 ordinary helpful hints add one GC die and no character dice, XP 
       return m;
     }
   };
-  for (const input of [{ text: "" }, { text: "clue" }, { text: "clue", helpfulConfirmed: false }])
-    await assert.rejects(recordGCHint(input), /helpful hint/);
+  for (const input of [{ text: "" }, { text: "  " }]) await assert.rejects(recordGCHint(input), /Enter the hint/);
   const a = new SpycraftActor(),
     before = structuredClone(a.system);
   await recordGCHint({ text: "<clue>", helpfulConfirmed: true });

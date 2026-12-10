@@ -327,12 +327,12 @@ export async function recordGCHint(options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Offer a helpful GC hint` },
       rejectClose: false,
-      content: `<p>${loc`A helpful ordinary hint grants the GC one action die (p.398). Use the character’s free-hint response for origin or Intuition benefits instead.`}</p><label>${loc`Hint`} <textarea name="text"></textarea></label><label><input data-sc2-agreed type="checkbox" name="helpfulConfirmed" /> ${loc`The GC confirms this hint is helpful`}</label>`
+      content: `<p>${loc`A helpful ordinary hint grants the GC one action die (p.398). Use the character’s free-hint response for origin or Intuition benefits instead.`}</p><label>${loc`Hint`} <textarea name="text"></textarea></label>`
     });
     if (!input) return null;
   }
   const text = String(input.text ?? "").trim();
-  if (!text || input.helpfulConfirmed !== true) throw new Error(loc`Enter a helpful hint and confirm it.`);
+  if (!text) throw new Error(loc`Enter the hint.`);
   return withGCDicePool(async pool => {
     if (!Number.isSafeInteger(pool.value + 1)) throw new Error(loc`The GC balance exceeds a safe whole number.`);
     const original = structuredClone(rawPool()),
@@ -455,8 +455,7 @@ export function reviewGCDiceSettlement(options = {}) {
             min: 0,
             value: Number.isSafeInteger(before.value) ? before.value : 0
           },
-          { text: "resolution", label: loc`Resolution` },
-          { check: "confirmed", agreed: true, label: loc`The GC reviewed the effect, session and pool` }
+          { text: "resolution", label: loc`Resolution` }
         ])
       });
       if (!input) return null;
@@ -475,7 +474,7 @@ export function reviewGCDiceSettlement(options = {}) {
         : typeof input.value === "string" && input.value.trim()
           ? Number(input.value)
           : NaN;
-    if (input.confirmed !== true || !Number.isSafeInteger(value) || value < 0 || !String(input.resolution ?? "").trim())
+    if (!Number.isSafeInteger(value) || value < 0 || !String(input.resolution ?? "").trim())
       throw new Error(loc`Confirm the reviewed whole-die balance and resolution.`);
     const pool = {
       ...before,
