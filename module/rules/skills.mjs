@@ -124,8 +124,7 @@ const HIDE_CIRCUMSTANCES = Object.freeze({
 const ANALYSIS_TASK = Object.freeze({
   analysisTaskId: "",
   taskWorldTime: null,
-  taskChallengeDC: null,
-  taskChallengeDCConfirmed: false
+  taskChallengeDC: null
 });
 const RESTRAINT = Object.freeze({
   grappleProficient: null,
@@ -170,7 +169,6 @@ const WEAPON_WORK = Object.freeze({
   weaponWorkProficiency: "",
   weaponWorkDC: null,
   weaponWorkName: "",
-  weaponWorkConfirmed: false,
   weaponWorkItem: null
 });
 const SENSORY = Object.freeze({
@@ -228,7 +226,6 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     allAccordingToPlan = false,
     cunningPlan = false,
     ambientLight = "",
-    gcTakingPermissionConfirmed = false,
     scentUsable = false,
     terrain = "",
     underwater = false,
@@ -764,10 +761,6 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       blockedReasons.push(loc`Tense campaign quality: taking 10 on skill checks is unavailable (p.408).`);
     if (!safeToTake)
       blockedReasons.push(loc`Taking 10/20 requires being neither distracted nor endangered (pp.97–98).`);
-    if (/with permission/i.test(check.time) && gcTakingPermissionConfirmed !== true)
-      blockedReasons.push(
-        loc`This named check requires the GC’s permission to take 10/20; confirm that permission separately from safety.`
-      );
     if (
       !wellFundedBribe &&
       !(method === "take20" && tracking.take20IgnoresError) &&
@@ -1055,9 +1048,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [730, synergy.value ? loc`Synergy +${synergy.value} (${synergy.skill}). ` : ""],
     [
       740,
-      taking && /with permission/i.test(check.time) && gcTakingPermissionConfirmed === true
-        ? loc`GC permission to take this fixed result confirmed. `
-        : ""
+      taking && /with permission/i.test(check.time) ? loc`Taking this fixed result with the GC’s permission. ` : ""
     ],
     [750, taking ? loc`Taking ${fixedDie}: ${timeMultiplier}× the listed time; no threat or action-die boost. ` : ""],
     [760, timing.timeReduction === "take10" ? loc`Taking 10 uses normal time. ` : ""],
@@ -1194,7 +1185,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     terrain: terrainPlan,
     senses,
     tracking: tracking.applicable || tracking.bonuses.length ? tracking : null,
-    gcTakingPermissionConfirmed: taking && /with permission/i.test(check.time) && gcTakingPermissionConfirmed === true,
+    gcTakingPermissionConfirmed: taking && /with permission/i.test(check.time),
     ambush: ambush.applicable ? { ...ambush, requiredPreparationSeconds } : null,
     ambientLight: light,
     normalSkillBonus,

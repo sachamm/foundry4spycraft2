@@ -16,7 +16,6 @@ export function weaponFocusWorkPlan(
     weaponWorkProficiency = "",
     weaponWorkDC = null,
     weaponWorkName = "",
-    weaponWorkConfirmed = false,
     weaponWorkItem = null
   } = {}
 ) {
@@ -35,10 +34,9 @@ export function weaponFocusWorkPlan(
     selected === "unarmed" ||
     typeof name !== "string" ||
     !name.trim() ||
-    name.length > 200 ||
-    weaponWorkConfirmed !== true
+    name.length > 200
   )
-    return { ...inactive, blockedReason: loc`Confirm the target weapon/model and its covered proficiency.` };
+    return { ...inactive, blockedReason: loc`Name the target weapon/model and its covered proficiency.` };
   const choices = new Set(
     (system.activeFeatSelections ?? [])
       .filter(f => ruleName(f) === "Weapon Focus")
@@ -56,7 +54,7 @@ export function weaponFocusWorkPlan(
     };
   const baseDC = typeof weaponWorkDC === "string" && weaponWorkDC.trim() ? Number(weaponWorkDC) : weaponWorkDC;
   if (!Number.isSafeInteger(baseDC) || baseDC < 0)
-    return { ...inactive, blockedReason: loc`Enter the GC-confirmed nonnegative whole DC before Weapon Focus.` };
+    return { ...inactive, blockedReason: loc`Enter the nonnegative whole DC before Weapon Focus.` };
   const effectiveDC = Math.min(baseDC, Math.max(5, baseDC - 10));
   return {
     applicable: true,

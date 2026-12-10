@@ -36,7 +36,7 @@ test("every permitted Weapon Focus proficiency applies once to all six Build/Mod
   );
   assert.equal(r.effectiveDC, 20);
 });
-test("only the three exact named uses accept the reduction; fortes, unarmed, unconfirmed targets and malformed DCs cannot supply it", () => {
+test("only the three exact named uses accept the reduction; fortes, unarmed, unnamed targets and malformed DCs cannot supply it", () => {
   const s = { activeFeatSelections: [focus("rifle")] };
   for (const [key, skill] of Object.entries(cfg.skills))
     for (const check of skill.checks ?? []) {
@@ -47,7 +47,6 @@ test("only the three exact named uses accept the reduction; fortes, unarmed, unc
     }
   for (const options of [
     { ...declaration(), weaponWork: "true" },
-    { ...declaration(), weaponWorkConfirmed: false },
     { ...declaration(), weaponWorkProficiency: "unarmed" },
     { ...declaration(), weaponWorkProficiency: "invalid" },
     { ...declaration(), weaponWorkName: "" },
