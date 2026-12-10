@@ -109,7 +109,7 @@ registerActorPrompts({
               ? `<label>${loc`Action`} <select name="action">${Object.entries(QUICK_DRAW_ACTIONS)
                   .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
                   .join("")}</select></label>`
-              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input type="checkbox" name="purelyMentalConfirmed" /> ${loc`This action is purely mental`}</label>`
+              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input type="checkbox" name="purelyMentalConfirmed" data-sc2-choice /> ${loc`This action is purely mental`}</label>`
           ),
           raw(
             `<label>${loc`Action, weapons and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label>`
