@@ -1858,7 +1858,7 @@ test("Jinx activation choice, payer funding and final confirmation stay reachabl
     await page.locator("[name=payerId]").selectOption(b.id);
     await page.locator("[name=baseCost]").fill("1");
     await page.locator("[name=effect]").fill("GC-confirmed failure effect");
-    await page.locator("[name=effectConfirmed]").check();
+    await expect(page.locator("[name=effectConfirmed]")).toHaveCount(0);
     await page.locator("[name=opponent]").check();
     await page.locator("[name=lineOfSight]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();

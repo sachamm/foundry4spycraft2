@@ -45,7 +45,6 @@ test("user-confirmed class-description precedence sets opponent +1 above the cap
   assert.equal(p.actionDiceAllowed, false);
   for (const patch of [
     { opposedConfirmed: false },
-    { opponentFinalConfirmed: false },
     { declaredBeforeRolling: false },
     { opponentResult: "" },
     { opponentResult: " " },

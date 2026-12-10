@@ -84,12 +84,7 @@ registerActorPrompts({
               ? `<label><input name="restoreLimitedUses" type="checkbox" /> ${loc`No replacement result or other activation effect remains; restore this activation’s logged limited uses`}</label>`
               : ""
           ),
-          { text: "resolution", label: loc`Resolution`, required: true },
-          {
-            check: "healthReviewed",
-            label: loc`The GC reviewed health, action state and action-die balances and completed any required corrections`,
-            agreed: true
-          }
+          { text: "resolution", label: loc`Resolution`, required: true }
         ]
       })
     }),
@@ -118,8 +113,7 @@ registerActorPrompts({
           raw(
             `<label>${loc`Confirmed GC dice`} <input name="gcBalance" type="number" min="0" step="1" value="${current.gc?.value ?? 0}" /></label>`
           ),
-          { text: "resolution", label: loc`Resolution`, required: true },
-          { check: "confirmed", label: loc`The GC reviewed the award, balances and card`, agreed: true }
+          { text: "resolution", label: loc`Resolution`, required: true }
         ]
       })
     }),
@@ -173,7 +167,6 @@ registerActorPrompts({
             `<label>${loc`Confirmed total XP`} <input name="xp" type="number" min="0" step="1" value="${actor.system.xp}" /></label>`
           ),
           { text: "resolution", label: loc`Resolution`, required: true },
-          { check: "confirmed", label: loc`The GC reviewed XP, mission reward and any posted card`, agreed: true },
           { note: loc`This sets the confirmed XP balance; it does not add the reward again.` }
         ]
       })

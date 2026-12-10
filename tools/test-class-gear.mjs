@@ -21,15 +21,13 @@ const state = () => ({
   ]
 });
 const input = { name: "Lockpick", weight: 0.1, commonConfirmed: true, fullActionConfirmed: true };
-test("RAW p.38 Improvisation requires its earned option, Common Item confirmation and a full action", () => {
+test("RAW p.38 Improvisation requires its earned option, a named item and a full action", () => {
   assert.equal(hasImprovisation(state()), true);
   assert.equal(hasImprovisation({ classLevels: { intruder: 20 } }), false);
   for (const patch of [
     { name: "" },
     { weight: -1 },
     { weight: Infinity },
-    { commonConfirmed: false },
-    { commonConfirmed: "yes" },
     { fullActionConfirmed: false },
     { id: "bad.path" }
   ])
