@@ -476,12 +476,7 @@ test("wrong family, unheld knife, thrown use or incomplete declarations reject b
     assert.equal(draws, 0);
     assert.equal(game.messages.length, 0);
   }
-  for (const extra of [
-    { attackAction: "other" },
-    { meleeTrickFullActionConfirmed: false },
-    { meleeTrickOnlyConfirmed: false },
-    { meleeFeatTrick: "chop" }
-  ]) {
+  for (const extra of [{ attackAction: "other" }, { meleeTrickOnlyConfirmed: false }, { meleeFeatTrick: "chop" }]) {
     const a = make();
     await attack(a, extra);
     assert.equal(game.messages.length, 0);

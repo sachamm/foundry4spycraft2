@@ -136,12 +136,11 @@ export function standardAttackContextInput(input = {}) {
     const raw = input.cheapShot ?? {
         choice: input.cheapShotChoice,
         targetUuid: input.cheapShotTargetUuid,
-        confirmed: input.cheapShotLegalConfirmed,
         eligibleConfirmed: input.cheapShotEligibleConfirmed
       },
       target = attackCharacterTargetChoices().find(a => a.uuid === raw.targetUuid);
-    if (!target || !CHEAP_SHOT_CHOICES.includes(raw.choice) || raw.confirmed !== true || raw.eligibleConfirmed !== true)
-      throw Error(loc`Choose the Cheap Shot opponent and weakness, and confirm legal action and scene eligibility.`);
+    if (!target || !CHEAP_SHOT_CHOICES.includes(raw.choice) || raw.eligibleConfirmed !== true)
+      throw Error(loc`Choose the Cheap Shot opponent and weakness, and confirm scene eligibility.`);
     out.cheapShot = {
       choice: raw.choice,
       targetUuid: target.uuid,
@@ -261,11 +260,6 @@ export function cheapShotTrickContent(actor) {
     },
     { check: "cheapShotEligibleConfirmed", label: loc`The opponent has suffered no successful Cheap Shot this scene` },
     {
-      check: "cheapShotLegalConfirmed",
-      label: loc`The GC confirms this legal trick and opponent`,
-      agreed: "declareCheapShot=on"
-    },
-    {
       note: loc`May accompany a final Standard Attack (p.329); it never creates an additional attack opportunity. Flail Basics grants +2 gear only on a qualifying melee check.`
     },
     raw(`</details>`)
@@ -294,12 +288,7 @@ export function allOutAttackContent(actor, input = {}) {
     },
     raw(
       `<label>${loc`Name of unrecorded target (only when no target sheet is selected)`} <input name="allOutTargetName" maxlength="200" value="${foundry.utils.escapeHTML(input.allOutTargetName ?? "")}" /></label>`
-    ),
-    {
-      check: "allOutTargetConfirmed",
-      label: loc`The GC confirms this is the named unrecorded target, including an object if applicable`,
-      agreed: "allOutTargetName!="
-    }
+    )
   ]);
 }
 export function allOutAttackInput(input = {}) {
@@ -313,10 +302,6 @@ export function allOutAttackInput(input = {}) {
       throw Error(loc`Keep the unrecorded target name within 200 characters.`);
     out.allOutTargetName = input.allOutTargetName.trim();
   }
-  if (Object.hasOwn(input, "allOutTargetConfirmed")) {
-    if (typeof input.allOutTargetConfirmed !== "boolean") throw Error(loc`Confirm the named target with its checkbox.`);
-    out.allOutTargetConfirmed = input.allOutTargetConfirmed;
-  }
   return out;
 }
 
@@ -328,21 +313,11 @@ export function bullseyeContent(actor, input = {}) {
       `<label>${loc`Bullseye penalty (ranged Standard Attack only; 0 for none)`} <input name="bullseyePenalty" type="number" min="0" max="${maximum}" step="1" value="${Number.isSafeInteger(input.bullseyePenalty) ? input.bullseyePenalty : 0}" /></label>`
     ),
     {
-      check: "bullseyeSingleShotConfirmed",
-      label: loc`The GC confirms exactly one shot is used; no burst or additional-shot trick applies`,
-      agreed: "bullseyePenalty!=0|"
-    },
-    {
       note: loc`Choose before rolling. The attack suffers this penalty and its damage gains the same amount once. A miss makes you flat-footed.`
     },
     raw(
       `<label>${loc`Name of unrecorded target (only when no target sheet is selected)`} <input name="bullseyeTargetName" maxlength="200" value="${foundry.utils.escapeHTML(input.bullseyeTargetName ?? "")}" /></label>`
-    ),
-    {
-      check: "bullseyeTargetConfirmed",
-      label: loc`The GC confirms this named unrecorded target, including an object if applicable`,
-      agreed: "bullseyeTargetName!="
-    }
+    )
   ]);
 }
 export function bullseyeInput(input = {}) {
@@ -351,12 +326,6 @@ export function bullseyeInput(input = {}) {
     n = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
   if (!Number.isSafeInteger(n) || n < 0) throw Error(loc`Choose a nonnegative whole Bullseye penalty.`);
   const out = { bullseyePenalty: n };
-  for (const key of ["bullseyeSingleShotConfirmed", "bullseyeTargetConfirmed"])
-    if (Object.hasOwn(input, key)) {
-      if (typeof input[key] !== "boolean")
-        throw Error(loc`Confirm the Bullseye shot and named target with their checkboxes.`);
-      out[key] = input[key];
-    }
   if (Object.hasOwn(input, "bullseyeTargetName")) {
     if (typeof input.bullseyeTargetName !== "string" || input.bullseyeTargetName.length > 200)
       throw Error(loc`Keep the unrecorded target name within 200 characters.`);
@@ -392,11 +361,7 @@ export function meleeTrickContent(actor, input = {}) {
         }`
       ])
     },
-    {
-      check: "meleeTrickFullActionConfirmed",
-      label: loc`For a full-action trick, the GC confirms this is a full-action Standard Attack with the readied weapon`,
-      agreed: "meleeTrick!="
-    },
+    { note: loc`A full-action trick needs a full-action Standard Attack with the readied weapon.` },
     {
       check: "meleeTrickOnlyConfirmed",
       label: loc`This is the only Melee/Unarmed Combat feat trick applied to this action`
@@ -405,15 +370,10 @@ export function meleeTrickContent(actor, input = {}) {
       fieldset: loc`Spear Charge movement (only for Spear Charge)`,
       fields: [
         {
-          note: loc`Before attacking, record this round's total movement, this charge included, with Main's Record round movement; confirm the route with the GC. Tokens don't move.`
+          note: loc`Before attacking, record this round's total movement, this charge included, with Main's Record round movement. Tokens don't move.`
         },
         { number: "spearChargeDistanceFeet", label: loc`Completed counted route (ft.)`, min: 10, step: "any" },
         { number: "spearChargeTowardFeet", label: loc`Distance moved toward this target (ft.)`, min: 10, step: "any" },
-        {
-          check: "spearChargeRouteConfirmed",
-          agreed: "meleeTrick=spearCharge",
-          label: loc`The GC confirms this legal route toward the target, including terrain and threatening opponents`
-        },
         {
           check: "spearChargeMovementCompleted",
           label: loc`Movement completed immediately before this attack`
@@ -427,11 +387,6 @@ export function meleeTrickContent(actor, input = {}) {
       text: "meleeTrickTargetName",
       label: loc`Name of unrecorded target (when no target sheet is selected)`,
       maxlength: 200
-    },
-    {
-      check: "meleeTrickTargetConfirmed",
-      label: loc`The GC confirms this named unrecorded target, including an object`,
-      agreed: "meleeTrick!=;meleeTrickTargetName!="
     },
     raw(`</fieldset>`)
   ]);
@@ -453,13 +408,7 @@ export function meleeTrickInput(input = {}) {
         throw Error(loc`Enter finite Spear Charge distances of at least 10 ft.`);
       out[key] = value;
     }
-  for (const key of [
-    "meleeTrickFullActionConfirmed",
-    "meleeTrickOnlyConfirmed",
-    "meleeTrickTargetConfirmed",
-    "spearChargeRouteConfirmed",
-    "spearChargeMovementCompleted"
-  ])
+  for (const key of ["meleeTrickOnlyConfirmed", "spearChargeMovementCompleted"])
     if (Object.hasOwn(input, key)) {
       if (typeof input[key] !== "boolean") throw Error(loc`Confirm melee trick declarations with their checkboxes.`);
       out[key] = input[key];

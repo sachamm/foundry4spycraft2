@@ -130,13 +130,11 @@ export function meleeTrickPlan(
     trick = "",
     ranged = false,
     action = "other",
-    fullActionConfirmed = false,
     onlyFeatTrickConfirmed = false,
     freeFinalAttack = false,
     disarm = false,
     targetUuid = null,
     targetName = "",
-    targetConfirmed = false,
     grip = {},
     spearChargeMovement = null,
     fendTiming = null
@@ -148,7 +146,6 @@ export function meleeTrickPlan(
     !d ||
     ranged ||
     action !== "standard" ||
-    (d.fullAction !== false && fullActionConfirmed !== true) ||
     onlyFeatTrickConfirmed !== true ||
     (freeFinalAttack && d.fullAction !== false) ||
     disarm
@@ -156,7 +153,7 @@ export function meleeTrickPlan(
     throw new Refusal(
       d?.fullAction === false
         ? loc`${d.source} requires a melee Standard Attack and confirmation that it is the only Melee/Unarmed Combat feat trick applied.`
-        : loc`This melee feat trick requires a full-action melee Standard Attack and confirmation that it is the only Melee/Unarmed Combat feat trick applied.`
+        : loc`This melee feat trick needs a full-action melee Standard Attack with the readied weapon, as the only Melee/Unarmed Combat feat trick applied.`
     );
   if (d.feat === "Sword Basics" && !swordBasicsActive(system)) throw new Refusal(swordBasicsInactiveReason(system));
   const source = readiedMeleeFeatSource(system, {
@@ -189,7 +186,7 @@ export function meleeTrickPlan(
     source: d.source,
     feat: d.feat,
     weaponId: weapon.id,
-    ...tradeoffTarget({ targetUuid, targetName, targetConfirmed }),
+    ...tradeoffTarget({ targetUuid, targetName }),
     attackAction: "standard",
     fullActionConfirmed: d.fullAction !== false,
     onlyFeatTrickConfirmed: true,
@@ -280,13 +277,10 @@ export function validateMeleeTrickProof(
     ...attackContext,
     ambientLight: typeof attackContext.ambientLight === "string" ? attackContext.ambientLight : "",
     meleeTrick: proof.key,
-    meleeTrickFullActionConfirmed: proof.fullActionConfirmed,
     meleeTrickOnlyConfirmed: proof.onlyFeatTrickConfirmed,
     meleeTrickTargetName: proof.manualTargetName ?? "",
-    meleeTrickTargetConfirmed: proof.targetConfirmed === true,
     spearChargeDistanceFeet: proof.movement?.distanceFeet,
     spearChargeTowardFeet: proof.movement?.towardFeet,
-    spearChargeRouteConfirmed: proof.movement?.routeConfirmed,
     spearChargeMovementCompleted: proof.movement?.movementCompleted,
     feintBonusProof: attackContext.feintBonus,
     sideStanceProof: attackContext.sideStance
@@ -348,18 +342,15 @@ rollPipeline.register({
         trick: options.meleeTrick,
         ranged,
         action: stance.attackAction,
-        fullActionConfirmed: options.meleeTrickFullActionConfirmed,
         onlyFeatTrickConfirmed: options.meleeTrickOnlyConfirmed,
         freeFinalAttack: options.freeFinalAttack === true,
         disarm: !!options.disarm,
         targetUuid: feintAttackTarget(options),
         targetName: manual?.name ?? options.meleeTrickTargetName ?? "",
-        targetConfirmed: !!manual || options.meleeTrickTargetConfirmed === true,
         grip,
         spearChargeMovement: {
           distanceFeet: options.spearChargeDistanceFeet,
           towardFeet: options.spearChargeTowardFeet,
-          routeConfirmed: options.spearChargeRouteConfirmed,
           movementCompleted: options.spearChargeMovementCompleted,
           combat: options.spearChargeCombat
         },

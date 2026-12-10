@@ -8,7 +8,7 @@ import { Refusal } from "../error-notices.mjs";
 /** Spear Charge p.179: this declaration checks completed movement, never moves tokens. */
 export function spearChargeMovementPlan(
   system,
-  { distanceFeet, towardFeet, routeConfirmed = false, movementCompleted = false, combat = null } = {}
+  { distanceFeet, towardFeet, movementCompleted = false, combat = null } = {}
 ) {
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex)
     throw new Refusal(loc`Take Spear Charge’s full action during your own Initiative Count.`);
@@ -23,7 +23,6 @@ export function spearChargeMovementPlan(
   )
     throw new Refusal(loc`Resolve current Speed and a posture permitting movement before Spear Charge.`);
   if (
-    routeConfirmed !== true ||
     movementCompleted !== true ||
     !Number.isFinite(distanceFeet) ||
     !Number.isFinite(towardFeet) ||

@@ -44,10 +44,8 @@ export function bullseyePlan(
     grip = {},
     aimBrace = {},
     stableSurface = false,
-    singleShotConfirmed = false,
     targetUuid = null,
     targetName = "",
-    targetConfirmed = false,
     ammunition = null,
     disarm = false
   } = {}
@@ -61,13 +59,12 @@ export function bullseyePlan(
     ranged !== true ||
     action !== "standard" ||
     disarm ||
-    singleShotConfirmed !== true ||
     firing.blocked ||
     aimBrace.blocked ||
     (firing.firearm ? firing.fireMode !== "single" : !cqbRangedWeapon(weapon))
   )
     throw new Refusal(
-      loc`Bullseye requires its earned feat and a ranged Standard Attack using exactly one shot; confirm that no burst or additional-shot trick applies.`
+      loc`Bullseye requires its earned feat and a ranged Standard Attack using exactly one shot, with no burst or additional-shot trick.`
     );
   if (!Number.isFinite(maximum) || penalty > maximum)
     throw new Refusal(loc`The Bullseye penalty cannot exceed current Dexterity modifier +2.`);
@@ -75,7 +72,7 @@ export function bullseyePlan(
     version: 1,
     source: "Bullseye",
     weaponId: weapon.id ?? null,
-    ...tradeoffTarget({ targetUuid, targetName, targetConfirmed }),
+    ...tradeoffTarget({ targetUuid, targetName }),
     penalty,
     maximum,
     attackPenalty: -penalty,
@@ -134,9 +131,7 @@ export function validateBullseyeProof(
     ambientLight: typeof attackContext.ambientLight === "string" ? attackContext.ambientLight : "",
     stableSurface: proof.aimBrace.stableSurface,
     bullseyePenalty: proof.penalty,
-    bullseyeSingleShotConfirmed: proof.singleShotConfirmed,
     bullseyeTargetName: proof.manualTargetName ?? "",
-    bullseyeTargetConfirmed: proof.targetConfirmed === true,
     feintBonusProof: attackContext.feintBonus,
     sideStanceProof: attackContext.sideStance
   });
@@ -182,10 +177,8 @@ rollPipeline.register({
         grip,
         aimBrace: stance,
         stableSurface,
-        singleShotConfirmed: options.bullseyeSingleShotConfirmed,
         targetUuid: feintAttackTarget(options),
         targetName: manual?.name ?? options.bullseyeTargetName ?? "",
-        targetConfirmed: !!manual || options.bullseyeTargetConfirmed === true,
         ammunition: options.ammunition ?? null,
         disarm: !!options.disarm
       });
