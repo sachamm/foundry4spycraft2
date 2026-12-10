@@ -117,7 +117,7 @@ export async function confirmInitiativeBeforeStart(combat) {
   const names = missing.map(c => esc(c.name)).join(", ");
   // Those rolled here have no player: a named agent among them is not an "NPC" to the GC reading the button.
   const rollLabel =
-    npcs.length === 1 ? loc`Roll for ${npcs[0]?.name} (no player)` : loc`Roll for ${npcs.length} with no player`;
+    npcs.length === 1 ? loc`Roll for ${esc(npcs[0]?.name)} (no player)` : loc`Roll for ${npcs.length} with no player`;
   const choice = await systemDialog.wait({
     window: { title: loc`Begin combat` },
     content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,

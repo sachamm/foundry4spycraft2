@@ -8,7 +8,10 @@
 let followedAt = 0;
 const FOLLOW_MS = 4000;
 
-const toBottom = () => globalThis.ui?.chat?.scrollBottom?.();
+const toBottom = () => {
+  globalThis.ui?.chat?.scrollBottom?.();
+  globalThis.ui?.chat?.popout?.scrollBottom?.();
+};
 
 /** Whether a new card is this user's own, whispered to them, or aimed at a character they play. */
 export function concernsUser(message, user = globalThis.game?.user) {
