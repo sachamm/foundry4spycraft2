@@ -44,6 +44,7 @@
     {{#unless focusDefault}}<option value="" selected>{{localize "SPYCRAFT.RollDialog.Skill.FocusNone"}}</option>{{/unless}}
     {{#each ownedFocuses}}<option value="{{this}}"{{#if (sc2eq this ../focusDefault)}} selected{{/if}}>{{this}}</option>{{/each}}
     {{#if focusDefault}}<option value="">{{localize "SPYCRAFT.RollDialog.Skill.FocusNone"}}</option>{{/if}}
+    {{#if otherFocuses.length}}<optgroup label="{{localize "SPYCRAFT.RollDialog.Skill.FocusOthers"}}">{{#each otherFocuses}}<option value="{{this}}">{{this}}</option>{{/each}}</optgroup>{{/if}}
   </select></label>
   <p class="hint" id="{{focusListId}}">{{localize "SPYCRAFT.RollDialog.Skill.FocusOwnedHint"}}</p>{{/if}}
   <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.FocusSection"}}</summary>

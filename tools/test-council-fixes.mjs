@@ -916,6 +916,8 @@ test("a skill with named focuses asks for the focus on the dialog's first view",
       const choice = ownedFocusChoice({ system: { focusTotals: { drive: owned } } }, "drive");
       assert.ok(!choice.focusDefault || choice.ownedFocuses.includes(choice.focusDefault));
       assert.equal(!!choice.focusDefault, owned.length === 1);
+      // A focus the agent lacks can still be named, and is never listed twice.
+      assert.deepEqual(choice.otherFocuses, owned.length ? ["A", "B"].filter(f => !owned.includes(f)) : []);
     }
   } finally {
     CONFIG.SPYCRAFT.focuses = before;
