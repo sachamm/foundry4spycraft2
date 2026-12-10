@@ -899,11 +899,19 @@ test("the console window counts as moved only past two pixels, or when a size st
   assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: 640 }), true);
 });
 
-test("a skill with named focuses keeps the focus choice on the dialog's first view", async () => {
-  const source = await readFile(new URL("../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
-  assert.match(source, /querySelector\('\[name="focus"\]\[list\]'\)/);
+test("a skill with named focuses asks for the focus on the dialog's first view", async () => {
   const template = await readFile(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
-  assert.match(template, /name="focus"[^>]*list="\{\{focusListId\}\}"/);
+  // The choice is a select outside the fold, and the fold holds the free field only for other skills.
+  const select = template.indexOf('<select name="focus"');
+  const fold = template.indexOf("SPYCRAFT.RollDialog.Skill.FocusSection");
+  assert.ok(select > 0 && select < fold);
+  assert.match(template, /\{\{#unless focusListId\}\}<label>[^\n]*<input name="focus"/);
+});
+
+test("a renamed token's combatant is prepared again before the tracker is redrawn", async () => {
+  const source = await readFile(new URL("../module/apps/token-links.mjs", import.meta.url), "utf8");
+  assert.ok(source.indexOf("token.combatant.reset?.()") < source.indexOf("ui.combat?.render()"));
+  assert.ok(source.indexOf("token.combatant.reset?.()") > 0);
 });
 
 test("a tool used from the console search keeps the focus", async () => {

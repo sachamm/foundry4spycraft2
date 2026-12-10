@@ -81,9 +81,7 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
         rule?.[1].includes("*") ||
         rule?.[1].includes(check.value) ||
         (section.querySelector('[name="dispositionTargetUuid"]') && /Disposition/.test(selected?.tags ?? "")) ||
-        (section.querySelector('[name="gearStatus"]') && /Gear/.test(selected?.tags ?? "")) ||
-        // A skill with named focuses: which one the check uses changes the roll, so the choice is on the first view.
-        !!section.querySelector('[name="focus"][list]');
+        (section.querySelector('[name="gearStatus"]') && /Gear/.test(selected?.tags ?? ""));
       section.hidden = !!rule && !relevant;
       section.dataset.optionExcluded = String(!!rule && !relevant);
       if (relevant) root.insertBefore(section, advanced);
@@ -111,6 +109,18 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
     }
     organizeOptions(advanced);
   }
+  // A refused roll for want of the gear answer puts the question in view and under the keyboard.
+  submit?.addEventListener("click", () => {
+    const gear = root.querySelector('[name="gearStatus"]');
+    const section = gear?.closest("details");
+    if (!gear || gear.disabled || gear.value !== "unknown" || section?.dataset.gearOpened !== "1") return;
+    setTimeout(() => {
+      if (!gear.isConnected) return;
+      section.open = true;
+      gear.scrollIntoView?.({ block: "center" });
+      gear.focus({ preventScroll: true });
+    }, 60);
+  });
   check.addEventListener("change", update);
   root.querySelector('[name="method"]')?.addEventListener("change", update);
   update();
