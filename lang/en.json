@@ -2374,6 +2374,7 @@
     "Focus": "Applicable focus (blank uses the check name)",
     "FocusNamed": "Focus this check uses",
     "FocusNone": "None of mine (half ranks count)",
+    "FocusOtherOption": "{name} (half ranks)",
     "FocusOthers": "Not yours (half ranks count)",
     "FocusTypedHint": "Type the focus this check needs, in full. Without it, half your ranks count.",
     "FocusOwnedHint": "Pick the focus this check needs. Without it, half your ranks count.",

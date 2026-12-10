@@ -221,6 +221,14 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
   );
   for (const value of await sidebar.locator(".sc2-meter-value").all())
     expect(await value.evaluate(el => getComputedStyle(el).whiteSpace)).toBe("nowrap");
+  // At the narrow Play width the rail is taller than the sheet: the action dice stay pinned at its foot, in view.
+  await page.locator(".application").evaluate(el => (el.style.width = "640px"));
+  const narrow = await sidebar.evaluate(el => {
+    const boost = el.querySelector('[data-action="boostDefense"]').getBoundingClientRect();
+    return { scrolls: el.scrollHeight > el.clientHeight, boost: boost.bottom, foot: el.getBoundingClientRect().bottom };
+  });
+  expect(narrow.scrolls).toBe(true);
+  expect(narrow.boost).toBeLessThanOrEqual(narrow.foot);
 });
 
 for (const theme of ["light", "dark"])

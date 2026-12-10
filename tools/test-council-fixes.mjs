@@ -939,3 +939,28 @@ test("a tool used from the console search keeps the focus", async () => {
   assert.match(source, /used\.focus\?\.\(\{ preventScroll: true \}\)/);
   assert.match(source, /active === root\.ownerDocument\.body/);
 });
+
+test("the console's view switch stays above a running fight", async () => {
+  const source = await readFile(new URL("../templates/apps/gc-console.hbs", import.meta.url), "utf8");
+  const views = source.indexOf('class="gc-views"'),
+    fight = source.indexOf('{{#if combat}}{{> "systems/spycraft2/templates/apps/gc-console-combat.hbs"}}{{/if}}');
+  assert.ok(views > 0 && fight > views);
+});
+
+test("a focus the agent lacks shows its cost on the option itself", async () => {
+  const source = await readFile(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
+  assert.match(
+    source,
+    /otherFocuses\}\}<option value="\{\{this\}\}">\{\{localize "SPYCRAFT\.RollDialog\.Skill\.FocusOtherOption"/
+  );
+  const strings = JSON.parse(await readFile(new URL("../lang/en.json", import.meta.url), "utf8"));
+  assert.match(JSON.stringify(strings), /"FocusOtherOption":"\{name\} \(half ranks\)"/);
+});
+
+test("a cover save reports whether it held, for the review to set the outcome", async () => {
+  const source = await readFile(new URL("../module/apps/cover-interception.mjs", import.meta.url), "utf8");
+  assert.match(source, /report\.passed = roll\.total >= dc/);
+  assert.match(source, /outcome\.value = report\.passed \? "held" : "penetrated"/);
+  // Everything owed is named in one refusal.
+  assert.match(source, /if \(owed\.length\) return owed\.join\(" "\)/);
+});

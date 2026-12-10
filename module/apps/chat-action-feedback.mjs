@@ -226,7 +226,18 @@ export async function runChatAction(button, run) {
     if (focused && typeof setTimeout === "function") {
       let chosen = false;
       doc.addEventListener?.("pointerdown", () => (chosen = true), { once: true, capture: true });
-      for (const wait of [150, 600]) setTimeout(() => chosen || recover(), wait);
+      // A card another client redraws (a player's spend the GC carries out) comes back later still.
+      for (const wait of [150, 600, 1500]) setTimeout(() => chosen || recover(), wait);
+      // The log follows a newer card to its end, which can carry the resting place out of sight: it is brought back
+      // into view, so the focus ring is never off screen.
+      setTimeout(() => {
+        const resting = doc.activeElement,
+          log = resting?.closest?.("#chat-log, .chat-log, .chat-scroll");
+        if (chosen || !log || !resting.getBoundingClientRect) return;
+        const at = resting.getBoundingClientRect(),
+          frame = log.getBoundingClientRect();
+        if (at.top < frame.top || at.bottom > frame.bottom) resting.scrollIntoView?.({ block: "nearest" });
+      }, 1000);
       // A new card is drawn a little after it is made: it is looked for again when it appears.
       if (followId && globalThis.Hooks?.on) {
         const drawn = message => message?.id === followId && setTimeout(() => chosen || recover(), 0);

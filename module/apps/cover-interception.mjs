@@ -271,7 +271,7 @@ function coverRowNote(values, index) {
 }
 
 /** Roll a declared contact's save against the frozen original damage, leaving penetration to the GC. */
-export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }) {
+export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }, report = {}) {
   requireGC();
   if (!Number.isSafeInteger(bonus) || !Number.isSafeInteger(dc) || dc < 1)
     throw Error(loc`Enter a whole cover save bonus and a positive whole DC, including the agreed adjustments.`);
@@ -290,6 +290,8 @@ export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }
   await valid();
   const roll = await new Roll("1d20 + @bonus", { bonus }).evaluate();
   await valid();
+  // For the review dialog, which sets the outcome the save points to.
+  report.passed = roll.total >= dc;
   const summary = loc`Cover save ${roll.total} vs DC ${dc}: ${roll.total >= dc ? loc`passed` : loc`failed`}.`;
   await roll.toMessage({
     speaker: { alias: pending.criticalName || loc`Cover` },
@@ -364,14 +366,29 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
               dc = root.querySelector(`[name="coverDC${index}"]`);
             const status = root.querySelector(`[data-cover-save-status="${index}"]`);
             button.disabled = true;
+            let next = null;
             try {
               if (!bonus?.value?.trim() || !dc?.value?.trim())
                 throw Error(loc`Enter the cover save bonus and DC first.`);
-              const summary = await rollCoverSaveInReview(message, pending, row, {
-                bonus: Number(bonus.value),
-                dc: Number(dc.value)
-              });
+              const report = {};
+              const summary = await rollCoverSaveInReview(
+                message,
+                pending,
+                row,
+                { bonus: Number(bonus.value), dc: Number(dc.value) },
+                report
+              );
               if (status) status.textContent = summary;
+              // A save that holds stops the shot and one that fails lets it through (p.345): the outcome follows the
+              // first save, and stays the GC's to change (a second contact, a ruling).
+              const outcome = root.querySelector(`select[name="result${index}"]`),
+                amount = root.querySelector(`input[name="remaining${index}"]`);
+              if (outcome && !outcome.value) {
+                outcome.value = report.passed ? "held" : "penetrated";
+                outcome.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+              // The keyboard goes to what is still owed: the damage left, else the outcome.
+              next = outcome?.value === "penetrated" && amount && !amount.value ? amount : outcome;
               const note = root.querySelector(`[name="note${index}"]`);
               if (note) {
                 note.value = [note.value.trim(), summary].filter(Boolean).join("\n");
@@ -383,6 +400,8 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
               refuse(error.message);
             } finally {
               button.disabled = false;
+              // The press never leaves the focus on the page: the next field, else the button itself.
+              (next ?? button).focus?.({ preventScroll: false });
             }
           });
         }
@@ -407,17 +426,20 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         }
         return holdUntilValid(root, values => {
           // A shot through the cover needs the damage left typed in: 0 is never assumed for it.
-          for (const row of originals)
-            if (
-              row.index > pending.basis.directHits &&
+          // Everything still owed is named at once, so one press of the button is enough to learn it all.
+          const owed = [];
+          for (const row of originals) {
+            if (row.index <= pending.basis.directHits) continue;
+            if (!values[`result${row.index}`])
+              owed.push(loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`);
+            else if (
               values[`result${row.index}`] === "penetrated" &&
               String(values[`remaining${row.index}`] ?? "").trim() === ""
             )
-              return loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`;
-          for (const row of originals)
-            if (row.index > pending.basis.directHits && !values[`result${row.index}`])
-              return loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`;
-          if (values.confirmed !== true) return loc`Tick the box to confirm the saves were reviewed.`;
+              owed.push(loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`);
+          }
+          if (values.confirmed !== true) owed.push(loc`Tick the box to confirm the saves were reviewed.`);
+          if (owed.length) return owed.join(" ");
           try {
             const record = coverInterceptionPlan(pending.basis, rowsFrom(values), { id: pending.id, confirmed: true });
             if (coveredAttackOutcome(record).needsCoverReview.length)
@@ -487,8 +509,9 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
                       step: 1,
                       value: saved?.remainingDamage ?? ""
                     },
+                    // Folded away unless it already holds something: the dialog's last tick stays in view.
                     raw(
-                      `<label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`
+                      `<details${saved?.note ? " open" : ""}><summary>${loc`Contacts, save results and cover damage record (optional)`}</summary><textarea name="note${row.index}" maxlength="2048" aria-label="${esc(loc`Contacts, save results and cover damage record (optional)`)}">${esc(saved?.note ?? "")}</textarea></details>`
                     )
                   ]
             };
