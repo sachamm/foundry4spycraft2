@@ -192,7 +192,13 @@ export function restore(record, doc) {
       usable([...app.querySelectorAll("summary")].find(summary => summary.textContent.trim() === record.summary))) ||
     // A first-session step that is now done: the step that took its place, so the list is walked with Enter alone
     // (before a same-named button elsewhere in the console).
-    (record.element?.closest?.(".gc-checklist, .gc-checklist-next")
+    // A step still waiting in the list (its dialog was closed with nothing done) keeps the focus itself.
+    (record.element?.closest?.(".gc-checklist, .gc-checklist-next") &&
+    !usable(
+      [...(record.exact ? app.querySelectorAll(record.exact) : [])].find(copy =>
+        copy.closest(".gc-checklist, .gc-checklist-next")
+      )
+    )
       ? usable(
           app.querySelector('.gc-checklist li[aria-current="step"] button, .gc-checklist-next button:not([disabled])')
         )
