@@ -861,7 +861,9 @@ export async function settleAttackResolution(
       else if (await queueFlatFootedEnd(message, target)) {
         if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
         else
-          globalThis.ui?.notifications?.info?.(loc`Flat-footed removal queued for the GC. It will survive a reload.`);
+          globalThis.ui?.notifications?.info?.(
+            loc`The GC's game will clear the target's flat-footed condition. This is kept across a reload.`
+          );
       }
     } catch (error) {
       globalThis.ui?.notifications?.warn?.(loc`The GC must review flat-footed removal: ${error.message}`);

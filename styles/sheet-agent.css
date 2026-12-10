@@ -175,6 +175,13 @@
 .spycraft2.sheet.agent .sheet-rail > .rail-scroll {
   display: contents;
 }
+/* The setup chips and lists: no box of their own. Outside Play they keep their place after the action dice. */
+.spycraft2.sheet.agent .sheet-rail .rail-tail {
+  display: contents;
+}
+.spycraft2.sheet.agent:not(.play-mode) .sheet-rail .rail-tail > * {
+  order: 1;
+}
 .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
   overflow: hidden;
 }
@@ -566,8 +573,31 @@
     overflow-y: auto;
     min-height: 0;
   }
+  /* Defense and Initiative side by side, Speed with them, and the three saves in one row: all in view at rest. */
   .spycraft2.sheet.agent.play-mode .rail-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* The first column holds the longest caption (Defense). */
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-field {
+    padding: 4px 2px;
+    min-width: 0;
+  }
+  /* The notes follow the saves here, so the figures that get rolled are the last thing to leave the view. */
+  .spycraft2.sheet.agent.play-mode .rail-fields .rail-defense-note {
+    order: 1;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption {
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  /* A caption too long for a third of the rail shows its short form; the button's name stays the full word. */
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption[data-short] {
+    font-size: 0;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption[data-short]::after {
+    content: attr(data-short);
+    font-size: var(--sc2-text-s);
   }
   .spycraft2.sheet.agent.play-mode .play-dashboard .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
