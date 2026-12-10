@@ -1548,7 +1548,7 @@ test("Hard Core Influence fields remain usable with all skill options expanded",
     await page.locator("[name=hardCoreTarget]").fill("QA watch officer");
     await page.locator("[name=hardCoreDisposition]").selectOption("hostile");
     await page.locator("[name=influenceDuration]").selectOption("slow");
-    await page.locator("[name=hardCoreNPCConfirmed]").check();
+    await expect(page.locator("[name=hardCoreNPCConfirmed]")).toHaveCount(0);
     const options = page.locator(".spycraft2-roll-options");
     expect(await options.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -1578,7 +1578,7 @@ test("Charmer and Hard Core declarations use distinct controls and keep confirma
     await page.locator("[name=charmerTarget]").fill("QA merchant");
     await page.locator("[name=charmerDisposition]").selectOption("friendly");
     await page.locator("[name=charmerDuration]").selectOption("slow");
-    await page.locator("[name=charmerNPCConfirmed]").check();
+    await expect(page.locator("[name=charmerNPCConfirmed]")).toHaveCount(0);
     await expect(page.locator("[name=influenceDuration]")).toHaveCount(1);
     await expect(page.locator("[name=charmerDuration]")).toHaveCount(1);
     const options = page.locator(".spycraft2-roll-options");
@@ -1625,10 +1625,9 @@ test("free Maneuver and legal-action controls remain distinct, show the scene al
 }) => {
   await render(page, 800, wheelContent);
   await expect(page.locator("[name=wheelFreeManeuver]")).toHaveCount(1);
-  await expect(page.locator("[name=wheelFreeActionConfirmed]")).toHaveCount(1);
+  await expect(page.locator("[name=wheelFreeActionConfirmed]")).toHaveCount(0);
   await expect(page.locator("body")).toContainText("2 / 2 uses this scene");
   await page.locator("[name=wheelFreeManeuver]").check();
-  await page.locator("[name=wheelFreeActionConfirmed]").check();
   await page.locator("[name=oneHanded]").check();
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();
@@ -1944,7 +1943,7 @@ test("Superior Documentation cover-identity declaration remains usable with all 
     await render(page, 800, content);
     await page.locator("[name=usingCoverIdentity]").check();
     await page.locator("[name=coverIdentityName]").fill("Dr. Jane Carter");
-    await page.locator("[name=coverIdentityConfirmed]").check();
+    await expect(page.locator("[name=coverIdentityConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -1972,7 +1971,7 @@ test("both Bug Basics Stash Item declarations remain usable with expanded skill 
       await page.locator("[name=check]").selectOption("stash-item");
       await page.locator("[name=concealingBug]").check();
       await page.locator("[name=bugName]").fill("Button microphone");
-      await page.locator("[name=bugConcealmentConfirmed]").check();
+      await expect(page.locator("[name=bugConcealmentConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2010,13 +2009,13 @@ test("distinct Threaten action and response controls keep participants, range, r
       await page.locator("[name=check]").selectOption(id);
       await page.locator("[name=threatenOpponentName]").fill("Opposing guard");
       await page.locator("[name=threatenOpponentConfirmed]").check();
-      await page.locator("[name=threatenContextConfirmed]").check();
+      await expect(page.locator("[name=threatenContextConfirmed]")).toHaveCount(0);
       await page.locator("[name=threatenWeaponId]").selectOption("gun");
       if (key === "intimidate") {
         await page.locator("[name=threatenDistanceFeet]").fill("30");
         await page.locator("[name=threatenVitalityLoss]").fill("5");
-        await page.locator("[name=threatenInjuryFromYourAttacksConfirmed]").check();
-      } else await page.locator("[name=threatenIncomingLegalConfirmed]").check();
+      }
+      await expect(page.locator("[name=threatenIncomingLegalConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2248,7 +2247,7 @@ test("Ghost Basics Hide target types and GC confirmation remain usable in the ex
     await page.locator("[name=check]").selectOption("hide");
     await page.locator("[name=ghostHideTargetKind]").selectOption("both");
     await page.locator("[name=ghostHideTargetName]").fill("Security camera and living guard");
-    await page.locator("[name=ghostHideConfirmed]").check();
+    await expect(page.locator("[name=ghostHideConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2281,8 +2280,8 @@ test("ordinary and Ghost Hide ground movement controls keep counted route and le
       await page.locator("[name=check]").selectOption("hide");
       await page.locator("[name=hideMovement]").check();
       await page.locator("[name=hideDistanceFeet]").fill(activeFeatNames.length ? "60" : "30");
-      await page.locator("[name=hideRouteConfirmed]").check();
-      await page.locator("[name=hideActionConfirmed]").check();
+      await expect(page.locator("[name=hideRouteConfirmed]")).toHaveCount(0);
+      await expect(page.locator("[name=hideActionConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);

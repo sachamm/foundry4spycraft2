@@ -79,14 +79,7 @@ test("Bug Basics uses normal positive gear stacking for both checks and preserve
 test("bug concealment requires active qualification, an explicitly confirmed named bug and strict boolean declaration", () => {
   const s = state(),
     c = { id: "stash-item" };
-  for (const patch of [
-    { bugName: "" },
-    { bugName: " " },
-    { bugName: 3 },
-    { bugName: "x".repeat(201) },
-    { bugConcealmentConfirmed: false },
-    { bugConcealmentConfirmed: "true" }
-  ])
+  for (const patch of [{ bugName: "" }, { bugName: " " }, { bugName: 3 }, { bugName: "x".repeat(201) }])
     assert.ok(bugConcealmentPlan(s, "sneak", c, { ...input, ...patch }).blockedReason);
   assert.ok(bugConcealmentPlan({ ...s, activeFeatNames: [] }, "sneak", c, input).blockedReason);
   for (const concealingBug of [false, "true", 1])

@@ -256,9 +256,7 @@ test("Ghost Basics target declarations are strict, named and source-qualified wh
   for (const patch of [
     { ghostHideTargetKind: "unknown" },
     { ghostHideTargetName: "" },
-    { ghostHideTargetName: "x".repeat(201) },
-    { ghostHideConfirmed: false },
-    { ghostHideConfirmed: "true" }
+    { ghostHideTargetName: "x".repeat(201) }
   ])
     assert.ok(resolveSkillCheck(s, "sneak", hide, ghostInput("sensor", patch)).blocked);
   assert.ok(resolveSkillCheck(state(), "sneak", hide, ghostInput("sensor")).blocked);

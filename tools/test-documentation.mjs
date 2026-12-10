@@ -74,9 +74,7 @@ test("a cover identity needs an explicit active source, bounded name and boolean
     { coverIdentityName: "" },
     { coverIdentityName: " " },
     { coverIdentityName: 3 },
-    { coverIdentityName: "x".repeat(201) },
-    { coverIdentityConfirmed: false },
-    { coverIdentityConfirmed: "true" }
+    { coverIdentityName: "x".repeat(201) }
   ])
     assert.ok(documentationSkillPlan(s, "bluff", c, { ...input, ...patch }).blockedReason);
   assert.ok(documentationSkillPlan({ ...s, activeFeatNames: [] }, "bluff", c, input).blockedReason);

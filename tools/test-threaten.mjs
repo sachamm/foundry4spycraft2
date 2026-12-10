@@ -46,18 +46,16 @@ test("Threaten creates two distinct Wisdom-only combat checks with exact tags, h
 test("the ordinary Threaten injury requirement includes exactly5vitality or 1 wound caused by your own attacks, within inclusive CQB range", () => {
   for (const vp of [0, 4, 5, 6])
     for (const wp of [0, 1, 2])
-      for (const confirmed of [false, true])
-        for (const distance of [0, 30, 31]) {
-          const p = threatenCheckPlan(sys([]), "intimidate", atk(), {
-            ...input(),
-            threatenVitalityLoss: vp,
-            threatenWoundLoss: wp,
-            threatenInjuryFromYourAttacksConfirmed: confirmed,
-            threatenDistanceFeet: distance,
-            threatenWeaponId: ""
-          });
-          assert.equal(!p.blockedReason, confirmed && (vp >= 5 || wp >= 1) && distance <= 30);
-        }
+      for (const distance of [0, 30, 31]) {
+        const p = threatenCheckPlan(sys([]), "intimidate", atk(), {
+          ...input(),
+          threatenVitalityLoss: vp,
+          threatenWoundLoss: wp,
+          threatenDistanceFeet: distance,
+          threatenWeaponId: ""
+        });
+        assert.equal(!p.blockedReason, (vp >= 5 || wp >= 1) && distance <= 30);
+      }
 });
 test("CQB Mastery waives injury only with a held/readied ranged weapon, while Basics adds one+2gear source to either participant", () => {
   for (const role of ["attacker", "defender"])
@@ -84,7 +82,6 @@ test("opposed checks forbid taking, require exact boolean confirmations and boun
     { method: "take10" },
     { method: "take20" },
     { threatenOpponentConfirmed: "true" },
-    { threatenContextConfirmed: false },
     { threatenOpponentName: "" },
     { threatenOpponentName: "x".repeat(201) },
     { threatenDistanceFeet: "30" },
@@ -101,21 +98,13 @@ test("opposed checks forbid taking, require exact boolean confirmations and boun
   s.readiedRangedWeapons = [];
   assert.ok(threatenCheckPlan(s, "intimidate", atk(), input()).blockedReason);
 });
-test("the defensive response needs a confirmed legal incoming action but does not demand the defender own Count or use the defender CQB range", () => {
+test("the defensive response does not demand the defender own Count or use the defender CQB range", () => {
   const s = sys();
   s.cqbRange = 0;
-  for (const confirmed of [false, true, "true"]) {
-    const p = threatenCheckPlan(s, "resolve", def(), {
-      ...input(),
-      threatenCombat: null,
-      threatenIncomingLegalConfirmed: confirmed
-    });
-    assert.equal(!p.blockedReason, confirmed === true);
-    if (p.evidence) {
-      assert.equal(p.evidence.target, null);
-      assert.equal(p.evidence.incomingLegalConfirmed, true);
-    }
-  }
+  const p = threatenCheckPlan(s, "resolve", def(), { ...input(), threatenCombat: null });
+  assert.equal(p.blockedReason, "");
+  assert.equal(p.evidence.target, null);
+  assert.equal(p.evidence.incomingLegalConfirmed, true);
 });
 test("source/weapon evidence is an immutable snapshot and does not consume ammunition, dice, counters or mutate the input", () => {
   const s = sys(["CQB Basics", "CQB Mastery"]),
@@ -195,7 +184,7 @@ test("opposed action checks reject both fixed methods and invalid contexts befor
     assert.equal(
       resolveSkillCheck(complete(), key, c, {
         ...rollInput(),
-        threatenContextConfirmed: false,
+        threatenOpponentConfirmed: false,
         threatenIncomingLegalConfirmed: true
       }).blocked,
       true
@@ -304,7 +293,7 @@ test("Threaten dialogs expose both named checks and bounded participants without
       assert.ok(content.includes('value="' + id + '"'));
       assert.ok(content.includes('name="threatenOpponentName"'));
       assert.ok(content.includes("Readied pistol"));
-      assert.equal(content.includes('name="threatenIncomingLegalConfirmed"'), key === "resolve");
+      assert.equal(content.includes('name="threatenIncomingLegalConfirmed"'), false);
     }
   } finally {
     foundry.applications = api;
@@ -339,7 +328,6 @@ test("Glint does not waive opponent, range, own Count, fixed-result or current-s
   validateThreatenProof(s, proof, context);
   for (const patch of [
     { threatenOpponentConfirmed: false },
-    { threatenContextConfirmed: false },
     { threatenDistanceFeet: 31 },
     { threatenCombat: null },
     { method: "take10" }

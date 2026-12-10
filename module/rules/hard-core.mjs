@@ -5,7 +5,7 @@ function influenceTimingPlan(
   system,
   key,
   check,
-  { requested, target, disposition, npcConfirmed, duration },
+  { requested, target, disposition, duration },
   { feat, id, page, dispositions }
 ) {
   if (requested !== true) return { active: false, timeChoices: [], blockedReason: "", notes: [] };
@@ -13,8 +13,8 @@ function influenceTimingPlan(
   if (key !== "impress" || check?.id !== "influence")
     return fail(loc`${feat} applies only to Impress/Influence (p.${page}).`);
   if (!system.activeFeatNames?.includes(feat)) return fail(loc`${feat} is not currently earned.`);
-  if (npcConfirmed !== true || typeof target !== "string" || !target.trim() || target.length > 200)
-    return fail(loc`Confirm one named NPC and their disposition toward you for ${feat}.`);
+  if (typeof target !== "string" || !target.trim() || target.length > 200)
+    return fail(loc`Name one NPC and their disposition toward you for ${feat}.`);
   if (!dispositions.includes(disposition))
     return fail(loc`${feat} requires an NPC whose disposition toward you is ${dispositions.join(", ")}.`);
   if (!["quick", "slow"].includes(duration))
@@ -47,13 +47,7 @@ export function hardCoreInfluencePlan(
   system,
   key,
   check,
-  {
-    hardCore = false,
-    hardCoreTarget = "",
-    hardCoreDisposition = "",
-    hardCoreNPCConfirmed = false,
-    influenceDuration = ""
-  } = {}
+  { hardCore = false, hardCoreTarget = "", hardCoreDisposition = "", influenceDuration = "" } = {}
 ) {
   return influenceTimingPlan(
     system,
@@ -63,7 +57,6 @@ export function hardCoreInfluencePlan(
       requested: hardCore,
       target: hardCoreTarget,
       disposition: hardCoreDisposition,
-      npcConfirmed: hardCoreNPCConfirmed,
       duration: influenceDuration
     },
     { feat: "Hard Core", id: "hardCore", page: 203, dispositions: ["aloof", "unfriendly", "hostile"] }
@@ -73,13 +66,7 @@ export function charmerInfluencePlan(
   system,
   key,
   check,
-  {
-    charmer = false,
-    charmerTarget = "",
-    charmerDisposition = "",
-    charmerNPCConfirmed = false,
-    charmerDuration = ""
-  } = {}
+  { charmer = false, charmerTarget = "", charmerDisposition = "", charmerDuration = "" } = {}
 ) {
   return influenceTimingPlan(
     system,
@@ -89,7 +76,6 @@ export function charmerInfluencePlan(
       requested: charmer,
       target: charmerTarget,
       disposition: charmerDisposition,
-      npcConfirmed: charmerNPCConfirmed,
       duration: charmerDuration
     },
     { feat: "Charmer", id: "charmer", page: 202, dispositions: ["neutral", "intrigued", "friendly"] }
