@@ -1038,7 +1038,12 @@ test("first cover contact identifies the attacker and protected target before an
 
 test("a player who chooses less cover than the map shows sends the choice to the GC", async () => {
   reset();
-  const before = { user: game.user, users: game.users, input: foundry.applications.api.DialogV2.input };
+  const before = {
+    user: game.user,
+    users: game.users,
+    input: foundry.applications.api.DialogV2.input,
+    confirm: foundry.applications.api.DialogV2.confirm
+  };
   const shooter = character("LoweredCoverShooter", { activeFeatNames: [] });
   const target = character("LoweredCoverTarget", { defense: { total: 12 } }, { hasPlayerOwner: true });
   const source = card("lowered-cover-source", {
@@ -1069,10 +1074,33 @@ test("a player who chooses less cover than the map shows sends the choice to the
     assert.equal(source.flags.spycraft2.coverRequest.input.cover, 0);
     assert.equal(source.flags.spycraft2.coverRequest.input.byHand.cover, true);
     assert.equal(source.flags.spycraft2.attackResolution, undefined, "the hit is not settled by the player alone");
+    assert.equal(source.flags.spycraft2.coverRequest.kind, "lowered");
+    const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+    const saved = user =>
+      rollPipeline
+        .chatControls({ check: source.flags.spycraft2, actor: shooter, message: source, user, checkKind: "attack" })
+        .find(button => button.key === "resolveQueuedCover");
+    // The player pressing the saved request again asks again: it never settles on the player's client.
+    game.users = Object.assign([], { activeGM: null });
+    await saved(game.user).run?.();
+    assert.equal(source.flags.spycraft2.attackResolution, undefined);
+    // The GC resuming it is asked, and keeping the map's cover hands the card back unresolved.
+    game.user = { id: "gc", isGM: true };
+    assert.match(saved(game.user).label, /rule on the chosen cover/);
+    let question;
+    foundry.applications.api.DialogV2.confirm = async options => {
+      question = options;
+      return false;
+    };
+    await saved(game.user).run();
+    assert.match(question.content, /None.*Total/);
+    assert.equal(source.flags.spycraft2.coverRequest.state, "cancelled");
+    assert.equal(source.flags.spycraft2.attackResolution, undefined);
   } finally {
     game.user = before.user;
     game.users = before.users;
     foundry.applications.api.DialogV2.input = before.input;
+    foundry.applications.api.DialogV2.confirm = before.confirm;
   }
 });
 

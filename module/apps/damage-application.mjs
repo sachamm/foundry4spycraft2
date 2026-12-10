@@ -599,13 +599,15 @@ async function resolveAttackOnce(message, options = {}) {
         edited: input.coverEdited,
         mapValue: input.coverMap
       })
-    : game.user?.isGM && input.byHand && typeof input.byHand === "object"
+    : // A note that came with the request: on the GC's client, or on the player's when a saved request is sent again.
+      input.byHand && typeof input.byHand === "object"
       ? {
           byHand: {
             defense: input.byHand.defense === true,
             cover: input.byHand.cover === true,
             userName: String(input.byHand.userName ?? "").slice(0, 80),
             ...(Number.isSafeInteger(input.byHand.defenseValue) ? { defenseValue: input.byHand.defenseValue } : {}),
+            ...(Number.isSafeInteger(input.byHand.mapCoverGrade) ? { mapCoverGrade: input.byHand.mapCoverGrade } : {}),
             ...Object.fromEntries(
               ["coverLabel", "mapCoverLabel"]
                 .filter(key => typeof input.byHand[key] === "string")
@@ -649,6 +651,8 @@ async function resolveAttackOnce(message, options = {}) {
     const request = {
       id: foundry.utils.randomID(),
       state: gcAvailable() ? "waiting" : "queued",
+      // Which ruling is asked for: a request saved for an absent GC is resumed as the same question.
+      ...(lowered ? { kind: "lowered" } : {}),
       userId: game.user.id,
       input: {
         targetUuid: target?.uuid ?? "",
@@ -1111,7 +1115,11 @@ rollPipeline.register({
       const requestId = check.coverRequest.id;
       return [
         {
-          label: user.isGM ? loc`GC: review the waiting cover contact` : loc`Cover review saved for the GC`,
+          label: user.isGM
+            ? check.coverRequest.kind === "lowered"
+              ? loc`GC: rule on the chosen cover`
+              : loc`GC: review the waiting cover contact`
+            : loc`Cover review saved for the GC`,
           key: "resolveQueuedCover",
           placement: "card",
           gcStep: user.isGM,
@@ -1128,6 +1136,21 @@ rollPipeline.register({
               await message.update(
                 Object.fromEntries([deletionEntry("flags.spycraft2.gcDeclinedSteps.attackResolutionControl")])
               );
+            // A lowered cover is the GC's to allow: resuming it asks, and a refusal hands the card back to the player.
+            if (user.isGM && current.kind === "lowered") {
+              const by = current.input?.byHand ?? {};
+              const allowed = await systemDialog.confirm({
+                window: { title: loc`Rule on the chosen cover` },
+                content: `<p>${esc(loc`${by.userName || loc`A player`} chose cover "${by.coverLabel ?? COVER_GRADES[Number(current.input?.cover) || 0]}" where the map shows "${by.mapCoverLabel ?? loc`more`}". Allow it?`)}</p>`,
+                yes: { label: loc`Allow this cover` },
+                no: { label: loc`Keep the map's cover` }
+              });
+              if (allowed === null || allowed === undefined) return null;
+              if (!allowed) {
+                await message.update({ "flags.spycraft2.coverRequest.state": "cancelled" });
+                return { cardStatus: loc`The map's cover stands. The player resolves the attack again.` };
+              }
+            }
             return resolveAttack(message, current.input ?? { ask: true });
           }
         }
