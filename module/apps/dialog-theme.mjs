@@ -6,7 +6,6 @@ import { readSetting } from "../settings.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
 import { watchDialogSpace } from "./dialog-space.mjs";
-import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
 import { hasRequirements, markRequiredFields, rulesHold } from "./required-fields.mjs";
 import { wireConditionalFields } from "./conditional-fields.mjs";
 export { formValues } from "./hold-until-valid.mjs";
@@ -59,10 +58,7 @@ export const systemDialog = {
 /** Existing roll-option dialogs identify themselves through their system-owned content. */
 export function themeSystemDialog(dialog) {
   const element = dialog.element;
-  if (
-    !element ||
-    (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options, [data-sc2-agreed]"))
-  )
+  if (!element || (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options")))
     return;
   element.classList.add("spycraft2", "sc2-dialog");
   globalThis.game?.tooltip?.deactivate?.();
@@ -82,8 +78,6 @@ export function themeSystemDialog(dialog) {
   // missing entry holds the dialog open.
   markRequiredFields(element);
   if (hasRequirements(element)) holdUntilValid(element);
-  // Boxes that only say the GC agreed are settled at the table and recorded in the chat, not ticked by hand.
-  watchAgreements(dialog);
   if (tableTrusted()) trustConfirmations(element);
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
@@ -151,7 +145,7 @@ export function addCancelButton(dialog) {
   const buttons = [...footer.querySelectorAll("button")];
   if (!buttons.length || buttons.some(button => LEAVES.includes(button.dataset?.action))) return false;
   const asks = [...(element.querySelectorAll?.("input, select, textarea") ?? [])].some(
-    control => control.type !== "hidden" && !control.disabled && !control.hasAttribute?.("data-sc2-agreed")
+    control => control.type !== "hidden" && !control.disabled
   );
   if (!asks && buttons.length < 2) return false;
   const cancel = element.ownerDocument.createElement("button");
@@ -325,7 +319,6 @@ export function installDialogThemeHooks() {
   Hooks.on("renderApplicationV2", (app, element, context, options) => {
     if (options?.isFirstRender) globalThis.game?.tooltip?.deactivate?.();
   });
-  Hooks.on("closeDialogV2", recordAgreementsOnClose);
   // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
   globalThis.document?.addEventListener?.(
     "toggle",

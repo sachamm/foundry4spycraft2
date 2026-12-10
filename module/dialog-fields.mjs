@@ -17,11 +17,10 @@ const requiredAttr = value =>
  *   { number: name, label, min?, max?, step?, value?, required?, when? }
  *                                        required: true marks the control required; a string ("kind=request") marks
  *                                        conditional data-sc2-required.
- *   { check: name, label, checked?, agreed?, choice?, required?, when? }   choice: a box that picks an outcome, never ticked for the table
- *                                        A tick box. With required (true, or a rule as for agreed) it opens ticked,
- *                                        says "(required)", and unticking it holds the dialog open. With agreed: true
- *                                        it only says the GC agreed or the step is legal now: it is ticked and hidden,
- *                                        and the chat records the agreement when the action goes ahead.
+ *   { check: name, label, checked?, choice?, required?, when? }
+ *                                        A tick box. With required (true, or a rule such as "kind=request") it opens
+ *                                        ticked, says "(required)", and unticking it holds the dialog open. With
+ *                                        choice: true it picks an outcome, so it is never ticked for the table.
  *   { select: name, label, options?, selected?, blank?, optionsHtml?, required?, when? }
  *                                        options: [[value, label, detail?], …]; blank: label of an empty first choice;
  *                                        optionsHtml: raw(…) option elements built elsewhere, placed after the others.
@@ -40,7 +39,7 @@ export function fieldMarkup(field) {
   if ("number" in field)
     return markupFragment`<label${when}>${field.label} <input name="${field.number}" type="number"${attribute("min", field.min)}${attribute("max", field.max)}${attribute("step", field.step)}${attribute("value", field.value)}${attribute("data-sc2-required-when", field.requiredWhen)}${requiredAttr(field.required)} /></label>`;
   if ("check" in field)
-    return markupFragment`<label${when}><input name="${field.check}" type="checkbox"${raw(field.checked ? " checked" : "")}${raw(field.choice ? " data-sc2-choice" : "")}${field.agreed === true ? raw(" data-sc2-agreed") : field.agreed ? markupFragment` data-sc2-agreed="${field.agreed}"` : ""}${field.required === true ? raw(" data-sc2-required") : field.required ? markupFragment` data-sc2-required="${field.required}"` : ""} /> ${field.label}</label>`;
+    return markupFragment`<label${when}><input name="${field.check}" type="checkbox"${raw(field.checked ? " checked" : "")}${raw(field.choice ? " data-sc2-choice" : "")}${field.required === true ? raw(" data-sc2-required") : field.required ? markupFragment` data-sc2-required="${field.required}"` : ""} /> ${field.label}</label>`;
   if ("select" in field) {
     const options = (field.options ?? []).map(
       ([value, label, detail]) =>
