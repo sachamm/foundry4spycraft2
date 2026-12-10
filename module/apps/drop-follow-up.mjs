@@ -36,7 +36,7 @@ export async function takeDropFollowUp(actor, key, options = {}) {
   const combat = expertiseCombatContext(actor),
     clock = JSON.stringify(combat);
   let input = options;
-  if (!Object.hasOwn(input, "droppedConfirmed")) {
+  if (!Object.hasOwn(input, "messageId")) {
     const esc = foundry.utils.escapeHTML,
       choices = triggerChoices(actor, combat, d.ranged)
         .map(m => {
@@ -63,11 +63,6 @@ export async function takeDropFollowUp(actor, key, options = {}) {
             `<label>${loc`Your hit that dropped the opponent`} <select name="messageId"><option value="">${loc`Choose the hit`}</option>${choices}</select></label>`
           ),
           raw(standardAttackContextContent(actor)),
-          {
-            check: "droppedConfirmed",
-            label: loc`The GC confirms that hit left its opponent unconscious or dead`,
-            agreed: true
-          },
           { check: "anotherOpponentConfirmed", label: loc`This attack targets a different opponent` },
           { check: "immediateConfirmed", label: loc`This attack follows that hit at once`, required: true }
         ]

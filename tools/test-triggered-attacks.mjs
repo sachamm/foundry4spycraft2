@@ -10,7 +10,6 @@ const input = {
   targetName: "Another guard",
   targetCharacterType: "standard",
   messageId: "trigger",
-  droppedConfirmed: true,
   immediateConfirmed: true,
   anotherOpponentConfirmed: true
 };

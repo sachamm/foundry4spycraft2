@@ -43,7 +43,6 @@ export const context = (patch = {}) => ({
   opponentWeaponSize: "Tiny",
   incomingRanged: false,
   incomingProficient: true,
-  confirmed: true,
   rangeConfirmed: true,
   lineOfSightConfirmed: true,
   ...patch
@@ -137,7 +136,7 @@ test("Expert Disarm is independent and Axe gear competes with SUR instead of add
   assert.equal(a.disarm.attackBonus, 3);
 });
 test("strict incoming declarations block before modifiers, no voluntary attack cost is attached to the response", () => {
-  for (const key of ["confirmed", "rangeConfirmed", "lineOfSightConfirmed"])
+  for (const key of ["rangeConfirmed", "lineOfSightConfirmed"])
     for (const value of [false, "true", 1, null])
       assert.equal(attack([item()], state(), { [key]: value }).blocked, true);
   for (const patch of [{ opponentLabel: "" }, { opponentLabel: "x".repeat(161) }, { incomingRanged: "false" }])

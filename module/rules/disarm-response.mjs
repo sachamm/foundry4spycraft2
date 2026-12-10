@@ -24,7 +24,6 @@ export function disarmResponsePlan(
   if (action !== "standard" || typeof trained !== "boolean" || typeof ranged !== "boolean")
     return reject(loc`Resist Disarm uses the opposed Standard Attack check.`);
   if (
-    context.confirmed !== true ||
     context.lineOfSightConfirmed !== true ||
     context.rangeConfirmed !== true ||
     typeof context.incomingRanged !== "boolean" ||

@@ -228,11 +228,6 @@ export async function recordFendMovement(actor, input = {}) {
         (state.feet + 5) +
         fieldsMarkup([
           raw(`" /></label>`),
-          {
-            check: "routeConfirmed",
-            label: loc`The GC confirms this legal 5 ft route and its destination, terrain and posture`,
-            agreed: true
-          },
           { check: "movementCompleted", label: loc`This 5 ft move was completed exactly once as part of Fend` },
           {
             check: "immediateConfirmed",

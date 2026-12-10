@@ -2770,14 +2770,14 @@ test("targeted Resist Disarm keeps source, incoming proficiency, Size and confir
     "incomingRanged",
     "incomingProficient",
     "lineOfSightConfirmed",
-    "rangeConfirmed",
-    "confirmed"
+    "rangeConfirmed"
   ])
     await expect(page.locator("[name=" + name + "]")).toHaveCount(1);
+  await expect(page.locator("[name=confirmed]")).toHaveCount(0);
   await page.locator("[name=opponentLabel]").fill("Adjacent attacker");
   await page.locator("[name=opponentWeaponSize]").selectOption("Unarmed");
   await page.locator("[name=opponentCharacterSize]").selectOption("Medium");
-  for (const name of ["incomingProficient", "lineOfSightConfirmed", "rangeConfirmed", "confirmed"])
+  for (const name of ["incomingProficient", "lineOfSightConfirmed", "rangeConfirmed"])
     await page.locator("[name=" + name + "]").check();
   expect(await page.locator(".spycraft2-roll-options").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -4906,7 +4906,8 @@ for (const height of [768, 1000])
       await render(page, height);
       await page.locator("[name=sourceMessage]").selectOption(m.uuid);
       await page.locator("[name=totalFeet]").fill("5");
-      for (const key of ["routeConfirmed", "movementCompleted", "immediateConfirmed"]) {
+      await expect(page.locator("[name=routeConfirmed]")).toHaveCount(0);
+      for (const key of ["movementCompleted", "immediateConfirmed"]) {
         await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
         await page.locator("[name=" + key + "]").check();
       }
