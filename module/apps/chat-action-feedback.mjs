@@ -232,7 +232,8 @@ export async function runChatAction(button, run) {
       // into view, so the focus ring is never off screen.
       setTimeout(() => {
         const resting = doc.activeElement,
-          log = resting?.closest?.("#chat-log, .chat-log, .chat-scroll");
+          // The box that scrolls, not the full-height list inside it.
+          log = resting?.closest?.(".chat-scroll") ?? resting?.closest?.("#chat-log, .chat-log");
         if (chosen || !log || !resting.getBoundingClientRect) return;
         const at = resting.getBoundingClientRect(),
           frame = log.getBoundingClientRect();

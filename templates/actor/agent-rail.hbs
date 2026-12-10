@@ -1,5 +1,8 @@
 {{!-- The rail stays in view on every tab: who this is, how hurt they are, and what they roll most. --}}
 <aside class="sheet-rail" aria-label="{{actor.name}}">
+  {{!-- Everything above the action dice scrolls by itself in Play, so the dice and Boost Defense stay in view
+       without covering the saves. --}}
+  <div class="rail-scroll">
   <div class="rail-id">
     <img class="portrait" src="{{actor.img}}" data-edit="img" data-action="editImage" alt="{{actor.name}}" />
     {{#if editable}}<button type="button" class="mode-toggle" data-sc2-display="both" data-action="toggleEditMode" aria-pressed="{{editMode}}" data-tooltip="{{#if editMode}}{{localize 'SPYCRAFT.Rail.DoneHint'}}{{else}}{{localize 'SPYCRAFT.Rail.EditHint'}}{{/if}}">{{#if editMode}}{{localize "SPYCRAFT.Rail.Done"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentHeader.EditCharacter"}}{{/if}}</button>{{/if}}
@@ -81,6 +84,7 @@
     {{#each saves}}<button type="button" class="sc2-field stat sc2-stat-action" data-action="rollSave" data-save="{{key}}" aria-label="{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(sc2signed total)}}" {{sc2tip tip}}><span class="sc2-caption">{{label}}</span><b class="sc2-value">{{sc2signed total}}</b></button>{{/each}}
   </div>
 
+  </div>
   <div class="rail-block action-dice" data-sc2-display="both">
     <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.ActionDice.What'}}">{{localize "SPYCRAFT.ActionDice.Label"}} <i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span class="die" {{sc2tip tips.actionDice}}>d{{system.actionDice.die}}{{#if system.actionDice.bonus}}{{sc2signed system.actionDice.bonus}}{{/if}}</span></span>
     <div class="dice-line">

@@ -194,7 +194,8 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     const section = gear?.closest("details");
     if (!refusal?.textContent || !gear || gear.disabled || gear.value !== "unknown") return;
     // The line is the focus warning: that one keeps the keyboard on the focus list.
-    if (refusal.textContent.trim() === focusWarning()) return;
+    // That press is then spent: a later change of the focus list never sends the keyboard to the gear question.
+    if (refusal.textContent.trim() === focusWarning()) return void (attemptedAt = 0);
     if (!section || section.hidden || section.dataset.gearOpened !== "1") return;
     attemptedAt = 0;
     section.open = true;

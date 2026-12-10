@@ -221,14 +221,27 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
   );
   for (const value of await sidebar.locator(".sc2-meter-value").all())
     expect(await value.evaluate(el => getComputedStyle(el).whiteSpace)).toBe("nowrap");
-  // At the narrow Play width the rail is taller than the sheet: the action dice stay pinned at its foot, in view.
-  await page.locator(".application").evaluate(el => (el.style.width = "640px"));
+  // At the narrow Play width the rail's content is taller than the sheet: the part above the action dice scrolls by
+  // itself, and the dice block keeps its place in view without covering it.
+  await page
+    .locator(".application")
+    .first()
+    .evaluate(el => (el.style.width = "640px"));
   const narrow = await sidebar.evaluate(el => {
-    const boost = el.querySelector('[data-action="boostDefense"]').getBoundingClientRect();
-    return { scrolls: el.scrollHeight > el.clientHeight, boost: boost.bottom, foot: el.getBoundingClientRect().bottom };
+    const upper = el.querySelector(".rail-scroll"),
+      boost = el.querySelector('[data-action="boostDefense"]').getBoundingClientRect(),
+      dice = el.querySelector(".rail-block.action-dice").getBoundingClientRect();
+    return {
+      scrolls: upper.scrollHeight > upper.clientHeight,
+      boost: boost.bottom,
+      foot: el.getBoundingClientRect().bottom,
+      upperEnd: upper.getBoundingClientRect().bottom,
+      diceTop: dice.top
+    };
   });
   expect(narrow.scrolls).toBe(true);
   expect(narrow.boost).toBeLessThanOrEqual(narrow.foot);
+  expect(narrow.upperEnd).toBeLessThanOrEqual(narrow.diceTop + 1);
 });
 
 for (const theme of ["light", "dark"])
