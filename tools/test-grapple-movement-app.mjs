@@ -487,7 +487,7 @@ test("a grapple movement the GC declines posts no chat line and ends the button 
   }
 });
 
-test("Move brings every held opponent sharing the square, and refuses a square the token no longer reaches", async () => {
+test("Move brings this grapple's opponent only, and refuses a square the token no longer reaches", async () => {
   const winner = makeActor("Actor.w10", "Skylark");
   const loser = makeActor("Actor.l10", "Burglar", ["held"]);
   const second = makeActor("Actor.l11", "Lookout", ["held"]);
@@ -512,7 +512,8 @@ test("Move brings every held opponent sharing the square, and refuses a square t
   });
   const request = { messageUuid: msg.uuid, key: "benefit-0", kind: "step", dx: 1, dy: 0, sceneUuid: scene.uuid };
   const planned = await planGrappleMove(request);
-  assert.deepEqual(planned.plan.moves.map(m => m.uuid).sort(), [tL.uuid, t2.uuid, tW.uuid].sort());
+  // Another held character in the square may be someone else's opponent (the system keeps no "held by"), so it stays.
+  assert.deepEqual(planned.plan.moves.map(m => m.uuid).sort(), [tL.uuid, tW.uuid].sort());
   // The chosen square travels with the request: if the token moved meanwhile, the offset is not rebased.
   await assert.rejects(() => planGrappleMove({ ...request, leadTo: { x: 700, y: 500 } }), /moved after the squares/);
   assert.equal((await planGrappleMove({ ...request, leadTo: { x: 600, y: 500 } })).plan.dx, 1);
@@ -545,5 +546,63 @@ test("a card entry is applied once even when two requests for it overlap on the 
     assert.equal(t.x, 700);
   } finally {
     game.user = prevUser;
+  }
+});
+
+test("buttons and relay requests follow the character who moves, not the card's actor; Undo refuses a token moved since", async () => {
+  const prevUser = game.user;
+  const prevSync = globalThis.fromUuidSync;
+  try {
+    const winner = makeActor("Actor.w13", "Skylark");
+    const ally = makeActor("Actor.a13", "Velvet");
+    ally.isOwner = false;
+    globalThis.fromUuidSync = uuid => actors.get(uuid) ?? null;
+    const t = makeToken("s13", "tw13", winner, 600, 500);
+    makeScene("s13", [t]);
+    const check = {
+      actorUuid: winner.uuid,
+      checkKind: "grappleBenefits",
+      grappleBenefits: {
+        version: 1,
+        winnerUuid: winner.uuid,
+        loserUuid: "Actor.other",
+        winnerTokenUuid: t.uuid,
+        benefits: ["move", "escape"],
+        eligibility: [{ heldTarget: true }, { recipientUuid: ally.uuid }]
+      }
+    };
+    const msg = makeMessage("m13", check);
+    // The winner's owner gets Move; the Escape belongs to the ally, whose owner this player is not.
+    const controls = grappleMovementContributor.chatControls({
+      actor: winner,
+      message: msg,
+      check: msg.flags.spycraft2,
+      user: { isGM: false }
+    });
+    assert.equal(controls.length, 1);
+    // The relay refuses the winner's owner asking for the ally's Escape.
+    ally.testUserPermission = () => false;
+    game.user = { id: "gm", isGM: true, name: "GC", can: () => true };
+    await assert.rejects(
+      () => askGC("grappleMove", { messageUuid: msg.uuid, key: "benefit-1", kind: "escape", dx: 1, dy: 0 }),
+      /owner of the character who moves/
+    );
+
+    // Undo leaves a token alone once it has moved again.
+    const moved = makeMessage("m14", {
+      ...check,
+      grappleMoved: {
+        "benefit-0": {
+          kind: "step",
+          sceneUuid: "Scene.s13",
+          moves: [{ uuid: t.uuid, name: "Skylark", from: { x: 500, y: 500 }, to: { x: 700, y: 500 } }]
+        }
+      }
+    });
+    assert.equal(await undoGrappleMove(moved, "benefit-0"), false);
+    assert.deepEqual([t.x, t.y], [600, 500]);
+  } finally {
+    game.user = prevUser;
+    globalThis.fromUuidSync = prevSync;
   }
 });

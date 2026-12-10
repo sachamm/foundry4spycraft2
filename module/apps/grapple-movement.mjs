@@ -187,25 +187,6 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
   if (!moverToken) throw new Refusal(loc`Place this character's token on the scene shown.`);
   if ((who.targetUuid && !targetToken) || carriedTokens.some(t => !t))
     throw new Refusal(loc`Place the opponent's token on the scene shown.`);
-  // Move brings along every opponent the mover holds (p.356), not only the loser of this check: any other token
-  // sharing the mover's square whose character is held or pinned.
-  if (who.kinds.includes("step")) {
-    const size = scene.grid.size,
-      footprint = t => ({ x0: t.x, y0: t.y, x1: t.x + t.width * size, y1: t.y + t.height * size }),
-      a = footprint(moverToken),
-      shares = t => {
-        const b = footprint(t);
-        return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
-      };
-    const listed = new Set([moverToken, ...carriedTokens].map(t => t.uuid));
-    for (const token of scene.tokens)
-      if (
-        !listed.has(token.uuid) &&
-        shares(token) &&
-        (token.actor?.statuses?.has?.("held") || token.actor?.statuses?.has?.("pinned"))
-      )
-        carriedTokens.push(token);
-  }
   const involved = new Set([moverToken, targetToken, ...carriedTokens].filter(Boolean).map(t => t.uuid));
   const d = scene.dimensions,
     grid = scene.grid;
@@ -233,7 +214,7 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
       sceneRect: { x: d.sceneX, y: d.sceneY, width: d.sceneWidth, height: d.sceneHeight },
       mover: snapshot(moverToken),
       target: targetToken ? snapshot(targetToken) : null,
-      carried: carriedTokens.map((t, i) => snapshot(t, i < who.carriedUuids.length ? who.eligibility : null)),
+      carried: carriedTokens.map(t => snapshot(t, who.eligibility)),
       others: scene.tokens.filter(t => !involved.has(t.uuid)).map(t => snapshot(t)),
       speed: combatMovementRules(moverSystem).speed ?? 0,
       diagonal: diagonalRule(scene),
@@ -334,7 +315,11 @@ export async function undoGrappleMove(message, key) {
     const updates = [];
     for (const move of mark.moves) {
       const token = scene.tokens.find(t => t.uuid === move.uuid);
-      if (token && move.from) updates.push({ _id: token.id, x: move.from.x, y: move.from.y });
+      if (!token || !move.from) continue;
+      // A token moved again since would lose that later movement: the GC moves it back by hand instead.
+      if (move.to && (token.x !== move.to.x || token.y !== move.to.y))
+        throw new Refusal(loc`${token.name} has moved since this grapple movement. Move the tokens back by hand.`);
+      updates.push({ _id: token.id, x: move.from.x, y: move.from.y });
     }
     if (updates.length) await scene.updateEmbeddedDocuments("Token", updates);
     // Give back the stance movement this entry counted, while it is still the same round.
@@ -356,12 +341,16 @@ export async function undoGrappleMove(message, key) {
   }
 }
 
-/** A player may move tokens only from a card whose character the player owns. */
+/** The character entitled to an entry's movement: the mover (the winner, or the Escape recipient). */
+const entitledUuid = (message, key) => grappleMoveParticipants(message, key).moverUuid;
+
+/** A player may ask for an entry's movement only when the player owns the character entitled to it. */
 async function assertRequester(data, user) {
-  const message = await fromUuid(data.messageUuid),
-    actor = message ? await fromUuid(record(message).actorUuid) : null;
+  const message = await fromUuid(data.messageUuid);
+  if (!message) throw new Refusal(loc`The grapple card is no longer there.`);
+  const actor = await fromUuid(entitledUuid(message, data.key));
   if (!actor?.testUserPermission?.(user, "OWNER"))
-    throw new Refusal(loc`Only the grapple winner's owner can ask for this movement.`);
+    throw new Refusal(loc`Only the owner of the character who moves can ask for this grapple movement.`);
 }
 
 registerRelay("grappleMove", {
@@ -620,9 +609,14 @@ export const grappleMovementContributor = {
   id: "grappleMovement",
   order: 9602,
   chatControls({ actor, message, check, user }) {
-    if (!actor?.isOwner) return null;
+    // Each button goes to whoever owns the character who moves for it (the GC sees them all), whoever rolled the card.
+    const owns = uuid =>
+      !!uuid &&
+      (user?.isGM === true ||
+        (uuid === actor?.uuid ? actor.isOwner : globalThis.fromUuidSync?.(uuid, { strict: false })?.isOwner) === true);
     const done = check.grappleMoved ?? {};
-    if (check.checkKind === "grappleSettle" && check.grappleEnter?.moverUuid === actor.uuid) {
+    if (check.checkKind === "grappleSettle" && check.grappleEnter?.moverUuid) {
+      if (!owns(check.grappleEnter.moverUuid)) return null;
       if (!done.enter)
         return [
           {
@@ -643,12 +637,16 @@ export const grappleMovementContributor = {
       return null;
     }
     const award = check.checkKind === "grappleBenefits" ? check.grappleBenefits : null;
-    if (!award || award.winnerUuid !== actor.uuid) return null;
-    const controls = grappleBenefitMoves(award, done).map(row => ({
-      label: grappleMoveButtonText(row.benefit),
-      placement: "card",
-      run: () => grappleMoveOnMap(message, `benefit-${row.index}`)
-    }));
+    if (!award?.winnerUuid) return null;
+    const mover = index =>
+      (award.benefits?.[index] === "escape" && award.eligibility?.[index]?.recipientUuid) || award.winnerUuid;
+    const controls = grappleBenefitMoves(award, done)
+      .filter(row => owns(mover(row.index)))
+      .map(row => ({
+        label: grappleMoveButtonText(row.benefit),
+        placement: "card",
+        run: () => grappleMoveOnMap(message, `benefit-${row.index}`)
+      }));
     if (user?.isGM) {
       for (const [index, benefit] of award.benefits.entries()) {
         if (!GRAPPLE_BENEFIT_MOVES[benefit]) continue;
