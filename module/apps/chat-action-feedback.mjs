@@ -185,11 +185,21 @@ export async function runChatAction(button, run) {
     button.removeAttribute?.("aria-busy");
     // A dialog may deliberately have taken focus. Only recover focus that fell back to the page body.
     const recover = () => {
-      if (!focused || doc?.activeElement !== doc.body) return;
-      const message = [...doc.querySelectorAll("[data-message-id]")].find(node => node.dataset.messageId === messageId);
-      const destination = button.isConnected
-        ? button
-        : message?.querySelector(".sc2-result-guide .sc2-guide-title, button[data-roll-control]");
+      const active = doc?.activeElement;
+      // Lost: on the page, or parked on a card's frame (where Space would still pause the game).
+      const parked = active?.matches?.("[data-message-id]") && active.dataset.messageId === messageId;
+      if (!focused || (active !== doc.body && !parked)) return;
+      // The copy in the chat log, not a hidden pop-up copy of the same card.
+      const copies = [...doc.querySelectorAll("[data-message-id]")].filter(
+        node => node.dataset.messageId === messageId && !node.closest(".deleting")
+      );
+      const message =
+        copies.find(node => node.closest("#chat-log, .chat-log")) ?? copies.find(node => !node.closest("[hidden]"));
+      const destination =
+        button.isConnected && !button.disabled
+          ? button
+          : (message?.querySelector("button[data-roll-control]:not([disabled])") ??
+            message?.querySelector(".sc2-result-guide .sc2-guide-title"));
       if (destination) {
         if (destination.tagName !== "BUTTON") destination.tabIndex = -1;
         settleChatScroll(destination, { block: "nearest", inline: "nearest" });

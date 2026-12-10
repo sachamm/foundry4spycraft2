@@ -371,8 +371,16 @@ export function ownedFocusChoice(actor, key) {
         .map(focus => String(focus?.name ?? focus ?? "").trim())
         .filter(Boolean)
     : [];
+  // The skill's other focuses stay nameable: a check made with one the agent lacks is legal, at half ranks.
+  const listed = globalThis.CONFIG?.SPYCRAFT?.focuses?.[key];
+  const otherFocuses = (ownedFocuses.length && Array.isArray(listed) ? listed : [])
+    .map(focus => String(focus?.name ?? focus ?? "").trim())
+    .filter(focus => focus && !ownedFocuses.includes(focus));
   return {
     ownedFocuses,
+    otherFocuses,
+    // A skill whose focuses have no fixed list (Profession) keeps a typed field, with the owned ones offered.
+    focusTyped: ownedFocuses.length > 0 && !Array.isArray(listed),
     focusListId: ownedFocuses.length ? `sc2-owned-focuses-${Math.random().toString(36).slice(2, 8)}` : "",
     focusDefault: ownedFocuses.length === 1 ? ownedFocuses[0] : ""
   };
@@ -383,9 +391,11 @@ export function skillDialogContext(context) {
   const { actor, key, choices = "", abilities = "", restraintRollSource = { sources: [] } } = context;
   const sources = key === "athletics" ? (restraintRollSource?.sources ?? []) : [];
   const taskPressure = key === "resolve" && pressuredTask(actor);
-  const { ownedFocuses, focusListId, focusDefault } = ownedFocusChoice(actor, key);
+  const { ownedFocuses, otherFocuses, focusTyped, focusListId, focusDefault } = ownedFocusChoice(actor, key);
   return {
+    focusTyped,
     ownedFocuses,
+    otherFocuses,
     focusListId,
     focusDefault,
     ...Object.fromEntries(Object.entries(fieldSections).map(([name, render]) => [name, render(context)])),

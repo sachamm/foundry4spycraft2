@@ -57,6 +57,9 @@ export function describe(element) {
     // Toggles that share an action and a row (an objective's Done and Critical), and the console's view buttons.
     "change",
     "view",
+    // Buttons that share an action and differ by an amount (the clock's steps, the acting NPC's spends).
+    "kind",
+    "seconds",
     "type",
     "tab",
     "order"
@@ -190,7 +193,12 @@ export function restore(record, doc) {
     (record.exact && usable(app.querySelector(record.exact))) ||
     (record.loose && usable(nearest(app, record))) ||
     app.querySelector(".window-content") ||
-    (record.messageId ? app : null);
+    // A card whose pressed step is gone: its next step, so Space presses that and does not fall through to the page.
+    (record.messageId
+      ? usable(app.querySelector("button[data-roll-control].sc2-primary")) ||
+        usable(app.querySelector("button[data-roll-control]:not([disabled])")) ||
+        app
+      : null);
   if (!target) return;
   if (!target.matches("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;
   settleChatScroll(target, { block: "nearest", inline: "nearest" });

@@ -390,6 +390,8 @@ export function installTokenLinks() {
   // A token in the fight that takes a new name: the tracker and the console show it at once, on every client.
   Hooks.on("updateToken", (token, changed) => {
     if (typeof changed?.name !== "string" || !token.combatant) return;
+    // A combatant with no name of its own keeps the token name it prepared: it is prepared again before any redraw.
+    token.combatant.reset?.();
     ui.combat?.render();
     Hooks.callAll("spycraft2.relayPending");
   });
