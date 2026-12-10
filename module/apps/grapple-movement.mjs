@@ -23,7 +23,7 @@ import {
 import { combatMovementRules } from "../rules/combat-movement.mjs";
 import { combatStanceState } from "../rules/combat-stance.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
-import { Refusal, refuse, refuseOrThrow } from "../error-notices.mjs";
+import { Refusal, isRefusal, refuseOrThrow } from "../error-notices.mjs";
 import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { movementInterceptors } from "./movement-interceptors.mjs";
 import { esc } from "../html.mjs";
@@ -337,8 +337,15 @@ let listeners = null;
 /** Tokens sharing the lead token's square, made click-through while it waits so a drag picks the lead: [[token, mode]]. */
 let passThrough = [];
 
-/** Stop waiting for a square and clear the highlights. */
+/**
+ * How a card button's movement ends when no square was chosen (Esc, another movement button, the scene closing): said
+ * beside the button, so the card never claims a movement that did not happen.
+ */
+const cancelledOutcome = () => ({ cardStatus: loc`Not moved: no square was chosen.` });
+
+/** Stop waiting for a square and clear the highlights. A card button still waiting is told no square was chosen. */
 export function disarmGrappleMove() {
+  const settle = armed?.settle;
   armed = null;
   for (const [token, mode] of passThrough) if (!token.destroyed) token.eventMode = mode;
   passThrough = [];
@@ -352,18 +359,26 @@ export function disarmGrappleMove() {
     globalThis.removeEventListener?.("keydown", listeners.key, true);
     listeners = null;
   }
+  settle?.(cancelledOutcome());
 }
 
 /** Make the movement for the chosen square, once; after a refusal the button shows the squares again. */
 async function chooseOption(option) {
   const current = armed;
   if (!current || !option) return null;
+  // The card button waiting on this choice hears how the movement ended, not that it was cancelled.
+  const settle = current.settle;
+  current.settle = null;
+  disarmGrappleMove();
+  let result;
   try {
-    disarmGrappleMove();
-    return await makeGrappleMove(current.message, current.key, option, current.tokens);
+    result = await makeGrappleMove(current.message, current.key, option, current.tokens);
   } catch (error) {
-    return refuseOrThrow(error);
+    if (settle && !isRefusal(error)) return settle({ error });
+    result = refuseOrThrow(error);
   }
+  settle?.(result);
+  return result;
 }
 
 function highlight(options, lead, size, selectedIndex = -1) {
@@ -457,13 +472,27 @@ export async function armGrappleMove(message, key) {
   }
 }
 
+/**
+ * A card button's movement: show the squares, then wait until one is chosen and the tokens have moved, or the choice is
+ * cancelled. The button's status line stays on "Working…" until then and says how it ended, beside the button.
+ * @returns {Promise<object|false|null>} the movement made, false when refused, or a cancellation status
+ */
+export async function grappleMoveOnMap(message, key) {
+  const options = await armGrappleMove(message, key);
+  if (!options?.length || !armed) return options === false ? false : null;
+  const outcome = await new Promise(resolve => (armed.settle = resolve));
+  if (outcome?.error) throw outcome.error;
+  return outcome;
+}
+
 /** A drag of the armed lead token: onto a highlighted square it makes the grapple movement, elsewhere it is refused. */
 export function grappleDragIntercept(token, movement) {
   if (!armed || armed.kind === "throw" || token.uuid !== armed.lead.uuid) return undefined;
   const to = movement.destination ?? {};
   const option = armed.options.find(o => o.lead.x === to.x && o.lead.y === to.y);
   if (!option) {
-    refuse(loc`Drop the token on a highlighted square, or press Esc to move it normally.`);
+    // Only a hint: the movement still waits for a square, so this is not the card button's result.
+    globalThis.ui?.notifications?.warn(loc`Drop the token on a highlighted square, or press Esc to move it normally.`);
     return false;
   }
   chooseOption(option);
@@ -486,7 +515,7 @@ export const grappleMovementContributor = {
             label: grappleMoveButtonText("enter"),
             placement: "card",
             emphasis: "primary",
-            run: () => armGrappleMove(message, "enter")
+            run: () => grappleMoveOnMap(message, "enter")
           }
         ];
       if (user?.isGM && done.enter.moves?.length)
@@ -504,7 +533,7 @@ export const grappleMovementContributor = {
     const controls = grappleBenefitMoves(award, done).map(row => ({
       label: grappleMoveButtonText(row.benefit),
       placement: "card",
-      run: () => armGrappleMove(message, `benefit-${row.index}`)
+      run: () => grappleMoveOnMap(message, `benefit-${row.index}`)
     }));
     if (user?.isGM) {
       for (const [index, benefit] of award.benefits.entries()) {

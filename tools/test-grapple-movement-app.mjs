@@ -117,8 +117,14 @@ globalThis.canvas = {
   }
 };
 
-const { planGrappleMove, undoGrappleMove, grappleMovementContributor, armGrappleMove, disarmGrappleMove } =
-  await import("../module/apps/grapple-movement.mjs");
+const {
+  planGrappleMove,
+  undoGrappleMove,
+  grappleMovementContributor,
+  armGrappleMove,
+  disarmGrappleMove,
+  grappleMoveOnMap
+} = await import("../module/apps/grapple-movement.mjs");
 const { handleRelay } = await import("../module/apps/gc-relay.mjs");
 
 test("ordered benefit eligibility lets Move run before Throw even after Throw cleared Held", async () => {
@@ -311,6 +317,64 @@ test("player moving an owned token from a GC-authored card relays to the GC so t
     assert.equal(relayCalls.length, 1);
     assert.equal(relayCalls[0].action, "grappleMove");
     assert.equal(relayCalls[0].data.key, "benefit-0");
+  } finally {
+    disarmGrappleMove();
+    game.user = prevUser;
+    globalThis.addEventListener = prevAdd;
+    globalThis.removeEventListener = prevRemove;
+  }
+});
+
+test("a card button's movement stays pending until a square is chosen, and says so when cancelled", async () => {
+  relayCalls = [];
+  const prevUser = game.user;
+  const prevAdd = globalThis.addEventListener;
+  const prevRemove = globalThis.removeEventListener;
+  const keyListeners = [];
+  globalThis.addEventListener = (_ev, fn) => keyListeners.push(fn);
+  globalThis.removeEventListener = () => {};
+  try {
+    game.user = { id: "p1", isGM: false, name: "Player A", can: () => true };
+    const actor = makeActor("Actor.p6", "Skylark");
+    const t = makeToken("s6", "tp6", actor, 600, 500, { isOwner: true });
+    canvas.scene = makeScene("s6", [t]);
+    const card = (id, isOwner) =>
+      makeMessage(
+        id,
+        {
+          actorUuid: actor.uuid,
+          checkKind: "grappleBenefits",
+          grappleBenefits: {
+            version: 1,
+            winnerUuid: actor.uuid,
+            loserUuid: "Actor.other",
+            winnerTokenUuid: t.uuid,
+            benefits: ["escape"],
+            eligibility: [{ heldTarget: false, pinnedTarget: false }]
+          }
+        },
+        { isOwner }
+      );
+
+    // Esc: the button's run ends with a status saying nothing moved.
+    let settled = false;
+    const cancelled = grappleMoveOnMap(card("m6", false), "benefit-0").then(r => ((settled = true), r));
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(settled, false);
+    keyListeners.at(-1)({ key: "Escape", target: null, preventDefault() {}, stopPropagation() {} });
+    const outcome = await cancelled;
+    assert.match(outcome.cardStatus, /Not moved/);
+    assert.equal(relayCalls.length, 0);
+
+    // Enter: the run ends only once the movement has been made (here through the GC).
+    settled = false;
+    const chosen = grappleMoveOnMap(card("m7", false), "benefit-0").then(r => ((settled = true), r));
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(settled, false);
+    keyListeners.at(-1)({ key: "Enter", target: null, preventDefault() {}, stopPropagation() {} });
+    const plan = await chosen;
+    assert.equal(plan.kind, "escape");
+    assert.equal(relayCalls.length, 1);
   } finally {
     disarmGrappleMove();
     game.user = prevUser;
