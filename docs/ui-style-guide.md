@@ -335,7 +335,7 @@ Every derived value has a breakdown tooltip that sums to the value. A button tha
 ### 6.3 Tabs and the rail
 
 - Tabs are captions with the active one filled `--sc2-bar` (`components.css:194-204`). Sentence case. The tablist is one Tab stop; arrow keys move between tabs; Tab moves into the panel.
-- The agent rail is visible on every tab and holds the glance tier (7.1). It never scrolls in Play at 1280×720 in its usual state. When a stress or subdual bar makes it taller than the sheet, the action dice block (with Boost Defense) stays pinned at the rail's foot and the rest scrolls under it.
+- The agent rail is visible on every tab and holds the glance tier (7.1). It never scrolls in Play at 1280×720 in its usual state. When a stress or subdual bar makes it taller than the sheet, the part above the action dice scrolls by itself (`.rail-scroll`), so the action dice block (with Boost Defense) keeps its place at the rail's foot and covers nothing.
 
 ### 6.4 Lists and rows
 

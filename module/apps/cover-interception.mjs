@@ -388,7 +388,13 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
                 outcome.dispatchEvent(new Event("change", { bubbles: true }));
               }
               // The keyboard goes to what is still owed: the damage left, else the outcome.
-              next = outcome?.value === "penetrated" && amount && !amount.value ? amount : outcome;
+              const tick = root.querySelector('input[name="confirmed"]');
+              next =
+                outcome?.value === "penetrated" && amount && !amount.value
+                  ? amount
+                  : tick && !tick.checked
+                    ? tick
+                    : outcome;
               const note = root.querySelector(`[name="note${index}"]`);
               if (note) {
                 note.value = [note.value.trim(), summary].filter(Boolean).join("\n");

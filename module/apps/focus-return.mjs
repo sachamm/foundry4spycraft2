@@ -190,14 +190,15 @@ export function restore(record, doc) {
   const target =
     (record.summary &&
       usable([...app.querySelectorAll("summary")].find(summary => summary.textContent.trim() === record.summary))) ||
-    (record.exact && usable(app.querySelector(record.exact))) ||
-    (record.loose && usable(nearest(app, record))) ||
-    // A first-session step that is now done: the step that took its place, so the list is walked with Enter alone.
+    // A first-session step that is now done: the step that took its place, so the list is walked with Enter alone
+    // (before a same-named button elsewhere in the console).
     (record.element?.closest?.(".gc-checklist, .gc-checklist-next")
       ? usable(
           app.querySelector('.gc-checklist li[aria-current="step"] button, .gc-checklist-next button:not([disabled])')
         )
       : null) ||
+    (record.exact && usable(app.querySelector(record.exact))) ||
+    (record.loose && usable(nearest(app, record))) ||
     app.querySelector(".window-content") ||
     // A card whose pressed step is gone: its next step, so Space presses that and does not fall through to the page.
     (record.messageId
@@ -323,42 +324,50 @@ export function installFocusReturn(doc = globalThis.document) {
     }
   });
   // A roll dialog that posts a card hands the keyboard to that card's marked step: the next Space or Enter carries the
-  // roll on, and never presses an older card the focus had rested on. A click or key in between is the user moving on.
-  let rollClosedAt = 0,
+  // roll on, and never presses an older card the focus had rested on. The card is often made before the dialog has
+  // closed, so the press that sends the dialog starts the wait; any other click or key is the user moving on.
+  let rollSentAt = 0,
     followCard = null;
-  const rollDialogs = new WeakSet();
-  Hooks.on("renderDialogV2", (app, element) => {
-    if (element?.querySelector?.(".spycraft2-roll-options")) rollDialogs.add(app);
-  });
-  const forget = () => {
-    rollClosedAt = 0;
-    followCard = null;
+  const sends = event => {
+    const dialog = event.target?.closest?.(".application.dialog, dialog");
+    if (!dialog?.querySelector?.(".spycraft2-roll-options")) return false;
+    return event.type === "keydown"
+      ? event.key === "Enter" && !event.target.matches?.("textarea, button:not([data-action='ok'])")
+      : !!event.target.closest?.('[data-action="ok"]');
   };
-  doc.addEventListener("pointerdown", forget, true);
-  doc.addEventListener("keydown", forget, true);
+  const note = event => {
+    followCard = null;
+    rollSentAt = sends(event) ? Date.now() : 0;
+  };
+  doc.addEventListener("pointerdown", note, true);
+  doc.addEventListener("keydown", note, true);
   Hooks.on("createChatMessage", (message, options, userId) => {
-    if (userId !== globalThis.game?.user?.id || Date.now() - rollClosedAt > 3000) return;
-    rollClosedAt = 0;
+    if (userId !== globalThis.game?.user?.id || Date.now() - rollSentAt > 3000) return;
+    rollSentAt = 0;
     followCard = message.id;
   });
   Hooks.on("renderChatMessageHTML", message => {
     if (!followCard || message.id !== followCard) return;
-    setTimeout(() => {
+    let looks = 0;
+    const look = () => {
       if (followCard !== message.id) return;
+      // The dialog is still closing: the card waits for it, for a few seconds at most.
+      if (doc.querySelector(".application.dialog .spycraft2-roll-options") && ++looks < 20)
+        return void setTimeout(look, 150);
+      // One look only: a later redraw of the card never moves the focus.
+      followCard = null;
       const card = [...doc.querySelectorAll(`[data-message-id="${CSS.escape(message.id)}"]`)].find(copy =>
         copy.closest("#chat-log, .chat-log")
       );
       const step = card?.querySelector("button[data-roll-control].sc2-primary-action:not([disabled])");
-      // One look only: a later redraw of the card never moves the focus.
-      followCard = null;
       // Only a step in view takes the focus: a closed or switched sidebar is left as it is.
       if (!step || !(step.checkVisibility?.() ?? true) || inDialog(doc.activeElement)) return;
       settleChatScroll(step, { block: "nearest", inline: "nearest" });
       step.focus({ preventScroll: true });
-    }, 200);
+    };
+    setTimeout(look, 200);
   });
   Hooks.on("closeDialogV2", app => {
-    if (rollDialogs.has(app)) rollClosedAt = Date.now();
     const record = opened.get(app);
     opened.delete(app);
     // After the dialog's own close work and any redraw it set off.
