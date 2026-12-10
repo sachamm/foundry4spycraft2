@@ -376,6 +376,9 @@ export function installFocusReturn(doc = globalThis.document) {
     setTimeout(look, 200);
   });
   Hooks.on("closeDialogV2", app => {
+    // A roll that takes its time (dice shown first, a second question) still has its card followed: the wait runs
+    // on from the dialog's close.
+    if (rollSentAt && app?.element?.querySelector?.(".spycraft2-roll-options")) rollSentAt = Date.now();
     const record = opened.get(app);
     opened.delete(app);
     // After the dialog's own close work and any redraw it set off.
