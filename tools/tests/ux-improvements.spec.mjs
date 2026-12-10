@@ -41,7 +41,7 @@ const tooltips = uiModuleUrl("module/apps/ui-tooltips.mjs");
 
 test("unchanged select and text defaults do not count as configured circumstances", async ({ page }) => {
   await page.setContent(
-    `<form><select name="mode"><option value="other">Other</option><option value="standard" selected>Standard</option></select><input name="source" value="Existing source" /><input name="volley" type="number" value="1" /><input name="agreed" data-sc2-agreed type="checkbox" checked /></form>`
+    `<form><select name="mode"><option value="other">Other</option><option value="standard" selected>Standard</option></select><input name="source" value="Existing source" /><input name="volley" type="number" value="1" /></form>`
   );
   await page.evaluate(async url => {
     const { configuredOptions } = await import(url);

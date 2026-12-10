@@ -97,3 +97,13 @@ test("stylesheets take colours from the tokens and keep text at 13px or more", (
   const small = lineHits(sheets, /font(-size)?:[^;]*\b(9|10|11|12)px/);
   assert.equal(small.length, 0, `Text under 13px:${sample(small)}`);
 });
+
+test("no dialog hides a pre-ticked GC-agreement box (B-104, #232)", () => {
+  // A box that only said the GC agreed used to stay in the form, ticked and hidden, so the rule code that read it
+  // learned nothing. Rules now trust the table for those steps, and a box whose value matters stays a visible control.
+  const found = lineHits(
+    [...files("module", ".mjs"), ...files("templates", ".hbs")],
+    /data-sc2-agreed|\bagreed: (true|")/
+  );
+  assert.deepEqual(found, [], `Hidden agreement boxes:${found.map(([at]) => `\n  ${at}`).join("")}`);
+});

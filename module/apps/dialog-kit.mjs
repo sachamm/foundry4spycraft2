@@ -11,7 +11,7 @@
  *       { text: "triggerDescription", label: loc`What happened`, maxlength: 300 },
  *       weaponField(actor, loc`Your readied weapon`),
  *       raw(standardAttackContextContent(actor)),
- *       { check: "triggerConfirmed", agreed: true, label: loc`The GC confirms …` }
+ *       { check: "triggerConfirmed", label: loc`The trigger happened this round` }
  *     ]
  *   });
  *

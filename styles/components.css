@@ -689,11 +689,6 @@
   align-items: center;
   gap: 8px;
 }
-/* A box that only says the GC agreed stays in the form, ticked, but is not shown: the chat records the agreement. */
-.spycraft2.application.sc2-dialog .dialog-content label.sc2-agreed:has(> input[data-sc2-agreed]),
-.spycraft2.application.sc2-dialog .dialog-content input.sc2-agreed[data-sc2-agreed] {
-  display: none;
-}
 /* What the action cannot go ahead without: the caption or box says "(required)" and a field is outlined. */
 .spycraft2.application.sc2-dialog .dialog-content .sc2-required-tag {
   font-weight: 600;
