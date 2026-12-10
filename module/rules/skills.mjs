@@ -105,8 +105,7 @@ const TUMBLE = Object.freeze({
 const FALL = Object.freeze({
   fallDeclared: false,
   fallDistanceFeet: null,
-  fallSoftSurface: false,
-  fallConfirmed: false
+  fallSoftSurface: false
 });
 const BALANCE = Object.freeze({
   balanceCircumstances: false,

@@ -65,11 +65,6 @@ export function blastGeometryFields() {
     raw(
       `<label>${loc`Constitution of a character covering it`} <input name="smothered" type="number" min="0" max="60" step="1" value="0" class="w-2" /></label>`
     ),
-    {
-      check: "routeConfirmed",
-      label: loc`The GC confirms the selected targets are inside the shape, with direct paths and all character or scenery cover accounted for`,
-      agreed: true
-    },
     raw(`<p class="hint">`),
     raw(
       loc`Blast runs in straight lines and stops at cover that makes its Damage save. A confined space adds 2d6 per lost increment; a smothering body subtracts its Con.`

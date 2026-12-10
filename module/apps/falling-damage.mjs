@@ -51,23 +51,16 @@ export async function recordUncontrolledFall(actor, options = {}) {
           raw(
             `<label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label>`
           ),
-          { check: "softSurface", label: loc`The landing surface is soft or yielding` },
-          {
-            check: "confirmed",
-            label: loc`The GC confirms this landing and that no Acrobatics check was made`,
-            agreed: true
-          }
+          { check: "softSurface", label: loc`The landing surface is soft or yielding` }
         ]
       })
     });
     if (!input) return null;
     input.distanceFeet = String(input.distanceFeet ?? "").trim() ? Number(input.distanceFeet) : NaN;
   }
-  if (input.confirmed !== true || !["solid", "fluid"].includes(input.surface))
-    throw Error(loc`Confirm the landing surface and absence of an Acrobatics check.`);
+  if (!["solid", "fluid"].includes(input.surface)) throw Error(loc`Choose the landing surface.`);
   const proof = fallDistancePlan(actor.system, {
     fallDeclared: true,
-    fallConfirmed: true,
     fallDistanceFeet: input.distanceFeet,
     fallSoftSurface: input.softSurface === true
   });
@@ -100,7 +93,7 @@ export async function recordUncontrolledFall(actor, options = {}) {
     message = postedReceipt(actor, "fallingEvent", id);
     if (!message) throw error;
   }
-  return { message, result: await resolveFallingDamage(actor, message, { surface: input.surface, confirmed: true }) };
+  return { message, result: await resolveFallingDamage(actor, message, { surface: input.surface }) };
 }
 async function save(actor, message, record) {
   try {
@@ -162,15 +155,14 @@ export async function resolveFallingDamage(actor, message, options = {}) {
             `<label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label>`
           ),
           { check: "diving", label: loc`This check is a dive into sufficiently deep water` },
-          { number: "waterDepthFeet", label: loc`Water depth (feet)`, min: 0, step: "any", value: 0 },
-          { check: "confirmed", label: loc`The GC confirms this surface and any diving conditions`, agreed: true }
+          { number: "waterDepthFeet", label: loc`Water depth (feet)`, min: 0, step: "any", value: 0 }
         ]
       })
     });
     if (!input) return null;
     input.waterDepthFeet = Number(input.waterDepthFeet);
   }
-  if (!previous && input.confirmed !== true) throw Error(loc`Confirm the landing surface and diving conditions.`);
+  if (!previous && !["solid", "fluid"].includes(input.surface)) throw Error(loc`Choose the landing surface.`);
   check = message.flags.spycraft2;
   if (original !== rollEvidence(check)) throw Error(loc`The Falling roll changed while its landing was reviewed.`);
   const context = previous?.context ?? {

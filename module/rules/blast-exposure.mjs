@@ -8,15 +8,14 @@ export function blastExposurePlan(
   damage,
   targets,
   incrementFeet,
-  { routeConfirmed = false, shape = "circle", containedBonus = 0, smothered = 0 } = {}
+  { shape = "circle", containedBonus = 0, smothered = 0 } = {}
 ) {
   blastDamageAt(damage, 0, incrementFeet);
   // A space too small for the blast adds to what everyone inside takes; a body over it takes off before it spreads (p.343).
   if (!Number.isSafeInteger(containedBonus) || containedBonus < 0 || !Number.isSafeInteger(smothered) || smothered < 0)
     throw new Refusal(loc`Review the blast's contained-space bonus and the Constitution covering it.`);
   const spreading = Math.max(0, Math.max(0, damage) - smothered);
-  if (routeConfirmed !== true || !["circle", "cone"].includes(shape))
-    throw new Refusal(loc`Confirm the blast shape, direct paths and all intervening cover with the GC.`);
+  if (!["circle", "cone"].includes(shape)) throw new Refusal(loc`Choose a circle or cone blast shape.`);
   if (!Array.isArray(targets) || !targets.length) throw new Refusal(loc`Choose the characters caught in the blast.`);
   const seen = new Set();
   const rows = targets.map(row => {
