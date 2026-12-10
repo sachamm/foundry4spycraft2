@@ -166,7 +166,7 @@ export async function recordTokenMovement(token, movement) {
 }
 
 /** A colour from styles/tokens.css as a number for the canvas, or the fallback when the theme does not define it. */
-export function themeColor(name, fallback) {
+function color(name, fallback) {
   let scope = globalThis.document?.querySelector?.(".sc2-movement-label"),
     probe;
   if (!scope && globalThis.document?.body) {
@@ -186,7 +186,7 @@ export function movementRulerClass(Base) {
     static WAYPOINT_LABEL_TEMPLATE = "systems/spycraft2/templates/hud/movement-label.hbs";
     _preparePath(path) {
       super._preparePath(path);
-      this._movementColors = { green: themeColor("--sc2-good", 0x2c6440), yellow: themeColor("--sc2-warn", 0x8a6410) };
+      this._movementColors = { green: color("--sc2-good", 0x2c6440), yellow: color("--sc2-warn", 0x8a6410) };
       const state = tokenMovementState(this.token.document);
       if (!positive(state.speed)) return;
       const represented = new Map();
@@ -308,3 +308,6 @@ export function installTokenMovement() {
     recordTokenMovement(token, movement).catch(error => refuse(error.message));
   });
 }
+
+// Shared with the grapple movement highlights. Kept apart from `color` itself, which the ruler layout test lifts as source.
+export { color as themeColor };
