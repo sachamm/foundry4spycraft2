@@ -2262,8 +2262,25 @@ export async function endFight(fight = game.combat) {
   return true;
 }
 
-/** NPC types the GC left out of the XP offer this session. */
-const notOffered = new Set();
+/**
+ * NPC types the GC left out of the XP offer, kept for the play session and mission they were left out in: a new
+ * session or another mission offers them again.
+ */
+const skips = { scope: "", keys: new Set() };
+const notOffered = {
+  scoped() {
+    let scope;
+    try {
+      scope = `${getMission()?.recordId ?? ""}|${gcDiceStatus().session ?? ""}`;
+    } catch {
+      scope = "";
+    }
+    if (scope !== skips.scope) ((skips.scope = scope), skips.keys.clear());
+    return skips.keys;
+  },
+  add: key => notOffered.scoped().add(key),
+  has: key => notOffered.scoped().has(key)
+};
 const oppositionKey = actor => (actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid);
 
 /**

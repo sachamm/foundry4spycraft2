@@ -96,7 +96,10 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
     if (!search.value || !hit || !event.target.closest("button, a, [data-action]")) return;
     // The section the tool sits in stays open afterwards, so the tool can be pressed again and keeps the focus.
     const section = sections.find(candidate => candidate.contains(hit));
-    if (section) (original.set(section, true), (state.open[key(section)] = true));
+    if (section) {
+      original.set(section, true);
+      state.open[key(section)] = true;
+    }
     state.query = "";
     setTimeout(() => {
       search.value = "";

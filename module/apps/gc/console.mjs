@@ -1327,7 +1327,9 @@ function rememberPlacement(app) {
   const opened = app?._sc2OpenedAt,
     now = app?.position;
   if (!opened || !now || !Number.isFinite(now.left) || !Number.isFinite(now.top)) return;
-  if (!placementMoved(opened, now)) return;
+  // Once a place has been saved during this opening, later moves update it, a move back to the start included.
+  if (!app._sc2Placed && !placementMoved(opened, now)) return;
+  app._sc2Placed = true;
   const { left, top, width, height } = now;
   game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height, placed: true }).catch(() => null);
 }
@@ -1362,7 +1364,10 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
         )
       );
       const { left, top, width, height } = popout?.position ?? {};
-      if (popout) popout._sc2OpenedAt = { left, top, width, height };
+      if (popout) {
+        popout._sc2OpenedAt = { left, top, width, height };
+        popout._sc2Placed = false;
+      }
     }
     // A minimised window is opened out again, not just raised as its title bar.
     if (popout?.minimized) await popout.maximize?.();
