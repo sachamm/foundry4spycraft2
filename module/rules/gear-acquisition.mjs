@@ -230,22 +230,16 @@ export function gearAcquisitionPlan(
     location = "largeCity",
     rapidCommunication = false,
     minuteAvailable = false,
-    commonConfirmed = false,
-    categoryConfirmed = false,
     notIntel = false,
     useProcure = false,
     availableFunding = system.actionDice?.value ?? 0,
     requestAbility = "",
     originResource = "",
-    originResourceConfirmed = false,
     politicalOption = "",
     politicalPowerRating = null,
-    politicalOptionConfirmed = false,
-    networkConfirmed = false,
     hourAvailable = false,
     homeTurf = false,
     sourcesOption = "",
-    sourcesOptionConfirmed = false,
     atHome = false,
     usePersonalStash = false,
     agencySite = null
@@ -282,7 +276,6 @@ export function gearAcquisitionPlan(
   if (kind === "common" && requestAbility)
     throw new Refusal(loc`A Request benefit cannot apply to a Common Item Gear check.`);
   if (kind === "common") {
-    if (!commonConfirmed) throw new Refusal(loc`The GC must confirm the desired object is a Common Item.`);
     const gearCheckContext = gearCheckPlan(system, { atHome });
     if (typeof usePersonalStash !== "boolean")
       throw new Refusal(loc`Choose whether to spend the Personal Stash allowance.`);
@@ -330,32 +323,28 @@ export function gearAcquisitionPlan(
     freePick &&
     (!ORIGIN_RESOURCE_PICKS[benefit.id] ||
       originResource !== benefit.originResource ||
-      originResourceConfirmed !== true ||
       caliber !== benefit.fixedCaliber)
   )
     throw new Refusal(
-      loc`Confirm the origin's exact Caliber II Resource: legal immunity for Privileged, or medical assistance for Rescuer.`
+      loc`Choose the origin's exact Caliber II Resource: legal immunity for Privileged, or medical assistance for Rescuer.`
     );
   if (benefit?.category && benefit.category !== category)
     throw new Refusal(loc`This Request benefit requires its specified equipment category.`);
   if (
     benefit?.requestOption &&
     (politicalOption !== benefit.requestOption ||
-      politicalOptionConfirmed !== true ||
       (benefit.powerRating !== null && Number(politicalPowerRating) !== benefit.powerRating))
   )
     throw new Refusal(
-      loc`Confirm the Political feat's exact option: invitation, extradition or legal immunity. Resource benefits require Power Rating 6.`
+      loc`Choose the Political feat's exact option: invitation, extradition or legal immunity. Resource benefits require Power Rating 6.`
     );
-  if (benefit?.automatic && !networkConfirmed)
-    throw new Refusal(loc`The GC must confirm the Faction or Freelance network can fulfill this Request.`);
   if (benefit?.city && location !== "largeCity")
     throw new Refusal(loc`Behind the Scenes requires a city of at least 10,000 people with quick contact.`);
   if (benefit?.hour && !hourAvailable)
     throw new Refusal(loc`${benefit.name} requires one hour of preparation before the Request.`);
-  if (benefit?.consultSources && (!benefit.requestOptions.includes(sourcesOption) || sourcesOptionConfirmed !== true))
+  if (benefit?.consultSources && !benefit.requestOptions.includes(sourcesOption))
     throw new Refusal(
-      loc`Confirm a source-listed dossier, skill-training or legal-immunity Request permitted by the earned Sources grade.`
+      loc`Choose a source-listed dossier, skill-training or legal-immunity Request permitted by the earned Sources grade.`
     );
   if (benefit?.maximumDC && 10 * caliber > benefit.maximumDC)
     throw new Refusal(loc`This Behind the Scenes grade is limited to Request DC ${benefit.maximumDC}.`);
@@ -396,8 +385,8 @@ export function gearAcquisitionPlan(
     );
   if (!freePick && (!PICK_CATEGORIES.includes(pick) || (record.picks?.[pick] ?? 0) < 1))
     throw new Refusal(loc`Choose an available Reserve gear pick.`);
-  if (!PICK_CATEGORIES.includes(category) || category === "CHA" || (!categoryConfirmed && !benefit?.outsideFaction))
-    throw new Refusal(loc`Confirm the item’s equipment category and Faction availability.`);
+  if (!PICK_CATEGORIES.includes(category) || category === "CHA")
+    throw new Refusal(loc`Choose the item’s equipment category.`);
   const allowed = system.affiliationType === "freelance" ? ["E", "S", "V", "W"] : ["G", "T", "V", "R"];
   // The pick that pays: the item's own category, or a Gadget pick while Historical makes it a gadget (p.407).
   const payCategory = era.gadget ? "G" : category;
