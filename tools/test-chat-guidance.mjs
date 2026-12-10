@@ -50,7 +50,10 @@ test("a result cap that bit is named with its page, apart from an action die's c
 
 test("queued condition removal remains visible after reload and distinguishes a request that needs review", () => {
   const hit = { checkKind: "attack", rawTotal: 18, attackResolution: { hit: true } };
-  assert.match(checkGuidance({ ...hit, flatFootedEnd: { state: "waiting" } }).conditionFollowUp, /GC's game will clear/);
+  assert.match(
+    checkGuidance({ ...hit, flatFootedEnd: { state: "waiting" } }).conditionFollowUp,
+    /GC's game will clear/
+  );
   assert.match(
     checkGuidance({ ...hit, flatFootedEnd: { state: "review", reason: "The round changed." } }).conditionFollowUp,
     /needs GC review: The round changed/
