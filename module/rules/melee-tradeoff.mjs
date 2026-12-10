@@ -8,7 +8,7 @@ import { Refusal } from "../error-notices.mjs";
 export function meleeTradeoffPlan(
   system,
   weapon,
-  { penalty = 0, ranged = false, defensive = false, targetUuid = null, targetName = "", targetConfirmed = false } = {}
+  { penalty = 0, ranged = false, defensive = false, targetUuid = null, targetName = "" } = {}
 ) {
   if (penalty === 0) return null;
   if (!Number.isSafeInteger(penalty) || penalty < 0)
@@ -24,7 +24,7 @@ export function meleeTradeoffPlan(
     throw new Refusal(
       loc`All-out Attack requires its earned feat, a melee attack and a penalty no greater than Strength modifier +2.`
     );
-  const target = tradeoffTarget({ targetUuid, targetName, targetConfirmed });
+  const target = tradeoffTarget({ targetUuid, targetName });
   return {
     version: 1,
     source: "All-out Attack",
@@ -75,21 +75,18 @@ export function validateMeleeTradeoffProof(
         targetName:
           attackContext.characterTarget?.source === "gcManual"
             ? attackContext.characterTarget.name
-            : proof.manualTargetName,
-        targetConfirmed: proof.targetConfirmed
+            : proof.manualTargetName
       }
     );
   if (stable(p) !== stable(proof))
     throw new Refusal(loc`The All-out Attack choice, target, Strength or qualified source changed before posting.`);
 }
 
-export function tradeoffTarget({ targetUuid = null, targetName = "", targetConfirmed = false } = {}) {
+export function tradeoffTarget({ targetUuid = null, targetName = "" } = {}) {
   let manualTargetName;
   if (typeof targetUuid !== "string" || !targetUuid) {
-    if (typeof targetName !== "string" || !targetName.trim() || targetName.length > 200 || targetConfirmed !== true)
-      throw new Refusal(
-        loc`Choose the target, or name the unrecorded target and obtain GC confirmation before making this attack.`
-      );
+    if (typeof targetName !== "string" || !targetName.trim() || targetName.length > 200)
+      throw new Refusal(loc`Choose the target, or name the unrecorded target, before making this attack.`);
     manualTargetName = targetName.trim();
     targetUuid = "manual:" + manualTargetName;
   }
@@ -127,8 +124,7 @@ rollPipeline.register({
         ranged,
         defensive: options.disarm?.role === "defender",
         targetUuid: feintAttackTarget(options),
-        targetName: manual?.name ?? options.allOutTargetName ?? "",
-        targetConfirmed: !!manual || options.allOutTargetConfirmed === true
+        targetName: manual?.name ?? options.allOutTargetName ?? ""
       });
     } catch (error) {
       review = error.message;

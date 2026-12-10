@@ -104,12 +104,7 @@ test("Chop rejects wrong/unready/ranged source or incomplete action declarations
     assert.equal(draws, 0);
     assert.equal(game.messages.length, 0);
   }
-  for (const extra of [
-    { attackAction: "other" },
-    { meleeTrickFullActionConfirmed: false },
-    { meleeTrickOnlyConfirmed: false },
-    { meleeFeatTrick: "crush" }
-  ]) {
+  for (const extra of [{ attackAction: "other" }, { meleeTrickOnlyConfirmed: false }, { meleeFeatTrick: "crush" }]) {
     const a = make();
     await attack(a, extra);
     assert.equal(game.messages.length, 0);

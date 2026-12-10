@@ -51,7 +51,7 @@ test("Bullseye accepts each whole penalty through current Dexterity modifier+2 a
   for (const penalty of [-1, 0.5, 4, "2", true, NaN, Infinity])
     assert.throws(() => plan(a.system, w, { ...base, penalty }));
 });
-test("only a confirmed one-shot ranged Standard Attack qualifies, never burst/autofire/other/melee or a defensive check", () => {
+test("only a one-shot ranged Standard Attack qualifies, never burst/autofire/other/melee or a defensive check", () => {
   const a = make(),
     w = { ...a.items[0].system, id: a.items[0].id },
     base = {
@@ -68,8 +68,6 @@ test("only a confirmed one-shot ranged Standard Attack qualifies, never burst/au
     { action: "other" },
     { action: "autofire" },
     { disarm: true },
-    { singleShotConfirmed: false },
-    { singleShotConfirmed: "true" },
     { firing: { firearm: true, fireMode: "burst" } },
     { firing: { firearm: true, fireMode: "auto" } },
     { firing: { firearm: true, fireMode: "single", blocked: true } },
@@ -88,16 +86,8 @@ test("one-shot hurled/bow attacks qualify without inventing a firearm mode; plac
 });
 test("UI parsing is strict and the current cap is displayed", () => {
   const a = make();
-  assert.deepEqual(bullseyeInput({ bullseyePenalty: "2", bullseyeSingleShotConfirmed: true }), {
-    bullseyePenalty: 2,
-    bullseyeSingleShotConfirmed: true
-  });
-  for (const patch of [
-    { bullseyePenalty: true },
-    { bullseyePenalty: "1.5" },
-    { bullseyePenalty: 2, bullseyeSingleShotConfirmed: "true" },
-    { bullseyePenalty: 2, bullseyeTargetConfirmed: 1 }
-  ])
+  assert.deepEqual(bullseyeInput({ bullseyePenalty: "2" }), { bullseyePenalty: 2 });
+  for (const patch of [{ bullseyePenalty: true }, { bullseyePenalty: "1.5" }])
     assert.throws(() => bullseyeInput(patch));
   assert.match(bullseyeContent(a), /max="3"/);
   assert.equal(bullseyeContent({ system: {} }), "");
@@ -271,12 +261,7 @@ test("a named GC-confirmed object receives Bullseye once without an Actor target
   assert.equal(d.flags.spycraft2.attackDamageBenefit.bonus, 2);
 });
 test("invalid shot/action declarations stop before RNG and leave every damage use untouched", async () => {
-  for (const patch of [
-    { attackAction: "other" },
-    { attackAction: "autofire" },
-    { bullseyeSingleShotConfirmed: false },
-    { fireMode: "burst" }
-  ]) {
+  for (const patch of [{ attackAction: "other" }, { attackAction: "autofire" }, { fireMode: "burst" }]) {
     const a = make();
     let draws = 0;
     controls.draw = async () => draws++;

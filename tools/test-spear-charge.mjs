@@ -73,7 +73,6 @@ test("Charge route rejects short, over-Speed, unconfirmed, uncompleted, unrecord
     { spearChargeTowardFeet: 9 },
     { spearChargeTowardFeet: 16 },
     { spearChargeDistanceFeet: 31 },
-    { spearChargeRouteConfirmed: false },
     { spearChargeMovementCompleted: false },
     { spearChargeDistanceFeet: NaN },
     { freeFinalAttack: true },
@@ -165,11 +164,7 @@ test("UI parses finite route distances only for Charge and offers it only to an 
   assert.match(meleeTrickContent(a), /Record round movement/);
   assert.equal(meleeTrickContent({ system: {} }), "");
   assert.equal(meleeTrickInput({ ...input(), spearChargeDistanceFeet: "15" }).spearChargeDistanceFeet, 15);
-  for (const patch of [
-    { spearChargeDistanceFeet: "" },
-    { spearChargeTowardFeet: "ten" },
-    { spearChargeRouteConfirmed: "true" }
-  ])
+  for (const patch of [{ spearChargeDistanceFeet: "" }, { spearChargeTowardFeet: "ten" }])
     assert.throws(() => meleeTrickInput({ ...input(), ...patch }));
   assert.equal(
     Object.hasOwn(meleeTrickInput({ meleeTrick: "hack", spearChargeDistanceFeet: "" }), "spearChargeDistanceFeet"),

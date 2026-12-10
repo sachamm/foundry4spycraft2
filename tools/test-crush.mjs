@@ -91,12 +91,7 @@ test("a held sword, another held hammer, thrown hammer and unconfirmed/nonstanda
     assert.equal(draws, 0);
     assert.equal(game.messages.length, 0);
   }
-  for (const patch of [
-    { attackAction: "other" },
-    { meleeTrickFullActionConfirmed: false },
-    { meleeTrickOnlyConfirmed: false },
-    { meleeFeatTrick: "hack" }
-  ]) {
+  for (const patch of [{ attackAction: "other" }, { meleeTrickOnlyConfirmed: false }, { meleeFeatTrick: "hack" }]) {
     const a = make();
     await attack(a, patch);
     assert.equal(game.messages.length, 0);

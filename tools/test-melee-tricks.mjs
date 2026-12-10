@@ -69,7 +69,6 @@ test("Hack attack adds one attack and one threat range without changing ordinary
 test("nonstandard, ranged, final, missing confirmations, wrong family and absent held source fail before RNG", async () => {
   for (const extra of [
     { attackAction: "other" },
-    { meleeTrickFullActionConfirmed: false },
     { meleeTrickOnlyConfirmed: false },
     { freeFinalAttack: true },
     { meleeTrick: "unknown" }
