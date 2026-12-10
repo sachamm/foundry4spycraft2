@@ -942,7 +942,11 @@ function actingWeapon(index) {
   if (!actor) return false;
   // These are the Console's weapon buttons, including an agent the GC is acting for.
   if (!["agent", "npc"].includes(actor.type) || combatant.isDefeated || actorUnableToAct(actor)) {
-    ui.notifications.info(loc`${combatantName(combatant)} cannot attack now: choose a standing character's turn.`);
+    ui.notifications.info(
+      !combatant.isDefeated && actorUnableToAct(actor)
+        ? loc`${combatantName(combatant)} cannot act now: pass the turn.`
+        : loc`${combatantName(combatant)} cannot attack now: choose a standing character's turn.`
+    );
     return true;
   }
   // The same order as the console's buttons, which list the sheet's weapons as the sheet does.

@@ -90,6 +90,15 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
     clear.disabled = !search.value;
   };
   search.addEventListener("input", filter);
+  // A found tool that is used ends the search: the word is not left to hide the other sections later.
+  root.addEventListener("click", event => {
+    if (!search.value || !event.target?.closest?.(".sc2-search-hit")) return;
+    state.query = "";
+    setTimeout(() => {
+      search.value = "";
+      filter();
+    });
+  });
   search.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !search.value) return;
     event.preventDefault();

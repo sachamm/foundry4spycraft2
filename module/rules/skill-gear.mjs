@@ -45,8 +45,7 @@ export function skillGearPlan(
   const kit = matching ? gearItem : null,
     grade = matching?.grade;
   const inferred = gearStatus === "unknown" && kit && tags.length === 1 ? "available" : gearStatus;
-  if (inferred === "unknown")
-    reasons.push(loc`Confirm whether all gear required by this named check is available before rolling.`);
+  if (inferred === "unknown") reasons.push(loc`Answer “Do you have the gear this check needs?” before rolling.`);
   if (inferred === "missing" && tags.some(t => t.only))
     reasons.push(loc`Gear Only: this check automatically fails without all required gear (p.101); no roll is made.`);
   if (kit && (!Number.isSafeInteger(grade) || grade < 1 || grade > 3))

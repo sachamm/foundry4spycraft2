@@ -334,8 +334,10 @@
   table-layout: fixed;
   width: 100%;
 }
+/* Skill to Total take 84% of the table: at 630 they fit the 532px pane of the building width, so the pinned Total
+   covers no other column there. */
 .spycraft2.sheet.agent.edit-mode .skills-table {
-  min-width: 720px;
+  min-width: 630px;
 }
 .spycraft2.sheet.agent.edit-mode .skill-name-col {
   width: 32%;
