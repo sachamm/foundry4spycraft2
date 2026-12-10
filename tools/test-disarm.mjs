@@ -6,7 +6,6 @@ import { criticalPlan } from "../module/rules/criticals.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 const context = () => ({
-    confirmed: true,
     lineOfSightConfirmed: true,
     rangeConfirmed: true,
     opponentArmedConfirmed: true,
@@ -70,8 +69,8 @@ test("all twelve weapon Size categories compare by categories, never object-hard
   assert.equal(ranged.sizeBonus, 0);
   assert.equal(disarmWeaponSize(system(), weapon("edged", "???")), null);
 });
-test("missing GC circumstances, unarmed opponent or unresolved Sizes block before granting modifiers; untrained Proficiency doubles time and adds its own two error points", () => {
-  for (const key of ["confirmed", "lineOfSightConfirmed", "rangeConfirmed", "opponentArmedConfirmed"])
+test("missing circumstances, unarmed opponent or unresolved Sizes block before granting modifiers; untrained Proficiency doubles time and adds its own two error points", () => {
+  for (const key of ["lineOfSightConfirmed", "rangeConfirmed", "opponentArmedConfirmed"])
     assert.equal(disarmAttackPlan(system(), weapon(), { context: { ...context(), [key]: false } }).blocked, true);
   for (const size of ["", "unarmed", "Unknown"])
     assert.equal(

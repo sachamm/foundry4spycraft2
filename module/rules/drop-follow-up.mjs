@@ -46,14 +46,7 @@ export function dropFollowUpPlan(
   system,
   combat,
   check,
-  {
-    key,
-    actorUuid,
-    droppedConfirmed = false,
-    immediateConfirmed = false,
-    anotherOpponentConfirmed = false,
-    targetUuid = ""
-  } = {}
+  { key, actorUuid, immediateConfirmed = false, anotherOpponentConfirmed = false, targetUuid = "" } = {}
 ) {
   const d = Object.hasOwn(DROP_FOLLOW_UPS, key) ? DROP_FOLLOW_UPS[key] : null;
   if (!d) throw new Refusal(loc`Choose Cleave or Snap Shot.`);
@@ -65,10 +58,8 @@ export function dropFollowUpPlan(
         ? loc`Choose your own resolved ranged hit from this round.`
         : loc`Choose your own resolved melee hit from this round.`
     );
-  if ([droppedConfirmed, immediateConfirmed, anotherOpponentConfirmed].some(v => v !== true))
-    throw new Refusal(
-      loc`The GC must confirm that hit left its opponent unconscious or dead, that this attack follows at once, and that it targets a different opponent.`
-    );
+  if ([immediateConfirmed, anotherOpponentConfirmed].some(v => v !== true))
+    throw new Refusal(loc`Confirm that this attack follows at once and targets a different opponent.`);
   const dropped = check.attackContext?.targetActorUuid || "";
   if (dropped && targetUuid && dropped === targetUuid)
     throw new Refusal(loc`${d.name} must target a different opponent from the one that dropped.`);

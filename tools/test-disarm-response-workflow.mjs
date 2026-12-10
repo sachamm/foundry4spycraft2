@@ -38,7 +38,6 @@ const input = (patch = {}) => ({
   incomingProficient: true,
   lineOfSightConfirmed: true,
   rangeConfirmed: true,
-  confirmed: true,
   ...patch
 });
 function actor(qualities = "SUR") {
@@ -196,7 +195,6 @@ test("ownership, exact target and malformed incoming context never make a check"
   for (const patch of [
     { weaponId: "missing" },
     { incomingRanged: "false" },
-    { confirmed: false },
     { opponentLabel: "" },
     { opponentWeaponSize: "unknown" }
   ]) {
