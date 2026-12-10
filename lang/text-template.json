@@ -10532,6 +10532,7 @@
    "TheGCSClientDidNot_139tgmz": "The GC’s client did not apply the damage; the GC sees why.",
    "TheGCSClientDidNot_178k49e": "The GC’s client did not answer in time. Spending uses locks on the character until it answers again.",
    "TheGCSClientDidNot_18olg4k": "The GC’s client did not apply the healing; the GC sees why.",
+   "TheGCSClientDidNot_1fnf3d9": "The GC's client did not make this grapple movement. Move the tokens by hand.",
    "TheGCSClientDoesNot_0kqjfvl": "The GC's client does not know this request.",
    "TheGCSCoverReviewFound_15pdnjy": "The GC's cover review found the cover stopped this shot.",
    "TheGCSMatchingD4Could_08q4vws": "The GC’s matching d4 could not be added ({0}); add it from the GC Console.",

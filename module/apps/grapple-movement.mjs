@@ -233,7 +233,10 @@ export function grappleMoveLine(plan) {
   return loc`${names} move ${plan.feet} ft. together.`;
 }
 
-/** Move the planned tokens in one update and mark the card entry done with its before-image for GC undo. */
+/**
+ * Move the planned tokens in one update and mark the card entry done with its before-image for GC undo. A scripted
+ * update reaches the movement hooks with method "api", which never counts as Standard Move (token-movement.mjs).
+ */
 async function applyGrappleMove({ plan, scene, message }, key, user) {
   await scene.updateEmbeddedDocuments(
     "Token",
@@ -317,8 +320,11 @@ async function makeGrappleMove(message, key, option, tokens = {}) {
   const canUpdateCard = message.isOwner === true || game.user?.isGM === true;
   const ownedTokens = planned.plan.moves.every(m => planned.scene.tokens.find(t => t.uuid === m.uuid)?.isOwner);
   if (canUpdateCard && ownedTokens) await applyGrappleMove(planned, key, game.user);
-  else if (gcAvailable()) await askGC("grappleMove", request);
-  else throw new Refusal(loc`No GC is online to record this grapple movement. Move the tokens by hand.`);
+  // askGC throws when the GC declines, the request expires or fails; anything but the relay's `true` is not a move.
+  else if (gcAvailable()) {
+    if ((await askGC("grappleMove", request)) !== true)
+      throw new Refusal(loc`The GC's client did not make this grapple movement. Move the tokens by hand.`);
+  } else throw new Refusal(loc`No GC is online to record this grapple movement. Move the tokens by hand.`);
   const mover = await fromUuid(moverUuid);
   await ChatMessage.create({
     speaker: ChatMessage.getSpeaker({ actor: mover }),

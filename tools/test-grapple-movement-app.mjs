@@ -434,3 +434,55 @@ test("while a movement waits for a square, Tab and Enter on a focused button els
     globalThis.removeEventListener = prevRemove;
   }
 });
+
+test("a grapple movement the GC declines posts no chat line and ends the button as not done", async () => {
+  relayCalls = [];
+  const prevUser = game.user;
+  const prevQuery = game.users.activeGM.query;
+  const prevAdd = globalThis.addEventListener;
+  const prevRemove = globalThis.removeEventListener;
+  const keyListeners = [];
+  globalThis.addEventListener = (_ev, fn) => keyListeners.push(fn);
+  globalThis.removeEventListener = () => {};
+  game.users.activeGM.query = async (_q, payload) => {
+    relayCalls.push(payload);
+    return { error: "The GC declined the request.", state: "declined" };
+  };
+  try {
+    game.user = { id: "p1", isGM: false, name: "Player A", can: () => true };
+    const actor = makeActor("Actor.p9", "Skylark");
+    const t = makeToken("s9", "tp9", actor, 600, 500, { isOwner: true });
+    canvas.scene = makeScene("s9", [t]);
+    const msg = makeMessage(
+      "m9",
+      {
+        actorUuid: actor.uuid,
+        checkKind: "grappleBenefits",
+        grappleBenefits: {
+          version: 1,
+          winnerUuid: actor.uuid,
+          loserUuid: "Actor.other",
+          winnerTokenUuid: t.uuid,
+          benefits: ["escape"],
+          eligibility: [{ heldTarget: false, pinnedTarget: false }]
+        }
+      },
+      { isOwner: false }
+    );
+    const before = posted.length;
+    const pending = grappleMoveOnMap(msg, "benefit-0");
+    await new Promise(r => setTimeout(r, 10));
+    keyListeners.at(-1)({ key: "Enter", target: null, preventDefault() {}, stopPropagation() {} });
+    // The decline is shown as a refusal, so the button's status says "Not done" with the GC's reason.
+    assert.equal(await pending, false);
+    assert.equal(relayCalls.length, 1);
+    assert.equal(posted.length, before);
+    assert.equal(msg.flags.spycraft2.grappleMoved?.["benefit-0"], undefined);
+  } finally {
+    disarmGrappleMove();
+    game.users.activeGM.query = prevQuery;
+    game.user = prevUser;
+    globalThis.addEventListener = prevAdd;
+    globalThis.removeEventListener = prevRemove;
+  }
+});
