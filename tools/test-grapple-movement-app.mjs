@@ -642,3 +642,35 @@ test("while squares are shown, only the user's own drag of the lead token is int
     globalThis.addEventListener = prevAdd;
   }
 });
+
+test("GC Undo gives stance movement back only within the same round", async () => {
+  const winner = makeActor("Actor.w16", "Skylark");
+  const updates = [];
+  winner.update = async patch => {
+    updates.push(patch);
+    winner.system.stanceRoundMovement = patch["system.stanceRoundMovement"];
+  };
+  const t = makeToken("s16", "tw16", winner, 700, 500);
+  makeScene("s16", [t]);
+  const mark = key => ({
+    kind: "escape",
+    sceneUuid: "Scene.s16",
+    stance: { actorUuid: winner.uuid, key, feet: 5 },
+    moves: [{ uuid: t.uuid, name: "Skylark", from: { x: 600, y: 500 }, to: { x: 700, y: 500 } }]
+  });
+  const card = (id, key) =>
+    makeMessage(id, {
+      actorUuid: winner.uuid,
+      checkKind: "grappleBenefits",
+      grappleBenefits: { version: 1, winnerUuid: winner.uuid, benefits: ["escape"], eligibility: [{}] },
+      grappleMoved: { "benefit-0": mark(key) }
+    });
+  // The round has advanced (combat c1, round 3 now): nothing is given back.
+  winner.system.stanceRoundMovement = { version: 1, key: "c1:3", feet: 10 };
+  assert.equal(await undoGrappleMove(card("m16", "c1:2"), "benefit-0"), true);
+  assert.equal(updates.length, 0);
+  // Same round: the 5 ft. is given back.
+  t.x = 700;
+  assert.equal(await undoGrappleMove(card("m17", "c1:3"), "benefit-0"), true);
+  assert.equal(winner.system.stanceRoundMovement.feet, 5);
+});

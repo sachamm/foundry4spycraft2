@@ -295,12 +295,9 @@ async function applyOnce({ plan, scene, message, stanceRound }, key, user) {
     if (mover) {
       stance = { actorUuid: mover.uuid, key: stanceRound.key, feet: plan.feet };
       await mover.update({
-        "system.stanceRoundMovement": {
-          ...(mover.system?.stanceRoundMovement ?? {}),
-          version: 1,
-          key: stanceRound.key,
-          feet: stanceRound.feet + plan.feet
-        }
+        // The same record ordinary movement writes (token-movement.mjs). Its key is "<combat>:<round>" (or the
+        // world-time round), so a total from an earlier round is replaced, not added to.
+        "system.stanceRoundMovement": { version: 1, key: stanceRound.key, feet: stanceRound.feet + plan.feet }
       });
     }
   }
@@ -337,7 +334,8 @@ export async function undoGrappleMove(message, key) {
       updates.push({ _id: token.id, x: move.from.x, y: move.from.y });
     }
     if (updates.length) await scene.updateEmbeddedDocuments("Token", updates);
-    // Give back the stance movement this entry counted, while it is still the same round.
+    // Give back the stance movement this entry counted, only while it is still the same round: the key names the
+    // combat and round, so after the round advances it no longer matches and nothing is given back.
     const mover = mark.stance ? await fromUuid(mark.stance.actorUuid) : null,
       round = mover?.system?.stanceRoundMovement;
     if (mark.stance && round?.key === mark.stance.key)
@@ -454,6 +452,12 @@ export function disarmGrappleMove() {
   settle?.(cancelledOutcome());
 }
 
+/** A fault in a movement nobody awaits (a click with no card button waiting): shown and logged, never unhandled. */
+function reportFailure(error) {
+  globalThis.ui?.notifications?.error?.(error?.message ?? String(error));
+  console.error(error);
+}
+
 /** Make the movement for the chosen square, once. After a refusal, pressing the card button shows the squares again. */
 async function chooseOption(option) {
   const current = armed;
@@ -560,7 +564,7 @@ export async function armGrappleMove(message, key) {
         const option = grappleOptionAt(armed.options, event.getLocalPosition(canvas.stage), armed.lead, armed.size);
         if (option) {
           event.stopPropagation?.();
-          chooseOption(option);
+          chooseOption(option).catch(reportFailure);
         }
       },
       key: event => {
@@ -584,7 +588,7 @@ export async function armGrappleMove(message, key) {
           if (!chosen) return;
           event.preventDefault();
           event.stopPropagation();
-          chooseOption(chosen);
+          chooseOption(chosen).catch(reportFailure);
         }
       }
     };
@@ -623,7 +627,7 @@ export function grappleDragIntercept(token, movement) {
     globalThis.ui?.notifications?.warn(loc`Drop the token on a highlighted square, or press Esc to move it normally.`);
     return false;
   }
-  chooseOption(option);
+  chooseOption(option).catch(reportFailure);
   return false;
 }
 movementInterceptors.add(grappleDragIntercept);

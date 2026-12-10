@@ -153,6 +153,11 @@ export function grappleMovePlan(
     };
     if (!insideScene(box(mover, size, to), sceneRect))
       throw new Refusal(loc`The opponent's square runs past the scene edge. Move the tokens by hand.`);
+    if (posture?.bonusStep === false) throw new Refusal(loc`This character's condition stops even a 5-ft. step.`);
+    if (Number.isFinite(stanceRemainingFeet) && SQUARE_FEET > stanceRemainingFeet)
+      throw new Refusal(
+        loc`This stance allows only ${stanceRemainingFeet} ft. more movement this round. Choose a closer square.`
+      );
     return {
       kind,
       dx: (to.x - mover.x) / step,

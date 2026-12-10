@@ -303,3 +303,13 @@ test("an opponent in Rooted Stance is neither carried by Move nor thrown (p.187)
   );
   assert.equal(grappleMovePlan("step", frame({ mover, carried: [held], dx: 1, dy: 0 })).moves.length, 2);
 });
+
+test("stepping into the opponent's square respects posture and a capped stance's remaining movement", () => {
+  const input = { mover: token("A", 5, 5), target: token("B", 6, 5) };
+  refused(() => grappleMovePlan("enter", frame({ ...input, stanceRemainingFeet: 0 })), /only 0 ft\. more/);
+  refused(
+    () => grappleMovePlan("enter", frame({ ...input, posture: { bonusStep: false } })),
+    /stops even a 5-ft\. step/
+  );
+  assert.equal(grappleMovePlan("enter", frame({ ...input, stanceRemainingFeet: 5 })).feet, 5);
+});
