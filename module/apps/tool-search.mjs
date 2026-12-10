@@ -101,9 +101,21 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
       state.open[key(section)] = true;
     }
     state.query = "";
+    const used = event.target.closest("button, a, [data-action]");
     setTimeout(() => {
       search.value = "";
       filter();
+      // The tool just used keeps the focus, so a second press of Space or Enter repeats it and not its neighbour.
+      // Focus a tool moved on purpose (a field, a dialog) is left where the tool put it; a redraw only drops it on
+      // the page or on a neighbouring button.
+      const active = root.ownerDocument?.activeElement;
+      const lost =
+        !active ||
+        active === root.ownerDocument.body ||
+        active === search ||
+        (active.tagName === "BUTTON" && root.contains(active));
+      if (used?.isConnected && active !== used && lost && !used.closest("[hidden]"))
+        used.focus?.({ preventScroll: true });
     });
   });
   search.addEventListener("keydown", event => {

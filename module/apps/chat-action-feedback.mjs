@@ -184,7 +184,8 @@ export async function runChatAction(button, run) {
     button.disabled = finished;
     button.removeAttribute?.("aria-busy");
     // A dialog may deliberately have taken focus. Only recover focus that fell back to the page body.
-    if (focused && doc?.activeElement === doc.body) {
+    const recover = () => {
+      if (!focused || doc?.activeElement !== doc.body) return;
       const message = [...doc.querySelectorAll("[data-message-id]")].find(node => node.dataset.messageId === messageId);
       const destination = button.isConnected
         ? button
@@ -194,6 +195,14 @@ export async function runChatAction(button, run) {
         settleChatScroll(destination, { block: "nearest", inline: "nearest" });
         destination.focus({ preventScroll: true });
       }
+    };
+    recover();
+    // The card is often redrawn a moment after its step ends, which drops the focus again: look once more then.
+    // A press anywhere in between is the user's own choice of place, and ends the looking.
+    if (focused && typeof setTimeout === "function") {
+      let chosen = false;
+      doc.addEventListener?.("pointerdown", () => (chosen = true), { once: true, capture: true });
+      for (const wait of [150, 600]) setTimeout(() => chosen || recover(), wait);
     }
   }
 }

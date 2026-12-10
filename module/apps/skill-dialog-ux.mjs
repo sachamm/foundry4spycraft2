@@ -81,7 +81,9 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
         rule?.[1].includes("*") ||
         rule?.[1].includes(check.value) ||
         (section.querySelector('[name="dispositionTargetUuid"]') && /Disposition/.test(selected?.tags ?? "")) ||
-        (section.querySelector('[name="gearStatus"]') && /Gear/.test(selected?.tags ?? ""));
+        (section.querySelector('[name="gearStatus"]') && /Gear/.test(selected?.tags ?? "")) ||
+        // A skill with named focuses: which one the check uses changes the roll, so the choice is on the first view.
+        !!section.querySelector('[name="focus"][list]');
       section.hidden = !!rule && !relevant;
       section.dataset.optionExcluded = String(!!rule && !relevant);
       if (relevant) root.insertBefore(section, advanced);
