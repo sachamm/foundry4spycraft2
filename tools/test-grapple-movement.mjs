@@ -240,3 +240,51 @@ test("a benefits card offers movement for Move, Throw and Escape until each is m
   );
   assert.deepEqual(grappleBenefitMoves(null), []);
 });
+
+test("entering a larger opponent's square steps into its nearest square, not its far corner", () => {
+  // A 1x1 mover east of a 4x4 opponent at (5,5)-(8,8) enters the square next to it.
+  const plan = grappleMovePlan("enter", frame({ mover: token("A", 9, 6), target: token("B", 5, 5, [], 4) }));
+  assert.deepEqual(plan.moves[0].to, { x: 800, y: 600 });
+  assert.deepEqual([plan.dx, plan.dy], [-1, 0]);
+  // A 2x2 mover entering a 1x1 opponent covers it from the near side.
+  const big = grappleMovePlan("enter", frame({ mover: token("A", 3, 5, [], 2), target: token("B", 5, 5) }));
+  assert.deepEqual(big.moves[0].to, { x: 400, y: 500 });
+});
+
+test("a click on overlapping large-token destinations picks the one centred nearest the click", () => {
+  const options = [{ lead: { x: 600, y: 300 } }, { lead: { x: 700, y: 300 } }];
+  const big = { width: 2, height: 2 };
+  assert.equal(grappleOptionAt(options, { x: 720, y: 350 }, big, 100), options[0]);
+  assert.equal(grappleOptionAt(options, { x: 850, y: 450 }, big, 100), options[1]);
+  assert.equal(grappleOptionAt(options, { x: 200, y: 200 }, big, 100), null);
+});
+
+test("a prone or sprawled mover takes no Standard Move, and a capped stance limits the round's movement", () => {
+  const mover = token("B", 6, 5);
+  const prone = { standardMove: false, bonusStep: true };
+  refused(
+    () => grappleMovePlan("escape", frame({ mover, dx: 2, dy: 0, speed: 30, posture: prone })),
+    /cannot take a Standard Move/
+  );
+  assert.equal(grappleMovePlan("escape", frame({ mover, dx: 1, dy: 0, speed: 30, posture: prone })).feet, 5);
+  refused(
+    () =>
+      grappleMovePlan(
+        "escape",
+        frame({ mover, dx: 1, dy: 0, speed: 30, posture: { standardMove: false, bonusStep: false } })
+      ),
+    /stops even a 5-ft\. step/
+  );
+  refused(
+    () => grappleMovePlan("escape", frame({ mover, dx: 3, dy: 0, speed: 30, stanceRemainingFeet: 10 })),
+    /only 10 ft\. more/
+  );
+  assert.equal(grappleMovePlan("escape", frame({ mover, dx: 2, dy: 0, speed: 30, stanceRemainingFeet: 10 })).feet, 10);
+  // A throw moves the opponent, not the thrower, so the thrower's stance total does not limit it.
+  const thrower = token("A", 5, 5),
+    target = token("B", 5, 5, ["held"]);
+  assert.equal(
+    grappleMovePlan("throw", frame({ mover: thrower, target, dx: 1, dy: 0, stanceRemainingFeet: 0 })).feet,
+    5
+  );
+});

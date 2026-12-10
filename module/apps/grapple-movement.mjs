@@ -21,11 +21,14 @@ import {
   grappleWallBlocks
 } from "../rules/grapple-movement.mjs";
 import { combatMovementRules } from "../rules/combat-movement.mjs";
-import { combatStanceState } from "../rules/combat-stance.mjs";
+import { COMBAT_STANCES, combatStanceState } from "../rules/combat-stance.mjs";
+import { stanceMovementState } from "../rules/stance-movement.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { Refusal, isRefusal, refuseOrThrow } from "../error-notices.mjs";
 import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { movementInterceptors } from "./movement-interceptors.mjs";
+import { stanceMovementSystem } from "./stance-movement.mjs";
+import { themeColor } from "./token-movement.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
 
@@ -184,10 +187,38 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
   if (!moverToken) throw new Refusal(loc`Place this character's token on the scene shown.`);
   if ((who.targetUuid && !targetToken) || carriedTokens.some(t => !t))
     throw new Refusal(loc`Place the opponent's token on the scene shown.`);
+  // Move brings along every opponent the mover holds (p.356), not only the loser of this check: any other token
+  // sharing the mover's square whose character is held or pinned.
+  if (who.kinds.includes("step")) {
+    const size = scene.grid.size,
+      footprint = t => ({ x0: t.x, y0: t.y, x1: t.x + t.width * size, y1: t.y + t.height * size }),
+      a = footprint(moverToken),
+      shares = t => {
+        const b = footprint(t);
+        return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+      };
+    const listed = new Set([moverToken, ...carriedTokens].map(t => t.uuid));
+    for (const token of scene.tokens)
+      if (
+        !listed.has(token.uuid) &&
+        shares(token) &&
+        (token.actor?.statuses?.has?.("held") || token.actor?.statuses?.has?.("pinned"))
+      )
+        carriedTokens.push(token);
+  }
   const involved = new Set([moverToken, targetToken, ...carriedTokens].filter(Boolean).map(t => t.uuid));
   const d = scene.dimensions,
     grid = scene.grid;
-  const moverSystem = moverToken.actor?.system ?? {};
+  const moverSystem = moverToken.actor?.system ?? {},
+    moverStance = combatStanceState(moverSystem);
+  // A capped stance (Striking, Power, Side, Stalking) limits the mover's total movement this round (p.187).
+  const stanceRound =
+    moverToken.actor && COMBAT_STANCES[moverStance?.key]?.movementLimitFeet
+      ? stanceMovementState(
+          stanceMovementSystem(moverToken.actor),
+          moverToken.actor.mentalLeapCombatContext?.() ?? null
+        )
+      : null;
   return {
     message,
     who,
@@ -202,12 +233,15 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
       sceneRect: { x: d.sceneX, y: d.sceneY, width: d.sceneWidth, height: d.sceneHeight },
       mover: snapshot(moverToken),
       target: targetToken ? snapshot(targetToken) : null,
-      carried: carriedTokens.map(t => snapshot(t, who.eligibility)),
+      carried: carriedTokens.map((t, i) => snapshot(t, i < who.carriedUuids.length ? who.eligibility : null)),
       others: scene.tokens.filter(t => !involved.has(t.uuid)).map(t => snapshot(t)),
       speed: combatMovementRules(moverSystem).speed ?? 0,
       diagonal: diagonalRule(scene),
-      stanceKey: combatStanceState(moverSystem)?.key ?? ""
-    }
+      stanceKey: moverStance?.key ?? "",
+      posture: moverSystem.postureMovement ?? null,
+      stanceRemainingFeet: stanceRound ? stanceRound.remainingFeet : null
+    },
+    stanceRound
   };
 }
 
@@ -219,9 +253,16 @@ export async function planGrappleMove(request) {
   const context = await grappleContext(request.messageUuid, request.key, request.sceneUuid, request);
   if (!context.who.kinds.includes(request.kind)) throw new Refusal(loc`Choose a movement this grapple benefit allows.`);
   const plan = grappleMovePlan(request.kind, { ...context.input, dx: Number(request.dx), dy: Number(request.dy) });
+  // The square the user chose, not only its offset: a token moved meanwhile would otherwise land somewhere else.
+  if (request.leadTo) {
+    const leadUuid = grappleLeadToken(request.kind, context.input)?.uuid,
+      to = plan.moves.find(m => m.uuid === leadUuid)?.to;
+    if (!to || to.x !== Number(request.leadTo.x) || to.y !== Number(request.leadTo.y))
+      throw new Refusal(loc`A token moved after the squares were shown. Press the card button again.`);
+  }
   const stopped = wallStopped(context.scene, plan);
   if (stopped) throw new Refusal(loc`A wall blocks ${stopped.name}'s path. Choose another square.`);
-  return { plan, scene: context.scene, message: context.message };
+  return { plan, scene: context.scene, message: context.message, stanceRound: context.stanceRound };
 }
 
 /** A short report of a planned movement, for the chat and the GC's question. */
@@ -237,11 +278,36 @@ export function grappleMoveLine(plan) {
  * Move the planned tokens in one update and mark the card entry done with its before-image for GC undo. A scripted
  * update reaches the movement hooks with method "api", which never counts as Standard Move (token-movement.mjs).
  */
-async function applyGrappleMove({ plan, scene, message }, key, user) {
+async function applyGrappleMove({ plan, scene, message, stanceRound }, key, user) {
+  // One movement per card entry: a second request for the same entry while the first is being applied is refused.
+  const slot = `${message.uuid}:${key}`;
+  if (applying.has(slot) || record(message).grappleMoved?.[key])
+    throw new Refusal(loc`This grapple movement has already been made.`);
+  applying.add(slot);
+  try {
+    return await applyOnce({ plan, scene, message, stanceRound }, key, user);
+  } finally {
+    applying.delete(slot);
+  }
+}
+const applying = new Set();
+
+async function applyOnce({ plan, scene, message, stanceRound }, key, user) {
   await scene.updateEmbeddedDocuments(
     "Token",
     plan.moves.map(m => ({ _id: scene.tokens.find(t => t.uuid === m.uuid).id, x: m.to.x, y: m.to.y }))
   );
+  // The mover's own movement counts toward a capped stance's round total; a throw moves only the opponent.
+  let stance = null;
+  if (stanceRound && plan.kind !== "throw") {
+    const mover = scene.tokens.find(t => t.uuid === plan.moves[0]?.uuid)?.actor;
+    if (mover) {
+      stance = { actorUuid: mover.uuid, key: stanceRound.key, feet: plan.feet };
+      await mover.update({
+        "system.stanceRoundMovement": { version: 1, key: stanceRound.key, feet: stanceRound.feet + plan.feet }
+      });
+    }
+  }
   const mark = {
     kind: plan.kind,
     dx: plan.dx,
@@ -249,7 +315,8 @@ async function applyGrappleMove({ plan, scene, message }, key, user) {
     sceneUuid: scene.uuid,
     moves: plan.moves.map(m => ({ uuid: m.uuid, name: m.name, from: m.from, to: m.to })),
     userId: user?.id ?? "",
-    at: game.time?.worldTime ?? 0
+    at: game.time?.worldTime ?? 0,
+    ...(stance ? { stance } : {})
   };
   await message.update({ [`flags.spycraft2.grappleMoved.${key}`]: mark });
   return mark;
@@ -270,6 +337,13 @@ export async function undoGrappleMove(message, key) {
       if (token && move.from) updates.push({ _id: token.id, x: move.from.x, y: move.from.y });
     }
     if (updates.length) await scene.updateEmbeddedDocuments("Token", updates);
+    // Give back the stance movement this entry counted, while it is still the same round.
+    const mover = mark.stance ? await fromUuid(mark.stance.actorUuid) : null,
+      round = mover?.system?.stanceRoundMovement;
+    if (mark.stance && round?.key === mark.stance.key)
+      await mover.update({
+        "system.stanceRoundMovement": { ...round, feet: Math.max(0, round.feet - mark.stance.feet) }
+      });
     await message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.grappleMoved.${key}`)]));
     const names = mark.moves.map(m => esc(m.name)).join(", ");
     await ChatMessage.create({
@@ -313,6 +387,7 @@ async function makeGrappleMove(message, key, option, tokens = {}) {
     kind: option.kind,
     dx: option.dx,
     dy: option.dy,
+    leadTo: { x: option.lead.x, y: option.lead.y },
     sceneUuid: canvas.scene?.uuid ?? "",
     ...tokens
   };
@@ -387,10 +462,18 @@ async function chooseOption(option) {
   return result;
 }
 
+/**
+ * Light the legal squares in the theme's colours (styles/tokens.css). The selected square is told apart by more than
+ * colour: it is filled more strongly and carries a solid inner square, so it reads without colour vision.
+ */
 function highlight(options, lead, size, selectedIndex = -1) {
-  const grid = canvas.interface.grid;
+  const grid = canvas.interface.grid,
+    open = themeColor("--sc2-good", 0x2c6440),
+    chosen = themeColor("--sc2-warn", 0x8a6410),
+    edge = themeColor("--sc2-ink", 0x1b2323);
   grid.destroyHighlightLayer(HIGHLIGHT);
   grid.addHighlightLayer(HIGHLIGHT);
+  const Rectangle = globalThis.PIXI?.Rectangle;
   for (const [index, option] of options.entries()) {
     const selected = index === selectedIndex;
     for (let i = 0; i < lead.width; i++)
@@ -398,9 +481,23 @@ function highlight(options, lead, size, selectedIndex = -1) {
         grid.highlightPosition(HIGHLIGHT, {
           x: option.lead.x + i * size,
           y: option.lead.y + j * size,
-          color: selected ? 0xe8a838 : 0x3aa655,
-          border: selected ? 0xffffff : 0x1f6b33
+          color: selected ? chosen : open,
+          border: edge,
+          alpha: selected ? 0.5 : 0.25
         });
+    if (selected && Rectangle) {
+      const w = lead.width * size,
+        h = lead.height * size,
+        inset = Math.min(w, h) / 3;
+      grid.highlightPosition(HIGHLIGHT, {
+        x: option.lead.x,
+        y: option.lead.y,
+        color: edge,
+        border: edge,
+        alpha: 0.9,
+        shape: new Rectangle(option.lead.x + inset, option.lead.y + inset, w - 2 * inset, h - 2 * inset)
+      });
+    }
   }
 }
 

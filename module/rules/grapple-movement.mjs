@@ -89,12 +89,15 @@ export function grappleStanceRefusal(kind, stanceKey = "") {
 /**
  * Plan one grapple movement. Refuses anything the rules or the map do not allow; walls are checked by the caller.
  * @param {string} kind one of GRAPPLE_MOVES
- * @param {object} input { grid, sceneRect, mover, carried, target, others, dx, dy, speed, diagonal, stanceKey }
+ * @param {object} input { grid, sceneRect, mover, carried, target, others, dx, dy, speed, diagonal, stanceKey, posture,
+ *   stanceRemainingFeet }
  *   mover     the token that acts: the grappler, thrower or escaping participant
  *   carried   held or pinned opponents brought along by a Move benefit
  *   target    the opponent whose square is entered, or the thrown opponent
  *   others    every other token on the scene, which destinations must not overlap
  *   dx, dy    the lead token's offset in squares (ignored for enter)
+ *   posture   the mover's { standardMove, bonusStep } (prone or sprawled characters cannot take a Standard Move)
+ *   stanceRemainingFeet  feet the mover's capped combat stance still allows this round, or null when uncapped
  * @returns {{ kind, dx, dy, feet, moves: {uuid, name, from, to}[] }}
  */
 export function grappleMovePlan(
@@ -110,7 +113,9 @@ export function grappleMovePlan(
     dy = 0,
     speed = 0,
     diagonal = "alternating",
-    stanceKey = ""
+    stanceKey = "",
+    posture = null,
+    stanceRemainingFeet = null
   } = {}
 ) {
   if (!GRAPPLE_MOVES.includes(kind)) throw new Refusal(loc`Choose a listed grapple movement.`);
@@ -135,7 +140,12 @@ export function grappleMovePlan(
     if (overlaps(moverBox, targetBox)) throw new Refusal(loc`This character already shares the opponent's square.`);
     if (!touching(moverBox, targetBox))
       throw new Refusal(loc`The opponent's token is not adjacent. Move next to it before entering its square.`);
-    const to = { x: target.x, y: target.y };
+    // The nearest place where the two footprints overlap, so the mover steps 5 ft. into a larger opponent's square.
+    const nearest = (from, at, span) => Math.min(Math.max(from, Math.min(at, at + span)), Math.max(at, at + span));
+    const to = {
+      x: nearest(mover.x, target.x, (target.width - mover.width) * size),
+      y: nearest(mover.y, target.y, (target.height - mover.height) * size)
+    };
     if (!insideScene(box(mover, size, to), sceneRect))
       throw new Refusal(loc`The opponent's square runs past the scene edge. Move the tokens by hand.`);
     return {
@@ -156,6 +166,14 @@ export function grappleMovePlan(
     throw new Refusal(loc`Resolve this character's Speed before moving.`);
   if ((kind === "standard" || kind === "escape") && feet > speed)
     throw new Refusal(loc`${feet} ft. is more than this character's Speed of ${speed} ft.`);
+  if (posture?.standardMove === false && (kind === "standard" || (kind === "escape" && feet > SQUARE_FEET)))
+    throw new Refusal(loc`A prone or sprawled character cannot take a Standard Move. Choose a square 5 ft. away.`);
+  if (posture?.bonusStep === false && (kind === "step" || kind === "escape"))
+    throw new Refusal(loc`This character's condition stops even a 5-ft. step.`);
+  if (kind !== "throw" && Number.isFinite(stanceRemainingFeet) && feet > stanceRemainingFeet)
+    throw new Refusal(
+      loc`This stance allows only ${stanceRemainingFeet} ft. more movement this round. Choose a closer square.`
+    );
   const offset = { x: dx * step, y: dy * step };
   const shift = token => ({ x: token.x + offset.x, y: token.y + offset.y });
 
@@ -236,17 +254,24 @@ export function grappleMoveOptions(kinds, input, blocked = () => false) {
   return [...options.values()];
 }
 
-/** The plan whose lead token lands on the square containing a point, if any. */
+/**
+ * The plan for a clicked point. Footprints of tokens larger than one square overlap, so among the destinations that
+ * cover the point, the one whose centre is nearest the point wins.
+ */
 export function grappleOptionAt(options, point, token, gridSize) {
-  return (
-    options.find(
-      o =>
-        point.x >= o.lead.x &&
-        point.y >= o.lead.y &&
-        point.x < o.lead.x + token.width * gridSize &&
-        point.y < o.lead.y + token.height * gridSize
-    ) ?? null
-  );
+  const w = token.width * gridSize,
+    h = token.height * gridSize;
+  let best = null,
+    bestDistance = Infinity;
+  for (const o of options) {
+    if (point.x < o.lead.x || point.y < o.lead.y || point.x >= o.lead.x + w || point.y >= o.lead.y + h) continue;
+    const distance = (o.lead.x + w / 2 - point.x) ** 2 + (o.lead.y + h / 2 - point.y) ** 2;
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = o;
+    }
+  }
+  return best;
 }
 
 /** Move the keyboard selection among highlighted squares using Arrow keys or Tab/Shift+Tab. */

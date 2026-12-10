@@ -125,7 +125,7 @@ const {
   disarmGrappleMove,
   grappleMoveOnMap
 } = await import("../module/apps/grapple-movement.mjs");
-const { handleRelay } = await import("../module/apps/gc-relay.mjs");
+const { handleRelay, askGC } = await import("../module/apps/gc-relay.mjs");
 
 test("ordered benefit eligibility lets Move run before Throw even after Throw cleared Held", async () => {
   const winner = makeActor("Actor.w1", "Skylark");
@@ -484,5 +484,66 @@ test("a grapple movement the GC declines posts no chat line and ends the button 
     game.user = prevUser;
     globalThis.addEventListener = prevAdd;
     globalThis.removeEventListener = prevRemove;
+  }
+});
+
+test("Move brings every held opponent sharing the square, and refuses a square the token no longer reaches", async () => {
+  const winner = makeActor("Actor.w10", "Skylark");
+  const loser = makeActor("Actor.l10", "Burglar", ["held"]);
+  const second = makeActor("Actor.l11", "Lookout", ["held"]);
+  const bystander = makeActor("Actor.b10", "Clerk");
+  const tW = makeToken("s10", "tw10", winner, 500, 500);
+  const tL = makeToken("s10", "tl10", loser, 500, 500);
+  const t2 = makeToken("s10", "tl11", second, 500, 500);
+  const tB = makeToken("s10", "tb10", bystander, 800, 500);
+  const scene = makeScene("s10", [tW, tL, t2, tB]);
+  const msg = makeMessage("m10", {
+    actorUuid: winner.uuid,
+    checkKind: "grappleBenefits",
+    grappleBenefits: {
+      version: 1,
+      winnerUuid: winner.uuid,
+      loserUuid: loser.uuid,
+      winnerTokenUuid: tW.uuid,
+      loserTokenUuid: tL.uuid,
+      benefits: ["move"],
+      eligibility: [{ heldTarget: true, pinnedTarget: false }]
+    }
+  });
+  const request = { messageUuid: msg.uuid, key: "benefit-0", kind: "step", dx: 1, dy: 0, sceneUuid: scene.uuid };
+  const planned = await planGrappleMove(request);
+  assert.deepEqual(planned.plan.moves.map(m => m.uuid).sort(), [tL.uuid, t2.uuid, tW.uuid].sort());
+  // The chosen square travels with the request: if the token moved meanwhile, the offset is not rebased.
+  await assert.rejects(() => planGrappleMove({ ...request, leadTo: { x: 700, y: 500 } }), /moved after the squares/);
+  assert.equal((await planGrappleMove({ ...request, leadTo: { x: 600, y: 500 } })).plan.dx, 1);
+});
+
+test("a card entry is applied once even when two requests for it overlap on the GC's client", async () => {
+  const prevUser = game.user;
+  game.user = { id: "gm", isGM: true, name: "GC", can: () => true };
+  try {
+    const winner = makeActor("Actor.w12", "Skylark");
+    const t = makeToken("s12", "tw12", winner, 600, 500);
+    const scene = makeScene("s12", [t]);
+    const msg = makeMessage("m12", {
+      actorUuid: winner.uuid,
+      checkKind: "grappleBenefits",
+      grappleBenefits: {
+        version: 1,
+        winnerUuid: winner.uuid,
+        loserUuid: "Actor.other",
+        winnerTokenUuid: t.uuid,
+        benefits: ["escape"],
+        eligibility: [{ heldTarget: false, pinnedTarget: false }]
+      }
+    });
+    const data = { messageUuid: msg.uuid, key: "benefit-0", kind: "escape", dx: 1, dy: 0, sceneUuid: scene.uuid };
+    const results = await Promise.allSettled([askGC("grappleMove", data), askGC("grappleMove", { ...data, dx: 2 })]);
+    const done = results.filter(r => r.status === "fulfilled").length;
+    assert.match(results.find(r => r.status === "rejected")?.reason?.message ?? "", /already been made/);
+    assert.equal(done, 1);
+    assert.equal(t.x, 700);
+  } finally {
+    game.user = prevUser;
   }
 });
