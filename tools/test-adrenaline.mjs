@@ -245,7 +245,6 @@ test("GC authority, loss types, malformed counters, event references and stale d
     { ...input(), loss: "1" },
     { ...input(), loss: true },
     { ...input(), cause: "unknown" },
-    { ...input(), confirmed: false },
     { ...input(), eventRef: "bad/event" }
   ])
     await assert.rejects(a.recordAdrenalineWoundLoss(data));

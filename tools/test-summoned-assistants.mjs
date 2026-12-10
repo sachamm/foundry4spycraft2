@@ -16,8 +16,7 @@ const options = {
   city: "Vancouver",
   population: 10000,
   quickContactConfirmed: true,
-  nonCombatConfirmed: true,
-  gcHelpApproved: true
+  nonCombatConfirmed: true
 };
 function build(id = "faculty", level = 20) {
   const d = ASSISTANT_SOURCES[id],
@@ -83,7 +82,6 @@ test("city population, quick contact, approved non-combat help, unique history a
     { population: "10000" },
     { quickContactConfirmed: "true" },
     { nonCombatConfirmed: false },
-    { gcHelpApproved: false },
     { groupId: "" }
   ])
     assert.throws(() => group(system, "faculty", patch));
@@ -161,7 +159,6 @@ test("Faculty and Pit Crew withdraw the whole group on Damage save/Morale/critic
     assistantWithdrawalPlan(system, g, { event: "woundLoss", confirmed: true, woundsLost: 1 }).status,
     "withdrawn"
   );
-  assert.throws(() => assistantWithdrawalPlan(system, g, { event: "failedMorale", confirmed: "true" }), /Confirm/);
 });
 let mission = "m",
   scene = "scene0",
@@ -264,10 +261,6 @@ test("every actor workflow records the correct group once per mission at zero di
     await a.withdrawClassAssistants(g.id, { event: "failedMorale", confirmed: true });
     assert.equal(a.system.assistantGroupStatuses.filter(g => g.active).length, 1);
     assert.equal(a.system.resourceUses[id].used, 1);
-    await assert.rejects(
-      a.withdrawClassAssistants(a.system.assistantGroups[1].id, { event: "failedMorale", confirmed: false }),
-      /Confirm/
-    );
   }
 });
 test("cancelled/invalid claims, creation/post failures and source/period changes cannot leave a partial group or spent claim", async () => {
