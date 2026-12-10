@@ -227,6 +227,13 @@ export async function runChatAction(button, run) {
       let chosen = false;
       doc.addEventListener?.("pointerdown", () => (chosen = true), { once: true, capture: true });
       for (const wait of [150, 600]) setTimeout(() => chosen || recover(), wait);
+      // A new card is drawn a little after it is made: it is looked for again when it appears.
+      if (followId && globalThis.Hooks?.on) {
+        const drawn = message => message?.id === followId && setTimeout(() => chosen || recover(), 0);
+        const names = ["renderChatMessageHTML", "renderChatMessage"];
+        const ids = names.map(name => Hooks.on(name, drawn));
+        setTimeout(() => names.forEach((name, index) => Hooks.off(name, ids[index])), 3000);
+      }
     }
   }
 }

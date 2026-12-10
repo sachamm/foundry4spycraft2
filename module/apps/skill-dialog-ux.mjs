@@ -100,7 +100,8 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
   ) {
     // One press may be checked more than once: the warning stands for a moment, then counts as read.
     let warnedAt = 0;
-    focusChoice.addEventListener("change", () => (warnedAt = 0));
+    // "None of mine" picked by hand already states its cost: that choice is not questioned again.
+    focusChoice.addEventListener("change", event => (warnedAt = !focusChoice.value && event.isTrusted ? 1 : 0));
     holdUntilValid(dialog.element, () => {
       if (focusChoice.value || focusChoice.disabled) return null;
       if (warnedAt && Date.now() - warnedAt > 600) return null;
