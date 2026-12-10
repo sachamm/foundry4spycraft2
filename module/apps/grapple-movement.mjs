@@ -192,14 +192,23 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
     grid = scene.grid;
   const moverSystem = moverToken.actor?.system ?? {},
     moverStance = combatStanceState(moverSystem);
-  // A capped stance (Striking, Power, Side, Stalking) limits the mover's total movement this round (p.187).
-  const stanceRound =
-    moverToken.actor && COMBAT_STANCES[moverStance?.key]?.movementLimitFeet
-      ? stanceMovementState(
-          stanceMovementSystem(moverToken.actor),
-          moverToken.actor.mentalLeapCombatContext?.() ?? null
-        )
-      : null;
+  // An agent's movement this round is recorded whatever its stance, as ordinary movement is, so a capped stance
+  // entered later sees it; a capped stance (Striking, Power, Side, Stalking) also limits it now (p.187).
+  const capped = !!COMBAT_STANCES[moverStance?.key]?.movementLimitFeet;
+  let stanceRound = null;
+  if (moverToken.actor?.type === "agent" || capped)
+    try {
+      stanceRound = stanceMovementState(
+        stanceMovementSystem(moverToken.actor),
+        moverToken.actor.mentalLeapCombatContext?.() ?? null
+      );
+    } catch (error) {
+      if (capped || !isRefusal(error)) throw error;
+    }
+  // Rooted Stance holds even against forced movement, so a rooted opponent is not carried or thrown.
+  const rooted = [targetToken, ...carriedTokens]
+    .filter(t => t && combatStanceState(t.actor?.system ?? {})?.key === "rooted")
+    .map(t => t.uuid);
   return {
     message,
     who,
@@ -220,7 +229,8 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
       diagonal: diagonalRule(scene),
       stanceKey: moverStance?.key ?? "",
       posture: moverSystem.postureMovement ?? null,
-      stanceRemainingFeet: stanceRound ? stanceRound.remainingFeet : null
+      stanceRemainingFeet: stanceRound?.cappedActive ? stanceRound.remainingFeet : null,
+      rooted
     },
     stanceRound
   };
@@ -346,16 +356,23 @@ export async function undoGrappleMove(message, key) {
   }
 }
 
-/** The character entitled to an entry's movement: the mover (the winner, or the Escape recipient). */
-const entitledUuid = (message, key) => grappleMoveParticipants(message, key).moverUuid;
+/**
+ * The characters whose owners may use an entry's movement: the one who moves, and for an Escape granted to someone
+ * else, also the winner who granted it (the recipient's owner may not see the winner's card buttons).
+ */
+function entitledUuids(message, key) {
+  const who = grappleMoveParticipants(message, key),
+    winner = record(message).grappleBenefits?.winnerUuid;
+  return who.kinds.includes("escape") && winner && winner !== who.moverUuid ? [who.moverUuid, winner] : [who.moverUuid];
+}
 
-/** A player may ask for an entry's movement only when the player owns the character entitled to it. */
+/** A player may ask for an entry's movement only when the player owns a character entitled to it. */
 async function assertRequester(data, user) {
   const message = await fromUuid(data.messageUuid);
   if (!message) throw new Refusal(loc`The grapple card is no longer there.`);
-  const actor = await fromUuid(entitledUuid(message, data.key));
-  if (!actor?.testUserPermission?.(user, "OWNER"))
-    throw new Refusal(loc`Only the owner of the character who moves can ask for this grapple movement.`);
+  for (const uuid of entitledUuids(message, data.key))
+    if ((await fromUuid(uuid))?.testUserPermission?.(user, "OWNER")) return;
+  throw new Refusal(loc`Only the owner of the character who moves can ask for this grapple movement.`);
 }
 
 registerRelay("grappleMove", {
@@ -646,7 +663,7 @@ export const grappleMovementContributor = {
     const mover = index =>
       (award.benefits?.[index] === "escape" && award.eligibility?.[index]?.recipientUuid) || award.winnerUuid;
     const controls = grappleBenefitMoves(award, done)
-      .filter(row => owns(mover(row.index)))
+      .filter(row => owns(mover(row.index)) || (row.benefit === "escape" && owns(award.winnerUuid)))
       .map(row => ({
         label: grappleMoveButtonText(row.benefit),
         placement: "card",

@@ -572,21 +572,23 @@ test("buttons and relay requests follow the character who moves, not the card's 
       }
     };
     const msg = makeMessage("m13", check);
-    // The winner's owner gets Move; the Escape belongs to the ally, whose owner this player is not.
+    // The winner's owner gets Move, and also the Escape the winner granted to an ally they do not own.
     const controls = grappleMovementContributor.chatControls({
       actor: winner,
       message: msg,
       check: msg.flags.spycraft2,
       user: { isGM: false }
     });
-    assert.equal(controls.length, 1);
-    // The relay refuses the winner's owner asking for the ally's Escape.
+    assert.equal(controls.length, 2);
+    // Someone who owns neither the winner nor the recipient is refused by the relay.
     ally.testUserPermission = () => false;
+    winner.testUserPermission = () => false;
     game.user = { id: "gm", isGM: true, name: "GC", can: () => true };
     await assert.rejects(
       () => askGC("grappleMove", { messageUuid: msg.uuid, key: "benefit-1", kind: "escape", dx: 1, dy: 0 }),
       /owner of the character who moves/
     );
+    winner.testUserPermission = () => true;
 
     // Undo leaves a token alone once it has moved again.
     const moved = makeMessage("m14", {

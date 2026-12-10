@@ -101,6 +101,7 @@ export function grappleStanceRefusal(kind, stanceKey = "") {
  *   dx, dy    the lead token's offset in squares (ignored for enter)
  *   posture   the mover's { standardMove, bonusStep } (prone or sprawled characters cannot take a Standard Move)
  *   stanceRemainingFeet  feet the mover's capped combat stance still allows this round, or null when uncapped
+ *   rooted    uuids of opponents in Rooted Stance, which even forced movement cannot shift (p.187)
  * @returns {{ kind, dx, dy, feet, moves: {uuid, name, from, to}[] }}
  */
 export function grappleMovePlan(
@@ -118,7 +119,8 @@ export function grappleMovePlan(
     diagonal = "alternating",
     stanceKey = "",
     posture = null,
-    stanceRemainingFeet = null
+    stanceRemainingFeet = null,
+    rooted = []
   } = {}
 ) {
   if (!GRAPPLE_MOVES.includes(kind)) throw new Refusal(loc`Choose a listed grapple movement.`);
@@ -188,11 +190,15 @@ export function grappleMovePlan(
       throw new Refusal(loc`A Standard Move needs every opponent in the grapple pinned. Take a 5-ft. step instead.`);
     if (!carried.every(token => overlaps(box(token, size), moverBox)))
       throw new Refusal(loc`Each opponent brought along must share the grapple square.`);
+    if (carried.some(token => rooted.includes(token.uuid)))
+      throw new Refusal(loc`An opponent in Rooted Stance cannot be moved from its square (p.187).`);
     moving = [mover, ...carried];
   } else if (kind === "throw") {
     if (!validToken(target)) throw new Refusal(loc`Place the thrown opponent's token on the scene shown.`);
     if (!overlaps(box(target, size), moverBox))
       throw new Refusal(loc`The thrown opponent must share the thrower's grapple square.`);
+    if (rooted.includes(target.uuid))
+      throw new Refusal(loc`An opponent in Rooted Stance cannot be moved from its square (p.187).`);
     // A thrown token must land adjacent to the thrower's full footprint without overlapping it.
     if (!touching(moverBox, box(target, size, shift(target))))
       throw new Refusal(loc`A throw lands in a square next to the grapple square.`);
