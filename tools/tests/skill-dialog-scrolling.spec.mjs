@@ -273,7 +273,7 @@ test("the advancement review separates original history from a GC grant and rema
     globalThis.game = oldGame;
   }
 });
-test("extra-attack claim recovery shows readable choices and keeps its GC confirmation reachable at 720px", async ({
+test("extra-attack claim recovery shows readable choices and keeps its confirm button reachable at 720px", async ({
   page
 }) => {
   const prior = content,
@@ -297,7 +297,7 @@ test("extra-attack claim recovery shows readable choices and keeps its GC confir
     );
     await page.getByRole("combobox", { name: "Resolution", exact: true }).selectOption("unused");
     await page.getByLabel("Review note", { exact: true }).fill("No attack rolled; checked with the player");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1716,7 +1716,7 @@ test("frozen stress recovery displays the retained die and keeps the valid choic
   expect(b.y + b.height).toBeLessThanOrEqual(800);
 });
 
-test("Old School target qualification keeps its fields and confirmation reachable", async ({ page }) => {
+test("Old School target qualification keeps its fields and confirm button reachable", async ({ page }) => {
   const previous = content;
   try {
     const { oldSchoolContext } = await import("../../module/apps/old-school.mjs");
@@ -1728,7 +1728,7 @@ test("Old School target qualification keeps its fields and confirmation reachabl
     await page.locator("[name=missionThreatLevel]").fill("6");
     await page.locator("[name=sharedClassAbility]").fill("Accurate");
     await page.locator("[name=sharedFeats]").fill("Training\nCharmer\nCareer Agent");
-    await page.locator("[name=confirmed]").check();
+    await expect(page.locator("[name=confirmed]")).toHaveCount(0);
     const o = page.locator(".spycraft2-roll-options");
     expect(await o.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -2454,7 +2454,7 @@ test("Balance surface row, movement and cumulative modifiers remain reachable wi
     await page.locator("[name=balanceDistanceFeet]").fill("30");
     await page.locator("[name=balanceBuckled]").check();
     await page.locator("[name=balanceSlippery]").check();
-    await page.locator("[name=balanceConfirmed]").check();
+    await expect(page.locator("[name=balanceConfirmed]")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("card gives the DC and number of checks");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
