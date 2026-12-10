@@ -186,7 +186,12 @@ Hooks.once("init", () => {
     if (event.code !== "Space" || event.ctrlKey || event.altKey || event.metaKey) return;
     const target = event.target;
     // The same for focus resting on a card's result line or a window's body: a habitual Space there does nothing.
-    if (target?.matches?.("input, textarea, select, [contenteditable]") || target === globalThis.document.body) return;
+    if (
+      target?.matches?.("input, textarea, select") ||
+      target?.isContentEditable ||
+      target === globalThis.document.body
+    )
+      return;
     if (target?.closest?.(".spycraft2, .chat-message, #gc")) event.stopPropagation();
   });
   const onView = token => token?.parent && token.parent === globalThis.canvas?.scene;

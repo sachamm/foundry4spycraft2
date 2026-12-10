@@ -200,7 +200,10 @@ export async function runChatAction(button, run) {
     // habitual second press would then spend.
     const nextOn = card =>
       card?.querySelector("button[data-roll-control].sc2-primary-action:not([disabled])") ??
-      card?.querySelector(".sc2-result-guide .sc2-guide-title");
+      card?.querySelector(".sc2-result-guide .sc2-guide-title") ??
+      // A card with neither still holds the focus itself, where Space is quiet.
+      card ??
+      null;
     const recover = () => {
       const active = doc?.activeElement;
       // Lost: on the page, or parked on a card's frame (where Space would still pause the game).

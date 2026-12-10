@@ -72,6 +72,9 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
   }
   root.prepend(quick);
   // A check named after one of the skill's focuses (a Science field) uses that focus, owned or not.
+  // The focus this set by itself is remembered: it is taken back when the next check names none, and a focus the
+  // player picked by hand is never replaced by that.
+  let autoFocus = null;
   const focusForCheck = () => {
     if (!focusChoice) return;
     const name = (check.selectedOptions[0]?.textContent ?? "")
@@ -80,7 +83,13 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
       .trim()
       .toLowerCase();
     const match = [...focusChoice.options].find(option => option.value && option.value.toLowerCase() === name);
-    if (match) focusChoice.value = match.value;
+    const before = focusChoice.value;
+    if (match) autoFocus = focusChoice.value = match.value;
+    else if (autoFocus !== null && focusChoice.value === autoFocus) {
+      focusChoice.value = [...focusChoice.options].find(option => option.defaultSelected)?.value ?? "";
+      autoFocus = null;
+    }
+    if (focusChoice.value !== before) focusChoice.dispatchEvent(new Event("change", { bubbles: true }));
   };
   focusForCheck();
   check.addEventListener("change", focusForCheck);
