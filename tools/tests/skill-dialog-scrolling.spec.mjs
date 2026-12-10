@@ -1088,7 +1088,7 @@ test("interrupted delivery recovery keeps the total and GC review reachable at 7
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByLabel("Delivery roll total", { exact: true }).fill("7");
     await page.getByLabel("GC review note", { exact: true }).fill("Original dice checked");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -5169,10 +5169,10 @@ for (const height of [720, 768])
       await render(page, height);
       await page.locator("[name=requestAbility]").selectOption("requestPrivileged");
       await page.locator("[name=originResource]").selectOption("legalImmunity");
-      await page.locator("[name=originResourceConfirmed]").check();
+      await expect(page.locator("[name=originResourceConfirmed]")).toHaveCount(0);
       await page.locator("[name=pick]").selectOption("");
       await page.locator("[name=caliber]").fill("2");
-      await page.locator("[name=networkConfirmed]").check();
+      await expect(page.locator("[name=networkConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
       expect(rect.y + rect.height).toBeLessThanOrEqual(height);
