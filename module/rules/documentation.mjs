@@ -6,21 +6,16 @@ export function documentationSkillPlan(
   system,
   key,
   check,
-  { usingCoverIdentity = false, coverIdentityName = "", coverIdentityConfirmed = false } = {}
+  { usingCoverIdentity = false, coverIdentityName = "" } = {}
 ) {
   const empty = { evidence: null, bonuses: [], blockedReason: "", notes: [] };
   if (key !== "bluff" || usingCoverIdentity !== true) return empty;
   if (!system.activeFeatNames?.includes("Superior Documentation"))
     return { ...empty, blockedReason: loc`Superior Documentation must be currently available.` };
-  if (
-    coverIdentityConfirmed !== true ||
-    typeof coverIdentityName !== "string" ||
-    !coverIdentityName.trim() ||
-    coverIdentityName.trim().length > 200
-  )
+  if (typeof coverIdentityName !== "string" || !coverIdentityName.trim() || coverIdentityName.trim().length > 200)
     return {
       ...empty,
-      blockedReason: loc`Name the cover identity and confirm with the GC that you are using it for this Bluff check.`
+      blockedReason: loc`Name the cover identity you are using for this Bluff check.`
     };
   const evidence = {
     version: 1,
@@ -69,11 +64,10 @@ rollPipeline.register({
   kinds: ["skill"],
   order: 9320,
   terms({ system, skillKey, check, input }) {
-    const { usingCoverIdentity = false, coverIdentityName = "", coverIdentityConfirmed = false } = input;
+    const { usingCoverIdentity = false, coverIdentityName = "" } = input;
     const plan = documentationSkillPlan(system, skillKey, check, {
       usingCoverIdentity,
-      coverIdentityName,
-      coverIdentityConfirmed
+      coverIdentityName
     });
     return skillPlanTerm("documentation", plan, { noteAt: 210, blockAt: 190, bonusAt: 60 });
   }

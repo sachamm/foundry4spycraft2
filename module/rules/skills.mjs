@@ -134,7 +134,6 @@ const RESTRAINT = Object.freeze({
 const CLOSED_COURSE = Object.freeze({ closedCourseSeesYou: false, closedCourseSeesVehicle: false });
 const ONE_HAND_MANEUVER = Object.freeze({
   wheelFreeManeuver: false,
-  wheelFreeActionConfirmed: false,
   maneuverCombat: null
 });
 const FOG_SMOKE = Object.freeze({ obscurant: "", obscurantDensity: "" });
@@ -152,8 +151,6 @@ const HIDE_MOVEMENT = Object.freeze({
   hideMovement: false,
   hideDistanceFeet: 0,
   hideMovementMode: "ground",
-  hideRouteConfirmed: false,
-  hideActionConfirmed: false,
   hideAdjacentThreat: false,
   hidePassesThreat: false,
   stanceDistanceFeet: null
@@ -161,13 +158,11 @@ const HIDE_MOVEMENT = Object.freeze({
 const HARD_CORE = Object.freeze({
   hardCoreTarget: "",
   hardCoreDisposition: "",
-  hardCoreNPCConfirmed: false,
   influenceDuration: ""
 });
 const CHARMER = Object.freeze({
   charmerTarget: "",
   charmerDisposition: "",
-  charmerNPCConfirmed: false,
   charmerDuration: ""
 });
 const WEAPON_WORK = Object.freeze({

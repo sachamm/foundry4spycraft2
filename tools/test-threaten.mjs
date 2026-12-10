@@ -46,18 +46,16 @@ test("Threaten creates two distinct Wisdom-only combat checks with exact tags, h
 test("the ordinary Threaten injury requirement includes exactly5vitality or 1 wound caused by your own attacks, within inclusive CQB range", () => {
   for (const vp of [0, 4, 5, 6])
     for (const wp of [0, 1, 2])
-      for (const confirmed of [false, true])
-        for (const distance of [0, 30, 31]) {
-          const p = threatenCheckPlan(sys([]), "intimidate", atk(), {
-            ...input(),
-            threatenVitalityLoss: vp,
-            threatenWoundLoss: wp,
-            threatenInjuryFromYourAttacksConfirmed: confirmed,
-            threatenDistanceFeet: distance,
-            threatenWeaponId: ""
-          });
-          assert.equal(!p.blockedReason, confirmed && (vp >= 5 || wp >= 1) && distance <= 30);
-        }
+      for (const distance of [0, 30, 31]) {
+        const p = threatenCheckPlan(sys([]), "intimidate", atk(), {
+          ...input(),
+          threatenVitalityLoss: vp,
+          threatenWoundLoss: wp,
+          threatenDistanceFeet: distance,
+          threatenWeaponId: ""
+        });
+        assert.equal(!p.blockedReason, (vp >= 5 || wp >= 1) && distance <= 30);
+      }
 });
 test("CQB Mastery waives injury only with a held/readied ranged weapon, while Basics adds one+2gear source to either participant", () => {
   for (const role of ["attacker", "defender"])
@@ -71,7 +69,6 @@ test("CQB Mastery waives injury only with a held/readied ranged weapon, while Ba
               ...input(),
               threatenVitalityLoss: 0,
               threatenInjuryFromYourAttacksConfirmed: false,
-              threatenIncomingLegalConfirmed: true,
               threatenWeaponId: ready ? "gun" : ""
             });
           assert.equal(!p.blockedReason, role === "defender" || (mastery && ready));
@@ -84,7 +81,6 @@ test("opposed checks forbid taking, require exact boolean confirmations and boun
     { method: "take10" },
     { method: "take20" },
     { threatenOpponentConfirmed: "true" },
-    { threatenContextConfirmed: false },
     { threatenOpponentName: "" },
     { threatenOpponentName: "x".repeat(201) },
     { threatenDistanceFeet: "30" },
@@ -101,21 +97,13 @@ test("opposed checks forbid taking, require exact boolean confirmations and boun
   s.readiedRangedWeapons = [];
   assert.ok(threatenCheckPlan(s, "intimidate", atk(), input()).blockedReason);
 });
-test("the defensive response needs a confirmed legal incoming action but does not demand the defender own Count or use the defender CQB range", () => {
+test("the defensive response does not demand the defender own Count or use the defender CQB range", () => {
   const s = sys();
   s.cqbRange = 0;
-  for (const confirmed of [false, true, "true"]) {
-    const p = threatenCheckPlan(s, "resolve", def(), {
-      ...input(),
-      threatenCombat: null,
-      threatenIncomingLegalConfirmed: confirmed
-    });
-    assert.equal(!p.blockedReason, confirmed === true);
-    if (p.evidence) {
-      assert.equal(p.evidence.target, null);
-      assert.equal(p.evidence.incomingLegalConfirmed, true);
-    }
-  }
+  const p = threatenCheckPlan(s, "resolve", def(), { ...input(), threatenCombat: null });
+  assert.equal(p.blockedReason, "");
+  assert.equal(p.evidence.target, null);
+  assert.equal(p.evidence.incomingLegalConfirmed, true);
 });
 test("source/weapon evidence is an immutable snapshot and does not consume ammunition, dice, counters or mutate the input", () => {
   const s = sys(["CQB Basics", "CQB Mastery"]),
@@ -161,7 +149,7 @@ test("both action plans use Wisdom and typed gear stacking before ordinary caps 
     for (const gear of [-3, 0, 1, 2, 4]) {
       const s = complete();
       s.skillTotals[key].bonusEntries = [{ type: "gear", value: gear }];
-      const i = { ...rollInput(), threatenIncomingLegalConfirmed: true, ability: key === "intimidate" ? "str" : "con" },
+      const i = { ...rollInput(), ability: key === "intimidate" ? "str" : "con" },
         r = resolveSkillCheck(s, key, c, i),
         b = resolveSkillCheck({ ...s, activeFeatNames: [] }, key, c, i);
       assert.equal(r.ability, "wis");
@@ -187,16 +175,14 @@ test("opposed action checks reject both fixed methods and invalid contexts befor
         resolveSkillCheck(complete(), key, c, {
           ...rollInput(),
           method,
-          safeToTake: true,
-          threatenIncomingLegalConfirmed: true
+          safeToTake: true
         }).blocked,
         true
       );
     assert.equal(
       resolveSkillCheck(complete(), key, c, {
         ...rollInput(),
-        threatenContextConfirmed: false,
-        threatenIncomingLegalConfirmed: true
+        threatenOpponentConfirmed: false
       }).blocked,
       true
     );
@@ -208,7 +194,7 @@ test("Threaten replacement/direct proof freezes current source, selected ready w
     ["resolve", def()]
   ]) {
     const s = complete(),
-      i = { ...rollInput(), threatenIncomingLegalConfirmed: true },
+      i = { ...rollInput() },
       p = threatenCheckPlan(s, key, c, i).evidence,
       context = { checkKind: "skill", skillKey: key, checkId: c.id, combat: clock() };
     validateThreatenProof(s, p, context);
@@ -268,7 +254,6 @@ test("Actor dispatch offers both distinct action checks, parses numeric form val
     const r = await a.rollSkill(key, null, {
       ...rollInput(),
       check: id,
-      threatenIncomingLegalConfirmed: true,
       threatenDistanceFeet: "30",
       threatenVitalityLoss: "5",
       threatenWoundLoss: "0"
@@ -304,7 +289,7 @@ test("Threaten dialogs expose both named checks and bounded participants without
       assert.ok(content.includes('value="' + id + '"'));
       assert.ok(content.includes('name="threatenOpponentName"'));
       assert.ok(content.includes("Readied pistol"));
-      assert.equal(content.includes('name="threatenIncomingLegalConfirmed"'), key === "resolve");
+      assert.equal(content.includes('name="threatenIncomingLegalConfirmed"'), false);
     }
   } finally {
     foundry.applications = api;
@@ -339,7 +324,6 @@ test("Glint does not waive opponent, range, own Count, fixed-result or current-s
   validateThreatenProof(s, proof, context);
   for (const patch of [
     { threatenOpponentConfirmed: false },
-    { threatenContextConfirmed: false },
     { threatenDistanceFeet: 31 },
     { threatenCombat: null },
     { method: "take10" }
@@ -411,4 +395,24 @@ test("One Warning dispatch automatically records each opponent once per combat a
   assert.ok(await a.rollSkill("intimidate", null, { ...options, threatenOpponentName: "Other guard" }));
   assert.equal(Object.keys(a.system.resourceUses).length, 2);
   game.combat = null;
+});
+
+test("a pre-#232 Threaten proof with a waived injury and an unticked injury box still validates (#232)", () => {
+  const s = sys(["Glint of Madness"]),
+    context = { checkKind: "skill", skillKey: "intimidate", checkId: "threaten", combat: clock() };
+  for (const vitalityLoss of [0, 7]) {
+    const proof = structuredClone(
+      threatenCheckPlan(s, "intimidate", atk(), { ...input(), threatenVitalityLoss: 0, threatenWeaponId: "" }).evidence
+    );
+    Object.assign(proof.target, {
+      vitalityLoss,
+      injuryFromYourAttacksConfirmed: false,
+      injuryQualified: false,
+      injuryWaived: true
+    });
+    validateThreatenProof(s, proof, context);
+    s.activeFeatNames = [];
+    assert.throws(() => validateThreatenProof(s, proof, context));
+    s.activeFeatNames = ["Glint of Madness"];
+  }
 });

@@ -76,8 +76,6 @@ test("declarations require numbers, exact scope, explicit ground/action/route co
   for (const patch of [
     { hideMovement: "true" },
     { hideMovementMode: "climb" },
-    { hideRouteConfirmed: "true" },
-    { hideActionConfirmed: false },
     { hideAdjacentThreat: 1 },
     { hidePassesThreat: "false" },
     { method: "take10" },
