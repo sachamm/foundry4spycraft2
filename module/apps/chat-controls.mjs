@@ -316,8 +316,14 @@ const spendsActionDice = ({ actor, check, user, message }) =>
   actor?.type === "agent" &&
   !boostEnded({ check, user }) &&
   !attackDamageStarted({ actor, check, message }) &&
-  // A hit already recorded gains nothing from a higher attack total: a player's die would be spent for nothing.
-  !(check.checkKind === "attack" && check.attackResolution?.hit === true && !(user ?? globalThis.game?.user)?.isGM) &&
+  // A single attack's recorded hit gains nothing from a higher total: a player's die would be spent for nothing. A
+  // fire action (Burst, Autofire) still can: its margin over Defense adds hits until damage starts.
+  !(
+    check.checkKind === "attack" &&
+    check.attackResolution?.hit === true &&
+    !check.attackContext?.fireAction &&
+    !(user ?? globalThis.game?.user)?.isGM
+  ) &&
   check.actionDiceAllowed !== false &&
   // One action die per damage result (p.61): once it is spent, the card offers no more.
   !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
