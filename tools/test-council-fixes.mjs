@@ -888,3 +888,12 @@ test("a named-focus skill fills in a sole owned focus and only lists several", a
     globalThis.CONFIG = before;
   }
 });
+
+test("the console window counts as moved only past two pixels, or when a size stops being a number", async () => {
+  const { placementMoved } = await import("../module/apps/gc/console-view.mjs");
+  const opened = { left: 214, top: 60, width: 480, height: 700 };
+  assert.equal(placementMoved(opened, { ...opened, left: 215 }), false);
+  assert.equal(placementMoved(opened, { ...opened, left: 300 }), true);
+  assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: "auto" }), false);
+  assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: 640 }), true);
+});

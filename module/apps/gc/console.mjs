@@ -43,6 +43,7 @@ import {
   pinConsoleTurnBar,
   explainUnavailableControls,
   consoleWindowPosition,
+  placementMoved,
   consoleView,
   consoleSections,
   effectLabel,
@@ -622,11 +623,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
     super._onPosition?.(position);
     if (!this.isPopout || !game.user?.isGM) return;
     clearTimeout(this._positionTimer);
-    this._positionTimer = setTimeout(() => {
-      const { left, top, width, height } = this.position ?? {};
-      if (Number.isFinite(left) && Number.isFinite(top))
-        game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height }).catch(() => null);
-    }, 400);
+    this._positionTimer = setTimeout(() => rememberPlacement(this), 400);
   }
 
   /**
@@ -1299,19 +1296,9 @@ export function registerGCConsoleTab() {
     });
   Hooks.on("closeGCConsole", app => {
     if (!app?.isPopout || !app.position) return;
-    const { left, top, width, height } = app.position;
-    // Only a window the GC moved or sized is remembered: one closed where it opened keeps following the default,
-    // which stays clear of the sidebar and the chat column as they change.
-    const opened = app._sc2OpenedAt;
-    const moved =
-      !opened ||
-      ["left", "top", "width", "height"].some(key => {
-        const gap = Math.abs(Number(app.position[key]) - Number(opened[key]));
-        // A size that is not a number on either side ("auto") cannot be compared: it counts as changed.
-        return !Number.isFinite(gap) ? app.position[key] !== opened[key] : gap > 2;
-      });
-    if (!moved) return;
-    game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height, placed: true }).catch(() => null);
+    // The close can come before the pending save of a last move.
+    clearTimeout(app._positionTimer);
+    rememberPlacement(app);
   });
   CONFIG.ui.gc = GCConsole;
   const Sidebar = CONFIG.ui.sidebar;
@@ -1330,6 +1317,19 @@ function focusOpenedConsole(app) {
   const root = app?.element;
   if (root?.contains?.(root.ownerDocument?.activeElement)) return;
   root?.querySelector?.(".sc2-tool-search input")?.focus?.({ preventScroll: true });
+}
+
+/**
+ * Remember where the GC put the console window. Only a window moved or sized since it opened is remembered, marked as
+ * placed: one left where it opened keeps following the default, which stays clear of the sidebar and the chat column.
+ */
+function rememberPlacement(app) {
+  const opened = app?._sc2OpenedAt,
+    now = app?.position;
+  if (!opened || !now || !Number.isFinite(now.left) || !Number.isFinite(now.top)) return;
+  if (!placementMoved(opened, now)) return;
+  const { left, top, width, height } = now;
+  game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height, placed: true }).catch(() => null);
 }
 
 /**
