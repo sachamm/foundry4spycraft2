@@ -38,7 +38,7 @@ const CHECK_SECTIONS = {
 const focusWarning = () => loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
 
 /** Called by DialogV2's render event; does not alter check resolution. */
-export function enhanceSkillDialog(_event, dialog, checks = []) {
+export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false } = {}) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;
   root.dataset.uxReady = "true";
@@ -85,7 +85,7 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
       .toLowerCase();
   // Opened with no check asked for, the dialog starts on the first check whose focus the agent has, not on a field
   // they would roll at half ranks.
-  if (focusChoice && ![...check.options].some(option => option.defaultSelected)) {
+  if (focusChoice && !keepCheck && ![...check.options].some(option => option.defaultSelected)) {
     const mine = [...focusChoice.options]
       .filter(option => option.value && !option.closest("optgroup"))
       .map(option => option.value.toLowerCase());

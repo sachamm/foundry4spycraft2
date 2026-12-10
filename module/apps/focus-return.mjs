@@ -349,9 +349,10 @@ export function installFocusReturn(doc = globalThis.document) {
         copy.closest("#chat-log, .chat-log")
       );
       const step = card?.querySelector("button[data-roll-control].sc2-primary-action:not([disabled])");
+      // One look only: a later redraw of the card never moves the focus.
+      followCard = null;
       // Only a step in view takes the focus: a closed or switched sidebar is left as it is.
       if (!step || !(step.checkVisibility?.() ?? true) || inDialog(doc.activeElement)) return;
-      followCard = null;
       settleChatScroll(step, { block: "nearest", inline: "nearest" });
       step.focus({ preventScroll: true });
     }, 200);
