@@ -224,7 +224,11 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
       mover: snapshot(moverToken),
       target: targetToken ? snapshot(targetToken) : null,
       carried: carriedTokens.map(t => snapshot(t, who.eligibility)),
-      others: scene.tokens.filter(t => !involved.has(t.uuid)).map(t => snapshot(t)),
+      // A token the GC has hidden is left out on a player's client, so the highlights don't give it away; the GC's
+      // client still counts it when it plans the move again, but never names it.
+      others: scene.tokens
+        .filter(t => !involved.has(t.uuid) && (!t.hidden || globalThis.game?.user?.isGM === true))
+        .map(t => ({ ...snapshot(t), name: t.hidden ? "" : t.name })),
       speed: combatMovementRules(moverSystem).speed ?? 0,
       diagonal: diagonalRule(scene),
       stanceKey: moverStance?.key ?? "",

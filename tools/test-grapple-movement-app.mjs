@@ -674,3 +674,35 @@ test("GC Undo gives stance movement back only within the same round", async () =
   assert.equal(await undoGrappleMove(card("m17", "c1:3"), "benefit-0"), true);
   assert.equal(winner.system.stanceRoundMovement.feet, 5);
 });
+
+test("a GC-hidden token neither shows as a gap on a player's client nor is named when it blocks", async () => {
+  const prevUser = game.user;
+  try {
+    const actor = makeActor("Actor.p18", "Skylark");
+    const t = makeToken("s18", "tp18", actor, 600, 500);
+    const ambusher = { ...makeToken("s18", "hid18", makeActor("Actor.h18", "Ambusher"), 700, 500), hidden: true };
+    const scene = makeScene("s18", [t, ambusher]);
+    const msg = makeMessage("m18", {
+      actorUuid: actor.uuid,
+      checkKind: "grappleBenefits",
+      grappleBenefits: {
+        version: 1,
+        winnerUuid: actor.uuid,
+        loserUuid: "Actor.other",
+        winnerTokenUuid: t.uuid,
+        benefits: ["escape"],
+        eligibility: [{}]
+      }
+    });
+    const request = { messageUuid: msg.uuid, key: "benefit-0", kind: "escape", dx: 1, dy: 0, sceneUuid: scene.uuid };
+    game.user = { id: "p1", isGM: false, name: "Player A", can: () => true };
+    assert.equal((await planGrappleMove(request)).plan.feet, 5);
+    game.user = { id: "gm", isGM: true, name: "GC", can: () => true };
+    await assert.rejects(
+      () => planGrappleMove(request),
+      error => /Another token occupies/.test(error.message) && !/Ambusher/.test(error.message)
+    );
+  } finally {
+    game.user = prevUser;
+  }
+});
