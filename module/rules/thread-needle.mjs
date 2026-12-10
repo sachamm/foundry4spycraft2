@@ -31,7 +31,6 @@ export function threadNeedleAttackFacts(check) {
   };
 }
 export function threadNeedleEndPlan(input = {}) {
-  if (input.confirmed !== true) throw new Refusal(loc`Confirm this source-specific hold actually ended.`);
   if (input.reason === "escape") {
     if (typeof input.escapeMessage !== "string" || !input.escapeMessage)
       throw new Refusal(loc`Choose the target’s completed logged grapple escape and required move.`);
@@ -39,15 +38,8 @@ export function threadNeedleEndPlan(input = {}) {
   }
   if (input.reason === "release") return { reason: "release" };
   if (input.reason === "movedBeyond") {
-    if (
-      input.holderMovedConfirmed !== true ||
-      typeof input.separationFeet !== "number" ||
-      !Number.isFinite(input.separationFeet) ||
-      input.separationFeet <= 5
-    )
-      throw new Refusal(
-        loc`Confirm the holder actually moved farther than 5 ft. from this target, using their resulting separation.`
-      );
+    if (typeof input.separationFeet !== "number" || !Number.isFinite(input.separationFeet) || input.separationFeet <= 5)
+      throw new Refusal(loc`Enter the holder’s resulting separation from this target; it must be more than 5 ft.`);
     return { reason: "movedBeyond", separationFeet: input.separationFeet, holderMovedConfirmed: true };
   }
   throw new Refusal(loc`Choose the completed logged escape, release or the holder’s completed movement beyond 5 ft.`);

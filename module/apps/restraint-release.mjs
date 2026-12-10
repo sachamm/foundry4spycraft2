@@ -119,8 +119,7 @@ export async function applyRestraintEscape(actor, message, options = {}) {
         {
           check: "opponentCriticalFailureConfirmed",
           label: loc`The GC confirms the opponent suffered a critical failure in this opposed check`
-        },
-        { check: "confirmed", label: loc`The GC confirms the final opposed result and selected benefit`, agreed: true }
+        }
       ])
     });
     if (!input) return null;
@@ -301,19 +300,14 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Escape Hold needs an immediate Standard Move of 5 ft. or more, up to Speed. Confirm the move once the GC settles its path; this moves no token.`
+          note: loc`Escape Hold needs an immediate Standard Move of 5 ft. or more, up to Speed. Record the move once its path is settled; this moves no token.`
         },
         { number: "distance", label: loc`Distance (ft.)`, min: 5, value: 5 },
         raw(
           record.movement.maximum === null
             ? `<label>${loc`GC-reviewed maximum distance (ft.)`} <input name="approvedMaximum" type="number" min="5" /></label><label>${loc`Capacity review explanation`} <input name="resolution" /></label>`
             : `<p>${loc`Logged maximum ${record.movement.maximum} ft.`}</p>`
-        ),
-        {
-          check: "confirmed",
-          label: loc`The GC confirms the immediate Standard Move actually occurred within the allowed distance`,
-          agreed: true
-        }
+        )
       ])
     });
     if (!input) return null;
@@ -323,7 +317,6 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
   }
   const maximum = record.movement.maximum === null ? input.approvedMaximum : record.movement.maximum;
   if (
-    input.confirmed !== true ||
     !Number.isFinite(input.distance) ||
     input.distance < 5 ||
     !Number.isFinite(maximum) ||
