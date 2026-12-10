@@ -28,12 +28,13 @@ const frame = extra => ({ grid, sceneRect, ...extra });
 const refused = (fn, pattern) => assert.throws(fn, error => error.name === "Refusal" && pattern.test(error.message));
 const squares = options => options.map(o => `${o.lead.x / 100},${o.lead.y / 100}`).sort();
 
-test("the grid must be square, in feet, with a whole-pixel 5-ft. step", () => {
+test("the grid must be square, in feet, with whole-pixel 5-ft. squares", () => {
   assert.equal(grappleGridStep(grid), 100);
-  assert.equal(grappleGridStep({ ...grid, size: 140, distance: 10 }), 70);
+  refused(() => grappleGridStep({ ...grid, size: 140, distance: 10 }), /5-ft\. grid squares/);
   refused(() => grappleGridStep({ ...grid, type: 2 }), /square grid/);
   refused(() => grappleGridStep({ ...grid, units: "m" }), /square grid/);
-  refused(() => grappleGridStep({ ...grid, size: 100, distance: 3 }), /whole-pixel/);
+  refused(() => grappleGridStep({ ...grid, size: 100, distance: 3 }), /5-ft\. grid squares/);
+  refused(() => grappleGridStep({ ...grid, size: 100.5 }), /whole-pixel/);
 });
 
 test("diagonals default to Spycraft's alternating rule (every second diagonal costs 10 ft.)", () => {

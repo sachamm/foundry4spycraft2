@@ -36,10 +36,13 @@ export function grappleGridStep(grid) {
     grid.distance <= 0
   )
     throw new Refusal(loc`Grapple movement needs a square grid measured in feet. Move the tokens by hand.`);
-  const step = (grid.size * SQUARE_FEET) / grid.distance;
-  if (!Number.isSafeInteger(step) || step < 1)
+  // Token footprints are whole grid squares, so a 5-ft. step must be exactly one square: on a 10-ft. grid it would
+  // leave a token between squares.
+  if (grid.distance !== SQUARE_FEET)
+    throw new Refusal(loc`Grapple movement needs 5-ft. grid squares. Move the tokens by hand.`);
+  if (!Number.isSafeInteger(grid.size))
     throw new Refusal(loc`This grid cannot show exactly 5 ft. at whole-pixel positions. Move the tokens by hand.`);
-  return step;
+  return grid.size;
 }
 
 /** Feet covered by an offset in squares: alternating (every second diagonal costs 10 ft., p.325) by default. */

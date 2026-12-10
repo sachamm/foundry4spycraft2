@@ -285,7 +285,12 @@ async function applyOnce({ plan, scene, message, stanceRound }, key, user) {
     if (mover) {
       stance = { actorUuid: mover.uuid, key: stanceRound.key, feet: plan.feet };
       await mover.update({
-        "system.stanceRoundMovement": { version: 1, key: stanceRound.key, feet: stanceRound.feet + plan.feet }
+        "system.stanceRoundMovement": {
+          ...(mover.system?.stanceRoundMovement ?? {}),
+          version: 1,
+          key: stanceRound.key,
+          feet: stanceRound.feet + plan.feet
+        }
       });
     }
   }
