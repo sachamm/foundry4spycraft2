@@ -1690,7 +1690,7 @@ test("the real Resolve pressure dialog has a separate task section, Con check, D
   await page.locator("[name=check]").selectOption("task-pressure");
   await page.locator("[name=analysisTaskId]").selectOption("task_layout");
   await page.locator("[name=taskChallengeDC]").fill("12");
-  await page.locator("[name=taskChallengeDCConfirmed]").check();
+  await expect(page.locator("[name=taskChallengeDCConfirmed]")).toHaveCount(0);
   await expect(page.locator("summary").filter({ hasText: "Complex Analysis Task" })).toHaveCount(1);
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();

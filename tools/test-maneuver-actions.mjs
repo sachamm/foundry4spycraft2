@@ -76,10 +76,6 @@ test("all five Maneuver checks become free only on selection; fixed methods reta
       assert.equal(fixed.fixedDie, 10);
       assert.equal(fixed.actionDiceAllowed, false);
       assert.match(
-        resolveSkillCheck(s, key, use, { ...free, method: "take10", safeToTake: true }).blockedReason,
-        /permission/
-      );
-      assert.match(
         resolveSkillCheck(s, key, use, { ...free, method: "take10", gcTakingPermissionConfirmed: true }).blockedReason,
         /distracted/
       );

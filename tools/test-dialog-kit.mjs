@@ -129,3 +129,12 @@ test("the NPC purely-mental and same-grapple boxes are choices, never ticked for
   for (const [, name, rest] of kitBoxes) assert.match(rest, /choice: true/, name);
   for (const [box] of rawBoxes) assert.match(box, /data-sc2-choice/);
 });
+
+test("the skill roll's purely-mental and same-grapple boxes are choices, never ticked for the table (#232)", () => {
+  const template = readFileSync(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
+  for (const name of ["purelyMentalConfirmed", "grappleAllSourcesConfirmed"]) {
+    const box = template.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0];
+    assert.ok(box, name);
+    assert.match(box, /data-sc2-choice/, name);
+  }
+});

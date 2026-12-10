@@ -185,14 +185,7 @@ export function analysisTaskCheckPlan(
   system,
   key,
   check,
-  {
-    analysisTaskId = "",
-    inCombat = false,
-    taskPressure = false,
-    taskWorldTime = null,
-    taskChallengeDC = null,
-    taskChallengeDCConfirmed = false
-  } = {}
+  { analysisTaskId = "", inCombat = false, taskPressure = false, taskWorldTime = null, taskChallengeDC = null } = {}
 ) {
   if (!analysisTaskId) return { context: null, blockedReason: "", notes: [] };
   const reject = blockedReason => ({ context: null, blockedReason, notes: [] }),
@@ -225,8 +218,8 @@ export function analysisTaskCheckPlan(
         : loc`Complete this Challenge’s Resolve(Con) pressure check first.`
     );
   const dc = typeof taskChallengeDC === "string" && taskChallengeDC.trim() ? Number(taskChallengeDC) : taskChallengeDC;
-  if (pressureCheck && (!Number.isSafeInteger(dc) || dc < 0 || taskChallengeDCConfirmed !== true))
-    return reject(loc`Confirm the upcoming Challenge’s whole DC before its Resolve pressure check.`);
+  if (pressureCheck && (!Number.isSafeInteger(dc) || dc < 0))
+    return reject(loc`Enter the upcoming Challenge’s whole DC before its Resolve pressure check.`);
   const spec = pressureCheck ? taskPressureUseSpec(t) : null;
   return {
     context: {
@@ -360,8 +353,7 @@ export function validateAnalysisTaskRoll(
       analysisTaskId: context.id,
       taskWorldTime: now,
       inCombat,
-      taskChallengeDC: context.challengeDC,
-      taskChallengeDCConfirmed: true
+      taskChallengeDC: context.challengeDC
     }
   );
   if (checkKind !== "skill" || p.blockedReason || !same(untimedContext(context), p.context))
