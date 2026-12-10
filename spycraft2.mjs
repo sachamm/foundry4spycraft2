@@ -180,8 +180,16 @@ Hooks.once("init", () => {
       if (actor.sheet?.rendered) actor.sheet.render();
     }
   };
-  Hooks.on("createToken", token => redrawFor(token.actorId));
-  Hooks.on("deleteToken", token => redrawFor(token.actorId));
+  // Space on a focused button presses it, as anywhere on the web: Foundry's pause key (also Space) is kept from
+  // firing as well, which paused the game for the table each time a keyboard GC pressed a console button.
+  globalThis.document?.body?.addEventListener?.("keydown", event => {
+    if (event.code !== "Space" || event.ctrlKey || event.altKey || event.metaKey) return;
+    const control = event.target?.closest?.("button, summary, [role='button']");
+    if (control?.closest?.(".spycraft2, .chat-message, #gc, .sidebar-tab")) event.stopPropagation();
+  });
+  const onView = token => token?.parent && token.parent === globalThis.canvas?.scene;
+  Hooks.on("createToken", token => onView(token) && redrawFor(token.actorId));
+  Hooks.on("deleteToken", token => onView(token) && redrawFor(token.actorId));
   Hooks.on("canvasReady", () => redrawFor());
   CONFIG.SPYCRAFT = SPYCRAFT;
   registerKeybindings({ openConsole: openGCConsole });

@@ -817,3 +817,45 @@ test("a conveyance combat action is offered after the skill's ordinary checks", 
     ["maneuver", "conveyance-bull-rush"]
   );
 });
+
+test("check order keeps its tiers whatever the mode: ordinary, conveyance action, then answers", () => {
+  const ordered = orderSkillChecks([
+    { id: "answer", mode: "Active", tags: "", role: "defender" },
+    { id: "ram", mode: "Active", tags: "", operatorKind: "vehicle" },
+    { id: "secret-geared", mode: "Secret", tags: "Gear Only" },
+    { id: "plain", mode: "Active", tags: "" }
+  ]);
+  assert.deepEqual(
+    ordered.map(check => check.id),
+    ["plain", "secret-geared", "ram", "answer"]
+  );
+});
+
+test("the XP offer after a fight lists hostile NPC types not yet recorded, once each", async () => {
+  const { unrecordedOpposition } = await import("../module/apps/gc/combat.mjs");
+  const npc = (uuid, disposition, extra = {}) => ({
+    actor: { type: "npc", uuid, ...extra },
+    token: { disposition }
+  });
+  const fight = {
+    combatants: [
+      npc("Actor.guard", -1),
+      npc("Actor.guard", -1),
+      npc("Actor.ally", 1),
+      npc("Actor.bystander", 0),
+      npc("Actor.listed", -1),
+      npc("Actor.skipped", -1),
+      { actor: { type: "agent", uuid: "Actor.agent" }, token: { disposition: 1 } }
+    ]
+  };
+  const options = {
+    mission: { active: true },
+    recorded: actor => actor.uuid === "Actor.listed",
+    skipped: new Set(["Actor.skipped"])
+  };
+  assert.deepEqual(
+    unrecordedOpposition(fight, options).map(actor => actor.uuid),
+    ["Actor.guard"]
+  );
+  assert.deepEqual(unrecordedOpposition(fight, { ...options, mission: { active: false } }), []);
+});

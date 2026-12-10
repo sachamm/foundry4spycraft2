@@ -363,7 +363,17 @@ export function skillDialogContext(context) {
   const { actor, key, choices = "", abilities = "", restraintRollSource = { sources: [] } } = context;
   const sources = key === "athletics" ? (restraintRollSource?.sources ?? []) : [];
   const taskPressure = key === "resolve" && pressuredTask(actor);
+  // Skills whose focus is a field of its own (a vehicle type, a science), not the check's name: a blank focus would
+  // count as one the agent lacks and halve the ranks, so the agent's own focuses are offered and the first is filled in.
+  const namedFocuses = key === "profession" || Array.isArray(globalThis.CONFIG?.SPYCRAFT?.focuses?.[key]);
+  const ownedFocuses = namedFocuses
+    ? [...(actor?.system?.focusTotals?.[key] ?? actor?.system?.focuses?.[key] ?? [])]
+        .map(focus => String(focus?.name ?? focus ?? "").trim())
+        .filter(Boolean)
+    : [];
   return {
+    ownedFocuses,
+    focusDefault: ownedFocuses[0] ?? "",
     ...Object.fromEntries(Object.entries(fieldSections).map(([name, render]) => [name, render(context)])),
     choices,
     abilities,

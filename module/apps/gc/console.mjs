@@ -1300,7 +1300,13 @@ export function registerGCConsoleTab() {
   Hooks.on("closeGCConsole", app => {
     if (!app?.isPopout || !app.position) return;
     const { left, top, width, height } = app.position;
-    game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height }).catch(() => null);
+    // Only a window the GC moved or sized is remembered: one closed where it opened keeps following the default,
+    // which stays clear of the sidebar and the chat column as they change.
+    const opened = app._sc2OpenedAt;
+    const moved =
+      !opened || ["left", "top", "width", "height"].some(key => Math.abs((app.position[key] ?? 0) - opened[key]) > 2);
+    if (!moved) return;
+    game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height, placed: true }).catch(() => null);
   });
   CONFIG.ui.gc = GCConsole;
   const Sidebar = CONFIG.ui.sidebar;
@@ -1333,9 +1339,11 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
     const opened = !instance.popout?.rendered;
     const popout = (await instance.renderPopout()) ?? instance.popout;
     // A fresh window goes where this GC last left it.
-    const kept = readSetting("gcConsolePosition", {});
+    // A place saved before only moved windows were remembered is not the GC's choice: the default is used.
+    const saved = readSetting("gcConsolePosition", {}) ?? {};
+    const kept = saved.placed === true ? saved : {};
     const view = popout?.element?.ownerDocument?.defaultView ?? globalThis.window;
-    if (opened && view)
+    if (opened && view) {
       popout?.setPosition?.(
         consoleWindowPosition(
           { width: view.innerWidth, height: view.innerHeight },
@@ -1348,6 +1356,9 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
             .reduce((left, box) => Math.min(left, box.left), Infinity)
         )
       );
+      const { left, top, width, height } = popout?.position ?? {};
+      if (popout) popout._sc2OpenedAt = { left, top, width, height };
+    }
     // A minimised window is opened out again, not just raised as its title bar.
     if (popout?.minimized) await popout.maximize?.();
     popout?.bringToFront?.();

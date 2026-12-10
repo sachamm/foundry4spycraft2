@@ -2372,6 +2372,7 @@
     "StanceNote": "Check the total on Main; record the completed round total after moving.",
     "FocusSection": "Focus, forte and synergy",
     "Focus": "Applicable focus (blank uses the check name)",
+    "FocusOwnedHint": "Filled in with a focus you have. Without the focus this check needs, half your ranks count.",
     "Forte": "An owned forte applies",
     "SynergySkill": "Synergy skill",
     "SynergyAuto": "Best listed unconditional synergy",

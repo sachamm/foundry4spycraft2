@@ -2231,33 +2231,52 @@ export async function endFight(fight = game.combat) {
   // NPCs prepared on the scene were never asked about (only Add NPC asks): the mission's XP record is offered them
   // once the fight they were met in is over.
   if (unrecorded.length) {
-    const names = unrecorded.map(actor => characterName(actor)).join(", ");
-    const record = await systemDialog.confirm({
-      window: { title: loc`Record for XP` },
-      content: `<p>${esc(loc`Not on this mission's antagonist list yet: ${names}.`)}</p><p>${esc(loc`Record them as faced, so they count toward mission XP?`)}</p>`,
-      yes: { label: loc`Record for XP`, default: true },
+    // One tick for each, all ticked: an NPC that only stood by is left out with one press.
+    const rows = unrecorded
+      .map(
+        (actor, index) =>
+          `<label><input type="checkbox" name="npc" value="${index}" checked /> ${esc(characterName(actor))}</label>`
+      )
+      .join("");
+    const chosen = await systemDialog.confirm({
+      window: { title: loc`Add to mission XP` },
+      content: `<p>${esc(loc`These fought and are not on this mission's antagonist list yet. Add the ticked ones as faced, so they count toward mission XP?`)}</p>${rows}`,
+      yes: {
+        label: loc`Add to mission XP`,
+        default: true,
+        callback: (event, button) =>
+          [...(button?.form?.querySelectorAll?.('input[name="npc"]:checked') ?? [])].map(input => Number(input.value))
+      },
       no: { label: loc`Not now` },
       rejectClose: false
     });
-    if (record === true) {
-      let count = 0;
-      for (const actor of unrecorded) if (await recordAntagonist(actor, { encountered: true })) count++;
-      ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
-    }
+    const picked = Array.isArray(chosen) ? chosen.map(index => unrecorded[index]).filter(Boolean) : [];
+    // An NPC left out is not offered again after this session's later fights.
+    for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
+    let count = 0;
+    for (const actor of picked) if (await recordAntagonist(actor, { encountered: true })) count++;
+    if (count) ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
   }
   return true;
 }
 
-/** The fight's NPC types that oppose the team and are not on an active mission's XP record, one actor for each. */
-export function unrecordedOpposition(fight, { mission = getMission(), recorded = antagonistRecorded } = {}) {
+/** NPC types the GC left out of the XP offer this session. */
+const notOffered = new Set();
+const oppositionKey = actor => (actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid);
+
+/** The fight's hostile NPC types that are not on an active mission's XP record, one actor for each. */
+export function unrecordedOpposition(
+  fight,
+  { mission = getMission(), recorded = antagonistRecorded, skipped = notOffered } = {}
+) {
   if (!mission?.active) return [];
   const seen = new Set(),
     found = [];
   for (const combatant of fight?.combatants ?? []) {
     const actor = combatant.actor;
-    if (actor?.type !== "npc" || combatant.token?.disposition === 1 || recorded(actor)) continue;
-    const key = actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid;
-    if (seen.has(key)) continue;
+    if (actor?.type !== "npc" || combatant.token?.disposition !== -1 || recorded(actor)) continue;
+    const key = oppositionKey(actor);
+    if (seen.has(key) || skipped.has(key)) continue;
     seen.add(key);
     found.push(actor);
   }

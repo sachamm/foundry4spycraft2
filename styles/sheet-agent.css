@@ -340,7 +340,11 @@
   min-width: 630px;
 }
 .spycraft2.sheet.agent.edit-mode .skill-name-col {
-  width: 32%;
+  width: 30.5%;
+}
+/* Room for the "Bonus" heading at the table's least width. */
+.spycraft2.sheet.agent.edit-mode .skill-bonus-col {
+  width: 7.5%;
 }
 .spycraft2.sheet.agent .skill-override-col,
 .spycraft2.sheet.agent .skill-bonus-col {
