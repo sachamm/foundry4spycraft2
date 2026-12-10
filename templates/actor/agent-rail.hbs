@@ -63,24 +63,8 @@
     {{#if nonLethalMeters.length}}<div class="sc2-nonlethal" role="status">{{#each nonLethalMeters}}<button type="button" class="sc2-nonlethal-meter{{#if pending}} pending{{/if}} sc2-action" data-action="{{action}}" data-tooltip="{{tooltip}}" aria-label="{{tooltip}}"><span class="sc2-caption">{{label}}</span> <span class="sc2-meter-value"><b>{{total}}</b> / {{threshold}}</span>{{#if pending}} <span class="sc2-nonlethal-cue">{{cue}}</span>{{/if}}<progress max="{{threshold}}" value="{{total}}" aria-hidden="true"></progress></button>{{/each}}</div>{{/if}}
   </div>
 
-  <div class="rail-block rail-fields">
-    <button type="button"
-      class="sc2-field stat sc2-stat-action"
-      data-action="checkIncomingDefense"
-      {{sc2tip tips.defense}}
-      aria-label="{{localize 'SPYCRAFT.Rail.CheckDefenseValue' value=system.defense.total}}"><span
-      class="sc2-caption">{{localize "SPYCRAFT.Defense"}}</span><b
-      class="sc2-value">{{system.defense.total}}</b></button>
-    <button type="button" class="sc2-field stat sc2-stat-action" data-action="rollInitiative" aria-label="{{localize 'SPYCRAFT.Rail.RollInitiativeValue' value=(sc2signed system.initiative.total)}}" {{sc2tip tips.initiative}}><span class="sc2-caption">{{localize "SPYCRAFT.Initiative"}}</span><b class="sc2-value">{{sc2signed system.initiative.total}}</b></button>
-    <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Speed"}}</span><b class="sc2-value" {{sc2tip tips.speed}}>{{#if system.conditionSpeedReview}}?{{else}}{{system.speed}}{{/if}}</b></div>
-    <p
-      class="rail-defense-note"
-     
-        data-tooltip="{{localize 'SPYCRAFT.Rail.DefenseNote'}}">{{localize "SPYCRAFT.Rail.FlatFooted" value=flatFootedDefense}}</p>
-      <p class="rail-defense-note" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Rail.DamageReduction" melee=damageReduction.byAttack.meleeWeapon unarmed=damageReduction.byAttack.unarmed hurled=damageReduction.byAttack.hurledWeapon ranged=damageReduction.byAttack.rangedWeapon other=damageReduction.byAttack.other}}</p>
-    {{#each saves}}<button type="button" class="sc2-field stat sc2-stat-action" data-action="rollSave" data-save="{{key}}" aria-label="{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(sc2signed total)}}" {{sc2tip tip}}><span class="sc2-caption">{{label}}</span><b class="sc2-value">{{sc2signed total}}</b></button>{{/each}}
-  </div>
-
+  {{!-- Action dice and Boost Defense sit above Defense and the saves: with a subdual or stress bar showing, the
+       rail is taller than a small window and its last block falls below the edge. --}}
   <div class="rail-block action-dice" data-sc2-display="both">
     <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.ActionDice.What'}}">{{localize "SPYCRAFT.ActionDice.Label"}} <i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span class="die" {{sc2tip tips.actionDice}}>d{{system.actionDice.die}}{{#if system.actionDice.bonus}}{{sc2signed system.actionDice.bonus}}{{/if}}</span></span>
     <div class="dice-line">
@@ -122,6 +106,24 @@
           data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentHeader.BeginOrCompleteAFullRound'}}">{{localize "SPYCRAFT.Template.ActorAgentHeader.Refresh"}}</button>
       </details>
     </div>
+  </div>
+
+  <div class="rail-block rail-fields">
+    <button type="button"
+      class="sc2-field stat sc2-stat-action"
+      data-action="checkIncomingDefense"
+      {{sc2tip tips.defense}}
+      aria-label="{{localize 'SPYCRAFT.Rail.CheckDefenseValue' value=system.defense.total}}"><span
+      class="sc2-caption">{{localize "SPYCRAFT.Defense"}}</span><b
+      class="sc2-value">{{system.defense.total}}</b></button>
+    <button type="button" class="sc2-field stat sc2-stat-action" data-action="rollInitiative" aria-label="{{localize 'SPYCRAFT.Rail.RollInitiativeValue' value=(sc2signed system.initiative.total)}}" {{sc2tip tips.initiative}}><span class="sc2-caption">{{localize "SPYCRAFT.Initiative"}}</span><b class="sc2-value">{{sc2signed system.initiative.total}}</b></button>
+    <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Speed"}}</span><b class="sc2-value" {{sc2tip tips.speed}}>{{#if system.conditionSpeedReview}}?{{else}}{{system.speed}}{{/if}}</b></div>
+    <p
+      class="rail-defense-note"
+     
+        data-tooltip="{{localize 'SPYCRAFT.Rail.DefenseNote'}}">{{localize "SPYCRAFT.Rail.FlatFooted" value=flatFootedDefense}}</p>
+      <p class="rail-defense-note" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Rail.DamageReduction" melee=damageReduction.byAttack.meleeWeapon unarmed=damageReduction.byAttack.unarmed hurled=damageReduction.byAttack.hurledWeapon ranged=damageReduction.byAttack.rangedWeapon other=damageReduction.byAttack.other}}</p>
+    {{#each saves}}<button type="button" class="sc2-field stat sc2-stat-action" data-action="rollSave" data-save="{{key}}" aria-label="{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(sc2signed total)}}" {{sc2tip tip}}><span class="sc2-caption">{{label}}</span><b class="sc2-value">{{sc2signed total}}</b></button>{{/each}}
   </div>
 
 {{#if setupGuide.next}}{{#if editable}}<button type="button"

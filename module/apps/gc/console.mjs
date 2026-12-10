@@ -1304,7 +1304,12 @@ export function registerGCConsoleTab() {
     // which stays clear of the sidebar and the chat column as they change.
     const opened = app._sc2OpenedAt;
     const moved =
-      !opened || ["left", "top", "width", "height"].some(key => Math.abs((app.position[key] ?? 0) - opened[key]) > 2);
+      !opened ||
+      ["left", "top", "width", "height"].some(key => {
+        const gap = Math.abs(Number(app.position[key]) - Number(opened[key]));
+        // A size that is not a number on either side ("auto") cannot be compared: it counts as changed.
+        return !Number.isFinite(gap) ? app.position[key] !== opened[key] : gap > 2;
+      });
     if (!moved) return;
     game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height, placed: true }).catch(() => null);
   });

@@ -859,3 +859,31 @@ test("the XP offer after a fight lists hostile NPC types not yet recorded, once 
   );
   assert.deepEqual(unrecordedOpposition(fight, { ...options, mission: { active: false } }), []);
 });
+
+test("a placed copy renamed on its sheet renames its token, and only then", async () => {
+  const { tokenActorRename } = await import("../module/apps/token-links.mjs");
+  const copy = { isToken: true, token: { name: "Police Officer" } };
+  assert.equal(tokenActorRename(copy, { name: "Sergeant Okoro" }), "Sergeant Okoro");
+  assert.equal(tokenActorRename(copy, { name: "Police Officer" }), null);
+  assert.equal(tokenActorRename({ isToken: false }, { name: "Sergeant Okoro" }), null);
+  assert.equal(tokenActorRename(copy, { system: {} }), null);
+});
+
+test("a named-focus skill fills in a sole owned focus and only lists several", async () => {
+  const { ownedFocusChoice } = await import("../module/rolls/dialogs/skill.mjs");
+  const before = globalThis.CONFIG;
+  globalThis.CONFIG = { ...(before ?? {}), SPYCRAFT: { ...(before?.SPYCRAFT ?? {}), focuses: { drive: ["A", "B"] } } };
+  try {
+    const actor = focuses => ({ system: { focuses: { drive: focuses } } });
+    const one = ownedFocusChoice(actor(["Standard Ground Vehicles"]), "drive");
+    assert.equal(one.focusDefault, "Standard Ground Vehicles");
+    const two = ownedFocusChoice(actor(["Standard Ground Vehicles", "Watercraft"]), "drive");
+    assert.equal(two.focusDefault, "");
+    assert.deepEqual(two.ownedFocuses, ["Standard Ground Vehicles", "Watercraft"]);
+    assert.ok(two.focusListId);
+    const other = ownedFocusChoice(actor(["x"]), "notice");
+    assert.equal(other.focusListId, "");
+  } finally {
+    globalThis.CONFIG = before;
+  }
+});

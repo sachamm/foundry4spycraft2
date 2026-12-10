@@ -40,9 +40,9 @@
   {{sc2slot 380 400}}
   {{{ghostFields}}}
   {{sc2slot 400 410}}
-  <details{{#if focusDefault}} open{{/if}}><summary>{{localize "SPYCRAFT.RollDialog.Skill.FocusSection"}}</summary>
-    <label>{{localize "SPYCRAFT.RollDialog.Skill.Focus"}} <input name="focus"{{#if focusDefault}} value="{{focusDefault}}" list="sc2-owned-focuses"{{/if}} /></label>
-    {{#if focusDefault}}<datalist id="sc2-owned-focuses">{{#each ownedFocuses}}<option value="{{this}}"></option>{{/each}}</datalist>
+  <details{{#if focusListId}} open{{/if}}><summary>{{localize "SPYCRAFT.RollDialog.Skill.FocusSection"}}</summary>
+    <label>{{localize "SPYCRAFT.RollDialog.Skill.Focus"}} <input name="focus"{{#if focusDefault}} value="{{focusDefault}}"{{/if}}{{#if focusListId}} list="{{focusListId}}"{{/if}} /></label>
+    {{#if focusListId}}<datalist id="{{focusListId}}">{{#each ownedFocuses}}<option value="{{this}}"></option>{{/each}}</datalist>
     <p class="hint">{{localize "SPYCRAFT.RollDialog.Skill.FocusOwnedHint"}}</p>{{/if}}
     <label><input type="checkbox" name="forte" /> {{localize "SPYCRAFT.RollDialog.Skill.Forte"}}</label>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.SynergySkill"}} <select name="synergySkill">

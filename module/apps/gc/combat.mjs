@@ -2251,8 +2251,10 @@ export async function endFight(fight = game.combat) {
       rejectClose: false
     });
     const picked = Array.isArray(chosen) ? chosen.map(index => unrecorded[index]).filter(Boolean) : [];
-    // An NPC left out is not offered again after this session's later fights.
-    for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
+    // An NPC unticked in a confirmed offer is not offered again this session; "Not now" or a closed dialog asks
+    // again after the next fight.
+    if (Array.isArray(chosen))
+      for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
     let count = 0;
     for (const actor of picked) if (await recordAntagonist(actor, { encountered: true })) count++;
     if (count) ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);

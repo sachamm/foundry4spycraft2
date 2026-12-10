@@ -185,7 +185,7 @@ Hooks.once("init", () => {
   globalThis.document?.body?.addEventListener?.("keydown", event => {
     if (event.code !== "Space" || event.ctrlKey || event.altKey || event.metaKey) return;
     const control = event.target?.closest?.("button, summary, [role='button']");
-    if (control?.closest?.(".spycraft2, .chat-message, #gc, .sidebar-tab")) event.stopPropagation();
+    if (control?.closest?.(".spycraft2, .chat-message, #gc")) event.stopPropagation();
   });
   const onView = token => token?.parent && token.parent === globalThis.canvas?.scene;
   Hooks.on("createToken", token => onView(token) && redrawFor(token.actorId));
