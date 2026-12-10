@@ -86,8 +86,7 @@ export function balanceSurfacePlan(
     balanceSurface = "",
     balanceDistanceFeet = 0,
     balanceBuckled = false,
-    balanceSlippery = false,
-    balanceConfirmed = false
+    balanceSlippery = false
   } = {}
 ) {
   const empty = { evidence: null, check, dc: null, errorIncrease: 0, errorReduction: 0, blockedReason: "", notes: [] },
@@ -96,7 +95,6 @@ export function balanceSurfacePlan(
   if (balanceCircumstances !== true || key !== "acrobatics" || check?.id !== "balance")
     return reject(loc`Declare these surface circumstances only for Acrobatics/Balance.`);
   if (
-    balanceConfirmed !== true ||
     typeof balanceSurface !== "string" ||
     !Object.hasOwn(BALANCE_SURFACES, balanceSurface) ||
     typeof balanceBuckled !== "boolean" ||
@@ -106,7 +104,7 @@ export function balanceSurfacePlan(
     balanceDistanceFeet < 0
   )
     return reject(
-      loc`The GC must confirm the Balance table row, cumulative surface conditions and legal counted movement. Inclines above 60° require Climb, not Balance.`
+      loc`Choose the Balance table row, surface conditions and counted movement. Inclines above 60° require Climb, not Balance.`
     );
   if (!Array.isArray(system?.activeFeatNames) || system.activeFeatNames.some(n => typeof n !== "string" || !n.trim()))
     return reject(loc`Review the character’s current qualified Equilibrium sources.`);
@@ -191,8 +189,7 @@ export function validateBalanceSurfaceProof(system, proof, { checkKind, skillKey
       balanceSurface: proof.surface,
       balanceDistanceFeet: proof.distanceFeet,
       balanceBuckled: proof.buckled,
-      balanceSlippery: proof.slippery,
-      balanceConfirmed: proof.confirmed
+      balanceSlippery: proof.slippery
     }
   );
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))

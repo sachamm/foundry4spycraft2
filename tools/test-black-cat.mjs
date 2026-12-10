@@ -24,7 +24,7 @@ const source = (chance = ["Black Cat", "Fortunate"], extra = []) => ({
 });
 const opponent = (uuid, mark) => ({ uuid, name: uuid.split(".")[1], mark });
 const plan = (src, targets, extra = {}) =>
-  blackCatPlan(src, targets, { sourceUuid: "Actor.cat", sourceName: "Cat", periods, sightConfirmed: true, ...extra });
+  blackCatPlan(src, targets, { sourceUuid: "Actor.cat", sourceName: "Cat", periods, ...extra });
 
 test("once per scene, up to one opponent per Chance feat, never the user", () => {
   assert.deepEqual(blackCatSpec(source()), {
@@ -50,7 +50,6 @@ test("once per scene, up to one opponent per Chance feat, never the user", () =>
   assert.throws(() => plan(source(), [opponent("Actor.cat")]), /not yourself/);
   assert.throws(() => plan(source(), [opponent("Actor.a"), opponent("Actor.a")]), /each opponent once/);
   assert.throws(() => plan(source(), []), /at least one/);
-  assert.throws(() => plan(source(), [opponent("Actor.a")], { sightConfirmed: false }), /line of sight/);
   assert.throws(() => plan({ activeFeatNames: [] }, [opponent("Actor.a")]), /not been earned/);
 });
 

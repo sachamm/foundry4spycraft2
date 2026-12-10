@@ -12,7 +12,7 @@ const row = (id, patch = {}) => ({
     tacticalAdvantage: false,
     ...patch
   }),
-  calculate = (own, opposition) => plan({ own, opposition, rosterConfirmed: true });
+  calculate = (own, opposition) => plan({ own, opposition });
 test("all ordinary/Tactical counts on both sides meet exact two-to-one and three-to-one thresholds without counting absent characters", () => {
   for (let own = 0; own <= 12; own++)
     for (let enemy = 0; enemy <= 12; enemy++)
@@ -88,7 +88,6 @@ test("invalid rosters, duplicate entities, missing other-ability sources and uns
   assert.throws(() =>
     calculate([row("huge", { characters: Number.MAX_SAFE_INTEGER, tacticalAdvantage: true })], [row("enemy")])
   );
-  assert.throws(() => plan({ own: [], opposition: [], rosterConfirmed: "true" }));
   const own = [row("one", { tacticalAdvantage: true }), row("two")],
     before = structuredClone(own);
   calculate(own, [row("enemy")]);
@@ -153,7 +152,6 @@ function setup() {
   return { a, enemy, teammate };
 }
 const declarations = () => ({
-  rosterConfirmed: true,
   ownCount__0: 1,
   ownTeam__0: "team",
   ownBase__0: 1,
@@ -234,7 +232,7 @@ test("running combat suggests counts from its own scene, preserving tokens and l
   assert.equal(rows[0].defaultTeam, "your-team");
   assert.equal(rows[1].defaultTeam, "");
   for (const t of tokens) documents.set(t.uuid, t);
-  response = { rosterConfirmed: true };
+  response = {};
   for (const r of rows)
     for (const side of ["own", "enemy"]) {
       response[`${side}Count__${r.key}`] = side === "own" ? r.defaultOwn : r.defaultEnemy;
@@ -321,14 +319,13 @@ test("the dialog resolves live Tactical Advantage sources and teammate relations
   assert.equal(p.own.effective, 2);
   assert.equal(p.twoToOne, false);
 });
-test("cancelled, unconfirmed, disappeared or redirected roster fields cannot silently produce another roster", async () => {
+test("cancelled, disappeared or redirected roster fields cannot silently produce another roster", async () => {
   let { a } = setup();
   assert.equal(await checkNumericalAdvantage(a), null);
   assert.equal(contents.length, 1);
-  for (const cause of ["unconfirmed", "missing", "unknown", "badCount"]) {
+  for (const cause of ["missing", "unknown", "badCount"]) {
     ({ a } = setup());
     response = declarations();
-    if (cause === "unconfirmed") response.rosterConfirmed = false;
     if (cause === "missing") hook = () => documents.delete("Actor.teammate");
     if (cause === "unknown")
       Object.assign(response, { ownCount__99: 1, ownTeam__99: "team", ownBase__99: 1, ownSource__99: "" });

@@ -112,8 +112,7 @@ const BALANCE = Object.freeze({
   balanceSurface: "",
   balanceDistanceFeet: 0,
   balanceBuckled: false,
-  balanceSlippery: false,
-  balanceConfirmed: false
+  balanceSlippery: false
 });
 const HIDE_CIRCUMSTANCES = Object.freeze({
   hideCircumstances: false,

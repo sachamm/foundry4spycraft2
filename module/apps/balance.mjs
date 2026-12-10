@@ -32,11 +32,6 @@ export function balanceSurfaceContent(key) {
     { check: "balanceBuckled", label: loc`Buckled, rolling or sagging surface` },
     { check: "balanceSlippery", label: loc`Slippery surface or knee-deep water` },
     {
-      check: "balanceConfirmed",
-      label: loc`The GC confirms this row, cumulative conditions and otherwise legal movement/actions`,
-      agreed: true
-    },
-    {
       note: loc`The card gives the DC and number of checks needed. This rolls one check; the rest, movement, outcomes and other DC modifiers are settled separately.`
     },
     raw(`</details>`)

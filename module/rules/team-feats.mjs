@@ -47,13 +47,10 @@ rollPipeline.register({
 });
 
 /** Fire-Team Supremacy, p.174: once per round, 1 final attack as a free action with a 2-to-1 advantage. */
-export function fireTeamSupremacyPlan(system, combat, { advantageConfirmed = false, confirmed = false } = {}) {
+export function fireTeamSupremacyPlan(system, combat) {
   if (!system?.activeFeatNames?.includes("Fire-Team Supremacy"))
     throw new Refusal(loc`Fire-Team Supremacy has not been earned.`);
   if (!combat?.started || typeof combat.id !== "string") throw new Refusal(loc`Use this in a started combat.`);
-  if (advantageConfirmed !== true)
-    throw new Refusal(loc`The GC must confirm your side has a 2-to-1 or greater advantage.`);
-  if (confirmed !== true) throw new Refusal(loc`Confirm this final attack is legal now.`);
   if (system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
     throw new Refusal(loc`This character cannot take the final attack.`);
   return {
