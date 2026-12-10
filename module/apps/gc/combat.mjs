@@ -1456,7 +1456,7 @@ export function installFluidInitiativeHooks() {
     if (changed?.round !== 1 || options?.direction < 0 || diceOffered.has(combat.id)) return;
     if (!isLeadGM() || gcDiceStatus().current) return;
     diceOffered.add(combat.id);
-    // One short dialog: the two numbers, the count they give and Set up the pool; closing it means not now.
+    // One short dialog: the two numbers, the count they give and Set up GC action dice; closing it means not now.
     const mission = getMission();
     return setUpGCDice({ playersPresent: teamActors(mission).length, caliber: mission.caliber }).catch(error =>
       ui.notifications.warn(error.message)

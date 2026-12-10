@@ -103,8 +103,8 @@ export async function editMission() {
     fields: [
       raw(`
     <p class="hint">${loc`A name, the team and the Caliber are all Start mission needs; the rest can wait.`}</p>
-    <label>${loc`Mission name`} <input name="name" value="${esc(mission.name)}" /></label>
-    <label>${loc`Caliber`} <select name="caliber">${options(
+    <label>${loc`Mission name`} <input name="name" value="${esc(mission.name)}" placeholder="${esc(loc`Operation name`)}" /></label>
+    <label data-tooltip="${esc(loc`How demanding the mission is, from I (routine) to V (the hardest). It sets the gear the team may request and the GC's action dice.`)}">${loc`Caliber`} <select name="caliber">${options(
       [1, 2, 3, 4, 5].map(n => [n, ["I", "II", "III", "IV", "V"][n - 1]]),
       mission.caliber
     )}</select></label>
