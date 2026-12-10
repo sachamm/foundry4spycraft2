@@ -63,7 +63,7 @@ export function creationPolicyValid(record) {
 
 export function creationPolicyRecord(
   effects,
-  { role = "pc", qualityIds = null, confirmed = false, note = "", at = 0, reviewedBy = "GC" } = {}
+  { role = "pc", qualityIds = null, note = "", at = 0, reviewedBy = "GC" } = {}
 ) {
   const chosen = Object.fromEntries(
     CREATION_POLICY_KEYS.filter(k => Object.hasOwn(effects, k)).map(k => [k, effects[k]])
@@ -77,7 +77,7 @@ export function creationPolicyRecord(
     version: 1,
     effects: chosen,
     role,
-    confirmed,
+    confirmed: true,
     note: typeof note === "string" ? note.trim() : "",
     qualityIds:
       qualityIds ??
@@ -88,7 +88,7 @@ export function creationPolicyRecord(
     reviewedBy
   };
   if (!creationPolicyValid(record))
-    throw new Refusal(loc`Confirm the character's original creation rules, role and review note.`);
+    throw new Refusal(loc`Record the character's original creation rules, role and review note.`);
   return record;
 }
 

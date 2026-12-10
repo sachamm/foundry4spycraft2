@@ -263,7 +263,7 @@ test("the advancement review separates original history from a GC grant and rema
     await page.getByRole("combobox", { name: "Review type", exact: true }).selectOption("grant");
     await page.getByLabel("Approved career level ceiling", { exact: true }).fill("7");
     await page.getByLabel("Source or ruling note", { exact: true }).fill("GC-approved starting level");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1384,7 +1384,7 @@ test("expert entry review remains reachable at720px", async ({ page }) => {
       .getByLabel("Original source or ruling", { exact: true })
       .fill("Original career record reviewed before the first expert level");
     await page.locator('[name="metAtEntry"]').check();
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
