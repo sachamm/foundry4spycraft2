@@ -362,7 +362,7 @@ export function disarmGrappleMove() {
   settle?.(cancelledOutcome());
 }
 
-/** Make the movement for the chosen square, once; after a refusal the button shows the squares again. */
+/** Make the movement for the chosen square, once. After a refusal, pressing the card button shows the squares again. */
 async function chooseOption(option) {
   const current = armed;
   if (!current || !option) return null;
@@ -400,6 +400,17 @@ function highlight(options, lead, size, selectedIndex = -1) {
 
 const isEditableTarget = target =>
   !!target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
+/**
+ * Keys pressed while focus is on a control elsewhere (a button or link in a sheet or the sidebar) keep their usual
+ * meaning, so Tab, Space and Enter still work there; only Esc always cancels. Focus on the grapple card itself (its
+ * button keeps focus after the press) or on the page or map sends the keys to the squares.
+ */
+const keepsKeys = (target, message) => {
+  if (isEditableTarget(target)) return true;
+  if (!target?.closest?.("button, a[href], [role='button']")) return false;
+  return !target.closest(`[data-message-id="${message?.id}"]`);
+};
 
 /**
  * Show the legal squares for one card entry and wait for a drag, click, or keyboard selection (Arrow keys + Enter).
@@ -446,7 +457,7 @@ export async function armGrappleMove(message, key) {
           disarmGrappleMove();
           return;
         }
-        if (isEditableTarget(event.target)) return;
+        if (keepsKeys(event.target, armed.message)) return;
         if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(event.key)) {
           event.preventDefault();
           event.stopPropagation();

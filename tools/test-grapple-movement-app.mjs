@@ -382,3 +382,55 @@ test("a card button's movement stays pending until a square is chosen, and says 
     globalThis.removeEventListener = prevRemove;
   }
 });
+
+test("while a movement waits for a square, Tab and Enter on a focused button elsewhere keep their usual meaning", async () => {
+  relayCalls = [];
+  const prevUser = game.user;
+  const prevAdd = globalThis.addEventListener;
+  const prevRemove = globalThis.removeEventListener;
+  const keyListeners = [];
+  globalThis.addEventListener = (_ev, fn) => keyListeners.push(fn);
+  globalThis.removeEventListener = () => {};
+  try {
+    game.user = { id: "p1", isGM: false, name: "Player A", can: () => true };
+    const actor = makeActor("Actor.p8", "Skylark");
+    const t = makeToken("s8", "tp8", actor, 600, 500, { isOwner: true });
+    canvas.scene = makeScene("s8", [t]);
+    const msg = makeMessage(
+      "m8",
+      {
+        actorUuid: actor.uuid,
+        checkKind: "grappleBenefits",
+        grappleBenefits: {
+          version: 1,
+          winnerUuid: actor.uuid,
+          loserUuid: "Actor.other",
+          winnerTokenUuid: t.uuid,
+          benefits: ["escape"],
+          eligibility: [{ heldTarget: false, pinnedTarget: false }]
+        }
+      },
+      { isOwner: false }
+    );
+    assert.ok((await armGrappleMove(msg, "benefit-0")).length > 0);
+    // A button in a sheet: its keys are left alone.
+    const elsewhere = { tagName: "BUTTON", closest: selector => (selector.startsWith("[data-message-id") ? null : {}) };
+    let prevented = 0;
+    for (const key of ["Tab", "Enter", " "])
+      keyListeners.at(-1)({ key, target: elsewhere, preventDefault: () => prevented++, stopPropagation() {} });
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(prevented, 0);
+    assert.equal(relayCalls.length, 0);
+    // The grapple card's own button keeps focus after the press: Enter there chooses the selected square.
+    const onCard = { tagName: "BUTTON", closest: () => ({}) };
+    keyListeners.at(-1)({ key: "Enter", target: onCard, preventDefault: () => prevented++, stopPropagation() {} });
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(prevented, 1);
+    assert.equal(relayCalls.length, 1);
+  } finally {
+    disarmGrappleMove();
+    game.user = prevUser;
+    globalThis.addEventListener = prevAdd;
+    globalThis.removeEventListener = prevRemove;
+  }
+});
