@@ -482,8 +482,15 @@ export function pressNextStep(selector, { event } = {}) {
     const current = card => (actingNow ? card === actingNewest : card === newest);
     // A GC step pressed once whose card has not changed since (the dialog closed with nothing done, a refusal) is
     // passed over: it stays on the card for a click, and the key moves on to the turn's own steps.
+    // On an NPC's turn only its own card counts: an earlier NPC's unanswered step does not take the key from it.
+    const npcTurn = !!actingNow && !actingNow.actor?.hasPlayerOwner;
+    // A player's card keeps its place: a step only the GC can take there holds up that player.
+    const otherNpcCard = card => {
+      const speaker = globalThis.game?.actors?.get?.(cardMessage(card)?.speaker?.actor);
+      return !!speaker && !speaker.hasPlayerOwner;
+    };
     const required = chatCards()
-      .filter(thisRound)
+      .filter(card => thisRound(card) && (!npcTurn || !actingNewest || card === actingNewest || !otherNpcCard(card)))
       .flatMap(card =>
         [...card.querySelectorAll("button[data-gc-step]:not([disabled])")].filter(
           button => button.dataset?.gcOptional !== "true" && pressable(button)
@@ -939,7 +946,12 @@ let shortcutSheet = null;
 function actingWeapon(index) {
   const combatant = actingCombatantFor(game.combat),
     actor = combatant?.actor;
-  if (!actor) return false;
+  if (!actor) {
+    // The key says why it does nothing, as the other turn keys do.
+    if (!game.user?.isGM || game.combat?.started) return false;
+    ui.notifications.info(loc`No fight is running: attack from the character's sheet.`);
+    return true;
+  }
   // These are the Console's weapon buttons, including an agent the GC is acting for.
   if (!["agent", "npc"].includes(actor.type) || combatant.isDefeated || actorUnableToAct(actor)) {
     ui.notifications.info(

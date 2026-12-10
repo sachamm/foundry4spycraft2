@@ -192,6 +192,12 @@ export function restore(record, doc) {
       usable([...app.querySelectorAll("summary")].find(summary => summary.textContent.trim() === record.summary))) ||
     (record.exact && usable(app.querySelector(record.exact))) ||
     (record.loose && usable(nearest(app, record))) ||
+    // A first-session step that is now done: the step that took its place, so the list is walked with Enter alone.
+    (record.element?.closest?.(".gc-checklist, .gc-checklist-next")
+      ? usable(
+          app.querySelector('.gc-checklist li[aria-current="step"] button, .gc-checklist-next button:not([disabled])')
+        )
+      : null) ||
     app.querySelector(".window-content") ||
     // A card whose pressed step is gone: its next step, so Space presses that and does not fall through to the page.
     (record.messageId
@@ -287,6 +293,20 @@ export function installFocusReturn(doc = globalThis.document) {
   });
   Hooks.on("renderChatMessageHTML", afterRedraw);
   Hooks.on("updateCombat", afterRedraw);
+  // A sheet opened from a control (an item's name on a row, a setup step) hands the focus back to it when it closes.
+  const isDialog = app => !!app?.element?.matches?.(".dialog, dialog") || opened.has(app);
+  const openers = new WeakMap();
+  Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (!options?.isFirstRender || isDialog(app) || openers.has(app)) return;
+    if (!pressed || Date.now() - pressed.at > 1500 || pressed.record.messageId) return;
+    openers.set(app, pressed.record);
+  });
+  Hooks.on("closeApplicationV2", app => {
+    const record = openers.get(app);
+    if (!record) return;
+    openers.delete(app);
+    laterUnlessMoved(doc, () => restore(record, doc), [16, 150]);
+  });
   Hooks.on("renderDialogV2", (app, element, context, options) => {
     // A dialog that opens a while after a turn control was last touched was opened by something else (a card, a
     // player's request): the focus does not go back to the turn control when it closes.
@@ -302,7 +322,43 @@ export function installFocusReturn(doc = globalThis.document) {
       app._sc2Opener = lastOutside.element;
     }
   });
+  // A roll dialog that posts a card hands the keyboard to that card's marked step: the next Space or Enter carries the
+  // roll on, and never presses an older card the focus had rested on. A click or key in between is the user moving on.
+  let rollClosedAt = 0,
+    followCard = null;
+  const rollDialogs = new WeakSet();
+  Hooks.on("renderDialogV2", (app, element) => {
+    if (element?.querySelector?.(".spycraft2-roll-options")) rollDialogs.add(app);
+  });
+  const forget = () => {
+    rollClosedAt = 0;
+    followCard = null;
+  };
+  doc.addEventListener("pointerdown", forget, true);
+  doc.addEventListener("keydown", forget, true);
+  Hooks.on("createChatMessage", (message, options, userId) => {
+    if (userId !== globalThis.game?.user?.id || Date.now() - rollClosedAt > 3000) return;
+    rollClosedAt = 0;
+    followCard = message.id;
+  });
+  Hooks.on("renderChatMessageHTML", message => {
+    if (!followCard || message.id !== followCard) return;
+    setTimeout(() => {
+      if (followCard !== message.id) return;
+      const card = [...doc.querySelectorAll(`[data-message-id="${CSS.escape(message.id)}"]`)].find(copy =>
+        copy.closest("#chat-log, .chat-log")
+      );
+      const step = card?.querySelector("button[data-roll-control].sc2-primary-action:not([disabled])");
+      // One look only: a later redraw of the card never moves the focus.
+      followCard = null;
+      // Only a step in view takes the focus: a closed or switched sidebar is left as it is.
+      if (!step || !(step.checkVisibility?.() ?? true) || inDialog(doc.activeElement)) return;
+      settleChatScroll(step, { block: "nearest", inline: "nearest" });
+      step.focus({ preventScroll: true });
+    }, 200);
+  });
   Hooks.on("closeDialogV2", app => {
+    if (rollDialogs.has(app)) rollClosedAt = Date.now();
     const record = opened.get(app);
     opened.delete(app);
     // After the dialog's own close work and any redraw it set off.

@@ -7,7 +7,7 @@ import { systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
-import { restoreChoices } from "../remembered-choices.mjs";
+import { rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
 import { enhanceSkillDialog } from "../skill-dialog-ux.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
 
@@ -24,7 +24,9 @@ registerActorPrompts({
       ok: { label: loc`Roll check` },
       render: (event, dialog) => {
         if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
-        enhanceSkillDialog(event, dialog, checks);
+        // A check asked for, or the one remembered from the last roll, is never replaced by the dialog's own pick.
+        const chosen = !!options.initialCheck || !!rememberedChoices(memoryKey)?.check;
+        enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen });
         // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
         if (options.draft) restoreDraft(dialog?.element ?? event?.target, options.draft);
       },

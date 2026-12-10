@@ -104,12 +104,27 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
     target &&
     owned(target, user) &&
     !applied.some(entry => entry.targetUuid === target.uuid)
-  )
+  ) {
+    // Damage rolled for a shot that struck cover is not on its way to the character yet: the cover is reviewed first.
+    let atCover;
+    try {
+      const source = check.sourceAttack?.uuid ? globalThis.fromUuidSync?.(check.sourceAttack.uuid) : null,
+        attack = source?.flags?.spycraft2;
+      atCover =
+        attack?.attackResolution?.hitsCover === true &&
+        !(attack.attackResolution.hits > 0) &&
+        !attack.coverInterception;
+    } catch {
+      atCover = false;
+    }
     result.push({
       key: `${id}:damageWaiting:${target.uuid}:${check.effectiveTotal}`,
-      text: loc`${characterName(target)}: ${check.effectiveTotal} damage before defenses is waiting to be applied.`,
+      text: atCover
+        ? loc`${check.effectiveTotal} damage struck the cover protecting ${characterName(target)}: the GC reviews the cover first.`
+        : loc`${characterName(target)}: ${check.effectiveTotal} damage before defenses is waiting to be applied.`,
       notify: true
     });
+  }
   for (const [index, entry] of applied.entries()) {
     if (!user.isGM && !owned(resolve(entry.targetUuid), user) && !message.isAuthor && !owned(actor, user)) continue;
     for (const [lineIndex, text] of reportText(entry.report).entries())

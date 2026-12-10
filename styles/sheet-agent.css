@@ -170,6 +170,16 @@
   display: grid;
   gap: 6px;
 }
+/* In Play the action dice stay at the rail's foot when the rail is taller than the sheet (a stress or subdual bar
+   showing): Boost Defense is never below the edge at the one moment it can be used. */
+.spycraft2.sheet.agent.play-mode .sheet-rail > .rail-block.action-dice {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding-top: var(--sc2-space-1);
+  background: var(--sc2-surface);
+  box-shadow: 0 -1px 0 var(--sc2-rule);
+}
 .spycraft2.sheet.agent .action-dice .die {
   margin-left: 6px;
   font-family: var(--sc2-num);
@@ -501,6 +511,11 @@
     flex: 0 0 auto;
     overflow: visible;
   }
+  /* The folded rail scrolls with the sheet: nothing is pinned. */
+  .spycraft2.sheet.agent.play-mode .sheet-rail > .rail-block.action-dice {
+    position: static;
+    box-shadow: none;
+  }
   .spycraft2.sheet.agent .window-content > .tab {
     flex: 1 0 auto;
     min-height: 80px;
@@ -531,6 +546,10 @@
   }
   .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
     overflow-y: auto;
+  }
+  .spycraft2.sheet.agent.play-mode .sheet-rail > .rail-block.action-dice {
+    position: sticky;
+    box-shadow: 0 -1px 0 var(--sc2-rule);
   }
   .spycraft2.sheet.agent.play-mode .window-content > .tab {
     overflow-y: auto;

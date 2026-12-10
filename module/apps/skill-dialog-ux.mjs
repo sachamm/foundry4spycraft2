@@ -35,8 +35,10 @@ const CHECK_SECTIONS = {
   balanceSurface: ["balance"]
 };
 
+const focusWarning = () => loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
+
 /** Called by DialogV2's render event; does not alter check resolution. */
-export function enhanceSkillDialog(_event, dialog, checks = []) {
+export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false } = {}) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;
   root.dataset.uxReady = "true";
@@ -75,13 +77,24 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
   // The focus this set by itself is remembered: it is taken back when the next check names none, and a focus the
   // player picked by hand is never replaced by that.
   let autoFocus = null;
-  const focusForCheck = () => {
-    if (!focusChoice) return;
-    const name = (check.selectedOptions[0]?.textContent ?? "")
+  const focusNameOf = option =>
+    (option?.textContent ?? "")
       .replace(/ · [^·]*$/, "")
       .replace(/\s+Check$/i, "")
       .trim()
       .toLowerCase();
+  // Opened with no check asked for, the dialog starts on the first check whose focus the agent has, not on a field
+  // they would roll at half ranks.
+  if (focusChoice && !keepCheck && ![...check.options].some(option => option.defaultSelected)) {
+    const mine = [...focusChoice.options]
+      .filter(option => option.value && !option.closest("optgroup"))
+      .map(option => option.value.toLowerCase());
+    const known = [...check.options].find(option => !option.disabled && mine.includes(focusNameOf(option)));
+    if (known) check.value = known.value;
+  }
+  const focusForCheck = () => {
+    if (!focusChoice) return;
+    const name = focusNameOf(check.selectedOptions[0]);
     const match = [...focusChoice.options].find(option => option.value && option.value.toLowerCase() === name);
     const before = focusChoice.value;
     if (match) autoFocus = focusChoice.value = match.value;
@@ -105,10 +118,10 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
     holdUntilValid(dialog.element, () => {
       if (focusChoice.value || focusChoice.disabled) return null;
       if (warnedAt && Date.now() - warnedAt > 600) return null;
-      if (warnedAt) return loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
+      if (warnedAt) return focusWarning();
       warnedAt = Date.now();
       focusChoice.focus({ preventScroll: true });
-      return loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
+      return focusWarning();
     });
   }
   const submit = dialog.element.querySelector('[data-action="ok"]');
@@ -180,6 +193,8 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
     const gear = root.querySelector('[name="gearStatus"]');
     const section = gear?.closest("details");
     if (!refusal?.textContent || !gear || gear.disabled || gear.value !== "unknown") return;
+    // The line is the focus warning: that one keeps the keyboard on the focus list.
+    if (refusal.textContent.trim() === focusWarning()) return;
     if (!section || section.hidden || section.dataset.gearOpened !== "1") return;
     attemptedAt = 0;
     section.open = true;
