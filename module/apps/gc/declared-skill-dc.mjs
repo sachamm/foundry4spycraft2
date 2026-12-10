@@ -256,7 +256,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
   const initial = recordOf(message);
   if (!actor?.isOwner || initial?.actorUuid !== actor.uuid || initial.state === "cancelled")
     throw Error(loc`Choose the character and interrupted DC declaration.`);
-  if (input.confirmed !== true) {
+  if (input.note === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Recover declared DC dice` },
       rejectClose: false,
@@ -268,8 +268,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         raw(
           `<label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label>`
         ),
-        { text: "note", label: loc`GC review note`, required: true },
-        { check: "confirmed", label: loc`The GC confirms the results and original payment`, agreed: true }
+        { text: "note", label: loc`GC review note`, required: true }
       ])
     });
   }
@@ -280,7 +279,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
       const r = recordOf(message),
         pool = gcDiceStatus(),
         payment = pool.settlementReview;
-      if (!sameValues(initial, r) || input.confirmed !== true || !String(input.note ?? "").trim())
+      if (!sameValues(initial, r) || !String(input.note ?? "").trim())
         throw Error(loc`Review the unchanged declaration, dice and recovery note.`);
       if (r.state === "ready" && !payment?.needsReview) {
         await receipt(actor, message);
@@ -294,7 +293,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         throw Error(loc`Review the original session and held payment before recovering this DC.`);
       if (r.state === "reserved") {
         if (payment?.needsReview && payment.messageUuid === message.uuid)
-          await reviewGCDiceSettlement({ value: payment.before, resolution: input.note, confirmed: true });
+          await reviewGCDiceSettlement({ value: payment.before, resolution: input.note });
         await writeRecord(
           message,
           { ...r, state: "cancelled", recovery: { note: input.note, reviewerId: game.user.id } },
@@ -315,7 +314,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         if (!Array.isArray(dice[index]) || saved.some((value, at) => dice[index][at] !== value))
           throw Error(loc`Recovery must retain every saved DC die result in its original order.`);
       const result = await ready(actor, message, dice, String(input.note).trim());
-      await reviewGCDiceSettlement({ value: pool.value, resolution: input.note, confirmed: true });
+      await reviewGCDiceSettlement({ value: pool.value, resolution: input.note });
       await receipt(actor, message);
       return result;
     },
@@ -437,7 +436,7 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
     initial = structuredClone(markers(actor)[r?.id]);
   if (!actor?.isOwner || r?.actorUuid !== actor.uuid || !["claimed", "needsReview"].includes(initial?.state))
     throw Error(loc`Choose this character's interrupted declared-DC check.`);
-  if (input.confirmed !== true) {
+  if (input.note === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Review declared-DC check` },
       rejectClose: false,
@@ -459,8 +458,7 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
             ]
           ]
         },
-        { text: "note", label: loc`GC review note`, required: true },
-        { check: "confirmed", label: loc`The original action has stopped and the GC reviewed the result`, agreed: true }
+        { text: "note", label: loc`GC review note`, required: true }
       ])
     });
   }
@@ -472,7 +470,6 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
         posted = postedClaim(actor, marker?.claimId);
       if (
         !sameValues(marker, initial) ||
-        input.confirmed !== true ||
         !String(input.note ?? "").trim() ||
         !["posted", "unrolled", "consumed"].includes(input.outcome)
       )
