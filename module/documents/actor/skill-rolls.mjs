@@ -571,6 +571,12 @@ export const ActorSkillRolls = Base =>
             },
             checkMethod: fresh.method,
             checkKind: "skill",
+            actionTime: fresh.listedTime ?? "",
+            // The turn this check was rolled in, when it is the roller's own: its card offers to mark the action spent.
+            actionTurn: (combat =>
+              combat?.started && combat.combatant?.actor?.uuid === this.uuid
+                ? { combatId: combat.id, round: combat.round, combatantId: combat.combatant.id }
+                : null)(this.participatingCombat),
             ability: fresh.ability,
             skillKey: key,
             checkId: check.id,

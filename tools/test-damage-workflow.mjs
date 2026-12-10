@@ -1036,6 +1036,46 @@ test("first cover contact identifies the attacker and protected target before an
   }
 });
 
+test("a player who chooses less cover than the map shows sends the choice to the GC", async () => {
+  reset();
+  const before = { user: game.user, users: game.users, input: foundry.applications.api.DialogV2.input };
+  const shooter = character("LoweredCoverShooter", { activeFeatNames: [] });
+  const target = character("LoweredCoverTarget", { defense: { total: 12 } }, { hasPlayerOwner: true });
+  const source = card("lowered-cover-source", {
+    checkKind: "attack",
+    actorUuid: shooter.uuid,
+    weaponUuid: shooter.uuid + ".Item.weapon",
+    rawTotal: 14,
+    effectiveTotal: 14,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    attackContext: { ranged: true, targetActorUuid: target.uuid }
+  });
+  game.user = { id: "player", name: "Player C", isGM: false };
+  game.users = [];
+  try {
+    foundry.applications.api.DialogV2.input = async () => ({
+      targetUuid: target.uuid,
+      defense: "",
+      cover: "0",
+      coverMap: "4",
+      coverEdited: "1",
+      coverLive: "1"
+    });
+    const answer = await resolveAttack(source);
+    assert.match(answer.cardStatus, /saved for the GC/);
+    assert.equal(source.flags.spycraft2.coverRequest.state, "queued");
+    assert.equal(source.flags.spycraft2.coverRequest.input.cover, 0);
+    assert.equal(source.flags.spycraft2.coverRequest.input.byHand.cover, true);
+    assert.equal(source.flags.spycraft2.attackResolution, undefined, "the hit is not settled by the player alone");
+  } finally {
+    game.user = before.user;
+    game.users = before.users;
+    foundry.applications.api.DialogV2.input = before.input;
+  }
+});
+
 test("offline cover choices survive until a GC resumes them and the first confirmation succeeds", async () => {
   reset();
   const before = { user: game.user, users: game.users, input: foundry.applications.api.DialogV2.input };
@@ -4067,5 +4107,55 @@ test("a cover-review save uses its declared bonus and DC, posts the original sho
     assert.equal(posted.length, 1);
   } finally {
     globalThis.Roll = NativeRoll;
+  }
+});
+
+test("the GC's one-press ruling settles a shot the cover stopped as a miss with nothing left to review", async () => {
+  reset();
+  const before = { user: game.user, input: foundry.applications.api.DialogV2.input };
+  const confirmed = [];
+  const shooter = character(
+    "StoppedCoverShooter",
+    { activeFeatNames: [] },
+    {
+      async confirmCheckOutcome(message, options) {
+        confirmed.push(options);
+        await message.update({ "flags.spycraft2.successConfirmed": options.succeeded });
+        return message.flags.spycraft2;
+      }
+    }
+  );
+  const target = character("StoppedCoverTarget", { defense: { total: 12 } }, { hasPlayerOwner: true });
+  const source = card("stopped-cover-source", {
+    checkKind: "attack",
+    actorUuid: shooter.uuid,
+    weaponUuid: shooter.uuid + ".Item.weapon",
+    rawTotal: 14,
+    effectiveTotal: 14,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    attackContext: { ranged: true, targetActorUuid: target.uuid }
+  });
+  game.user = { id: "gc", isGM: true };
+  let asked;
+  try {
+    foundry.applications.api.DialogV2.input = async options => {
+      asked = options;
+      return "coverStops";
+    };
+    await resolveAttack(source, { targetUuid: target.uuid, defense: 12, cover: 2 });
+    assert.equal(asked.ok.label, "Work out penetration…");
+    assert.ok(asked.buttons.some(button => button.action === "coverStops" && button.label === "Cover stops it"));
+    const resolution = source.flags.spycraft2.attackResolution;
+    assert.equal(resolution.hit, false);
+    assert.equal(resolution.hitsCover, false, "no cover review is left waiting");
+    assert.equal(resolution.coverStopped, true);
+    assert.equal(source.flags.spycraft2.coverAwaiting, undefined);
+    assert.equal(source.flags.spycraft2.successConfirmed, false);
+    assert.equal(confirmed.at(-1).succeeded, false);
+  } finally {
+    game.user = before.user;
+    foundry.applications.api.DialogV2.input = before.input;
   }
 });

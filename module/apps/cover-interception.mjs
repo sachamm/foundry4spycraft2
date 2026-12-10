@@ -24,10 +24,15 @@ const requireGC = () => {
   if (!game.user?.isGM) throw Error(loc`The GC reviews cover and its Damage saves.`);
 };
 
+/** The GC's one-press ruling on a shot only its cover stopped: no contact record, damage roll or save. */
+export const COVER_STOPS = Symbol("coverStops");
+
 export function interceptedBasis(message, attacker, resolution) {
   const check = checkOf(message);
   // Resolved with no cover (grade None): nothing stands in the way, so no cover can be struck.
   if (!resolution.cover || !resolution.targetUuid || !(Number(resolution.cover.grade) > 0)) return null;
+  // The GC already ruled that the cover stopped it (Sacha's ruling, 2026-12-10): nothing is left to review.
+  if (resolution.coverStopped) return null;
   const basis = coverInterceptionBasis(check, {
     attackUuid: message.uuid,
     targetUuid: resolution.targetUuid,
@@ -71,16 +76,30 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       window: { title: loc`Review cover — protecting ${targetName}` },
       rejectClose: false,
       // A refused entry keeps the dialog and what was chosen: the reason shows beside the button.
-      render: (event, dialog) =>
-        holdUntilValid(dialog?.element ?? event?.target, values =>
+      render: (event, dialog) => {
+        const root = dialog?.element ?? event?.target;
+        // The one-press ruling asks for none of the fields, so it is never held for them.
+        const stop = root?.querySelector?.('button[data-action="coverStops"]');
+        if (stop) stop.formNoValidate = true;
+        holdUntilValid(root, values =>
           !values.actorUuid && !String(values.name ?? "").trim() ? loc`Name the cover, or choose a character.` : null
-        ),
-      ok: { label: loc`Confirm cover contact` },
+        );
+      },
+      ok: { label: loc`Work out penetration…` },
+      // Beside it: the cover simply stops the shot, with no contact record, damage roll or save. Not offered while
+      // an NPC Defense decision is being finalized, which fixes the outcome it settles.
+      buttons: [
+        ...(npcDefenseReviewId ? [] : [{ action: "coverStops", label: loc`Cover stops it` }]),
+        { action: "cancel", label: loc`Cancel` }
+      ],
       content: optionsMarkup({
         fields: [
           raw(`<p>${esc(loc`${attackerName} → cover protecting ${targetName}`)}</p>`),
           {
-            note: loc`This attack would hit without cover, so it beats the cover before damage; a critical applies to its first contact. Total cover must be pierced (p.345).`
+            note: loc`This attack would hit without cover, so it strikes the cover. "Cover stops it" ends it here as a miss.`
+          },
+          {
+            note: loc`"Work out penetration…" names the cover, rolls damage and reviews the cover's save. Total cover must be pierced (p.345).`
           },
           raw(
             `<label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
@@ -99,7 +118,8 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
         ]
       })
     });
-    if (!input) return null;
+    if (!input || input === "cancel") return null;
+    if (input === "coverStops") return COVER_STOPS;
   }
   const coverActor = initial.directHits === 0 && input?.actorUuid ? await fromUuid(input.actorUuid) : null;
   if (

@@ -52,11 +52,11 @@ servers, fixed in PRs 366 to 376 under [#365](https://github.com/sachamm/foundry
 Round means: 9.0, 9.2, 9.3, 9.2, 9.3, 9.2, 9.2, 9.3, 9.3, 9.3. Round 10 by seat: 9.0, 9.5, 9.3, 9.4, 9.3.
 Each seat's round 10 report lists every earlier finding with its status; the reports are in the project
 files under `reviews/council-10-2026-12-10/round-N/`. The round 10 fixes (PR 376) have not been seen live.
-The rows below group what is still open, most valuable first. Source ids are the seats' own.
+The rows below group what is still open, most valuable first. Source ids are the seats' own. Row B-494 (three
+owner rulings) is done: Sacha ruled on 2026-12-10 and the three choices were built.
 
 | ID | Item | Notes |
 | --- | --- | --- |
-| B-494 | Owner rulings owed | Three findings change rules or table practice and wait for Sacha: a one-press "cover stops it" on the cover review (rest of NG1-01); players lowering map cover without the GC (XG4-02); skill checks spending a half action (NP4-01). |
 | B-495 | Spent actions and turn state | No line in the attack dialog when the acting character has no actions left (NG1-04); End turn looks filled while a half action remains (NP2-11, NP1-29); no Play-tab line for moving or for "not in this fight" (NP1-20, NP2-05). |
 | B-496 | Resolve in fewer presses | Resolve in one press when target and cover are known, and drop the separate Defense result window (XP1-23, XP1-24, UX2-02, UX2-07, XG2-05, XG3-11); a GC toast when a Defense comes back; a standing "Check Defense" line for the player until answered (NP2-06). |
 | B-497 | Focus after card steps | Cancelling "Activate threat…" returns focus to it instead of Roll damage (XG10-02); focus falls to the page body while waiting for the GC and after the Defense result (NP10-02, NP7-02, XP7-01); a refused Record on the cover review does not focus the missing item (XG9-01 b); focus after End combat (XG4-06, NG2-11). |
