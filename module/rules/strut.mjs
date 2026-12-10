@@ -9,12 +9,8 @@ export const hasStrut = system =>
   allowsAdditionalActionDice(system) &&
   (classFeatureLevels(system)?.brawler ?? 0) >= 3 &&
   (system.classOptionSelections ?? []).some(s => s.classId === "brawler" && s.name === "Strut");
-/** Brawler Ploy, p.66. The GC confirms the next half action, not an arbitrary later action. */
-export function strutGainPlan(
-  system,
-  check,
-  { actorUuid, messageUuid, combat, careerDie, nextHalfActionConfirmed = false } = {}
-) {
+/** Brawler Ploy, p.66. The grant follows the next half action, not an arbitrary later action. */
+export function strutGainPlan(system, check, { actorUuid, messageUuid, combat, careerDie } = {}) {
   if (system.actionDiceSettlementReview?.needsReview)
     throw new Refusal(loc`Review the interrupted action-die settlement before granting Strut dice.`);
   if (!hasStrut(system)) throw new Refusal(loc`Choose the Brawler Strut ploy before using it.`);
@@ -54,8 +50,6 @@ export function strutGainPlan(
     Object.values(system.bonusActionDice ?? {}).some(p => p.source === "strut" && p.messageUuid === messageUuid)
   )
     throw new Refusal(loc`This attack already supplied its Strut grant.`);
-  if (nextHalfActionConfirmed !== true)
-    throw new Refusal(loc`The GC must confirm that the next half action after this attack was spent posturing.`);
   const blocked = restraintActionBlock(system) || attributeActionBlock(system, { kind: "ability" });
   if (blocked) throw new Refusal(blocked);
   if (system.conditionContext?.held || system.conditionContext?.pinned)

@@ -94,12 +94,7 @@ export function roundActionSpecs(system) {
     }));
 }
 
-function roundActionPlan(
-  system,
-  combat,
-  source,
-  { action = "", description = "", confirmed = false, advantageConfirmed = false } = {}
-) {
+function roundActionPlan(system, combat, source, { action = "", description = "" } = {}) {
   const d = ROUND_ACTION_FEATS[source];
   if (!system.activeFeatNames?.includes(d.feat)) throw new Refusal(loc`${d.feat} has not been earned.`);
   if (!validOwnCountClock(combat) || (!d.anyCount && combat.turn !== combat.ownTurnIndex))
@@ -112,12 +107,10 @@ function roundActionPlan(
     restraintActionBlock(system, { free: d.cost === "free" }) || attributeActionBlock(system, { kind: "attack" });
   if (blocked) throw new Refusal(blocked);
   if (!d.actions.includes(action)) throw new Refusal(loc`Choose one of the actions this feat converts.`);
-  if (d.advantage && advantageConfirmed !== true)
-    throw new Refusal(loc`The GC must confirm your side has a 2-to-1 or greater advantage.`);
   if (d.totalDefense && !totalDefenseState(system).active)
     throw new Refusal(loc`Weather the Storm works while you benefit from Total Defense.`);
-  if (confirmed !== true || typeof description !== "string" || !description.trim() || description.length > 1000)
-    throw new Refusal(loc`Describe the legal action and confirm its circumstances with the GC.`);
+  if (typeof description !== "string" || !description.trim() || description.length > 1000)
+    throw new Refusal(loc`Describe the action and its circumstances.`);
   return {
     version: 1,
     source: d.label ?? d.feat,
@@ -147,18 +140,12 @@ export function featFreeActionPlan(
     source = "",
     action = "",
     description = "",
-    confirmed = false,
     nonAttackHalfActionConfirmed = false,
     purelyMentalConfirmed = false
   } = {}
 ) {
   if (Object.hasOwn(ROUND_ACTION_FEATS, source))
-    return roundActionPlan(system, combat, source, {
-      action,
-      description,
-      confirmed,
-      advantageConfirmed: arguments[2]?.advantageConfirmed
-    });
+    return roundActionPlan(system, combat, source, { action, description });
   const name = FREE_ACTION_FEATS[source];
   if (!name || !system.activeFeatNames?.includes(name))
     throw new Refusal(loc`Choose an earned Quick Draw or Surge of Speed feat.`);
@@ -177,8 +164,8 @@ export function featFreeActionPlan(
     system.refreshAction.startRound === combat.round
   )
     throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
-  if (confirmed !== true || typeof description !== "string" || !description.trim() || description.length > 1000)
-    throw new Refusal(loc`Describe the legal action and confirm its circumstances with the GC.`);
+  if (typeof description !== "string" || !description.trim() || description.length > 1000)
+    throw new Refusal(loc`Describe the action and its circumstances.`);
   if (source === "quickDraw" && !Object.hasOwn(QUICK_DRAW_ACTIONS, action))
     throw new Refusal(loc`Quick Draw permits only Draw Weapon, Holster Weapon, Pick Up Weapon or Reload.`);
   if (source === "surgeOfSpeed" && (action !== "nonAttackHalfAction" || nonAttackHalfActionConfirmed !== true))

@@ -28,14 +28,7 @@ export function sceneSequence(periods) {
 export function assistantSummonPlan(
   system,
   id,
-  {
-    groupId,
-    city = "",
-    population,
-    quickContactConfirmed = false,
-    nonCombatConfirmed = false,
-    gcHelpApproved = false
-  } = {}
+  { groupId, city = "", population, quickContactConfirmed = false, nonCombatConfirmed = false } = {}
 ) {
   const source = assistantSource(system, id);
   if (!source) throw new Refusal(loc`This summoned-assistant option is not currently earned.`);
@@ -55,8 +48,8 @@ export function assistantSummonPlan(
     throw new Refusal(
       loc`Use this city ability in a named city of at least 10,000 people with a method of quick contact.`
     );
-  if (nonCombatConfirmed !== true || gcHelpApproved !== true)
-    throw new Refusal(loc`The GC must approve non-combat help within the group’s skills and equipment.`);
+  if (nonCombatConfirmed !== true)
+    throw new Refusal(loc`Assistants give only non-combat help within their skills and equipment.`);
   const count = system.actionDice?.max;
   if (!Number.isSafeInteger(count) || count < 1)
     throw new Refusal(loc`Review the character’s starting action-die count.`);
@@ -127,11 +120,10 @@ export function assistantGroupStatus(system, group) {
 export function assistantWithdrawalPlan(
   system,
   group,
-  { event = "", confirmed = false, maxVitality = 0, vitalityLost = 0, woundsLost = 0 } = {}
+  { event = "", maxVitality = 0, vitalityLost = 0, woundsLost = 0 } = {}
 ) {
   const status = assistantGroupStatus(system, group);
   if (!status.active) throw new Refusal(loc`Only an active, valid assistant group can withdraw.`);
-  if (confirmed !== true) throw new Refusal(loc`Confirm that at least one group member met the withdrawal condition.`);
   let reason;
   if (event === "failedMorale") reason = loc`A member failed a Morale check.`;
   else if (event === "criticalInjury") reason = loc`A member suffered a critical injury.`;
