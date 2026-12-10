@@ -112,7 +112,15 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
   // A roll refused for want of the gear answer puts the question in view and under the keyboard. The refusal line is
   // watched, since the held press never reaches the button itself.
   const form = root.closest("form") ?? dialog.element;
+  // Only a press of Roll (or Enter) is an attempt: the refusal line is also rewritten while other fields are edited.
+  let attemptedAt = 0;
+  const attempt = event => {
+    if (event.type === "keydown" ? event.key === "Enter" : !!event.target?.closest?.('[data-action="ok"]'))
+      attemptedAt = Date.now();
+  };
+  for (const type of ["click", "keydown"]) dialog.element.addEventListener(type, attempt, { capture: true });
   const showGearQuestion = changes => {
+    if (Date.now() - attemptedAt > 1500) return;
     const refusal = form.querySelector(".sc2-dialog-refusal");
     // Only a change to the refusal line itself counts: other redraws of the form leave the focus where it is.
     const about = node => node === refusal || node?.parentNode === refusal;
@@ -121,6 +129,7 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
     const section = gear?.closest("details");
     if (!refusal?.textContent || !gear || gear.disabled || gear.value !== "unknown") return;
     if (!section || section.hidden || section.dataset.gearOpened !== "1") return;
+    attemptedAt = 0;
     section.open = true;
     gear.scrollIntoView?.({ block: "center" });
     gear.focus({ preventScroll: true });
