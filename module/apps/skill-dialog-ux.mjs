@@ -109,19 +109,24 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
     }
     organizeOptions(advanced);
   }
-  // A refused roll for want of the gear answer puts the question in view and under the keyboard.
-  submit?.addEventListener("click", () => {
+  // A roll refused for want of the gear answer puts the question in view and under the keyboard. The refusal line is
+  // watched, since the held press never reaches the button itself.
+  const form = root.closest("form") ?? dialog.element;
+  const showGearQuestion = changes => {
+    const refusal = form.querySelector(".sc2-dialog-refusal");
+    // Only a change to the refusal line itself counts: other redraws of the form leave the focus where it is.
+    const about = node => node === refusal || node?.parentNode === refusal;
+    if (!changes.some(change => about(change.target) || [...change.addedNodes].some(about))) return;
     const gear = root.querySelector('[name="gearStatus"]');
     const section = gear?.closest("details");
-    if (!gear || gear.disabled || gear.value !== "unknown" || !section || section.hidden) return;
-    if (section.dataset.gearOpened !== "1") return;
-    setTimeout(() => {
-      if (!gear.isConnected) return;
-      section.open = true;
-      gear.scrollIntoView?.({ block: "center" });
-      gear.focus({ preventScroll: true });
-    }, 60);
-  });
+    if (!refusal?.textContent || !gear || gear.disabled || gear.value !== "unknown") return;
+    if (!section || section.hidden || section.dataset.gearOpened !== "1") return;
+    section.open = true;
+    gear.scrollIntoView?.({ block: "center" });
+    gear.focus({ preventScroll: true });
+  };
+  if (typeof MutationObserver === "function")
+    new MutationObserver(showGearQuestion).observe(form, { childList: true, subtree: true, characterData: true });
   check.addEventListener("change", update);
   root.querySelector('[name="method"]')?.addEventListener("change", update);
   update();
