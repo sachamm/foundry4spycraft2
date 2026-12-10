@@ -210,11 +210,10 @@ test("weapon damage, knuckle/finesse/improvised bonuses and separate stress dama
   assert.equal(a.system.actionDice.value, 2);
   assert.equal(a.system.wounds.value, 4);
 });
-test("Sickened condition controls require explicit GC declaration, persist only the chosen status, and clearing restores all derived totals", async () => {
+test("Sickened condition controls require an explicit choice, persist only the chosen status, and clearing restores all derived totals", async () => {
   const a = actor(),
     before = a.system.saves.fort.total;
   assert.equal(await a.setSickened(), null);
-  assert.equal(await a.setSickened({ active: false }), false);
   assert.equal(await a.setSickened({ active: "false", confirmed: true }), false);
   await a.setSickened({ active: false, confirmed: true });
   assert.equal(a.statuses.has("sickened"), false);

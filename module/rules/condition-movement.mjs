@@ -74,7 +74,7 @@ export function drunkRepositionHistory(system) {
   }
   return { rows, warnings };
 }
-export function drunkRepositionPlan(system, combat, { standing, roundStartConfirmed = false } = {}) {
+export function drunkRepositionPlan(system, combat, { standing } = {}) {
   if (
     system.conditionContext?.drunk !== true ||
     !combat?.started ||
@@ -90,8 +90,8 @@ export function drunkRepositionPlan(system, combat, { standing, roundStartConfir
   const id = combat.id + ":" + combat.round,
     existing = history.rows.find(r => r.id === id);
   if (existing) return { reused: true, record: existing };
-  if (typeof standing !== "boolean" || roundStartConfirmed !== true)
-    throw new Refusal(loc`The GC must confirm round start and whether the character was standing then.`);
+  if (typeof standing !== "boolean")
+    throw new Refusal(loc`Choose whether the character was standing at the start of the round.`);
   return {
     reused: false,
     record: {
@@ -127,22 +127,13 @@ export function freezeDrunkReposition(record, { die, rollJSON } = {}) {
     throw new Refusal(loc`Freeze the original d8 result for the pending Drunk reposition.`);
   return { ...record, state: "pending", die, direction: DEVIATION_DIRECTIONS[die - 1], rollJSON };
 }
-export function drunkRepositionCompletion(
-  system,
-  { id, movementConfirmed = false, interruptedMovementReviewed = false } = {}
-) {
+export function drunkRepositionCompletion(system, { id } = {}) {
   const history = drunkRepositionHistory(system);
   if (history.warnings.length) throw new Refusal(history.warnings.join(" "));
   const record = history.rows.find(r => r.id === id);
   if (!record || !["pending", "moving", "applied"].includes(record.state))
     throw new Refusal(loc`Choose a frozen pending Drunk reposition.`);
   if (record.state === "applied") return { record, reused: true };
-  if (record.state === "moving" && interruptedMovementReviewed !== true)
-    throw new Refusal(loc`The GC must review the interrupted token movement before confirming its resolution.`);
-  if (movementConfirmed !== true)
-    throw new Refusal(
-      loc`The GC must confirm the five-foot reposition actually occurred, without reducing allowed movement.`
-    );
   return {
     record: {
       ...record,
@@ -236,17 +227,13 @@ function validMovementPlan(record, now) {
     return false;
   }
 }
-export function drunkTokenMovementPlan(system, combat, { id, token, routeConfirmed = false } = {}) {
+export function drunkTokenMovementPlan(system, combat, { id, token } = {}) {
   const history = drunkRepositionHistory(system);
   if (history.warnings.length) throw new Refusal(history.warnings.join(" "));
   const record = history.rows.find(r => r.id === id);
   if (!record || !["pending", "moving", "applied"].includes(record.state))
     throw new Refusal(loc`Choose a frozen Drunk reposition requiring movement.`);
   if (record.state === "applied") return { record, reused: true, moveRequired: false };
-  if (routeConfirmed !== true)
-    throw new Refusal(
-      loc`The GC must confirm the forced movement path, obstacles and hazards before moving this token.`
-    );
   if (
     !token ||
     token.isOwner !== true ||
