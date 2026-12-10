@@ -140,3 +140,18 @@ test("Actor dispatch retains both concealment contexts and rejects source/declar
     assert.throws(() => r.options.validateSkillContext(), /changed/);
   }
 });
+
+test("a bug concealment card recorded before #232 still validates for a reroll", () => {
+  const s = state(),
+    proof = {
+      version: 1,
+      source: "Bug Basics",
+      skillKey: "sneak",
+      checkId: "stash-item",
+      concealingBug: true,
+      bugName: "Lamp bug",
+      bugConcealmentConfirmed: true,
+      bonus: { type: "gear", value: 2 }
+    };
+  validateBugConcealmentProof(s, proof, { checkKind: "skill", skillKey: "sneak", checkId: "stash-item" });
+});

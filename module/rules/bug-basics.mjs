@@ -19,6 +19,7 @@ export function bugConcealmentPlan(system, key, check, { concealingBug = false, 
     checkId: check.id,
     concealingBug: true,
     bugName: bugName.trim(),
+    bugConcealmentConfirmed: true,
     bonus: { type: "gear", value: 2 }
   };
   return {

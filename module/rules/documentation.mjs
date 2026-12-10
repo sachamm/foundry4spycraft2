@@ -24,6 +24,7 @@ export function documentationSkillPlan(
     checkId: check.id,
     usingCoverIdentity: true,
     coverIdentityName: coverIdentityName.trim(),
+    coverIdentityConfirmed: true,
     bonus: { type: "gear", value: 1 }
   };
   return {
