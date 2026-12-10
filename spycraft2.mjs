@@ -184,8 +184,15 @@ Hooks.once("init", () => {
   // firing as well, which paused the game for the table each time a keyboard GC pressed a console button.
   globalThis.document?.body?.addEventListener?.("keydown", event => {
     if (event.code !== "Space" || event.ctrlKey || event.altKey || event.metaKey) return;
-    const control = event.target?.closest?.("button, summary, [role='button']");
-    if (control?.closest?.(".spycraft2, .chat-message, #gc")) event.stopPropagation();
+    const target = event.target;
+    // The same for focus resting on a card's result line or a window's body: a habitual Space there does nothing.
+    if (
+      target?.matches?.("input, textarea, select") ||
+      target?.isContentEditable ||
+      target === globalThis.document.body
+    )
+      return;
+    if (target?.closest?.(".spycraft2, .chat-message, #gc")) event.stopPropagation();
   });
   const onView = token => token?.parent && token.parent === globalThis.canvas?.scene;
   Hooks.on("createToken", token => onView(token) && redrawFor(token.actorId));

@@ -837,7 +837,9 @@
 .spycraft2 .sc2-skill-quick {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.spycraft2 .sc2-skill-quick > label:has([name="check"]) {
+.spycraft2 .sc2-skill-quick > label:has([name="check"]),
+.spycraft2 .sc2-skill-quick > .sc2-owned-focus,
+.spycraft2 .sc2-skill-quick > .hint {
   grid-column: 1 / -1;
 }
 .spycraft2 .sc2-skill-quick > label:has([name="secret"]) {

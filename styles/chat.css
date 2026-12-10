@@ -132,6 +132,10 @@
   font-size: 15px;
   font-weight: 700;
 }
+/* A result line the focus rests on: its ring stays inside the line, clear of the comparison under it. */
+.spycraft2.sc2-result-guide .sc2-guide-title:focus-visible {
+  outline-offset: -2px;
+}
 /* The next-step sentence, as a hint on the title: a 28px target around a small glyph, without growing the row. */
 .spycraft2.sc2-result-guide .sc2-guide-hint {
   display: inline-flex;

@@ -6,7 +6,7 @@ import { characterName } from "../../rules/token-numbers.mjs";
  * NPCs have no action dice of their own; the GC spends from the session pool (pp.397–399, 452). On an NPC's open
  * attack, skill or save card the GC gets two buttons:
  *  - "GC boost (+1dN)" pays one die, rolls the NPC's die type and adds it to the card's total;
- *  - "Activate threat (GC dice)" pays for a confirmed threat and marks the card as a critical success, so the damage roll
+ *  - "Activate threat… (GC dice)" pays for a confirmed threat and marks the card as a critical success, so the damage roll
  *    and its application carry the critical hit on.
  * Both go through spendGCDice, which checks the pool, the NPC's qualities and posts the spend to the GC.
  */
@@ -325,7 +325,7 @@ rollPipeline.register({
       // Damage already rolled has given the threat up: the press is not offered.
       if (!started)
         controls.unshift({
-          label: loc`Activate threat (GC dice)`,
+          label: loc`Activate threat… (GC dice)`,
           placement: "card",
           // Before its damage, an attack's threat is the card's next step, since rolling damage first gives it up.
           ...(!refusal && check.checkKind === "attack" ? { emphasis: "primary" } : {}),

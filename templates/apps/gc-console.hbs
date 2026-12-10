@@ -14,13 +14,13 @@
     {{#if status.requests}}<div class="sc2-field" data-tooltip="{{localize 'SPYCRAFT.Console.RequestsWaitingHint'}}"><span class="sc2-caption">{{localize "SPYCRAFT.Console.RequestsWaiting"}}</span><b
       class="sc2-value gc-tag-warn">{{status.requests}}</b></div>{{/if}}
   </div>
-  {{!-- A fight comes first, before the views, the first-session note and the search: Begin combat or Next turn is the
-       next press. --}}
-  {{#if combat}}{{> "systems/spycraft2/templates/apps/gc-console-combat.hbs"}}{{/if}}
   <div class="gc-views" role="group" aria-label="{{localize 'SPYCRAFT.Console.Views'}}">{{#each views}}
     <button type="button" data-action="consoleView" data-view="{{id}}" aria-pressed="{{active}}" data-tooltip="{{hint}}">{{label}}</button>{{/each}}{{#unless windowed}}
     <button type="button" class="gc-window-link" data-action="consoleWindow" data-tooltip="{{localize 'SPYCRAFT.Console.OpenWindowHint'}}"
       aria-label="{{localize 'SPYCRAFT.Console.OpenWindow'}}"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button>{{/unless}}</div>
+  {{!-- A fight comes next, before the first-session note and the search: Begin combat or Next turn is the next press.
+       The view switch stays above it, one row, so Prep and Wrap-up are never below a long fight. --}}
+  {{#if combat}}{{> "systems/spycraft2/templates/apps/gc-console-combat.hbs"}}{{/if}}
   {{#if shown.prep}}{{#unless checklist.complete}}
   <section class="gc-checklist" aria-label="{{localize 'SPYCRAFT.Console.FirstSession'}}">
     <h3>{{localize "SPYCRAFT.Console.FirstSession"}} <span class="gc-note">{{localize "SPYCRAFT.Console.StepsDone" done=checklist.done total=checklist.total}}</span></h3>
