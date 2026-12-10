@@ -78,11 +78,6 @@ export async function rollPendingDamageSave(actor, options = {}) {
             )
           },
           {
-            check: "confirmed",
-            label: loc`The GC confirms this save is in its right damage event, earlier pending results included; current save modifiers and conditions apply`,
-            agreed: true
-          },
-          {
             note: loc`The DC remains fixed. The save keeps its normal eligible options. This rolls the save without settling its outcome or applying conditions.`
           }
         ]
@@ -90,7 +85,6 @@ export async function rollPendingDamageSave(actor, options = {}) {
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) return null;
   return queueResources([actor], async () => {
     if (!actor.isOwner) throw new Error(loc`Ownership changed before the damage save.`);
     const current = pendingDamageSave(actor, options.eventId);

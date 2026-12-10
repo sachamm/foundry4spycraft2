@@ -118,7 +118,7 @@ export async function applyAccumulatedDamage(actor, options = {}) {
         fields: [
           { number: "newDamage", label: loc`New damage amount`, min: 0, step: 1, required: true },
           {
-            note: loc`Logged stress ${expected.ledger.stress}; subdual ${expected.ledger.subdual}. Record one GC-confirmed event. Choose whether the amount is final or still needs the prepared defenses below.`
+            note: loc`Logged stress ${expected.ledger.stress}; subdual ${expected.ledger.subdual}. Record one event. Choose whether the amount is final or still needs the prepared defenses below.`
           },
           { text: "source", label: loc`Unique source reference`, maxlength: 300, required: true },
           {
@@ -164,11 +164,6 @@ export async function applyAccumulatedDamage(actor, options = {}) {
           raw(`</fieldset>`),
           { check: "criticalHit", label: loc`This event came from a critical hit` },
           {
-            check: "confirmed",
-            label: loc`The GC confirmed this event, damage calculation and any separately adjudicated defenses`,
-            agreed: true
-          },
-          {
             note: loc`Each required save is retained for separate resolution, in order. This records damage, without rolling saves or applying conditions, level loss or recovery.`
           }
         ]
@@ -176,7 +171,6 @@ export async function applyAccumulatedDamage(actor, options = {}) {
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) return null;
   return queueResources([actor], async () => {
     if (!owned(actor)) throw new Error(loc`Ownership changed before damage was logged.`);
     const id = foundry.utils.randomID(),

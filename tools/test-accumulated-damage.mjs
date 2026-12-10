@@ -96,7 +96,6 @@ test("malformed or unsafe damage, unresolved defenses, invalid thresholds cannot
       assert.throws(() => plan(system(), { ...input, [key]: value }));
   for (const patch of [
     { kind: "lethal" },
-    { confirmed: false },
     { criticalHit: "true" },
     { currentDamage: Number.MAX_SAFE_INTEGER, newDamage: 1 }
   ])
@@ -177,7 +176,7 @@ test("the Main preview resolves the printed stress example and presents the sepa
   assert.match(dialogs[1].content, /Fortitude save DC 12/);
   assert.match(dialogs[1].content, /1 round.*half the difference/);
 });
-test("the real preview cancels quietly and rejects missing, coerced or unconfirmed totals before showing a result", async () => {
+test("the real preview cancels quietly and rejects missing or coerced totals before showing a result", async () => {
   let a = setup(null);
   assert.equal(await checkAccumulatedDamage(a), null);
   assert.equal(dialogs.length, 1);
@@ -186,7 +185,6 @@ test("the real preview cancels quietly and rejects missing, coerced or unconfirm
     { newDamage: "1.5" },
     { newDamage: false },
     { currentDamage: " 1" },
-    { confirmed: false },
     { criticalHit: "true" }
   ]) {
     a = setup({ ...request, ...patch });

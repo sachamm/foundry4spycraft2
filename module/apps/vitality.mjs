@@ -190,7 +190,6 @@ export async function reviewCareerVitality(actor, index, options = {}) {
             `<label>${loc`Raw die result`} <input name="value" type="number" min="1" max="${initial.die}" step="1" value="${displayValue}" required /></label>`
           ),
           { text: "note", label: loc`Source/review note`, maxlength: 500, required: true },
-          { check: "confirmed", label: loc`The GC confirms this raw result and review`, agreed: true },
           {
             note: loc`Constitution and other vitality bonuses are separate; current vitality isn't healed. First-career vitality is always maximum; dice can't boost it (pp.60–61).`
           }
@@ -199,7 +198,6 @@ export async function reviewCareerVitality(actor, index, options = {}) {
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) return null;
   return queueResources([actor], async () => {
     if (!owned(actor) || vitalitySourceEvidence(reviewSource()) !== expected)
       throw new Error(loc`The vitality source changed before review. Open it again.`);

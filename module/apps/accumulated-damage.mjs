@@ -24,7 +24,6 @@ export async function checkAccumulatedDamage(actor) {
       { number: "currentDamage", label: loc`Already accumulated damage`, min: "0", step: "1", required: true },
       { number: "newDamage", label: loc`New damage after defenses`, min: "0", step: "1", required: true },
       { check: "criticalHit", label: loc`This event came from a critical hit` },
-      { check: "confirmed", agreed: true, label: loc`The GC confirmed both totals and resolved all defenses` },
       {
         note: loc`This checks the calculation. It does not apply damage, roll or settle a save, change conditions or recover damage.`
       }
@@ -37,8 +36,7 @@ export async function checkAccumulatedDamage(actor) {
       kind: input.kind,
       currentDamage: whole(input.currentDamage),
       newDamage: whole(input.newDamage),
-      criticalHit: input.criticalHit ?? false,
-      confirmed: input.confirmed
+      criticalHit: input.criticalHit ?? false
     });
   } catch (error) {
     return refuseOrThrow(error);
