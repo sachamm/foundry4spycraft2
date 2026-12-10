@@ -13,18 +13,10 @@ registerActorPrompts({
       window: { title: rule.label },
       rejectClose: false,
       ok: { label: loc`Set condition` },
-      // A missing tick keeps the dialog open on its box; the choice is not lost.
-      validate: values =>
-        values.confirmed === true ? null : { reason: loc`Tick the box once the GC has agreed.`, field: "confirmed" },
       content: fieldsMarkup([
         raw(
           `<label>${loc`Condition`} <select name="active"><option value="true"${actor.system.conditionContext?.[condition] ? "" : " selected"}>${loc`Apply ${rule.label}`}</option><option value="false"${actor.system.conditionContext?.[condition] ? " selected" : ""}>${loc`Clear ${rule.label}`}</option></select></label>`
         ),
-        {
-          check: "confirmed",
-          label: loc`The GC has agreed at the table that this applies, or that its cause has ended`,
-          agreed: true
-        },
         raw(`<p>${rule.text}</p>`),
         raw(`<p class="hint">`),
         raw(
@@ -43,11 +35,6 @@ registerActorPrompts({
         raw(
           `<label>${loc`New event`} <select name="cause"><option value="newTouch">${loc`New touch`}</option><option value="damage">${loc`Damage received`}</option></select></label>`
         ),
-        {
-          check: "confirmed",
-          label: loc`The GC confirms this new event occurred after this sleep began`,
-          agreed: true
-        },
         {
           note: loc`Ongoing contact is not a new touch. Successful Notice/Awareness wakes through its outcome. Source-specific effects remain subject to their own rules (p.342).`
         }
@@ -69,7 +56,6 @@ registerActorPrompts({
             check: "selfInflicted",
             label: loc`This penalty is inflicted by my own action (Uncanny Dodge does not halve it)`
           },
-          { check: "confirmed", label: loc`The GC confirms this loss and its source`, agreed: true },
           { note: loc`Incoming losses are halved, rounded down, with Uncanny Dodge IV. No action die is spent.` }
         ]
       })
@@ -83,11 +69,6 @@ registerActorPrompts({
           raw(
             `<label>${loc`At the start of this round`} <select name="standing"><option value="true">${loc`Standing — roll the five-foot reposition`}</option><option value="false">${loc`Not standing — no reposition this round`}</option></select></label>`
           ),
-          {
-            check: "roundStartConfirmed",
-            label: loc`The GC confirms this round-start condition and posture`,
-            agreed: true
-          },
           {
             note: loc`Direction 1 is the top of the scene, 2–8 clockwise; this move uses no allowed movement. The roll moves no token: the GC places it around walls and hazards.`
           }
@@ -108,11 +89,6 @@ registerActorPrompts({
             )
           },
           {
-            check: "routeConfirmed",
-            label: loc`The GC confirms the direction and forced movement path; obstacles and hazards are resolved`,
-            agreed: true
-          },
-          {
             note: loc`The token moves exactly 5 ft. in the rolled direction without using allowed movement. On other grids or unclear paths, confirm the move by hand.`
           }
         ]
@@ -123,15 +99,8 @@ registerActorPrompts({
       window: { title: loc`Confirm Drunk reposition` },
       rejectClose: false,
       content: fieldsMarkup([
-        raw(
-          actor.system.drunkRepositions?.find(r => r.id === input.id)?.state === "moving"
-            ? `<label><input data-sc2-agreed name="interruptedMovementReviewed" type="checkbox" /> ${loc`The GC reviewed the interrupted token movement and its resolution`}</label>`
-            : ""
-        ),
         {
-          check: "movementConfirmed",
-          label: loc`The GC confirms the five-foot movement actually occurred and did not reduce allowed movement; obstacles and hazards were resolved`,
-          agreed: true
+          note: loc`Record that the five-foot move happened without using allowed movement, with any obstacles or hazards resolved.`
         }
       ])
     }),

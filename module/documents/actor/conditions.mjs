@@ -147,8 +147,7 @@ export const ActorConditions = Base =>
         if (!input) return null;
         input = { ...input, active: input.active === "true" ? true : input.active === "false" ? false : null };
       }
-      if (input.confirmed !== true || typeof input.active !== "boolean")
-        return refuse(loc`Confirm whether ` + rule.label + " applies.");
+      if (typeof input.active !== "boolean") return refuse(loc`Choose whether ` + rule.label + " applies.");
       try {
         return await queueResources([this], async () => {
           // One posture at a time: going prone ends a crouch, and crouching ends prone.
@@ -169,9 +168,9 @@ export const ActorConditions = Base =>
       }
     }
 
-    async settleSleepWake(event, { cause, confirmed = false, check = null } = {}) {
+    async settleSleepWake(event, { cause, check = null } = {}) {
       if (this.type !== "agent" || !this.isOwner) throw new Error(loc`Choose an owned character to resolve waking.`);
-      const plan = sleepWakePlan(sleepingSourceSnapshot(this), event, { cause, confirmed, check });
+      const plan = sleepWakePlan(sleepingSourceSnapshot(this), event, { cause, check });
       if (plan.blocked) throw new Error(plan.reason);
       if (!plan.changed) return { state: "awake", changed: false, cause };
       await setConditionStatus(this, "sleep", false, { label: loc`Sleeping`, aliases: ["sleeping", "asleep"] });
@@ -187,9 +186,8 @@ export const ActorConditions = Base =>
         input = await actorPrompt("conditions.wakeFromSleep", this);
         if (!input) return null;
       }
-      if (!["newTouch", "damage"].includes(input.cause) || input.confirmed !== true)
-        return refuse(loc`Confirm the new waking event with the GC.`);
-      return queueResources([this], () => this.settleSleepWake(event, { cause: input.cause, confirmed: true }));
+      if (!["newTouch", "damage"].includes(input.cause)) return refuse(loc`Choose the new waking event.`);
+      return queueResources([this], () => this.settleSleepWake(event, { cause: input.cause }));
     }
 
     /** Resolve an incoming initiative loss, distinct from penalties inflicted by the character's own actions. */
@@ -209,7 +207,6 @@ export const ActorConditions = Base =>
           selfInflicted: input.selfInflicted === true
         };
       }
-      if (input.confirmed !== true) return refuse(loc`Confirm the Initiative Count loss and its source.`);
       return queueResources([this], async () => {
         const combat = game.combat,
           own = [...(combat?.combatants ?? [])].filter(c => c.actor?.uuid === this.uuid),
@@ -362,7 +359,7 @@ export const ActorConditions = Base =>
         expected = signature(this.system.drunkRepositions?.find(r => r.id === input.id)),
         tokens = this.drunkMovementTokens,
         positions = new Map(tokens.map(t => [t.uuid, JSON.stringify(this.drunkTokenSnapshot(t))]));
-      if (input.routeConfirmed === undefined) {
+      if (input.tokenUuid === undefined) {
         const esc = foundry.utils.escapeHTML,
           answer = await actorPrompt("conditions.applyDrunkReposition", this, { tokens, esc });
         if (!answer) return null;
@@ -421,7 +418,7 @@ export const ActorConditions = Base =>
               : null
           ),
         expected = signature(this.system.drunkRepositions?.find(r => r.id === input.id));
-      if (input.movementConfirmed === undefined) {
+      if (Object.keys(input).every(key => key === "id")) {
         const answer = await actorPrompt("conditions.confirmDrunkReposition", this, { input });
         if (!answer) return null;
         input = { ...input, ...answer };
