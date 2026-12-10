@@ -16,7 +16,7 @@ test("blast path review preserves ring attenuation, excludes blocked paths and r
     }
   ];
   const original = structuredClone(targets);
-  const plan = blastExposurePlan(40, targets, 5, { routeConfirmed: true, shape: "cone" });
+  const plan = blastExposurePlan(40, targets, 5, { shape: "cone" });
   assert.deepEqual(
     plan.targets.map(row => row.damage),
     [40, 0, 10]
@@ -32,16 +32,12 @@ test("blast path review preserves ring attenuation, excludes blocked paths and r
     assert.equal(validBlastExposureReview({ ...plan, ...change }), false);
 });
 
-test("blast geometry requires confirmation, unique targets and evidence for breached cover", () => {
+test("blast geometry requires a known shape, unique targets and evidence for breached cover", () => {
   const target = { uuid: "Actor.target", distanceFeet: 5 };
-  assert.throws(() => blastExposurePlan(40, [target], 5), /Confirm the blast shape/);
-  assert.throws(() => blastExposurePlan(40, [target], 5, { routeConfirmed: true, shape: "bent" }));
-  assert.throws(() => blastExposurePlan(40, [target, target], 5, { routeConfirmed: true }), /only once/);
-  assert.throws(
-    () => blastExposurePlan(40, [{ ...target, route: "breached" }], 5, { routeConfirmed: true }),
-    /failed Damage save/
-  );
-  assert.throws(() => blastExposurePlan(40, [{ ...target, coverNote: {} }], 5, { routeConfirmed: true }));
+  assert.throws(() => blastExposurePlan(40, [target], 5, { shape: "bent" }), /circle or cone/);
+  assert.throws(() => blastExposurePlan(40, [target, target], 5), /only once/);
+  assert.throws(() => blastExposurePlan(40, [{ ...target, route: "breached" }], 5), /failed Damage save/);
+  assert.throws(() => blastExposurePlan(40, [{ ...target, coverNote: {} }], 5));
 });
 
 test("missing, coerced, negative or nonfinite distances never become Ground Zero", () => {
@@ -72,16 +68,16 @@ test("a contained blast adds its bonus to everyone inside, and a body over it ta
     { uuid: "Actor.b", distanceFeet: 5 },
     { uuid: "Actor.c", distanceFeet: 5, route: "blocked" }
   ];
-  const plan = blastExposurePlan(40, targets, 5, { routeConfirmed: true, containedBonus: 7 });
+  const plan = blastExposurePlan(40, targets, 5, { containedBonus: 7 });
   assert.deepEqual(
     plan.targets.map(row => row.damage),
     [47, 27, 0]
   );
   assert.ok(validBlastExposureReview(plan));
-  const covered = blastExposurePlan(40, targets, 5, { routeConfirmed: true, smothered: 14 });
+  const covered = blastExposurePlan(40, targets, 5, { smothered: 14 });
   assert.deepEqual(
     covered.targets.map(row => row.damage),
     [26, 13, 0]
   );
-  assert.throws(() => blastExposurePlan(40, targets, 5, { routeConfirmed: true, containedBonus: -1 }), /contained/);
+  assert.throws(() => blastExposurePlan(40, targets, 5, { containedBonus: -1 }), /contained/);
 });

@@ -7,21 +7,18 @@ import { Refusal } from "../error-notices.mjs";
 /** Equilibrium Basics p.194 and soft/ yielding landing p.336: damage-distance calculation only. */
 export function fallDistancePlan(
   system,
-  { fallDeclared = false, fallDistanceFeet = null, fallSoftSurface = false, fallConfirmed = false } = {}
+  { fallDeclared = false, fallDistanceFeet = null, fallSoftSurface = false } = {}
 ) {
   if (fallDeclared === false) return null;
   if (
     fallDeclared !== true ||
-    fallConfirmed !== true ||
     typeof fallSoftSurface !== "boolean" ||
     typeof fallDistanceFeet !== "number" ||
     !Number.isFinite(fallDistanceFeet) ||
     fallDistanceFeet < 0 ||
     fallDistanceFeet > Number.MAX_SAFE_INTEGER
   )
-    throw new Refusal(
-      loc`The GC must confirm the nonnegative fall distance and whether the landing surface is soft or yielding.`
-    );
+    throw new Refusal(loc`Enter a nonnegative fall distance and whether the landing surface is soft or yielding.`);
   const names = system?.activeFeatNames;
   if (!Array.isArray(names) || names.some(n => typeof n !== "string" || !n.trim()))
     throw new Refusal(loc`Review the character’s current qualified falling-distance sources.`);

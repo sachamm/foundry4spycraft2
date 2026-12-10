@@ -1101,7 +1101,7 @@ test("interrupted delivery recovery keeps the total and GC review reachable at 7
   }
 });
 
-test("a fall without a check keeps distance, surface and confirmation reachable at 720px", async ({ page }) => {
+test("a fall without a check keeps distance and surface reachable at 720px", async ({ page }) => {
   const prior = content;
   try {
     await recordUncontrolledFall({ type: "agent", isOwner: true });
@@ -1110,7 +1110,7 @@ test("a fall without a check keeps distance, surface and confirmation reachable 
     await page.getByLabel("Fall distance (feet)", { exact: true }).fill("50");
     await page.getByRole("combobox", { name: "Landing surface" }).selectOption("fluid");
     await page.locator('[name="softSurface"]').check();
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1165,7 +1165,8 @@ for (const recovery of [false, true])
         await page.locator('[name="diving"]').check();
         await page.getByLabel("Water depth (feet)", { exact: true }).fill("10");
       }
-      await page.locator('[name="confirmed"]').check();
+      if (recovery) await page.locator('[name="confirmed"]').check();
+      else await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
       expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -2487,7 +2488,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
     await page.locator("[name=fallDeclared]").check();
     await page.locator("[name=fallDistanceFeet]").fill("50");
     await page.locator("[name=fallSoftSurface]").check();
-    await page.locator("[name=fallConfirmed]").check();
+    await expect(page.locator("[name=fallConfirmed]")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("posts impact and stress cards");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();

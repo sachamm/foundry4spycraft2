@@ -411,7 +411,6 @@ async function takeTypedDamage(actor, { input, type, amount, reduction, source, 
           armorPiercing: input.armorPiercing,
           sourceId: input.sourceId,
           sourceLabel: input.sourceLabel ?? input.source,
-          armorSaveVerified: input.armorSaveVerified === true,
           armorSaveOutcome: input.armorSaveOutcome,
           hitContext
         });
@@ -463,7 +462,6 @@ async function startAcid(
     armorPiercing,
     sourceId,
     sourceLabel,
-    armorSaveVerified,
     armorSaveOutcome
   }
 ) {
@@ -495,13 +493,12 @@ async function startAcid(
       lines.push(loc`Acid strikes the armor (1d6: ${roll.total}): resolve its Damage save before applying armor DR.`);
       await post(actor, lines.splice(0), rolls.splice(0));
       let outcome = {
-        verified: armorSaveVerified,
         outcome: armorSaveOutcome,
         armorPiercing,
         reduction: dr,
         unarmoredReduction
       };
-      if (!outcome.verified || !["passed", "failed"].includes(outcome.outcome))
+      if (!["passed", "failed"].includes(outcome.outcome))
         outcome = await systemDialog.input({
           window: { title: loc`Acid on armor` },
           rejectClose: false,
@@ -522,13 +519,12 @@ async function startAcid(
             ),
             raw(
               `<label>${loc`Armor save result`} <select name="outcome"><option value="passed">${loc`Armor saved; its DR applies`}</option><option value="failed">${loc`Armor failed; only non-armor DR applies`}</option></select></label>`
-            ),
-            { check: "verified", label: loc`The GC confirms the armor's Damage save is resolved`, agreed: true }
+            )
           ])
         });
       if (!outcome) return null;
-      if (outcome.verified !== true || !["passed", "failed"].includes(outcome.outcome))
-        return refuse(loc`Confirm the armor's Damage save before applying this acid.`);
+      if (!["passed", "failed"].includes(outcome.outcome))
+        return refuse(loc`Choose the armor's Damage save result before applying this acid.`);
       if (outcome.armorPiercing != null) {
         if (!Number.isSafeInteger(Number(outcome.armorPiercing)) || Number(outcome.armorPiercing) < 1)
           return refuse(loc`Confirm the acid's AP before the character's save.`);
@@ -841,26 +837,19 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
             ),
             raw(
               armorRelevant
-                ? `<label><input type="checkbox" name="armorPresent" checked /> ${loc`The original armor still supplies DR against this attack`}</label><label><input data-sc2-agreed type="checkbox" name="armorSaveVerified" /> ${loc`The GC confirms the affected armor's save result or removal`}</label>`
+                ? `<label><input type="checkbox" name="armorPresent" checked /> ${loc`The original armor still supplies DR against this attack`}</label>`
                 : ""
-            ),
-            {
-              check: "confirmed",
-              label: loc`The GC confirms this is the next acid round and these are its defenses`,
-              agreed: true
-            }
+            )
           ])
         });
   if (!input) return null;
-  if (input.confirmed !== true || (armorRelevant && input.armorSaveVerified !== true))
-    return refuse(loc`Confirm the next round and any affected armor's outcome before applying acid.`);
   const armorPresent = armorRelevant && input.armorPresent === true;
   const protection = {
       ...original.protection,
       reduction: Number(armorPresent ? input.reduction : input.unarmoredReduction),
       unarmoredReduction: Number(input.unarmoredReduction),
       armorPresent,
-      armorSaveVerified: armorRelevant ? input.armorSaveVerified === true : original.protection.armorSaveVerified
+      armorSaveVerified: armorRelevant || original.protection.armorSaveVerified
     },
     attempt = foundry.utils.randomID();
   let before, plan, priorEvents, resistanceSource, bruiseResistanceSource;

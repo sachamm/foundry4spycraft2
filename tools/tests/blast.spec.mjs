@@ -37,7 +37,7 @@ for (const theme of ["light", "dark"])
     await evidence.locator("summary").click();
     await evidence.locator("input").fill("Reviewed failed cover save");
     await page.locator('[name="shape"]').selectOption("cone");
-    await page.locator('[name="routeConfirmed"]').check();
+    await expect(page.locator('[name="routeConfirmed"]')).toHaveCount(0);
     const apply = page.getByRole("button", { name: "Apply to those ticked" });
     await apply.scrollIntoViewIfNeeded();
     await apply.focus();
