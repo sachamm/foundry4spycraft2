@@ -805,3 +805,15 @@ test("placing an NPC and recording it for XP are two decisions: the record is of
   assert.equal(await recordForXPAfterPlacing(actor, ["Guard"], answer(false)), false);
   assert.equal(await recordForXPAfterPlacing(actor, ["Guard"], answer(null)), false, "closing it records nothing");
 });
+
+test("a conveyance combat action is offered after the skill's ordinary checks", async () => {
+  const { orderSkillChecks } = await import("../module/rules/skill-check-order.mjs");
+  const ordered = orderSkillChecks([
+    { id: "conveyance-bull-rush", mode: "Active", tags: "", operatorKind: "vehicle" },
+    { id: "maneuver", mode: "Active", tags: "Gear Only" }
+  ]);
+  assert.deepEqual(
+    ordered.map(check => check.id),
+    ["maneuver", "conveyance-bull-rush"]
+  );
+});

@@ -669,13 +669,16 @@ export function renderCheckControls(message, html) {
         element.dataset.gcDeclined = "true";
         element.classList.remove("sc2-primary-action");
         // The redraw keeps the line that said why, unless a press has just put its own there.
-        if (!element.nextElementSibling?.matches?.(".sc2-action-feedback")) {
+        const text =
+          typeof reason === "string" && reason ? loc`Not done: ${reason}` : loc`Not done: the GC declined the request.`;
+        // Nor a second copy of a line the card already carries elsewhere.
+        const said = [...(html.querySelectorAll?.(".sc2-action-feedback") ?? [])].some(
+          line => line.textContent.trim().toLocaleLowerCase() === text.toLocaleLowerCase()
+        );
+        if (!said && !element.nextElementSibling?.matches?.(".sc2-action-feedback")) {
           const status = element.ownerDocument.createElement("p");
           status.className = "spycraft2 sc2-action-feedback";
-          status.textContent =
-            typeof reason === "string" && reason
-              ? loc`Not done: ${reason}`
-              : loc`Not done: the GC declined the request.`;
+          status.textContent = text;
           element.after(status);
         }
       }

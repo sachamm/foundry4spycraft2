@@ -1340,7 +1340,12 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
         consoleWindowPosition(
           { width: view.innerWidth, height: view.innerHeight },
           kept,
-          view.document.querySelector("#sidebar")?.getBoundingClientRect?.().left
+          // Clear of the sidebar, its tab strip and, with the sidebar folded, the column where chat cards pop up:
+          // a player's request is answered there.
+          ["#sidebar", "#sidebar-tabs", "#chat-notifications"]
+            .map(selector => view.document.querySelector(selector)?.getBoundingClientRect?.())
+            .filter(box => box && box.width > 0)
+            .reduce((left, box) => Math.min(left, box.left), Infinity)
         )
       );
     // A minimised window is opened out again, not just raised as its title bar.

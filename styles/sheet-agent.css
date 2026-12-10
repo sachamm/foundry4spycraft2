@@ -334,8 +334,10 @@
   table-layout: fixed;
   width: 100%;
 }
+/* Skill to Total take 84% of the table: at 630 they fit the 532px pane of the building width, so the pinned Total
+   covers no other column there. */
 .spycraft2.sheet.agent.edit-mode .skills-table {
-  min-width: 720px;
+  min-width: 630px;
 }
 .spycraft2.sheet.agent.edit-mode .skill-name-col {
   width: 32%;
@@ -864,13 +866,13 @@
 /* While building, the skills table is wider than its pane: the Total stays in view at the right edge as points are
    spent, and Threat and Cap scroll in behind it. */
 .spycraft2.sheet.agent.edit-mode .skills-table td.skill-totals,
-.spycraft2.sheet.agent.edit-mode .skills-table thead th:nth-last-child(3) {
+.spycraft2.sheet.agent.edit-mode .skills-table thead th.skill-totals {
   position: sticky;
   right: 0;
   background: var(--sc2-surface);
   box-shadow: -1px 0 0 var(--sc2-rule);
 }
-.spycraft2.sheet.agent.edit-mode .skills-table thead th:nth-last-child(3) {
+.spycraft2.sheet.agent.edit-mode .skills-table thead th.skill-totals {
   z-index: 2;
 }
 .spycraft2.sheet.agent.edit-mode .skills-table tr.class-at-level td.skill-totals {

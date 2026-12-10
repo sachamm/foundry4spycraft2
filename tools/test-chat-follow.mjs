@@ -25,4 +25,6 @@ test("damage written onto a card is followed by its author and by the target's p
   assert.equal(appliedToUser({ author: { id: "p1" } }, change("Actor.other"), player), true);
   assert.equal(appliedToUser({ author: { id: "p1" } }, change("Actor.other"), gm), false);
   assert.equal(appliedToUser({ author: { id: "p1" } }, { flags: { spycraft2: { resolved: true } } }, player), false);
+  const undone = { flags: { spycraft2: { damageAppliedBy: { "-=a1": null } } } };
+  assert.equal(appliedToUser({ author: { id: "p1" } }, undone, player), false, "an undo is not followed");
 });

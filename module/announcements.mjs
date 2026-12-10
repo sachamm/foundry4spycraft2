@@ -107,7 +107,7 @@ export function messageAnnouncements(message, { user = globalThis.game?.user, lo
   )
     result.push({
       key: `${id}:damageWaiting:${target.uuid}:${check.effectiveTotal}`,
-      text: loc`${characterName(target)}: ${check.effectiveTotal} damage before damage reduction is waiting to be applied.`,
+      text: loc`${characterName(target)}: ${check.effectiveTotal} damage before defenses is waiting to be applied.`,
       notify: true
     });
   for (const [index, entry] of applied.entries()) {

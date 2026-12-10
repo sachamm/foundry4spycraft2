@@ -49,9 +49,14 @@ export function settleChatScroll(element, options = { block: "nearest" }) {
 export function appliedToUser(message, changed, user = globalThis.game?.user) {
   const applied = changed?.flags?.spycraft2?.damageAppliedBy;
   if (!applied || typeof applied !== "object" || !user) return false;
-  if (message?.author?.id === user.id || message?.isAuthor) return true;
+  // An undo removes entries (a "-=" key or a null value): nothing new to read at the bottom.
+  const entries = Object.entries(applied)
+    .filter(([key, entry]) => !key.startsWith("-=") && entry)
+    .map(([, entry]) => entry);
+  if (!entries.length) return false;
+  if (message?.author?.id === user.id) return true;
   if (user.isGM) return false;
-  return Object.values(applied).some(entry => {
+  return entries.some(entry => {
     try {
       const target = typeof entry?.targetUuid === "string" ? globalThis.fromUuidSync?.(entry.targetUuid) : null;
       return !!(target?.actor ?? target)?.isOwner;

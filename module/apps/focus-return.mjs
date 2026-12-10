@@ -54,6 +54,9 @@ export function describe(element) {
     // A console button for one weapon or one combatant among several with the same action.
     "id",
     "combatant",
+    // Toggles that share an action and a row (an objective's Done and Critical), and the console's view buttons.
+    "change",
+    "view",
     "type",
     "tab",
     "order"

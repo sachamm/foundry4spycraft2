@@ -172,6 +172,17 @@ Hooks.once("init", () => {
   installNumberFieldHooks();
   installFocusReturn();
   installChatFollow();
+  // The agent sheet says when its agent has no token on the scene in view: a token placed or removed, or another
+  // scene opened, redraws the open sheets it concerns.
+  const redrawFor = actorId => {
+    for (const actor of game.actors ?? []) {
+      if (actor.type !== "agent" || (actorId && actor.id !== actorId)) continue;
+      if (actor.sheet?.rendered) actor.sheet.render();
+    }
+  };
+  Hooks.on("createToken", token => redrawFor(token.actorId));
+  Hooks.on("deleteToken", token => redrawFor(token.actorId));
+  Hooks.on("canvasReady", () => redrawFor());
   CONFIG.SPYCRAFT = SPYCRAFT;
   registerKeybindings({ openConsole: openGCConsole });
   // The token HUD lists this system's conditions only. Core entries are kept when Foundry itself reads them

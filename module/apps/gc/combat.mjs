@@ -56,7 +56,7 @@ export { actingCombatantFor, triggeredReadied };
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
 import { npcIsSpecial } from "./npc-play.mjs";
-import { markAntagonistsFaced } from "./mission.mjs";
+import { antagonistRecorded, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
 import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
@@ -2221,11 +2221,45 @@ export async function endFight(fight = game.combat) {
     rejectClose: false
   });
   if (!ok) return null;
+  const unrecorded = unrecordedOpposition(fight);
   await fight.delete();
   ui.notifications.info(
     rounds > 0
       ? loc`The fight is over after ${rounds} ${countNoun(rounds, loc`round`, loc`rounds`)}.`
       : loc`The fight is over.`
   );
+  // NPCs prepared on the scene were never asked about (only Add NPC asks): the mission's XP record is offered them
+  // once the fight they were met in is over.
+  if (unrecorded.length) {
+    const names = unrecorded.map(actor => characterName(actor)).join(", ");
+    const record = await systemDialog.confirm({
+      window: { title: loc`Record for XP` },
+      content: `<p>${esc(loc`Not on this mission's antagonist list yet: ${names}.`)}</p><p>${esc(loc`Record them as faced, so they count toward mission XP?`)}</p>`,
+      yes: { label: loc`Record for XP`, default: true },
+      no: { label: loc`Not now` },
+      rejectClose: false
+    });
+    if (record === true) {
+      let count = 0;
+      for (const actor of unrecorded) if (await recordAntagonist(actor, { encountered: true })) count++;
+      ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
+    }
+  }
   return true;
+}
+
+/** The fight's NPC types that oppose the team and are not on an active mission's XP record, one actor for each. */
+export function unrecordedOpposition(fight, { mission = getMission(), recorded = antagonistRecorded } = {}) {
+  if (!mission?.active) return [];
+  const seen = new Set(),
+    found = [];
+  for (const combatant of fight?.combatants ?? []) {
+    const actor = combatant.actor;
+    if (actor?.type !== "npc" || combatant.token?.disposition === 1 || recorded(actor)) continue;
+    const key = actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    found.push(actor);
+  }
+  return found;
 }

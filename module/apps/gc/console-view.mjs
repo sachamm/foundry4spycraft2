@@ -23,6 +23,7 @@ export function consoleWindowPosition(
   saved = {},
   sidebarLeft = screenWidth - 300
 ) {
+  if (!Number.isFinite(sidebarLeft)) sidebarLeft = screenWidth - 300;
   const margin = 8,
     width = Math.min(Number(saved.width) || 480, Math.max(240, screenWidth - 2 * margin)),
     height = Math.min(Number(saved.height) || 800, Math.max(200, screenHeight - 2 * margin));

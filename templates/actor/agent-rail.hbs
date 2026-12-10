@@ -33,6 +33,7 @@
     <button type="button" class="sc2-primary-action" data-action="toggleEditMode" data-tooltip="{{localize 'SPYCRAFT.Rail.DoneHint'}}">{{localize "SPYCRAFT.Track.OpenPlay"}}</button>
     {{#if offMap}}<p class="hint">{{localize "SPYCRAFT.Track.OffMapHint" name=actor.name}}</p>{{/if}}
   </div>{{/if}}{{/if}}{{/if}}
+  {{#if offMap}}{{#unless @root.editMode}}<p class="hint sc2-off-map">{{localize "SPYCRAFT.Track.OffMapHint" name=actor.name}}</p>{{/unless}}{{/if}}
 
   {{#if activeConditions.length}}<div
     class="rail-conditions"

@@ -50,7 +50,7 @@ test("a damage target hears waiting damage, then the applied DR report without a
     }
   };
   const waiting = messageAnnouncements(message, { user, lookup });
-  assert.match(waiting.find(entry => entry.notify).text, /Defender: 9 damage before damage reduction is waiting/);
+  assert.match(waiting.find(entry => entry.notify).text, /Defender: 9 damage before defenses is waiting/);
   assert.doesNotMatch(JSON.stringify(waiting), /Hidden attacker/);
   message.flags.spycraft2.damageAppliedBy = {
     receipt: { targetUuid: target.uuid, report: ["DR stopped 4. Defender loses 5 vitality; 8 vitality remain."] }
