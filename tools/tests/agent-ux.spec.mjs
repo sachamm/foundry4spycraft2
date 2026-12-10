@@ -242,6 +242,23 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
   expect(narrow.scrolls).toBe(true);
   expect(narrow.boost).toBeLessThanOrEqual(narrow.foot);
   expect(narrow.upperEnd).toBeLessThanOrEqual(narrow.diceTop + 1);
+  // The three saves share one row there, and no caption is cut.
+  const saves = await sidebar.evaluate(el => ({
+    tops: [...el.querySelectorAll('[data-action="rollSave"]')].map(save =>
+      Math.round(save.getBoundingClientRect().top)
+    ),
+    cut: [...el.querySelectorAll(".rail-fields .sc2-caption")].filter(
+      caption => caption.scrollWidth > caption.clientWidth + 1
+    ).length
+  }));
+  expect(new Set(saves.tops).size).toBe(1);
+  // They are in view at rest even with a condition and both bars showing.
+  const lastSave = await sidebar.evaluate(el =>
+    Math.max(...[...el.querySelectorAll('[data-action="rollSave"]')].map(save => save.getBoundingClientRect().bottom))
+  );
+  expect(lastSave).toBeLessThanOrEqual(narrow.upperEnd + 1);
+  expect(saves.cut).toBe(0);
+  if (process.env.SC2_SHOT) await page.screenshot({ path: process.env.SC2_SHOT });
 });
 
 for (const theme of ["light", "dark"])

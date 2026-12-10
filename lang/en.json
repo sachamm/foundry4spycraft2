@@ -64,6 +64,8 @@
    "RollInitiativeValue": "Initiative {value}: roll Initiative",
    "RollStatValue": "{name} {value}: roll it",
    "FlatFooted": "Flat-footed Defense {value}",
+   "FortitudeShort": "Fort",
+   "InitiativeShort": "Init",
    "DamageReduction": "Damage reduction (DR): {melee} melee, {unarmed} unarmed, {hurled} hurled, {ranged} ranged, {other} other",
    "DefenseNote": "Flat-footed is Defense while unprepared; DR (damage reduction) reduces each hit before health is lost.",
    "SetupLeft": "Setup: {count} left",
