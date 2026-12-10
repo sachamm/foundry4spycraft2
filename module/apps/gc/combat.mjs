@@ -2266,7 +2266,10 @@ export async function endFight(fight = game.combat) {
 const notOffered = new Set();
 const oppositionKey = actor => (actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid);
 
-/** The fight's hostile NPC types that are not on an active mission's XP record, one actor for each. */
+/**
+ * The fight's hostile NPC types (a secret disposition counts: a hidden opponent) that are not on an active mission's XP
+ * record, one actor for each. Neutral and friendly tokens are left out.
+ */
 export function unrecordedOpposition(
   fight,
   { mission = getMission(), recorded = antagonistRecorded, skipped = notOffered } = {}
@@ -2276,7 +2279,7 @@ export function unrecordedOpposition(
     found = [];
   for (const combatant of fight?.combatants ?? []) {
     const actor = combatant.actor;
-    if (actor?.type !== "npc" || combatant.token?.disposition !== -1 || recorded(actor)) continue;
+    if (actor?.type !== "npc" || !(combatant.token?.disposition < 0) || recorded(actor)) continue;
     const key = oppositionKey(actor);
     if (seen.has(key) || skipped.has(key)) continue;
     seen.add(key);

@@ -843,6 +843,7 @@ test("the XP offer after a fight lists hostile NPC types not yet recorded, once 
       npc("Actor.guard", -1),
       npc("Actor.ally", 1),
       npc("Actor.bystander", 0),
+      npc("Actor.mole", -2),
       npc("Actor.listed", -1),
       npc("Actor.skipped", -1),
       { actor: { type: "agent", uuid: "Actor.agent" }, token: { disposition: 1 } }
@@ -855,7 +856,7 @@ test("the XP offer after a fight lists hostile NPC types not yet recorded, once 
   };
   assert.deepEqual(
     unrecordedOpposition(fight, options).map(actor => actor.uuid),
-    ["Actor.guard"]
+    ["Actor.guard", "Actor.mole"]
   );
   assert.deepEqual(unrecordedOpposition(fight, { ...options, mission: { active: false } }), []);
 });

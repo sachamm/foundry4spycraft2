@@ -14,7 +14,7 @@ export function orderSkillChecks(checks = []) {
   const rank = check =>
     (check.role === "defender" ? 64 : 0) +
     (check.operatorKind ? 32 : 0) +
-    (needsGear(check) ? 4 : 0) +
+    (needsGear(check) ? 16 : 0) +
     (MODE_RANK[check.mode] ?? 0);
   return checks
     .map((check, index) => ({ check, index }))
