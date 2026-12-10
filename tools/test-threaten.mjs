@@ -69,7 +69,6 @@ test("CQB Mastery waives injury only with a held/readied ranged weapon, while Ba
               ...input(),
               threatenVitalityLoss: 0,
               threatenInjuryFromYourAttacksConfirmed: false,
-              threatenIncomingLegalConfirmed: true,
               threatenWeaponId: ready ? "gun" : ""
             });
           assert.equal(!p.blockedReason, role === "defender" || (mastery && ready));
@@ -150,7 +149,7 @@ test("both action plans use Wisdom and typed gear stacking before ordinary caps 
     for (const gear of [-3, 0, 1, 2, 4]) {
       const s = complete();
       s.skillTotals[key].bonusEntries = [{ type: "gear", value: gear }];
-      const i = { ...rollInput(), threatenIncomingLegalConfirmed: true, ability: key === "intimidate" ? "str" : "con" },
+      const i = { ...rollInput(), ability: key === "intimidate" ? "str" : "con" },
         r = resolveSkillCheck(s, key, c, i),
         b = resolveSkillCheck({ ...s, activeFeatNames: [] }, key, c, i);
       assert.equal(r.ability, "wis");
@@ -176,16 +175,14 @@ test("opposed action checks reject both fixed methods and invalid contexts befor
         resolveSkillCheck(complete(), key, c, {
           ...rollInput(),
           method,
-          safeToTake: true,
-          threatenIncomingLegalConfirmed: true
+          safeToTake: true
         }).blocked,
         true
       );
     assert.equal(
       resolveSkillCheck(complete(), key, c, {
         ...rollInput(),
-        threatenOpponentConfirmed: false,
-        threatenIncomingLegalConfirmed: true
+        threatenOpponentConfirmed: false
       }).blocked,
       true
     );
@@ -197,7 +194,7 @@ test("Threaten replacement/direct proof freezes current source, selected ready w
     ["resolve", def()]
   ]) {
     const s = complete(),
-      i = { ...rollInput(), threatenIncomingLegalConfirmed: true },
+      i = { ...rollInput() },
       p = threatenCheckPlan(s, key, c, i).evidence,
       context = { checkKind: "skill", skillKey: key, checkId: c.id, combat: clock() };
     validateThreatenProof(s, p, context);
@@ -257,7 +254,6 @@ test("Actor dispatch offers both distinct action checks, parses numeric form val
     const r = await a.rollSkill(key, null, {
       ...rollInput(),
       check: id,
-      threatenIncomingLegalConfirmed: true,
       threatenDistanceFeet: "30",
       threatenVitalityLoss: "5",
       threatenWoundLoss: "0"
@@ -399,4 +395,24 @@ test("One Warning dispatch automatically records each opponent once per combat a
   assert.ok(await a.rollSkill("intimidate", null, { ...options, threatenOpponentName: "Other guard" }));
   assert.equal(Object.keys(a.system.resourceUses).length, 2);
   game.combat = null;
+});
+
+test("a pre-#232 Threaten proof with a waived injury and an unticked injury box still validates (#232)", () => {
+  const s = sys(["Glint of Madness"]),
+    context = { checkKind: "skill", skillKey: "intimidate", checkId: "threaten", combat: clock() };
+  for (const vitalityLoss of [0, 7]) {
+    const proof = structuredClone(
+      threatenCheckPlan(s, "intimidate", atk(), { ...input(), threatenVitalityLoss: 0, threatenWeaponId: "" }).evidence
+    );
+    Object.assign(proof.target, {
+      vitalityLoss,
+      injuryFromYourAttacksConfirmed: false,
+      injuryQualified: false,
+      injuryWaived: true
+    });
+    validateThreatenProof(s, proof, context);
+    s.activeFeatNames = [];
+    assert.throws(() => validateThreatenProof(s, proof, context));
+    s.activeFeatNames = ["Glint of Madness"];
+  }
 });

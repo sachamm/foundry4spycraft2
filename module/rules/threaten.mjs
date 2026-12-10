@@ -138,7 +138,9 @@ export function validateThreatenProof(
   { checkKind, skillKey, checkId, checkMethod = "roll", combat = null } = {}
 ) {
   if (!proof) return;
+  // Cards from before #232 could record an unticked injury box under a waiver: their losses never counted.
   const t = proof.target,
+    legacyUnconfirmed = t?.injuryFromYourAttacksConfirmed === false,
     p = threatenCheckPlan(
       system,
       skillKey,
@@ -148,13 +150,20 @@ export function validateThreatenProof(
         threatenOpponentName: proof.opponentName,
         threatenOpponentConfirmed: proof.opponentConfirmed,
         threatenDistanceFeet: t?.distanceFeet,
-        threatenVitalityLoss: t?.vitalityLoss,
-        threatenWoundLoss: t?.woundLoss,
+        threatenVitalityLoss: legacyUnconfirmed ? 0 : t?.vitalityLoss,
+        threatenWoundLoss: legacyUnconfirmed ? 0 : t?.woundLoss,
         threatenWeaponId: proof.weapon?.id ?? "",
         threatenCombat: combat,
         threatenOneWarning: t?.oneWarning === true
       }
     );
+  if (legacyUnconfirmed && p.evidence?.target)
+    p.evidence.target = {
+      ...p.evidence.target,
+      vitalityLoss: t.vitalityLoss,
+      woundLoss: t.woundLoss,
+      injuryFromYourAttacksConfirmed: false
+    };
   if (
     checkKind !== "skill" ||
     proof.skillKey !== skillKey ||
