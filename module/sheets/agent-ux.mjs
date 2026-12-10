@@ -756,12 +756,20 @@ export function pinCombatTools(element, context = {}, state = {}) {
  */
 export function scrollWithin(field) {
   const view = field?.ownerDocument?.defaultView;
+  let centred = false;
   for (let node = field?.parentElement; node && node !== field.ownerDocument.body; node = node.parentElement) {
     const overflow = view?.getComputedStyle?.(node)?.overflowY ?? "";
     if (!/(auto|scroll)/.test(overflow) || node.scrollHeight <= node.clientHeight) continue;
     const box = field.getBoundingClientRect(),
       outer = node.getBoundingClientRect();
-    node.scrollTop += box.top - outer.top - (outer.height - box.height) / 2;
-    return;
+    if (!centred) {
+      node.scrollTop += box.top - outer.top - (outer.height - box.height) / 2;
+      centred = true;
+      continue;
+    }
+    // A pane further out (the whole sheet, when it is narrow and stacked) moves only as far as it must for the
+    // field to show: its header and step tiles stay where they can.
+    if (box.bottom > outer.bottom) node.scrollTop += box.bottom - outer.bottom + 8;
+    else if (box.top < outer.top) node.scrollTop -= outer.top - box.top + 8;
   }
 }

@@ -120,6 +120,7 @@
    "AfterClass": "best after Class",
    "Ready": "Ready to play",
    "OpenPlay": "Done: open the play view",
+   "OffMapHint": "{name} is not on this scene yet. Drag them from the Actors list onto the map, or ask your GC to place them.",
    "ReadyHint": "Every step is done. Press here, or Done, to open the play view.",
    "ReadyGCPending": "Ready to play. A Possession still waits for the GC to approve it; ask the GC to open the item and tick it.",
    "NotReadyHint": "Lights up once no step waits on anything.",

@@ -31,6 +31,7 @@
   </div>{{/if}}{{/if}}{{else if track.ready}}{{#if editable}}{{#if @root.editMode}}<div class="sc2-next-setup edit-only">
     <span class="sc2-caption">{{playLabels.nextSetup}}</span>
     <button type="button" class="sc2-primary-action" data-action="toggleEditMode" data-tooltip="{{localize 'SPYCRAFT.Rail.DoneHint'}}">{{localize "SPYCRAFT.Track.OpenPlay"}}</button>
+    {{#if offMap}}<p class="hint">{{localize "SPYCRAFT.Track.OffMapHint" name=actor.name}}</p>{{/if}}
   </div>{{/if}}{{/if}}{{/if}}
 
   {{#if activeConditions.length}}<div

@@ -6,9 +6,12 @@
 
 /** When the last card for this user arrived. */
 let followedAt = 0;
-const FOLLOW_MS = 4000;
+const FOLLOW_MS = 10000;
 
-const toBottom = () => globalThis.ui?.chat?.scrollBottom?.();
+const toBottom = () => {
+  globalThis.ui?.chat?.scrollBottom?.();
+  globalThis.ui?.chat?.popout?.scrollBottom?.();
+};
 
 /** Whether a new card is this user's own, whispered to them, or aimed at a character they play. */
 export function concernsUser(message, user = globalThis.game?.user) {
@@ -42,11 +45,35 @@ export function settleChatScroll(element, options = { block: "nearest" }) {
   element?.scrollIntoView?.(options);
 }
 
+/** Whether a change to a card records damage applied to a character this user plays, or on this user's own card. */
+export function appliedToUser(message, changed, user = globalThis.game?.user) {
+  const applied = changed?.flags?.spycraft2?.damageAppliedBy;
+  if (!applied || typeof applied !== "object" || !user) return false;
+  if (message?.author?.id === user.id || message?.isAuthor) return true;
+  if (user.isGM) return false;
+  return Object.values(applied).some(entry => {
+    try {
+      const target = typeof entry?.targetUuid === "string" ? globalThis.fromUuidSync?.(entry.targetUuid) : null;
+      return !!(target?.actor ?? target)?.isOwner;
+    } catch {
+      return false;
+    }
+  });
+}
+
 export function installChatFollow() {
-  globalThis.Hooks?.on?.("createChatMessage", message => {
-    if (!concernsUser(message)) return;
+  const follow = () => {
     followedAt = Date.now();
     // Once now, and again after the card and any redraw of its neighbours have settled.
     for (const wait of [60, 400, 1200]) setTimeout(toBottom, wait);
+  };
+  globalThis.Hooks?.on?.("createChatMessage", message => {
+    if (concernsUser(message)) follow();
+  });
+  // Damage the GC applies is written onto the damage card, not posted as a new one: the card grows downwards, so
+  // its outcome (what got through, a save, a death) is followed too when it is the newest card in the log.
+  globalThis.Hooks?.on?.("updateChatMessage", (message, changed) => {
+    const newest = globalThis.game?.messages?.contents?.at?.(-1);
+    if (newest?.id === message?.id && appliedToUser(message, changed)) follow();
   });
 }

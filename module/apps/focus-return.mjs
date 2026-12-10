@@ -51,6 +51,9 @@ export function describe(element) {
     "list",
     // A row of a list (a subplot, a contact) is told apart by its place: without it every row's Remove looks alike.
     "index",
+    // A console button for one weapon or one combatant among several with the same action.
+    "id",
+    "combatant",
     "type",
     "tab",
     "order"

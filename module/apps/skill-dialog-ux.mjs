@@ -91,6 +91,10 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
         if (rule) control.disabled = !relevant;
       }
       section.classList.toggle("sc2-check-context", !!relevant);
+      // A check that needs gear cannot be rolled until its gear question is answered: the question is shown open,
+      // not left inside a closed fold for the refusal to point at.
+      if (relevant && rule === undefined && section.querySelector('[name="gearStatus"]') && "open" in section)
+        section.open = true;
     }
     const name = check.selectedOptions[0]?.textContent.replace(/ · [^·]*$/, "") ?? "check";
     const method = root.querySelector('[name="method"]')?.value ?? "roll";

@@ -525,7 +525,7 @@ export async function setUpGCDice(defaults = {}) {
     window: { title: loc`Set up the GC's action dice` },
     position: { width: 560 },
     rejectClose: false,
-    ok: { label: loc`Set up the pool` },
+    ok: { label: loc`Set up GC action dice` },
     render: (_event, dialog) => {
       const root = dialog.element,
         total = root?.querySelector("[data-gc-dice-total]");
@@ -543,9 +543,9 @@ export async function setUpGCDice(defaults = {}) {
       root?.addEventListener("input", update);
       update();
     },
-    content: `<p>${loc`This session's GC action dice are not set up yet.`} ${loc`It starts with one die per player character present plus two per point of mission Caliber (p.397).`}</p>
+    content: `<p>${loc`This session's GC action dice are not set up yet. You spend them to boost NPC rolls and to activate critical hits and errors.`} ${loc`It starts with one die per player character present plus two per point of mission Caliber (p.397).`}</p>
  <label data-tooltip="${esc(playerAttendanceHint())}">${loc`Player characters present`} <input type="number" name="playersPresent" min="0" step="1" value="${players}" required /></label>
- <label>${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" step="1" value="${caliber}" required /></label>
+ <label data-tooltip="${esc(loc`Caliber I to V is how demanding the mission is; it is set on the mission record.`)}">${loc`Mission Caliber`} <input type="number" name="caliber" min="1" max="5" step="1" value="${caliber}" required /></label>
  <p role="status">${loc`Starting dice:`} <strong data-gc-dice-total>${startingGCDice(players, caliber)}</strong></p>`
   });
   if (!input) return null;

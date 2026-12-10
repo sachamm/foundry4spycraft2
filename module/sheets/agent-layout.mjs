@@ -8,7 +8,17 @@ export function updateAgentLayout(element, context, sheet) {
   if (previous && Number.isFinite(current)) sheet._sc2ViewWidths[previous] = current;
   const wanted =
     sheet._sc2ViewWidths[mode] ??
-    (previous ? (mode === "play" ? 640 : 860) : mode === "play" && current === 860 ? 640 : current);
+    // A sheet first opened for building at a width remembered from a Play view (one size is kept per sheet kind)
+    // opens at the building width: at 640 its rail and tabs stack and the steps fall below the fold.
+    (previous
+      ? mode === "play"
+        ? 640
+        : 860
+      : mode === "play" && current === 860
+        ? 640
+        : mode === "edit" && Number.isFinite(current) && current < 760
+          ? 860
+          : current);
   const viewport = element.ownerDocument?.defaultView?.innerWidth;
   if (Number.isFinite(wanted)) {
     const width = Number.isFinite(viewport) ? Math.min(wanted, Math.max(0, viewport - 24)) : wanted;

@@ -1689,6 +1689,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       gameTermsLabel: loc`Game terms`,
       reviewCharismaPicksLabel: loc`Choose Charisma pick losses`,
       pendingPossessions: pendingPossessions(actor).length,
+      // A finished agent with no token on the scene in view: the sheet says how it gets onto the map.
+      offMap:
+        !!globalThis.canvas?.scene && ![...(globalThis.canvas.scene.tokens ?? [])].some(t => t.actorId === actor.id),
       possessionApprovalWaiting: gearApprovalWaiting(actor),
       possessionApprovalLabel: gearApprovalWaiting(actor)
         ? loc`Approval requested`
