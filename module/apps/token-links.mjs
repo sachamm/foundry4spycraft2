@@ -387,4 +387,10 @@ export function installTokenLinks() {
     if (name && userId === game.user?.id)
       actor.token.update({ name }).catch(error => console.warn("Field Agent's Handbook | Token kept its name.", error));
   });
+  // A token in the fight that takes a new name: the tracker and the console show it at once, on every client.
+  Hooks.on("updateToken", (token, changed) => {
+    if (typeof changed?.name !== "string" || !token.combatant) return;
+    ui.combat?.render();
+    Hooks.callAll("spycraft2.relayPending");
+  });
 }

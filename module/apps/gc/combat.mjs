@@ -2244,8 +2244,11 @@ export async function endFight(fight = game.combat) {
       yes: {
         label: loc`Add to mission XP`,
         default: true,
+        // A form that cannot be read is no answer: nothing is added, and nobody is left out of the next offer.
         callback: (event, button) =>
-          [...(button?.form?.querySelectorAll?.('input[name="npc"]:checked') ?? [])].map(input => Number(input.value))
+          button?.form?.querySelectorAll
+            ? [...button.form.querySelectorAll('input[name="npc"]:checked')].map(input => Number(input.value))
+            : null
       },
       no: { label: loc`Not now` },
       rejectClose: false

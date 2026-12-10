@@ -1,6 +1,7 @@
 // Fixes from the second live UI/UX council review (2026-11-22).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { recordedAttackDistance } from "../module/rules/cqb.mjs";
 import { agentTokenDefaults, equipsAsFirstWeapon, npcTokenDefaults } from "../module/rules/creation-defaults.mjs";
 import { buildCreationTrack, buildSetupGuide } from "../module/sheets/agent-ux.mjs";
@@ -896,4 +897,16 @@ test("the console window counts as moved only past two pixels, or when a size st
   assert.equal(placementMoved(opened, { ...opened, left: 300 }), true);
   assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: "auto" }), false);
   assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: 640 }), true);
+});
+
+test("a skill with named focuses keeps the focus choice on the dialog's first view", async () => {
+  const source = await readFile(new URL("../module/apps/skill-dialog-ux.mjs", import.meta.url), "utf8");
+  assert.match(source, /querySelector\('\[name="focus"\]\[list\]'\)/);
+  const template = await readFile(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
+  assert.match(template, /name="focus"[^>]*list="\{\{focusListId\}\}"/);
+});
+
+test("a tool used from the console search keeps the focus", async () => {
+  const source = await readFile(new URL("../module/apps/tool-search.mjs", import.meta.url), "utf8");
+  assert.match(source, /used\.focus\?\.\(\{ preventScroll: true \}\)/);
 });

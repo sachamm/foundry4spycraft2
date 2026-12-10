@@ -101,9 +101,12 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
       state.open[key(section)] = true;
     }
     state.query = "";
+    const used = event.target.closest("button, a, [data-action]");
     setTimeout(() => {
       search.value = "";
       filter();
+      // The tool just used keeps the focus, so a second press of Space or Enter repeats it and not its neighbour.
+      if (used?.isConnected && root.ownerDocument?.activeElement !== used) used.focus?.({ preventScroll: true });
     });
   });
   search.addEventListener("keydown", event => {
