@@ -195,7 +195,9 @@ export function restore(record, doc) {
     app.querySelector(".window-content") ||
     // A card whose pressed step is gone: its next step, so Space presses that and does not fall through to the page.
     (record.messageId
-      ? (usable(app.querySelector("button[data-roll-control].sc2-primary, button[data-roll-control]")) ?? app)
+      ? usable(app.querySelector("button[data-roll-control].sc2-primary")) ||
+        usable(app.querySelector("button[data-roll-control]:not([disabled])")) ||
+        app
       : null);
   if (!target) return;
   if (!target.matches("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;

@@ -906,6 +906,20 @@ test("a skill with named focuses asks for the focus on the dialog's first view",
   const fold = template.indexOf("SPYCRAFT.RollDialog.Skill.FocusSection");
   assert.ok(select > 0 && select < fold);
   assert.match(template, /\{\{#unless focusListId\}\}<label>[^\n]*<input name="focus"/);
+  // A sole focus is the only default, and it is always one of the options, so the list never falls to a first row.
+  const { ownedFocusChoice } = await import("../module/rolls/dialogs/skill.mjs");
+  CONFIG.SPYCRAFT ??= {};
+  const before = CONFIG.SPYCRAFT.focuses;
+  CONFIG.SPYCRAFT.focuses = { ...before, drive: ["A", "B"] };
+  try {
+    for (const owned of [["A"], ["A", "B"], []]) {
+      const choice = ownedFocusChoice({ system: { focusTotals: { drive: owned } } }, "drive");
+      assert.ok(!choice.focusDefault || choice.ownedFocuses.includes(choice.focusDefault));
+      assert.equal(!!choice.focusDefault, owned.length === 1);
+    }
+  } finally {
+    CONFIG.SPYCRAFT.focuses = before;
+  }
 });
 
 test("a renamed token's combatant is prepared again before the tracker is redrawn", async () => {

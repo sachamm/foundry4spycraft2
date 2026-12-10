@@ -113,7 +113,8 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
   submit?.addEventListener("click", () => {
     const gear = root.querySelector('[name="gearStatus"]');
     const section = gear?.closest("details");
-    if (!gear || gear.disabled || gear.value !== "unknown" || section?.dataset.gearOpened !== "1") return;
+    if (!gear || gear.disabled || gear.value !== "unknown" || !section || section.hidden) return;
+    if (section.dataset.gearOpened !== "1") return;
     setTimeout(() => {
       if (!gear.isConnected) return;
       section.open = true;
