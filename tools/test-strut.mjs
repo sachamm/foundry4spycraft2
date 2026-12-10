@@ -152,7 +152,6 @@ test("RAW p.66 Strut requires the chosen ploy, confirmed unarmed/melee threat or
     assert.throws(() => strutGainPlan(s, { ...c, ...patch }, args));
   for (const patch of [{ started: false }, { turn: 1 }, { ownTurnIndex: -1 }, { id: "other" }])
     assert.throws(() => strutGainPlan(s, c, { ...args, combat: { ...combat(), ...patch } }));
-  assert.throws(() => strutGainPlan(s, c, { ...args, nextHalfActionConfirmed: false }));
   assert.equal(strutGainPlan(s, { ...c, threatConfirmed: false, criticalSuccess: true }, args).units, 1);
   assert.equal(
     strutGainPlan(s, { ...c, weaponProficiency: "unarmed", attackContext: null, unarmed: true }, args).units,

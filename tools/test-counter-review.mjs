@@ -9,7 +9,7 @@ import {
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 const spec = { id: "cunningPlan", name: "Cunning Plan", period: "scene", limit: 2, cost: 0 };
 const record = () => ({ epoch: "a", used: "1" });
-test("review requires an explicit confirmed count/reason, preserves over-allowance use history and never invents an unused count", () => {
+test("review requires an explicit count/reason, preserves over-allowance use history and never invents an unused count", () => {
   const uses = { cunningPlan: record() },
     periods = { scene: "a" };
   for (const input of [
@@ -18,12 +18,9 @@ test("review requires an explicit confirmed count/reason, preserves over-allowan
     { used: NaN },
     { used: Infinity },
     { used: "1" },
-    { used: 1, reason: "" },
-    { used: 1, confirmed: false }
+    { used: 1, reason: "" }
   ])
-    assert.throws(() =>
-      resourceCounterReviewPlan(spec, uses, periods, { reason: "Known history", confirmed: true, ...input })
-    );
+    assert.throws(() => resourceCounterReviewPlan(spec, uses, periods, { reason: "Known history", ...input }));
   const plan = resourceCounterReviewPlan(spec, uses, periods, {
     used: 5,
     reason: "Class allowance fell after the uses were spent",
@@ -144,7 +141,7 @@ test("the owning GC can repair a registered source with a private audit receipt;
   const a = new SpycraftActor();
   assert.equal(await a.reviewLimitedUseCounter("cunningPlan"), null);
   for (const used of [null, false, undefined, "", " ", 0.5, -1])
-    await assert.rejects(a.reviewLimitedUseCounter("cunningPlan", { ...input, used }), /GC-confirmed/);
+    await assert.rejects(a.reviewLimitedUseCounter("cunningPlan", { ...input, used }), /current-period use count/);
   assert.deepEqual(a.system.resourceUses.cunningPlan, record());
   await a.reviewLimitedUseCounter("cunningPlan", { ...input, used: "1" });
   assert.deepEqual(a.system.resourceUses.cunningPlan, { epoch: "a", used: 1 });

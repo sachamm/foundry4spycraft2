@@ -29,8 +29,7 @@ registerActorPrompts({
           raw(esc(JSON.stringify(actor.system.resourceUses?.[id]) ?? "missing")),
           raw(`</pre></details>`),
           { number: "used", label: loc`Uses already spent`, min: 0, step: 1, required: true },
-          { text: "reason", label: loc`Reason / source of corrected history`, required: true },
-          { check: "confirmed", label: loc`This is the GC-confirmed count for the current period`, agreed: true }
+          { text: "reason", label: loc`Reason / source of corrected history`, required: true }
         ]
       })
     }),
@@ -47,9 +46,6 @@ registerActorPrompts({
             spec.manualScope && !spec.scopeKey
               ? `<label>${esc(spec.manualScope)} <input name="scope" maxlength="200" required /></label>`
               : ""
-          ),
-          raw(
-            `<label><input data-sc2-agreed name="confirmed" type="checkbox" required /> ${loc`The GC confirms this use and its circumstances were resolved`}</label>`
           ),
           raw(
             actor.type === "npc"
@@ -90,10 +86,8 @@ registerActorPrompts({
       content: `<div class="spycraft2-roll-options"><p>${loc`${round.perRound} per round: take the action below as a ${round.cost} action. Resolve the action itself normally at the table.`}</p><label>${loc`Action`} <select name="action">${round.actions
         .map(a => `<option value="${esc(a)}">${esc(a)}</option>`)
         .join("")}</select></label>${
-        round.advantage
-          ? `<label><input data-sc2-agreed type="checkbox" name="advantageConfirmed" /> ${loc`The GC confirms your side has a 2-to-1 or greater advantage`}</label>`
-          : ""
-      }<label>${loc`Target and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now`}</label></div>`
+        round.advantage ? `<p>${loc`Needs your side to outnumber the opposition 2 to 1 or more.`}</p>` : ""
+      }<label>${loc`Target and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label></div>`
     }),
   "abilities.useFeatFreeAction2": (actor, { source, esc }) =>
     systemDialog.input({
@@ -115,16 +109,12 @@ registerActorPrompts({
               ? `<label>${loc`Action`} <select name="action">${Object.entries(QUICK_DRAW_ACTIONS)
                   .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
                   .join("")}</select></label>`
-              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input data-sc2-agreed type="checkbox" name="purelyMentalConfirmed" /> ${loc`GC confirms this is purely mental`}</label>`
+              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input type="checkbox" name="purelyMentalConfirmed" /> ${loc`This action is purely mental`}</label>`
           ),
           raw(
             `<label>${loc`Action, weapons and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label>`
           ),
-          {
-            check: "confirmed",
-            label: loc`GC confirms this action is otherwise legal now; resolve its checks, movement, gear and ammunition changes at the table`,
-            agreed: true
-          }
+          { note: loc`Resolve the action's checks, movement, gear and ammunition at the table.` }
         ]
       })
     }),
@@ -357,19 +347,14 @@ registerActorPrompts({
         raw(
           `<label>${loc`Cause`} <select name="cause"><option value="attack">${loc`Attack`}</option><option value="fall">${loc`Falling damage`}</option><option value="explosion">${loc`Explosive damage`}</option><option value="other">${loc`Other wound loss`}</option></select></label>`
         ),
-        { check: "opponentAttack", label: loc`Attack: made by an opponent` },
-        {
-          check: "confirmed",
-          label: loc`The GC confirms this single event and final wound loss have not already been applied`,
-          agreed: true
-        }
+        { check: "opponentAttack", label: loc`Attack: made by an opponent` }
       ])
     }),
   "abilities.useStrut": actor =>
     systemDialog.input({
       window: { title: loc`Strut — next half action` },
       rejectClose: false,
-      content: `<p>${loc`Gain one default-type bonus action die, improved by Fortune Favors the Bold if applicable. Unspent dice expire at combat end, without award XP.`}</p><label><input data-sc2-agreed type="checkbox" name="nextHalfActionConfirmed" /> ${loc`The GC confirms that my next half action after this attack was spent posturing`}</label>`
+      content: `<p>${loc`Gain one default-type bonus action die, improved by Fortune Favors the Bold if applicable. Unspent dice expire at combat end, without award XP.`}</p><p>${loc`Use this once your next half action after the attack was spent posturing.`}</p>`
     }),
   "abilities.activateMasterPlan": (actor, { initial }) =>
     systemDialog.input({
@@ -378,8 +363,7 @@ registerActorPrompts({
       content: fieldsMarkup([
         {
           note: loc`Gain ${initial.units} bonus d${initial.die} ${countNoun(initial.units, loc`action die`, loc`action dice`)} as a free action, once a mission. Unused dice expire at the scene's end. Your Intelligence modifier (${initial.intelligenceModifier}) is fixed when granted.`
-        },
-        { check: "freeActionConfirmed", label: loc`The GC confirms this free action may be taken now`, agreed: true }
+        }
       ])
     }),
   "abilities.summonClassAssistants": (actor, { source, esc }) =>
@@ -400,7 +384,6 @@ registerActorPrompts({
             check: "nonCombatConfirmed",
             label: loc`The requested help is non-combat work within their skills/equipment`
           },
-          { check: "gcHelpApproved", label: loc`The GC approved this assistance`, agreed: true },
           raw(
             source.kitGrade
               ? `<p>${loc`For required-kit skill checks while helping, these standard NPCs are assumed to possess one appropriate grade I kit.`}</p>`
@@ -434,8 +417,7 @@ registerActorPrompts({
             police
               ? `<label>${loc`Officer maximum vitality`} <input name="maxVitality" type="number" min="1" step="1" value="1" /></label><label>${loc`Total vitality lost by that officer`} <input name="vitalityLost" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost by that officer`} <input name="woundsLost" type="number" min="0" step="1" value="0" /></label>`
               : ""
-          ),
-          { check: "confirmed", label: loc`The GC confirmed at least one member met this condition`, agreed: true }
+          )
         ]
       })
     }),

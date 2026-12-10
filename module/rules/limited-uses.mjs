@@ -715,7 +715,7 @@ export function rerollEligibility(spec, check, { failed = false, criticalFailure
 }
 
 /** An explicit GC correction of malformed history, never an automatic refill. */
-export function resourceCounterReviewPlan(spec, uses, periods, { used, reason = "", confirmed = false } = {}) {
+export function resourceCounterReviewPlan(spec, uses, periods, { used, reason = "" } = {}) {
   if (!spec || !Number.isSafeInteger(spec.limit) || spec.limit < 0)
     throw new Refusal(loc`Correct this ability’s source/limit before reviewing its use count.`);
   const status = resourceStatus(spec, uses, periods);
@@ -723,8 +723,8 @@ export function resourceCounterReviewPlan(spec, uses, periods, { used, reason = 
     throw new Refusal(loc`Choose a saved target or task counter before correcting its count.`);
   if (!status.counterReview && !spec.manualReviewable)
     throw new Refusal(loc`This saved counter no longer needs review.`);
-  if (!confirmed || !Number.isSafeInteger(used) || used < 0 || !String(reason).trim())
-    throw new Refusal(loc`Enter the GC-confirmed current-period use count and a reason.`);
+  if (!Number.isSafeInteger(used) || used < 0 || !String(reason).trim())
+    throw new Refusal(loc`Enter the current-period use count and a reason.`);
   return {
     record: useRecord(spec, uses?.[spec.id], status, used),
     previous: structuredClone(uses?.[spec.id]),

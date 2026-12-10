@@ -46,7 +46,7 @@ export function recordedWoundEvent(record, { actorUuid, eventRef, loss, cause, o
 /** p.81: one grant per actual eligible wound-loss event, bounded by starting dice per session. */
 export function adrenalineWoundPlan(
   system,
-  { eventRef, loss, cause, opponentAttack = false, confirmed = false },
+  { eventRef, loss, cause, opponentAttack = false },
   { actorUuid, id, careerDie, periods = system.usagePeriods, status } = {}
 ) {
   const source = adrenalineSource(system),
@@ -54,13 +54,12 @@ export function adrenalineWoundPlan(
     before = system.wounds?.value;
   if (!source) throw new Refusal(loc`This character does not have the Stuntman Adrenaline Junkie core ability.`);
   if (
-    confirmed !== true ||
     !["attack", "fall", "explosion", "other"].includes(cause) ||
     typeof opponentAttack !== "boolean" ||
     !Number.isSafeInteger(loss) ||
     loss < 1
   )
-    throw new Refusal(loc`Confirm one event and its final positive whole wound loss after defenses.`);
+    throw new Refusal(loc`Enter one event and its final positive whole wound loss after defenses.`);
   if (!Number.isSafeInteger(before) || !Number.isSafeInteger(before - loss))
     throw new Refusal(loc`Review the character’s wound balance.`);
   const session = String(periods?.session ?? "initial");
