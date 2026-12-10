@@ -400,15 +400,10 @@ test("a GC-confirmed unrecorded object receives the same attack-bound bonus with
     /target/
   );
 });
-test("manual target name, confirmation and conflicting Cleave classifications are guarded before rolling", async () => {
+test("manual target name and conflicting Cleave classifications are guarded before rolling", async () => {
   const a = make(),
     w = { ...a.items[0].system, id: a.items[0].id };
-  for (const input of [
-    { targetName: "", targetConfirmed: true },
-    { targetName: "Door", targetConfirmed: false },
-    { targetName: "Door", targetConfirmed: "true" },
-    { targetName: "x".repeat(201), targetConfirmed: true }
-  ])
+  for (const input of [{ targetName: "" }, { targetName: "x".repeat(201) }])
     assert.throws(() => plan(a.system, w, { penalty: 2, ...input }), /target/);
   const p = a.weaponAttack(a.items[0], {
     attackAction: "standard",

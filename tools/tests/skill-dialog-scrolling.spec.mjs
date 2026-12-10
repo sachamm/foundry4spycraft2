@@ -3599,8 +3599,7 @@ test("Bullseye quick ranged declaration keeps its exact one-shot confirmation an
     await page.locator("[name=attackAction]").selectOption("standard");
     await page.locator("[name=bullseyePenalty]").fill("3");
     expect(await page.locator("[name=bullseyePenalty]").getAttribute("max")).toBe("4");
-    await page.locator("[name=bullseyeSingleShotConfirmed]").scrollIntoViewIfNeeded();
-    await page.locator("[name=bullseyeSingleShotConfirmed]").check();
+    await expect(page.locator("[name=bullseyeSingleShotConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -3741,7 +3740,7 @@ test("Hack full-action quick melee declaration keeps its feat-trick and named-ta
     await render(page, 768);
     await page.locator("[name=attackAction]").selectOption("standard");
     await page.locator("[name=meleeTrick]").selectOption("hack");
-    for (const key of ["meleeTrickFullActionConfirmed", "meleeTrickOnlyConfirmed", "meleeTrickTargetConfirmed"]) {
+    for (const key of ["meleeTrickOnlyConfirmed"]) {
       await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${key}]`).check();
     }
@@ -3859,7 +3858,7 @@ test("Crush quick melee declaration offers the earned hammer trick and keeps con
     await page.locator("[name=meleeTrick]").selectOption("crush");
     await expect(page.locator("[name=meleeTrick] option[value=hack]")).toHaveCount(0);
     await expect(page.locator("[name=meleeTrick]")).toContainText("Crush! — hammer, +2 attack, +5 damage");
-    for (const key of ["meleeTrickFullActionConfirmed", "meleeTrickOnlyConfirmed"]) {
+    for (const key of ["meleeTrickOnlyConfirmed"]) {
       await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${key}]`).check();
     }
@@ -3889,7 +3888,7 @@ test("Chop quick melee declaration offers the earned hammer trick and keeps conf
     await page.locator("[name=meleeTrick]").selectOption("chop");
     await expect(page.locator("[name=meleeTrick] option[value=hack]")).toHaveCount(0);
     await expect(page.locator("[name=meleeTrick]")).toContainText("Chop! — axe, +3 attack, +3 damage, takedown");
-    for (const key of ["meleeTrickFullActionConfirmed", "meleeTrickOnlyConfirmed"]) {
+    for (const key of ["meleeTrickOnlyConfirmed"]) {
       await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${key}]`).check();
     }
@@ -4756,12 +4755,7 @@ for (const height of [768, 1000])
         await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
         await page.locator(`[name=${key}]`).fill(value);
       }
-      for (const key of [
-        "meleeTrickFullActionConfirmed",
-        "meleeTrickOnlyConfirmed",
-        "spearChargeRouteConfirmed",
-        "spearChargeMovementCompleted"
-      ]) {
+      for (const key of ["meleeTrickOnlyConfirmed", "spearChargeMovementCompleted"]) {
         await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
         await page.locator(`[name=${key}]`).check();
       }
@@ -4838,7 +4832,7 @@ for (const height of [768, 1000])
       await page.locator("[name=attackAction]").selectOption("standard");
       await page.locator("[name=meleeTrick]").selectOption("fend");
       await expect(page.locator("[name=meleeTrick]")).toContainText("optional 5 ft move after hit or miss");
-      await expect(page.locator("[name=meleeTrickFullActionConfirmed]")).not.toBeChecked();
+      await expect(page.locator("[name=meleeTrickFullActionConfirmed]")).toHaveCount(0);
       await page.locator("[name=meleeTrickOnlyConfirmed]").scrollIntoViewIfNeeded();
       await page.locator("[name=meleeTrickOnlyConfirmed]").check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
