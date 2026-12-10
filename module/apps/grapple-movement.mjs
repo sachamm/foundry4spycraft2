@@ -613,6 +613,9 @@ export async function grappleMoveOnMap(message, key) {
 /** A drag of the armed lead token: onto a highlighted square it makes the grapple movement, elsewhere it is refused. */
 export function grappleDragIntercept(token, movement) {
   if (!armed || armed.kind === "throw" || token.uuid !== armed.lead.uuid) return undefined;
+  // Only the user's own drag or keyboard move: scripted updates (a relayed grapple move, other system repositions)
+  // pass through untouched.
+  if (!["dragging", "keyboard"].includes(movement.method)) return undefined;
   const to = movement.destination ?? {};
   const option = armed.options.find(o => o.lead.x === to.x && o.lead.y === to.y);
   if (!option) {

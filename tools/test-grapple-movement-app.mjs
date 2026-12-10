@@ -123,7 +123,8 @@ const {
   grappleMovementContributor,
   armGrappleMove,
   disarmGrappleMove,
-  grappleMoveOnMap
+  grappleMoveOnMap,
+  grappleDragIntercept
 } = await import("../module/apps/grapple-movement.mjs");
 const { handleRelay, askGC } = await import("../module/apps/gc-relay.mjs");
 
@@ -606,5 +607,38 @@ test("buttons and relay requests follow the character who moves, not the card's 
   } finally {
     game.user = prevUser;
     globalThis.fromUuidSync = prevSync;
+  }
+});
+
+test("while squares are shown, only the user's own drag of the lead token is intercepted, never a scripted update", async () => {
+  const prevUser = game.user;
+  const prevAdd = globalThis.addEventListener;
+  globalThis.addEventListener = () => {};
+  try {
+    game.user = { id: "gm", isGM: true, name: "GC", can: () => true };
+    const actor = makeActor("Actor.p15", "Skylark");
+    const t = makeToken("s15", "tp15", actor, 600, 500);
+    canvas.scene = makeScene("s15", [t]);
+    const msg = makeMessage("m15", {
+      actorUuid: actor.uuid,
+      checkKind: "grappleBenefits",
+      grappleBenefits: {
+        version: 1,
+        winnerUuid: actor.uuid,
+        loserUuid: "Actor.other",
+        winnerTokenUuid: t.uuid,
+        benefits: ["escape"],
+        eligibility: [{ heldTarget: false, pinnedTarget: false }]
+      }
+    });
+    assert.ok((await armGrappleMove(msg, "benefit-0")).length > 0);
+    // A relayed or scripted update of the same token is left alone.
+    assert.equal(grappleDragIntercept(t, { method: "api", destination: { x: 900, y: 900 } }), undefined);
+    // The user's drag off the highlighted squares is refused.
+    assert.equal(grappleDragIntercept(t, { method: "dragging", destination: { x: 1500, y: 1300 } }), false);
+  } finally {
+    disarmGrappleMove();
+    game.user = prevUser;
+    globalThis.addEventListener = prevAdd;
   }
 });
