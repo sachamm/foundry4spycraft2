@@ -41,11 +41,8 @@ export function takedownRollRoot(m, kind) {
   }
   throw new Refusal(loc`The original takedown source is missing or cyclic.`);
 }
-export function takedownDC({ preDRDamage, netDamage, woundsLost, confirmed, targetConfirmed } = {}) {
-  if (confirmed !== true || targetConfirmed !== true || typeof woundsLost !== "boolean")
-    throw new Refusal(
-      loc`The GC must confirm this character, applied damage before/after DR and whether the attack lost any wounds.`
-    );
+export function takedownDC({ preDRDamage, netDamage, woundsLost } = {}) {
+  if (typeof woundsLost !== "boolean") throw new Refusal(loc`Choose whether the attack lost any wounds.`);
   if (
     !Number.isSafeInteger(preDRDamage) ||
     preDRDamage < 1 ||
@@ -69,11 +66,8 @@ function sourceEvidence(c) {
   });
 }
 /** Reviewed application facts bind actual finished receipts; this does not apply health damage. */
-export function takedownSource(
-  actor,
-  { attackUuid, damageUuid, preDRDamage, netDamage, woundsLost, confirmed, targetConfirmed } = {}
-) {
-  const dc = takedownDC({ preDRDamage, netDamage, woundsLost, confirmed, targetConfirmed }),
+export function takedownSource(actor, { attackUuid, damageUuid, preDRDamage, netDamage, woundsLost } = {}) {
+  const dc = takedownDC({ preDRDamage, netDamage, woundsLost }),
     attack = takedownMessage(attackUuid),
     damage = takedownMessage(damageUuid),
     a = attack?.flags?.spycraft2,

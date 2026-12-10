@@ -3949,7 +3949,8 @@ test("Takedown declaration keeps applied-damage, wound-loss and GC target contro
     await page.locator("[name=attackUuid]").selectOption(attack.uuid);
     await page.locator("[name=damageUuid]").selectOption(damage.uuid);
     for (const key of ["preDRDamage", "netDamage"]) await page.locator("[name=" + key + "]").fill("6");
-    for (const key of ["woundsLost", "targetConfirmed", "confirmed"]) {
+    for (const key of ["targetConfirmed", "confirmed"]) await expect(page.locator("[name=" + key + "]")).toHaveCount(0);
+    for (const key of ["woundsLost"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
@@ -3964,7 +3965,7 @@ test("Takedown declaration keeps applied-damage, wound-loss and GC target contro
   }
 });
 
-test("Takedown interrupted save and outcome reviews use readable labels with confirmation reachable at768px", async ({
+test("Takedown interrupted save and outcome reviews use readable labels with the confirm button reachable at768px", async ({
   page
 }) => {
   const previous = content,
@@ -4020,8 +4021,7 @@ test("Takedown interrupted save and outcome reviews use readable labels with con
     await expect(page.locator("[name=operation]")).not.toContainText("event1");
     await page.locator("[name=operation]").selectOption("outcome|" + save.uuid);
     await page.locator("[name=resolution]").selectOption("alreadyApplied");
-    await page.locator("[name=confirmed]").scrollIntoViewIfNeeded();
-    await page.locator("[name=confirmed]").check();
+    await expect(page.locator("[name=confirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -5089,10 +5089,8 @@ for (const height of [768, 1000])
       await expect(page.locator("body")).toContainText("take the Standard Move");
       await page.locator("[name=operation]").selectOption("movedBeyond");
       await page.locator("[name=separationFeet]").fill("10");
-      for (const key of ["holderMovedConfirmed", "confirmed"]) {
-        await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-        await page.locator("[name=" + key + "]").check();
-      }
+      for (const key of ["holderMovedConfirmed", "confirmed"])
+        await expect(page.locator("[name=" + key + "]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);

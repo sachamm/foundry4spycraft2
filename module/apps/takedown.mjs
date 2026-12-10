@@ -151,8 +151,8 @@ export async function rollTakedown(actor, input = {}) {
     active.delete(key(actor, proof.eventId));
   }
 }
-export async function reviewTakedownSave(actor, { eventId, confirmed = false } = {}) {
-  if (!actor.isOwner || game.user.isGM !== true || confirmed !== true)
+export async function reviewTakedownSave(actor, { eventId } = {}) {
+  if (!actor.isOwner || game.user.isGM !== true)
     throw Error(
       loc`The owning GC must review the interrupted takedown save and check every client for a posted result.`
     );
@@ -271,13 +271,8 @@ async function settleTakedownWork(actor, message) {
     { messages: [message] }
   );
 }
-export async function reviewTakedownOutcome(actor, message, { confirmed = false, resolution } = {}) {
-  if (
-    !actor.isOwner ||
-    game.user.isGM !== true ||
-    confirmed !== true ||
-    !["alreadyApplied", "applyPending"].includes(resolution)
-  )
+export async function reviewTakedownOutcome(actor, message, { resolution } = {}) {
+  if (!actor.isOwner || game.user.isGM !== true || !["alreadyApplied", "applyPending"].includes(resolution))
     throw Error(
       loc`The owning GC must review the interrupted outcome and choose whether it was already applied or still needs its condition.`
     );
@@ -401,22 +396,12 @@ export async function manageTakedown(actor, input = {}) {
           { number: "preDRDamage", label: loc`Damage sustained before DR`, min: 1, step: 1 },
           { number: "netDamage", label: loc`Net damage actually suffered after defenses`, min: 1, step: 1 },
           { check: "woundsLost", label: loc`This attack lost at least one wound point (+10 DC)` },
-          {
-            check: "targetConfirmed",
-            label: loc`The GC confirms this character was the target and this damage belongs to the selected attack`,
-            agreed: true
-          },
           raw(`</details>`)
         ]) +
         (game.user.isGM
           ? `<label>${loc`For an interrupted condition outcome`} <select name="resolution"><option value="alreadyApplied">${loc`It was already applied; complete its record without refreshing the condition`}</option><option value="applyPending">${loc`It was not applied; apply the pending failed-save condition now`}</option></select></label>`
           : "") +
         fieldsMarkup([
-          {
-            check: "confirmed",
-            label: loc`The GC reviewed the event and outcome; new-save amounts already include other modifiers and wounds lost. For recovery, no one is still rolling the save.`,
-            agreed: true
-          },
           {
             note: loc`An existing save uses its chat result for boosts and replacements. Settle and confirm it before applying the outcome; this deals no damage and spends no action.`
           },
@@ -425,16 +410,14 @@ export async function manageTakedown(actor, input = {}) {
     });
     if (!input) return null;
   }
-  if (typeof input.operation !== "string" || input.confirmed !== true)
-    throw Error(loc`Confirm the takedown event or interrupted outcome with the GC.`);
+  if (typeof input.operation !== "string") throw Error(loc`Choose a listed takedown operation.`);
   if (input.operation === "new")
     return rollTakedown(actor, { ...input, preDRDamage: whole(input.preDRDamage), netDamage: whole(input.netDamage) });
   const [kind, id] = input.operation.split("|");
   if (!id) throw Error(loc`Choose a listed takedown operation.`);
-  if (kind === "recover") return reviewTakedownSave(actor, { eventId: id, confirmed: true });
+  if (kind === "recover") return reviewTakedownSave(actor, { eventId: id });
   if (kind === "settle") return settleTakedown(actor, takedownMessage(id));
-  if (kind === "outcome")
-    return reviewTakedownOutcome(actor, takedownMessage(id), { confirmed: true, resolution: input.resolution });
+  if (kind === "outcome") return reviewTakedownOutcome(actor, takedownMessage(id), { resolution: input.resolution });
   if (kind === "existing") {
     const save = takedownMessage(id),
       r = takedownRows(actor).find(r => r.proof.eventId === save?.flags?.spycraft2?.takedown?.eventId);

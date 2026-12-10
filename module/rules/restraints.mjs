@@ -115,11 +115,7 @@ export function getRestraintReleaseReview(actor) {
       ? stored
       : (local ?? stored ?? {});
 }
-export function restraintReleasePlan(
-  actor,
-  message,
-  { benefit = "", opponentCriticalFailureConfirmed = false, confirmed = false } = {}
-) {
+export function restraintReleasePlan(actor, message, { benefit = "", opponentCriticalFailureConfirmed = false } = {}) {
   const check = message.flags?.spycraft2,
     source = check?.restraintEscape?.sourceSnapshot,
     current = restraintSourceSnapshot(actor);
@@ -138,8 +134,7 @@ export function restraintReleasePlan(
     check.successConfirmed !== true ||
     check.criticalFailure ||
     check.superseded ||
-    check.restraintEscape?.kind !== "opposedGrapple" ||
-    confirmed !== true
+    check.restraintEscape?.kind !== "opposedGrapple"
   )
     throw new Refusal(loc`Finish and confirm the successful opposed Grapple check before applying its benefit.`);
   if (source?.sources?.length > 1 && check.restraintEscape.sourceScopeConfirmed !== true)
