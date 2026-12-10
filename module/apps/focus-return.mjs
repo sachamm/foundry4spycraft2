@@ -187,19 +187,20 @@ export function restore(record, doc) {
     return safe.focus({ preventScroll: true });
   }
   // A copy that is now off (End turn once the turn has passed) cannot hold the focus: the next candidate takes it.
+  const inChecklist = !!record.element?.closest?.(".gc-checklist, .gc-checklist-next");
   const target =
     (record.summary &&
       usable([...app.querySelectorAll("summary")].find(summary => summary.textContent.trim() === record.summary))) ||
-    // A first-session step that is now done: the step that took its place, so the list is walked with Enter alone
-    // (before a same-named button elsewhere in the console).
-    // A step still waiting in the list (its dialog was closed with nothing done) keeps the focus itself.
-    (record.element?.closest?.(".gc-checklist, .gc-checklist-next") &&
-    !usable(
-      [...(record.exact ? app.querySelectorAll(record.exact) : [])].find(copy =>
-        copy.closest(".gc-checklist, .gc-checklist-next")
-      )
-    )
+    // A first-session step: its own copy while it still waits in the list (its dialog was closed with nothing done),
+    // else the step that took its place, so the list is walked with Enter alone. Both come before a same-named button
+    // elsewhere in the console.
+    (inChecklist
       ? usable(
+          [...(record.exact ? app.querySelectorAll(record.exact) : [])].find(copy =>
+            copy.closest(".gc-checklist, .gc-checklist-next")
+          )
+        ) ||
+        usable(
           app.querySelector('.gc-checklist li[aria-current="step"] button, .gc-checklist-next button:not([disabled])')
         )
       : null) ||
