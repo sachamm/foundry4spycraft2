@@ -349,6 +349,12 @@ export function unlinkedRename(token, changed) {
   return token.actor && token.actor.name !== changed.name ? changed.name : null;
 }
 
+/** The name a placed copy's token takes when that copy is renamed on its sheet; null when nothing changes. */
+export function tokenActorRename(actor, changed) {
+  if (typeof changed?.name !== "string" || !changed.name || !actor?.isToken) return null;
+  return actor.token && actor.token.name !== changed.name ? changed.name : null;
+}
+
 /** Register the setting and hooks. Call during `init`. */
 export function installTokenLinks() {
   game.settings.register(SYSTEM, DISMISSED_SETTING, { scope: "world", config: false, type: Object, default: {} });
@@ -373,5 +379,12 @@ export function installTokenLinks() {
       token.actor
         .update({ name })
         .catch(error => console.warn("Field Agent's Handbook | Token actor kept its name.", error));
+  });
+  // And the other way: a placed copy renamed on its sheet renames its token, so the map, the tracker and the console
+  // show the new name too.
+  Hooks.on("updateActor", (actor, changed, _options, userId) => {
+    const name = tokenActorRename(actor, changed);
+    if (name && userId === game.user?.id)
+      actor.token.update({ name }).catch(error => console.warn("Field Agent's Handbook | Token kept its name.", error));
   });
 }

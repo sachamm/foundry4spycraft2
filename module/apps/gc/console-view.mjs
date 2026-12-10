@@ -41,6 +41,14 @@ export function consoleWindowPosition(
   };
 }
 
+/** Whether a window's place or size differs from where it opened; a size that is not a number ("auto") is compared as is. */
+export function placementMoved(opened, now) {
+  return ["left", "top", "width", "height"].some(key => {
+    const gap = Math.abs(Number(now[key]) - Number(opened[key]));
+    return !Number.isFinite(gap) ? now[key] !== opened[key] : gap > 2;
+  });
+}
+
 /** Keep unavailable actions reachable and explain them beside their row, without allowing their handler to run. */
 export function explainUnavailableControls(root, notify = reason => globalThis.ui?.notifications?.info?.(reason)) {
   for (const note of root?.querySelectorAll?.(".gc-unavailable-reason") ?? []) note.remove();

@@ -9,12 +9,13 @@ export const needsGear = check => /\bGear Only\b/.test(check?.tags ?? "");
 
 export function orderSkillChecks(checks = []) {
   // An answer to someone else's action (resisting a Feint) needs that action named, so it never comes first.
-  // A combat action made with a conveyance is a special use: it follows the skill's ordinary checks, geared or not.
+  // Separate tiers, so no mode or gear need can lift one tier over the next: a skill's ordinary checks, then a combat
+  // action made with a conveyance (a special use), then answers to someone else's action.
   const rank = check =>
-    (MODE_RANK[check.mode] ?? 0) +
-    (needsGear(check) ? 4 : 0) +
-    (check.operatorKind ? 5 : 0) +
-    (check.role === "defender" ? 8 : 0);
+    (check.role === "defender" ? 64 : 0) +
+    (check.operatorKind ? 32 : 0) +
+    (needsGear(check) ? 16 : 0) +
+    (MODE_RANK[check.mode] ?? 0);
   return checks
     .map((check, index) => ({ check, index }))
     .sort((a, b) => rank(a.check) - rank(b.check) || a.index - b.index)

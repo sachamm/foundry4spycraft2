@@ -43,6 +43,7 @@ import {
   pinConsoleTurnBar,
   explainUnavailableControls,
   consoleWindowPosition,
+  placementMoved,
   consoleView,
   consoleSections,
   effectLabel,
@@ -622,11 +623,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
     super._onPosition?.(position);
     if (!this.isPopout || !game.user?.isGM) return;
     clearTimeout(this._positionTimer);
-    this._positionTimer = setTimeout(() => {
-      const { left, top, width, height } = this.position ?? {};
-      if (Number.isFinite(left) && Number.isFinite(top))
-        game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height }).catch(() => null);
-    }, 400);
+    this._positionTimer = setTimeout(() => rememberPlacement(this), 400);
   }
 
   /**
@@ -1299,8 +1296,9 @@ export function registerGCConsoleTab() {
     });
   Hooks.on("closeGCConsole", app => {
     if (!app?.isPopout || !app.position) return;
-    const { left, top, width, height } = app.position;
-    game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height }).catch(() => null);
+    // The close can come before the pending save of a last move.
+    clearTimeout(app._positionTimer);
+    rememberPlacement(app);
   });
   CONFIG.ui.gc = GCConsole;
   const Sidebar = CONFIG.ui.sidebar;
@@ -1322,6 +1320,21 @@ function focusOpenedConsole(app) {
 }
 
 /**
+ * Remember where the GC put the console window. Only a window moved or sized since it opened is remembered, marked as
+ * placed: one left where it opened keeps following the default, which stays clear of the sidebar and the chat column.
+ */
+function rememberPlacement(app) {
+  const opened = app?._sc2OpenedAt,
+    now = app?.position;
+  if (!opened || !now || !Number.isFinite(now.left) || !Number.isFinite(now.top)) return;
+  // Once a place has been saved during this opening, later moves update it, a move back to the start included.
+  if (!app._sc2Placed && !placementMoved(opened, now)) return;
+  app._sc2Placed = true;
+  const { left, top, width, height } = now;
+  game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height, placed: true }).catch(() => null);
+}
+
+/**
  * Open the console. By default it opens in its own window, so the chat log, where the cards are resolved, stays in
  * the sidebar beside it; the "GC Console in its own window" setting turns that off. The sidebar tab still works.
  */
@@ -1333,9 +1346,11 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
     const opened = !instance.popout?.rendered;
     const popout = (await instance.renderPopout()) ?? instance.popout;
     // A fresh window goes where this GC last left it.
-    const kept = readSetting("gcConsolePosition", {});
+    // A place saved before only moved windows were remembered is not the GC's choice: the default is used.
+    const saved = readSetting("gcConsolePosition", {}) ?? {};
+    const kept = saved.placed === true ? saved : {};
     const view = popout?.element?.ownerDocument?.defaultView ?? globalThis.window;
-    if (opened && view)
+    if (opened && view) {
       popout?.setPosition?.(
         consoleWindowPosition(
           { width: view.innerWidth, height: view.innerHeight },
@@ -1348,6 +1363,12 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
             .reduce((left, box) => Math.min(left, box.left), Infinity)
         )
       );
+      const { left, top, width, height } = popout?.position ?? {};
+      if (popout) {
+        popout._sc2OpenedAt = { left, top, width, height };
+        popout._sc2Placed = false;
+      }
+    }
     // A minimised window is opened out again, not just raised as its title bar.
     if (popout?.minimized) await popout.maximize?.();
     popout?.bringToFront?.();

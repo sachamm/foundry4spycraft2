@@ -358,12 +358,36 @@ const fieldSections = {
 const pressuredTask = actor =>
   Object.values(actor.system.analysisTasks ?? {}).some(t => t.pressured && t.status === "active");
 
+/**
+ * Skills whose focus is a field of its own (a vehicle type, a science), not the check's name: a blank focus counts as
+ * one the agent lacks and halves the ranks. The agent's focuses are offered there; a sole focus is filled in, and with
+ * several the player names the one in use.
+ */
+export function ownedFocusChoice(actor, key) {
+  const namedFocuses = key === "profession" || Array.isArray(globalThis.CONFIG?.SPYCRAFT?.focuses?.[key]);
+  const stored = actor?.system?.focusTotals?.[key] ?? actor?.system?.focuses?.[key] ?? [];
+  const ownedFocuses = namedFocuses
+    ? (Array.isArray(stored) ? stored : Object.keys(stored ?? {}))
+        .map(focus => String(focus?.name ?? focus ?? "").trim())
+        .filter(Boolean)
+    : [];
+  return {
+    ownedFocuses,
+    focusListId: ownedFocuses.length ? `sc2-owned-focuses-${Math.random().toString(36).slice(2, 8)}` : "",
+    focusDefault: ownedFocuses.length === 1 ? ownedFocuses[0] : ""
+  };
+}
+
 /** What the template shows, from the acting character, the check and the roll's values so far. */
 export function skillDialogContext(context) {
   const { actor, key, choices = "", abilities = "", restraintRollSource = { sources: [] } } = context;
   const sources = key === "athletics" ? (restraintRollSource?.sources ?? []) : [];
   const taskPressure = key === "resolve" && pressuredTask(actor);
+  const { ownedFocuses, focusListId, focusDefault } = ownedFocusChoice(actor, key);
   return {
+    ownedFocuses,
+    focusListId,
+    focusDefault,
     ...Object.fromEntries(Object.entries(fieldSections).map(([name, render]) => [name, render(context)])),
     choices,
     abilities,

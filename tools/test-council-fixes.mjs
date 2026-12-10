@@ -817,3 +817,83 @@ test("a conveyance combat action is offered after the skill's ordinary checks", 
     ["maneuver", "conveyance-bull-rush"]
   );
 });
+
+test("check order keeps its tiers whatever the mode: ordinary, conveyance action, then answers", () => {
+  const ordered = orderSkillChecks([
+    { id: "answer", mode: "Active", tags: "", role: "defender" },
+    { id: "ram", mode: "Active", tags: "", operatorKind: "vehicle" },
+    { id: "secret-geared", mode: "Secret", tags: "Gear Only" },
+    { id: "plain", mode: "Active", tags: "" }
+  ]);
+  assert.deepEqual(
+    ordered.map(check => check.id),
+    ["plain", "secret-geared", "ram", "answer"]
+  );
+});
+
+test("the XP offer after a fight lists hostile NPC types not yet recorded, once each", async () => {
+  const { unrecordedOpposition } = await import("../module/apps/gc/combat.mjs");
+  const npc = (uuid, disposition, extra = {}) => ({
+    actor: { type: "npc", uuid, ...extra },
+    token: { disposition }
+  });
+  const fight = {
+    combatants: [
+      npc("Actor.guard", -1),
+      npc("Actor.guard", -1),
+      npc("Actor.ally", 1),
+      npc("Actor.bystander", 0),
+      npc("Actor.mole", -2),
+      npc("Actor.listed", -1),
+      npc("Actor.skipped", -1),
+      { actor: { type: "agent", uuid: "Actor.agent" }, token: { disposition: 1 } }
+    ]
+  };
+  const options = {
+    mission: { active: true },
+    recorded: actor => actor.uuid === "Actor.listed",
+    skipped: new Set(["Actor.skipped"])
+  };
+  assert.deepEqual(
+    unrecordedOpposition(fight, options).map(actor => actor.uuid),
+    ["Actor.guard", "Actor.mole"]
+  );
+  assert.deepEqual(unrecordedOpposition(fight, { ...options, mission: { active: false } }), []);
+});
+
+test("a placed copy renamed on its sheet renames its token, and only then", async () => {
+  const { tokenActorRename } = await import("../module/apps/token-links.mjs");
+  const copy = { isToken: true, token: { name: "Police Officer" } };
+  assert.equal(tokenActorRename(copy, { name: "Sergeant Okoro" }), "Sergeant Okoro");
+  assert.equal(tokenActorRename(copy, { name: "Police Officer" }), null);
+  assert.equal(tokenActorRename({ isToken: false }, { name: "Sergeant Okoro" }), null);
+  assert.equal(tokenActorRename(copy, { system: {} }), null);
+});
+
+test("a named-focus skill fills in a sole owned focus and only lists several", async () => {
+  const { ownedFocusChoice } = await import("../module/rolls/dialogs/skill.mjs");
+  const before = globalThis.CONFIG;
+  globalThis.CONFIG = { ...(before ?? {}), SPYCRAFT: { ...(before?.SPYCRAFT ?? {}), focuses: { drive: ["A", "B"] } } };
+  try {
+    const actor = focuses => ({ system: { focuses: { drive: focuses } } });
+    const one = ownedFocusChoice(actor(["Standard Ground Vehicles"]), "drive");
+    assert.equal(one.focusDefault, "Standard Ground Vehicles");
+    const two = ownedFocusChoice(actor(["Standard Ground Vehicles", "Watercraft"]), "drive");
+    assert.equal(two.focusDefault, "");
+    assert.deepEqual(two.ownedFocuses, ["Standard Ground Vehicles", "Watercraft"]);
+    assert.ok(two.focusListId);
+    const other = ownedFocusChoice(actor(["x"]), "notice");
+    assert.equal(other.focusListId, "");
+  } finally {
+    globalThis.CONFIG = before;
+  }
+});
+
+test("the console window counts as moved only past two pixels, or when a size stops being a number", async () => {
+  const { placementMoved } = await import("../module/apps/gc/console-view.mjs");
+  const opened = { left: 214, top: 60, width: 480, height: 700 };
+  assert.equal(placementMoved(opened, { ...opened, left: 215 }), false);
+  assert.equal(placementMoved(opened, { ...opened, left: 300 }), true);
+  assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: "auto" }), false);
+  assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: 640 }), true);
+});
