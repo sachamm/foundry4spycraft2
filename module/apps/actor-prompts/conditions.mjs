@@ -126,7 +126,6 @@ registerActorPrompts({
             check: "ordinaryRuleConfirmed",
             label: loc`This condition uses its ordinary recovery rule; any special source restrictions are met`
           },
-          { check: "confirmed", label: loc`The GC confirms the required sleep/rest begins now`, agreed: true },
           raw(
             actor.system[restKey]?.completedAt === null
               ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the tracked rest period from now`}</label>`
@@ -140,7 +139,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: restKind === "drunk" ? loc`Confirm Drunk recovery` : loc`Confirm fatigue recovery` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><label><input data-sc2-agreed name="fullRecoveryConfirmed" type="checkbox" /> ${loc`The GC confirms the full required period of sleep or inactive rest was completed`}</label><p>${loc`The game clock must also reach the required duration. This clears only the tracked ordinary condition; other conditions and health remain unchanged.`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Record that the full required period of sleep or inactive rest was completed.`}</p><p>${loc`The game clock must also reach the required duration. This clears only the tracked ordinary condition; other conditions and health remain unchanged.`}</p></div>`
     }),
   "conditions.applyFatigue": actor =>
     systemDialog.input({
@@ -153,11 +152,6 @@ registerActorPrompts({
           ),
           { text: "source", label: loc`Source of this application`, required: true },
           {
-            check: "confirmed",
-            label: loc`The GC confirms this is a new application of the selected condition`,
-            agreed: true
-          },
-          {
             note: loc`A second fatigue turns Fatigued into Exhausted; any more while Exhausted knocks you unconscious (pp.340–342). No action die is spent.`
           }
         ]
@@ -167,7 +161,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Repeated fatigue / exhaustion` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Receiving fatigue or exhaustion while already exhausted causes unconsciousness (p.341).`}</p><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirmed another application while this character is already exhausted`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Receiving fatigue or exhaustion while already exhausted causes unconsciousness (p.341).`}</p></div>`
     }),
   "conditions.startMentalLeapSleep": (actor, { newCauses, beforeInput, esc }) =>
     systemDialog.input({
@@ -195,12 +189,7 @@ registerActorPrompts({
             beforeInput?.completedAt === null
               ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the current tracked sleep period from now`}</label>`
               : ""
-          ),
-          {
-            check: "confirmed",
-            label: loc`The GC confirms these causes and the beginning or continuation of sleep`,
-            agreed: true
-          }
+          )
         ]
       })
     }),
@@ -213,22 +202,10 @@ registerActorPrompts({
           raw(
             requirements.map(r => `<p>${loc`Retained requirement: ${r.requiredHours} full hours asleep.`}</p>`).join("")
           ),
-          {
-            check: "fullSleepConfirmed",
-            label: loc`The GC confirms all required sleep for every retained requirement was completed`,
-            agreed: true
-          },
+          { note: loc`Record that all required sleep for every retained requirement was completed.` },
           raw(
             sleep && !Array.isArray(sleep.causeKeys)
               ? `<label><input name="reviewLegacyNoNewCause" type="checkbox" /> ${loc`The GC confirms no additional cause was omitted from this earlier sleep record`}</label>`
-              : ""
-          ),
-          raw(
-            sleep?.legacyReviewRequired ||
-              (sleep &&
-                !Array.isArray(sleep.requirements) &&
-                sleep.previousDueAt > sleep.at + sleep.requiredHours * 3600)
-              ? `<label><input data-sc2-agreed name="earlierRequirementsConfirmed" type="checkbox" /> ${loc`The GC reviewed and satisfied all earlier retained sleep requirements`}</label>`
               : ""
           ),
           { note: loc`The game clock must also reach every deadline. Other conditions and health remain separate.` }
@@ -246,8 +223,7 @@ registerActorPrompts({
           },
           { check: "sleeping", label: loc`Currently asleep` },
           { check: "stunned", label: loc`Currently stunned` },
-          { check: "unconscious", label: loc`Currently unconscious` },
-          { check: "confirmed", label: loc`The GC confirmed a new episode is due now`, agreed: true }
+          { check: "unconscious", label: loc`Currently unconscious` }
         ]
       })
     })

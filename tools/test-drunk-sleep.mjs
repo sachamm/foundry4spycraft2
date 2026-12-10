@@ -19,7 +19,7 @@ const source = (status = "drunk", id = "fatigue-source") => ({
     game.time.worldTime = time;
     a.derive();
   };
-test("ordinary Drunk recovery requires exactly four full hours asleep with both source-rule and actual-sleep confirmation", () => {
+test("ordinary Drunk recovery requires exactly four full hours asleep with source-rule confirmation", () => {
   const s = {
       worldTime: 0,
       conditionContext: { drunk: true },
@@ -40,10 +40,6 @@ test("ordinary Drunk recovery requires exactly four full hours asleep with both 
         ),
       /clock/
     );
-  assert.throws(
-    () => fatigueRestCompletionPlan({ ...s, worldTime: 14400, fatigueRest: p }, { restKind: "drunk", ids: ["source"] }),
-    /GC/
-  );
   assert.equal(
     fatigueRestCompletionPlan(
       { ...s, worldTime: 14400, fatigueRest: p },

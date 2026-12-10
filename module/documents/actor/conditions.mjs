@@ -743,7 +743,7 @@ export const ActorConditions = Base =>
     async recordFatigueEscalation(options = {}) {
       if (!["agent", "npc"].includes(this.type) || !this.isOwner) return null;
       let input = options;
-      if (input.confirmed === undefined) {
+      if (!Object.keys(input).length) {
         input = await actorPrompt("conditions.recordFatigueEscalation", this);
         if (!input) return null;
       }
@@ -785,7 +785,7 @@ export const ActorConditions = Base =>
         newCauses = causes.filter(c => !known.includes(c.key)),
         esc = foundry.utils.escapeHTML;
       let input = options;
-      if (input.confirmed === undefined) {
+      if (!Object.keys(input).length) {
         input = await actorPrompt("conditions.startMentalLeapSleep", this, { newCauses, beforeInput, esc });
         if (!input) return null;
         input = {
@@ -797,7 +797,6 @@ export const ActorConditions = Base =>
               : newCauses.filter((c, i) => input["cause" + i] !== true).map(c => c.key)
         };
       }
-      if (input.confirmed !== true) return refuse(loc`Confirm the sleep requirement with the GC.`);
       return queueResources([this], async () => {
         const current = JSON.stringify((this.system.mentalLeapState.unconsciousCauses ?? []).map(c => c.key).sort());
         if (current !== (input.expectedCauses ?? expected))
@@ -855,7 +854,7 @@ export const ActorConditions = Base =>
     async completeMentalLeapSleep(options = {}) {
       if (!["agent", "npc"].includes(this.type) || !this.isOwner) return null;
       let input = options;
-      if (input.fullSleepConfirmed === undefined) {
+      if (!Object.keys(input).length) {
         const sleep = this.system.mentalLeapSleep,
           requirements = Array.isArray(sleep?.requirements) ? sleep.requirements : [];
         input = await actorPrompt("conditions.completeMentalLeapSleep", this, { requirements, sleep });
@@ -894,11 +893,10 @@ export const ActorConditions = Base =>
     async rollWisdomCollapse(options = {}) {
       if (this.type !== "agent" || !this.isOwner || !attributeCollapsePlan(this.system).wisdomEpisode) return null;
       let input = options;
-      if (!input.confirmed) {
+      if (!Object.keys(input).length) {
         input = await actorPrompt("conditions.rollWisdomCollapse", this);
         if (!input) return null;
       }
-      if (input.confirmed !== true) return refuse(loc`Confirm with the GC that a new Wisdom-collapse episode is due.`);
       const choice = await new Roll("1d2").evaluate(),
         duration = await new Roll("2d10").evaluate(),
         values = duration.dice[0]?.results.filter(d => d.active !== false).map(d => d.result);
