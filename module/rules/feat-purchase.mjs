@@ -45,17 +45,11 @@ export function featPurchasePlan(
   system,
   records,
   cfg,
-  { effects = {}, mission = "", missionActive = true, missionCompleteConfirmed = false, at = 0 } = {}
+  { effects = {}, mission = "", missionActive = true, at = 0 } = {}
 ) {
   if (effects.featPurchase !== true) throw new Refusal(loc`Feat Purchase must be active for this campaign.`);
-  if (
-    !missionCompleteConfirmed ||
-    missionActive !== false ||
-    typeof mission !== "string" ||
-    !mission.trim() ||
-    mission === "initial"
-  )
-    throw new Refusal(loc`Finish the current mission and confirm its XP settlement before purchasing a feat choice.`);
+  if (missionActive !== false || typeof mission !== "string" || !mission.trim() || mission === "initial")
+    throw new Refusal(loc`Finish the current mission before purchasing a feat choice.`);
   if (purchasedFeatSources(records, system.level, cfg).warnings.length)
     throw new Refusal(loc`Review existing Feat Purchase cards before buying another choice.`);
   const key = featPurchaseKey(mission);

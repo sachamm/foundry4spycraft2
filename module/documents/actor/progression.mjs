@@ -78,7 +78,6 @@ export const ActorProgression = Base =>
         const value = input.mode === "history" ? input.baseline : input.ceiling;
         if (
           !["history", "grant"].includes(input.mode) ||
-          input.confirmed !== true ||
           typeof input.note !== "string" ||
           !input.note.trim() ||
           !Number.isSafeInteger(value) ||
@@ -86,7 +85,7 @@ export const ActorProgression = Base =>
           value > 20 ||
           (input.mode === "history" ? value > level : value < level)
         )
-          throw new Error(loc`Confirm a valid original level or approved ceiling and record the source or ruling.`);
+          throw new Error(loc`Enter a valid original level or approved ceiling and record the source or ruling.`);
         const record = {
           version: 1,
           mission,
@@ -255,8 +254,7 @@ export const ActorProgression = Base =>
       if (!["review", "restore"].includes(input.decision))
         throw Error(loc`Choose an entry-history review or restore the previous record.`);
       const selected = rows.find(row => row.key === input.classId);
-      if (!selected || input.confirmed !== true)
-        throw Error(loc`Choose the original expert class and confirm the GC's decision.`);
+      if (!selected) throw Error(loc`Choose the original expert class.`);
       if (input.decision === "restore" && !Object.hasOwn(selected.before?.review ?? {}, "before"))
         throw Error(loc`This entry has no previous review record to restore.`);
       if (
@@ -374,12 +372,9 @@ export const ActorProgression = Base =>
       });
       const expected = structuredClone(context());
       if (expected.xpReview) throw new Error(loc`Review interrupted mission XP before purchasing a feat choice.`);
-      const quote = featPurchasePlan(this.system, expected.receipts, CONFIG.SPYCRAFT, {
-        ...expected,
-        missionCompleteConfirmed: true
-      });
+      const quote = featPurchasePlan(this.system, expected.receipts, CONFIG.SPYCRAFT, expected);
       let input = options;
-      if (input.missionCompleteConfirmed === undefined) {
+      if (!Object.keys(input).length) {
         input = await actorPrompt("progression.purchaseFeatChoice", this, { quote });
         if (!input) return null;
       }
@@ -388,7 +383,6 @@ export const ActorProgression = Base =>
           throw new Error(loc`Mission, XP, level or campaign rules changed. Review the feat purchase again.`);
         const plan = featPurchasePlan(this.system, expected.receipts, CONFIG.SPYCRAFT, {
           ...expected,
-          missionCompleteConfirmed: input.missionCompleteConfirmed === true,
           at: Date.now()
         });
         const path = `flags.spycraft2.featPurchases.${plan.key}`;
