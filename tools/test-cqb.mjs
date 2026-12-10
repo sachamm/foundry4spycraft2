@@ -264,7 +264,7 @@ test("the ordinary Gear attack context collects CQB range/opponent inputs before
   assert.equal(m.options.attackContext.cqbRange.distanceFeet, 30);
   a = actor();
   response = { distanceFeet: "", targetOpponentConfirmed: true };
-  await assert.rejects(a.rollAttack(a.items[0], { askContext: true }), /finite/);
+  await assert.rejects(a.rollAttack(a.items[0], { askContext: true }), /distance to the target/);
 });
 
 test("class/API attack entries automatically collect missing range or opponent facts while fully specified and outside-range checks avoid an unnecessary dialog", async () => {

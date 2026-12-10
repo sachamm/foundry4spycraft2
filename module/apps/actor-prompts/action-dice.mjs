@@ -44,7 +44,7 @@ registerActorPrompts({
     }),
   "action-dice.boostDefenseWithActionDie": (actor, { validate, roundStart }) =>
     systemDialog.input({
-      window: { title: loc`Boost Defense for rolled rounds` },
+      window: { title: loc`Boost Defense` },
       rejectClose: false,
       validate,
       content: optionsMarkup({

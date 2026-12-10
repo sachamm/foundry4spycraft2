@@ -397,6 +397,7 @@ const inline = source =>
     .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")))
     .replace('"./required-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/required-fields.mjs")))
     .replace('"./conditional-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/conditional-fields.mjs")))
+    .replace('"./chat-follow.mjs"', JSON.stringify(uiModuleUrl("module/apps/chat-follow.mjs")))
     .replace('"../rules/condition-stamps.mjs"', JSON.stringify(uiModuleUrl("module/rules/condition-stamps.mjs")));
 
 async function load(page, source, name) {

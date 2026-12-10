@@ -6,7 +6,7 @@
         {{#if editMode}}<input class="name" name="name" type="text" value="{{actor.name}}" placeholder="{{localize 'Name'}}"
           aria-label="{{localize 'Name'}}" />{{else}}<strong class="npc-name">{{actor.name}}</strong>{{/if}}
         {{#if editable}}<button type="button" class="mode-toggle" data-sc2-display="both" data-action="toggleEditMode"
-          aria-pressed="{{editMode}}">{{#if editMode}}{{localize "SPYCRAFT.Template.ActorNpcSheet.DoneEditing"}}{{else}}{{localize "SPYCRAFT.Template.ActorNpcSheet.EditNPC"}}{{/if}}</button>{{/if}}
+          aria-pressed="{{editMode}}"{{#if editMode}} data-tooltip="{{localize 'SPYCRAFT.Rail.DoneHint'}}"{{else}} data-tooltip="{{localize 'SPYCRAFT.Template.ActorNpcSheet.EditNPC'}}"{{/if}}>{{#if editMode}}{{localize "SPYCRAFT.Template.ActorNpcSheet.DoneEditing"}}{{else}}{{localize "SPYCRAFT.Template.ActorNpcSheet.EditNPC"}}{{/if}}</button>{{/if}}
       </div>
       <div
         class="summary play-only"><span

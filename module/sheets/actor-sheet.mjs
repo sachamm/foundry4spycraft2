@@ -1644,8 +1644,27 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // An agent in a started fight is being played, whatever reminders are open.
     const fighting = !!actor.participatingCombat?.started;
     const setupGuide = buildSetupGuide(sys.todo);
+    // A sample agent is ready-made, and one the GC has put in the tracker is about to be played: both open in Play
+    // with their reminders on the "Setup: N left" badge.
+    const listed = [...(globalThis.game?.combats ?? [])].some(combat =>
+      combat.combatants?.some(c => c.actor?.uuid === actor.uuid)
+    );
     const played =
-      !!actor.flags?.spycraft2?.sessionDiceReset || !!actor.flags?.spycraft2?.startingDiceCreation?.claimed || fighting;
+      !!actor.flags?.spycraft2?.sessionDiceReset ||
+      !!actor.flags?.spycraft2?.startingDiceCreation?.claimed ||
+      !!actor.flags?.spycraft2?.sampleAgent ||
+      listed ||
+      fighting;
+    // A sheet left in its setup view when the fight began turns to Play once for that fight: the turn controls are
+    // what its player needs now. Edit stays a press away.
+    const fight = fighting ? actor.participatingCombat.id : null;
+    if (fight && this._playTurnedFor !== fight) {
+      this._playTurnedFor = fight;
+      if (this._editMode) {
+        this._editMode = false;
+        if (this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
+      }
+    }
     // A combatant in a started fight opens on its turn controls even at Career Level 0; Edit stays a press away.
     this._editMode ??= this.isEditable && !fighting && (sys.level === 0 || (!played && setupGuide.count > 0));
     const cfg = CONFIG.SPYCRAFT;

@@ -901,6 +901,17 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         }
         return;
       }
+      // Enter on the row already previewed goes to its Add button, as Enter from Search does: a second Enter adds.
+      const listed = ev.key === "Enter" ? ev.target.closest?.(".browser-list [data-uuid]") : null;
+      if (listed && listed.dataset.uuid === this.selected && !ev.target.closest?.('[data-action="add"]')) {
+        const add = this.element.querySelector('.browser-preview .preview-actions [data-action="add"]:not([disabled])');
+        if (add) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          add.focus();
+          return;
+        }
+      }
       if (ev.key !== "Escape") return;
       ev.preventDefault();
       ev.stopPropagation();

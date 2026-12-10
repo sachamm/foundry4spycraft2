@@ -2,6 +2,7 @@ import { isRefusal, lastRefusalMessage, plainErrorMessage, refusalCount } from "
 import { loc } from "../i18n.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
+import { settleChatScroll } from "./chat-follow.mjs";
 
 // Request IDs and source cards identify relay replies. Older callers without identity are attributed only while
 // one action is running; two simultaneous actions on the same card also leave ambiguous replies unclaimed.
@@ -180,7 +181,7 @@ export async function runChatAction(button, run) {
         : message?.querySelector(".sc2-result-guide .sc2-guide-title, button[data-roll-control]");
       if (destination) {
         if (destination.tagName !== "BUTTON") destination.tabIndex = -1;
-        destination.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        settleChatScroll(destination, { block: "nearest", inline: "nearest" });
         destination.focus({ preventScroll: true });
       }
     }
