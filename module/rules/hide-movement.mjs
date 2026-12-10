@@ -27,8 +27,6 @@ export function hideMovementPlan(
     hideMovement = false,
     hideDistanceFeet = 0,
     hideMovementMode = "ground",
-    hideRouteConfirmed = false,
-    hideActionConfirmed = false,
     hideAdjacentThreat = false,
     hidePassesThreat = false,
     stanceDistanceFeet = null,
@@ -44,15 +42,8 @@ export function hideMovementPlan(
     return reject(
       loc`This Hide movement entry covers ordinary ground travel; balancing, climbing, swimming and entering/leaving water require their own movement rows.`
     );
-  if (
-    hideRouteConfirmed !== true ||
-    hideActionConfirmed !== true ||
-    typeof hideAdjacentThreat !== "boolean" ||
-    typeof hidePassesThreat !== "boolean"
-  )
-    return reject(
-      loc`Confirm the legal Hide action and ground route, counted distance, terrain costs and threatening opponents with the GC.`
-    );
+  if (typeof hideAdjacentThreat !== "boolean" || typeof hidePassesThreat !== "boolean")
+    return reject(loc`Say whether threatening opponents are adjacent along the Hide route.`);
   const speed = system.speed;
   if (!Number.isFinite(speed) || speed < 0 || system.conditionSpeedReview)
     return reject(loc`Resolve the character’s current Speed before declaring Hide movement.`);
@@ -167,8 +158,6 @@ export function validateHideMovementProof(
       hideMovement: true,
       hideDistanceFeet: proof.distanceFeet,
       hideMovementMode: proof.mode,
-      hideRouteConfirmed: proof.routeConfirmed,
-      hideActionConfirmed: proof.actionConfirmed,
       hideAdjacentThreat: proof.adjacentThreat,
       hidePassesThreat: proof.passesThreat,
       stanceDistanceFeet: proof.stanceMovement?.distanceFeet ?? null,

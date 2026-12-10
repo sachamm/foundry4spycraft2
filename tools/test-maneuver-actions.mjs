@@ -99,8 +99,6 @@ test("source counts, explicit legality, own Initiative Count, Refresh and the si
   }
   for (const patch of [
     { wheelFreeManeuver: "true" },
-    { wheelFreeActionConfirmed: false },
-    { wheelFreeActionConfirmed: 1 },
     { maneuverCombat: { ...clock, turn: 1 } },
     { maneuverCombat: { ...clock, started: false } },
     { timingReduction: "professional" },
@@ -247,11 +245,7 @@ test("unselected checks and cancelled dialogs never consume a free use, and nati
   await a.rollSkill("drive", null, { check: "maneuver", gearStatus: "available", oneHanded: true });
   assert.equal(a.system.resourceUses.oneHandManeuver, undefined);
   assert.equal(await a.rollSkill("drive"), null);
-  for (const patch of [
-    { wheelFreeActionConfirmed: false },
-    { gearStatus: "missing" },
-    { method: "take20", safeToTake: true }
-  ]) {
+  for (const patch of [{ gearStatus: "missing" }, { method: "take20", safeToTake: true }]) {
     const before = posts.length;
     await a.rollSkill("drive", null, { ...free, check: "maneuver", ...patch });
     assert.equal(posts.length, before);

@@ -74,9 +74,7 @@ test("a cover identity needs an explicit active source, bounded name and boolean
     { coverIdentityName: "" },
     { coverIdentityName: " " },
     { coverIdentityName: 3 },
-    { coverIdentityName: "x".repeat(201) },
-    { coverIdentityConfirmed: false },
-    { coverIdentityConfirmed: "true" }
+    { coverIdentityName: "x".repeat(201) }
   ])
     assert.ok(documentationSkillPlan(s, "bluff", c, { ...input, ...patch }).blockedReason);
   assert.ok(documentationSkillPlan({ ...s, activeFeatNames: [] }, "bluff", c, input).blockedReason);
@@ -148,4 +146,20 @@ test("Actor skill dispatch records the named identity and rejects source or decl
   a.system = state();
   request.coverIdentityName = "Changed identity";
   assert.throws(() => r.options.validateSkillContext(), /changed/);
+});
+
+test("a cover identity card recorded before #232 still validates for a reroll", () => {
+  const s = state(),
+    c = cfg.skills.bluff.checks[0],
+    proof = {
+      version: 1,
+      source: "Superior Documentation",
+      skillKey: "bluff",
+      checkId: c.id,
+      usingCoverIdentity: true,
+      coverIdentityName: "Travelling salesman",
+      coverIdentityConfirmed: true,
+      bonus: { type: "gear", value: 1 }
+    };
+  validateDocumentationProof(s, proof, { checkKind: "skill", skillKey: "bluff", checkId: c.id });
 });

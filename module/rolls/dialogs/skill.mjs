@@ -85,11 +85,6 @@ const fieldSections = {
               { text: "threatenOpponentName", label: loc`Opposing character name`, maxlength: 200 },
               { check: "threatenOpponentConfirmed", label: loc`The named character is my opponent` },
               {
-                check: "threatenContextConfirmed",
-                agreed: true,
-                label: loc`The GC confirms these Threaten circumstances and participants`
-              },
-              {
                 select: "threatenWeaponId",
                 label: loc`Held/readied ranged weapon for CQB benefits`,
                 blank: loc`None`,
@@ -117,11 +112,6 @@ const fieldSections = {
                       step: 1,
                       value: 0
                     },
-                    {
-                      check: "threatenInjuryFromYourAttacksConfirmed",
-                      agreed: true,
-                      label: loc`The GC confirms these losses were caused by my attacks`
-                    },
                     actor.system.activeFeatNames?.includes("Spirit Moves") && {
                       check: "threatenOneWarning",
                       label: loc`One Warning (Spirit Moves): Threaten an uninjured target, once per opponent per combat`
@@ -130,13 +120,7 @@ const fieldSections = {
                       note: loc`The target must have lost 5 vitality or 1 wound to your attacks; CQB Mastery (with a readied ranged weapon) or Glint of Madness waives it. Use your own Count.`
                     }
                   ]
-                : [
-                    {
-                      check: "threatenIncomingLegalConfirmed",
-                      agreed: true,
-                      label: loc`The GC confirms this responds to a legal incoming Threaten action, including the attacker’s CQB Range and prior-injury requirement or exception`
-                    }
-                  ])
+                : [{ note: loc`Use this to answer an incoming Threaten action.` }])
             ]
           }
         ])
@@ -153,17 +137,7 @@ const fieldSections = {
               { check: "hideMovement", label: loc`Declare movement included in this Hide action` },
               { number: "hideDistanceFeet", label: loc`Counted movement (ft.)`, min: 0, step: "any", value: 0 },
               { check: "hideAdjacentThreat", label: loc`Starting adjacent to a threatening opponent` },
-              { check: "hidePassesThreat", label: loc`Continuing after entering threatening adjacency` },
-              {
-                check: "hideRouteConfirmed",
-                agreed: true,
-                label: loc`The GC confirms this ordinary ground route, counted distance and terrain costs; no balancing, climbing, swimming or water entry/exit`
-              },
-              {
-                check: "hideActionConfirmed",
-                agreed: true,
-                label: loc`Take the legal action required for Hide (normally one full action)`
-              }
+              { check: "hidePassesThreat", label: loc`Continuing after entering threatening adjacency` }
             ]
           }
         ])
@@ -185,12 +159,7 @@ const fieldSections = {
                   ["both", loc`Both security sensors and living opponents`]
                 ]
               },
-              { text: "ghostHideTargetName", label: loc`Sensor / living opponent`, maxlength: 200 },
-              {
-                check: "ghostHideConfirmed",
-                agreed: true,
-                label: loc`The GC confirms this Hide check evades the named target types`
-              }
+              { text: "ghostHideTargetName", label: loc`Sensor / living opponent`, maxlength: 200 }
             ]
           }
         ])
@@ -257,11 +226,6 @@ const fieldSections = {
                 ]
               },
               {
-                check: "charmerNPCConfirmed",
-                agreed: "charmer=on",
-                label: loc`GC confirms this named NPC and their disposition toward me`
-              },
-              {
                 note: loc`Select one Influence timing feat. Actions and resulting disposition remain resolved at the table.`
               }
             ]
@@ -295,11 +259,6 @@ const fieldSections = {
                 ]
               },
               {
-                check: "hardCoreNPCConfirmed",
-                agreed: "hardCore=on",
-                label: loc`GC confirms this named NPC and their disposition toward me`
-              },
-              {
                 note: loc`The single chosen time reduction applies before taking 10/20 or Cross-Check. Actions and resulting disposition remain resolved at the table.`
               }
             ]
@@ -315,11 +274,6 @@ const fieldSections = {
               {
                 check: "wheelFreeManeuver",
                 label: loc`Use a free Maneuver (${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.remaining ?? 0} / ${actor.limitedUseStatus.find(s => s.id === "oneHandManeuver")?.limit ?? 0} uses this scene; Maneuver checks only)`
-              },
-              {
-                check: "wheelFreeActionConfirmed",
-                agreed: "wheelFreeManeuver=on",
-                label: loc`The GC confirms this legal Maneuver may be a free action now (my Initiative Count in combat)`
               }
             ]
           }
@@ -381,12 +335,7 @@ const fieldSections = {
             fieldset: loc`Superior Documentation`,
             fields: [
               { check: "usingCoverIdentity", label: loc`Use the +1 gear bonus while using a cover identity` },
-              { text: "coverIdentityName", label: loc`Cover identity name`, maxlength: 200 },
-              {
-                check: "coverIdentityConfirmed",
-                agreed: "usingCoverIdentity=on",
-                label: loc`The GC confirms you are using this cover identity for this Bluff check`
-              }
+              { text: "coverIdentityName", label: loc`Cover identity name`, maxlength: 200 }
             ]
           }
         ])
@@ -398,12 +347,7 @@ const fieldSections = {
             fieldset: loc`Bug Basics — Stash Item only`,
             fields: [
               { check: "concealingBug", label: loc`Use the +2 gear bonus to conceal a bug` },
-              { text: "bugName", label: loc`Bug name`, maxlength: 200 },
-              {
-                check: "bugConcealmentConfirmed",
-                agreed: "concealingBug=on",
-                label: loc`The GC confirms this Stash Item check conceals this bug`
-              }
+              { text: "bugName", label: loc`Bug name`, maxlength: 200 }
             ]
           }
         ])
