@@ -31,8 +31,7 @@ registerActorPrompts({
           raw(
             `<label>${loc`Approved career level ceiling`} <input name="ceiling" type="number" min="${level}" max="20" value="${Math.min(20, level + 1)}" step="1" /></label>`
           ),
-          { text: "note", label: loc`Source or ruling note`, required: true },
-          { check: "confirmed", label: loc`The GC confirms the history or this explicit level grant`, agreed: true }
+          { text: "note", label: loc`Source or ruling note`, required: true }
         ]
       })
     }),
@@ -98,8 +97,7 @@ registerActorPrompts({
                 .join("")
             )
           },
-          { text: "note", label: loc`Source or review note`, required: true },
-          { check: "confirmed", label: loc`The GC confirms the character's original creation rules`, agreed: true }
+          { text: "note", label: loc`Source or review note`, required: true }
         ]
       })
     }),
@@ -129,8 +127,7 @@ registerActorPrompts({
             `<label>${loc`Decision`} <select name="decision"><option value="review">${loc`Record the original entry review`}</option><option value="restore">${loc`Restore the previous entry record`}</option></select></label>`
           ),
           { check: "metAtEntry", label: loc`The original entry requirements were met` },
-          raw(`<label>${loc`Original source or ruling`} <textarea name="note"></textarea></label>`),
-          { check: "confirmed", label: loc`The GC confirms this entry-history decision`, agreed: true }
+          raw(`<label>${loc`Original source or ruling`} <textarea name="note"></textarea></label>`)
         ]
       }),
       ok: { label: loc`Record entry history` }
@@ -152,8 +149,7 @@ registerActorPrompts({
             ).join("")
           ),
           raw(historical),
-          { text: "note", label: loc`Source or review note`, required: true },
-          { check: "confirmed", label: loc`The GC confirms these original starting scores`, agreed: true }
+          { text: "note", label: loc`Source or review note`, required: true }
         ]
       })
     }),
@@ -169,11 +165,6 @@ registerActorPrompts({
           },
           {
             note: loc`One more permanent feat pick, once this mission; choose it on the Feats tab after buying. Normal prerequisites and timing apply.`
-          },
-          {
-            check: "missionCompleteConfirmed",
-            label: loc`The GC confirms this mission has ended and its XP settlement is complete`,
-            agreed: true
           }
         ]
       })

@@ -82,10 +82,10 @@ export function startingAttributeReview(system, items, record, cap) {
 export function startingAttributeRecord(
   system,
   items,
-  { scores, cap, confirmed = false, note = "", reviewedBy = "GC", at = 0, alreadyInPlay = false } = {}
+  { scores, cap, note = "", reviewedBy = "GC", at = 0, alreadyInPlay = false } = {}
 ) {
-  if (confirmed !== true || typeof note !== "string" || !note.trim())
-    throw new Refusal(loc`Confirm the original starting scores and record the source reviewed.`);
+  if (typeof note !== "string" || !note.trim())
+    throw new Refusal(loc`Record the source reviewed for the original starting scores.`);
   if (
     !Number.isSafeInteger(cap) ||
     cap < 1 ||
@@ -123,7 +123,6 @@ export function captureFirstLevelAttributes(system, items, record, { reviewedBy 
   return startingAttributeRecord(system, items, {
     scores: review.scores,
     cap,
-    confirmed: true,
     note: loc`Known first-level starting scores captured before later advancement.`,
     reviewedBy,
     at

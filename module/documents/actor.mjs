@@ -137,7 +137,6 @@ export class SpycraftActor extends ActorRolls(
       ) {
         flags.spycraft2.creationPolicy = creationPolicyRecord(currentCampaignRules().effects, {
           role: creationRole(type, creationSystem),
-          confirmed: true,
           note: "Campaign creation rules captured for a new character",
           at: Date.now(),
           reviewedBy: user?.id ?? globalThis.game?.user?.id ?? "creator"
