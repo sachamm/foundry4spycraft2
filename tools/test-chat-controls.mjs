@@ -278,7 +278,7 @@ test("confirmation, critical activation and a required bonus die appear in their
   const got = labels(message({ naturalDie: 20, threat: 20, threatConfirmed: true, requiredBonusPoolId: "pool" }));
   assert.deepEqual(got, [
     "card:Spend required class bonus die",
-    "card:Ask GC to activate critical success…",
+    "card:Ask GC to activate critical success",
     "card:Spend action dice…",
     "card:Generous teammate die",
     "card:Compare with an opposing check",

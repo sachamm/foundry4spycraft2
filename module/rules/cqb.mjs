@@ -158,7 +158,7 @@ rollPipeline.register({
     if (!needsCQB) return null;
     const distanceFeet = enteredDistance(entered.distanceFeet);
     if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
-      throw new Refusal(loc`Enter the finite nonnegative CQB attack distance.`);
+      throw new Refusal(loc`Enter the distance to the target in feet (0 or more).`);
     return { distanceFeet, targetOpponentConfirmed: entered.targetOpponentConfirmed === true };
   }
 });

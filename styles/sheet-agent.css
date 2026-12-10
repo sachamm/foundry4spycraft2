@@ -853,3 +853,10 @@
 .spycraft2.sheet.agent button.sc2-off-turn {
   opacity: 0.75;
 }
+
+/* Column headings of the gear tables never break inside a word: short labels carry their full name as hover help. */
+.spycraft2.sheet.agent .tab[data-tab="gear"] table thead th {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}

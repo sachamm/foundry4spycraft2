@@ -4,6 +4,8 @@
  * its new copy does (the same action on the same row), else the same kind of control in that window, else the window.
  */
 
+import { settleChatScroll } from "./chat-follow.mjs";
+
 /** The last control focused outside any dialog, with what is needed to find its copy after a redraw. */
 let lastOutside = null;
 /** A control that moves the turn on: a stray Enter on it ends someone's turn, so a dialog it did not open never
@@ -132,7 +134,7 @@ export function restore(record, doc) {
       : null;
   if (record.element?.isConnected && usable(record.element) && (!record.messageId || app.contains(record.element))) {
     if (!record.element.matches("button, input, select, textarea, a[href], [tabindex]")) record.element.tabIndex = -1;
-    record.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    settleChatScroll(record.element, { block: "nearest", inline: "nearest" });
     return record.element.focus({ preventScroll: true });
   }
   // A pressed Remove took its row away: the copy now at that place belongs to the next row, and a second Enter there
@@ -185,7 +187,7 @@ export function restore(record, doc) {
     (record.messageId ? app : null);
   if (!target) return;
   if (!target.matches("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;
-  target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  settleChatScroll(target, { block: "nearest", inline: "nearest" });
   target.focus({ preventScroll: true });
 }
 
@@ -248,6 +250,9 @@ export function installFocusReturn(doc = globalThis.document) {
       const control = event.target?.closest?.("button, [role='button'], a[data-action]");
       if (control && destructive(control)) pressedDestructive = { element: control, at: Date.now() };
       if (!control || inDialog(control)) return;
+      // A press made for the user by a key or by the GC Console ("Card: next step" clicks the card's button) is not
+      // where the user is: the focus goes back to what they pressed, and the sidebar stays on their tab.
+      if (event.isTrusted === false && control.closest?.("[data-message-id]")) return;
       const record = describe(control);
       if (record) {
         lastOutside = record;
