@@ -129,8 +129,7 @@ const ANALYSIS_TASK = Object.freeze({
 });
 const RESTRAINT = Object.freeze({
   grappleProficient: null,
-  grappleSizeDifference: null,
-  grappleContextConfirmed: false
+  grappleSizeDifference: null
 });
 const CLOSED_COURSE = Object.freeze({ closedCourseSeesYou: false, closedCourseSeesVehicle: false });
 const ONE_HAND_MANEUVER = Object.freeze({
@@ -262,15 +261,13 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     targetSkillSystem = null,
     targetSkillActorUuid = "",
     targetSkillActorName = "",
-    targetSkillConfirmed = false,
     targetSkillPurpose = "",
     dispositionTarget = null,
     feintCombat = null,
     detectionDistraction = "",
     detectionTargetSystem = null,
     detectionActorUuid = "",
-    detectionActorName = "",
-    detectionConfirmed = false
+    detectionActorName = ""
   } = input;
   let {
     inComplexTask = false,
@@ -311,13 +308,11 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     actorUuid: detectionActorUuid,
     actorName: detectionActorName,
     severity: detectionDistraction,
-    confirmed: detectionConfirmed,
     method
   });
   const targetSkillEffect = targetSkillEffectPlan(targetSkillSystem, key, check, {
     actorUuid: targetSkillActorUuid,
     actorName: targetSkillActorName,
-    confirmed: targetSkillConfirmed,
     purpose: targetSkillPurpose
   });
   const disposition = dispositionSkillPlan(system, key, check, dispositionTarget);

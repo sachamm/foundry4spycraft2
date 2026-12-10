@@ -360,7 +360,7 @@ test("the skill planner applies result, ranges, exact priority and rounding; uns
   assert.equal(taking.timeMultiplier, 1.5);
   assert.equal(taking.skillTiming.policy, "additive-one-reduction");
   assert.doesNotMatch(taking.blockedReason, /Disposition timing combined/);
-  assert.ok(plan(s, "impress", c, { ...target("friendly"), confirmed: false }).blockedReason);
+  assert.ok(plan(s, "impress", c, { ...target("friendly"), actorUuid: "" }).blockedReason);
   assert.ok(plan(s, "impress", c, target("unknown")).blockedReason);
   assert.ok(plan(s, "athletics", check("athletics", "climb"), target("friendly")).blockedReason);
 });

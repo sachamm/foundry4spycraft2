@@ -41,7 +41,6 @@ export function dispositionSkillPlan(system, key, check, target = null) {
   if (!applicable)
     return { ...empty, blockedReason: loc`Clear the selected disposition target for this unrelated skill use.` };
   if (
-    target.confirmed !== true ||
     typeof target.actorUuid !== "string" ||
     !target.actorUuid ||
     typeof target.name !== "string" ||

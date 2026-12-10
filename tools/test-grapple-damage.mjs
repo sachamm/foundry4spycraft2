@@ -81,7 +81,6 @@ test("an unrestrained winner may free a reviewed third participant in order", ()
   });
   assert.equal(result[0].recipientUuid, "Actor.ally");
   assert.equal(result[1].recipientUuid, "Actor.ally");
-  assert.throws(() => grappleBenefitEligibility(["breakPin"], { recipients: [recipient] }), /Confirm the recipient/);
   assert.throws(
     () =>
       grappleBenefitEligibility(["injure"], {
