@@ -34,7 +34,8 @@ import { npcDefenseDeliveryControls } from "./npc-defense.mjs";
 import { npcHitDeliveryControls, validateNpcDefenseReroll } from "./post-hit-defense.mjs";
 import { acquireDeclaredDC, validateDeclaredDC, declaredDCControls } from "./declared-skill-dc.mjs";
 import { checkFlavor, rollEvidence } from "../../rules/outcomes.mjs";
-import { askGC, gcAvailable, registerRelay } from "../gc-relay.mjs";
+import { askGC, askTimeoutSeconds, gcAvailable, registerRelay } from "../gc-relay.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 import { recheckBoostedAttack } from "../damage-application.mjs";
 
 /** NPC skill rolls are posted as plain checks that name the skill (module/apps/gc/npc-play.mjs). */
@@ -517,13 +518,32 @@ registerRelay("opponentCritical", {
     const { actor, payer } = await requestActors(data, user);
     return loc`${esc(characterName(payer))} asks to activate ${esc(characterName(actor))}'s critical miss using their own action dice. Choose the effect and review the cost.`;
   },
+  // The card itself says the critical miss has been asked, on every copy and after a reload, until the GC answers.
+  async pending(data, user) {
+    const { message, payer } = await requestActors(data, user);
+    await message.update({
+      "flags.spycraft2.opponentCriticalAsk": {
+        userId: user.id,
+        payerUuid: payer.uuid,
+        expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
+      }
+    });
+  },
+  async settled(data) {
+    const message = await fromUuid(data.messageUuid);
+    if (message?.flags?.spycraft2?.opponentCriticalAsk)
+      await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.opponentCriticalAsk")]));
+  },
   async run(data, user) {
     const { actor, payer, message } = await requestActors(data, user);
     return actor.activateCritical(message, { preferredPayerUuid: payer.uuid });
   }
 });
 
-/** NPC cards whose critical miss this client has asked the GC about and not yet heard back on. */
+/** Whether the card records a critical-miss request the GC has not answered yet (and that has not run out). */
+const opponentCriticalAsked = check => (check?.opponentCriticalAsk?.expiresAt ?? 0) > Date.now();
+
+/** NPC cards whose critical miss this client has asked about: shown at once, before the GC's mark reaches the card. */
 const opponentCriticalAsks = new Set();
 const ASKED_MISS = () => loc`Asked the GC: critical miss`;
 
@@ -540,7 +560,7 @@ function markOpponentCriticalCopies(message, asked, label) {
 }
 
 export async function askOpponentCritical(message, actor, payer, label = "") {
-  if (opponentCriticalAsks.has(message.uuid)) return null;
+  if (opponentCriticalAsks.has(message.uuid) || opponentCriticalAsked(message.flags?.spycraft2)) return null;
   opponentCriticalAsks.add(message.uuid);
   markOpponentCriticalCopies(message, true, label);
   try {
@@ -562,7 +582,7 @@ export function opponentCriticalControls({ actor, check, message, user }) {
   if (user?.isGM || actor?.type !== "npc") return [];
   const payer = opponentCriticalPayer(check, user);
   if (!payer) return [];
-  const asked = opponentCriticalAsks.has(message.uuid),
+  const asked = opponentCriticalAsks.has(message.uuid) || opponentCriticalAsked(check),
     label = loc`Ask the GC to activate this critical miss`;
   return [
     {

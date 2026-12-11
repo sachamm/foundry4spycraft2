@@ -2932,6 +2932,15 @@ test("an asked critical miss shows as asked and cannot be sent twice while the G
       copies.every(copy => !copy.disabled),
       "the copies open again once the GC has answered"
     );
+    // The GC's mark on the card keeps it asked after a reload, until it runs out.
+    check.opponentCriticalAsk = { userId: "owner", payerUuid: payer.uuid, expiresAt: Date.now() + 60000 };
+    const [reloaded] = opponentCriticalControls({ actor: attacker, check, message, user: { id: "owner" } });
+    assert.match(reloaded.label, /^Asked the GC/);
+    assert.ok(reloaded.disabled);
+    assert.equal(await askOpponentCritical(message, attacker, payer), null, "nothing is sent while it is marked");
+    check.opponentCriticalAsk.expiresAt = Date.now() - 1;
+    const [lapsed] = opponentCriticalControls({ actor: attacker, check, message, user: { id: "owner" } });
+    assert.equal(lapsed.label, "Ask the GC to activate this critical miss");
   } finally {
     Object.assign(globalThis, previous);
     void relay;

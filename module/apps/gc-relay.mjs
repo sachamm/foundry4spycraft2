@@ -46,7 +46,8 @@ const autoApprove = () => {
 
 /** The GC's side: check the request, ask if needed, do it. Always answers with { value } or { error }. */
 export async function handleRelay({ action, data, userId } = {}, { user: sender } = {}) {
-  let card = null;
+  let card = null,
+    marked = null;
   try {
     const handler = actions.get(action),
       user = sender?.id ? game.users.get(sender.id) : null;
@@ -60,6 +61,12 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
     const question = handler.describe ? await handler.describe(data ?? {}, user) : null;
     const concerns = handler.concerns ? ((await handler.concerns(data ?? {}, user)) ?? []).filter(Boolean) : [];
     if (question && (handler.alwaysAsk || !autoApprove() || concerns.length)) {
+      // A request that shows on its source card while it waits (style guide 8.5): marked there now, so a reload of
+      // the asker's client still shows it, and cleared once it is answered whichever way.
+      if (handler.pending) {
+        await handler.pending(data ?? {}, user);
+        marked = handler;
+      }
       const asked = await askInChat(
         [question, ...concerns.map(concern => `<span class="bad">${esc(concern)}</span>`)].join("<br>"),
         user,
@@ -103,6 +110,13 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
     const reason = error?.message || loc`The request failed on the GC's client.`;
     if (card) await recordAnswer(card, loc`Allowed, but it failed: ${reason}`);
     return { error: reason, state: error.relayState ?? "failed" };
+  } finally {
+    if (marked?.settled)
+      try {
+        await marked.settled(data ?? {});
+      } catch (error) {
+        console.warn("Field Agent's Handbook | Could not clear a request's waiting mark", error);
+      }
   }
 }
 

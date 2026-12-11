@@ -1130,7 +1130,7 @@ export function releaseFocusAfterClick(event, active = globalThis.document?.acti
 }
 /** Request bookkeeping alone does not make a canceled optional step ready again. */
 export function shortcutProgress(changed = {}) {
-  const bookkeeping = new Set(["gcDeclinedSteps", "criticalRequest", "coverRequest"]);
+  const bookkeeping = new Set(["gcDeclinedSteps", "criticalRequest", "coverRequest", "opponentCriticalAsk"]);
   const flags = Object.keys(changed.flags?.spycraft2 ?? {}).filter(key => !bookkeeping.has(key.split(".")[0]));
   const freshRequest = [changed.flags?.spycraft2?.criticalRequest, changed.flags?.spycraft2?.coverRequest].some(
     request => request?.state === "waiting"
