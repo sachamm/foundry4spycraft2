@@ -1,3 +1,4 @@
+import { installEscapeClose } from "./escape-close.mjs";
 import { rememberDisclosures } from "../apps/disclosure-memory.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { compareByLabelThenName, compareByName, sortedWeapons, weaponKind } from "../rules/item-order.mjs";
@@ -2665,6 +2666,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     super._onRender(context, options);
     // A sheet reopened after a collapsed restore draws at a usable height.
     repairCollapsedSheet(this, "agent");
+    installEscapeClose(this);
     if (this._setupWasReady === false && context.track?.ready)
       announce(loc`${characterName(this.actor)}: Ready to play.`);
     this._setupWasReady = context.track?.ready;
@@ -3893,6 +3895,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
   _onRender(context, options) {
     super._onRender(context, options);
     repairCollapsedSheet(this, "npc");
+    installEscapeClose(this);
     this.element.classList.toggle("play-mode", !context.editMode);
     this.element.classList.toggle("edit-mode", !!context.editMode);
     // Disclosures keep their state across redraws, per view: Items and notes opens in Edit, and stays as the GC left it.

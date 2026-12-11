@@ -15,12 +15,6 @@ export const searchMatches = (text, query) =>
     .every(word => text.includes(word));
 
 /**
- * Search local tool sections without changing form values or saved disclosure preferences.
- * `options.terms` maps a `data-action` to extra search words; `options.elsewhere` maps a phrase to a line that says where
- * a tool this surface does not have lives. `options.before` is the element the search box goes in front of, when that
- * is not the first section.
- */
-/**
  * Whether a tool used from the search takes the focus back once the search clears: only when the redraw dropped the
  * focus (on the page, the search field or a neighbouring button), not when the tool moved it on purpose.
  */
@@ -34,6 +28,12 @@ export function keepsUsedFocus(used, root, search) {
   return !!used?.isConnected && active !== used && lost && !used.closest("[hidden]");
 }
 
+/**
+ * Search local tool sections without changing form values or saved disclosure preferences.
+ * `options.terms` maps a `data-action` to extra search words; `options.elsewhere` maps a phrase to a line that says where
+ * a tool this surface does not have lives. `options.before` is the element the search box goes in front of, when that
+ * is not the first section.
+ */
 export function installToolSearch(root, selector, caption = loc`Find a tool`, state = {}, options = {}) {
   if (!root || root.querySelector(".sc2-tool-search")) return;
   const sections = [...root.querySelectorAll(selector)];

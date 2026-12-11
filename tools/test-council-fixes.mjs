@@ -949,13 +949,13 @@ test("the console window counts as moved only past two pixels, or when a size st
 test("a skill with named focuses asks for the focus on the dialog's first view", async () => {
   // The choice is a select outside the fold; the fold holds the free field only for skills with no focus list.
   const listed = renderSkillOptions({ focusListId: "f", ownedFocuses: ["A"], focusDefault: "A" });
-  const select = listed.indexOf('<select name="focus"'),
-    fold = listed.indexOf("<details>");
-  assert.ok(select > 0 && select < fold);
+  const fold = html => html.search(/<details[\s>]/);
+  const select = listed.indexOf('<select name="focus"');
+  assert.ok(select > 0 && fold(listed) > select);
   assert.doesNotMatch(listed, /<input name="focus"/);
   const free = renderSkillOptions({});
   assert.doesNotMatch(free, /<select name="focus"/);
-  assert.ok(free.indexOf('<input name="focus"') > free.indexOf("<details>"));
+  assert.ok(fold(free) > 0 && free.indexOf('<input name="focus"') > fold(free));
   // A sole focus is the only default, and it is always one of the options, so the list never falls to a first row.
   const { ownedFocusChoice } = await import("../module/rolls/dialogs/skill.mjs");
   CONFIG.SPYCRAFT ??= {};
@@ -997,7 +997,9 @@ test("a renamed token's combatant is prepared again before the tracker is redraw
     for (const fn of hooks.updateToken ?? []) fn({ combatant: null }, { name: "Orlov" });
     assert.deepEqual(order, []);
   } finally {
-    Object.assign(globalThis, before);
+    for (const [key, value] of Object.entries(before))
+      if (value === undefined) delete globalThis[key];
+      else globalThis[key] = value;
   }
 });
 
@@ -1016,6 +1018,9 @@ test("a tool used from the console search keeps the focus only when the redraw d
   }
   // A tool that moved the focus on purpose, one already focused, one gone or hidden: left alone.
   doc.activeElement = field;
+  assert.equal(keepsUsedFocus(used, root, search), false);
+  // A button the focus moved to outside the surface (another window) is left alone too.
+  doc.activeElement = { tagName: "BUTTON" };
   assert.equal(keepsUsedFocus(used, root, search), false);
   doc.activeElement = used;
   assert.equal(keepsUsedFocus(used, root, search), false);
