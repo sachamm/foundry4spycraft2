@@ -135,43 +135,84 @@ const holdsHere = (actor, scope, token) =>
 /** Asks the client that took a lock whether it is still working under it. */
 export const HOLDS_LOCK_QUERY = "spycraft2.holdsLock";
 const HOLDER_TIMEOUT_MS = 3000;
-const OFFLINE_GRACE_MS = 5000;
 /**
- * A lock nobody is working under any more, so it can be removed without asking the GC. That is true when:
- * - it is bookkeeping that started long ago (see `abandonedBackgroundLock`);
- * - the user who took it has been disconnected for a few seconds (closed the browser, lost the connection);
- * - that user's client says it no longer holds it (it reloaded mid-step), or does not answer, and the lock is older
- *   than BACKGROUND_LOCK_STALE_MS;
- * - it is this user's own, this page did not take it, and it is older than BACKGROUND_LOCK_STALE_MS.
- * A client still working under its lock answers true, even while one of its dialogs is open, so the lock stays. The
- * roll spends make their choices before locking; some other spends still ask inside the lock, and rely on that answer.
+ * While a client works under a lock it marks it every LOCK_BEAT_MS (most locks are gone long before the first mark).
+ * A lock left unmarked for LOCK_QUIET_MS, or LOCK_OFFLINE_QUIET_MS once its user has disconnected, is given up on.
  */
-export async function abandonedLock(item, actor, scope = RESOURCE_LOCK_ID, now = Date.now()) {
+export const LOCK_BEAT_MS = 10000;
+export const LOCK_QUIET_MS = 30000;
+export const LOCK_OFFLINE_QUIET_MS = 15000;
+/** This client's clock for lock timing; tests move it. */
+export const lockClock = { now: () => Date.now() };
+/**
+ * When this client last saw each lock change (created or marked), by its own clock, so that a difference between two
+ * machines' clocks cannot make a live lock look old.
+ */
+const lockSeen = new Map();
+const lockMark = lock => `${lock?.token}|${lock?.beat ?? lock?.started ?? ""}`;
+function quietFor(actor, scope, lock, now = lockClock.now()) {
+  const key = lockKey(actor, scope),
+    mark = lockMark(lock),
+    seen = lockSeen.get(key);
+  if (seen?.mark === mark) return now - seen.at;
+  lockSeen.set(key, { mark, at: now });
+  return 0;
+}
+/** Note a lock as it arrives on this client (create and mark hooks), so its quiet time counts from then. */
+export function noteLock(item, now = lockClock.now()) {
+  const lock = item?.flags?.spycraft2?.resourceLock,
+    actor = item?.parent;
+  if (!lock?.token || !actor?.uuid) return;
+  const key = lockKey(actor, item.id),
+    mark = lockMark(lock);
+  if (lockSeen.get(key)?.mark !== mark) lockSeen.set(key, { mark, at: now });
+}
+const beats = new Map();
+function startBeat(actor, scope, token) {
+  const key = lockKey(actor, scope);
+  const timer = setInterval(() => {
+    if (held.get(key) !== token) return stopBeat(actor, scope);
+    actor
+      .updateEmbeddedDocuments?.("Item", [{ _id: scope, "flags.spycraft2.resourceLock.beat": lockClock.now() }], {
+        render: false
+      })
+      ?.catch?.(() => {});
+  }, LOCK_BEAT_MS);
+  timer.unref?.();
+  beats.set(key, timer);
+}
+function stopBeat(actor, scope) {
+  const key = lockKey(actor, scope);
+  clearInterval(beats.get(key));
+  beats.delete(key);
+}
+/**
+ * A lock nobody is working under any more, so it can be removed without asking the GC: this client does not hold it,
+ * the client that took it does not say it still does, and nobody has marked it for a while (see LOCK_BEAT_MS). A
+ * client working under its lock, even with one of its dialogs open, keeps marking it, so its lock stays. A reload or a
+ * closed browser mid-step stops the marks, and the lock goes after LOCK_QUIET_MS (LOCK_OFFLINE_QUIET_MS once the
+ * user is disconnected). Bookkeeping locks keep their own rule (see `abandonedBackgroundLock`).
+ */
+export async function abandonedLock(item, actor, scope = RESOURCE_LOCK_ID, now = lockClock.now()) {
   const lock = item?.flags?.spycraft2?.resourceLock;
   if (!lock?.token || holdsHere(actor, scope, lock.token)) return false;
   if (abandonedBackgroundLock(item, actor, scope, now)) return true;
-  const game = globalThis.game,
-    user = game?.users?.get?.(lock.userId);
-  const age = Number.isFinite(lock.started) ? now - lock.started : 0;
-  // A connection that drops for a moment comes back and finishes its step: give it a few seconds first.
-  if (!user?.active) return age >= OFFLINE_GRACE_MS;
-  // The same account can be signed in from another browser, and the browser that answers the question below may not
-  // be the one that took the lock. So "not mine" (or no answer) frees a lock only once it is old: most often a reload
-  // mid-step, which then waits BACKGROUND_LOCK_STALE_MS rather than for the GC.
-  if (user.isSelf || user.id === game?.user?.id || typeof user.query !== "function")
-    return age >= BACKGROUND_LOCK_STALE_MS;
-  let holds;
+  const user = globalThis.game?.users?.get?.(lock.userId),
+    quiet = quietFor(actor, scope, lock, now);
+  if (quiet < (user?.active ? LOCK_QUIET_MS : LOCK_OFFLINE_QUIET_MS)) return false;
+  // Quiet for long enough. A holder that still answers "mine" keeps it all the same (a mark may have been lost).
+  if (!user?.active || typeof user.query !== "function") return true;
   try {
-    holds =
+    return (
       (await user.query(
         HOLDS_LOCK_QUERY,
         { actorUuid: actor.uuid, scope, token: lock.token },
         { timeout: HOLDER_TIMEOUT_MS }
-      )) !== false;
+      )) !== true
+    );
   } catch {
-    holds = false;
+    return true;
   }
-  return !holds && age >= BACKGROUND_LOCK_STALE_MS;
 }
 /**
  * A bookkeeping lock nobody is working under any more. Bookkeeping (see `background` on queueResources) only
@@ -192,7 +233,8 @@ export function abandonedBackgroundLock(item, actor, scope = RESOURCE_LOCK_ID, n
  * only if the stored one is still the abandoned one, and handles one such request at a time per character.
  */
 export const CLEAR_LOCK_QUERY = "spycraft2.clearAbandonedLock";
-const CLEAR_TIMEOUT_MS = 5000;
+// Long enough for the clearing client to ask the holder itself and read the character twice.
+const CLEAR_TIMEOUT_MS = 10000;
 const clearing = new Map();
 // With nobody else connected who may write it, this client clears the lock itself.
 const lockClearer = (actor, game = globalThis.game) => primaryWriterFor(actor, game) ?? game?.user ?? null;
@@ -205,9 +247,9 @@ function clearAbandonedLock(actor, scope) {
       if (!isResourceLock(stored) || !(await abandonedLock(stored, actor, scope))) return false;
       // Asking the holder takes a moment, in which it can finish and take a new lock under the same id: remove only
       // the lock that was judged abandoned.
-      const token = stored.flags.spycraft2.resourceLock.token,
+      const mark = lockMark(stored.flags.spycraft2.resourceLock),
         current = (await readActor(actor)).items.get(scope);
-      if (current?.flags?.spycraft2?.resourceLock?.token !== token) return false;
+      if (lockMark(current?.flags?.spycraft2?.resourceLock) !== mark) return false;
       // Known limit: the delete goes by id and cannot test the token, so a lock taken in the moment between this
       // read and the delete would go too. A live holder answers before any of this, which keeps that gap rare.
       await actor.deleteEmbeddedDocuments("Item", [scope], { render: false });
@@ -246,6 +288,11 @@ export function registerLockRecovery() {
       return false;
     return clearAbandonedLock(actor, scope);
   };
+  // Every client keeps its own record of when each lock last changed (see quietFor).
+  for (const hook of ["createItem", "updateItem"])
+    globalThis.Hooks?.on?.(hook, item => {
+      if (isResourceLock(item)) noteLock(item);
+    });
   // Another client asks whether this one still works under a lock it took.
   CONFIG.queries[HOLDS_LOCK_QUERY] = async ({ actorUuid, scope, token } = {}) => {
     if (typeof actorUuid !== "string" || typeof token !== "string") return true;
@@ -335,6 +382,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
     if (docs.length !== 1 || lock.id !== scope || lock.flags.spycraft2.resourceLock.token !== token)
       throw new Error(loc`The server did not create the expected resource transaction lock.`);
     held.set(lockKey(actor, scope), token);
+    startBeat(actor, scope, token);
   } finally {
     creating.delete(token);
   }
@@ -349,6 +397,7 @@ async function release(actor, token, scope = RESOURCE_LOCK_ID) {
     }
     return;
   }
+  stopBeat(actor, scope);
   try {
     const fresh = await readActor(actor),
       lock = fresh.items.get(scope);

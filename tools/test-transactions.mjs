@@ -17,7 +17,10 @@ import {
   periodResourceActors,
   registerLockRecovery,
   CLEAR_LOCK_QUERY,
-  HOLDS_LOCK_QUERY
+  HOLDS_LOCK_QUERY,
+  LOCK_QUIET_MS,
+  LOCK_OFFLINE_QUIET_MS,
+  lockClock
 } from "../module/services/transactions.mjs";
 const records = new Map(),
   warnings = [];
@@ -204,103 +207,91 @@ test("a bookkeeping lock left by a closed client is cleared by the next transact
   assert.equal(abandonedBackgroundLock({ flags: {} }, actor), false);
   game.users = prior;
 });
-test("an action's lock clears itself once its client is gone or no longer holds it; never while it works", async () => {
+test("an action's lock clears itself once nobody has marked it for a while; never while its client works", async () => {
   reset();
-  const prior = game.users;
-  const old = Date.now() - BACKGROUND_LOCK_STALE_MS - 1;
-  const leave = (target, userId, started = Date.now()) => {
+  const prior = game.users,
+    clock = lockClock.now;
+  let now = 1_000_000;
+  lockClock.now = () => now;
+  const leave = (target, userId) => {
     const item = {
       ...lock("old"),
-      flags: { spycraft2: { resourceLock: { token: "old", userId, started } } }
+      flags: { spycraft2: { resourceLock: { token: "old", userId, started: 5 } } }
     };
     records.get(target.uuid).items.push(copy(item));
     target.updateSource(records.get(target.uuid));
   };
-  const holding = new Set(["old"]);
+  const busyNow = target =>
+    assert.rejects(
+      runNativeResourceTransaction([target], async () => true),
+      ResourceBusyError
+    );
   const users = {
     offline: { id: "offline", active: false },
     reloaded: { id: "reloaded", active: true, query: async () => false },
-    working: { id: "working", active: true, query: async (name, { token }) => holding.has(token) },
+    working: { id: "working", active: true, query: async () => true },
     silent: {
       id: "silent",
       active: true,
       query: async () => {
         throw Error("timed out");
       }
-    }
+    },
+    owner: { id: "owner", active: true, isSelf: true }
   };
   try {
     game.users = { get: id => users[id] };
-    // The user who took it dropped off a moment ago: their connection may come back, so it is kept.
-    const blip = new NativeActor("blip");
-    leave(blip, "offline");
-    await assert.rejects(
-      runNativeResourceTransaction([blip], async () => true),
-      ResourceBusyError
-    );
-    // A few seconds later they are still gone (closed the browser): the next spend goes through.
-    const gone = new NativeActor("gone");
-    leave(gone, "offline", Date.now() - 6000);
-    assert.equal(await runNativeResourceTransaction([gone], async () => "paid"), "paid");
-    assert.equal(records.get(gone.uuid).items.length, 0);
-    // Their client says it no longer holds it. That may be another browser on the same account answering, so a
-    // fresh lock is kept; an old one (a reload mid-step) goes.
+    // However old its own timestamp says it is (another machine's clock), a lock first seen now is kept.
     const reloaded = new NativeActor("reloaded");
     leave(reloaded, "reloaded");
-    await assert.rejects(
-      runNativeResourceTransaction([reloaded], async () => true),
-      ResourceBusyError
-    );
-    records.get(reloaded.uuid).items[0].flags.spycraft2.resourceLock.started = old;
-    reloaded.updateSource(records.get(reloaded.uuid));
+    await busyNow(reloaded);
+    // Its client reloaded mid-step: nobody marks it, and after the quiet time the next spend goes through.
+    now += LOCK_QUIET_MS;
     assert.equal(await runNativeResourceTransaction([reloaded], async () => "paid"), "paid");
-    // A client still working under its lock keeps it.
+    assert.equal(records.get(reloaded.uuid).items.length, 0);
+    // The user who took it disconnected: a shorter wait, but not at once (their connection may come back).
+    const gone = new NativeActor("gone");
+    leave(gone, "offline");
+    await busyNow(gone);
+    now += LOCK_OFFLINE_QUIET_MS;
+    assert.equal(await runNativeResourceTransaction([gone], async () => "paid"), "paid");
+    // A client still working under it (a dialog open) keeps it: it marks the lock, and says it is still its own.
     const busy = new NativeActor("busy");
-    leave(busy, "working", old);
-    await assert.rejects(
-      runNativeResourceTransaction([busy], async () => true),
-      ResourceBusyError
-    );
+    leave(busy, "working");
+    await busyNow(busy);
+    now += LOCK_QUIET_MS - 1;
+    records.get(busy.uuid).items[0].flags.spycraft2.resourceLock.beat = 42;
+    busy.updateSource(records.get(busy.uuid));
+    await busyNow(busy);
+    now += LOCK_QUIET_MS;
+    await busyNow(busy);
     assert.equal(records.get(busy.uuid).items.length, 1);
-    // A client that does not answer keeps a fresh lock, but not one older than the stale limit.
-    const quiet = new NativeActor("quiet");
-    leave(quiet, "silent");
-    await assert.rejects(
-      runNativeResourceTransaction([quiet], async () => true),
-      ResourceBusyError
-    );
-    const stored = records.get(quiet.uuid).items[0];
-    stored.flags.spycraft2.resourceLock.started = old;
-    quiet.updateSource(records.get(quiet.uuid));
-    assert.equal(await runNativeResourceTransaction([quiet], async () => "paid"), "paid");
-    // A lock of this user's own that this page did not take may be another browser's: kept until it is old.
-    users.owner = { id: "owner", active: true, isSelf: true };
-    const twin = new NativeActor("twin");
-    leave(twin, "owner");
-    await assert.rejects(
-      runNativeResourceTransaction([twin], async () => true),
-      ResourceBusyError
-    );
-    records.get(twin.uuid).items[0].flags.spycraft2.resourceLock.started = old;
-    twin.updateSource(records.get(twin.uuid));
-    assert.equal(await runNativeResourceTransaction([twin], async () => "paid"), "paid");
-    // While its holder is being asked, it finishes and takes a new lock: the new one is not removed.
-    const turnover = new NativeActor("turnover");
-    leave(turnover, "reloaded", old);
+    // A client that does not answer, or this account in another browser, is given up on only after the quiet time.
+    for (const [id, userId] of [
+      ["quiet", "silent"],
+      ["twin", "owner"]
+    ]) {
+      const target = new NativeActor(id);
+      leave(target, userId);
+      await busyNow(target);
+      now += LOCK_QUIET_MS;
+      assert.equal(await runNativeResourceTransaction([target], async () => "paid"), "paid", id);
+    }
+    // While the clearing client checks it, the holder marks it again: the lock is kept.
+    const marked = new NativeActor("marked");
+    leave(marked, "reloaded");
+    await busyNow(marked);
+    now += LOCK_QUIET_MS;
     let asked = 0;
-    users.reloaded.query = async (name, { token }) => {
-      if (token !== "old") return true;
-      // The clearing client asks again before removing it; the holder moves on while that answer is on its way.
-      if (++asked === 2) records.get(turnover.uuid).items[0].flags.spycraft2.resourceLock.token = "new";
+    users.reloaded.query = async () => {
+      if (++asked === 2) records.get(marked.uuid).items[0].flags.spycraft2.resourceLock.beat = 99;
       return false;
     };
-    await assert.rejects(
-      runNativeResourceTransaction([turnover], async () => true),
-      ResourceBusyError
-    );
-    assert.equal(records.get(turnover.uuid).items[0].flags.spycraft2.resourceLock.token, "new");
+    await busyNow(marked);
+    assert.equal(records.get(marked.uuid).items.length, 1);
   } finally {
     game.users = prior;
+    lockClock.now = clock;
   }
 });
 test("a client answers that it holds a lock while it works under it, and not once it is done", async () => {
