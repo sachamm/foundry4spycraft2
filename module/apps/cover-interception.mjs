@@ -467,19 +467,25 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         return holdUntilValid(root, values => {
           // A shot through the cover needs the damage left typed in: 0 is never assumed for it.
           // Everything still owed is named at once, so one press of the button is enough to learn it all.
+          // The first control still owed is marked and takes the keyboard on a refused press (XG9-01).
           const owed = [];
+          let field = "";
+          const owe = (name, reason) => {
+            field ||= name;
+            owed.push(reason);
+          };
           for (const row of originals) {
             if (row.index <= pending.basis.directHits) continue;
             if (!values[`result${row.index}`])
-              owed.push(loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`);
+              owe(`result${row.index}`, loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`);
             else if (
               values[`result${row.index}`] === "penetrated" &&
               String(values[`remaining${row.index}`] ?? "").trim() === ""
             )
-              owed.push(loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`);
+              owe(`remaining${row.index}`, loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`);
           }
-          if (values.confirmed !== true) owed.push(loc`Tick the box to confirm the saves were reviewed.`);
-          if (owed.length) return owed.join(" ");
+          if (values.confirmed !== true) owe("confirmed", loc`Tick the box to confirm the saves were reviewed.`);
+          if (owed.length) return { reason: owed.join(" "), field };
           try {
             const record = coverInterceptionPlan(pending.basis, rowsFrom(values), { id: pending.id, confirmed: true });
             if (coveredAttackOutcome(record).needsCoverReview.length)
