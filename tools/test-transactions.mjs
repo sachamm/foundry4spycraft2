@@ -1,5 +1,5 @@
 import { queueRuleState } from "../module/apps/rule-resource-scope.mjs";
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import {
   RESOURCE_LOCK_ID,
@@ -21,6 +21,7 @@ import {
   LOCK_QUIET_MS,
   LOCK_OFFLINE_QUIET_MS,
   LOCK_FRESH_MS,
+  LOCK_BEAT_MS,
   LOCK_WRITE,
   installLockFence,
   lockClock
@@ -77,6 +78,16 @@ class NativeActor {
     this.source.items = this.source.items.filter(i => !ids.includes(i._id));
     this.items = new Map(this.source.items.map(i => [i._id, { ...i, id: i._id }]));
     return ids;
+  }
+  async updateEmbeddedDocuments(type, updates) {
+    const stored = records.get(this.uuid);
+    return updates.map(({ _id, ...changes }) => {
+      const item = stored.items.find(i => i._id === _id);
+      if (!item) throw Error(`Item ${_id} does not exist`);
+      const beat = changes["flags.spycraft2.resourceLock.beat"];
+      if (beat !== undefined) item.flags.spycraft2.resourceLock.beat = beat;
+      return { ...copy(item), id: item._id };
+    });
   }
   async update(data) {
     const stored = records.get(this.uuid);
@@ -431,6 +442,40 @@ test("a client back from a long pause writes nothing under a lock it lost, whate
     await backend.update("Actor", { updates: [] });
     assert.equal(reads, before);
   } finally {
+    lockClock.now = clock;
+  }
+});
+test("a late mark that lands on another client's lock does not count as confirming this client's own", async () => {
+  reset();
+  const backend = {
+    sent: [],
+    async update(type, operation) {
+      this.sent.push(operation);
+      return [];
+    }
+  };
+  installLockFence(backend);
+  const actor = new NativeActor("resumed"),
+    clock = lockClock.now;
+  let now = 2_000_000;
+  lockClock.now = () => now;
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    await assert.rejects(
+      runNativeResourceTransaction([actor], async () => {
+        // Back from a long pause: the lock was given up on and another client holds a new one under the same id.
+        now += LOCK_QUIET_MS + 1;
+        records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token = "someone-else";
+        // The overdue mark fires first and lands on that other lock.
+        mock.timers.tick(LOCK_BEAT_MS);
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        await backend.update("Actor", { updates: [] });
+      }),
+      ResourceBusyError
+    );
+    assert.deepEqual(backend.sent, []);
+  } finally {
+    mock.timers.reset();
     lockClock.now = clock;
   }
 });

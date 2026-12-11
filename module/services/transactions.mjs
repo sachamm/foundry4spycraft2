@@ -214,7 +214,16 @@ function startBeat(actor, scope, token, at) {
         render: false,
         [LOCK_WRITE]: true
       })
-      ?.then?.(() => noteOwnLock(key, token, sent))
+      ?.then?.(docs => {
+        // The mark goes by id, so it lands on whatever lock is stored now. Only a mark that landed on this client's
+        // own lock confirms it; one that landed on another client's lock means this one was given up on, and the
+        // write fence has to read before anything else is written.
+        if (docs?.[0]?.flags?.spycraft2?.resourceLock?.token === token) return noteOwnLock(key, token, sent);
+        const entry = ownLocks.get(key);
+        if (entry?.token !== token) return;
+        clearInterval(entry.timer);
+        entry.at = -Infinity;
+      })
       ?.catch?.(error => console.warn("Field Agent's Handbook | Could not mark a held resource lock", error));
   }, LOCK_BEAT_MS);
   timer.unref?.();
