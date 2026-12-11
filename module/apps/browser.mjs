@@ -13,6 +13,7 @@ import { campaignRules } from "../rules/campaign-rules.mjs";
 import { clockYear } from "./game-clock.mjs";
 import { enhanceTooltips } from "./ui-tooltips.mjs";
 import { weaponKind } from "../rules/item-order.mjs";
+import { classRole } from "../rules/class-roles.mjs";
 
 const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
 
@@ -556,7 +557,10 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           group = s.expert ? "expert" : "base";
           groupLabel = game.i18n.localize(s.expert ? "SPYCRAFT.Class.Expert" : "SPYCRAFT.Class.Base");
           req = s.requirements;
-          extra = loc`Vitality d${s.vitalityDie} · ${s.skillPoints} skill points`;
+          // A base class leads with what it does at the table, before its numbers.
+          extra = [classRole(e.name), loc`Vitality d${s.vitalityDie} · ${s.skillPoints} skill points`]
+            .filter(Boolean)
+            .join(" · ");
           break;
         case "origin":
           group = s.originType;
@@ -572,7 +576,15 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           if (!weaponGroups.has(kind.proficiency))
             weaponGroups.set(kind.proficiency, { label: kind.proficiencyLabel, kinds: new Map() });
           if (kind.category) weaponGroups.get(kind.proficiency).kinds.set(group, kind);
-          extra = `${cfg.calibers[s.caliber]} · ${s.damage} · ${s.errorThreat}${s.range ? ` · ${s.range} ft` : ""}`;
+          // Each figure is named, so a new player can read the line without the rulebook's column heads.
+          extra = [
+            loc`Caliber ${cfg.calibers[s.caliber]}`,
+            loc`damage ${s.damage}`,
+            loc`error/threat ${s.errorThreat}`,
+            s.range ? loc`range ${s.range} ft.` : ""
+          ]
+            .filter(Boolean)
+            .join(" · ");
           break;
         }
         case "gear":
