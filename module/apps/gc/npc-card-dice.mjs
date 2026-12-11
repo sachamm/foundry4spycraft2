@@ -463,10 +463,20 @@ export function playerCriticalControls({ actor, check, message, user }) {
           message,
           periods: actor.usagePeriods
         });
+  const asked = criticalWaiting(check);
   return [
     {
-      label:
-        check.checkKind === "attack" ? loc`Ask GC to activate critical hit` : loc`Ask GC to activate critical success`,
+      // Waiting, the button says it has been asked, on every copy of the card (the request is a flag on the card).
+      label: asked
+        ? loc`Asked the GC: critical`
+        : check.checkKind === "attack"
+          ? loc`Ask GC to activate critical hit`
+          : loc`Ask GC to activate critical success`,
+      // The cost is the roller's own action dice, paid only once the GC approves the effect.
+      hint:
+        check.checkKind === "attack"
+          ? loc`Costs your own action dice once the GC approves the effect (usually 1). Damage reduction that stops all the damage also stops the critical (p.332).`
+          : loc`Costs your own action dice once the GC approves the effect (usually 1).`,
       placement: "card",
       key: "requestCritical",
       ...(!reason && check.checkKind === "attack" ? { emphasis: "primary" } : {}),
@@ -513,17 +523,60 @@ registerRelay("opponentCritical", {
   }
 });
 
+/** NPC cards whose critical miss this client has asked the GC about and not yet heard back on. */
+const opponentCriticalAsks = new Set();
+const ASKED_MISS = () => loc`Asked the GC: critical miss`;
+
+/** Every copy of the card on screen (the chat log and any pop-out) shows the ask as made, or as open again. */
+function markOpponentCriticalCopies(message, asked, label) {
+  const copies = globalThis.document?.querySelectorAll?.(
+    `[data-message-id="${message.id}"] button[data-roll-key="opponentCritical"]`
+  );
+  for (const copy of copies ?? []) {
+    copy.disabled = asked;
+    copy.textContent = asked ? ASKED_MISS() : label;
+    if (asked) copy.setAttribute("data-tooltip", loc`The GC is reviewing this critical miss.`);
+  }
+}
+
+export async function askOpponentCritical(message, actor, payer, label = "") {
+  if (opponentCriticalAsks.has(message.uuid)) return null;
+  opponentCriticalAsks.add(message.uuid);
+  markOpponentCriticalCopies(message, true, label);
+  try {
+    if (gcAvailable()) ui.notifications?.info?.(loc`Sent to the GC: critical miss on ${characterName(actor)}.`);
+    return await askGC("opponentCritical", { messageUuid: message.uuid, payerUuid: payer.uuid });
+  } finally {
+    opponentCriticalAsks.delete(message.uuid);
+    markOpponentCriticalCopies(message, false, label);
+    // A copy drawn while the ask was open has no live button: the chat log's copy is drawn again.
+    try {
+      ui.chat?.updateMessage?.(message);
+    } catch {
+      // It stays as marked above until the chat is next drawn.
+    }
+  }
+}
+
 export function opponentCriticalControls({ actor, check, message, user }) {
   if (user?.isGM || actor?.type !== "npc") return [];
   const payer = opponentCriticalPayer(check, user);
   if (!payer) return [];
+  const asked = opponentCriticalAsks.has(message.uuid),
+    label = loc`Ask the GC to activate this critical miss`;
   return [
     {
-      label: loc`Ask the GC to activate this critical miss…`,
+      label: asked ? ASKED_MISS() : label,
+      // The cost is the player's own action dice, paid only once the GC has chosen the effect.
+      hint: loc`Costs your own action dice once the GC chooses the effect and its cost.`,
       placement: "card",
       key: "opponentCritical",
-      ...(gcAvailable() ? {} : { disabled: loc`No GC is connected. Ask again when the GC joins.` }),
-      run: () => askGC("opponentCritical", { messageUuid: message.uuid, payerUuid: payer.uuid })
+      ...(asked
+        ? { disabled: loc`The GC is reviewing this critical miss.` }
+        : gcAvailable()
+          ? {}
+          : { disabled: loc`No GC is connected. Ask again when the GC joins.` }),
+      run: () => askOpponentCritical(message, actor, payer, label)
     }
   ];
 }

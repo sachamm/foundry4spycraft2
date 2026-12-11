@@ -2877,8 +2877,64 @@ test("only an attacked agent's owner is offered the opponent critical-miss reque
     const { targetResponseControls } = await import("../module/apps/target-response.mjs");
     const controls = targetResponseControls({ message: { uuid: "ChatMessage.error" }, check, user: { id: "owner" } });
     assert.equal(controls[0].key, "opponentCritical");
+    assert.equal(controls[0].label, "Ask the GC to activate this critical miss");
+    assert.match(controls[0].hint, /your own action dice/);
   } finally {
     globalThis.fromUuidSync = previous;
+  }
+});
+
+test("an asked critical miss shows as asked and cannot be sent twice while the GC reviews it", async () => {
+  const { askOpponentCritical, opponentCriticalControls } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const relay = await import("../module/apps/gc-relay.mjs");
+  const previous = { fromUuidSync: globalThis.fromUuidSync, game: globalThis.game, document: globalThis.document };
+  const payer = { uuid: "Actor.player", type: "agent", testUserPermission: user => user.id === "owner" };
+  const attacker = { uuid: "Actor.npc", type: "npc", name: "Guard", isOwner: false };
+  globalThis.fromUuidSync = uuid => (uuid === payer.uuid ? payer : uuid === attacker.uuid ? attacker : null);
+  const copies = [0, 1].map(() => ({
+    disabled: false,
+    textContent: "Ask the GC to activate this critical miss",
+    setAttribute() {}
+  }));
+  globalThis.document = { querySelectorAll: () => copies };
+  let answer;
+  const sent = [];
+  globalThis.game = {
+    ...previous.game,
+    user: { id: "owner", isGM: false, can: () => true },
+    users: {
+      activeGM: {
+        query: (_name, data) => {
+          sent.push(data.action);
+          return new Promise(resolve => (answer = resolve));
+        }
+      }
+    }
+  };
+  const check = { checkKind: "attack", actorUuid: attacker.uuid, errorConfirmed: true };
+  check.attackResolution = { targetUuid: payer.uuid };
+  const message = { id: "error", uuid: "ChatMessage.error", flags: { spycraft2: check } };
+  try {
+    const first = askOpponentCritical(message, attacker, payer, "Ask the GC to activate this critical miss");
+    assert.ok(
+      copies.every(copy => copy.disabled && copy.textContent.startsWith("Asked the GC")),
+      "every copy says asked"
+    );
+    const [asked] = opponentCriticalControls({ actor: attacker, check, message, user: { id: "owner" } });
+    assert.match(asked.label, /^Asked the GC/);
+    assert.ok(asked.disabled, "a redrawn copy stays disabled while the GC reviews");
+    assert.equal(await askOpponentCritical(message, attacker, payer), null, "a second press sends nothing");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(sent.length, 1);
+    answer?.({ ok: true, value: null });
+    await first.catch(() => null);
+    assert.ok(
+      copies.every(copy => !copy.disabled),
+      "the copies open again once the GC has answered"
+    );
+  } finally {
+    Object.assign(globalThis, previous);
+    void relay;
   }
 });
 
