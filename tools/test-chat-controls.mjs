@@ -1487,7 +1487,7 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     });
     assert.deepEqual(await applySpendOrder(shaken, strained, { dc: 14 }), { spent: 2, reason: "used" });
     assert.equal(shakenBoosts, 1);
-    // A first boost refused leaves the order waiting for another try.
+    // A first boost that is refused, or throws, leaves the order waiting for another try, with no claim left behind.
     const refusedCard = message({ effectiveTotal: 5, spendUpTo: 2 });
     refusedCard.update = async patch => {
       for (const [path, value] of Object.entries(patch)) {
@@ -1500,10 +1500,16 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     const refusing = makeActor({
       system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
       async boostCheck() {
-        return null;
+        throw new Error("write refused");
       }
     });
-    assert.deepEqual(await applySpendOrder(refusedCard, refusing, { dc: 9 }), { spent: 0, reason: "refused" });
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+      assert.deepEqual(await applySpendOrder(refusedCard, refusing, { dc: 9 }), { spent: 0, reason: "refused" });
+    } finally {
+      console.error = quiet;
+    }
     assert.equal(refusedCard.flags.spycraft2.spendOrderState, undefined);
     // A second press while the first is still spending finds the order claimed.
     let release;

@@ -41,7 +41,8 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
       )}</p><label>${loc`DC`} <input type="number" name="dc" step="1" required${Number.isFinite(known) ? ` value="${known}"` : ""} autofocus /></label>`
     });
     if (!input) return null;
-    dc = Number(input.dc);
+    // An empty field is no DC: it must not count as 0 and use the order up.
+    dc = String(input.dc ?? "").trim() === "" ? NaN : Number(input.dc);
   }
   if (!Number.isFinite(dc)) return refuse(loc`Enter the DC to apply the spend order against.`);
   // The DC dialog may have stayed open a while: the order and the error decision are judged again now.
@@ -84,7 +85,13 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
         break;
       }
       // The same choices a pressed boost makes for this character (a Schemer's Calculating, the opening round).
-      const result = await actor.boostCheck(message, { ...boostInput(), count: 1 });
+      let result = null;
+      try {
+        result = await actor.boostCheck(message, { ...boostInput(), count: 1 });
+      } catch (error) {
+        // A spend that fails part way ends the run here, with what was spent recorded, not a claim left behind.
+        console.error(error);
+      }
       if (!result || result.requested) {
         reason = "refused";
         break;
