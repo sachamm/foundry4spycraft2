@@ -34,7 +34,8 @@ registerActorPrompts({
           // Still unanswered, the gear question is what the refusal was about: it takes the keyboard (XP9-04).
           if (focusGearQuestion(root))
             globalThis.requestAnimationFrame?.(() => {
-              if (!root.contains?.(root.ownerDocument?.activeElement)) focusGearQuestion(root);
+              const gear = root.querySelector?.('[name="gearStatus"]');
+              if (gear && root.ownerDocument?.activeElement !== gear) focusGearQuestion(root);
             });
         }
       },

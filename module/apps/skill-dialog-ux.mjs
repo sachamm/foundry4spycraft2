@@ -37,7 +37,6 @@ const CHECK_SECTIONS = {
 
 const focusWarning = () => loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
 
-/** Called by DialogV2's render event; does not alter check resolution. */
 /**
  * Put an unanswered gear question in view and under the keyboard, when the chosen check asks it. Used after a refused
  * press, and when a refused quick roll opens the dialog (XP9-04). Returns whether the question took the focus.
@@ -54,6 +53,7 @@ export function focusGearQuestion(root) {
   return true;
 }
 
+/** Called by DialogV2's render event; does not alter check resolution. */
 export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false } = {}) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;

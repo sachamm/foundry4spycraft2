@@ -195,7 +195,6 @@ const SYNERGY = Object.freeze({
 });
 const MEDICAL = Object.freeze({ combatInSight: false, complexTaskNearby: false, dramaticConflictNearby: false });
 
-/** Rules common to the 100 named checks (pp.87–169). Context tags remain explicit. */
 /**
  * The card's line on the focus a check used, for a skill with focuses: the focus named, or that the check went at half
  * ranks without one (XP5-01). A focus the check's own name suggests is named only when it is a real focus.
@@ -207,6 +206,7 @@ function focusNote(skill, { focus, applicableFocus, missingFocus, listed = [] })
   return named ? loc`Without the ${named} focus: half ranks. ` : loc`No focus named: half ranks. `;
 }
 
+/** Rules common to the 100 named checks (pp.87–169). Context tags remain explicit. */
 export function resolveSkillCheck(system, key, check, input = {}) {
   if (system.campaignEffects === undefined) {
     const descriptors = Object.getOwnPropertyDescriptors(system);
