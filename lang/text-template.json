@@ -843,6 +843,7 @@
    "AnotherGCAlreadyFinishedThisCrash_1nf3gzr": "Another GC already finished this crash.",
    "AnotherGCAlreadyMovedThisChase_10n55dq": "Another GC already moved this chase on. Nothing was changed.",
    "AnotherGCNowLeadsTryAgain_0d5ssle": "Another GC now leads. Try again.",
+   "AnotherGCTookTheOrderOver_17uqc64": "another GC took the order over",
    "AnotherPossessedProficiency_0lhoasc": "Another possessed proficiency",
    "AnotherProficiencyOrUnknown_1hvmq1c": "Another proficiency or unknown",
    "AnotherShotOfThisAttackWas_14p8bg4": "Another shot of this attack was already applied as the critical hit; only the first shot of a Burst or Autofire is critical (pp.354–355).",

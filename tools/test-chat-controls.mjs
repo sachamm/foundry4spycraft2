@@ -1372,7 +1372,8 @@ const merging = card => async patch => {
 
 test("a spend-up-to order waits on the card until the GC applies it against the DC, one die at a time", async () => {
   const { spendOrderStep, lastSpendOrder, spendOrderContent } = await import("../module/rules/action-dice.mjs");
-  const { applySpendOrder, withdrawSpendOrder } = await import("../module/apps/spend-order.mjs");
+  const { applySpendOrder, withdrawSpendOrder, spendOrderTiming } = await import("../module/apps/spend-order.mjs");
+  spendOrderTiming.settle = 0;
   const { narrateReady, happyMark } = await import("../module/rules/narration.mjs");
   // The step: spend while the DC is out of the total's reach but within what the dice left could add.
   assert.deepEqual(spendOrderStep({ total: 15, dc: 15, spent: 0, limit: 2, die: 4 }), {
@@ -1414,6 +1415,10 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
       .spendUpTo,
     3
   );
+  // A number already within the cap is kept, whether it arrives among the options or from the dialog's own fields.
+  const holder = { system: { actionDice: { value: 3 } } };
+  assert.equal(rollPipeline.read({ dialog: "skill", actor: holder }, { spendUpTo: 2 }).spendUpTo, 2);
+  assert.equal(rollPipeline.read({ dialog: "skill", actor: holder, entered: { spendUpTo: 2 } }, {}).spendUpTo, 2);
   // The order is recorded on the card; a reroll starts without one, whatever the first card carried.
   assert.equal(rollPipeline.flags({ checkKind: "skill", options: { spendUpTo: 2 } }).spendUpTo, 2);
   assert.equal(rollPipeline.flags({ checkKind: "skill", options: { spendUpTo: 2, rerollOf: "m" } }).spendUpTo, null);
@@ -1521,6 +1526,17 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     assert.equal(narrateReady(settled, actor), true);
     const claimed = { phase: "applying", token: "t", at: Date.now() };
     assert.equal(narrateReady({ ...settled, spendOrderState: claimed }, actor), false);
+    // Another GC's claim landing just after ours wins: this client spends nothing and leaves that claim alone.
+    const rivalCard = message({ effectiveTotal: 5, spendUpTo: 2 });
+    rivalCard.update = merging(rivalCard);
+    spendOrderTiming.settle = 5;
+    const losing = applySpendOrder(rivalCard, plain, { dc: 12 });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    rivalCard.flags.spycraft2.spendOrderState.token = "rival";
+    assert.equal(await losing, false);
+    spendOrderTiming.settle = 0;
+    assert.equal(cutBoosts, 1);
+    assert.equal(rivalCard.flags.spycraft2.spendOrderState.token, "rival");
     // A first boost that is refused, or throws, leaves the order waiting for another try, with no claim left behind.
     const refusedCard = message({ effectiveTotal: 5, spendUpTo: 2 });
     refusedCard.update = merging(refusedCard);

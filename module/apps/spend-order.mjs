@@ -18,6 +18,7 @@ const REASONS = {
   used: () => loc`the order was used up`,
   "out of reach": () => loc`the dice left could not reach the DC`,
   withdrawn: () => loc`the roller took the order back`,
+  claimed: () => loc`another GC took the order over`,
   closed: () => loc`the card was narrated or replaced`,
   refused: () => loc`a spend was refused`,
   unknown: () => loc`the total or DC is unknown`
@@ -66,7 +67,10 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
       const state = message.flags.spycraft2.spendOrderState;
       return state?.phase === "applying" && state.token === token;
     };
+    // Two GCs may have claimed at the same moment: the later claim stands, and reaches both before anything is paid.
+    if (spendOrderTiming.settle) await new Promise(resolve => setTimeout(resolve, spendOrderTiming.settle));
     if (!ours()) return refuse(loc`This spend order is already being applied.`);
+    const lost = () => (message.flags.spycraft2.spendOrderState?.phase === "cancelled" ? "withdrawn" : "claimed");
     // Shaken (p.342) adds dice to a check's boosts once: what is still owed counts toward the order too.
     let surcharged = 0;
     const owed = () =>
@@ -81,7 +85,7 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
       const current = message.flags.spycraft2;
       // Taken back between dice, or the card narrated or replaced meanwhile: nothing more is spent.
       if (!ours()) {
-        reason = "withdrawn";
+        reason = lost();
         break;
       }
       if (current.resolved || current.superseded) {
@@ -102,13 +106,13 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
         break;
       }
       // The same choices a pressed boost makes for this character (a Schemer's Calculating, the opening round).
-      // Progress is recorded before the dice are paid, so an interrupted run can never spend past the order.
+      // Progress is recorded before the dice are paid, so an interrupted run can never spend past the order. Only
+      // the count and the time are written (keeping a slow run's claim alive): a take-back or another claim that
+      // landed meanwhile keeps its phase and token.
       const each = 1 + extra;
-      await message.update({
-        "flags.spycraft2.spendOrderState": { phase: "applying", token, spent: spent + each, at: Date.now() }
-      });
+      await message.update({ "flags.spycraft2.spendOrderState": { spent: spent + each, at: Date.now() } });
       if (!ours()) {
-        reason = "withdrawn";
+        reason = lost();
         break;
       }
       let result = null;
@@ -148,6 +152,8 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
   }
 }
 const applying = new Set();
+/** How long a fresh claim waits for a rival claim to arrive before the first die is paid. */
+export const spendOrderTiming = { settle: 750 };
 
 /** The roller takes their order back before the GC applies it. */
 export async function withdrawSpendOrder(message) {

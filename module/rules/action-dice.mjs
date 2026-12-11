@@ -432,7 +432,8 @@ rollPipeline.register({
     if (given === undefined || given === null || given === "") return null;
     const dice = Number(actor?.system?.actionDice?.value) || 0;
     const spendUpTo = Math.max(0, Math.min(Math.floor(Number(given) || 0), dice));
-    return spendUpTo === given ? null : { spendUpTo };
+    // Unchanged and already among the options: nothing to add. A value from the dialog's own fields is always passed on.
+    return spendUpTo === given && input?.spendUpTo === given ? null : { spendUpTo };
   }
 });
 rollPipeline.register({
