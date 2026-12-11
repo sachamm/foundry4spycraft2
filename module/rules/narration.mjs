@@ -90,6 +90,16 @@ export const secretBoostRequests = check =>
     .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 
 /**
+ * The roller has asked the GC to activate their critical (requestCriticalReview in module/apps/gc/npc-card-dice.mjs)
+ * and the request is still waiting for the GC's review.
+ */
+export const criticalAsked = (check, now = Date.now()) =>
+  check?.criticalRequest?.state === "waiting" &&
+  check.criticalRequest.expiresAt > now &&
+  !check.criticalSuccess &&
+  !check.criticalFailure;
+
+/**
  * The roller's done mark records the result it was given for, so a boost or reroll afterwards takes it away by
  * itself: the GC never sees "done" on a result the roller has not looked at.
  */
@@ -134,6 +144,7 @@ const CARD_STATE_KEYS = new Set([
   // The card's own state.
   "postedKeys",
   "secretBoostRequests",
+  "criticalRequest",
   "resourceLock",
   "happy",
   "resolved",
@@ -210,7 +221,8 @@ export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisi
 export function narrateReady(check, actor) {
   if (!check || !actor || !narratedCard(check) || check.checkKind !== "skill") return false;
   if (check.resolved || check.superseded) return false;
-  if (!markedHappy(check) || secretBoostRequests(check).length || errorDecisionOpen(check)) return false;
+  if (!markedHappy(check) || secretBoostRequests(check).length || errorDecisionOpen(check) || criticalAsked(check))
+    return false;
   // A compulsory class bonus die still to spend holds the card; once the pool is spent out it no longer does.
   if ((check.requiredBonusPoolId && !check.requiredBonusSpent) || check.takedown) return false;
   if (typeof check.successConfirmed === "boolean") return true;
@@ -262,6 +274,7 @@ export function openRolls(
       blind: !!message.blind,
       happy: markedHappy(check),
       waiting: secretBoostRequests(check).length > 0,
+      critical: criticalAsked(check),
       ready: narrateReady(check, actorOf(check.actorUuid))
     });
     if (rows.length >= limit) break;

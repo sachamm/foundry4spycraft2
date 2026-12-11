@@ -1047,9 +1047,11 @@ export function consoleContext() {
     checklist,
     // Skill and attack cards the GC has not narrated yet, so none is forgotten in a busy chat log.
     // The count covers every card the bulk action would narrate, not only the rows shown.
-    openRolls: (rows => ({ rows: rows.slice(0, OPEN_ROLL_ROWS), ready: rows.filter(row => row.ready).length }))(
-      game.user?.isGM ? openRolls(game.messages ?? [], { limit: Infinity }) : []
-    ),
+    openRolls: (rows => ({
+      rows: rows.slice(0, OPEN_ROLL_ROWS),
+      total: rows.length,
+      ready: rows.filter(row => row.ready).length
+    }))(game.user?.isGM ? openRolls(game.messages ?? [], { limit: Infinity }) : []),
     status: {
       // Player requests waiting for this GC's Allow, so none sits unseen in a busy chat log.
       requests: game.user?.isGM ? pendingRequests() : 0,
