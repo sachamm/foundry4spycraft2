@@ -118,6 +118,13 @@ globalThis.document?.addEventListener?.("pointerdown", () => (lastPress = Date.n
   passive: true
 });
 
+/** New gear is asked where it comes from once, with a button per source (NP1-03); other items are not asked. */
+async function promptAddedGearSource(item) {
+  if (!item) return false;
+  const { promptGearSource } = await import("./gear-source.mjs");
+  return promptGearSource(item);
+}
+
 function focusEntry(root, uuid) {
   const selected = [...root.querySelectorAll('.browser-list [data-action="select"]')].find(
     control => control.closest("[data-uuid]")?.dataset.uuid === uuid
@@ -1136,15 +1143,18 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         await this.closeAfterAdd();
         const { promptItemChoice } = await import("./item-choices.mjs");
         await promptItemChoice(made[0]);
+        await promptAddedGearSource(made[0]);
         return made;
       }
       if (made?.length && newError) {
         ui.notifications.warn(loc`${doc.name} added to ${characterName(this.actor)}, but: ${newError.text}`);
         if (["origin", "feat"].includes(doc.type)) return this.closeAfterAdd();
+        await promptAddedGearSource(made[0]);
         return this.render();
       }
+      ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
+      if (made?.length) await promptAddedGearSource(made[0]);
     }
-    ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
     // A talent or specialty is a single choice, so the browser closes once it is made.
     if (["origin", "feat"].includes(doc.type)) return this.closeAfterAdd();
     this.render();

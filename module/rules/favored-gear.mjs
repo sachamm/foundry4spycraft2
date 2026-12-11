@@ -91,6 +91,29 @@ export const FEAT_POSSESSIONS = Object.freeze({
   superiorDocumentation: { feat: "Superior Documentation", label: "cover identity", capped: true }
 });
 
+/** Possession sources a feat grants, by the feat's name: Favored Gear and the four feats of FEAT_POSSESSIONS. */
+export const FEAT_SOURCES = {
+  favoredGear: "Favored Gear",
+  ...Object.fromEntries(Object.entries(FEAT_POSSESSIONS).map(([source, row]) => [source, row.feat]))
+};
+
+/**
+ * The personal-gear sources offered on an agent's item: a feat's source only when the agent has that feat, or when
+ * the item already uses it, so a new player is not offered sources they cannot take (NP1-03). Items with no agent
+ * keep every source.
+ */
+export function possessionSourceOptions(item, all) {
+  const actor = item?.actor ?? item?.parent;
+  if (actor?.type !== "agent") return all;
+  const feats = actor.system?.activeFeatNames ?? [];
+  const current = item.system?.possessionSource ?? "";
+  return Object.fromEntries(
+    Object.entries(all).filter(
+      ([source]) => !FEAT_SOURCES[source] || source === current || feats.includes(FEAT_SOURCES[source])
+    )
+  );
+}
+
 export function featPossessionWarnings(system, items = []) {
   const warnings = [],
     cap = Math.ceil((system.level ?? 0) / 3);
