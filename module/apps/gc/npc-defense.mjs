@@ -52,7 +52,7 @@ export async function deliverNpcDefenseDie(actor, message, record, { beforeRoll,
               return await apply(rolls);
             }
           }
-          throw new Refusal(loc`Review the interrupted exploding Defense die before continuing.`);
+          throw new Error(loc`Review the interrupted exploding Defense die before continuing.`);
         } catch (cause) {
           const error = cause instanceof Error ? cause : new Error(String(cause));
           if (started) error.actionDiceSettlementReview = true;
@@ -279,7 +279,7 @@ export async function boostNpcDefense(actor, input = {}) {
                   return await applyResult(actor, message, rolls);
                 }
               }
-              throw new Refusal(loc`Review the interrupted exploding die before completing this Defense boost.`);
+              throw new Error(loc`Review the interrupted exploding die before completing this Defense boost.`);
             } catch (cause) {
               const error = cause instanceof Error ? cause : new Error(String(cause));
               if (rolling) error.actionDiceSettlementReview = true;

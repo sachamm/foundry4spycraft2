@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { applyNpcDrained } from "./npc-drained.mjs";
 import { sameValues } from "../rules/equal.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
@@ -10,10 +11,10 @@ export async function applyNpcStressDrained(actor, message, save) {
     save.damageKind !== "stress" ||
     !(save.stressTier === 5 || save.failureOutcome === "Drained")
   )
-    throw Error(loc`Review the original fifth-tier NPC stress save before applying Drained.`);
+    throw new Refusal(loc`Review the original fifth-tier NPC stress save before applying Drained.`);
   const reference = save.eventId ?? message.id;
   if (typeof reference !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(reference))
-    throw Error(loc`This stress save needs a stable original event reference before applying Drained.`);
+    throw new Refusal(loc`This stress save needs a stable original event reference before applying Drained.`);
   const original = structuredClone(save),
     evidence = rollEvidence(message.flags.spycraft2),
     id = `stress${reference}`;
@@ -28,7 +29,7 @@ export async function applyNpcStressDrained(actor, message, save) {
       !sameValues(check.hazardSave, original) ||
       rollEvidence(check) !== evidence
     )
-      throw Error(
+      throw new Refusal(
         loc`The original NPC stress save changed during Drained review. Keep its dice and review the source.`
       );
   };

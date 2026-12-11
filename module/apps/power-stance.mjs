@@ -12,7 +12,7 @@ import { assertShakenInitiativeCountReady, changeInitiativeCountPreservingShaken
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { isResourceLock, periodResourceActors } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
-import { decline } from "../error-notices.mjs";
+import { decline, Refusal } from "../error-notices.mjs";
 const localReviews = new WeakMap(),
   jobs = new Map(),
   combatants = actor =>
@@ -30,7 +30,7 @@ function record(c) {
 }
 const exits = actor => {
   const rows = actor.flags?.spycraft2?.powerStanceUntrackedExits ?? [];
-  if (!Array.isArray(rows)) throw Error(loc`Review the untracked Power Stance exits.`);
+  if (!Array.isArray(rows)) throw new Refusal(loc`Review the untracked Power Stance exits.`);
   return rows;
 };
 const untracked = c => !record(c) && exits(c.actor).some(r => r.combatId === c.parent.id && r.combatantId === c.id);
@@ -127,7 +127,7 @@ async function write(c, p, expected) {
     throw error;
   }
   if (c.initiative !== p.initiative || !markerMatches(c.flags?.spycraft2?.powerStanceInitiative, next))
-    throw Error(loc`The Power Stance Count did not settle. Review its included bonus.`);
+    throw new Error(loc`The Power Stance Count did not settle. Review its included bonus.`);
   return p;
 }
 /** Local coordination has no base resource dependency; actual shared Count writes use the independent rule lock. */
@@ -136,7 +136,7 @@ function serial(actor, work) {
     pending = old
       .catch(() => {})
       .then(() => {
-        if (!actor.isOwner) throw Error(loc`Only an owner may change this character’s Power Stance Count.`);
+        if (!actor.isOwner) throw new Refusal(loc`Only an owner may change this character’s Power Stance Count.`);
         return work();
       });
   jobs.set(
@@ -171,12 +171,12 @@ export function preparePowerStanceEntry(actor, input) {
     for (const c of combatants(actor)) {
       if (c.initiative === null) continue;
       if (c.group && Number.isFinite(c.group.initiative))
-        throw Error(loc`Remove the combatant from its shared Initiative group before entering Power Stance.`);
+        throw new Refusal(loc`Remove the combatant from its shared Initiative group before entering Power Stance.`);
       assertShakenInitiativeCountReady(c);
       const expected = powerStanceInitiativeEvidence(c);
       if (!record(c)) {
         if (actor.system.combatStance?.key === "power" || untracked(c))
-          throw Error(loc`Review the existing Power Stance Count before entering again.`);
+          throw new Refusal(loc`Review the existing Power Stance Count before entering again.`);
         await write(
           c,
           {
@@ -208,11 +208,11 @@ export function powerStanceExitPatch(actor) {
 }
 export async function reviewPowerStanceInitiative(actor, combatId, combatantId, input = {}) {
   if (!actor.isOwner || !game.user.isGM)
-    throw Error(loc`The owning GC must review the included Power Stance Count bonus.`);
+    throw new Refusal(loc`The owning GC must review the included Power Stance Count bonus.`);
   const c = game.combats.get(combatId)?.combatants.get(combatantId);
-  if (c?.actor?.uuid !== actor.uuid) throw Error(loc`Choose this character’s combatant.`);
+  if (c?.actor?.uuid !== actor.uuid) throw new Refusal(loc`Choose this character’s combatant.`);
   if (c.group && Number.isFinite(c.group.initiative))
-    throw Error(loc`Remove the combatant from its shared Initiative group first.`);
+    throw new Refusal(loc`Remove the combatant from its shared Initiative group first.`);
   const expected = powerStanceInitiativeEvidence(c);
   if (!Object.hasOwn(input, "includedBonus")) {
     const esc = foundry.utils.escapeHTML;
@@ -249,17 +249,17 @@ export async function reviewPowerStanceInitiative(actor, combatId, combatantId, 
     !input.resolution.trim() ||
     input.resolution.length > 500
   )
-    throw Error(loc`Confirm the included whole nonnegative stance bonus and record a review note.`);
+    throw new Refusal(loc`Confirm the included whole nonnegative stance bonus and record a review note.`);
   return serial(actor, async () => {
     if (powerStanceInitiativeEvidence(c) !== expected)
-      throw Error(loc`The Count, Strength, stance or inclusion record changed. Review them again.`);
+      throw new Refusal(loc`The Count, Strength, stance or inclusion record changed. Review them again.`);
     const p = reviewed(actor.system, { initiative: c.initiative, record: record(c) }, included);
     p.record.review = { by: game.user.id, note: input.resolution.trim(), includedBonus: included };
     return write(c, p, expected);
   });
 }
 export async function managePowerStanceInitiative(actor, input = {}) {
-  if (!game.user.isGM || !actor.isOwner) throw Error(loc`The owning GC reviews Power Stance Counts.`);
+  if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`The owning GC reviews Power Stance Counts.`);
   if (!input.combatant) {
     const pending = powerStanceInitiativeReviews(actor),
       esc = foundry.utils.escapeHTML;
@@ -285,7 +285,7 @@ export async function managePowerStanceInitiative(actor, input = {}) {
   }
   const [combatId, combatantId, ...extra] = String(input.combatant).split("|");
   if (extra.length)
-    throw Error(loc`That combatant could not be read. Open the dialog again and pick one from its list.`);
+    throw new Refusal(loc`That combatant could not be read. Open the dialog again and pick one from its list.`);
   return reviewPowerStanceInitiative(actor, combatId, combatantId, input);
 }
 export function guardPowerStanceInitiativeUpdate(c, changed, options = {}) {
@@ -293,7 +293,7 @@ export function guardPowerStanceInitiativeUpdate(c, changed, options = {}) {
   const own = options.spycraft2PowerStanceInitiative;
   if (own) {
     if (powerStanceInitiativeEvidence(c) !== own.expected)
-      throw Error(loc`The Count, Power Stance or Strength changed before its update.`);
+      throw new Refusal(loc`The Count, Power Stance or Strength changed before its update.`);
     changed["flags.spycraft2.powerStanceInitiative"] = own.marker;
     return;
   }

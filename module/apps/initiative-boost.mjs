@@ -6,7 +6,7 @@ import { characterName } from "../rules/token-numbers.mjs";
  * raises the Count, and the combatant records the new Count so a second press builds on it.
  */
 import { countNoun, loc } from "../i18n.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { shakenActionDieCost } from "../rules/shaken.mjs";
 import { withUndo } from "./undo.mjs";
@@ -74,7 +74,7 @@ async function boost(message) {
       const roll = await new Roll(plan.formula).evaluate();
       const added = roll.total + plan.bonusEach * plan.rolls,
         next = count + added;
-      if (combatant.initiative !== count) throw new Error(loc`That Initiative Count has changed since this roll.`);
+      if (combatant.initiative !== count) throw new Refusal(loc`That Initiative Count has changed since this roll.`);
       await combatant.update({
         initiative: next,
         "flags.spycraft2.initiativeBoost": {

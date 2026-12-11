@@ -210,23 +210,34 @@ test("faults stay plain Error, not Refusal (B-200)", () => {
     "The GC's client does not know this request.",
     "A relayed request cannot come from a GC.",
     "That card cannot be marked this way.",
-    "The Personal Stash Gear check did not post a card."
+    "The Personal Stash Gear check did not post a card.",
+    "Hazard effects are logged.",
+    "The hazard card is still pending.",
+    "The hazard could not reserve its resolution.",
+    "The acquired item was not uniquely introduced.",
+    "The completed Fend movement needs its original card reviewed.",
+    "The d12 result is unavailable.",
+    "Recover the interrupted DC explosion sequence",
+    "Review the interrupted exploding Defense die",
+    "Review the interrupted exploding die before completing",
+    "NPC packages could not be loaded.",
+    "The Power Stance Count did not settle.",
+    "Initiative Count did not settle.",
+    "A unique Safe House declaration identifier is required.",
+    "The correction changed during saving."
   ];
   const texts = sources.map(file => [file, read(file)]);
+  const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   for (const fault of faults) {
-    const hits = texts.flatMap(([file, text]) => {
-      const found = [];
-      for (let i = text.indexOf(fault); i >= 0; i = text.indexOf(fault, i + 1)) {
-        const before = text.slice(Math.max(0, i - 400), i);
-        const refusal = before.lastIndexOf("Refusal("),
-          error = before.lastIndexOf("Error(");
-        found.push({ file, refusal: refusal > error });
-      }
-      return found;
-    });
-    assert.ok(hits.length, `Fault message not found: ${fault}`);
+    // The constructor that opens the same loc`…` literal as the message (a ${…} may come before it).
+    const thrown = new RegExp(
+      `\\b(Refusal|Error)\\(\\s*loc\`(?:[^\`$]|\\$\\{[^}]*\\}|\\$(?!\\{))*?${escape(fault)}`,
+      "g"
+    );
+    const hits = texts.flatMap(([file, text]) => [...text.matchAll(thrown)].map(m => ({ file, kind: m[1] })));
+    assert.ok(hits.length, `Fault message not found in a throw: ${fault}`);
     assert.deepEqual(
-      hits.filter(h => h.refusal).map(h => h.file),
+      hits.filter(h => h.kind === "Refusal").map(h => h.file),
       [],
       `This fault must stay plain Error: ${fault}`
     );
@@ -243,5 +254,5 @@ test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
     "New rule refusals in module/rules/ must throw Refusal (only 4 API-contract/system-fault Errors remain)."
   );
   const totalPlain = count(sources);
-  assert.equal(totalPlain, 650, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+  assert.equal(totalPlain, 406, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
 });

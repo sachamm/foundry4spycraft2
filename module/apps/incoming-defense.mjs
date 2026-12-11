@@ -1,6 +1,6 @@
 import { characterName } from "../rules/token-numbers.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import {
   whirlingDefenseContent,
   whirlingDefensePreview,
@@ -177,11 +177,11 @@ export async function checkIncomingDefense(actor, known = {}) {
       input.circlingAttacker &&
       (!circlingSource || !canReadSource(circlingSource) || game.actors.get(circlingSource.id) !== circlingSource)
     )
-      throw new Error(loc`Choose a listed Circling Stance attacker.`);
+      throw new Refusal(loc`Choose a listed Circling Stance attacker.`);
     ghostCover = ghostCoverPreview(actor, input);
     whirling = whirlingDefensePreview(actor, input);
     const source = input.coverAttacker ? sources.get(input.coverAttacker) : null;
-    if (input.coverAttacker && !source) throw new Error(loc`Choose a listed ranged-feat attacker and weapon.`);
+    if (input.coverAttacker && !source) throw new Refusal(loc`Choose a listed ranged-feat attacker and weapon.`);
     if (
       source &&
       (!canReadSource(source.attacker) ||
@@ -190,7 +190,7 @@ export async function checkIncomingDefense(actor, known = {}) {
         source.attacker.items.get(source.weapon.id) !== source.weapon ||
         weaponUnavailable(source.weapon.system))
     )
-      throw new Error(loc`The selected attacker or weapon changed. Open the preview again.`);
+      throw new Refusal(loc`The selected attacker or weapon changed. Open the preview again.`);
     rangedSource = source;
     targetSize = actor.system.sizeModifier;
     const precision = input.precisionAttacker ? precisionSources.get(input.precisionAttacker) : null;
@@ -201,15 +201,15 @@ export async function checkIncomingDefense(actor, known = {}) {
         game.actors.get(precision.id) !== precision ||
         !precisionTakedownGrade(precision.system))
     )
-      throw new Error(loc`The selected Precision Takedown source changed. Open the preview again.`);
+      throw new Refusal(loc`The selected Precision Takedown source changed. Open the preview again.`);
     if (source && precision && source.attacker !== precision)
-      throw new Error(loc`Both cover reductions must belong to the same attacker.`);
+      throw new Refusal(loc`Both cover reductions must belong to the same attacker.`);
     if (ghostCover && [source?.attacker, precision].some(a => a && a.uuid !== ghostCover.context.actorUuid))
-      throw new Error(loc`The Ghost and cover-reduction declarations must name the same attacker.`);
+      throw new Refusal(loc`The Ghost and cover-reduction declarations must name the same attacker.`);
     validateWhirlingIncomingIdentity(whirling, [source?.attacker.uuid, precision?.uuid, ghostCover?.context.actorUuid]);
     const grade = value => {
       if (value === undefined) return 0;
-      if (!/^[0-4]$/.test(String(value))) throw new Error(loc`Choose a listed cover grade.`);
+      if (!/^[0-4]$/.test(String(value))) throw new Refusal(loc`Choose a listed cover grade.`);
       return Number(value);
     };
     const distance =
@@ -240,7 +240,7 @@ export async function checkIncomingDefense(actor, known = {}) {
       opponentConfirmed: input.coverOpponent === true
     };
     if (circlingSource && [source?.attacker, precision].some(a => a && a !== circlingSource))
-      throw new Error(loc`The Circling Stance and cover-reduction declarations must name the same attacker.`);
+      throw new Refusal(loc`The Circling Stance and cover-reduction declarations must name the same attacker.`);
     plan = incomingDefensePlan(actor.system, {
       flatFootedAtAttack: known.flatFootedAtAttack,
       damageType: input.laserAttack === true ? "laser" : "",
@@ -501,7 +501,7 @@ export async function checkIncomingDefense(actor, known = {}) {
         rangedSource.facts !== rangedSourceFacts(rangedSource) ||
         actor.system.sizeModifier !== targetSize)
     )
-      throw Error(
+      throw new Refusal(
         loc`The ranged attacker, weapon, qualified feats or target Size changed. Reopen the incoming attack preview.`
       );
     if (
@@ -510,7 +510,9 @@ export async function checkIncomingDefense(actor, known = {}) {
         game.actors.get(circlingSource.id) !== circlingSource ||
         !["circling", "shifting"].includes(combatStanceState(circlingSource.system)?.key))
     )
-      throw Error(loc`The Circling Stance attacker changed or left the stance. Reopen the incoming attack preview.`);
+      throw new Refusal(
+        loc`The Circling Stance attacker changed or left the stance. Reopen the incoming attack preview.`
+      );
     validateWhirlingDefensePreview(actor, input, whirling);
     validateGuardDefenseProof(actor.system, plan.guard, { ranged: input.ranged === true });
     validateGreatSwordDefenseProof(actor.system, plan.greatSword, { ranged: input.ranged === true });

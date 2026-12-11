@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { skillPurchasePolicy, skillPurchasePolicyRecord } from "../rules/skill-purchase-policy.mjs";
@@ -10,13 +11,13 @@ import { loc } from "../i18n.mjs";
 /** Review purchase-time class-skill policy without changing the points originally allocated. */
 export async function reviewSkillPurchasePolicy(actor, options = {}) {
   if (!game.user?.isGM || !actor?.isOwner || actor.type !== "agent" || actor.system.companionOf?.ownerUuid)
-    throw Error(loc`The owning GC reviews a player character's skill-cost history.`);
+    throw new Refusal(loc`The owning GC reviews a player character's skill-cost history.`);
   const before = structuredClone(actor.toObject().system.progression),
     levels = before.map((entry, idx) => ({
       level: idx + 1,
       policy: skillPurchasePolicy(entry, idx + 1, actor.system.campaignEffects)
     }));
-  if (!levels.length) throw Error(loc`Add a career level before reviewing skill-cost history.`);
+  if (!levels.length) throw new Refusal(loc`Add a career level before reviewing skill-cost history.`);
   let input = options;
   if (!Object.hasOwn(input, "policy"))
     input = await systemDialog.input({
@@ -63,10 +64,10 @@ export async function reviewSkillPurchasePolicy(actor, options = {}) {
       actor.system.companionOf?.ownerUuid ||
       !sameValues(before, actor.toObject().system.progression)
     )
-      throw Error(loc`The character or skill-purchase history changed during review. Reopen it.`);
+      throw new Refusal(loc`The character or skill-purchase history changed during review. Reopen it.`);
     const level = Number(input.level);
     if (!Number.isSafeInteger(level) || level < 1 || level > before.length || !["normal", "all"].includes(input.policy))
-      throw Error(loc`Choose a career level and its historical skill-cost rules.`);
+      throw new Refusal(loc`Choose a career level and its historical skill-cost rules.`);
     const record = skillPurchasePolicyRecord(
         level,
         { allSkillsClass: input.policy === "all" ? 1 : 0 },

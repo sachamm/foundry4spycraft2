@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { reserveValue, getReserveReview } from "../rules/reserve-transactions.mjs";
@@ -6,13 +7,13 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { same } from "../rules/equal.mjs";
 const balance = value => {
   if (!["string", "number"].includes(typeof value) || (typeof value === "string" && !value.trim()))
-    throw new Error(loc`Confirm each final whole-number balance.`);
+    throw new Refusal(loc`Confirm each final whole-number balance.`);
   return Number(value);
 };
 const clone = structuredClone;
 export function requireSettledReserve(actor) {
   if (getReserveReview(actor).needsReview)
-    throw new Error(loc`The GC must review the interrupted Reserve transaction first.`);
+    throw new Refusal(loc`The GC must review the interrupted Reserve transaction first.`);
 }
 export async function holdReserveReview(actor, event, reason) {
   const review = { ...clone(event), needsReview: true, reason };
@@ -42,7 +43,7 @@ const messagesFor = (actor, review) =>
       !m.flags.spycraft2.superseded
   );
 export async function reviewReserveTransaction(actor, options = {}) {
-  if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only the GC can review this Reserve transaction.`);
+  if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`Only the GC can review this Reserve transaction.`);
   const review = clone(getReserveReview(actor));
   if (!review.needsReview) return null;
   const expected = sourceSnapshot(actor, review),
@@ -100,7 +101,7 @@ export async function reviewReserveTransaction(actor, options = {}) {
     !input.resolution.trim() ||
     (review.ability && (!Number.isSafeInteger(input.abilityUsed) || input.abilityUsed < 0))
   )
-    throw new Error(loc`Confirm the final whole-number balances, settled funders and GC explanation.`);
+    throw new Refusal(loc`Confirm the final whole-number balances, settled funders and GC explanation.`);
   return queueResources([actor], async () => {
     if (
       !game.user.isGM ||
@@ -109,11 +110,11 @@ export async function reviewReserveTransaction(actor, options = {}) {
       !same(sourceSnapshot(actor, review), expected) ||
       expected.epoch !== review.epoch
     )
-      throw new Error(loc`The Reserve review or its sources changed. Open it again.`);
+      throw new Refusal(loc`The Reserve review or its sources changed. Open it again.`);
     const message = input.messageUuid
       ? messagesFor(actor, review).find(m => (m.uuid ?? m.id) === input.messageUuid)
       : null;
-    if (input.messageUuid && !message) throw new Error(loc`Choose the check for this acquisition.`);
+    if (input.messageUuid && !message) throw new Refusal(loc`Choose the check for this acquisition.`);
     const resolution = {
       text: input.resolution.trim(),
       reviewer: game.user.id,

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { terrainCoverContent } from "./terrain-cover.mjs";
@@ -72,7 +73,7 @@ export async function declareSuperiorCover(actor, options = {}) {
   if (!input) return null;
   return queueResources([actor], async () => {
     if (!actor.isOwner || snapshot(actor) !== expected)
-      throw new Error(loc`The Superior Cover source or Initiative Count changed. Open the declaration again.`);
+      throw new Refusal(loc`The Superior Cover source or Initiative Count changed. Open the declaration again.`);
     const combat = expertiseCombatContext(actor),
       block =
         restraintActionBlock(actor.system, { free: true }) || attributeActionBlock(actor.system, { kind: "attack" });
@@ -85,7 +86,7 @@ export async function declareSuperiorCover(actor, options = {}) {
       throw new Error(block || loc`This character cannot declare Superior Cover.`);
     const refresh = actor.system.refreshAction;
     if (refresh?.state === "waiting" && refresh.combatId === combat?.id && refresh.startRound === combat?.round)
-      throw new Error(loc`Refresh forfeited this round’s chance to act.`);
+      throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
     const record = {
       ...superiorCoverPlan(actor.system, combat, {
         ...input,
@@ -113,7 +114,7 @@ export async function reviewSuperiorCover(actor, options = {}) {
   if (!input) return null;
   return queueResources([actor], async () => {
     if (!actor.isOwner || snapshot(actor) !== expected)
-      throw new Error(loc`The Superior Cover source or Initiative Count changed. Open the review again.`);
+      throw new Refusal(loc`The Superior Cover source or Initiative Count changed. Open the review again.`);
     const combat = expertiseCombatContext(actor),
       record = superiorCoverReviewPlan(
         { ...actor.system, superiorCoverCombatContext: combat },

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import {
   safeHouseSource,
@@ -18,7 +19,7 @@ const recipients = actor =>
 export async function useSafeHouse(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const source = safeHouseSource(state(actor));
-  if (!source) throw new Error(loc`An active Safe House feat and Lifestyle 3+ are required.`);
+  if (!source) throw new Refusal(loc`An active Safe House feat and Lifestyle 3+ are required.`);
   let input = options;
   if (!Object.keys(input).length) {
     input = await formDialog({
@@ -41,7 +42,7 @@ export async function useSafeHouse(actor, options = {}) {
     async () => {
       const guard = () => {
         if (!same(safeHouseSource(state(actor)), source))
-          throw new Error(loc`The Safe House source, Lifestyle, mission or scene changed before posting.`);
+          throw new Refusal(loc`The Safe House source, Lifestyle, mission or scene changed before posting.`);
       };
       guard();
       const plan = safeHouseDeclarationPlan(state(actor), input),
@@ -61,7 +62,7 @@ export async function useSafeHouse(actor, options = {}) {
         saved = true;
         guard();
         if (!same(actor.system.safeHouses?.[id], record))
-          throw new Error(loc`The saved Safe House declaration is incomplete.`);
+          throw new Refusal(loc`The saved Safe House declaration is incomplete.`);
         const s = safeHouseState(state(actor), record, CONFIG.SPYCRAFT);
         if (!s.active) throw new Error(s.reason);
         await ChatMessage.create({
@@ -97,7 +98,7 @@ export async function useSafeHouse(actor, options = {}) {
   );
 }
 export async function placeSafeHouse(actor, id, options = {}) {
-  if (!game.user?.isGM || !actor.isOwner) throw new Error(loc`Only an owning GC can place the Safe House.`);
+  if (!game.user?.isGM || !actor.isOwner) throw new Refusal(loc`Only an owning GC can place the Safe House.`);
   const original = actor.system.safeHouses?.[id],
     s = safeHouseState(state(actor), { ...original, placement: null }, CONFIG.SPYCRAFT);
   if (original?.id !== id || !s.active) throw new Error(s.reason || loc`Choose a valid current-mission Safe House.`);
@@ -141,7 +142,7 @@ export async function placeSafeHouse(actor, id, options = {}) {
   }
   return queueResources([actor], async () => {
     if (!game.user?.isGM || !actor.isOwner || JSON.stringify(actor.system.safeHouses?.[id]) !== expected)
-      throw new Error(loc`The Safe House or ownership changed during placement.`);
+      throw new Refusal(loc`The Safe House or ownership changed during placement.`);
     const r = actor.system.safeHouses[id],
       current = safeHouseState(state(actor), { ...r, placement: null }, CONFIG.SPYCRAFT);
     if (!current.active) throw new Error(current.reason);
@@ -162,7 +163,7 @@ export async function correctSafeHouseRecord(actor, id, options = {}) {
     !Object.hasOwn(actor.system.safeHouses ?? {}, id) ||
     !/^[A-Za-z0-9_-]+$/.test(id)
   )
-    throw new Error(loc`Only an owning GC can correct a logged Safe House declaration.`);
+    throw new Refusal(loc`Only an owning GC can correct a logged Safe House declaration.`);
   const record = structuredClone(actor.system.safeHouses[id]),
     previous = structuredClone(actor.flags?.spycraft2?.safeHouseCorrections ?? []),
     expected = JSON.stringify([record, previous]);
@@ -183,14 +184,14 @@ export async function correctSafeHouseRecord(actor, id, options = {}) {
     if (!input) return null;
   }
   if (typeof input.reason !== "string" || !input.reason.trim() || input.reason.length > 1000)
-    throw new Error(loc`Explain the correction to the erroneous declaration.`);
+    throw new Refusal(loc`Explain the correction to the erroneous declaration.`);
   return queueResources([actor], async () => {
     if (
       !game.user?.isGM ||
       !actor.isOwner ||
       JSON.stringify([actor.system.safeHouses?.[id], actor.flags?.spycraft2?.safeHouseCorrections ?? []]) !== expected
     )
-      throw new Error(loc`Safe House history or ownership changed during correction.`);
+      throw new Refusal(loc`Safe House history or ownership changed during correction.`);
     await actor.update({
       ...Object.fromEntries([deletionEntry("system.safeHouses." + id)]),
       "flags.spycraft2.safeHouseCorrections": [

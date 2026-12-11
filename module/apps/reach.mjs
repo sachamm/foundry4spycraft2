@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { fieldMarkup, markup } from "./dialog-kit.mjs";
@@ -23,16 +24,16 @@ export function reachContextContent(input = {}) {
 export function reachContextInput(input = {}) {
   const out = {};
   if (Object.hasOwn(input, "reachAdjacent")) {
-    if (typeof input.reachAdjacent !== "boolean") throw Error(loc`Declare Reach adjacency with a boolean.`);
+    if (typeof input.reachAdjacent !== "boolean") throw new Refusal(loc`Declare Reach adjacency with a boolean.`);
     out.reachAdjacent = input.reachAdjacent;
   }
   if (Object.hasOwn(input, "reachAdjacency")) {
     if (!["", "adjacent", "nonadjacent"].includes(input.reachAdjacency))
-      throw Error(loc`Choose listed Reach adjacency.`);
+      throw new Refusal(loc`Choose listed Reach adjacency.`);
     if (input.reachAdjacency) {
       const value = input.reachAdjacency === "adjacent";
       if (Object.hasOwn(out, "reachAdjacent") && out.reachAdjacent !== value)
-        throw Error(loc`Use one consistent Reach adjacency.`);
+        throw new Refusal(loc`Use one consistent Reach adjacency.`);
       out.reachAdjacent = value;
     }
   }

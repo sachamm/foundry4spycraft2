@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { cqbRangedWeapon } from "../rules/cqb.mjs";
 import { reachContextContent, reachContextInput } from "./reach.mjs";
@@ -130,7 +131,7 @@ export function standardAttackContextInput(input = {}) {
     ...meleeTrickInput(input)
   };
   if (Object.hasOwn(input, "declareCheapShot") && typeof input.declareCheapShot !== "boolean")
-    throw Error(loc`Declare Cheap Shot with its checkbox.`);
+    throw new Refusal(loc`Declare Cheap Shot with its checkbox.`);
   if (input.declareCheapShot === false) out.cheapShot = null;
   if (input.declareCheapShot === true || input.cheapShot) {
     const raw = input.cheapShot ?? {
@@ -140,7 +141,7 @@ export function standardAttackContextInput(input = {}) {
       },
       target = attackCharacterTargetChoices().find(a => a.uuid === raw.targetUuid);
     if (!target || !CHEAP_SHOT_CHOICES.includes(raw.choice) || raw.eligibleConfirmed !== true)
-      throw Error(loc`Choose the Cheap Shot opponent and weakness, and confirm scene eligibility.`);
+      throw new Refusal(loc`Choose the Cheap Shot opponent and weakness, and confirm scene eligibility.`);
     out.cheapShot = {
       choice: raw.choice,
       targetUuid: target.uuid,
@@ -152,17 +153,18 @@ export function standardAttackContextInput(input = {}) {
 
   for (const key of ["targetActorUuid", "targetName"])
     if (Object.hasOwn(input, key)) {
-      if (typeof input[key] !== "string") throw new Error(loc`Choose the character target and its name.`);
+      if (typeof input[key] !== "string") throw new Refusal(loc`Choose the character target and its name.`);
       out[key] = input[key];
     }
   if (Object.hasOwn(input, "targetCharacterType")) {
     if (!["", "standard", "special", "object"].includes(input.targetCharacterType))
-      throw new Error(loc`Choose the GC-confirmed target type.`);
+      throw new Refusal(loc`Choose the GC-confirmed target type.`);
     out.targetCharacterType = input.targetCharacterType;
   }
   for (const key of [...Object.keys(booleanFields), "firingOutOfMelee", "firingIntoMelee", "vehicleMounted"])
     if (Object.hasOwn(input, key)) {
-      if (typeof input[key] !== "boolean") throw new Error(loc`Declare attack circumstance ${key} with its checkbox.`);
+      if (typeof input[key] !== "boolean")
+        throw new Refusal(loc`Declare attack circumstance ${key} with its checkbox.`);
       out[key] = input[key];
     }
   if (
@@ -176,7 +178,7 @@ export function standardAttackContextInput(input = {}) {
         : typeof input.distanceFeet === "string"
           ? Number(input.distanceFeet)
           : NaN;
-    if (!Number.isFinite(n) || n < 0) throw new Error(loc`Enter a finite nonnegative target distance.`);
+    if (!Number.isFinite(n) || n < 0) throw new Refusal(loc`Enter a finite nonnegative target distance.`);
     out.distanceFeet = n;
   }
   for (const [key, allowed] of Object.entries({
@@ -185,7 +187,7 @@ export function standardAttackContextInput(input = {}) {
     ambientLight: ["", ...Object.keys(AMBIENT_LIGHT)]
   }))
     if (Object.hasOwn(input, key)) {
-      if (!allowed.includes(input[key])) throw new Error(loc`Choose a listed ` + key + " circumstance.");
+      if (!allowed.includes(input[key])) throw new Refusal(loc`Choose a listed ` + key + " circumstance.");
       out[key] = input[key];
     }
   return out;
@@ -231,7 +233,7 @@ export function quickRangedAimInput(input = {}) {
   const out = {};
   for (const [key, label] of Object.entries({ aimed: loc`Aim`, braced: loc`Brace`, stableSurface: "bracing surface" }))
     if (Object.hasOwn(input, key)) {
-      if (typeof input[key] !== "boolean") throw Error(loc`Declare valid ${label} with its checkbox.`);
+      if (typeof input[key] !== "boolean") throw new Refusal(loc`Declare valid ${label} with its checkbox.`);
       out[key] = input[key];
     }
   if (Object.hasOwn(input, "attackAction")) {
@@ -295,11 +297,11 @@ export function allOutAttackInput(input = {}) {
   if (!Object.hasOwn(input, "allOutPenalty")) return {};
   const raw = input.allOutPenalty,
     n = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
-  if (!Number.isSafeInteger(n) || n < 0) throw Error(loc`Choose a nonnegative whole All-out Attack penalty.`);
+  if (!Number.isSafeInteger(n) || n < 0) throw new Refusal(loc`Choose a nonnegative whole All-out Attack penalty.`);
   const out = { allOutPenalty: n };
   if (Object.hasOwn(input, "allOutTargetName")) {
     if (typeof input.allOutTargetName !== "string" || input.allOutTargetName.length > 200)
-      throw Error(loc`Keep the unrecorded target name within 200 characters.`);
+      throw new Refusal(loc`Keep the unrecorded target name within 200 characters.`);
     out.allOutTargetName = input.allOutTargetName.trim();
   }
   return out;
@@ -324,11 +326,11 @@ export function bullseyeInput(input = {}) {
   if (!Object.hasOwn(input, "bullseyePenalty")) return {};
   const raw = input.bullseyePenalty,
     n = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw.trim()) ? Number(raw) : NaN;
-  if (!Number.isSafeInteger(n) || n < 0) throw Error(loc`Choose a nonnegative whole Bullseye penalty.`);
+  if (!Number.isSafeInteger(n) || n < 0) throw new Refusal(loc`Choose a nonnegative whole Bullseye penalty.`);
   const out = { bullseyePenalty: n };
   if (Object.hasOwn(input, "bullseyeTargetName")) {
     if (typeof input.bullseyeTargetName !== "string" || input.bullseyeTargetName.length > 200)
-      throw Error(loc`Keep the unrecorded target name within 200 characters.`);
+      throw new Refusal(loc`Keep the unrecorded target name within 200 characters.`);
     out.bullseyeTargetName = input.bullseyeTargetName.trim();
   }
   return out;
@@ -394,7 +396,7 @@ export function meleeTrickContent(actor, input = {}) {
 export function meleeTrickInput(input = {}) {
   if (!Object.hasOwn(input, "meleeTrick")) return {};
   if (input.meleeTrick !== "" && !Object.hasOwn(MELEE_ATTACK_TRICKS, input.meleeTrick))
-    throw Error(loc`Choose a listed melee feat trick.`);
+    throw new Refusal(loc`Choose a listed melee feat trick.`);
   const out = { meleeTrick: input.meleeTrick };
   if (input.meleeTrick === "spearCharge")
     for (const key of ["spearChargeDistanceFeet", "spearChargeTowardFeet"]) {
@@ -405,17 +407,18 @@ export function meleeTrickInput(input = {}) {
             ? Number(input[key])
             : NaN;
       if (!Number.isFinite(value) || value < 10)
-        throw Error(loc`Enter finite Spear Charge distances of at least 10 ft.`);
+        throw new Refusal(loc`Enter finite Spear Charge distances of at least 10 ft.`);
       out[key] = value;
     }
   for (const key of ["meleeTrickOnlyConfirmed", "spearChargeMovementCompleted"])
     if (Object.hasOwn(input, key)) {
-      if (typeof input[key] !== "boolean") throw Error(loc`Confirm melee trick declarations with their checkboxes.`);
+      if (typeof input[key] !== "boolean")
+        throw new Refusal(loc`Confirm melee trick declarations with their checkboxes.`);
       out[key] = input[key];
     }
   if (Object.hasOwn(input, "meleeTrickTargetName")) {
     if (typeof input.meleeTrickTargetName !== "string" || input.meleeTrickTargetName.length > 200)
-      throw Error(loc`Keep the unrecorded melee trick target within 200 characters.`);
+      throw new Refusal(loc`Keep the unrecorded melee trick target within 200 characters.`);
     out.meleeTrickTargetName = input.meleeTrickTargetName.trim();
   }
   return out;

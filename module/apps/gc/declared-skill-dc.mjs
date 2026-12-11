@@ -215,7 +215,7 @@ export async function declareSkillDC(input = {}) {
                 started = true;
                 const die = await new Roll("1d12").evaluate();
                 if (!Number.isSafeInteger(die.total) || die.total < 1 || die.total > 12)
-                  throw new Refusal(loc`The d12 result is unavailable. Review this interrupted DC delivery.`);
+                  throw new Error(loc`The d12 result is unavailable. Review this interrupted DC delivery.`);
                 rolls.push(die.total);
                 objects.push(die);
                 await writeRecord(message, { ...recordOf(message), dice: structuredClone(dice) }, { rolls: objects });
@@ -224,7 +224,7 @@ export async function declareSkillDC(input = {}) {
                   break;
                 }
               }
-              if (!complete) throw new Refusal(loc`Recover the interrupted DC explosion sequence before continuing.`);
+              if (!complete) throw new Error(loc`Recover the interrupted DC explosion sequence before continuing.`);
             }
             await writeRecord(message, { ...recordOf(message), state: "rolled" });
             return await ready(actor, message, dice);
