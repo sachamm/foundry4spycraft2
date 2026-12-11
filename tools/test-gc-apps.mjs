@@ -4312,6 +4312,8 @@ test("End combat finds this fight's damage cards that nobody applied", async () 
     game.messages = previous.messages;
     globalThis.fromUuidSync = previous.fromUuidSync;
   }
+});
+
 test("long objective samples are cut at a word for the list, keeping the whole text as the detail", async () => {
   const { wordCut } = await import("../module/apps/gc/mission.mjs");
   assert.equal(wordCut("Short sample"), "Short sample");
