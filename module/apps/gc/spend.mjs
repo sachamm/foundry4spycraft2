@@ -2,7 +2,7 @@ import { characterName, codeName } from "../../rules/token-numbers.mjs";
 /** Spending GC action dice (pp.397–399, 424, 452): pay from the session pool, roll the right die and apply what can be applied. */
 import { snapshot, undoEntry, postUndo, withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
-import { refuse, refuseOrThrow } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { adjustGCDice, gcDiceStatus } from "../../services/gc-dice.mjs";
 import { GC_SPENDS, planSpend, actionDieTotal } from "../../rules/gc/gc-spend.mjs";
 import { campaignQuality, qualityAddition } from "../../rules/gc/campaign.mjs";
@@ -424,13 +424,14 @@ async function spendTerminalPlayerDie(input) {
           purpose: "Terminal Situation",
           benefit: "terminalSituation"
         });
-        if (quote.cost !== expectedCost) throw Error(loc`The cost changed. Reopen the spend and review it again.`);
+        if (quote.cost !== expectedCost)
+          throw new Refusal(loc`The cost changed. Reopen the spend and review it again.`);
         return payer.payActionDiceBenefitLocked(
           1,
           async payment => {
             const shaken = shakenRules(payer.actionDiceFundingSystem);
             if (shaken.needsReview || shaken.grade !== quote.grade)
-              throw Error(loc`The Shaken condition changed. Reopen the spend and review it again.`);
+              throw new Refusal(loc`The Shaken condition changed. Reopen the spend and review it again.`);
             await ChatMessage.create({
               speaker: { alias: loc`Game Control` },
               content: `<b>${esc(loc`Terminal Situation: ${characterName(payer)}`)}</b><br>${esc(loc`Cost: ${quote.cost} ${countNoun(quote.cost, loc`action die`, loc`action dice`)} from ${characterName(payer)}. No die rolled.`)}<br>${plan.notes.map(esc).join("<br>")}`,

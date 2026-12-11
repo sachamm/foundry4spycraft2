@@ -4,7 +4,7 @@ import { unrestrictedBonusPools } from "../rules/bonus-pools.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
-import { refuseStepOrThrow } from "../error-notices.mjs";
+import { refuseStepOrThrow, Refusal } from "../error-notices.mjs";
 export function mixedHealingFundingControl(actor) {
   const esc = foundry.utils.escapeHTML,
     pools = [
@@ -53,9 +53,9 @@ export function mixedHealingFundingInput(input = {}) {
 /** Caller enters this queue once; all wallets are reserved together and only benefit dice roll. */
 export function healFromMultipleSources(actor, input, expectedShaken) {
   return queueResources([actor], async () => {
-    if (!actor.isOwner) throw new Error(loc`You must own the character spending healing dice.`);
+    if (!actor.isOwner) throw new Refusal(loc`You must own the character spending healing dice.`);
     if (JSON.stringify(shakenRules(actor.actionDiceFundingSystem)) !== expectedShaken)
-      throw new Error(loc`The Shaken condition changed. Confirm healing again.`);
+      throw new Refusal(loc`The Shaken condition changed. Confirm healing again.`);
     const context = () => ({ inCombat: !!actor.participatingCombat, dead: actor.statuses?.has("dead") ?? false });
     let quote;
     try {

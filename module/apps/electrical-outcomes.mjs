@@ -63,7 +63,7 @@ async function applyCondition(actor, id, statusId, label, duration, source) {
     return;
   }
   const status = CONFIG.statusEffects.find(row => row.id === statusId);
-  if (!status) throw new Refusal(loc`This electrical condition is not configured.`);
+  if (!status) throw new Error(loc`This electrical condition is not configured.`);
   try {
     await actor.createEmbeddedDocuments(
       "ActiveEffect",
@@ -84,8 +84,7 @@ async function applyCondition(actor, id, statusId, label, duration, source) {
   } catch (error) {
     if (!actor.effects?.some(effect => effect.id === id)) throw error;
   }
-  if (!actor.effects?.some(effect => effect.id === id))
-    throw new Refusal(loc`The electrical condition was not applied.`);
+  if (!actor.effects?.some(effect => effect.id === id)) throw new Error(loc`The electrical condition was not applied.`);
 }
 
 /** Secondary dice and condition identities are saved before applying anything, including interrupted retries. */
@@ -118,7 +117,7 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
             const failure = electricalFailure(damage, combatant?.initiative ?? null);
             const roll = await new Roll(failure.nauseated).evaluate();
             if (!Number.isSafeInteger(roll.total) || roll.total < 1 || roll.total > 6)
-              throw new Refusal(loc`Review the nausea duration roll.`);
+              throw new Error(loc`Review the nausea duration roll.`);
             saved = {
               state: "prepared",
               damage,
@@ -166,7 +165,7 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
       if (!same(message.flags.spycraft2.countContext, plan.context))
         await message.update({ "flags.spycraft2.countContext": plan.context });
       const queued = await shiftCount(message, actor, -plan.countLoss, "electricalCount", loc`Electrical damage`);
-      if (!queued) throw new Refusal(loc`The electrical Count loss was not queued. Apply this result again.`);
+      if (!queued) throw new Error(loc`The electrical Count loss was not queued. Apply this result again.`);
     }
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),

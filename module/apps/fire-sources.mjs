@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 import { hazardState } from "../rules/hazards.mjs";
@@ -18,7 +19,7 @@ export async function rollFireSourceSave(actor, id) {
     const state = hazardState(actor.system),
       source = readFireSource(state, id);
     if (source.needsReview || source.scarChecked || source.suffered < 25)
-      throw Error(loc`The GC must verify this fire's total and unresolved scarring save before rolling.`);
+      throw new Refusal(loc`The GC must verify this fire's total and unresolved scarring save before rolling.`);
     if (source.scarRoll) {
       if (
         source.scarRoll.state === "posted" &&
@@ -28,7 +29,7 @@ export async function rollFireSourceSave(actor, id) {
         previous = source.scarRoll.messageUuid;
         return;
       }
-      throw Error(loc`This fire's scarring roll needs GC review. Keep its dice and outcome before continuing.`);
+      throw new Refusal(loc`This fire's scarring roll needs GC review. Keep its dice and outcome before continuing.`);
     }
     attempt = foundry.utils.randomID();
     await write(actor, {
@@ -42,7 +43,9 @@ export async function rollFireSourceSave(actor, id) {
   if (previous) {
     const message = await fromUuid(previous);
     if (!message)
-      throw Error(loc`The original scarring card is missing. The GC must verify its outcome without rolling again.`);
+      throw new Refusal(
+        loc`The original scarring card is missing. The GC must verify its outcome without rolling again.`
+      );
     ui.notifications.info(loc`Use this fire's original scarring save; no new dice were rolled.`);
     return message;
   }
@@ -60,7 +63,7 @@ export async function rollFireSourceSave(actor, id) {
       const state = hazardState(actor.system),
         source = readFireSource(state, id);
       if (source.scarRoll?.attempt !== attempt)
-        throw Error(loc`The fire's scarring history changed. Ask the GC to review its save.`);
+        throw new Refusal(loc`The fire's scarring history changed. Ask the GC to review its save.`);
       const next = { ...source };
       if (message) next.scarRoll = { attempt, state: "posted", messageUuid: message.uuid };
       else if (failed) next.scarRoll = { attempt, state: "needsReview", messageUuid: null };
@@ -88,7 +91,7 @@ export async function markFireSourceScarring(actor, save) {
     const state = hazardState(actor.system),
       source = readFireSource(state, save.fireSourceId);
     if (source.scarChecked || source.scarRoll?.attempt !== save.fireAttempt)
-      throw Error(loc`Review this fire's original scarring outcome before applying it again.`);
+      throw new Refusal(loc`Review this fire's original scarring outcome before applying it again.`);
     await write(actor, {
       ...state,
       ...(state.fire?.sourceId === save.fireSourceId ? { fire: { ...state.fire, scarChecked: true } } : {}),
@@ -127,7 +130,9 @@ export async function reviewFireSource(actor, id) {
   return queueResources([actor], async () => {
     const state = hazardState(actor.system);
     if (!same(readFireSource(state, id), source))
-      throw Error(loc`The fire damage changed while this review was open. Reopen it and verify the current total.`);
+      throw new Refusal(
+        loc`The fire damage changed while this review was open. Reopen it and verify the current total.`
+      );
     const next = reviewFireSourcePlan(state, id, {
       ...input,
       suffered: Number(input.suffered),

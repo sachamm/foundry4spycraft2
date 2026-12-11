@@ -5,10 +5,10 @@ import { reviewSideStanceAttack } from "./side-stance.mjs";
 import { reviewFeintBonuses } from "./feint-bonus.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { loc } from "../i18n.mjs";
-import { decline } from "../error-notices.mjs";
+import { decline, Refusal } from "../error-notices.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 export async function reviewFeintBenefits(actor, input = {}) {
-  if (!game.user.isGM || !actor.isOwner) throw Error(loc`The GC must review interrupted Feint benefits.`);
+  if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`The GC must review interrupted Feint benefits.`);
   if (!Object.hasOwn(input, "attemptId")) {
     const esc = foundry.utils.escapeHTML,
       name = uuid => attackCharacterTargetChoices().find(a => a.uuid === uuid)?.name ?? "Recorded opponent",
@@ -70,7 +70,7 @@ export async function reviewFeintBenefits(actor, input = {}) {
     if (!input) return null;
   }
   const value = input.attemptId;
-  if (typeof value !== "string" || !value) throw Error(loc`Choose a logged interrupted result.`);
+  if (typeof value !== "string" || !value) throw new Refusal(loc`Choose a logged interrupted result.`);
   if (value.startsWith("side:"))
     return reviewSideStanceAttack(actor, { attemptId: value.slice(5), confirmed: input.confirmed });
   if (value.startsWith("damage:"))

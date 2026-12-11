@@ -23,7 +23,7 @@ async function write(actor, rows) {
     if (stable(actor.flags?.spycraft2?.drivingStanceUses) !== stable(rows)) throw e;
   }
   if (stable(actor.flags?.spycraft2?.drivingStanceUses) !== stable(rows))
-    throw new Refusal(loc`Review the saved Driving Stance outcome before retrying.`);
+    throw new Error(loc`Review the saved Driving Stance outcome before retrying.`);
 }
 const find = (actor, p) => {
   const r = drivingRows(actor).find(r => r.id === p?.outcomeId);
@@ -251,7 +251,7 @@ export async function manageDrivingStance(actor, input = {}) {
   if (input.operation) {
     const [k, id] = input.operation.split("|");
     if (k === "review") return reviewDrivingStance(actor, { outcomeId: id });
-    if (k !== "hit") throw new Refusal(loc`Choose a listed Driving Stance hit.`);
+    if (k !== "hit") throw new Error(loc`Choose a listed Driving Stance hit.`);
     input = { ...input, sourceMessage: id };
   }
   return settleDrivingStance(actor, input.sourceMessage, { ...input, follow: input.follow === true });

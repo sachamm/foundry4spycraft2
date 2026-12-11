@@ -27,7 +27,7 @@ async function commit(actor, patch, proved) {
   } catch (error) {
     if (!proved()) throw error;
   }
-  if (!proved()) throw new Refusal(loc`Verify the damage-ledger card before retrying this event.`);
+  if (!proved()) throw new Error(loc`Verify the damage-ledger card before retrying this event.`);
 }
 export async function reviewDamageLedger(actor, options = {}) {
   if (!owned(actor) || !game.user.isGM) return null;

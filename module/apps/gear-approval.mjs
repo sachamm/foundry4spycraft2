@@ -2,7 +2,7 @@ import { fieldsMarkup, optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";
 import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
@@ -91,7 +91,7 @@ export function requestPossessionApproval(actor) {
 
 registerRelay("approvePossessions", {
   async run(data, user) {
-    if (!game.user?.isGM) throw Error(loc`Only the GC approves Possessions for play.`);
+    if (!game.user?.isGM) throw new Refusal(loc`Only the GC approves Possessions for play.`);
     const actor = await fromUuid(data.actorUuid),
       request = actor?.flags?.spycraft2?.gearApprovalRequest;
     if (
@@ -102,11 +102,11 @@ registerRelay("approvePossessions", {
       request.userId !== user.id ||
       request.state !== "waiting"
     )
-      throw Error(loc`This Possession approval request is no longer current.`);
+      throw new Refusal(loc`This Possession approval request is no longer current.`);
     if (reviewing.has(actor.uuid)) {
       const active = reviewing.get(actor.uuid);
       if (active.id !== request.id)
-        throw Error(
+        throw new Refusal(
           loc`The GC still has an earlier Possession review open. Close it before requesting a fresh review.`
         );
       return active.promise;
@@ -115,7 +115,7 @@ registerRelay("approvePossessions", {
       const items = Object.entries(request.proofs).map(([id, proof]) => {
         const item = actor.items.get(id);
         if (!item || signature(item) !== proof || item.system.possessionApproved)
-          throw Error(loc`A requested Possession changed. Review its current source and request approval again.`);
+          throw new Refusal(loc`A requested Possession changed. Review its current source and request approval again.`);
         return item;
       });
       const sourceLabels = {
@@ -157,10 +157,10 @@ registerRelay("approvePossessions", {
           actor.flags.spycraft2.gearApprovalRequest?.id !== request.id ||
           actor.flags.spycraft2.gearApprovalRequest.state !== "waiting"
         )
-          throw Error(loc`This approval request changed while the GC reviewed it.`);
+          throw new Refusal(loc`This approval request changed while the GC reviewed it.`);
         const chosen = items.filter(item => input[`approve_${item.id}`]).map(item => actor.items.get(item.id));
         if (chosen.some(item => !item || signature(item) !== request.proofs[item.id] || item.system.possessionApproved))
-          throw Error(loc`A selected Possession changed. Request a fresh approval before play.`);
+          throw new Refusal(loc`A selected Possession changed. Request a fresh approval before play.`);
         await withUndo(chosen, loc`Approve Possessions for ${characterName(actor)}`, () =>
           actor.updateEmbeddedDocuments(
             "Item",

@@ -35,7 +35,7 @@ async function saveEvent(card, event) {
     if (!sameValues(card.flags?.spycraft2?.contagionTransmission, event)) throw error;
   }
   if (!sameValues(card.flags?.spycraft2?.contagionTransmission, event))
-    throw new Refusal(loc`The original exposure card needs review before retrying.`);
+    throw new Error(loc`The original exposure card needs review before retrying.`);
 }
 async function loadEvent(source, id) {
   const index = records(source)[id];
@@ -277,7 +277,7 @@ async function finishTransmission(source, target, original, card) {
         if (!sameValues(exposures(target)[event.id], marker)) throw error;
       }
       if (!sameValues(exposures(target)[event.id], marker))
-        throw new Refusal(loc`Review whether this exposure was applied before retrying.`);
+        throw new Error(loc`Review whether this exposure was applied before retrying.`);
     } else event = { ...event, targetEntryId: applied.entryId };
     const roll = event.onset?.rollData ? Roll.fromJSON(JSON.stringify(event.onset.rollData)) : null;
     const result = {

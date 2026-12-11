@@ -4,7 +4,7 @@ import { npcIsSpecial, spendProfile } from "../../rules/gc/npc-state.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../../rules/campaign-combat.mjs";
 import { sceneEpoch } from "./state.mjs";
 import { formDialog, raw, fieldsMarkup } from "../dialog-kit.mjs";
-import { refuse, refuseOrThrow } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { esc } from "../../html.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { numberedName } from "../token-labels.mjs";
@@ -230,7 +230,7 @@ export async function npcDamageSave(actor, input = null) {
     input.campaignStressAdjusted !== true &&
     JSON.stringify(campaignStressPolicy(actor.system.campaignEffects)) !== JSON.stringify(stressPolicy)
   )
-    throw Error(loc`The campaign stress modifiers changed during the Damage save. Review this damage again.`);
+    throw new Refusal(loc`The campaign stress modifiers changed during the Damage save. Review this damage again.`);
   let result;
   try {
     result = resolveDamageSave(state.track, {

@@ -9,7 +9,7 @@ import { lateTurnRedirect, skippedIds } from "./late-initiative.mjs";
 import { describe, laterUnlessMoved, restore } from "../focus-return.mjs";
 import { readSetting } from "../../settings.mjs";
 import { esc } from "../../html.mjs";
-import { refuse, refuseOrThrow } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { gcDiceStatus, setUpGCDice } from "../../services/gc-dice.mjs";
 import { getMission, teamActors } from "./state.mjs";
@@ -375,13 +375,13 @@ export async function recordFluidEvent(combatant, id, input = {}) {
 }
 async function recordFluidEventLocked(combatant, id, input = {}) {
   if (combatant?.flags?.spycraft2?.fluidSettlement?.state === "effectsPending")
-    throw Error(loc`Finish this combatant's logged end-of-round conditions from Fluid initiative event first.`);
-  if (!combatant?.isOwner) throw new Error(loc`You do not control that combatant.`);
+    throw new Refusal(loc`Finish this combatant's logged end-of-round conditions from Fluid initiative event first.`);
+  if (!combatant?.isOwner) throw new Refusal(loc`You do not control that combatant.`);
   const combat = combatant.parent,
     round = combat.round,
     state = fluidForRound(combatant, round);
   const count = combatant.initiative;
-  if (!Number.isFinite(count)) throw new Error(loc`Roll Initiative first.`);
+  if (!Number.isFinite(count)) throw new Refusal(loc`Roll Initiative first.`);
   if (input.sourceUuid && state.modifiers.some(entry => entry.sourceUuid === input.sourceUuid))
     return { count, pending: state.modifiers.reduce((sum, entry) => sum + entry.amount, 0), already: true };
   if (id === "delay") {
@@ -538,7 +538,7 @@ export async function removeFluidEvent(combatant, index, expected = null) {
         state = fluidForRound(fresh, fresh.parent?.round),
         entry = state.modifiers[index];
       if (!entry || (expected && (entry.id !== expected.id || entry.amount !== expected.amount)))
-        throw Error(loc`That event is no longer logged.`);
+        throw new Refusal(loc`That event is no longer logged.`);
       await fresh.update({
         "flags.spycraft2.fluid": {
           ...state,

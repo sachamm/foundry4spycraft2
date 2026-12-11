@@ -21,7 +21,7 @@ import { deletionEntry } from "../rules/record-patch.mjs";
  */
 import { readSetting } from "../settings.mjs";
 import { esc } from "../html.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import {
   ROUND_SECONDS,
   TIME_UNITS,
@@ -348,7 +348,7 @@ export async function addTimer(input = {}) {
   try {
     const holder = input.actorUuid ? await fromUuid(input.actorUuid) : null;
     if (holder) {
-      if (!holder.isOwner) throw new Error(loc`You can keep a timer only on a character you own.`);
+      if (!holder.isOwner) throw new Refusal(loc`You can keep a timer only on a character you own.`);
       const label =
         String(input.label ?? "")
           .trim()

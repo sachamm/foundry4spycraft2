@@ -138,7 +138,7 @@ async function saveEvent(source, event) {
     if (!same(source.flags?.spycraft2?.directedSettlement, event)) throw error;
   }
   if (!same(source.flags?.spycraft2?.directedSettlement, event))
-    throw new Refusal(loc`Review the original teaching history before resuming.`);
+    throw new Error(loc`Review the original teaching history before resuming.`);
 }
 
 async function refreshMessage(source) {
@@ -307,7 +307,7 @@ export async function applyDirectedCheck(source, input = {}) {
           if (marks(target)[event.id]?.sourceUuid !== source.uuid) throw error;
         }
         if (!same(benefits(target)[event.id], grant))
-          throw new Refusal(loc`Review whether this observer received the teaching benefit.`);
+          throw new Error(loc`Review whether this observer received the teaching benefit.`);
       });
     }
     event = { ...event, state: "completed" };

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { ghostCoverPlan, validateGhostCoverProof } from "../rules/ghost-cover.mjs";
 import { loc } from "../i18n.mjs";
@@ -59,10 +60,10 @@ export function ghostCoverContent(opponent) {
 const numeric = v => (typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN);
 export function ghostCoverPreview(opponent, input = {}) {
   if (input.ghostCoverDeclared === false || input.ghostCoverDeclared === undefined) return null;
-  if (input.ghostCoverDeclared !== true) throw Error(loc`Declare whether to check the Ghost attacker’s cover.`);
+  if (input.ghostCoverDeclared !== true) throw new Refusal(loc`Declare whether to check the Ghost attacker’s cover.`);
   const source = actors().find(a => a.uuid === input.ghostActorUuid);
   if (source === opponent || !eligible(source))
-    throw Error(loc`Choose a current readable, qualified Ghost attacker distinct from this character.`);
+    throw new Refusal(loc`Choose a current readable, qualified Ghost attacker distinct from this character.`);
   const context = {
     declared: true,
     actorUuid: source.uuid,
@@ -79,7 +80,7 @@ export function ghostCoverPreview(opponent, input = {}) {
 export function validateGhostCoverPreview(opponent, input, proof) {
   const current = ghostCoverPreview(opponent, input);
   if (!proof && !current) return;
-  if (!proof || !current) throw Error(loc`The Ghost declaration changed. Open the preview again.`);
+  if (!proof || !current) throw new Refusal(loc`The Ghost declaration changed. Open the preview again.`);
   const source = actors().find(a => a.uuid === current.context.actorUuid);
   validateGhostCoverProof(source.system, proof, current.context);
 }
