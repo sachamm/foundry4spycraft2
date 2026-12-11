@@ -18,6 +18,8 @@ import { wrapAppClassPrototype } from "./bench-browser/bench-probe/probe.mjs";
 import {
   buildFoundryStorageState,
   discoverFoundryAppPath,
+  discoverFoundryDataPath,
+  ensureFoundryLicense,
   expectedSnapshotMeta,
   formatFoundryCliArgs,
   isSnapshotCurrent,
@@ -536,6 +538,7 @@ test("isSnapshotCurrent detects version/input staleness and restores world files
     writeFileSync(join(dbDir, "0001.ldb"), "mutated");
     await restoreWorldSnapshot(dir, "spycraft2-bench");
     assert.equal(existsSync(join(worldDir, "extra-dirty-file.txt")), false);
+    assert.equal(existsSync(join(worldDir, "snapshot-meta.json")), false);
     assert.equal(readFileSync(join(dbDir, "0001.ldb"), "utf8"), "clean-snapshot");
 
     // Stale systemVersion
@@ -615,20 +618,95 @@ test("wrapAppClassPrototype prevents super-call double counting and tracks rejec
     }
   }
 
+  const prevSc2 = globalThis.__SC2_BENCH__;
   wrapAppClassPrototype(BaseSheet.prototype, "BaseSheet");
   wrapAppClassPrototype(SubSheet.prototype, "SubSheet");
-  globalThis.__SC2_BENCH__.resetStats();
+  try {
+    globalThis.__SC2_BENCH__.resetStats();
 
-  const sheet = new SubSheet();
-  assert.equal(await sheet._prepareContext(), "base");
-  await assert.rejects(() => sheet._renderHTML(), /render boom/);
+    const sheet = new SubSheet();
+    assert.equal(await sheet._prepareContext(), "base");
+    await assert.rejects(() => sheet._renderHTML(), /render boom/);
 
-  const stats = globalThis.__SC2_BENCH__.getStats();
-  assert.equal(stats.appPhases._prepareContext.calls, 1);
-  assert.equal(stats.appPhases._renderHTML.calls, 1);
-  assert.equal(stats.byClass.SubSheet._prepareContext.calls, 1);
-  assert.equal(stats.byClass.SubSheet._renderHTML.calls, 1);
-  assert.equal(stats.byClass.BaseSheet, undefined);
+    const stats = globalThis.__SC2_BENCH__.getStats();
+    assert.equal(stats.appPhases._prepareContext.calls, 1);
+    assert.equal(stats.appPhases._renderHTML.calls, 1);
+    assert.equal(stats.byClass.SubSheet._prepareContext.calls, 1);
+    assert.equal(stats.byClass.SubSheet._renderHTML.calls, 1);
+    assert.equal(stats.byClass.BaseSheet, undefined);
+  } finally {
+    if (prevSc2 === undefined) delete globalThis.__SC2_BENCH__;
+    else globalThis.__SC2_BENCH__ = prevSc2;
+  }
+});
+
+test("discoverFoundryDataPath and ensureFoundryLicense respect FOUNDRY_DATA_PATH when explicit is null", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sc2-data-env-"));
+  const srcData = join(dir, "custom-foundry-data");
+  const targetData = join(dir, "bench-data");
+  mkdirSync(join(srcData, "Config"), { recursive: true });
+  writeFileSync(join(srcData, "Config", "license.json"), '{"license":"test-key"}\n', "utf8");
+
+  const prev = process.env.FOUNDRY_DATA_PATH;
+  process.env.FOUNDRY_DATA_PATH = srcData;
+  try {
+    assert.equal(discoverFoundryDataPath(null), resolve(srcData));
+    const copied = ensureFoundryLicense({ dataDir: targetData, licenseSourcePath: null });
+    assert.equal(readFileSync(copied, "utf8"), '{"license":"test-key"}\n');
+  } finally {
+    if (prev === undefined) delete process.env.FOUNDRY_DATA_PATH;
+    else process.env.FOUNDRY_DATA_PATH = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("installSc2BenchInPage schedulePaint defers lastPaintedTs until frame post-paint completes", async () => {
+  const prevPerf = globalThis.performance;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevMC = globalThis.MessageChannel;
+  const prevSc2 = globalThis.__SC2_BENCH__;
+
+  let now = 100;
+  let rafQueue = [];
+  globalThis.performance = { now: () => now, mark: () => {} };
+  globalThis.requestAnimationFrame = cb => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  };
+  globalThis.MessageChannel = class {
+    constructor() {
+      this.port1 = { onmessage: null };
+      this.port2 = {
+        postMessage: () => {
+          queueMicrotask(() => this.port1.onmessage?.({ data: null }));
+        }
+      };
+    }
+  };
+
+  try {
+    const api = installSc2BenchInPage();
+    assert.equal(api.lastPaintedTs, 100);
+    now = 120;
+    api.schedulePaint();
+    assert.equal(api.paintPending, true);
+    assert.equal(api.lastPaintedTs, 100);
+
+    now = 165;
+    while (rafQueue.length) {
+      const cb = rafQueue.shift();
+      cb(now);
+      await new Promise(r => setTimeout(r, 0));
+    }
+    assert.equal(api.paintPending, false);
+    assert.equal(api.lastPaintedTs, 165);
+  } finally {
+    globalThis.performance = prevPerf;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.MessageChannel = prevMC;
+    if (prevSc2 === undefined) delete globalThis.__SC2_BENCH__;
+    else globalThis.__SC2_BENCH__ = prevSc2;
+  }
 });
 
 test("assertSeededTargetWorld rejects arbitrary worlds on --foundry-url unless --allow-mutation is set", () => {

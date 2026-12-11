@@ -121,16 +121,50 @@ export function installSc2BenchInPage() {
     rafState.id = requestAnimationFrame(rafTick);
   };
 
+  let paintGeneration = 0;
+  let paintPending = false;
+  const flushScheduledPaint = () => {
+    const gen = paintGeneration;
+    afterPaint({ record: false }).then(
+      () => {
+        if (paintGeneration !== gen) {
+          flushScheduledPaint();
+          return;
+        }
+        api.touchPaint();
+        paintPending = false;
+      },
+      () => {
+        paintPending = false;
+      }
+    );
+  };
+
   const api = {
     installed: true,
     lastPaintedTs: performance.now(),
     lastEventTs: performance.now(),
+    get paintPending() {
+      return paintPending;
+    },
     afterPaint,
     touchPaint() {
       const now = performance.now();
       api.lastPaintedTs = now;
       api.lastEventTs = now;
       return now;
+    },
+    schedulePaint() {
+      api.touchActivity();
+      if (typeof requestAnimationFrame !== "function") {
+        return api.touchPaint();
+      }
+      paintGeneration += 1;
+      if (!paintPending) {
+        paintPending = true;
+        flushScheduledPaint();
+      }
+      return api.lastEventTs;
     },
     touchActivity() {
       const now = performance.now();

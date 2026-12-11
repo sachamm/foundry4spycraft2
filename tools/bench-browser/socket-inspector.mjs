@@ -113,7 +113,14 @@ export async function attachSocketInspector(cdpSession, page) {
 
   const state = createSocketInspectorState({
     onAck: () => {
-      page?.evaluate?.(() => globalThis.__sc2Bench?.touchPaint?.()).catch(() => {});
+      page
+        ?.evaluate?.(() => {
+          const b = globalThis.__sc2Bench;
+          if (!b) return;
+          if (typeof b.schedulePaint === "function") b.schedulePaint();
+          else b.touchPaint?.();
+        })
+        .catch(() => {});
     }
   });
   const pollingReqIds = new Map();
@@ -221,9 +228,10 @@ export async function waitForSettle(
         const now = performance.now();
         const lastEvent = globalThis.__sc2Bench?.lastEventTs ?? 0;
         const lastPaint = globalThis.__sc2Bench?.lastPaintedTs ?? lastEvent;
-        return { now, lastEvent, lastPaint, quietFor: now - Math.max(lastEvent, lastPaint), q };
+        const paintPending = Boolean(globalThis.__sc2Bench?.paintPending);
+        return { now, lastEvent, lastPaint, paintPending, quietFor: now - Math.max(lastEvent, lastPaint), q };
       }, quietMs);
-      if (inspector.inFlightCount === 0 && state.quietFor >= quietMs) {
+      if (inspector.inFlightCount === 0 && !state.paintPending && state.quietFor >= quietMs) {
         return {
           elapsedMs: Math.max(0, state.lastPaint - startTs),
           lastPaintedTs: state.lastPaint,

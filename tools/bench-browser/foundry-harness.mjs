@@ -8,7 +8,7 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import { bundle } from "../bundle.mjs";
 import {
@@ -52,11 +52,12 @@ export function discoverFoundryAppPath(explicit, { allowAutoDiscover = true } = 
   return null;
 }
 
-/** Locate Foundry VTT user data directory from env or standard OS locations. */
-export function discoverFoundryDataPath(explicit = process.env.FOUNDRY_DATA_PATH) {
+/** Locate Foundry VTT user data directory from explicit path, FOUNDRY_DATA_PATH, or standard OS locations. */
+export function discoverFoundryDataPath(explicit = null) {
   const home = homedir();
+  const preferred = explicit ?? process.env.FOUNDRY_DATA_PATH ?? null;
   const candidates = [
-    explicit,
+    preferred,
     process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "FoundryVTT") : null,
     join(home, "AppData", "Local", "FoundryVTT"),
     join(home, ".local", "share", "FoundryVTT"),
@@ -211,17 +212,17 @@ export function worldSnapshotDir(dataDir, worldId = DEFAULT_WORLD_ID) {
   return join(dataDir, "Data", "snapshots", worldId);
 }
 
-function collectMjsFiles(dirAbs, relPrefix, out) {
+function collectFilesWithExt(dirAbs, relPrefix, ext, out) {
   if (!existsSync(dirAbs)) return;
   for (const entry of readdirSync(dirAbs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     const rel = `${relPrefix}/${entry.name}`;
     const full = join(dirAbs, entry.name);
-    if (entry.isDirectory()) collectMjsFiles(full, rel, out);
-    else if (entry.isFile() && entry.name.endsWith(".mjs")) out.push(rel);
+    if (entry.isDirectory()) collectFilesWithExt(full, rel, ext, out);
+    else if (entry.isFile() && entry.name.endsWith(ext)) out.push(rel);
   }
 }
 
-/** Compute SHA-256 hash of system manifests, module code, fixtures, and seeder inputs so edits invalidate stale snapshots. */
+/** Compute SHA-256 hash of system manifests, module code, compendium JSON sources, fixtures, and seeder inputs. */
 export function computeSnapshotInputsHash(repoRoot) {
   const hash = createHash("sha256");
   const candidates = [
@@ -231,7 +232,8 @@ export function computeSnapshotInputsHash(repoRoot) {
     join("tools", "bench-browser", "seed-world.mjs"),
     join("tools", "bench", "fixtures.mjs")
   ];
-  collectMjsFiles(join(repoRoot, "module"), "module", candidates);
+  collectFilesWithExt(join(repoRoot, "module"), "module", ".mjs", candidates);
+  collectFilesWithExt(join(repoRoot, "src", "data"), "src/data", ".json", candidates);
   for (const rel of candidates) {
     const abs = join(repoRoot, rel);
     if (!existsSync(abs)) continue;
@@ -296,7 +298,7 @@ export async function restoreWorldSnapshot(dataDir, worldId = DEFAULT_WORLD_ID) 
   }
   await removeDirWithRetry(join(dataDir, "Data", "worlds", `${worldId}.snapshot`));
   await removeDirWithRetry(dst);
-  cpSync(src, dst, { recursive: true });
+  cpSync(src, dst, { recursive: true, filter: p => basename(p) !== "snapshot-meta.json" });
   return dst;
 }
 

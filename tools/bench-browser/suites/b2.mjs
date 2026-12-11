@@ -134,17 +134,30 @@ export async function runWorldLoadScenario({
 
         await cdp.collectGarbage();
 
+        let settled;
         if (trace && !representativeTrace && mode === modes[0] && latencyMs === latencies[0]) {
+          await context.addInitScript(() => {
+            if (globalThis.location?.pathname === "/game") {
+              performance.mark("sc2:start");
+            }
+          });
           representativeTrace = parseTraceResults(
             await runWithTrace(cdp, TRACE_CATEGORIES_B1, async () => {
               await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
+              settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 60000 });
+              await page.evaluate(() => {
+                if (!performance.getEntriesByName("sc2:start", "mark").length) {
+                  performance.mark("sc2:start");
+                }
+                performance.mark("sc2:end");
+              });
             })
           );
         } else {
           await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
+          settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 60000 });
         }
 
-        const settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 60000 });
         const afterCdp = await cdp.snapshotMetrics({ gc: true });
         const probe = await readProbeSnapshot(page);
 
@@ -888,22 +901,30 @@ export async function runCompendiumBrowserScenario(page, cdp) {
   // Click 5 rows to exercise real LevelDB getDocument + enrichHTML preview, awaiting each async preview render.
   await resetProbeCounters(page);
   const previewStart = await browserNow(page);
-  const rowCount = Math.min(5, await page.locator(".browser-list [data-uuid]").count());
+  const availableRows = await page.locator(".browser-list [data-uuid]").count();
+  if (availableRows === 0) {
+    throw new Error("Compendium browser rendered zero rows after clearing search filter.");
+  }
+  const rowCount = Math.min(5, availableRows);
+  if (rowCount === 1) {
+    await page.evaluate(() => {
+      if (globalThis.__b2Browser) globalThis.__b2Browser.selected = null;
+    });
+  }
   const order = Array.from({ length: rowCount }, (_, i) => (i + 1) % rowCount);
-  let step = 0;
   for (const idx of order) {
-    step += 1;
+    const beforePreviewSeq = await page.evaluate(() => globalThis.__b2Browser._b2PreviewSeq);
     const rowLoc = page.locator(".browser-list [data-uuid]").nth(idx);
     const targetUuid = await rowLoc.getAttribute("data-uuid");
     const rowCoords = await resolveBoxCenter(rowLoc);
     await trustedClick(page, rowCoords);
     await page.waitForFunction(
-      ({ uuid, expectedSeq }) => {
+      ({ uuid, minSeq }) => {
         const preview = document.querySelector(".browser-preview");
         const app = globalThis.__b2Browser;
-        return preview?.dataset?.uuid === uuid && (app?._b2PreviewSeq ?? 0) >= expectedSeq;
+        return preview?.dataset?.uuid === uuid && (app?._b2PreviewSeq ?? 0) > minSeq;
       },
-      { uuid: targetUuid, expectedSeq: step },
+      { uuid: targetUuid, minSeq: beforePreviewSeq },
       { timeout: 10000 }
     );
     await afterPaintInPage(page);

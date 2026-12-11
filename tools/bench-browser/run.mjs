@@ -432,7 +432,7 @@ async function main() {
           foundryMode: "local-foundry-v14",
           bundleMode: reportedBundleMode,
           throttle: opts.throttle,
-          latencyMs: opts.latency ?? 0,
+          latencyMs: opts.latency ?? (includesWorldLoad ? "matrix" : 0),
           gitSha: git.gitSha,
           dirty: git.dirty
         },

@@ -251,7 +251,9 @@ export async function runGpuIdleOverheadScenario(
     baselines: { A_noCanvas: baselineA, B_emptyCanvas: baselineB },
     tests: { C_appsIdle: testC, D_appsWithTooltip: testD },
     deltasOverBaselineB: { C: deltaC, D: deltaD },
-    checksum: hashText(JSON.stringify({ baselineA: Boolean(baselineA), tooltipHovered: Boolean(tipBox) }))
+    checksum: hashText(
+      JSON.stringify({ idleWindowMs: idleMs, baselineA: Boolean(baselineA), tooltipHovered: Boolean(tipBox) })
+    )
   };
 }
 

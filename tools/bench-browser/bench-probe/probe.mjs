@@ -67,7 +67,10 @@ let customRandomFn = null;
 const bootTs = performance.now();
 
 function touchPaint() {
-  globalThis.__sc2Bench?.touchPaint?.();
+  const bench = globalThis.__sc2Bench;
+  if (!bench) return;
+  if (typeof bench.schedulePaint === "function") bench.schedulePaint();
+  else bench.touchPaint?.();
 }
 
 function touchActivity() {
