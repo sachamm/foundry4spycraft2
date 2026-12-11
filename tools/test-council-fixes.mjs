@@ -3,7 +3,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { recordedAttackDistance } from "../module/rules/cqb.mjs";
-import { agentTokenDefaults, equipsAsFirstWeapon, npcTokenDefaults } from "../module/rules/creation-defaults.mjs";
+import {
+  agentTokenDefaults,
+  equipsAsFirstWeapon,
+  npcTokenDefaults,
+  poollessNpcBars
+} from "../module/rules/creation-defaults.mjs";
 import { buildCreationTrack, buildSetupGuide } from "../module/sheets/agent-ux.mjs";
 import { prerequisitesUseSkills } from "../module/rules/prerequisites.mjs";
 import { orderSkillChecks, needsGear, gearMark } from "../module/rules/skill-check-order.mjs";
@@ -699,6 +704,19 @@ test("Add NPC: a stale import is not reused, and a hex grid's corners land on th
       { x: 87, y: 0 }
     ]
   );
+});
+
+test("a token placed for an NPC with no vitality or wounds shows no bars, not 0 / 0 (XG1-16)", () => {
+  const bars = { bar1: { attribute: "vitality" }, bar2: { attribute: "wounds" } };
+  const npc = (vitality, wounds) => ({ type: "npc", system: { vitality: { max: vitality }, wounds: { max: wounds } } });
+  assert.deepEqual(poollessNpcBars(npc(0, 0), bars), { bar1: { attribute: null }, bar2: { attribute: null } });
+  // A special or promoted NPC keeps its bars; so does an agent, and a bar set to something else.
+  assert.equal(poollessNpcBars(npc(12, 10), bars), null);
+  assert.equal(poollessNpcBars({ type: "agent", system: {} }, bars), null);
+  assert.deepEqual(poollessNpcBars(npc(0, 0), { bar1: { attribute: "actionDice" }, bar2: { attribute: "wounds" } }), {
+    bar2: { attribute: null }
+  });
+  assert.equal(poollessNpcBars(npc(0, 0), {}), null);
 });
 
 test("a new NPC's token is hostile and readable by the GC; a special one is linked with its two bars (B-062)", () => {
