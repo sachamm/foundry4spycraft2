@@ -546,6 +546,22 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       assert.equal(seen[0].check.criticalFailure, false);
       assert.equal(seen[0].check.successConfirmed, null);
       assert.deepEqual(seen[0].pools, seen[1].pools);
+      // On an open card during the error decision the dialog is the same judged-later one: it checks only the dice
+      // held, less those already waiting, so the press is never refused for the error it waits on.
+      const pending = message({
+        naturalDie: 1,
+        error: 1,
+        boostSpent: 0,
+        secretBoostRequests: { w: { input: { count: 2 }, userId: "player", at: 1 } }
+      });
+      Object.assign(pending, { isAuthor: true, id: "pending", author: { id: "player" } });
+      await actor.boostCheck(pending);
+      const asked = seen.at(-1);
+      assert.equal(asked.secret, true);
+      const { waitingBoostRefusal } = await import("../module/apps/actor-prompts/outcomes.mjs");
+      const held = actor.system.actionDice.value;
+      assert.equal(waitingBoostRefusal(actor, pending, { count: held - 2 }), null);
+      assert.match(waitingBoostRefusal(actor, pending, { count: held - 1 }), /Not enough action dice/);
       game.user = gc;
     }
     // A request is run with the GC's authority, so one written by hand is checked: a secret card, its own roller

@@ -759,8 +759,7 @@ export function renderCheckControls(message, html) {
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
   renderCheckGuidance(message, check, html, game.user, { closedTarget: closedDamageTarget(check) });
-  // A player's spend on their secret roll that is still waiting (an error decision open, or no GC client yet).
-  // The roller sees their own spends that are still waiting on the error decision.
+  // The roller sees their own spends still waiting on the card, whatever holds them.
   if (!game.user.isGM && message.isAuthor) {
     const mine = secretBoostRequests(check).filter(request => request.userId === game.user.id);
     if (mine.length && !html.querySelector(".sc2-queued-boost")) {
@@ -769,12 +768,13 @@ export function renderCheckControls(message, html) {
       const dice = mine.reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
       note.textContent = countNoun(
         dice,
-        loc`Your spend of 1 action die waits for the opponents' error decision.`,
-        loc`Your spend of ${dice} action dice waits for the opponents' error decision.`
+        loc`Your spend of 1 action die waits for the GC.`,
+        loc`Your spend of ${dice} action dice waits for the GC.`
       );
       (html.querySelector(".message-content") ?? html).append(note);
     }
   }
+  // A player's spend that is still waiting (an error decision open, or no GC client yet).
   const waiting = game.user.isGM ? secretBoostRequests(check) : [];
   if (waiting.length && !html.querySelector(".sc2-secret-boost")) {
     const note = document.createElement("p");

@@ -24,6 +24,19 @@ import { applyCriticalChoice } from "../../rules/critical-effects.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { criticalPresetContent } from "../../documents/actor/outcomes.mjs";
 
+/**
+ * A spend the GC's client makes later (a secret roll, or one waiting on the error decision) is judged here only on
+ * what the roller can see: the dice they hold, less those their spends still waiting on this card will take.
+ */
+export function waitingBoostRefusal(actor, message, values = {}) {
+  const waiting = secretBoostRequests(message?.flags?.spycraft2)
+    .filter(request => request.userId === globalThis.game?.user?.id && !request.input?.bonusPoolId)
+    .reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
+  return !values.bonusPoolId && Number(values.count ?? 1) + waiting > (actor.system.actionDice?.value ?? 0)
+    ? loc`Not enough action dice, counting any spend still waiting on this roll.`
+    : null;
+}
+
 registerActorPrompts({
   "outcomes.boostCheck": (actor, { input, check, pools, currentShaken, message, esc, secret = false }) =>
     systemDialog.input({
@@ -32,16 +45,7 @@ registerActorPrompts({
       // A boost the roll would refuse (an undecided error, too many dice) is said in the dialog, choices kept. On a
       // secret roll that reason could name the hidden result, so the GC's client judges the spend instead.
       validate: values => {
-        // Only what the roller can see is judged here: the dice they hold, less those their spends still waiting on
-        // this card will take.
-        if (secret) {
-          const waiting = secretBoostRequests(message.flags?.spycraft2)
-            .filter(request => request.userId === game.user?.id && !request.input?.bonusPoolId)
-            .reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
-          return !values.bonusPoolId && Number(values.count ?? 1) + waiting > (actor.system.actionDice?.value ?? 0)
-            ? loc`Not enough action dice, counting any spend still waiting on this roll.`
-            : null;
-        }
+        if (secret) return waitingBoostRefusal(actor, message, values);
         const now = message.flags?.spycraft2 ?? check,
           count = Number(values.count ?? 1),
           plan = values.bonusPoolId

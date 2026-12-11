@@ -1237,7 +1237,7 @@ test("a boost waiting on the error decision is shown to its roller and the GC, a
     game.user = { id: "player", isGM: false };
     const html = new Element("li");
     renderCheckControls(message({ naturalDie: 1, error: 1, secretBoostRequests: requests }), html);
-    assert.ok(html.content.children.some(n => /Your spend of 2 action dice waits/.test(n.textContent)));
+    assert.ok(html.content.children.some(n => /Your spend of 2 action dice waits for the GC/.test(n.textContent)));
     // Someone else's waiting spend is not theirs to see.
     game.user = { id: "other", isGM: false };
     const other = new Element("li");
