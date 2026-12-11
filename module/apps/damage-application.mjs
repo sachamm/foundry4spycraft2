@@ -633,6 +633,8 @@ async function resolveAttackOnce(message, options = {}) {
     ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
     // Updates merge: a later resolution without a hand-set value clears the note.
     byHand: null,
+    // Likewise the GC's one-press cover ruling: a corrected result does not keep saying the cover stopped it.
+    coverStopped: null,
     ...byHand,
     ...outcome
   };

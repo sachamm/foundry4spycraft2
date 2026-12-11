@@ -35,7 +35,16 @@ test("the card offers the mark only on the turn the check was rolled in", () => 
   assert.equal(markableTurn({ ...card(), speaker: { token: "t2", actor: "a1" } }, combat), null, "another token");
 });
 
-test("pressing the button marks the card and spends; a failed spend takes the mark off again", async () => {
+test("the listed time and the turn reach the posted check through the roll pipeline", async () => {
+  const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+  await import("../module/rolls/record-fields.mjs");
+  const turn = { combatId: "f1", round: 1, combatantId: "c1" };
+  const flags = rollPipeline.flags({ options: { actionTime: "1 Half Action", actionTurn: turn } });
+  assert.equal(flags.actionTime, "1 Half Action");
+  assert.deepEqual(flags.actionTurn, turn);
+});
+
+test("pressing marks the card and spends; a failed spend takes the mark off; the GC's Undo gives it back", async () => {
   const { renderSkillActionMark } = await import("../module/apps/skill-action-mark.mjs");
   const before = {
     document: globalThis.document,
@@ -57,19 +66,16 @@ test("pressing the button marks the card and spends; a failed spend takes the ma
   };
   globalThis.document = { createElement: element };
   globalThis.ui = { notifications: { warn() {}, info() {}, error() {} } };
-  const run = async ({ failing }) => {
-    const updates = [];
-    let actions = { used: 0, sources: [] };
+  const table = ({ failing = false } = {}) => {
     const combatant = {
       id: "c1",
       tokenId: "t1",
       isOwner: true,
       uuid: "Combatant.c1",
       flags: { spycraft2: {} },
-      getFlag: () => actions,
       async update(change) {
         if (failing) throw new Error("The tracker could not be changed.");
-        actions = change["flags.spycraft2.actions"] ?? actions;
+        combatant.flags.spycraft2.actions = change["flags.spycraft2.actions"] ?? combatant.flags.spycraft2.actions;
       }
     };
     combatant.actor = { id: "a1", uuid: "Actor.a1" };
@@ -88,23 +94,45 @@ test("pressing the button marks the card and spends; a failed spend takes the ma
         }
       },
       async update(change) {
-        updates.push(change["flags.spycraft2.actionMarked"]);
-        message.flags.spycraft2.actionMarked = change["flags.spycraft2.actionMarked"];
+        for (const [key, value] of Object.entries(change))
+          message.flags.spycraft2[key.replace("flags.spycraft2.", "")] = value;
       }
     };
-    const content = element();
-    renderSkillActionMark(message, [{ querySelector: () => content }]);
-    const button = content.children[0].children[0];
-    assert.equal(button.textContent, "Mark 1 half action spent");
-    await button.listeners.click({ preventDefault() {} });
-    return { updates, message };
+    const draw = () => {
+      const content = element();
+      renderSkillActionMark(message, [{ querySelector: () => content }]);
+      return content.children[0];
+    };
+    return { combatant, message, draw };
   };
+  const press = button => button.listeners.click({ preventDefault() {} });
+  const used = combatant => combatant.flags.spycraft2.actions?.used ?? 0;
   try {
-    const good = await run({ failing: false });
-    assert.deepEqual(good.updates, ["half"]);
-    const bad = await run({ failing: true });
-    assert.deepEqual(bad.updates, ["half", null], "the mark is taken off when the spend fails");
-    assert.equal(bad.message.flags.spycraft2.actionMarked, null);
+    const good = table();
+    const offer = good.draw().children[0];
+    assert.equal(offer.textContent, "Mark 1 half action spent");
+    await press(offer);
+    assert.equal(good.message.flags.spycraft2.actionMarked, "half");
+    assert.equal(good.message.flags.spycraft2.actionMarkSpent, 1);
+    assert.equal(used(good.combatant), 1);
+    // A second press on a stale copy of the button spends nothing more.
+    await press(offer);
+    assert.equal(used(good.combatant), 1);
+    // The player sees the note without an Undo; the GC gets the Undo, which gives the half action back.
+    assert.equal(good.draw().children.length, 1);
+    globalThis.game.user = { isGM: true };
+    const done = good.draw();
+    assert.equal(done.children[0].textContent, "1 half action marked spent.");
+    const undo = done.children.at(-1);
+    assert.equal(undo.textContent, "Undo");
+    await press(undo);
+    assert.equal(used(good.combatant), 0);
+    assert.equal(good.message.flags.spycraft2.actionMarked, null);
+    assert.equal(good.draw().children[0].textContent, "Mark 1 half action spent", "the offer is back");
+
+    const bad = table({ failing: true });
+    await press(bad.draw().children[0]);
+    assert.equal(bad.message.flags.spycraft2.actionMarked, null, "the mark is taken off when the spend fails");
   } finally {
     Object.assign(globalThis, before);
   }
