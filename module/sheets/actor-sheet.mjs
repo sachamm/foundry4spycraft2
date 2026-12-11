@@ -3018,9 +3018,15 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       return made;
     }
     const made = await super._onDropItem(event, item);
+    const added = Array.isArray(made) ? made[0] : made;
     if (item.type === "weapon") {
       const { promptItemChoice } = await import("../apps/item-choices.mjs");
-      await promptItemChoice(Array.isArray(made) ? made[0] : made);
+      await promptItemChoice(added);
+    }
+    // New gear is asked where it comes from once, with a button per source (NP1-03).
+    if (added && ["weapon", "armor", "gear", "vehicle"].includes(item.type)) {
+      const { promptGearSource } = await import("../apps/gear-source.mjs");
+      await promptGearSource(added);
     }
     return made;
   }
