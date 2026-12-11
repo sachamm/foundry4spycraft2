@@ -31,15 +31,19 @@ const DEFAULT_CI_BUDGETS_PATH = resolve(REPO_ROOT, "tools", "bench", "ci-budgets
 const VALID_MODES = new Set(["b1"]);
 const VALID_BUNDLE_MODES = new Set(["dev", "bundle"]);
 
-function discoverFoundryAppPath(explicit = process.env.FOUNDRY_APP_PATH) {
-  const candidates = [
-    explicit,
-    "C:/Program Files/Foundry Virtual Tabletop/resources/app",
-    "C:/Program Files (x86)/Foundry Virtual Tabletop/resources/app",
-    "/opt/foundryvtt/resources/app",
-    "/usr/share/foundryvtt/resources/app",
-    "/Applications/Foundry Virtual Tabletop.app/Contents/Resources/app"
-  ].filter(Boolean);
+function discoverFoundryAppPath(explicit, { allowAutoDiscover = true } = {}) {
+  const envPath = process.env.FOUNDRY_APP_PATH || null;
+  const preferred = explicit ?? envPath;
+  const candidates = allowAutoDiscover
+    ? [
+        preferred,
+        "C:/Program Files/Foundry Virtual Tabletop/resources/app",
+        "C:/Program Files (x86)/Foundry Virtual Tabletop/resources/app",
+        "/opt/foundryvtt/resources/app",
+        "/usr/share/foundryvtt/resources/app",
+        "/Applications/Foundry Virtual Tabletop.app/Contents/Resources/app"
+      ].filter(Boolean)
+    : [preferred].filter(Boolean);
   for (const candidate of candidates) {
     const abs = resolve(candidate);
     if (existsSync(join(abs, "main.mjs"))) return abs;
@@ -212,7 +216,17 @@ function printBaselineComparison(baselinePath, report, { force = false } = {}) {
 /** Execute Mode B1 for a target repository root (works for HEAD or compare worktrees). */
 export async function executeB1ForRoot(
   targetRoot,
-  { cases: caseFilter = [], warmup = 3, iters = 15, throttle = 1, trace = false, headed = false, foundryApp = null }
+  {
+    cases: caseFilter = [],
+    warmup = 3,
+    iters = 15,
+    throttle = 1,
+    trace = false,
+    headed = false,
+    foundryApp = null,
+    allowAutoDiscover = true,
+    onResource = null
+  }
 ) {
   const knownIds = new Set(B1_SCENARIOS.map(s => s.id));
   for (const id of caseFilter) {
@@ -223,7 +237,7 @@ export async function executeB1ForRoot(
 
   const scenarios = caseFilter.length ? B1_SCENARIOS.filter(s => caseFilter.includes(s.id)) : B1_SCENARIOS;
   const fixtures = await prepareB1Fixtures(targetRoot);
-  const foundryPath = discoverFoundryAppPath(foundryApp);
+  const foundryPath = discoverFoundryAppPath(foundryApp, { allowAutoDiscover });
   const server = await createB1Server({
     repoRoot: targetRoot,
     harnessRoot: REPO_ROOT,
@@ -234,6 +248,11 @@ export async function executeB1ForRoot(
   const browser = await launchBenchChromium(chromium, {
     headless: !headed,
     args: [...CHROMIUM_LAUNCH_ARGS]
+  });
+
+  const unregister = onResource?.(async () => {
+    await browser.close().catch(() => {});
+    await server.close().catch(() => {});
   });
 
   const git = readGitState(targetRoot);
@@ -262,6 +281,7 @@ export async function executeB1ForRoot(
     await cdp.detach();
     await context.close();
   } finally {
+    unregister?.();
     await browser.close().catch(() => {});
     await server.close().catch(() => {});
   }
@@ -271,6 +291,7 @@ export async function executeB1ForRoot(
       mode: "b1",
       chromium: browserVersion,
       foundryMode: "offline-ui-lab",
+      foundryCss: server.hasFoundryCss,
       bundleMode: "dev",
       throttle,
       latencyMs: 0,
@@ -287,7 +308,7 @@ async function main() {
     console.log(
       [
         "Usage: node tools/bench-browser/run.mjs [options]",
-        "  --mode=<b1|b2|gpu>       Benchmark mode (default: b1)",
+        "  --mode=b1                Benchmark mode (b1; Mode B2 & GPU arrive in Slice 4)",
         "  --case=<id>              Run specific scenario ID(s), repeatable or comma-separated",
         "  --warmup=<n>             Warmup iterations for B1 (default: 3, or 1 with --ci)",
         "  --iters=<n>              Measured iterations for B1 (default: 15, or 1 with --ci)",
@@ -298,14 +319,7 @@ async function main() {
         "  --compare=<git-ref>      Interleaved A/B compare vs <git-ref> (Mode B1)",
         "  --baseline=<path>        Compare against saved JSON report",
         "  --forks=<n>              Fork clusters for --compare (default: 5)",
-        "  --seed                   Force rebuild of .bench-foundry-data world snapshot",
-        "  --bundle=<dev|bundle>    System staging mode in Mode B2",
-        "  --latency=<ms>           HTTP RTT latency (ms) in B2 Scenario 1",
-        "  --foundry-app=<path>     Foundry resources/app directory override",
-        "  --foundry-data=<path>    Isolated data directory override (default: .bench-foundry-data)",
-        "  --foundry-url=<url>      Attach interactive B2 scenarios to an already-running Foundry",
-        "  --idle-ms=<n>            Idle measurement window in gpu mode (default: 10000)",
-        "  --allow-software-webgl   Allow gpu suite under SwiftShader/software WebGL",
+        "  --foundry-app=<path>     Explicit Foundry resources/app directory for foundry2.css (also FOUNDRY_APP_PATH)",
         "  --headed                 Run browser headed",
         "  --json                   Emit schemaVersion: 1 JSON report on stdout",
         "  --out=<path>             Write JSON report to file"
@@ -318,10 +332,15 @@ async function main() {
 
   if (opts.mode === "b1") {
     if (opts.compare) {
+      const closers = new Set();
       const cmp = await runBrowserCompare({
         repoRoot: REPO_ROOT,
         ref: opts.compare,
         forks: opts.forks,
+        json: opts.json,
+        onAbortCleanup: async () => {
+          for (const close of [...closers]) await close().catch(() => {});
+        },
         runCasesForRoot: root =>
           executeB1ForRoot(root, {
             cases: opts.cases,
@@ -330,10 +349,16 @@ async function main() {
             throttle: opts.throttle,
             trace: opts.trace,
             headed: opts.headed,
-            foundryApp: opts.foundryApp
+            foundryApp: opts.foundryApp,
+            allowAutoDiscover: false,
+            onResource: fn => {
+              closers.add(fn);
+              return () => closers.delete(fn);
+            }
           }),
         onWriteReport: opts.out ? payload => writeOut(opts.out, payload) : null
       });
+      if (opts.json) console.log(JSON.stringify(cmp, null, 2));
       if (cmp.invalidChecksums > 0 || cmp.regressions > 0) process.exitCode = 1;
       return;
     }
@@ -345,7 +370,8 @@ async function main() {
       throttle: opts.throttle,
       trace: opts.trace,
       headed: opts.headed,
-      foundryApp: opts.foundryApp
+      foundryApp: opts.foundryApp,
+      allowAutoDiscover: !(opts.ci || opts.ciUpdate)
     });
   }
 

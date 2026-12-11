@@ -151,7 +151,7 @@ test("Browser CI gate preserves Track A Node budgets and enforces FSL + DOM Node
           ...(overrides[id] ?? {})
         };
       }
-      return { env: { chromium: "136.0.7103.48" }, cases };
+      return { env: { chromium: "136.0.7103.48", foundryCss: false }, cases };
     };
 
     const baselineReport = makeReport();
@@ -187,10 +187,29 @@ test("Browser CI gate preserves Track A Node budgets and enforces FSL + DOM Node
     assert.equal(badChecksum.ok, false);
     assert.match(badChecksum.failures[0], /checksum mismatch/);
 
+    // Fails on foundryCss mismatch
+    const badFoundryCss = evaluateBrowserCiGate(
+      { ...baselineReport, env: { chromium: "136.0.7103.48", foundryCss: true } },
+      loaded
+    );
+    assert.equal(badFoundryCss.ok, false);
+    assert.match(badFoundryCss.failures[0], /foundryCss mismatch/);
+
     // Chromium major change emits advisory without failing
-    const chromDiff = evaluateBrowserCiGate({ ...baselineReport, env: { chromium: "137.0.0.1" } }, loaded);
+    const chromDiff = evaluateBrowserCiGate(
+      { ...baselineReport, env: { chromium: "137.0.0.1", foundryCss: false } },
+      loaded
+    );
     assert.equal(chromDiff.ok, true);
     assert.equal(chromDiff.advisories.length, 1);
+
+    // saveBrowserCiBudgets produces valid JSON even when existing budgets have no metadata keys
+    const barePath = join(dir, "bare-budgets.json");
+    writeFileSync(barePath, JSON.stringify({ cases: {} }));
+    saveBrowserCiBudgets(barePath, browserBudgets);
+    const bareParsed = JSON.parse(readFileSync(barePath, "utf8"));
+    assert.deepEqual(bareParsed.cases, {});
+    assert.equal(bareParsed.browser.foundryCss, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -228,6 +247,31 @@ test("B1 static HTTP server serves repo ESM modules and blocks directory travers
       req.end();
     });
     assert.ok(travStatus === 403 || travStatus === 404);
+
+    const gitStatus = await fetch(`${srv.baseUrl}/.git/HEAD`);
+    assert.equal(gitStatus.status, 403);
+
+    const sysStatus = await fetch(`${srv.baseUrl}/system.json`);
+    assert.equal(sysStatus.status, 200);
+
+    const badHostStatus = await new Promise((resolveStatus, rejectStatus) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: srv.port,
+          path: "/system.json",
+          method: "GET",
+          headers: { Host: "evil.example:8080" }
+        },
+        res => {
+          res.resume();
+          resolveStatus(res.statusCode);
+        }
+      );
+      req.on("error", rejectStatus);
+      req.end();
+    });
+    assert.equal(badHostStatus, 403);
   } finally {
     await srv.close();
   }

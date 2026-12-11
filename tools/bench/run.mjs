@@ -842,7 +842,9 @@ async function main() {
       try {
         const existing = loadCiBudgets(ciBudgetPath);
         if (existing?.browser) budgets.browser = existing.browser;
-      } catch {}
+      } catch (err) {
+        console.warn(`Warning: failed to preserve browser CI budgets in ${ciBudgetPath}: ${err?.message ?? err}`);
+      }
     }
     saveCiBudgets(ciBudgetPath, budgets);
     console.log(

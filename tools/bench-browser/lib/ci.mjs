@@ -62,6 +62,7 @@ export function buildBrowserCiBudgets(
   return {
     schemaVersion: 1,
     chromiumMajor: chromiumMajorVersion(report.env?.chromium),
+    foundryCss: Boolean(report.env?.foundryCss),
     headroomPct,
     nodeSlack,
     updatedAt: new Date().toISOString(),
@@ -97,11 +98,11 @@ export function saveBrowserCiBudgets(filePath, browserBudgets) {
     ([id, cfg]) => `      ${JSON.stringify(id)}: ${JSON.stringify(cfg)}`
   );
   const browserBlock = `  "browser": {\n${bMeta.join(",\n")},\n    "cases": {\n${bCases.join(",\n")}\n    }\n  }`;
-  writeFileSync(
-    filePath,
-    `{\n${meta.join(",\n")},\n  "cases": {\n${nodeCases.join(",\n")}\n  },\n${browserBlock}\n}\n`,
-    "utf8"
-  );
+  const parts = [];
+  if (meta.length) parts.push(meta.join(",\n"));
+  parts.push(`  "cases": {\n${nodeCases.join(",\n")}\n  }`);
+  parts.push(browserBlock);
+  writeFileSync(filePath, `{\n${parts.join(",\n")}\n}\n`, "utf8");
 }
 
 /**
@@ -121,6 +122,16 @@ export function evaluateBrowserCiGate(report, browserBudgets, currentEnv = repor
   ) {
     advisories.push(
       `Chromium major differs (budget ${browserBudgets.chromiumMajor}, current ${curChromiumMajor}): DOM Nodes may reflect engine differences.`
+    );
+  }
+
+  if (
+    typeof browserBudgets.foundryCss === "boolean" &&
+    typeof currentEnv.foundryCss === "boolean" &&
+    browserBudgets.foundryCss !== currentEnv.foundryCss
+  ) {
+    failures.push(
+      `foundryCss mismatch: budget expects foundry2.css=${browserBudgets.foundryCss}, got ${currentEnv.foundryCss}.`
     );
   }
 

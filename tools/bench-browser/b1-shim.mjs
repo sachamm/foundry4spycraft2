@@ -285,11 +285,14 @@ class BrowserApplicationV2 {
       this.parts[partId] = node;
     }
   }
+  _preRender() {}
   _onRender() {}
   _onClose() {}
   async render(options = {}) {
     const opts = typeof options === "boolean" ? { force: options } : (options ?? {});
     const isFirstRender = !this.rendered;
+    const context = await this._prepareContext({ ...opts, isFirstRender });
+    if (!isFirstRender) await this._preRender?.(context, opts);
     if (!this.element) {
       const root = document.createElement("div");
       root.id = this.id;
@@ -313,7 +316,6 @@ class BrowserApplicationV2 {
       const mount = document.getElementById("sc2-b1-stage") ?? document.body;
       mount.append(root);
     }
-    const context = await this._prepareContext({ ...opts, isFirstRender });
     const result = await this._renderHTML(context, opts);
     const content = this.element.querySelector(".window-content");
     this._replaceHTML(result, content, opts);
@@ -369,7 +371,14 @@ export async function installBrowserShim({ langUrl = "/lang/en.json", templatesU
       mission: {},
       organizations: {},
       conflicts: {},
-      missionDrafts: {}
+      missionDrafts: {},
+      gcConsoleView: {},
+      gcConsoleSections: {},
+      gcConsoleWindow: true,
+      gcFirstSessionDone: false,
+      gcFirstCombatSeen: true,
+      gcPeriod: "standard",
+      gcCampaignPeriod: "standard"
     })
   );
 
@@ -523,7 +532,7 @@ export async function installBrowserShim({ langUrl = "/lang/en.json", templatesU
     ready: true,
     user: users.get("gm-b1"),
     users,
-    system: { id: "spycraft2" },
+    system: { id: "spycraft2", version: "0.0.0" },
     actors,
     items,
     messages,
@@ -539,6 +548,7 @@ export async function installBrowserShim({ langUrl = "/lang/en.json", templatesU
       format: formatKey
     },
     settings: {
+      settings: settingsMap,
       register(_scope, key, cfg = {}) {
         if (!settingsMap.has(key)) settingsMap.set(key, cfg.default);
       },
@@ -554,11 +564,15 @@ export async function installBrowserShim({ langUrl = "/lang/en.json", templatesU
     spycraft2: { gc: { console: { render() {} } } }
   };
 
+  globalThis.canvas ??= { ready: false, tokens: { controlled: [], placeables: [] } };
   globalThis.CONFIG = {
     SPYCRAFT: structuredClone(SPYCRAFT),
     ChatMessage: { batchSize: 100 },
     Token: { movement: { actions: {} } },
-    time: { roundTime: 6 }
+    time: { roundTime: 6 },
+    statusEffects: [],
+    specialStatusEffects: { DEFEATED: "dead" },
+    ui: { sidebar: { TABS: { combat: {}, settings: {} } } }
   };
   globalThis.CONST = { TABLE_RESULT_TYPES: { TEXT: "text", DOCUMENT: "document" } };
   globalThis.Actor = class {};

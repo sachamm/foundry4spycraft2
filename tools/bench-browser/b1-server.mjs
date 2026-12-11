@@ -24,6 +24,31 @@ const MIME_TYPES = {
   ".ttf": "font/ttf"
 };
 
+const ALLOWED_STATIC_PREFIXES = [
+  "module/",
+  "templates/",
+  "styles/",
+  "assets/",
+  "lang/",
+  "tools/bench-browser/",
+  "tools/bench/",
+  "tools/lib/"
+];
+const ALLOWED_EXACT_PATHS = new Set(["system.json"]);
+
+function isLoopbackHost(hostHeader = "") {
+  const host = String(hostHeader).trim().toLowerCase();
+  if (!host) return true;
+  const hostname = host.startsWith("[") ? host.slice(1, host.indexOf("]")) : host.split(":")[0];
+  return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
+}
+
+function isAllowedStaticPath(relPath) {
+  const normalized = String(relPath ?? "").replaceAll("\\", "/");
+  if (ALLOWED_EXACT_PATHS.has(normalized)) return true;
+  return ALLOWED_STATIC_PREFIXES.some(prefix => normalized.startsWith(prefix));
+}
+
 function safeResolve(baseDir, relPath) {
   const clean = normalize(relPath).replace(/^([/\\])+/, "");
   if (!clean || clean.includes("\0")) return null;
@@ -135,6 +160,9 @@ export async function createB1Server({
 
   const server = http.createServer((req, res) => {
     try {
+      if (!isLoopbackHost(req.headers.host)) {
+        return send(res, 403, "text/plain; charset=utf-8", "403 Forbidden");
+      }
       const rawPath = (req.url ?? "/").split("?")[0];
       let decodedRaw;
       try {
@@ -176,6 +204,7 @@ export async function createB1Server({
       const rel = pathname.startsWith("/systems/spycraft2/")
         ? pathname.slice("/systems/spycraft2/".length)
         : pathname.replace(/^\/+/, "");
+      if (!isAllowedStaticPath(rel)) return send(res, 403, "text/plain; charset=utf-8", "403 Forbidden");
       const fileRoot = rel.startsWith("tools/bench-browser/") ? harnessRoot : repoRoot;
       const filePath = safeResolve(fileRoot, rel);
       if (!filePath) return send(res, 403, "text/plain; charset=utf-8", "403 Forbidden");

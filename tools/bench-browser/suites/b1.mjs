@@ -64,11 +64,10 @@ export async function prepareB1Fixtures(repoRoot) {
     );
 
     const npcSpecialSheet = Object.assign(new SpycraftNpcSheet(npcSpecial), { _editMode: false });
-    const npcSpecialHtml = env.render(
-      "systems/spycraft2/templates/actor/npc-sheet.hbs",
-      await npcSpecialSheet._prepareContext({}),
-      { root: await npcSpecialSheet._prepareContext({}) }
-    );
+    const npcSpecialCtx = await npcSpecialSheet._prepareContext({});
+    const npcSpecialHtml = env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", npcSpecialCtx, {
+      root: npcSpecialCtx
+    });
     const npcStdSheet = Object.assign(new SpycraftNpcSheet(npcStd), { _editMode: false });
     const npcStdCtx = await npcStdSheet._prepareContext({});
     const npcStdHtml = env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", npcStdCtx, { root: npcStdCtx });
@@ -139,6 +138,25 @@ export async function prepareB1Fixtures(repoRoot) {
       }))
     };
 
+    const gcCombatSeed = globalThis.game.combat
+      ? {
+          id: globalThis.game.combat.id,
+          round: globalThis.game.combat.round,
+          turn: globalThis.game.combat.turn,
+          started: Boolean(globalThis.game.combat.started),
+          combatants: [...(globalThis.game.combat.turns ?? [])].map(c => ({
+            id: c.id,
+            name: c.name,
+            initiative: c.initiative,
+            defeated: Boolean(c.defeated),
+            isDefeated: Boolean(c.isDefeated),
+            actorId: c.actor?.id ?? c.actorId ?? null,
+            hasPlayerOwner: Boolean(c.actor?.hasPlayerOwner),
+            flags: structuredClone(c.flags ?? {})
+          }))
+        }
+      : null;
+
     return {
       agentParts,
       agentMeta: {
@@ -150,6 +168,7 @@ export async function prepareB1Fixtures(repoRoot) {
       npcSpecialHtml,
       npcStdHtml,
       gcHtml,
+      gcCombatSeed,
       skillDialogHtml,
       attackDialogHtml,
       actorL20Raw: bundle["agent-l20-stress"],
@@ -268,72 +287,133 @@ export const B1_SCENARIOS = [
 
   {
     id: "b1/npc-and-gc-console",
-    description: "NPC sheets (480px) & GC Console (300px sidebar + 720px popout with combat-12)",
+    description: "NPC sheets (480px) & GC Console (300px sidebar + 720px popout with combat-12 + consoleView switch)",
     async setup(page) {
       await page.evaluate(async () => {
-        const { installBrowserShim } = await import("/tools/bench-browser/b1-shim.mjs");
+        const { BrowserCollection, installBrowserShim } = await import("/tools/bench-browser/b1-shim.mjs");
+        const shim = await installBrowserShim();
         const { enhanceTooltips } = await import("/module/apps/ui-tooltips.mjs");
-        const { installToolSearch } = await import("/module/apps/tool-search.mjs");
-        await installBrowserShim();
-        globalThis.__b1Data = await (await fetch("/lab/fixtures.json")).json();
-        globalThis.__b1Mods = { enhanceTooltips, installToolSearch };
+        const { GCConsole } = await import("/module/apps/gc/console.mjs");
+        const fx = await (await fetch("/lab/fixtures.json")).json();
+
+        globalThis.game.actors.clear();
+        for (const rawActor of fx.combatActorsRaw ?? []) {
+          const actor = {
+            ...structuredClone(rawActor),
+            uuid: `Actor.${rawActor.id}`,
+            items: new BrowserCollection((rawActor.items ?? []).map(i => [i.id, structuredClone(i)])),
+            statuses: new Set(rawActor.statuses ?? []),
+            effects: new BrowserCollection(),
+            flags: structuredClone(rawActor.flags ?? {})
+          };
+          globalThis.game.actors.set(actor.id, actor);
+          shim.registerUuid(actor);
+        }
+        if (fx.gcCombatSeed) {
+          const combatants = new BrowserCollection();
+          const turns = fx.gcCombatSeed.combatants.map(c => {
+            const actor = c.actorId ? (globalThis.game.actors.get(c.actorId) ?? null) : null;
+            const entry = {
+              ...structuredClone(c),
+              actor,
+              hasPlayerOwner: Boolean(c.hasPlayerOwner || actor?.hasPlayerOwner)
+            };
+            combatants.set(entry.id, entry);
+            return entry;
+          });
+          const combatObj = {
+            id: fx.gcCombatSeed.id,
+            round: fx.gcCombatSeed.round,
+            turn: fx.gcCombatSeed.turn,
+            started: fx.gcCombatSeed.started,
+            combatants,
+            turns,
+            combatant: turns[fx.gcCombatSeed.turn ?? 0] ?? null
+          };
+          globalThis.game.combats.set(combatObj.id, combatObj);
+          globalThis.game.combat = combatObj;
+        }
+
+        globalThis.__b1Data = fx;
+        globalThis.__b1Mods = { enhanceTooltips, GCConsole };
       });
     },
     async prepareIteration(page) {
       await page.evaluate(async () => {
+        for (const key of ["__b1GcSidebar", "__b1GcPopout"]) {
+          if (globalThis[key]?.rendered) await globalThis[key].close();
+          globalThis[key] = null;
+        }
+        await globalThis.game.settings.set("spycraft2", "gcConsoleView", {});
         const stage = document.getElementById("sc2-b1-stage");
         stage.replaceChildren();
         stage.style.display = "flex";
         stage.style.gap = "12px";
+        stage.style.alignItems = "flex-start";
         await globalThis.__sc2Bench.afterPaint();
       });
       return {};
     },
     async runIteration(page) {
-      await page.evaluate(() => {
+      await page.evaluate(async () => {
         const stage = document.getElementById("sc2-b1-stage");
         const fx = globalThis.__b1Data;
-        const { enhanceTooltips, installToolSearch } = globalThis.__b1Mods;
+        const { enhanceTooltips, GCConsole } = globalThis.__b1Mods;
 
         const npcSpec = document.createElement("form");
         npcSpec.className = "application spycraft2 sheet actor npc themed theme-dark play-mode";
         npcSpec.style.width = "480px";
         npcSpec.innerHTML = `<section class="window-content">${fx.npcSpecialHtml}</section>`;
+        stage.replaceChildren(npcSpec);
+        enhanceTooltips(npcSpec);
 
-        const gcSidebar = document.createElement("aside");
-        gcSidebar.className = "application spycraft2 gc-console themed theme-dark";
-        gcSidebar.style.width = "300px";
-        gcSidebar.innerHTML = `<section class="window-content">${fx.gcHtml}</section>`;
+        const gcSidebar = new GCConsole({
+          id: "b1-gc-sidebar",
+          classes: ["spycraft2", "gc-console"],
+          position: { width: 300 }
+        });
+        const gcPopout = new GCConsole({
+          id: "b1-gc-popout",
+          classes: ["spycraft2", "gc-console"],
+          position: { width: 720 }
+        });
+        gcPopout.isPopout = true;
+        globalThis.__b1GcSidebar = gcSidebar;
+        globalThis.__b1GcPopout = gcPopout;
+        globalThis.game.spycraft2.gc.console = gcPopout;
 
-        const gcPopout = document.createElement("section");
-        gcPopout.className = "application spycraft2 gc-console themed theme-dark";
-        gcPopout.style.width = "720px";
-        gcPopout.innerHTML = `<section class="window-content">${fx.gcHtml}</section>`;
-
-        stage.replaceChildren(npcSpec, gcSidebar, gcPopout);
-        for (const el of [npcSpec, gcSidebar, gcPopout]) enhanceTooltips(el);
-        installToolSearch(gcSidebar);
-        installToolSearch(gcPopout);
+        await gcSidebar.render({ force: true });
+        await gcPopout.render({ force: true });
       });
       await afterPaintInPage(page);
 
-      const viewBtns = await page.evaluate(() => {
-        const btns = [...document.querySelectorAll('#sc2-b1-stage .gc-console [data-action="switchView"]')];
-        return btns.slice(0, 3).map(b => {
-          const r = b.getBoundingClientRect();
-          return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-        });
-      });
-      for (const c of viewBtns) {
-        await trustedClick(page, c);
+      const switchedViews = [];
+      for (const viewId of ["prep", "wrap", "play"]) {
+        const btn = page.locator(`#b1-gc-popout [data-action="consoleView"][data-view="${viewId}"]`).first();
+        const coords = await resolveBoxCenter(btn);
+        await trustedClick(page, coords);
+        await page.waitForFunction(
+          expected =>
+            document.querySelector('#b1-gc-popout [data-action="consoleView"][aria-pressed="true"]')?.dataset.view ===
+            expected,
+          viewId,
+          { timeout: 5000 }
+        );
         await afterPaintInPage(page);
+        switchedViews.push(viewId);
       }
 
-      return page.evaluate(() => ({
-        panels: document.querySelectorAll("#sc2-b1-stage .application").length,
-        combatants: document.querySelectorAll("#sc2-b1-stage .gc-console .combatant, #sc2-b1-stage .gc-console tr")
-          .length
-      }));
+      return page.evaluate(
+        switched => ({
+          panels: document.querySelectorAll("#sc2-b1-stage .application").length,
+          combatants: document.querySelectorAll("#sc2-b1-stage .gc-console .gc-combat-rows li").length,
+          activeView:
+            document.querySelector('#b1-gc-popout [data-action="consoleView"][aria-pressed="true"]')?.dataset.view ??
+            "",
+          switchedViews: switched
+        }),
+        switchedViews
+      );
     },
     checksum: res => hashText(JSON.stringify(res))
   },
@@ -521,6 +601,19 @@ export const B1_SCENARIOS = [
       await trustedClick(page, searchCoords);
       await trustedType(page, "notice");
       await page.keyboard.press("Enter");
+      await page.waitForFunction(
+        () => {
+          const input = document.querySelector(
+            "#chat .sc2-chat-search input[type='search'], #chat .sc2-chat-search input"
+          );
+          const status = document.querySelector("#chat .sc2-chat-search-status");
+          return Boolean(
+            input?.value === "notice" && status && !status.hidden && /\bmatch(?:es)?\b/.test(status.textContent ?? "")
+          );
+        },
+        null,
+        { timeout: 5000 }
+      );
       await afterPaintInPage(page);
       return page.evaluate(() => ({
         matches: document.querySelectorAll("#chat .sc2-chat-search-result").length,
@@ -584,6 +677,7 @@ export const B1_SCENARIOS = [
         const anchor = document.querySelector("#sc2-b1-stage [data-tooltip]");
         if (anchor) globalThis.game.tooltip.activate(anchor);
       });
+      // Intentionally allow the 400ms dismissal interval in ui-tooltips.mjs to fire within the window.
       await page.waitForTimeout(430);
       await afterPaintInPage(page);
       return page.evaluate(() => ({
@@ -746,6 +840,13 @@ export const B1_SCENARIOS = [
         const { SpycraftBrowser } = globalThis.__b1Mods;
         const app = new SpycraftBrowser({ actor: globalThis.__b1Actor, itemType: "feat" });
         app.filters.qualifiedOnly = false;
+        app._b1RenderedQuery = "";
+        const origRenderResults = app.renderResults.bind(app);
+        app.renderResults = async (...args) => {
+          const out = await origRenderResults(...args);
+          app._b1RenderedQuery = app.filters.search;
+          return out;
+        };
         globalThis.__b1Browser = app;
         await app.render({ force: true });
       });
@@ -758,8 +859,9 @@ export const B1_SCENARIOS = [
       await trustedType(page, "armor");
       await page.waitForFunction(
         prev => {
+          const app = globalThis.__b1Browser;
           const count = document.querySelectorAll("#sc2-b1-stage .browser-list [data-uuid]").length;
-          return count < prev;
+          return app?._b1RenderedQuery === "armor" && count < prev;
         },
         initialRows,
         { timeout: 5000 }
@@ -814,7 +916,13 @@ export async function runB1Scenario(page, cdp, scenario, { warmup = 3, iters = 1
     cdpSamples.push(diffCdpMetrics(beforeCdp, afterCdp));
     winResults.push(winRes);
     lastDomNodes = afterCdp.nodes;
-    checksum ??= scenario.checksum(out);
+    const iterChecksum = scenario.checksum(out);
+    if (checksum === null) checksum = iterChecksum;
+    else if (iterChecksum !== checksum) {
+      throw new Error(
+        `Scenario '${scenario.id}' checksum drifted across iterations (${checksum} !== ${iterChecksum}).`
+      );
+    }
   }
 
   let traceSummary = null;
@@ -825,7 +933,11 @@ export async function runB1Scenario(page, cdp, scenario, { warmup = 3, iters = 1
       await page.evaluate(() => globalThis.__sc2Bench.markStart("sc2:start"));
       const out = await scenario.runIteration(page, prep);
       await page.evaluate(() => globalThis.__sc2Bench.markEnd("sc2:end"));
-      checksum ??= scenario.checksum(out);
+      const traceChecksum = scenario.checksum(out);
+      if (checksum === null) checksum = traceChecksum;
+      else if (traceChecksum !== checksum) {
+        throw new Error(`Scenario '${scenario.id}' checksum drifted in trace pass (${checksum} !== ${traceChecksum}).`);
+      }
     });
     traceSummary = parseTraceResults(traceEvents);
   }

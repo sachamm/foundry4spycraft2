@@ -63,13 +63,26 @@ export function aggregateForkCase(sampleCase, byFork) {
 }
 
 /** Interleaved A/B comparison across `ref` and `HEAD` for Mode B1 browser cases. */
-export async function runBrowserCompare({ repoRoot, ref, forks = 5, runCasesForRoot, onWriteReport }) {
+export async function runBrowserCompare({
+  repoRoot,
+  ref,
+  forks = 5,
+  json = false,
+  runCasesForRoot,
+  onWriteReport,
+  onAbortCleanup
+}) {
   const worktree = createCompareWorktree(repoRoot, ref);
   for (const w of worktree.warnings) console.warn(`WARNING: ${w}`);
-  const cleanup = () => worktree.cleanup();
+  let cleanedUp = false;
+  const cleanup = async () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    await onAbortCleanup?.();
+    worktree.cleanup();
+  };
   const onSignal = () => {
-    cleanup();
-    process.exit(130);
+    void cleanup().finally(() => process.exit(130));
   };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
@@ -92,18 +105,22 @@ export async function runBrowserCompare({ repoRoot, ref, forks = 5, runCasesForR
 
     const comparisons = {};
     let [regressions, invalidChecksums] = [0, 0];
-    console.log(`\nInterleaved Browser A/B Compare: A=${ref}@${worktree.sha.slice(0, 12)} vs B=HEAD (forks=${forks})`);
-    console.log(
-      padRow([
-        ["Case", 32],
-        ["A (ms)", 8, 1],
-        ["B (ms)", 8, 1],
-        ["Delta%", 8, 1],
-        ["99% CI", 17, 1],
-        ["Floor%", 7, 1],
-        ["Verdict", 16, 1]
-      ])
-    );
+    if (!json) {
+      console.log(
+        `\nInterleaved Browser A/B Compare: A=${ref}@${worktree.sha.slice(0, 12)} vs B=HEAD (forks=${forks})`
+      );
+      console.log(
+        padRow([
+          ["Case", 32],
+          ["A (ms)", 8, 1],
+          ["B (ms)", 8, 1],
+          ["Delta%", 8, 1],
+          ["99% CI", 17, 1],
+          ["Floor%", 7, 1],
+          ["Verdict", 16, 1]
+        ])
+      );
+    }
 
     for (const [id, row] of acc.entries()) {
       if (!row.A.length || !row.B.length) continue;
@@ -113,28 +130,31 @@ export async function runBrowserCompare({ repoRoot, ref, forks = 5, runCasesForR
       comparisons[id] = { base: caseA, head: caseB, comparison: cmp };
       if (cmp.verdict === "regression") regressions += 1;
       if (cmp.verdict === "invalid-checksum") invalidChecksums += 1;
-      const ciText = cmp.bootstrap ? `[${cmp.bootstrap.ciLow.toFixed(3)},${cmp.bootstrap.ciHigh.toFixed(3)}]` : "n/a";
-      console.log(
-        padRow([
-          [id, 32],
-          [cmp.medianA.toFixed(2), 8, 1],
-          [cmp.medianB.toFixed(2), 8, 1],
-          [`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`, 8, 1],
-          [ciText, 17, 1],
-          [`${cmp.practicalFloorPct.toFixed(1)}%`, 7, 1],
-          [cmp.verdict, 16, 1]
-        ])
-      );
-      if (cmp.checksumMismatch) console.error(`CHECKSUM MISMATCH ${id}: A=${caseA.checksum} vs B=${caseB.checksum}`);
+      if (!json) {
+        const ciText = cmp.bootstrap ? `[${cmp.bootstrap.ciLow.toFixed(3)},${cmp.bootstrap.ciHigh.toFixed(3)}]` : "n/a";
+        console.log(
+          padRow([
+            [id, 32],
+            [cmp.medianA.toFixed(2), 8, 1],
+            [cmp.medianB.toFixed(2), 8, 1],
+            [`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`, 8, 1],
+            [ciText, 17, 1],
+            [`${cmp.practicalFloorPct.toFixed(1)}%`, 7, 1],
+            [cmp.verdict, 16, 1]
+          ])
+        );
+        if (cmp.checksumMismatch) console.error(`CHECKSUM MISMATCH ${id}: A=${caseA.checksum} vs B=${caseB.checksum}`);
+      }
     }
 
+    const payload = { ref, baseSha: worktree.sha, forks, regressions, invalidChecksums, comparisons };
     if (onWriteReport) {
-      await onWriteReport({ ref, baseSha: worktree.sha, forks, comparisons });
+      await onWriteReport(payload);
     }
-    return { comparisons, regressions, invalidChecksums };
+    return payload;
   } finally {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
-    cleanup();
+    await cleanup();
   }
 }
