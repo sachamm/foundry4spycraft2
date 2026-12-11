@@ -57,6 +57,7 @@ import {
   reopenBlocked,
   secretBoostInput,
   secretBoostRefusal,
+  errorDecisionOpen,
   secretPlayerView
 } from "../../rules/narration.mjs";
 import { rerollEligibility } from "../../rules/limited-uses.mjs";
@@ -136,7 +137,7 @@ export const ActorOutcomes = Base =>
       const secret = message.blind && !game.user?.isGM;
       // A player's boost pressed while the opponents still decide on the roll's error (p.62) is not refused: it waits
       // on the card the same way and is made once the GC settles the decision.
-      const queued = !secret && !game.user?.isGM && errorDecisionPending(message.flags?.spycraft2 ?? {});
+      const queued = !secret && !game.user?.isGM && errorDecisionOpen(message.flags?.spycraft2);
       let input = options;
       if (secret || queued) {
         const reason = secretBoostRefusal(this, message) ?? (queued ? blocked({ waitForError: true }) : null);

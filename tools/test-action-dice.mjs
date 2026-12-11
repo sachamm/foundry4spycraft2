@@ -654,6 +654,14 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       open.flags.spycraft2.errorActivationDeclined = true;
       assert.equal(await applySecretBoosts(open), 1);
       assert.equal(actor.system.actionDice.value, was - 1);
+      // An error already activated as a critical failure has no decision left to wait on: the spend is not queued.
+      const activated = message({ naturalDie: 1, error: 1, boostSpent: 0, criticalFailure: true });
+      Object.assign(activated, { isAuthor: true, id: "activated", author: { id: "player" }, update: msg.update });
+      game.user = player;
+      const answer = await actor.boostCheck(activated, { count: 1 });
+      assert.ok(!answer?.requested);
+      assert.equal(activated.flags.spycraft2.secretBoostRequests, undefined);
+      game.user = gc;
       // Held, not dropped, while an NPC's defense is still open.
       const defended = crafted({});
       defended.flags.spycraft2.npcDefensePending = true;

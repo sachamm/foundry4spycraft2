@@ -22,7 +22,8 @@ import {
   narratedCard,
   reopenBlocked,
   SECRET_ROLL_CONTROLS,
-  secretBoostRequests
+  secretBoostRequests,
+  errorDecisionOpen
 } from "../rules/narration.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
@@ -261,7 +262,7 @@ const damageStarted = message =>
 core("secretErrorDeclineControl", 9129, ctx => {
   const { message, check } = ctx;
   if (!(ctx.user ?? globalThis.game?.user)?.isGM) return null;
-  if (check.resolved || check.superseded || !secretBoostRequests(check).length || !errorDecisionPending(check))
+  if (check.resolved || check.superseded || !secretBoostRequests(check).length || !errorDecisionOpen(check))
     return null;
   return [
     {
@@ -381,7 +382,7 @@ core("boostControl", 9140, ctx => {
     return [{ label: loc`Spend action dice…`, placement: "card", disabled: hiddenMissBoostReason(), run: () => null }];
   if (!open(ctx) || !spendsActionDice(ctx)) return null;
   // While the opponents decide on the error the spend is chosen now and made once they have (p.62).
-  if (errorDecisionPending(ctx.check) && !(ctx.user ?? globalThis.game?.user)?.isGM)
+  if (errorDecisionOpen(ctx.check) && !(ctx.user ?? globalThis.game?.user)?.isGM)
     return [
       {
         label: loc`Spend action dice…`,

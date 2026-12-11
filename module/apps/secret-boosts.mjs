@@ -5,8 +5,7 @@
  * the card before it is made, so a redraw while it runs never spends it twice.
  */
 import { isLeadGM } from "../writers.mjs";
-import { errorDecisionPending } from "../rules/outcomes.mjs";
-import { secretBoostInput, secretBoostRequests } from "../rules/narration.mjs";
+import { errorDecisionOpen, secretBoostInput, secretBoostRequests } from "../rules/narration.mjs";
 import { hiddenMissSettled } from "../rules/damage-application.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -61,7 +60,7 @@ async function drain(message, game) {
     if (!request) return made;
     // Held, not dropped, while the GC still has a decision open on the roll: the opponents' error (p.62) or an NPC's
     // defense. Each settles with a card update, which runs this again.
-    if (!check.resolved && !check.superseded && (errorDecisionPending(check) || check.npcDefensePending)) return made;
+    if (!check.resolved && !check.superseded && (errorDecisionOpen(check) || check.npcDefensePending)) return made;
     tried.add(request.id);
     const actor = globalThis.fromUuidSync?.(check.actorUuid),
       author = message.author?.id ?? message.user?.id ?? message.author ?? null;
