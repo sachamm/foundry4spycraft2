@@ -24,6 +24,22 @@ async function tellRoller(userId, text) {
   }
 }
 
+/**
+ * Every pool a request names is one of the card's own character's (whom the roller owns): a spend made with the GC's
+ * authority never draws on anyone else's dice. Ordinary dice ("") are the character's own too.
+ */
+function poolsOwnedBy(actor, input = {}) {
+  const own = actor?.system?.bonusActionDice ?? {},
+    named = [
+      input.bonusPoolId,
+      input.surchargeBonusPoolId === "same" ? "" : input.surchargeBonusPoolId,
+      ...Object.keys(input)
+        .filter(key => key.startsWith("surchargePart__pool_"))
+        .map(key => key.slice("surchargePart__pool_".length))
+    ];
+  return named.every(id => !id || Object.hasOwn(own, id));
+}
+
 /** Make the spends waiting on this card, if this is the lead GC's client and no error decision is open. */
 export function applySecretBoosts(message, game = globalThis.game) {
   if (!isLeadGM(game) || !secretBoostRequests(message?.flags?.spycraft2).length) return Promise.resolve(0);
@@ -58,7 +74,12 @@ async function drain(message, game) {
     // no die may boost.
     const user = game.users?.get?.(request.userId),
       roller = !!request.userId && request.userId === author,
-      mine = message.blind === true && roller && !!user && actor?.testUserPermission?.(user, "OWNER") === true;
+      mine =
+        message.blind === true &&
+        roller &&
+        !!user &&
+        actor?.testUserPermission?.(user, "OWNER") === true &&
+        poolsOwnedBy(actor, request.input);
     let result = null;
     try {
       const current = message.flags?.spycraft2 ?? {};
@@ -76,8 +97,10 @@ async function drain(message, game) {
 export function installSecretBoosts() {
   Hooks.on("updateChatMessage", message => void applySecretBoosts(message));
   Hooks.on("createChatMessage", message => void applySecretBoosts(message));
-  // Requests left while no GC was connected are made when one arrives.
-  Hooks.once("ready", () => {
+  // Requests left while no GC was connected are made when one arrives, or when this client becomes the lead GC.
+  const sweep = () => {
     for (const message of globalThis.game?.messages ?? []) void applySecretBoosts(message);
-  });
+  };
+  Hooks.once("ready", sweep);
+  Hooks.on("userConnected", () => setTimeout(sweep, 0));
 }

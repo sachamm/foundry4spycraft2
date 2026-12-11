@@ -563,7 +563,9 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       crafted({}, { userId: "stranger" }),
       crafted({ author: { id: "stranger" } }, { userId: "stranger" }),
       // A pool is looked up on the card's own character only: one it does not have funds nothing.
-      crafted({}, { input: { count: 1, bonusPoolId: "teammates-pool" } })
+      crafted({}, { input: { count: 1, bonusPoolId: "teammates-pool" } }),
+      crafted({}, { input: { count: 1, surchargeBonusPoolId: "teammates-pool" } }),
+      crafted({}, { input: { count: 1, "surchargePart__pool_teammates-pool": 1 } })
     ]) {
       assert.equal(await applySecretBoosts(card), 0);
       assert.deepEqual(card.flags.spycraft2.secretBoostRequests, {});
