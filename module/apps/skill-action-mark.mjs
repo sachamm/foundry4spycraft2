@@ -59,8 +59,9 @@ export function renderSkillActionMark(message, html) {
     try {
       const now = markableTurn(message);
       if (!now) return refuse(loc`This turn has ended: mark the action on the tracker by hand.`);
-      await markActionSpent(now.combatant.actor, now.kind, { label: loc`Skill check` });
+      // The card is marked first: a second press, here or on another client, finds nothing left to spend.
       await message.update({ "flags.spycraft2.actionMarked": now.kind });
+      await markActionSpent(now.combatant.actor, now.kind, { label: loc`Skill check` });
     } catch (error) {
       refuse(error.message);
       button.disabled = false;

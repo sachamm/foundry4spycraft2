@@ -88,6 +88,9 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       ok: { label: loc`Work out penetration…` },
       // Beside it: the cover simply stops the shot, with no contact record, damage roll or save. Not offered while
       // an NPC Defense decision is being finalized, which fixes the outcome it settles.
+      // DialogV2.input keeps buttons given beside `ok` and answers with the pressed one's action (Foundry's API
+      // documentation for DialogV2.input and .prompt: "if additional buttons were provided, the identifier of the
+      // one that was pressed"); every Cancel button in this system is added the same way (withCancel).
       buttons: [
         ...(npcDefenseReviewId ? [] : [{ action: "coverStops", label: loc`Cover stops it` }]),
         { action: "cancel", label: loc`Cancel` }
