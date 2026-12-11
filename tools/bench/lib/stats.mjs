@@ -6,11 +6,7 @@ import os from "node:os";
 
 export const SCHEMA_VERSION = 1;
 
-/**
- * Deterministic 32-bit PRNG (Mulberry32). Never uses Date.now() or Math.random().
- * @param {number} [seed]
- * @returns {() => number}
- */
+/** Deterministic 32-bit Mulberry32 PRNG. */
 export function createPrng(seed = 0x51a7c4e2) {
   let state = seed >>> 0;
   return () => {
@@ -21,68 +17,39 @@ export function createPrng(seed = 0x51a7c4e2) {
   };
 }
 
-/**
- * Linear-interpolation quantile over an already sorted ascending array of finite numbers.
- * @param {number[]} sorted
- * @param {number} q
- * @returns {number}
- */
+/** Linear-interpolation quantile over sorted finite numbers. */
 export function quantile(sorted, q) {
-  if (!Array.isArray(sorted) || sorted.length === 0) {
-    throw new Error("quantile() requires a non-empty array.");
-  }
+  if (!Array.isArray(sorted) || sorted.length === 0) throw new Error("quantile() requires a non-empty array.");
   if (q <= 0) return sorted[0];
   if (q >= 1) return sorted[sorted.length - 1];
   const pos = (sorted.length - 1) * q;
   const lo = Math.floor(pos);
   const hi = Math.ceil(pos);
-  if (lo === hi) return sorted[lo];
-  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+  return lo === hi ? sorted[lo] : sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
 }
 
-/**
- * Summarize measured sample values.
- * Enforces percentile gating across all tracks:
- * - `p95` is emitted only when `N >= 100`
- * - `p99` is emitted only when `N >= 300`
- *
- * @param {number[]} values
- * @returns {{ median: number, iqr: number, madPct: number, max: number, p95?: number, p99?: number }}
- */
+/** Summarize samples (`p95` only when `N >= 100`, `p99` only when `N >= 300`). */
 export function summarizeSamples(values) {
-  if (!Array.isArray(values) || values.length === 0) {
+  if (!Array.isArray(values) || values.length === 0)
     throw new Error("summarizeSamples() requires at least one measurement.");
-  }
   const finite = values.filter(Number.isFinite);
-  if (finite.length !== values.length) {
-    throw new Error("summarizeSamples() received non-finite measurements.");
-  }
+  if (finite.length !== values.length) throw new Error("summarizeSamples() received non-finite measurements.");
   const sorted = [...finite].sort((a, b) => a - b);
   const n = sorted.length;
   const median = quantile(sorted, 0.5);
-  const q25 = quantile(sorted, 0.25);
-  const q75 = quantile(sorted, 0.75);
-  const iqr = q75 - q25;
-  const absDevs = sorted.map(v => Math.abs(v - median)).sort((a, b) => a - b);
-  const mad = quantile(absDevs, 0.5);
-  const madPct = median > 0 ? (mad / median) * 100 : 0;
-  const max = sorted[n - 1];
-
-  const timing = { median, iqr, madPct, max };
+  const iqr = quantile(sorted, 0.75) - quantile(sorted, 0.25);
+  const mad = quantile(
+    sorted.map(v => Math.abs(v - median)).sort((a, b) => a - b),
+    0.5
+  );
+  const timing = { median, iqr, madPct: median > 0 ? (mad / median) * 100 : 0, max: sorted[n - 1] };
   if (n >= 100) timing.p95 = quantile(sorted, 0.95);
   if (n >= 300) timing.p99 = quantile(sorted, 0.99);
   return timing;
 }
 
-/**
- * Build the canonical `schemaVersion: 1` benchmark output envelope.
- * @param {object} [options]
- * @param {object} [options.env]
- * @param {Record<string, object>} [options.cases]
- * @returns {object}
- */
+/** Build canonical schemaVersion: 1 output envelope. */
 export function buildEnvelope({ env = {}, cases = {} } = {}) {
-  const cpuModel = os.cpus()?.[0]?.model ?? "unknown";
   return {
     schemaVersion: SCHEMA_VERSION,
     env: {
@@ -91,7 +58,7 @@ export function buildEnvelope({ env = {}, cases = {} } = {}) {
       chromium: null,
       webglRenderer: null,
       os: process.platform,
-      cpuModel,
+      cpuModel: os.cpus()?.[0]?.model ?? "unknown",
       foundryMode: null,
       bundleMode: "dev",
       throttle: 1,
@@ -105,74 +72,42 @@ export function buildEnvelope({ env = {}, cases = {} } = {}) {
   };
 }
 
-/**
- * Hierarchical fork-clustered bootstrap for `median(B) / median(A)`.
- * Resamples fork clusters with replacement, then batches within each selected fork.
- *
- * @param {number[][]} baseByFork
- * @param {number[][]} headByFork
- * @param {{ resamples?: number, seed?: number }} [options]
- * @returns {{ ratio: number, ciLow: number, ciHigh: number, excludesOne: boolean, resamples: number }}
- */
+/** Hierarchical fork-clustered bootstrap 99% CI for `median(B) / median(A)`. */
 export function forkClusterBootstrapRatio(baseByFork, headByFork, { resamples = 2000, seed = 0x13579bdf } = {}) {
-  if (!Array.isArray(baseByFork) || !baseByFork.length || !Array.isArray(headByFork) || !headByFork.length) {
-    throw new Error("forkClusterBootstrapRatio() requires non-empty fork arrays.");
-  }
-  const cleanA = baseByFork.map(f => f.filter(Number.isFinite)).filter(f => f.length > 0);
-  const cleanB = headByFork.map(f => f.filter(Number.isFinite)).filter(f => f.length > 0);
-  if (!cleanA.length || !cleanB.length) {
-    throw new Error("forkClusterBootstrapRatio() requires non-empty fork sample clusters.");
-  }
+  const clean = rows => (Array.isArray(rows) ? rows.map(f => f.filter(Number.isFinite)).filter(f => f.length > 0) : []);
+  const cleanA = clean(baseByFork);
+  const cleanB = clean(headByFork);
+  if (!cleanA.length || !cleanB.length)
+    throw new Error("forkClusterBootstrapRatio() requires non-empty fork clusters.");
 
-  const flatA = cleanA.flat().sort((a, b) => a - b);
-  const flatB = cleanB.flat().sort((a, b) => a - b);
-  const medA = quantile(flatA, 0.5);
-  const medB = quantile(flatB, 0.5);
-  const ratio = medA > 0 ? medB / medA : 1;
-
+  const med = arr =>
+    quantile(
+      [...arr].sort((a, b) => a - b),
+      0.5
+    );
+  const medA = med(cleanA.flat());
+  const medB = med(cleanB.flat());
   const rng = createPrng(seed);
   const ratios = new Array(resamples);
   const sampleClusters = clusters => {
     const out = [];
-    const r = clusters.length;
-    for (let f = 0; f < r; f++) {
-      const cluster = clusters[Math.floor(rng() * r)];
-      const m = cluster.length;
-      for (let j = 0; j < m; j++) {
-        out.push(cluster[Math.floor(rng() * m)]);
-      }
+    for (let f = 0; f < clusters.length; f++) {
+      const c = clusters[Math.floor(rng() * clusters.length)];
+      for (let j = 0; j < c.length; j++) out.push(c[Math.floor(rng() * c.length)]);
     }
-    out.sort((a, b) => a - b);
-    return quantile(out, 0.5);
+    return med(out);
   };
-
   for (let i = 0; i < resamples; i++) {
     const bootA = sampleClusters(cleanA);
-    const bootB = sampleClusters(cleanB);
-    ratios[i] = bootA > 0 ? bootB / bootA : 1;
+    ratios[i] = bootA > 0 ? sampleClusters(cleanB) / bootA : 1;
   }
   ratios.sort((a, b) => a - b);
-
-  // 99% two-sided confidence interval
   const ciLow = quantile(ratios, 0.005);
   const ciHigh = quantile(ratios, 0.995);
-  return {
-    ratio,
-    ciLow,
-    ciHigh,
-    excludesOne: ciLow > 1.0 || ciHigh < 1.0,
-    resamples
-  };
+  return { ratio: medA > 0 ? medB / medA : 1, ciLow, ciHigh, excludesOne: ciLow > 1.0 || ciHigh < 1.0, resamples };
 }
 
-/**
- * Evaluate A/B regression or speedup using both the statistical gate (99% fork-clustered CI)
- * and the practical effect floor (`max(minPct, 3 * 1.4826 * baselineMADPct)` and `|absDelta| > 0.05 ms`).
- *
- * @param {object} baseCase
- * @param {object} headCase
- * @param {{ mode?: "compare"|"baseline", resamples?: number, seed?: number }} [options]
- */
+/** Evaluate A/B verdict using checksum, 99% fork-clustered CI, and practical effect floor. */
 export function compareCaseMetrics(baseCase, headCase, { mode = "compare", resamples = 2000, seed = 0x13579bdf } = {}) {
   const medA = baseCase?.timing?.median ?? 0;
   const medB = headCase?.timing?.median ?? 0;

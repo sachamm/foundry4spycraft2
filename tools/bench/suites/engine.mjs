@@ -5,23 +5,11 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const ENGINE_STEP_NAMES = new Set([
-  "startPass",
-  "deriveCareerLevels",
-  "collectBonusSources",
-  "deriveAttributes",
-  "deriveSkillRanks",
-  "deriveFeatList",
-  "deriveOtherBonuses",
-  "deriveFinalTotals",
-  "deriveSkillTotals",
-  "deriveFeatSlots",
-  "deriveProficiencies",
-  "deriveWealthAndGear",
-  "deriveExperience",
-  "deriveCoreAbilities",
-  "settlePrerequisites"
-]);
+export const ENGINE_STEP_NAMES = new Set(
+  "startPass deriveCareerLevels collectBonusSources deriveAttributes deriveSkillRanks deriveFeatList deriveOtherBonuses deriveFinalTotals deriveSkillTotals deriveFeatSlots deriveProficiencies deriveWealthAndGear deriveExperience deriveCoreAbilities settlePrerequisites".split(
+    " "
+  )
+);
 
 function fingerprintAgent(sys) {
   return (
@@ -68,11 +56,9 @@ export async function getEngineCases({ fixtures, targetRoot, shim }) {
           drained: drained ? structuredClone(drained) : undefined
         }));
       },
-      run(input) {
-        return computeAgent(input.sys, input.items, cfg, input.drained ? { drained: input.drained } : {});
-      },
-      fingerprint: res => fingerprintAgent(res),
-      checksum: res => checksumAgent(res)
+      run: input => computeAgent(input.sys, input.items, cfg, input.drained ? { drained: input.drained } : {}),
+      fingerprint: fingerprintAgent,
+      checksum: checksumAgent
     };
   };
 
@@ -143,11 +129,9 @@ export async function getEngineCases({ fixtures, targetRoot, shim }) {
           drained: structuredClone(l20.flags?.spycraft2?.drained)
         }));
       },
-      run(input) {
-        return computeAgent(input.sys, input.items, cfg, { drained: input.drained });
-      },
-      fingerprint: res => fingerprintAgent(res),
-      checksum: res => checksumAgent(res)
+      run: input => computeAgent(input.sys, input.items, cfg, { drained: input.drained }),
+      fingerprint: fingerprintAgent,
+      checksum: checksumAgent
     });
   }
 

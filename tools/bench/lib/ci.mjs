@@ -66,7 +66,13 @@ export function loadCiBudgets(filePath) {
 
 export function saveCiBudgets(filePath, budgets) {
   mkdirSync(dirname(filePath), { recursive: true });
-  writeFileSync(filePath, JSON.stringify(budgets, null, 2) + "\n", "utf8");
+  const meta = Object.entries(budgets)
+    .filter(([k]) => k !== "cases")
+    .map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`);
+  const cases = Object.entries(budgets.cases ?? {}).map(
+    ([id, cfg]) => `    ${JSON.stringify(id)}: ${JSON.stringify(cfg)}`
+  );
+  writeFileSync(filePath, `{\n${meta.join(",\n")},\n  "cases": {\n${cases.join(",\n")}\n  }\n}\n`, "utf8");
 }
 
 /**

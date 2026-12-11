@@ -1,210 +1,112 @@
-/**
- * Track A Sheets & Templates Suite:
- * - Sequential async _prepareContext() on AgentSheet, NpcSheet, and consoleContext()
- *   recording enrichHTML call count and input bytes (timing labeled JS-orchestration-only)
- * - Handlebars template rendering via tools/lib/hbs-harness.mjs across all 8 agent PARTS,
- *   npc-sheet.hbs, and gc-console.hbs (split into Cold vs. Warm regimes)
- */
+/** Track A Sheets & Templates Suite: async _prepareContext() and Handlebars template benchmarks. */
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const AGENT_PART_TEMPLATES = [
-  ["rail", "systems/spycraft2/templates/actor/agent-rail.hbs"],
-  ["track", "systems/spycraft2/templates/actor/agent-track.hbs"],
-  ["tabs", "templates/generic/tab-navigation.hbs"],
-  ["play", "systems/spycraft2/templates/actor/agent-main.hbs"],
-  ["skills", "systems/spycraft2/templates/actor/agent-skills.hbs"],
-  ["gear", "systems/spycraft2/templates/actor/agent-gear.hbs"],
-  ["abilities", "systems/spycraft2/templates/actor/agent-abilities.hbs"],
-  ["dossier", "systems/spycraft2/templates/actor/agent-dossier.hbs"]
-];
+  ["rail", "actor/agent-rail"],
+  ["track", "actor/agent-track"],
+  ["tabs", "generic/tab-navigation"],
+  ["play", "actor/agent-main"],
+  ["skills", "actor/agent-skills"],
+  ["gear", "actor/agent-gear"],
+  ["abilities", "actor/agent-abilities"],
+  ["dossier", "actor/agent-dossier"]
+].map(([id, p]) => [id, id === "tabs" ? `templates/${p}.hbs` : `systems/spycraft2/templates/${p}.hbs`]);
 
 export const TAB_NAV_FALLBACK =
   '<nav class="sheet-tabs tabs">{{#each tabs}}<button type="button" data-action="tab" data-group="primary" data-tab="{{id}}" class="{{cssClass}}">{{localize label}}</button>{{/each}}</nav>';
 
-function hydrateActor(raw, { SpycraftActor, models, CollectionCtor }) {
-  const actor = new SpycraftActor({
-    id: raw.id,
-    _id: raw.id,
-    uuid: raw.uuid,
-    name: raw.name,
-    type: raw.type,
-    img: raw.img,
-    flags: structuredClone(raw.flags ?? {}),
-    statuses: new Set(raw.statuses ?? []),
-    effects: new CollectionCtor(),
-    isOwner: true,
-    hasPlayerOwner: raw.type === "agent",
-    isToken: false,
-    _source: { system: structuredClone(raw.system) }
-  });
-  const items = new CollectionCtor(
-    raw.items.map(it => [it.id, Object.assign(new globalThis.Item(), structuredClone(it), { parent: actor })])
-  );
-  actor.items = items;
-  const ModelCtor = models.actor[raw.type];
-  actor.system = Object.assign(new ModelCtor(), structuredClone(raw.system), {
-    parent: actor,
-    _source: structuredClone(raw.system)
-  });
-  actor.prepareData();
-  return actor;
-}
-
-function setupWorld({ fixtures, SpycraftActor, models, CollectionCtor }) {
-  globalThis.game.actors.clear();
-  globalThis.game.combats.clear();
-  const combat12 = fixtures["combat-12"];
-  const hydratedMap = new Map();
-
-  for (const raw of fixtures["combat-actors"]) {
-    const actor = hydrateActor(raw, { SpycraftActor, models, CollectionCtor, combat: null });
-    globalThis.game.actors.set(actor.id, actor);
-    hydratedMap.set(actor.id, actor);
-  }
-
-  const turns = combat12.combatants.map(c => ({
-    id: c.id,
-    actor: hydratedMap.get(c.actorId) ?? { uuid: c.actorUuid },
-    initiative: c.initiative,
-    hasPlayerOwner: c.hasPlayerOwner,
-    isDefeated: c.isDefeated,
-    flags: structuredClone(c.flags ?? {})
-  }));
-  const combat = {
-    id: combat12.id,
-    _id: combat12.id,
-    uuid: `Combat.${combat12.id}`,
-    round: combat12.round,
-    turn: combat12.turn,
-    started: combat12.started,
-    turns,
-    combatants: new CollectionCtor(turns.map(t => [t.id, t])),
-    combatant: turns[combat12.turn]
-  };
-  for (const t of turns) t.parent = combat;
-  globalThis.game.combats.set(combat.id, combat);
-  globalThis.game.combat = combat;
-
-  for (const actor of hydratedMap.values()) {
-    actor.prepareData();
-  }
-  return { combat, actors: hydratedMap };
-}
-
 export async function getSheetCases({ fixtures, targetRoot, shim }) {
-  await import(pathToFileURL(join(targetRoot, "module", "apps", "actor-prompts", "index.mjs")).href);
-  await import(pathToFileURL(join(targetRoot, "module", "apps", "actor-workflows.mjs")).href);
-  const models = await import(pathToFileURL(join(targetRoot, "module", "data", "_module.mjs")).href);
-  const { SpycraftActor } = await import(pathToFileURL(join(targetRoot, "module", "documents", "actor.mjs")).href);
-  const { SpycraftAgentSheet, SpycraftNpcSheet } = await import(
-    pathToFileURL(join(targetRoot, "module", "sheets", "actor-sheet.mjs")).href
-  );
-  const { consoleContext } = await import(pathToFileURL(join(targetRoot, "module", "apps", "gc", "console.mjs")).href);
-  const { createEnvironment } = await import(pathToFileURL(join(targetRoot, "tools", "lib", "hbs-harness.mjs")).href);
+  const load = p => import(pathToFileURL(join(targetRoot, ...p)).href);
+  await load(["module", "apps", "actor-prompts", "index.mjs"]);
+  await load(["module", "apps", "actor-workflows.mjs"]);
+  const models = await load(["module", "data", "_module.mjs"]);
+  const { SpycraftActor } = await load(["module", "documents", "actor.mjs"]);
+  const { SpycraftAgentSheet, SpycraftNpcSheet } = await load(["module", "sheets", "actor-sheet.mjs"]);
+  const { consoleContext } = await load(["module", "apps", "gc", "console.mjs"]);
+  const { createEnvironment } = await load(["tools", "lib", "hbs-harness.mjs"]);
 
-  const CollectionCtor = shim.FoundryCollection;
-  const l20Raw = fixtures["agent-l20-stress"];
-  const npcRaw = fixtures["npc-special-stress"];
-
-  const prepareWorldAndTargets = () => {
-    const { actors } = setupWorld({ fixtures, SpycraftActor, models, CollectionCtor });
-    const l20 = actors.get(l20Raw.id);
-    const npc = actors.get(npcRaw.id);
-    return { l20, npc };
+  const [CollectionCtor, l20Id, npcId] = [
+    shim.FoundryCollection,
+    fixtures["agent-l20-stress"].id,
+    fixtures["npc-special-stress"].id
+  ];
+  const prepWorld = () => {
+    const { actors } = shim.seedCombatWorld(fixtures, { ActorCtor: SpycraftActor, models, CollectionCtor });
+    return { l20: actors.get(l20Id), npc: actors.get(npcId) };
   };
+  const newNpcSheet = npc => Object.assign(new SpycraftNpcSheet(npc), { _editMode: false });
+
+  const prepareContextCase = ({ id, targetKey, makeSheet, thirdProp, thirdCkKey }) => ({
+    id,
+    suite: "sheets-and-templates",
+    regime: "warm",
+    async: true,
+    meta: { timingScope: "js-orchestration-only" },
+    prepareOnce() {
+      this.actor = prepWorld()[targetKey];
+    },
+    preparePool(count) {
+      return Array.from({ length: count }, () => makeSheet(this.actor));
+    },
+    async run(sheet) {
+      shim.resetEnrichStats();
+      return { context: await sheet._prepareContext({}), enrich: shim.getEnrichStats() };
+    },
+    fingerprint: r =>
+      ((r.context?.weapons?.length ?? 0) * 1009 + (r.context?.[thirdProp]?.length ?? 0) * 31 + (r.enrich?.calls ?? 0)) |
+      0,
+    checksum: r =>
+      JSON.stringify({
+        weapons: r.context?.weapons?.length ?? 0,
+        [thirdProp]: r.context?.[thirdProp]?.length ?? 0,
+        ...(thirdCkKey ? { [thirdCkKey]: r.context?.[thirdCkKey]?.length ?? 0 } : {}),
+        enrichCalls: r.enrich?.calls ?? 0,
+        enrichBytes: r.enrich?.bytes ?? 0
+      }),
+    counters: r => ({ enrichCalls: r.enrich?.calls ?? 0, enrichBytes: r.enrich?.bytes ?? 0 })
+  });
+
+  const hbsWarmCase = (id, setup, render) => ({
+    id,
+    suite: "sheets-and-templates",
+    regime: "warm",
+    async prepareOnce() {
+      const state = await setup();
+      this.ctx = state.ctx;
+      this.env = state.env;
+    },
+    preparePool(count) {
+      return Array.from({ length: count }, () => this.ctx);
+    },
+    run(ctx) {
+      return render(this.env, ctx);
+    },
+    fingerprint: n => n | 0,
+    checksum: n => String(n > 0)
+  });
 
   return [
-    {
+    prepareContextCase({
       id: "sheets/agent-prepare-context-l20",
-      suite: "sheets-and-templates",
-      regime: "warm",
-      async: true,
-      meta: { timingScope: "js-orchestration-only" },
-      prepareOnce() {
-        const { l20 } = prepareWorldAndTargets();
-        this.actor = l20;
-      },
-      preparePool(count) {
-        return Array.from({ length: count }, () => new SpycraftAgentSheet(this.actor));
-      },
-      async run(sheet) {
-        shim.resetEnrichStats();
-        const context = await sheet._prepareContext({});
-        const enrich = shim.getEnrichStats();
-        return { context, enrich };
-      },
-      fingerprint: res =>
-        ((res.context?.weapons?.length ?? 0) * 1009 +
-          (res.context?.feats?.length ?? 0) * 31 +
-          (res.enrich?.calls ?? 0)) |
-        0,
-      checksum: res =>
-        JSON.stringify({
-          weapons: res.context?.weapons?.length ?? 0,
-          feats: res.context?.feats?.length ?? 0,
-          skills: res.context?.skills?.length ?? 0,
-          enrichCalls: res.enrich?.calls ?? 0,
-          enrichBytes: res.enrich?.bytes ?? 0
-        }),
-      counters: res => ({
-        enrichCalls: res.enrich?.calls ?? 0,
-        enrichBytes: res.enrich?.bytes ?? 0
-      })
-    },
-    {
+      targetKey: "l20",
+      makeSheet: a => new SpycraftAgentSheet(a),
+      thirdProp: "feats",
+      thirdCkKey: "skills"
+    }),
+    prepareContextCase({
       id: "sheets/npc-prepare-context-special",
-      suite: "sheets-and-templates",
-      regime: "warm",
-      async: true,
-      meta: { timingScope: "js-orchestration-only" },
-      prepareOnce() {
-        const { npc } = prepareWorldAndTargets();
-        this.actor = npc;
-      },
-      preparePool(count) {
-        return Array.from({ length: count }, () => {
-          const sheet = new SpycraftNpcSheet(this.actor);
-          sheet._editMode = false;
-          return sheet;
-        });
-      },
-      async run(sheet) {
-        shim.resetEnrichStats();
-        const context = await sheet._prepareContext({});
-        const enrich = shim.getEnrichStats();
-        return { context, enrich };
-      },
-      fingerprint: res =>
-        ((res.context?.weapons?.length ?? 0) * 1009 +
-          (res.context?.abilities?.length ?? 0) * 31 +
-          (res.enrich?.calls ?? 0)) |
-        0,
-      checksum: res =>
-        JSON.stringify({
-          weapons: res.context?.weapons?.length ?? 0,
-          abilities: res.context?.abilities?.length ?? 0,
-          enrichCalls: res.enrich?.calls ?? 0,
-          enrichBytes: res.enrich?.bytes ?? 0
-        }),
-      counters: res => ({
-        enrichCalls: res.enrich?.calls ?? 0,
-        enrichBytes: res.enrich?.bytes ?? 0
-      })
-    },
+      targetKey: "npc",
+      makeSheet: newNpcSheet,
+      thirdProp: "abilities"
+    }),
     {
       id: "sheets/gc-console-context",
       suite: "sheets-and-templates",
       regime: "warm",
-      prepareOnce() {
-        prepareWorldAndTargets();
-      },
-      preparePool(count) {
-        return Array.from({ length: count }, () => ({}));
-      },
-      run() {
-        return consoleContext();
-      },
+      prepareOnce: () => prepWorld(),
+      preparePool: count => Array.from({ length: count }, () => ({})),
+      run: () => consoleContext(),
       fingerprint: ctx => ((ctx?.mission?.team?.length ?? 0) * 1009 + (ctx?.combat?.turns?.length ?? 0)) | 0,
       checksum: ctx =>
         JSON.stringify({
@@ -219,17 +121,14 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
       regime: "cold",
       async: true,
       async run() {
-        const { l20, npc } = prepareWorldAndTargets();
+        const { l20, npc } = prepWorld();
         const agentCtx = await new SpycraftAgentSheet(l20)._prepareContext({});
-        const npcSheet = new SpycraftNpcSheet(npc);
-        npcSheet._editMode = false;
-        const npcCtx = await npcSheet._prepareContext({});
+        const npcCtx = await newNpcSheet(npc)._prepareContext({});
         const consoleCtx = consoleContext();
         const env = createEnvironment({ sources: { "templates/generic/tab-navigation.hbs": TAB_NAV_FALLBACK } });
         let bytes = 0;
-        for (const [, path] of AGENT_PART_TEMPLATES) {
-          bytes += Buffer.byteLength(env.render(path, agentCtx, { root: agentCtx }), "utf8");
-        }
+        for (const [, p] of AGENT_PART_TEMPLATES)
+          bytes += Buffer.byteLength(env.render(p, agentCtx, { root: agentCtx }), "utf8");
         bytes += Buffer.byteLength(
           env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", npcCtx, { root: npcCtx }),
           "utf8"
@@ -244,65 +143,26 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
       checksum: res => JSON.stringify({ templateCount: AGENT_PART_TEMPLATES.length + 2, ok: res.bytes > 0 }),
       counters: res => ({ renderedBytes: res.bytes, templates: AGENT_PART_TEMPLATES.length + 2 })
     },
-    {
-      id: "sheets/hbs-warm-agent-parts",
-      suite: "sheets-and-templates",
-      regime: "warm",
-      async prepareOnce() {
-        const { l20 } = prepareWorldAndTargets();
-        this.agentCtx = await new SpycraftAgentSheet(l20)._prepareContext({});
-        this.env = createEnvironment({ sources: { "templates/generic/tab-navigation.hbs": TAB_NAV_FALLBACK } });
+    hbsWarmCase(
+      "sheets/hbs-warm-agent-parts",
+      async () => ({
+        ctx: await new SpycraftAgentSheet(prepWorld().l20)._prepareContext({}),
+        env: createEnvironment({ sources: { "templates/generic/tab-navigation.hbs": TAB_NAV_FALLBACK } })
+      }),
+      (env, ctx) => AGENT_PART_TEMPLATES.reduce((s, [, p]) => s + env.render(p, ctx, { root: ctx }).length, 0)
+    ),
+    hbsWarmCase(
+      "sheets/hbs-warm-npc",
+      async () => ({ ctx: await newNpcSheet(prepWorld().npc)._prepareContext({}), env: createEnvironment() }),
+      (env, ctx) => env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", ctx, { root: ctx }).length
+    ),
+    hbsWarmCase(
+      "sheets/hbs-warm-gc-console",
+      () => {
+        prepWorld();
+        return { ctx: consoleContext(), env: createEnvironment() };
       },
-      preparePool(count) {
-        return Array.from({ length: count }, () => this.agentCtx);
-      },
-      run(ctx) {
-        let total = 0;
-        for (const [, path] of AGENT_PART_TEMPLATES) {
-          total += this.env.render(path, ctx, { root: ctx }).length;
-        }
-        return total;
-      },
-      fingerprint: n => n | 0,
-      checksum: n => String(n > 0)
-    },
-    {
-      id: "sheets/hbs-warm-npc",
-      suite: "sheets-and-templates",
-      regime: "warm",
-      async prepareOnce() {
-        const { npc } = prepareWorldAndTargets();
-        const sheet = new SpycraftNpcSheet(npc);
-        sheet._editMode = false;
-        this.npcCtx = await sheet._prepareContext({});
-        this.env = createEnvironment();
-      },
-      preparePool(count) {
-        return Array.from({ length: count }, () => this.npcCtx);
-      },
-      run(ctx) {
-        return this.env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", ctx, { root: ctx }).length;
-      },
-      fingerprint: n => n | 0,
-      checksum: n => String(n > 0)
-    },
-    {
-      id: "sheets/hbs-warm-gc-console",
-      suite: "sheets-and-templates",
-      regime: "warm",
-      prepareOnce() {
-        prepareWorldAndTargets();
-        this.consoleCtx = consoleContext();
-        this.env = createEnvironment();
-      },
-      preparePool(count) {
-        return Array.from({ length: count }, () => this.consoleCtx);
-      },
-      run(ctx) {
-        return this.env.render("systems/spycraft2/templates/apps/gc-console.hbs", ctx, { root: ctx }).length;
-      },
-      fingerprint: n => n | 0,
-      checksum: n => String(n > 0)
-    }
+      (env, ctx) => env.render("systems/spycraft2/templates/apps/gc-console.hbs", ctx, { root: ctx }).length
+    )
   ];
 }

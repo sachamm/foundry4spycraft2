@@ -1,8 +1,4 @@
-/**
- * Pure Node shim for Spycraft 2.0 sheets, apps, DataModels, and roll dialogs.
- * Extends tools/lib/fake-foundry.mjs without any DOM implementation (no happy-dom/jsdom).
- * Must be installed BEFORE dynamically importing system modules.
- */
+/** Pure Node shim for Spycraft 2.0 sheets, apps, DataModels, and roll dialogs (no DOM). */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -10,144 +6,73 @@ import Handlebars from "handlebars";
 import { escapeHTML, installFoundry, randomID } from "../lib/fake-foundry.mjs";
 
 const DEFAULT_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const isPlainObject = v => v !== null && typeof v === "object" && !Array.isArray(v) && v.constructor === Object;
+const sheetOpts = o => (o && typeof o === "object" && "document" in o ? o : { document: o });
 
-/** Foundry-compatible Collection wrapper (iterates values, exposes .contents, .filter, .some, .map, .find, .get). */
+/** Foundry-compatible Collection wrapper over Map. */
 export class FoundryCollection extends Map {
   constructor(entries = []) {
     super();
     for (const item of entries) {
-      if (Array.isArray(item) && item.length === 2 && typeof item[0] === "string") {
-        this.set(item[0], item[1]);
-      } else if (item && typeof item === "object") {
+      if (Array.isArray(item) && item.length === 2 && typeof item[0] === "string") this.set(item[0], item[1]);
+      else if (item && typeof item === "object") {
         const key = item.id ?? item._id ?? item.key;
         if (key !== undefined) this.set(key, item);
       }
     }
   }
-
   get contents() {
     return [...super.values()];
   }
-
   [Symbol.iterator]() {
     return super.values();
   }
-
   getName(name) {
-    for (const value of super.values()) {
-      if (value?.name === name) return value;
-    }
+    for (const v of super.values()) if (v?.name === name) return v;
     return undefined;
   }
-
-  filter(predicate) {
-    const out = [];
-    for (const value of super.values()) {
-      if (predicate(value)) out.push(value);
-    }
-    return out;
-  }
-
-  find(predicate) {
-    for (const value of super.values()) {
-      if (predicate(value)) return value;
-    }
-    return undefined;
-  }
-
-  some(predicate) {
-    for (const value of super.values()) {
-      if (predicate(value)) return true;
-    }
-    return false;
-  }
-
-  every(predicate) {
-    for (const value of super.values()) {
-      if (!predicate(value)) return false;
-    }
-    return true;
-  }
-
-  map(fn) {
-    const out = [];
-    let index = 0;
-    for (const value of super.values()) {
-      out.push(fn(value, index++));
-    }
-    return out;
-  }
-
-  reduce(fn, initial) {
-    let acc = initial;
-    let index = 0;
-    for (const value of super.values()) {
-      acc = fn(acc, value, index++);
-    }
-    return acc;
-  }
-
   forEach(fn) {
-    for (const [key, value] of super.entries()) {
-      fn(value, key, this);
-    }
+    for (const [k, v] of super.entries()) fn(v, k, this);
   }
 }
-
-function getProperty(object, path) {
-  if (!object || !path) return undefined;
-  const parts = String(path).split(".");
-  let node = object;
-  for (const part of parts) {
-    if (node == null || typeof node !== "object") return undefined;
-    node = node[part];
-  }
-  return node;
+for (const m of ["filter", "find", "some", "every", "map", "reduce"]) {
+  FoundryCollection.prototype[m] = function (...args) {
+    return this.contents[m](...args);
+  };
 }
 
-function hasProperty(object, path) {
-  if (!object || !path) return false;
-  const parts = String(path).split(".");
-  let node = object;
-  for (const part of parts) {
-    if (node == null || typeof node !== "object" || !(part in node)) return false;
-    node = node[part];
-  }
-  return true;
-}
-
-function setProperty(object, path, value) {
-  if (!object || !path) return false;
+function walkPath(object, path, create = false) {
+  if (!object || !path) return null;
   const parts = String(path).split(".");
   let node = object;
   for (let i = 0; i < parts.length - 1; i++) {
     const key = parts[i];
-    if (node[key] == null || typeof node[key] !== "object") node[key] = {};
+    if (node[key] == null || typeof node[key] !== "object") {
+      if (!create) return null;
+      node[key] = {};
+    }
     node = node[key];
   }
-  node[parts.at(-1)] = value;
+  return { node, leaf: parts.at(-1) };
+}
+
+const getProperty = (obj, path) => walkPath(obj, path)?.node?.[String(path).split(".").at(-1)];
+const hasProperty = (obj, path) => {
+  const hit = walkPath(obj, path);
+  return Boolean(hit && typeof hit.node === "object" && hit.leaf in hit.node);
+};
+const setProperty = (obj, path, value) => {
+  const hit = walkPath(obj, path, true);
+  if (!hit) return false;
+  hit.node[hit.leaf] = value;
   return true;
-}
-
-function deleteProperty(object, path) {
-  if (!object || !path) return false;
-  const parts = String(path).split(".");
-  let node = object;
-  for (let i = 0; i < parts.length - 1; i++) {
-    node = node?.[parts[i]];
-    if (node == null || typeof node !== "object") return false;
-  }
-  const leaf = parts.at(-1);
-  if (Object.hasOwn(node, leaf)) {
-    delete node[leaf];
-    return true;
-  }
-  return false;
-}
-
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value) && value.constructor === Object;
-}
+};
+const deleteProperty = (obj, path) => {
+  const hit = walkPath(obj, path);
+  if (!hit || !Object.hasOwn(hit.node, hit.leaf)) return false;
+  delete hit.node[hit.leaf];
+  return true;
+};
 
 function mergeObject(original = {}, other = {}, options = {}) {
   const { inplace = true, insertKeys = true, overwrite = true, recursive = true } = options;
@@ -163,29 +88,24 @@ function mergeObject(original = {}, other = {}, options = {}) {
     if (!exists && !insertKeys) continue;
     if (recursive && isPlainObject(value) && isPlainObject(target[key]) && !rawKey.startsWith("==")) {
       mergeObject(target[key], value, { ...options, inplace: true });
-    } else if (overwrite || !exists) {
-      target[key] = structuredClone(value);
-    }
+    } else if (overwrite || !exists) target[key] = structuredClone(value);
   }
   return target;
 }
 
 function flattenObject(object, prefix = "") {
   const out = {};
-  for (const [key, value] of Object.entries(object ?? {})) {
-    const path = prefix ? `${prefix}.${key}` : key;
-    if (isPlainObject(value) && Object.keys(value).length > 0) {
-      Object.assign(out, flattenObject(value, path));
-    } else {
-      out[path] = value;
-    }
+  for (const [k, v] of Object.entries(object ?? {})) {
+    const path = prefix ? `${prefix}.${k}` : k;
+    if (isPlainObject(v) && Object.keys(v).length > 0) Object.assign(out, flattenObject(v, path));
+    else out[path] = v;
   }
   return out;
 }
 
 function expandObject(flat) {
   const out = {};
-  for (const [key, value] of Object.entries(flat ?? {})) setProperty(out, key, value);
+  for (const [k, v] of Object.entries(flat ?? {})) setProperty(out, k, v);
   return out;
 }
 
@@ -219,11 +139,10 @@ class StubTypeDataModel {
   }
   static get schema() {
     if (!this._schema) {
-      const fields = this.defineSchema();
       this._schema = {
-        fields,
-        getInitialValue: (data = {}) => data,
-        clean: data => data,
+        fields: this.defineSchema(),
+        getInitialValue: (d = {}) => d,
+        clean: d => d,
         validate: () => null
       };
     }
@@ -234,14 +153,13 @@ class StubTypeDataModel {
     if (options.parent !== undefined) this.parent = options.parent;
   }
   toObject() {
-    const schemaFields = this.constructor?.schema?.fields;
-    const keys = schemaFields ? Object.keys(schemaFields) : Object.keys(this);
+    const sf = this.constructor?.schema?.fields;
     const out = {};
-    for (const key of keys) {
-      if (key === "parent" || key.startsWith("_")) continue;
-      const value = this[key];
-      if (value === undefined || typeof value === "function") continue;
-      out[key] = typeof value?.toObject === "function" ? value.toObject() : structuredClone(value);
+    for (const k of sf ? Object.keys(sf) : Object.keys(this)) {
+      if (k === "parent" || k.startsWith("_")) continue;
+      const v = this[k];
+      if (v !== undefined && typeof v !== "function")
+        out[k] = typeof v?.toObject === "function" ? v.toObject() : structuredClone(v);
     }
     return out;
   }
@@ -255,39 +173,34 @@ class StubApplicationV2 {
   static DEFAULT_OPTIONS = {};
   static PARTS = {};
   static TABS = {};
-
   constructor(options = {}) {
     this.options = options;
     this.id = options.id ?? `app-${randomID()}`;
     this.tabGroups = { primary: this.constructor.TABS?.primary?.initial ?? "play" };
     this.rendered = false;
   }
-
   get isEditable() {
     return this._editable ?? this.options?.editable ?? true;
   }
-
   _prepareTabs(group) {
-    const tabs = this.constructor.TABS?.[group]?.tabs ?? [];
     const active = this.tabGroups?.[group] ?? this.constructor.TABS?.[group]?.initial;
     return Object.fromEntries(
-      tabs.map(t => [t.id, { ...t, active: t.id === active, cssClass: t.id === active ? "active" : "" }])
+      (this.constructor.TABS?.[group]?.tabs ?? []).map(t => [
+        t.id,
+        { ...t, active: t.id === active, cssClass: t.id === active ? "active" : "" }
+      ])
     );
   }
-
   async _prepareContext() {
     return {};
   }
-
   async _preparePartContext(_partId, context) {
     return context;
   }
-
   render() {
     this.rendered = true;
     return this;
   }
-
   close() {
     this.rendered = false;
     return Promise.resolve(this);
@@ -296,27 +209,21 @@ class StubApplicationV2 {
 
 class StubActorSheetV2 extends StubApplicationV2 {
   constructor(options = {}) {
-    const isOptionsWrapper = options && typeof options === "object" && "document" in options;
-    super(isOptionsWrapper ? options : { document: options });
-    this.actor = isOptionsWrapper ? options.document : options;
-    this.document = this.actor;
+    super(sheetOpts(options));
+    this.actor = this.document = this.options.document;
   }
-
-  _prepareSubmitData(_event, _form, formData) {
+  _prepareSubmitData(_e, _f, formData) {
     return formData.object;
   }
-
-  async _processSubmitData(_event, _form, submitData) {
+  async _processSubmitData(_e, _f, submitData) {
     return { updated: submitData };
   }
 }
 
 class StubItemSheetV2 extends StubApplicationV2 {
   constructor(options = {}) {
-    const isOptionsWrapper = options && typeof options === "object" && "document" in options;
-    super(isOptionsWrapper ? options : { document: options });
-    this.item = isOptionsWrapper ? options.document : options;
-    this.document = this.item;
+    super(sheetOpts(options));
+    this.item = this.document = this.options.document;
   }
 }
 
@@ -333,7 +240,7 @@ class StubAbstractSidebarTab extends StubApplicationV2 {
 
 const HandlebarsApplicationMixin = Base => class extends Base {};
 
-class StubActor {
+class StubDocument {
   constructor(data = {}) {
     Object.assign(this, data);
   }
@@ -341,19 +248,34 @@ class StubActor {
     return this.flags?.[scope]?.[key];
   }
   async setFlag(scope, key, value) {
-    this.flags ??= {};
-    this.flags[scope] ??= {};
-    this.flags[scope][key] = value;
+    ((this.flags ??= {})[scope] ??= {})[key] = value;
     return this;
   }
   async unsetFlag(scope, key) {
     if (this.flags?.[scope]) delete this.flags[scope][key];
     return this;
   }
+  async update(patch = {}) {
+    for (const [k, v] of Object.entries(patch)) setProperty(this, k, structuredClone(v));
+    return this;
+  }
   updateSource(changes = {}) {
     mergeObject(this, changes, { inplace: true });
     return changes;
   }
+  toObject() {
+    return {
+      _id: this._id ?? this.id,
+      id: this.id ?? this._id,
+      name: this.name,
+      type: this.type,
+      system: structuredClone(this.system ?? {}),
+      flags: structuredClone(this.flags ?? {})
+    };
+  }
+}
+
+class StubActor extends StubDocument {
   prepareData() {
     this.prepareBaseData?.();
     this.prepareEmbeddedDocuments?.();
@@ -374,31 +296,6 @@ class StubActor {
   }
 }
 
-class StubDocument {
-  constructor(data = {}) {
-    Object.assign(this, data);
-  }
-  getFlag(scope, key) {
-    return this.flags?.[scope]?.[key];
-  }
-  async setFlag(scope, key, value) {
-    this.flags ??= {};
-    this.flags[scope] ??= {};
-    this.flags[scope][key] = value;
-    return this;
-  }
-  async update(patch = {}) {
-    for (const [k, v] of Object.entries(patch)) {
-      setProperty(this, k, structuredClone(v));
-    }
-    return this;
-  }
-  updateSource(changes = {}) {
-    mergeObject(this, changes, { inplace: true });
-    return changes;
-  }
-}
-
 class StubRoll {
   constructor(formula, data = {}) {
     this.formula = formula;
@@ -416,50 +313,129 @@ class StubRoll {
 
 /** Discover Foundry VTT `resources/app` directory if present (matching tools/check-schemas.mjs). */
 export function discoverFoundryAppPath(explicitPath = process.env.FOUNDRY_APP_PATH) {
-  const candidates = [
-    explicitPath,
-    "/Applications/Foundry Virtual Tabletop.app/Contents/Resources/app",
-    `${process.env.LOCALAPPDATA ?? ""}/Programs/Foundry Virtual Tabletop/resources/app`,
-    `${process.env.HOME ?? ""}/foundryvtt/resources/app`
-  ].filter(Boolean);
-  return candidates.find(path => existsSync(join(path, "common", "data", "fields.mjs"))) ?? null;
+  return (
+    [
+      explicitPath,
+      "/Applications/Foundry Virtual Tabletop.app/Contents/Resources/app",
+      `${process.env.LOCALAPPDATA ?? ""}/Programs/Foundry Virtual Tabletop/resources/app`,
+      `${process.env.HOME ?? ""}/foundryvtt/resources/app`
+    ]
+      .filter(Boolean)
+      .find(p => existsSync(join(p, "common", "data", "fields.mjs"))) ?? null
+  );
 }
 
 function createI18n(langRoot) {
   let strings = null;
-  const loadStrings = () => {
-    if (!strings) {
-      const langPath = join(langRoot, "lang", "en.json");
-      strings = existsSync(langPath) ? JSON.parse(readFileSync(langPath, "utf8")) : {};
-    }
-    return strings;
-  };
+  const load = () =>
+    (strings ??= existsSync(join(langRoot, "lang", "en.json"))
+      ? JSON.parse(readFileSync(join(langRoot, "lang", "en.json"), "utf8"))
+      : {});
   const lookup = key =>
     String(key)
       .split(".")
-      .reduce((node, part) => (node && typeof node === "object" ? node[part] : undefined), loadStrings());
+      .reduce((n, part) => (n && typeof n === "object" ? n[part] : undefined), load());
   return {
     has: key => typeof lookup(key) === "string",
-    localize: key => {
-      const text = lookup(key);
-      return typeof text === "string" ? text : String(key);
-    },
+    localize: key => (typeof lookup(key) === "string" ? lookup(key) : String(key)),
     format: (key, data = {}) => {
       const text = lookup(key);
-      if (typeof text !== "string") return String(key);
-      return text.replace(/\{(\w+)\}/g, (m, name) => (name in data ? String(data[name]) : m));
+      return typeof text === "string"
+        ? text.replace(/\{(\w+)\}/g, (m, k) => (k in data ? String(data[k]) : m))
+        : String(key);
     }
   };
 }
 
-/**
- * Install the full Node sheet/app/DataModel shim on `globalThis` before dynamic module imports.
- * @param {object} [options]
- * @param {string} [options.targetRoot]
- * @param {string|null} [options.foundryAppPath]
- * @param {object} [options.user]
- * @param {object} [options.settings]
- */
+/** Hydrate an actor document + embedded items + DataModel from a serialized fixture. */
+export function hydrateActor(
+  raw,
+  { ActorCtor, models, CollectionCtor = FoundryCollection, prepare = false, extra = {} }
+) {
+  const actor = new ActorCtor({
+    id: raw.id,
+    _id: raw.id,
+    uuid: raw.uuid,
+    name: raw.name,
+    type: raw.type,
+    img: raw.img,
+    flags: structuredClone(raw.flags ?? {}),
+    statuses: new Set(raw.statuses ?? []),
+    effects: new CollectionCtor(),
+    isOwner: true,
+    hasPlayerOwner: raw.type === "agent",
+    isToken: false,
+    _source: { system: structuredClone(raw.system) },
+    ...extra
+  });
+  actor.items = new CollectionCtor(
+    raw.items.map(it => [it.id, Object.assign(new globalThis.Item(), structuredClone(it), { parent: actor })])
+  );
+  const ModelCtor = models?.actor?.[raw.type];
+  actor.system = ModelCtor
+    ? Object.assign(new ModelCtor(), structuredClone(raw.system), {
+        parent: actor,
+        _source: structuredClone(raw.system)
+      })
+    : structuredClone(raw.system);
+  if (prepare) actor.prepareData?.();
+  return actor;
+}
+
+/** Populate game.actors and game.combats from the combat-12 + combat-actors fixtures. */
+export function seedCombatWorld(
+  fixtures,
+  { ActorCtor, models, CollectionCtor = FoundryCollection, prepareActors = true, makeActor = null } = {}
+) {
+  globalThis.game.actors.clear();
+  globalThis.game.combats.clear();
+  const actors = new Map();
+  for (const [idx, raw] of fixtures["combat-actors"].entries()) {
+    const actor = makeActor
+      ? makeActor(raw, idx)
+      : ActorCtor
+        ? hydrateActor(raw, { ActorCtor, models, CollectionCtor, prepare: false })
+        : {
+            ...structuredClone(raw),
+            items: new CollectionCtor(raw.items.map(it => [it.id, structuredClone(it)])),
+            statuses: new Set(raw.statuses ?? []),
+            effects: new CollectionCtor(),
+            isOwner: true,
+            hasPlayerOwner: raw.type === "agent",
+            isToken: false
+          };
+    globalThis.game.actors.set(actor.id, actor);
+    actors.set(actor.id, actor);
+  }
+  const c12 = fixtures["combat-12"];
+  const turns = c12.combatants.map(c => ({
+    id: c.id,
+    actor: actors.get(c.actorId) ?? { uuid: c.actorUuid },
+    actorId: c.actorId,
+    initiative: c.initiative,
+    hasPlayerOwner: c.hasPlayerOwner,
+    isDefeated: c.isDefeated,
+    flags: structuredClone(c.flags ?? {})
+  }));
+  const combat = {
+    id: c12.id,
+    _id: c12.id,
+    uuid: `Combat.${c12.id}`,
+    round: c12.round,
+    turn: c12.turn,
+    started: c12.started,
+    turns,
+    combatants: new CollectionCtor(turns.map(t => [t.id, t])),
+    combatant: turns[c12.turn]
+  };
+  for (const t of turns) t.parent = t.combat = combat;
+  globalThis.game.combats.set(combat.id, combat);
+  globalThis.game.combat = combat;
+  if (prepareActors) for (const actor of actors.values()) actor.prepareData?.();
+  return { combat, actors };
+}
+
+/** Install the full Node sheet/app/DataModel shim on `globalThis` before dynamic module imports. */
 export async function installSheetShim({
   targetRoot = DEFAULT_ROOT,
   foundryAppPath = discoverFoundryAppPath(),
@@ -492,7 +468,6 @@ export async function installSheetShim({
 
   const enrichStats = { calls: 0, bytes: 0 };
   const uuidMap = new Map();
-
   let foundryMode = "fake";
   let realCommon = null;
   if (foundryAppPath && existsSync(join(foundryAppPath, "common", "data", "fields.mjs"))) {
@@ -508,94 +483,61 @@ export async function installSheetShim({
       documents: await loadCommon("documents/_module.mjs")
     };
     foundryMode = "real";
-  } else {
-    Math.clamp ??= (n, low, high) => Math.max(low, Math.min(high, n));
-  }
+  } else Math.clamp ??= (n, low, high) => Math.max(low, Math.min(high, n));
 
-  const actors = new FoundryCollection();
-  const items = new FoundryCollection();
-  const messages = new FoundryCollection();
-  const combats = new FoundryCollection();
-  const scenes = new FoundryCollection();
-
+  const [actors, items, messages, combats, scenes] = Array.from({ length: 5 }, () => new FoundryCollection());
+  const UUID_COLS = { Actor: actors, ChatMessage: messages, Scene: scenes };
   const resolveUuid = uuid => {
     if (typeof uuid !== "string") return null;
     if (uuidMap.has(uuid)) return uuidMap.get(uuid);
-    if (uuid.startsWith("Actor.")) return actors.get(uuid.slice("Actor.".length)) ?? null;
-    if (uuid.startsWith("ChatMessage.")) return messages.get(uuid.slice("ChatMessage.".length)) ?? null;
-    if (uuid.startsWith("Scene.")) return scenes.get(uuid.slice("Scene.".length)) ?? null;
-    return null;
+    const dot = uuid.indexOf(".");
+    return dot > 0 ? (UUID_COLS[uuid.slice(0, dot)]?.get(uuid.slice(dot + 1)) ?? null) : null;
   };
-
   globalThis.fromUuidSync = resolveUuid;
   globalThis.fromUuid = async uuid => resolveUuid(uuid);
 
-  const utils = realCommon
-    ? {
-        ...realCommon.utils,
-        escapeHTML,
-        randomID,
-        deepClone: v => structuredClone(v),
-        duplicate: v => JSON.parse(JSON.stringify(v)),
-        Collection: realCommon.utils.Collection ?? FoundryCollection
+  const utils = {
+    ...(realCommon?.utils ?? {
+      mergeObject,
+      getProperty,
+      setProperty,
+      deleteProperty,
+      hasProperty,
+      flattenObject,
+      expandObject,
+      debounce
+    }),
+    escapeHTML,
+    randomID,
+    deepClone: v => structuredClone(v),
+    duplicate: v => JSON.parse(JSON.stringify(v)),
+    Collection: realCommon?.utils?.Collection ?? FoundryCollection
+  };
+
+  const fields = realCommon?.fields ?? {
+    ArrayField: class extends StubField {
+      constructor(el, opts = {}) {
+        super(opts, el);
       }
-    : {
-        escapeHTML,
-        randomID,
-        deepClone: v => structuredClone(v),
-        duplicate: v => JSON.parse(JSON.stringify(v)),
-        mergeObject,
-        getProperty,
-        setProperty,
-        deleteProperty,
-        hasProperty,
-        flattenObject,
-        expandObject,
-        debounce,
-        Collection: FoundryCollection
-      };
-
-  const fields = realCommon
-    ? realCommon.fields
-    : {
-        ArrayField: class extends StubField {
-          constructor(element, opts = {}) {
-            super(opts, element);
-          }
-        },
-        BooleanField: class extends StubField {},
-        HTMLField: class extends StubField {},
-        NumberField: class extends StubField {},
-        ObjectField: class extends StubField {},
-        SchemaField: class extends StubField {
-          constructor(fieldsObj, opts = {}) {
-            super(opts, fieldsObj);
-          }
-        },
-        StringField: class extends StubField {}
-      };
-
-  const abstract = realCommon
-    ? realCommon.abstract
-    : {
-        TypeDataModel: StubTypeDataModel,
-        Document: StubDocument
-      };
+    },
+    SchemaField: class extends StubField {
+      constructor(f, opts = {}) {
+        super(opts, f);
+      }
+    },
+    ...Object.fromEntries(
+      "BooleanField HTMLField NumberField ObjectField StringField".split(" ").map(k => [k, class extends StubField {}])
+    )
+  };
 
   globalThis.foundry = {
-    abstract,
-    data: {
-      fields,
-      operators: realCommon?.operators ?? {}
-    },
+    abstract: realCommon?.abstract ?? { TypeDataModel: StubTypeDataModel, Document: StubDocument },
+    data: { fields, operators: realCommon?.operators ?? {} },
     utils,
     packages: realCommon?.packages ?? {},
     documents: {
       ...(realCommon?.documents ?? {}),
-      collections: {
-        Actors: { registerSheet() {} },
-        Items: { registerSheet() {} }
-      }
+      collections: { Actors: { registerSheet() {} }, Items: { registerSheet() {} } }
     },
     audio: { AudioHelper: { play: async () => null } },
     prosemirror: {},
@@ -606,13 +548,8 @@ export async function installSheetShim({
         HandlebarsApplicationMixin,
         DialogV2: globalThis.foundry.applications.api.DialogV2
       },
-      sheets: {
-        ActorSheetV2: StubActorSheetV2,
-        ItemSheetV2: StubItemSheetV2
-      },
-      sidebar: {
-        AbstractSidebarTab: StubAbstractSidebarTab
-      },
+      sheets: { ActorSheetV2: StubActorSheetV2, ItemSheetV2: StubItemSheetV2 },
+      sidebar: { AbstractSidebarTab: StubAbstractSidebarTab },
       ux: {
         TextEditor: {
           implementation: {
@@ -625,18 +562,11 @@ export async function installSheetShim({
           }
         }
       },
-      handlebars: {
-        getTemplate: async () => () => "",
-        renderTemplate: async () => ""
-      }
+      handlebars: { getTemplate: async () => () => "", renderTemplate: async () => "" }
     }
   };
-
-  if (realCommon?.constants) {
-    globalThis.CONST = realCommon.constants;
-  } else {
-    globalThis.CONST ??= { TABLE_RESULT_TYPES: { TEXT: "text", DOCUMENT: "document" } };
-  }
+  globalThis.CONST = realCommon?.constants ??
+    globalThis.CONST ?? { TABLE_RESULT_TYPES: { TEXT: "text", DOCUMENT: "document" } };
 
   const keybindings = new Map();
   const activeUser = {
@@ -677,27 +607,29 @@ export async function installSheetShim({
     tooltip: { deactivate() {}, activate() {} }
   };
 
-  globalThis.Actor = StubActor;
-  globalThis.Item = StubDocument;
-  globalThis.ActiveEffect = StubDocument;
-  globalThis.Combat = StubDocument;
-  globalThis.Combatant = StubDocument;
-  globalThis.RollTable = StubDocument;
-  globalThis.Roll = StubRoll;
+  Object.assign(globalThis, {
+    Actor: StubActor,
+    Item: StubDocument,
+    ActiveEffect: StubDocument,
+    Combat: StubDocument,
+    Combatant: StubDocument,
+    RollTable: StubDocument,
+    Roll: StubRoll
+  });
   globalThis.Handlebars ??= Handlebars.create();
   globalThis.Hooks = {
-    on: (name, handler) => (world.hooks[name] ??= []).push(handler),
-    once: (name, handler) => {
+    on: (name, fn) => (world.hooks[name] ??= []).push(fn),
+    once: (name, fn) => {
       const wrapped = (...args) => {
         const list = world.hooks[name] ?? [];
         const idx = list.indexOf(wrapped);
         if (idx >= 0) list.splice(idx, 1);
-        return handler(...args);
+        return fn(...args);
       };
       (world.hooks[name] ??= []).push(wrapped);
     },
     callAll: (name, ...args) => {
-      for (const handler of [...(world.hooks[name] ?? [])]) handler(...args);
+      for (const fn of [...(world.hooks[name] ?? [])]) fn(...args);
     }
   };
 
@@ -711,41 +643,31 @@ export async function installSheetShim({
     ChatMessage: { batchSize: 100 },
     Actor: { documentClass: StubActor, dataModels: {} },
     Item: { documentClass: StubDocument, dataModels: {} },
-    ActiveEffect: { documentClass: StubDocument },
-    Combat: { documentClass: StubDocument },
-    Combatant: { documentClass: StubDocument },
-    Folder: { documentClass: StubDocument },
-    JournalEntry: { documentClass: StubDocument },
-    RollTable: { documentClass: StubDocument },
+    ...Object.fromEntries(
+      ["ActiveEffect", "Combat", "Combatant", "Folder", "JournalEntry", "RollTable"].map(k => [
+        k,
+        { documentClass: StubDocument }
+      ])
+    ),
     Canvas: {},
     ui: { sidebar: { TABS: { chat: {}, combat: {}, actors: {}, items: {} } } },
     debug: {}
   };
 
-  // Load roll dialog templates against targetRoot if present.
   const setupRollDialogsPath = join(targetRoot, "tools", "lib", "setup-roll-dialogs.mjs");
-  if (existsSync(setupRollDialogsPath)) {
-    await import(pathToFileURL(setupRollDialogsPath).href);
-  }
+  if (existsSync(setupRollDialogsPath)) await import(pathToFileURL(setupRollDialogsPath).href);
 
   return {
     world,
     foundryMode,
     foundryAppPath,
     FoundryCollection,
+    hydrateActor,
+    seedCombatWorld,
     enrichStats,
-    resetEnrichStats() {
-      enrichStats.calls = 0;
-      enrichStats.bytes = 0;
-    },
-    getEnrichStats() {
-      return { ...enrichStats };
-    },
-    registerUuid(doc) {
-      if (doc?.uuid) uuidMap.set(doc.uuid, doc);
-    },
-    clearUuids() {
-      uuidMap.clear();
-    }
+    resetEnrichStats: () => (enrichStats.calls = enrichStats.bytes = 0),
+    getEnrichStats: () => ({ ...enrichStats }),
+    registerUuid: doc => doc?.uuid && uuidMap.set(doc.uuid, doc),
+    clearUuids: () => uuidMap.clear()
   };
 }

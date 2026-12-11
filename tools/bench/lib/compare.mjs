@@ -1,6 +1,4 @@
-/**
- * Isolated temporary worktree and Windows-safe junction management for `bench:compare`.
- */
+/** Isolated temp worktree and Windows-safe junction helper for `bench:compare`. */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
@@ -19,228 +17,156 @@ import os from "node:os";
 import { basename, join, resolve } from "node:path";
 
 const WORKTREE_PREFIX = "sc2-bench-compare-";
-
-export function sha256File(filePath) {
-  if (!existsSync(filePath)) return null;
-  return createHash("sha256").update(readFileSync(filePath)).digest("hex");
-}
-
-/**
- * Safely remove a directory junction or symlink without deleting anything inside its target.
- * @param {string} linkPath
- * @param {{ existsSync?: Function, lstatSync?: Function, unlinkSync?: Function, rmdirSync?: Function }} [fsOps]
- */
-export function unlinkJunctionSafe(linkPath, fsOps = { existsSync, lstatSync, unlinkSync, rmdirSync }) {
-  if (!fsOps.existsSync(linkPath)) return false;
-  let stat;
+const ignoreErr = fn => {
   try {
-    stat = fsOps.lstatSync(linkPath);
+    return fn();
   } catch {
-    return false;
+    return undefined;
   }
-  if (!stat.isSymbolicLink()) {
-    throw new Error(`Refusing to unlink non-symlink path: ${linkPath}`);
-  }
-  try {
-    fsOps.unlinkSync(linkPath);
-    return true;
-  } catch (error) {
-    if (error?.code === "EPERM" || error?.code === "EISDIR") {
-      fsOps.rmdirSync(linkPath);
-      return true;
-    }
-    throw error;
-  }
-}
-
-function normalizeFsPath(p) {
-  const resolved = resolve(p).replace(/\\/g, "/");
-  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
-}
+};
+const normPath = p => {
+  const r = resolve(p).replace(/\\/g, "/");
+  return process.platform === "win32" ? r.toLowerCase() : r;
+};
+const gitCommonDir = cwd =>
+  ignoreErr(() => {
+    const raw = execFileSync("git", ["rev-parse", "--git-common-dir"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim();
+    return raw ? normPath(resolve(cwd, raw)) : null;
+  }) ?? null;
 
 function defaultIsPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
     return true;
-  } catch (error) {
-    return error?.code === "EPERM";
+  } catch (err) {
+    return err?.code === "EPERM";
   }
 }
 
-function resolveGitCommonDir(repoRoot) {
+export const sha256File = filePath =>
+  existsSync(filePath) ? createHash("sha256").update(readFileSync(filePath)).digest("hex") : null;
+
+export function unlinkJunctionSafe(linkPath, fsOps = { existsSync, lstatSync, unlinkSync, rmdirSync }) {
+  if (!fsOps.existsSync(linkPath)) return false;
+  const stat = ignoreErr(() => fsOps.lstatSync(linkPath));
+  if (!stat) return false;
+  if (!stat.isSymbolicLink()) throw new Error(`Refusing to unlink non-symlink path: ${linkPath}`);
   try {
-    const raw = execFileSync("git", ["rev-parse", "--git-common-dir"], {
-      cwd: repoRoot,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    }).trim();
-    return raw ? normalizeFsPath(resolve(repoRoot, raw)) : null;
-  } catch {
-    return null;
+    fsOps.unlinkSync(linkPath);
+    return true;
+  } catch (err) {
+    if (err?.code === "EPERM" || err?.code === "EISDIR") {
+      fsOps.rmdirSync(linkPath);
+      return true;
+    }
+    throw err;
   }
 }
 
 function readCompareOwner(worktreeDir) {
   const lockPath = `${worktreeDir}.lock`;
-  if (existsSync(lockPath)) {
-    try {
-      const data = JSON.parse(readFileSync(lockPath, "utf8"));
-      if (data && typeof data.repoRoot === "string") {
-        return {
-          repoRoot: normalizeFsPath(data.repoRoot),
-          gitCommonDir: typeof data.gitCommonDir === "string" ? normalizeFsPath(data.gitCommonDir) : null,
-          pid: Number.isInteger(data.pid) ? data.pid : null,
-          lockPath
-        };
-      }
-    } catch {}
+  const data = existsSync(lockPath) ? ignoreErr(() => JSON.parse(readFileSync(lockPath, "utf8"))) : null;
+  if (data && typeof data.repoRoot === "string") {
+    return {
+      repoRoot: normPath(data.repoRoot),
+      gitCommonDir: typeof data.gitCommonDir === "string" ? normPath(data.gitCommonDir) : null,
+      pid: Number.isInteger(data.pid) ? data.pid : null,
+      lockPath
+    };
   }
-
-  // Fallback for crash windows or pre-lock checkouts: inspect .git's gitdir pointer.
   const dotGit = join(worktreeDir, ".git");
-  let inferredCommonDir = null;
-  if (existsSync(dotGit)) {
-    try {
-      const txt = readFileSync(dotGit, "utf8");
-      const match = /^gitdir:\s*(.+)$/m.exec(txt);
-      if (match) {
-        const gitDir = normalizeFsPath(resolve(worktreeDir, match[1].trim()));
-        const marker = "/worktrees/";
-        const idx = gitDir.lastIndexOf(marker);
-        if (idx > 0) inferredCommonDir = gitDir.slice(0, idx);
-      }
-    } catch {}
-  }
-
-  const nameMatch = /^sc2-bench-compare-\d+-(\d+)$/.exec(basename(worktreeDir));
-  const pid = nameMatch ? Number(nameMatch[1]) : null;
-  return inferredCommonDir ? { repoRoot: null, gitCommonDir: inferredCommonDir, pid, lockPath } : null;
+  const txt = existsSync(dotGit) ? ignoreErr(() => readFileSync(dotGit, "utf8")) : null;
+  const match = txt ? /^gitdir:\s*(.+)$/m.exec(txt) : null;
+  if (!match) return null;
+  const gitDir = normPath(resolve(worktreeDir, match[1].trim()));
+  const idx = gitDir.lastIndexOf("/worktrees/");
+  if (idx <= 0) return null;
+  const pidMatch = /^sc2-bench-compare-\d+-(\d+)$/.exec(basename(worktreeDir));
+  return { repoRoot: null, gitCommonDir: gitDir.slice(0, idx), pid: pidMatch ? Number(pidMatch[1]) : null, lockPath };
 }
 
-/**
- * Sweep orphaned bench compare worktrees from os.tmpdir() and prune git's worktree list.
- * Verifies BOTH repository ownership and dead owning PID before deleting anything.
- */
+/** Sweep orphaned compare worktrees for this repo only after verifying ownership and dead PID. */
 export function pruneStaleCompareWorktrees(
   repoRoot,
   { tmpBase = os.tmpdir(), maxAgeMs = 15 * 60 * 1000, nowMs = Date.now(), isPidAlive = defaultIsPidAlive } = {}
 ) {
-  const expectedRepo = normalizeFsPath(repoRoot);
-  const expectedCommonDir = resolveGitCommonDir(repoRoot) ?? `${expectedRepo}/.git`;
-  try {
-    execFileSync("git", ["worktree", "prune"], { cwd: repoRoot, stdio: "ignore" });
-  } catch {}
-  let entries;
-  try {
-    entries = readdirSync(tmpBase, { withFileTypes: true });
-  } catch {
-    return 0;
-  }
+  const expRepo = normPath(repoRoot);
+  const expCommon = gitCommonDir(repoRoot) ?? `${expRepo}/.git`;
+  ignoreErr(() => execFileSync("git", ["worktree", "prune"], { cwd: repoRoot, stdio: "ignore" }));
+  const entries = ignoreErr(() => readdirSync(tmpBase, { withFileTypes: true })) ?? [];
   let removed = 0;
   for (const entry of entries) {
     if (!entry.isDirectory() || !entry.name.startsWith(WORKTREE_PREFIX)) continue;
     const full = join(tmpBase, entry.name);
-    try {
+    ignoreErr(() => {
       const owner = readCompareOwner(full);
-      if (!owner) continue;
-      const ownedByRepo =
-        owner.repoRoot === expectedRepo || (owner.gitCommonDir !== null && owner.gitCommonDir === expectedCommonDir);
-      if (!ownedByRepo) continue;
-      if (owner.pid && isPidAlive(owner.pid)) continue;
-
-      const stat = lstatSync(full);
-      if (nowMs - stat.mtimeMs < maxAgeMs) continue;
+      if (!owner) return;
+      if (owner.repoRoot !== expRepo && owner.gitCommonDir !== expCommon) return;
+      if ((owner.pid && isPidAlive(owner.pid)) || nowMs - lstatSync(full).mtimeMs < maxAgeMs) return;
       const nm = join(full, "node_modules");
-      if (existsSync(nm)) {
-        try {
-          unlinkJunctionSafe(nm);
-        } catch {}
-      }
-      try {
-        execFileSync("git", ["worktree", "remove", "--force", full], { cwd: repoRoot, stdio: "ignore" });
-      } catch {}
+      if (existsSync(nm)) ignoreErr(() => unlinkJunctionSafe(nm));
+      ignoreErr(() => execFileSync("git", ["worktree", "remove", "--force", full], { cwd: repoRoot, stdio: "ignore" }));
       if (existsSync(full)) rmSync(full, { recursive: true, force: true });
       if (existsSync(owner.lockPath)) rmSync(owner.lockPath, { force: true });
       removed += 1;
-    } catch {}
+    });
   }
   return removed;
 }
 
-/**
- * Create a detached temporary worktree in os.tmpdir(), link node_modules via junction/symlink,
- * check package-lock.json hash parity, and register signal-safe cleanup.
- */
+/** Create detached temp worktree in os.tmpdir(), link node_modules, verify lockfile, and return cleanup(). */
 export function createCompareWorktree(repoRoot, ref, { tmpBase = os.tmpdir() } = {}) {
   const sha = execFileSync("git", ["rev-parse", "--verify", `${ref}^{commit}`], {
     cwd: repoRoot,
     encoding: "utf8"
   }).trim();
-
   pruneStaleCompareWorktrees(repoRoot, { tmpBase });
-
-  const suffix = `${Date.now()}-${process.pid}`;
-  const worktreeDir = join(tmpBase, `${WORKTREE_PREFIX}${suffix}`);
+  const worktreeDir = join(tmpBase, `${WORKTREE_PREFIX}${Date.now()}-${process.pid}`);
   const lockPath = `${worktreeDir}.lock`;
   writeFileSync(
     lockPath,
     JSON.stringify({
       pid: process.pid,
-      repoRoot: normalizeFsPath(repoRoot),
-      gitCommonDir: resolveGitCommonDir(repoRoot) ?? `${normalizeFsPath(repoRoot)}/.git`,
+      repoRoot: normPath(repoRoot),
+      gitCommonDir: gitCommonDir(repoRoot) ?? `${normPath(repoRoot)}/.git`,
       createdAt: Date.now()
     }),
     "utf8"
   );
   mkdirSync(worktreeDir, { recursive: true });
-  // git worktree add requires a nonexistent or empty target; remove the placeholder or pass fresh subdir.
   rmSync(worktreeDir, { recursive: true, force: true });
-
-  execFileSync("git", ["worktree", "add", "--detach", worktreeDir, sha], {
-    cwd: repoRoot,
-    stdio: "pipe"
-  });
+  execFileSync("git", ["worktree", "add", "--detach", worktreeDir, sha], { cwd: repoRoot, stdio: "pipe" });
 
   const headNm = join(repoRoot, "node_modules");
   const tmpNm = join(worktreeDir, "node_modules");
   const warnings = [];
   let linked = false;
-
   if (existsSync(headNm) && !existsSync(tmpNm)) {
-    const linkType = process.platform === "win32" ? "junction" : "dir";
-    symlinkSync(headNm, tmpNm, linkType);
+    symlinkSync(headNm, tmpNm, process.platform === "win32" ? "junction" : "dir");
     linked = true;
   }
-
-  const headLockHash = sha256File(join(repoRoot, "package-lock.json"));
-  const refLockHash = sha256File(join(worktreeDir, "package-lock.json"));
-  if (headLockHash && refLockHash && headLockHash !== refLockHash) {
+  const hHash = sha256File(join(repoRoot, "package-lock.json"));
+  const rHash = sha256File(join(worktreeDir, "package-lock.json"));
+  if (hHash && rHash && hHash !== rHash) {
     warnings.push(
-      `package-lock.json differs between HEAD (${headLockHash.slice(0, 8)}) and ${ref} (${refLockHash.slice(0, 8)}); junctioned HEAD node_modules may skew results.`
+      `package-lock.json differs between HEAD (${hHash.slice(0, 8)}) and ${ref} (${rHash.slice(0, 8)}); junctioned HEAD node_modules may skew results.`
     );
   }
-
   let cleaned = false;
   const cleanup = () => {
     if (cleaned) return;
     cleaned = true;
-    try {
-      if (linked && existsSync(tmpNm)) unlinkJunctionSafe(tmpNm);
-    } catch {}
-    try {
-      execFileSync("git", ["worktree", "remove", "--force", worktreeDir], {
-        cwd: repoRoot,
-        stdio: "ignore"
-      });
-    } catch {}
-    try {
-      if (existsSync(worktreeDir)) rmSync(worktreeDir, { recursive: true, force: true });
-    } catch {}
-    try {
-      if (existsSync(lockPath)) rmSync(lockPath, { force: true });
-    } catch {}
+    if (linked && existsSync(tmpNm)) ignoreErr(() => unlinkJunctionSafe(tmpNm));
+    ignoreErr(() =>
+      execFileSync("git", ["worktree", "remove", "--force", worktreeDir], { cwd: repoRoot, stdio: "ignore" })
+    );
+    ignoreErr(() => existsSync(worktreeDir) && rmSync(worktreeDir, { recursive: true, force: true }));
+    ignoreErr(() => existsSync(lockPath) && rmSync(lockPath, { force: true }));
   };
-
   return { sha, worktreeDir, warnings, cleanup };
 }
