@@ -2478,6 +2478,17 @@ test("open rolls read entities, honour the scan bound, and a failed narration is
   assert.equal(rows.find(row => row.id === "confirmed").ready, true, "a confirmed threat asks nothing more");
   assert.equal(rows.find(row => row.id === "pool").ready, false);
   assert.equal(rows.find(row => row.id === "spent").ready, true, "a pool spent out no longer holds the card");
+  const asked = marked("asked", {
+    naturalDie: 20,
+    successConfirmed: true,
+    threatConfirmed: true,
+    criticalRequest: { state: "waiting", expiresAt: Date.now() + 60000, userId: "p" }
+  });
+  const [askedRow] = openRolls([asked], { actorOf: () => ({ system: {} }) });
+  assert.equal(askedRow.critical, true, "the roller's critical request is shown");
+  assert.equal(askedRow.ready, false, "and holds the card until the GC reviews it");
+  asked.flags.spycraft2.criticalRequest.expiresAt = Date.now() - 1;
+  assert.equal(openRolls([asked], { actorOf: () => ({ system: {} }) })[0].critical, false, "an expired one is not");
   const warned = [];
   try {
     game.messages = messages;
@@ -2533,6 +2544,7 @@ test("the done-rolls count covers every ready card, and a mark taken back mid-ba
     });
     const { rows, ready } = consoleContext().openRolls;
     assert.equal(rows.length, 12);
+    assert.equal(consoleContext().openRolls.total, 14, "the heading counts every open roll, not only those shown");
     assert.equal(ready, 14);
     assert.equal(await narrateDoneRolls(messages), 13);
     assert.ok(!narrated.includes("r0"));

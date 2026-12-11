@@ -335,6 +335,7 @@
    "ShowRollHint": "Show this roll's card in the chat log",
    "RollSecret": "secret",
    "RollSpendWaiting": "spend waiting",
+   "RollCriticalAsked": "critical asked",
    "RollDone": "done",
    "NarrateDone": "Narrate done rolls ({count})",
    "NarrateDoneHint": "Narrate the skill checks their players marked done that ask nothing more; open each other roll from its card",
