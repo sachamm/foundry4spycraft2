@@ -206,9 +206,10 @@ export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisi
  * their own card, where hit, damage and criticals are settled.
  */
 export function narrateReady(check) {
-  if (!narratedCard(check) || check.checkKind !== "skill" || check.resolved || check.superseded) return false;
+  if (!check || !narratedCard(check) || check.checkKind !== "skill" || check.resolved || check.superseded) return false;
   if (!markedHappy(check) || secretBoostRequests(check).length || errorDecisionOpen(check)) return false;
-  if (check.requiredBonusPoolId || check.takedown) return false;
+  // A compulsory class bonus die still to spend holds the card; once the pool is spent out it no longer does.
+  if ((check.requiredBonusPoolId && !check.requiredBonusSpent) || check.takedown) return false;
   const candidates = checkCandidates(check);
   return typeof check.successConfirmed === "boolean" || !(candidates.error || candidates.threat || candidates.triumph);
 }

@@ -69,7 +69,7 @@ import { countNoun, loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
-import { narratedCard, openRolls } from "../../rules/narration.mjs";
+import { narratedCard, narrateReady, openRolls } from "../../rules/narration.mjs";
 import { setConditionStatus } from "../../rules/condition-status.mjs";
 
 let lastCardFeedback = null;
@@ -1022,8 +1022,9 @@ export function consoleContext() {
     ),
     checklist,
     // Skill and attack cards the GC has not narrated yet, so none is forgotten in a busy chat log.
-    openRolls: (rows => ({ rows, ready: rows.filter(row => row.ready).length }))(
-      game.user?.isGM ? openRolls(game.messages ?? []) : []
+    // The count covers every card the bulk action would narrate, not only the rows shown.
+    openRolls: (rows => ({ rows: rows.slice(0, OPEN_ROLL_ROWS), ready: rows.filter(row => row.ready).length }))(
+      game.user?.isGM ? openRolls(game.messages ?? [], { limit: Infinity }) : []
     ),
     status: {
       // Player requests waiting for this GC's Allow, so none sits unseen in a busy chat log.
@@ -1289,6 +1290,8 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
   try {
     for (const row of openRolls(messages, { limit: Infinity }).filter(entry => entry.ready)) {
       const message = messages.get?.(row.id) ?? [...messages].find(entry => entry.id === row.id);
+      // An earlier narration takes a moment; a player may have taken back the mark or asked for a spend meanwhile.
+      if (!narrateReady(message?.flags?.spycraft2)) continue;
       const actor = globalThis.fromUuidSync?.(message?.flags?.spycraft2?.actorUuid);
       try {
         if (actor && (await actor.finishCheck(message, { narrate: true }))) narrated++;
@@ -1313,6 +1316,7 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
   return narrated;
 }
 let narrating = false;
+const OPEN_ROLL_ROWS = 12;
 
 /**
  * Bring an open roll's card into view. The chat log only holds its newest cards, so an older one opens in its own
@@ -1325,7 +1329,8 @@ export async function showOpenRoll(messageId) {
   if (sidebar?.expanded === false) sidebar.toggleExpanded?.(true);
   sidebar?.changeTab?.("chat", "primary");
   const card = globalThis.document?.querySelector?.(`#chat [data-message-id="${CSS.escape(message.id)}"]`);
-  if (card) {
+  // A chat search hides the log, so a card that is there but not shown opens in its own window too.
+  if (card && card.checkVisibility?.() !== false && card.offsetParent !== null) {
     card.scrollIntoView?.({ block: "nearest" });
     return true;
   }

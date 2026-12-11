@@ -2457,18 +2457,20 @@ test("open rolls read entities, honour the scan bound, and a failed narration is
   const messages = [
     marked("old"),
     marked("pool", { requiredBonusPoolId: "pool" }),
+    marked("spent", { requiredBonusPoolId: "pool", requiredBonusSpent: true }),
     marked("confirmed", { naturalDie: 20, successConfirmed: true, baseFlavor: "Search &amp; Seize&#33;" }),
     marked("broken")
   ];
   assert.deepEqual(
     openRolls(messages, { scan: 3 }).map(row => row.id),
-    ["broken", "confirmed", "pool"],
+    ["broken", "confirmed", "spent"],
     "only the newest cards are scanned"
   );
   const rows = openRolls(messages);
   assert.equal(rows.find(row => row.id === "confirmed").what, "Search & Seize!");
   assert.equal(rows.find(row => row.id === "confirmed").ready, true, "a confirmed threat asks nothing more");
   assert.equal(rows.find(row => row.id === "pool").ready, false);
+  assert.equal(rows.find(row => row.id === "spent").ready, true, "a pool spent out no longer holds the card");
   const warned = [];
   try {
     game.messages = messages;
@@ -2482,7 +2484,7 @@ test("open rolls read entities, honour the scan bound, and a failed narration is
     const quiet = console.error;
     console.error = () => {};
     try {
-      assert.equal(await narrateDoneRolls(messages), 2, "the others are still narrated");
+      assert.equal(await narrateDoneRolls(messages), 3, "the others are still narrated");
     } finally {
       console.error = quiet;
     }
@@ -2491,6 +2493,45 @@ test("open rolls read entities, honour the scan bound, and a failed narration is
     game.messages = prior.messages;
     globalThis.fromUuidSync = prior.fromUuidSync;
     ui.notifications.warn = prior.warn;
+  }
+});
+
+test("the done-rolls count covers every ready card, and a mark taken back mid-batch is respected", async () => {
+  const { happyMark } = await import("../module/rules/narration.mjs");
+  const prior = { messages: game.messages, fromUuidSync: globalThis.fromUuidSync };
+  const base = {
+    checkKind: "skill",
+    actorUuid: "Actor.a",
+    rawTotal: 12,
+    effectiveTotal: 12,
+    naturalDie: 10,
+    threat: 20,
+    error: 1
+  };
+  const messages = Array.from({ length: 14 }, (_, index) => {
+    const message = { id: `r${index}`, speaker: { alias: "Ada" }, flags: { spycraft2: { ...base } } };
+    message.flags.spycraft2.happy = happyMark(message.flags.spycraft2);
+    return message;
+  });
+  const narrated = [];
+  try {
+    game.messages = messages;
+    globalThis.fromUuidSync = () => ({
+      finishCheck: async message => {
+        narrated.push(message.id);
+        // While the newest card is narrated, the player of the oldest takes the done mark back.
+        if (message.id === "r13") delete messages[0].flags.spycraft2.happy;
+        return true;
+      }
+    });
+    const { rows, ready } = consoleContext().openRolls;
+    assert.equal(rows.length, 12);
+    assert.equal(ready, 14);
+    assert.equal(await narrateDoneRolls(messages), 13);
+    assert.ok(!narrated.includes("r0"));
+  } finally {
+    game.messages = prior.messages;
+    globalThis.fromUuidSync = prior.fromUuidSync;
   }
 });
 
@@ -2527,6 +2568,14 @@ test("showing an open roll that the chat log no longer holds opens it in its own
     assert.deepEqual(opened, ["gone"]);
     assert.deepEqual(steps, ["expand", "chat"]);
     assert.equal(await showOpenRoll("missing"), false);
+    // A chat search hides the log: the card is there but not shown, so it opens in its own window as well.
+    let scrolled = false;
+    globalThis.document = {
+      querySelector: () => ({ checkVisibility: () => false, scrollIntoView: () => (scrolled = true) })
+    };
+    await showOpenRoll("gone");
+    assert.deepEqual(opened, ["gone", "gone"]);
+    assert.equal(scrolled, false);
   } finally {
     game.messages = prior.messages;
     foundry.applications.sidebar.apps = prior.apps;
