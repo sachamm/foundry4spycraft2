@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+test("the Play tab says when a fight is set up on the character's scene without them (NP2-05)", async () => {
+  const before = { game: globalThis.game };
+  const { outsideFightLine } = await import("../module/apps/fight-presence.mjs");
+  const actor = { uuid: "Actor.a", getActiveTokens: () => [{ scene: { id: "s1" } }] };
+  const combat = (rows, scene = { id: "s1" }) => ({ scene, combatants: rows });
+  try {
+    globalThis.game = { ...before.game, user: { isGM: false }, combat: combat([{ actor: { uuid: "Actor.b" } }]) };
+    assert.match(outsideFightLine(actor), /not in it: ask the GC to add you/);
+    game.combat = combat([{ actor: { uuid: "Actor.a" } }]);
+    assert.equal(outsideFightLine(actor), "", "already in the fight");
+    game.combat = combat([], { id: "elsewhere" });
+    assert.equal(outsideFightLine(actor), "", "a fight on another scene");
+    game.combat = null;
+    assert.equal(outsideFightLine(actor), "");
+    game.combat = combat([]);
+    game.user = { isGM: true };
+    assert.equal(outsideFightLine(actor), "", "the GC adds tokens from the Console");
+  } finally {
+    globalThis.game = before.game;
+  }
+});
+
+test("the attack dialog says before the roll that the acting character has no half actions left (NG1-04)", async () => {
+  const before = { game: globalThis.game };
+  const { spentOutLine } = await import("../module/apps/character-target.mjs");
+  const actor = { uuid: "Actor.npc" };
+  const acting = { actor, parent: { round: 1 }, flags: { spycraft2: { actions: { round: 1, used: 2 } } } };
+  try {
+    globalThis.game = { ...before.game, combat: { started: true, round: 1, combatant: acting } };
+    assert.match(spentOutLine(actor), /No half actions left this turn/);
+    acting.flags.spycraft2.actions.used = 1;
+    assert.equal(spentOutLine(actor), "", "a half action left");
+    acting.flags.spycraft2.actions.used = 2;
+    assert.equal(spentOutLine({ uuid: "Actor.other" }), "", "not this character's turn");
+    game.combat.started = false;
+    assert.equal(spentOutLine(actor), "", "no fight running");
+  } finally {
+    globalThis.game = before.game;
+  }
+});

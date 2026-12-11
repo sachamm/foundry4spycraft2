@@ -57,7 +57,6 @@ owner rulings) is done: Sacha ruled on 2026-12-10 and the three choices were bui
 
 | ID | Item | Notes |
 | --- | --- | --- |
-| B-495 | Spent actions and turn state | No line in the attack dialog when the acting character has no actions left (NG1-04); End turn looks filled while a half action remains (NP2-11, NP1-29); no Play-tab line for moving or for "not in this fight" (NP1-20, NP2-05). |
 | B-496 | Resolve in fewer presses | Resolve in one press when target and cover are known, and drop the separate Defense result window (XP1-23, XP1-24, UX2-02, UX2-07, XG2-05, XG3-11); a GC toast when a Defense comes back; a standing "Check Defense" line for the player until answered (NP2-06). |
 | B-497 | Focus after card steps | Cancelling "Activate threat…" returns focus to it instead of Roll damage (XG10-02); focus falls to the page body after the Defense result (NP10-02, NP7-02; the wait for the GC now holds the focus on the card's waiting line, XP7-01); a refused Record on the cover review does not focus the missing item (XG9-01 b). |
 | B-499 | Cover wording | The player's damage request card omits the cover they set by hand and quotes damage before defenses without saying so (NG1-16). |

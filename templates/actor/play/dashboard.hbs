@@ -8,6 +8,8 @@
     <div class="quick-actions{{#if ownTurn}} own-turn{{/if}}" role="group" aria-label="{{turnHeading}}">
       <h3>{{turnHeading}}</h3>
       {{#if readiedLine}}<p class="hint readied-line" role="status">{{readiedLine}}</p>{{/if}}
+      {{#if moveLine}}<p class="hint move-line">{{moveLine}}</p>{{/if}}
+      {{#if outsideFightLine}}<p class="hint outside-fight-line" role="status">{{outsideFightLine}}</p>{{/if}}
       <p
         class="tool-actions">{{#unless turnUnable}}{{#with turnAttack}}<button type="button"
         class="sc2-action"
@@ -29,7 +31,7 @@
         data-tooltip="{{localize 'SPYCRAFT.Play.ProneHint'}}">{{#if system.postureMovement.prone}}{{localize "SPYCRAFT.Play.StandUp"}}{{else}}{{localize "SPYCRAFT.Play.DropProne"}}{{/if}}</button> <button type="button"
         class="sc2-action"
         data-action="checkNumericalAdvantage">{{localize "SPYCRAFT.Template.ActorAgentMain.CheckNumericalAdvantage"}}</button>{{#if startedCharacterCombat}} <button type="button" class="sc2-action" data-action="readyAction"{{#if readyActionUnavailable}} aria-disabled="true" aria-description="{{readyActionUnavailable}}" data-tooltip="{{readyActionUnavailable}}"{{/if}}>{{readyActionLabel}}</button> <button type="button" class="sc2-action" data-action="delayAction"{{#if delayActionUnavailable}} aria-disabled="true" aria-description="{{delayActionUnavailable}}" data-tooltip="{{delayActionUnavailable}}"{{/if}}>{{delayActionLabel}}</button>{{/if}}{{/unless}}{{#if startedCharacterCombat}} <button type="button"
-        class="{{#if canEndTurn}}sc2-primary-action {{/if}}sc2-action"
+        class="{{#if canEndTurn}}{{#unless roundActionsLeft}}sc2-primary-action {{/unless}}{{/if}}sc2-action"
         data-action="endTurn"{{#if canEndTurn}} data-tooltip="{{endTurnTip}}"{{#if endTurnKey}} aria-keyshortcuts="{{endTurnKey}}"{{/if}}{{else}} disabled
         data-tooltip="{{localize 'SPYCRAFT.Play.EndTurnNotYours'}}"{{/if}}>{{endTurnLabel}}</button>{{/if}}</p>
       {{#if activeEffects.length}}<ul

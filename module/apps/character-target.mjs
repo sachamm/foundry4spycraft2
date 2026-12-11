@@ -7,6 +7,7 @@ import { isSpecialCharacter } from "../rules/campaign-rules.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
 import { formDialog, raw as rawHtml, fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
+import { HALF_ACTIONS_PER_TURN, actionBudget } from "../rules/action-budget.mjs";
 const canRead = a =>
   !!a &&
   (a.isOwner === true ||
@@ -224,11 +225,32 @@ export function observedAttackTargetContent(actor, input = {}) {
   return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`No target on the map`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
 }
 
+/**
+ * Said before the roll, not after it: on its own turn, a character with no half actions left is told so in the attack
+ * dialog. The GC may still roll (a correction, say); a player's sheet button is already refused.
+ */
+export function spentOutLine(actor) {
+  try {
+    const combat = globalThis.game?.combat,
+      acting = combat?.started ? combat.combatant : null;
+    if (!acting || acting.actor?.uuid !== actor?.uuid) return "";
+    // As the Console counts it: the turn's half actions, one more for a Press this round, less those used.
+    const fluid = acting.flags?.spycraft2?.fluid,
+      pressed = fluid?.round === combat.round && fluid.pressed ? 1 : 0,
+      used = actionBudget(acting.flags?.spycraft2?.actions, { round: combat.round }).used;
+    if (HALF_ACTIONS_PER_TURN + pressed - used > 0) return "";
+    return `<p class="hint sc2-spent-out" role="status">${loc`No half actions left this turn: end the turn unless the GC allows this attack.`}</p>`;
+  } catch {
+    return "";
+  }
+}
+
 // The attack dialog's target fields: a named character when Cleave needs one, otherwise the observed target.
 rollPipeline.register({
   id: "attackTargetContent",
   dialogs: ["attack"],
   dialog: ({ actor, item, options }) => [
+    ...(spentOutLine(actor) ? [{ at: 29, html: spentOutLine(actor) }] : []),
     {
       at: 30,
       html: cleaveTargetRequired(actor, item.system)
