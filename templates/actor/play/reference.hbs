@@ -1,0 +1,12 @@
+{{!-- The reference figures and the abilities: open in Edit, folded at the end of Play (XP1-31). --}}
+  <div class="cols main-reference">
+    {{#if editMode}}
+    {{> "systems/spycraft2/templates/actor/play/reference-abilities.hbs"}}
+
+    {{> "systems/spycraft2/templates/actor/play/reference-combat.hbs"}}
+    {{else}}
+    {{> "systems/spycraft2/templates/actor/play/reference-combat.hbs"}}
+
+    {{> "systems/spycraft2/templates/actor/play/reference-abilities.hbs"}}
+    {{/if}}
+  </div>

@@ -9,9 +9,9 @@ export function escapeCloses(event) {
   if (event?.key !== "Escape" || event.defaultPrevented || event.isComposing) return false;
   const target = event.target;
   if (target?.closest?.("dialog, [role='dialog'], [role='menu'], [role='listbox']")) return false;
-  // A context menu or a locked tooltip open over the page closes first, through Foundry's own Escape handling; the
-  // focus stays on the sheet button that opened it, so the open element is looked for in the document.
-  if (target?.ownerDocument?.querySelector?.("#context-menu, .locked-tooltip")) return false;
+  // A context menu open anywhere on the page closes first, through Foundry's own Escape handling, so one press never
+  // closes both; the focus stays on the button that opened it, so the menu is looked for in the document.
+  if (target?.ownerDocument?.querySelector?.("#context-menu")) return false;
   if (target?.isContentEditable) return false;
   const tag = String(target?.tagName ?? "").toUpperCase();
   if (tag === "TEXTAREA" || tag === "SELECT") return false;
