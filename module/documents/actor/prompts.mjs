@@ -9,6 +9,9 @@ export function registerActorPrompts(prompts) {
   for (const [id, ask] of Object.entries(prompts)) PROMPTS.set(id, ask);
 }
 
+/** The dialog registered as `id` (tests put it back after replacing it). */
+export const registeredActorPrompt = id => PROMPTS.get(id);
+
 /** Open the dialog registered as `id` for this actor. */
 export function actorPrompt(id, actor, context = {}) {
   const ask = PROMPTS.get(id);

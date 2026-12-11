@@ -66,7 +66,8 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
         ({ actor: a }) =>
           ["agent", "npc", "vehicle"].includes(a.type) && a.uuid !== attacker.uuid && a.uuid !== resolution.targetUuid
       )
-      .map(({ actor, label }) => ({ uuid: actor.uuid, name: label }));
+      // Whether it is an animal is kept: the sheet says nothing of an animal's type, so the GC is asked.
+      .map(({ actor, label }) => ({ uuid: actor.uuid, name: label, animal: actor.system?.npcType === "animal" }));
     const attackerName = onScene.find(row => row.actor.uuid === attacker.uuid)?.label ?? attacker.name;
     const targetName =
       onScene.find(row => row.actor.uuid === resolution.targetUuid)?.label ??
@@ -99,7 +100,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
         fields: [
           raw(`<p>${esc(loc`${attackerName} → cover protecting ${targetName}`)}</p>`),
           {
-            note: loc`This attack would hit without cover, so it strikes the cover. "Cover stops it" ends it here as a miss.`
+            note: loc`The cover stops this attack unless the shot gets through it. "Cover stops it" ends it here as a miss.`
           },
           {
             note: loc`"Work out penetration…" names the cover, rolls damage and reviews the cover's save. Total cover must be pierced (p.345).`
@@ -111,7 +112,8 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
             `<label>${loc`Cover name, if unrecorded`} <input name="name" maxlength="200" value="${esc(loc`Scenery`)}" /></label>`
           ),
           raw(
-            `<label>${loc`GC-confirmed type for unrecorded cover or an animal`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label>`
+            // Asked only where the sheet does not say: unrecorded cover, or a recorded animal.
+            `<label data-when="actorUuid=${["", ...actors.filter(a => a.animal).map(a => a.uuid)].map(esc).join("|")}">${loc`What kind of cover is it?`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label>`
           ),
           raw(`<p class="hint">`),
           raw(
@@ -507,7 +509,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
                           { note: saveLine(row) },
                           {
                             number: `coverBonus${row.index}`,
-                            label: loc`Cover save bonus (after adjustments)`,
+                            label: loc`Cover save bonus`,
                             step: 1,
                             value:
                               specialCover && Number.isSafeInteger(coverCharacter.system?.abilities?.con?.value)
@@ -516,10 +518,14 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
                           },
                           {
                             number: `coverDC${row.index}`,
-                            label: loc`Damage save DC (after DR and other adjustments)`,
+                            label: loc`Damage save DC`,
                             min: 1,
                             step: 1,
                             value: damageSaveDC(row.originalDamage)
+                          },
+                          {
+                            note: loc`Enter both after adjustments: the bonus with the cover's own modifiers, the DC after DR. Save bonuses for scenery and items: p.224.`,
+                            className: "hint"
                           },
                           raw(`<button type="button" data-cover-save="${row.index}">${loc`Roll cover save`}</button>`),
                           raw(`<p role="status" data-cover-save-status="${row.index}"></p>`),

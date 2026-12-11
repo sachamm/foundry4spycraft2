@@ -1,5 +1,5 @@
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
-import { queueResources } from "../services/transactions.mjs";
+import { confirmLockHeld, queueResources } from "../services/transactions.mjs";
 import { actionDicePoolFingerprint } from "../rules/bonus-pools.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 import {
@@ -94,6 +94,7 @@ export async function payMultipartActionDiceLocked(
       at: game.time?.worldTime ?? 0,
       details
     });
+  await confirmLockHeld(actor);
   beginActionDiePayment(actor, id);
   try {
     try {

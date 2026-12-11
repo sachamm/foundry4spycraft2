@@ -356,6 +356,28 @@ test("ordinary controls cannot spend the restricted die; bonuses apply after the
   assert.equal(msg.flags.spycraft2.boostSpent, 1);
   assert.equal(a.system.bonusActionDice[id].remaining, 0);
 });
+test("an error decision settled elsewhere while the GC answers it for a boost stops the boost before anything is paid", async () => {
+  reset();
+  natural = 1;
+  const { registerActorPrompts, registeredActorPrompt } = await import("../module/documents/actor/prompts.mjs");
+  const decide = registeredActorPrompt("outcomes.boostCheck2");
+  const { a, msg } = await grant(),
+    id = msg.flags.spycraft2.requiredBonusPoolId;
+  registerActorPrompts({
+    "outcomes.boostCheck2": async () => {
+      // Another GM settles the opponents' decision while this one is still answering.
+      msg.flags.spycraft2.errorActivationDeclined = true;
+      return { errorDeclined: false };
+    }
+  });
+  try {
+    await assert.rejects(a.boostCheck(msg, { bonusPoolId: id }), /error decision was settled/);
+    assert.equal(a.system.bonusActionDice[id].remaining, 1);
+    assert.equal(msg.flags.spycraft2.boostSpent ?? 0, 0);
+  } finally {
+    registerActorPrompts({ "outcomes.boostCheck2": decide });
+  }
+});
 test("an error must be declined before its compulsory die is applied; activated critical failure forfeits the die without restoring the scene use", async () => {
   reset();
   natural = 1;

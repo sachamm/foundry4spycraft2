@@ -2,7 +2,7 @@ import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** What happens to a check after it is posted: boosts, confirmation, criticals, rerolls and resolution. */
-import { refuse, refuseStep, refuseOrThrow, refuseStepOrThrow } from "../../error-notices.mjs";
+import { Refusal, refuse, refuseStep, refuseOrThrow, refuseStepOrThrow } from "../../error-notices.mjs";
 import { validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { validateDamageSaveRoll } from "../../rules/damage-saves.mjs";
@@ -31,7 +31,7 @@ import {
   cunningPlanCheck,
   withoutFlanking
 } from "../../rules/class-checks.mjs";
-import { queueResources } from "../../services/transactions.mjs";
+import { confirmLockHeld, queueResources } from "../../services/transactions.mjs";
 import { assertDamageNotStarted } from "./damage-hits.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
 import { undoHook } from "../undo-hook.mjs";
@@ -90,44 +90,99 @@ export function criticalOnlyPreset(check) {
   return all.length === 1 ? all[0] : null;
 }
 
+/** What a locked step returns when the GC must confirm a payment first; the step runs again after the answer. */
+const CONFIRM_PAYMENT = Symbol("confirmPayment");
+/** Carried into the run after the GC confirms a critical payment: what they agreed to and the result they saw. */
+const CONFIRMED_PAYMENT = Symbol("confirmedPayment");
+/** What the GC agreed to pay for a critical: who pays, and the dice the payment takes. */
+const criticalPaymentFingerprint = (payer, quote) =>
+  JSON.stringify([payer?.uuid ?? null, quote?.baseCost, quote?.surcharge, quote?.cost, quote?.grade]);
+
 export const ActorOutcomes = Base =>
   class ActorOutcomes extends Base {
     /** Spend action dice on a recorded result, preserving the original roll and its cap. */
-    boostCheck(message, options = {}) {
+    async boostCheck(message, options = {}) {
+      /** Why this result cannot be boosted now, or null. Checked before the dialog and again under the lock. */
+      const blocked = () => {
+        if (!this.isOwner) return loc`You must own the actor spending action dice.`;
+        const check = message.flags?.spycraft2;
+        if (!check || check.actorUuid !== this.uuid) return loc`Choose a logged roll made by this actor.`;
+        if (message.blind && !game.user?.isGM) return loc`The GC resolves secret results.`;
+        if (hiddenMissSettled(check) && !game.user?.isGM) return hiddenMissBoostReason();
+        if (errorDecisionPending(check) && !game.user?.isGM)
+          return loc`The GC must finish the opponents' error decision before this result can be boosted.`;
+        if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
+          return loc`Action dice cannot boost electrical or explosive damage (p.338).`;
+        const shaken = shakenRules(this.actionDiceFundingSystem);
+        if (shaken.needsReview) return loc`Review the current Shaken sources before boosting.`;
+        if (shaken.spendingForbidden) return loc`Shaken IV: no action dice may be spent at all (p.342).`;
+        return null;
+      };
+      // Every choice is made before the character is locked, so a dialog left open never blocks anyone else's spend.
+      // A choice made in a dialog was made against the result as it stood then; it must still stand under the lock.
+      let prepared = null,
+        preparedShaken = null,
+        askedErrorDecision = false;
+      let input = options;
+      if (!Object.keys(input).length || input.askOptions) {
+        prepared = rollEvidence(message.flags?.spycraft2 ?? {});
+        // The dialog shows the Shaken surcharge as it is now; a different one later must be seen before it is paid.
+        preparedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
+        assertDamageNotStarted(this, message);
+        const reason = blocked();
+        if (reason) return refuseStep(reason);
+        const check = message.flags.spycraft2,
+          currentShaken = shakenRules(this.actionDiceFundingSystem),
+          pools = availableCheckBonusPools(this.actionDiceFundingSystem, message, this.usagePeriods),
+          esc = foundry.utils.escapeHTML;
+        const given = { ...input };
+        delete given.askOptions;
+        input = await actorPrompt("outcomes.boostCheck", this, {
+          input: given,
+          check,
+          pools,
+          currentShaken,
+          message,
+          esc
+        });
+        if (!input) return null;
+        delete input.askOptions;
+      }
+      if (
+        game.user?.isGM &&
+        input.bonusPoolId &&
+        errorDecisionPending(message.flags?.spycraft2 ?? {}) &&
+        input.errorDeclined === undefined
+      ) {
+        if (prepared === null) {
+          assertDamageNotStarted(this, message);
+          const reason = blocked();
+          if (reason) return refuseStep(reason);
+          prepared = rollEvidence(message.flags?.spycraft2 ?? {});
+          preparedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
+        }
+        const decision = await actorPrompt("outcomes.boostCheck2", this);
+        if (!decision) return null;
+        input = { ...input, errorDeclined: !!decision.errorDeclined };
+        askedErrorDecision = true;
+      }
       const work = async () => {
         assertDamageNotStarted(this, message);
-        if (!this.isOwner) return refuseStep(loc`You must own the actor spending action dice.`);
-        let check = message.flags?.spycraft2;
-        if (!check || check.actorUuid !== this.uuid) return refuseStep(loc`Choose a logged roll made by this actor.`);
-        if (message.blind && !game.user?.isGM) return refuseStep(loc`The GC resolves secret results.`);
-        if (hiddenMissSettled(check) && !game.user?.isGM) return refuseStep(hiddenMissBoostReason());
-        if (errorDecisionPending(check) && !game.user?.isGM)
-          return refuseStep(loc`The GC must finish the opponents' error decision before this result can be boosted.`);
-        if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
-          return refuseStep(loc`Action dice cannot boost electrical or explosive damage (p.338).`);
+        const reason = blocked();
+        if (reason) return refuseStep(reason);
+        const check = message.flags.spycraft2;
         const expected = rollEvidence(check);
+        if (prepared !== null && expected !== prepared)
+          throw new Refusal(loc`This result changed while the boost was being prepared. Review the current result.`);
         const currentShaken = shakenRules(this.actionDiceFundingSystem);
-        if (currentShaken.needsReview || currentShaken.spendingForbidden)
-          return refuseStep(
-            currentShaken.needsReview
-              ? loc`Review the current Shaken sources before boosting.`
-              : loc`Shaken IV: no action dice may be spent at all (p.342).`
+        if (preparedShaken !== null && JSON.stringify(currentShaken) !== preparedShaken)
+          throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
+        // The GC answered the opponents' error decision in a dialog; if it was settled elsewhere meanwhile, that
+        // answer no longer applies.
+        if (askedErrorDecision && !errorDecisionPending(check))
+          throw new Refusal(
+            loc`The opponents' error decision was settled while this boost was being prepared. Review the current result.`
           );
-        let input = options;
-        if (!Object.keys(input).length || input.askOptions) {
-          const pools = availableCheckBonusPools(this.actionDiceFundingSystem, message, this.usagePeriods),
-            esc = foundry.utils.escapeHTML;
-          input = await actorPrompt("outcomes.boostCheck", this, { input, check, pools, currentShaken, message, esc });
-          if (!input) return null;
-        }
-        check = message.flags?.spycraft2;
-        if (game.user?.isGM && input.bonusPoolId && errorDecisionPending(check) && input.errorDeclined === undefined) {
-          const decision = await actorPrompt("outcomes.boostCheck2", this);
-          if (!decision) return null;
-          input = { ...input, errorDeclined: !!decision.errorDeclined };
-        }
-        if (rollEvidence(check) !== expected)
-          throw new Error(loc`This result changed while the boost was being prepared. Review the current result.`);
         const plan = input.bonusPoolId
           ? checkBonusBoostPlan(this.actionDiceFundingSystem, message, {
               ...input,
@@ -143,9 +198,9 @@ export const ActorOutcomes = Base =>
             : null;
         const roll = await new Roll(plan.formula).evaluate();
         if (shakenRules(this.actionDiceFundingSystem).grade !== currentShaken.grade)
-          throw new Error(loc`The Shaken grade changed while preparing this boost. Review it again.`);
+          throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
         if (rollEvidence(message.flags?.spycraft2) !== expected)
-          throw new Error(loc`The result changed during the action-die roll. Review it before retrying.`);
+          throw new Refusal(loc`The result changed during the action-die roll. Review it before retrying.`);
         const fresh = plan.bonusPoolId
           ? checkBonusBoostPlan(this.actionDiceFundingSystem, message, {
               ...input,
@@ -195,6 +250,7 @@ export const ActorOutcomes = Base =>
             globalThis.foundry?.utils?.randomID?.() ??
             "boost-" + (this._boostReceiptSequence = (this._boostReceiptSequence ?? 0) + 1),
           reviewDetails = { purpose: "check boost", messageUuid: message.uuid ?? message.id };
+        await confirmLockHeld(this);
         try {
           await this.update({ [paymentPath]: payment.afterBalance });
         } catch (error) {
@@ -834,8 +890,9 @@ export const ActorOutcomes = Base =>
         return refuse(loc`Finish the NPC Defense decision before critical activation.`);
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const expected = rollEvidence(message.flags.spycraft2);
-      const { preferredPayerUuid, ...activationOptions } = options;
+      // After the GC confirms a payment, the activation runs again against the result the GC saw, not a newer one.
+      const { preferredPayerUuid, [CONFIRMED_PAYMENT]: confirmed, ...activationOptions } = options;
+      const expected = confirmed?.evidence ?? rollEvidence(message.flags.spycraft2);
       let input = activationOptions;
       let paymentReviewed = false;
       if (!Object.keys(input).length) {
@@ -1071,16 +1128,18 @@ export const ActorOutcomes = Base =>
         if (
           quotedPayment?.cost > 0 &&
           game.user?.isGM &&
-          !input.opponentPaymentConfirmed &&
+          // A confirmation given in a dialog covers only the payment it showed: a changed one is asked about again.
+          !(
+            input.opponentPaymentConfirmed &&
+            (!confirmed || confirmed.payment === criticalPaymentFingerprint(payer, quotedPayment))
+          ) &&
           !paymentReviewed &&
           (payer.uuid !== this.uuid || spendsLastDie)
         ) {
-          const agreed = await actorPrompt("outcomes.activateCritical2", this, { quotedPayment, plan, payer });
-          if (!agreed) return null;
-          if (rollEvidence(message.flags.spycraft2) !== expected)
-            return refuseStep(
-              loc`The result changed while payment was being confirmed. Review the card and try again.`
-            );
+          // The GC confirms with nothing locked: the activation runs again once they agree. Only a call that brought
+          // its own choices gets here (an answered activation dialog already counts as the review), so running again
+          // with the same options repeats the same choices. Nothing above has written anything yet.
+          return { [CONFIRM_PAYMENT]: { quotedPayment, plan, payer } };
         }
         const paymentReceiptId =
           globalThis.foundry?.utils?.randomID?.() ??
@@ -1319,7 +1378,22 @@ export const ActorOutcomes = Base =>
         return pay();
       };
       // One activation at a time across actors avoids reciprocal payment queues deadlocking.
-      return queueResources(useGC ? [this] : [this, payer], work, { messages: [message] });
+      const result = await queueResources(useGC ? [this] : [this, payer], work, { messages: [message] });
+      const confirm = result?.[CONFIRM_PAYMENT];
+      if (!confirm) return result;
+      const agreed = await actorPrompt("outcomes.activateCritical2", this, confirm);
+      if (!agreed) return null;
+      if (rollEvidence(message.flags.spycraft2) !== expected)
+        return refuse(loc`The result changed while payment was being confirmed. Review the card and try again.`);
+      return this.activateCritical(message, {
+        ...activationOptions,
+        opponentPaymentConfirmed: true,
+        [CONFIRMED_PAYMENT]: {
+          payment: criticalPaymentFingerprint(confirm.payer, confirm.quotedPayment),
+          evidence: expected
+        },
+        preferredPayerUuid
+      });
     }
 
     async finishCheck(message, options = {}) {
