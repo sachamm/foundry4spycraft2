@@ -36,7 +36,13 @@ import {
   saveBrowserCiBudgets
 } from "./bench-browser/lib/ci.mjs";
 import { aggregateForkCase } from "./bench-browser/lib/compare.mjs";
-import { diffCdpMetrics, installSc2BenchInPage, isRepoModuleUrl, parseTraceResults } from "./bench-browser/metrics.mjs";
+import {
+  diffCdpMetrics,
+  installSc2BenchInPage,
+  isRepoModuleUrl,
+  parseTraceResults,
+  validateCaseFilter
+} from "./bench-browser/metrics.mjs";
 import { parseArgs } from "./bench-browser/run.mjs";
 import {
   attachSocketInspector,
@@ -45,7 +51,8 @@ import {
   splitPollingFrames,
   waitForSettle
 } from "./bench-browser/socket-inspector.mjs";
-import { assertSeededTargetWorld } from "./bench-browser/suites/b2.mjs";
+import { assertSeededTargetWorld, B2_CASE_IDS } from "./bench-browser/suites/b2.mjs";
+import { GPU_CASE_IDS } from "./bench-browser/suites/gpu.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -724,4 +731,17 @@ test("assertSeededTargetWorld rejects arbitrary worlds on --foundry-url unless -
   assert.doesNotThrow(() =>
     assertSeededTargetWorld({ worldId: "spycraft2-bench", seeded: true }, { allowMutation: false })
   );
+});
+
+test("validateCaseFilter rejects misspelled B2 and GPU scenario IDs and accepts valid lists", () => {
+  assert.equal(validateCaseFilter(null, B2_CASE_IDS, "Mode B2"), null);
+  assert.deepEqual(validateCaseFilter(["b2/world-load", "b2/agent-sheet"], B2_CASE_IDS, "Mode B2"), [
+    "b2/world-load",
+    "b2/agent-sheet"
+  ]);
+  assert.throws(
+    () => validateCaseFilter(["b2/agent-shet"], B2_CASE_IDS, "Mode B2"),
+    /Unknown Mode B2 case ID\(s\): b2\/agent-shet/
+  );
+  assert.throws(() => validateCaseFilter(["gpu/bad"], GPU_CASE_IDS, "GPU"), /Unknown GPU case ID\(s\): gpu\/bad/);
 });

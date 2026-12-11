@@ -26,9 +26,12 @@ import {
   parseTraceResults,
   runWithTrace,
   TRACE_CATEGORIES_GPU,
-  trustedMouseDrag
+  trustedMouseDrag,
+  validateCaseFilter
 } from "../metrics.mjs";
 import { attachSocketInspector, waitForSettle } from "../socket-inspector.mjs";
+
+export const GPU_CASE_IDS = ["gpu/token-drag", "gpu/idle-overhead"];
 
 const hashText = text => createHash("sha256").update(String(text)).digest("hex").slice(0, 24);
 const IDLE_WINDOW_MS = 10000;
@@ -143,12 +146,8 @@ export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters =
 
     await cdp.collectGarbage();
     await inspector.drainAndReset();
-    const startTs = await page.evaluate(() => {
-      globalThis.__sc2Bench.markStart("sc2:start");
-      return performance.now();
-    });
+    const startTs = await page.evaluate(() => performance.now());
     await trustedMouseDrag(page, targetPts.from, targetPts.to, { steps: 10 });
-    await page.evaluate(() => globalThis.__sc2Bench.markEnd("sc2:end"));
     const settled = await waitForSettle(page, inspector, { startTs, quietMs: 100 });
     dragTimes.push(settled.elapsedMs);
   }
@@ -170,8 +169,13 @@ export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters =
     });
     traceSummary = parseTraceResults(
       await runWithTrace(cdp, TRACE_CATEGORIES_GPU, async () => {
-        await page.evaluate(() => globalThis.__sc2Bench.markStart("sc2:start"));
+        await inspector.drainAndReset();
+        const startTs = await page.evaluate(() => {
+          globalThis.__sc2Bench.markStart("sc2:start");
+          return performance.now();
+        });
         await trustedMouseDrag(page, pts.from, pts.to, { steps: 10 });
+        await waitForSettle(page, inspector, { startTs, quietMs: 100 });
         await page.evaluate(() => globalThis.__sc2Bench.markEnd("sc2:end"));
       }),
       { includeGpu: true }
@@ -264,10 +268,14 @@ export async function runGpuSuite({
   dataDir,
   worldId = DEFAULT_WORLD_ID,
   licenseSourcePath = null,
+  caseFilter = null,
   allowSoftwareWebGL = false,
   idleMs = IDLE_WINDOW_MS,
   trace = false
 }) {
+  validateCaseFilter(caseFilter, GPU_CASE_IDS, "GPU");
+  const wants = id => !caseFilter || caseFilter.includes(id);
+
   ensureFoundryLicense({ dataDir, licenseSourcePath });
   await stageSystem({ repoRoot, dataDir, mode: "dev" });
   await stageBenchProbe({ repoRoot, dataDir });
@@ -300,21 +308,23 @@ export async function runGpuSuite({
     );
     await waitForSettle(page, inspector, { startTs: 0, quietMs: 250 });
 
-    const tokenDrag = await runCanvasTokenDragScenario(page, cdp, inspector, { trace });
-    const idleOverhead = await runGpuIdleOverheadScenario(page, cdp, inspector, {
-      baseUrl: server.url,
-      idleMs,
-      trace
-    });
+    const cases = {};
+    if (wants("gpu/token-drag")) {
+      cases["gpu/token-drag"] = await runCanvasTokenDragScenario(page, cdp, inspector, { trace });
+    }
+    if (wants("gpu/idle-overhead")) {
+      cases["gpu/idle-overhead"] = await runGpuIdleOverheadScenario(page, cdp, inspector, {
+        baseUrl: server.url,
+        idleMs,
+        trace
+      });
+    }
 
     await context.close();
     return {
       chromium: browser.version(),
       webgl: glInfo,
-      cases: {
-        "gpu/token-drag": tokenDrag,
-        "gpu/idle-overhead": idleOverhead
-      }
+      cases
     };
   } finally {
     if (browser) await browser.close().catch(() => {});

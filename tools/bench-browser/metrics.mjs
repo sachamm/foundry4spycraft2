@@ -475,3 +475,14 @@ export function parseTraceResults(
     }
   };
 }
+
+/** Validate `--case` filter entries against a suite's supported scenario IDs. */
+export function validateCaseFilter(caseFilter, validIds, suiteLabel = "benchmark") {
+  if (!caseFilter || !caseFilter.length) return null;
+  const validSet = new Set(validIds);
+  const unknown = caseFilter.filter(id => !validSet.has(id));
+  if (unknown.length) {
+    throw new Error(`Unknown ${suiteLabel} case ID(s): ${unknown.join(", ")}. Valid: ${validIds.join(", ")}`);
+  }
+  return caseFilter;
+}

@@ -21,12 +21,13 @@ import {
   createCdpSession,
   DEFAULT_VIEWPORT,
   installSc2BenchInPage,
-  launchBenchChromium
+  launchBenchChromium,
+  validateCaseFilter
 } from "./metrics.mjs";
 import { seedBenchmarkWorld } from "./seed-world.mjs";
 import { B1_SCENARIOS, prepareB1Fixtures, runB1Scenario } from "./suites/b1.mjs";
-import { runB2Suite } from "./suites/b2.mjs";
-import { runGpuSuite } from "./suites/gpu.mjs";
+import { B2_CASE_IDS, runB2Suite } from "./suites/b2.mjs";
+import { GPU_CASE_IDS, runGpuSuite } from "./suites/gpu.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");
@@ -381,6 +382,13 @@ async function main() {
       allowAutoDiscover: !(opts.ci || opts.ciUpdate)
     });
   } else {
+    let caseFilter = opts.cases.length ? opts.cases : null;
+    if (opts.mode === "b2") {
+      validateCaseFilter(caseFilter, B2_CASE_IDS, "Mode B2");
+    } else {
+      validateCaseFilter(caseFilter, GPU_CASE_IDS, "GPU");
+    }
+
     const foundryAppPath = discoverFoundryAppPath(opts.foundryApp);
     if (!foundryAppPath && !opts.foundryUrl) {
       throw new Error("Foundry v14 installation not found. Install Foundry VTT or pass --foundry-app=<path>.");
@@ -404,7 +412,6 @@ async function main() {
     const git = readGitState(REPO_ROOT);
 
     if (opts.mode === "b2") {
-      let caseFilter = opts.cases.length ? opts.cases : null;
       if (opts.foundryUrl && !caseFilter) {
         if (!opts.json) {
           console.log("--foundry-url active: skipping b2/world-load and running interactive Scenarios 2-5.");
@@ -443,6 +450,7 @@ async function main() {
         repoRoot: REPO_ROOT,
         foundryAppPath,
         dataDir,
+        caseFilter,
         allowSoftwareWebGL: opts.allowSoftwareWebGL,
         idleMs: opts.idleMs,
         trace: opts.trace

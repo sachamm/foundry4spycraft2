@@ -25,9 +25,18 @@ import {
   runWithTrace,
   TRACE_CATEGORIES_B1,
   trustedClick,
-  trustedType
+  trustedType,
+  validateCaseFilter
 } from "../metrics.mjs";
 import { attachSocketInspector, waitForSettle } from "../socket-inspector.mjs";
+
+export const B2_CASE_IDS = [
+  "b2/world-load",
+  "b2/agent-sheet",
+  "b2/roll-damage",
+  "b2/combat-gc",
+  "b2/compendium-browser"
+];
 
 const hashText = text => createHash("sha256").update(String(text)).digest("hex").slice(0, 24);
 const medianOf = values => (values.length ? summarizeSamples(values).median : 0);
@@ -970,6 +979,7 @@ export async function runB2Suite({
   allowMutation = false
 }) {
   if (!foundryUrl) ensureFoundryLicense({ dataDir, licenseSourcePath });
+  validateCaseFilter(caseFilter, B2_CASE_IDS, "Mode B2");
 
   const wants = id => !caseFilter || caseFilter.includes(id);
   const cases = {};
