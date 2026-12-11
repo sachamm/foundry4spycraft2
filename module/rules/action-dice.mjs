@@ -375,11 +375,12 @@ export const spendOrderOpen = (check, now = Date.now()) =>
  * two minutes, so the order is never stuck: it can then be applied again or taken back.
  */
 export const SPEND_ORDER_CLAIM_MS = 120000;
-const spendOrderStale = (state, now) => !!state?.applying && !(Number(state.at) > now - SPEND_ORDER_CLAIM_MS);
+// Only a claim lapses: an applied or cancelled order is settled for good, whatever else its record still carries.
+const spendOrderStale = (state, now) => state?.phase === "applying" && !(Number(state.at) > now - SPEND_ORDER_CLAIM_MS);
 
 /** The order is being applied right now by a GC's client. */
 export const spendOrderApplying = (check, now = Date.now()) =>
-  !!check?.spendOrderState?.applying && !spendOrderStale(check.spendOrderState, now);
+  check?.spendOrderState?.phase === "applying" && !spendOrderStale(check.spendOrderState, now);
 
 /**
  * The next step of an order against `dc`: "spend" one more die, or "stop" with why. The order stops when the total

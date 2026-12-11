@@ -53,8 +53,13 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
   const token = globalThis.foundry?.utils?.randomID?.() ?? `order-${Date.now()}-${Math.random()}`;
   applying.add(message.id);
   try {
-    await message.update({ "flags.spycraft2.spendOrderState": { applying: token, dc, at: Date.now() } });
-    const ours = () => message.flags.spycraft2.spendOrderState?.applying === token;
+    // Foundry merges an object written over an object, so the state is told apart by `phase`, which every write
+    // sets: keys left over from an earlier phase mean nothing.
+    await message.update({ "flags.spycraft2.spendOrderState": { phase: "applying", token, dc, at: Date.now() } });
+    const ours = () => {
+      const state = message.flags.spycraft2.spendOrderState;
+      return state?.phase === "applying" && state.token === token;
+    };
     if (!ours()) return refuse(loc`This spend order is already being applied.`);
     // Shaken (p.342) adds dice to every boost: those count toward the order too.
     const cost = () => 1 + (shakenRules(actor.actionDiceFundingSystem ?? actor.system ?? {}).extraDice ?? 0);
@@ -102,7 +107,10 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
       // Nothing spent because of something the GC can clear: the order stays waiting for another try.
       if (!spent && (reason === "unknown" || reason === "refused"))
         await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.spendOrderState")]));
-      else await message.update({ "flags.spycraft2.spendOrderState": { dc, spent, reason, at: Date.now() } });
+      else
+        await message.update({
+          "flags.spycraft2.spendOrderState": { phase: "applied", dc, spent, reason, at: Date.now() }
+        });
     }
     ui.notifications?.info?.(
       countNoun(
@@ -124,6 +132,6 @@ export async function withdrawSpendOrder(message) {
   // Also while the GC is applying it: the dice already rolled stand, and no more are spent.
   if (!message?.isAuthor || !(spendOrderOpen(check) || spendOrderApplying(check)))
     return refuse(loc`This roll has no spend order of yours waiting.`);
-  await message.update({ "flags.spycraft2.spendOrderState": { cancelled: true, at: Date.now() } });
+  await message.update({ "flags.spycraft2.spendOrderState": { phase: "cancelled", at: Date.now() } });
   return true;
 }

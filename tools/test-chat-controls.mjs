@@ -1357,6 +1357,19 @@ test("a secret roll's roller can spend action dice on it and mark it done, and s
   assert.equal(other.content, undefined);
 });
 
+// Foundry's update merges an object written over an object; these cards do the same, so a state that relied on
+// being replaced would show here.
+const merging = card => async patch => {
+  for (const [path, value] of Object.entries(patch)) {
+    const key = path.split(".").at(-1).replace(/^-=/, "");
+    const record = card.flags.spycraft2;
+    if (path.includes("-=") || value?.constructor?.name === "ForcedDeletion") delete record[key];
+    else if (value && typeof value === "object" && record[key] && typeof record[key] === "object")
+      Object.assign(record[key], value);
+    else record[key] = value;
+  }
+};
+
 test("a spend-up-to order waits on the card until the GC applies it against the DC, one die at a time", async () => {
   const { spendOrderStep, lastSpendOrder, spendOrderContent } = await import("../module/rules/action-dice.mjs");
   const { applySpendOrder, withdrawSpendOrder } = await import("../module/apps/spend-order.mjs");
@@ -1412,9 +1425,7 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
   globalThis.ui = { notifications: { info: text => notes.push(text), warn: text => notes.push(text) } };
   try {
     const card = message({ effectiveTotal: 10, spendUpTo: 3 });
-    card.update = async patch => {
-      for (const [path, value] of Object.entries(patch)) card.flags.spycraft2[path.split(".").at(-1)] = value;
-    };
+    card.update = merging(card);
     const rolled = [3, 4, 4];
     actor = makeActor({
       system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
@@ -1435,41 +1446,42 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     // Against DC 16: 10 + 3 = 13, + 4 = 17, and it stops there with a die left.
     const result = await applySpendOrder(card, actor, { dc: 16, boostInput: () => ({ calculating: true }) });
     assert.deepEqual(result, { spent: 2, reason: "reached" });
+    // The claim's keys are still on the record after the merge; the order is settled all the same, for good.
+    const {
+      spendOrderOpen: stillOpen,
+      spendOrderApplying,
+      SPEND_ORDER_CLAIM_MS: lapse
+    } = await import("../module/rules/action-dice.mjs");
+    assert.ok(card.flags.spycraft2.spendOrderState.token);
+    assert.equal(spendOrderApplying(card.flags.spycraft2), false);
+    assert.equal(stillOpen(card.flags.spycraft2, Date.now() + lapse + 1), false);
     const boosts = actor.calls.filter(([name]) => name === "boostCheck");
     assert.equal(boosts.length, 2);
     assert.deepEqual(boosts[0][1], { calculating: true, count: 1 }, "the character's usual boost choices are kept");
     assert.equal(card.flags.spycraft2.spendOrderState.spent, 2);
     assert.ok(!labels(card).some(label => /spend order/i.test(label)), "applied once");
     // Taken back while the GC was entering the DC: nothing is spent, and the take-back stands.
-    const late = message({ effectiveTotal: 10, spendUpTo: 2, spendOrderState: { cancelled: true } });
+    const late = message({ effectiveTotal: 10, spendUpTo: 2, spendOrderState: { phase: "cancelled" } });
     const before = actor.calls.length;
     assert.equal(await applySpendOrder(late, actor, { dc: 30 }), false);
     assert.equal(actor.calls.length, before);
-    assert.equal(late.flags.spycraft2.spendOrderState.cancelled, true);
+    assert.equal(late.flags.spycraft2.spendOrderState.phase, "cancelled");
     // Taken back between dice: the die already rolled stands, no more are spent, and the take-back is kept.
     const midway = message({ effectiveTotal: 5, spendUpTo: 3 });
-    midway.update = async patch => {
-      for (const [path, value] of Object.entries(patch)) midway.flags.spycraft2[path.split(".").at(-1)] = value;
-    };
+    midway.update = merging(midway);
     const roller = makeActor({
       system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
       async boostCheck(msg) {
         msg.flags.spycraft2.effectiveTotal += 2;
-        msg.flags.spycraft2.spendOrderState = { cancelled: true };
+        Object.assign(msg.flags.spycraft2.spendOrderState, { phase: "cancelled" });
         return { ok: true };
       }
     });
     assert.deepEqual(await applySpendOrder(midway, roller, { dc: 12 }), { spent: 1, reason: "withdrawn" });
-    assert.deepEqual(midway.flags.spycraft2.spendOrderState, { cancelled: true });
+    assert.equal(midway.flags.spycraft2.spendOrderState.phase, "cancelled");
     // Shaken II adds a die to every boost: an order for 3 then buys one boost, paid with 2 dice.
     const shaken = message({ effectiveTotal: 5, spendUpTo: 3 });
-    shaken.update = async patch => {
-      for (const [path, value] of Object.entries(patch)) {
-        const key = path.split(".").at(-1).replace(/^-=/, "");
-        if (path.includes("-=")) delete shaken.flags.spycraft2[key];
-        else shaken.flags.spycraft2[key] = value;
-      }
-    };
+    shaken.update = merging(shaken);
     let shakenBoosts = 0;
     const strained = makeActor({
       system: {
@@ -1489,14 +1501,7 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     assert.equal(shakenBoosts, 1);
     // A first boost that is refused, or throws, leaves the order waiting for another try, with no claim left behind.
     const refusedCard = message({ effectiveTotal: 5, spendUpTo: 2 });
-    refusedCard.update = async patch => {
-      for (const [path, value] of Object.entries(patch)) {
-        const key = path.split(".").at(-1).replace(/^-=/, "");
-        if (path.includes("-=") || value?.constructor?.name === "ForcedDeletion")
-          delete refusedCard.flags.spycraft2[key];
-        else refusedCard.flags.spycraft2[key] = value;
-      }
-    };
+    refusedCard.update = merging(refusedCard);
     const refusing = makeActor({
       system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
       async boostCheck() {
@@ -1514,9 +1519,7 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     // A second press while the first is still spending finds the order claimed.
     let release;
     const slowCard = message({ id: "slow", effectiveTotal: 5, spendUpTo: 2 });
-    slowCard.update = async patch => {
-      for (const [path, value] of Object.entries(patch)) slowCard.flags.spycraft2[path.split(".").at(-1)] = value;
-    };
+    slowCard.update = merging(slowCard);
     const slow = makeActor({
       system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
       boostCheck: msg =>
@@ -1544,10 +1547,10 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     // A player cannot apply one, and takes back only an order still waiting.
     game.user = { id: "player", isGM: false };
     const other = message({ effectiveTotal: 10, spendUpTo: 2 });
-    other.update = async patch => Object.assign(other.flags.spycraft2, { spendOrderState: Object.values(patch)[0] });
+    other.update = merging(other);
     assert.equal(await applySpendOrder(other, actor, { dc: 12 }), false);
     assert.equal(await withdrawSpendOrder(other), true);
-    assert.equal(other.flags.spycraft2.spendOrderState.cancelled, true);
+    assert.equal(other.flags.spycraft2.spendOrderState.phase, "cancelled");
     assert.equal(await withdrawSpendOrder(other), false);
   } finally {
     game.user = prior.user;
