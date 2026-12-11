@@ -604,6 +604,20 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     assert.equal(actor.system.actionDice.value, start - 2);
     assert.deepEqual(queued.flags.spycraft2.secretBoostRequests, {});
 
+    // A spend that breaks part way may already have paid: the roller is not told that nothing was spent.
+    const broken = crafted({});
+    const boostCheck = actor.boostCheck;
+    actor.boostCheck = async () => {
+      throw new Error("later write failed");
+    };
+    try {
+      assert.equal(await applySecretBoosts(broken), 0);
+    } finally {
+      actor.boostCheck = boostCheck;
+    }
+    assert.deepEqual(whispers.at(-1).whisper, ["player"]);
+    assert.doesNotMatch(whispers.at(-1).content, /No action dice were spent/);
+
     // Only the lead GC's client makes spends.
     game.user = player;
     const other = message();

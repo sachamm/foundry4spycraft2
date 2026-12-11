@@ -80,16 +80,23 @@ async function drain(message, game) {
         !!user &&
         actor?.testUserPermission?.(user, "OWNER") === true &&
         poolsOwnedBy(actor, request.input);
-    let result = null;
+    let result = null,
+      failed = false;
     try {
       const current = message.flags?.spycraft2 ?? {};
       if (mine && !current.resolved && !current.superseded && !hiddenMissSettled(current))
         result = await actor.boostCheck(message, secretBoostInput(request.input));
     } catch {
-      result = null;
+      // A spend that broke part way may already have paid: the roller is not told that nothing was spent.
+      failed = true;
     }
-    if (result) made++;
+    if (result && !failed) made++;
     // Only the card's own roller hears back, and never why: the reason could name the hidden result.
+    else if (failed && roller)
+      await tellRoller(
+        request.userId,
+        loc`Your secret boost hit a problem. Check your action dice with the GC before trying again.`
+      );
     else if (roller) await tellRoller(request.userId, loc`Your secret boost was not made. No action dice were spent.`);
   }
 }

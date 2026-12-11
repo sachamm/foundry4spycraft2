@@ -1233,6 +1233,21 @@ test("a secret roll's roller can spend action dice on it and mark it done, and s
   const [spend] = waiting.children[0].children;
   assert.equal(spend.textContent, "Spend action dice…");
   assert.notEqual(spend.disabled, true);
+  // A secret attack shows the same row before and after the GC records a hit, a miss or a critical failure.
+  const rowFor = patch => {
+    const li = new Element("li");
+    renderCheckControls(message({ checkKind: "attack", ...patch }, { blind: true }), li);
+    return li.children[0]?.children.map(b => b.textContent);
+  };
+  const before = rowFor({});
+  assert.deepEqual(before, ["Spend action dice…", "Done with this roll"]);
+  for (const patch of [
+    { attackResolution: { hit: true, hits: 1 } },
+    { attackResolution: { hit: false } },
+    { criticalFailure: true, successConfirmed: false },
+    { npcDefensePending: true }
+  ])
+    assert.deepEqual(rowFor(patch), before, JSON.stringify(patch));
   // A secret roll no die can change is closed by the GC.
   const fixed = new Element("li");
   renderCheckControls(message({ actionDiceAllowed: false, checkMethod: "take10" }, { blind: true }), fixed);

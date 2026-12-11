@@ -316,6 +316,9 @@ const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
 // A player's boost of a miss settled against a hidden Defense is over (p.61); the GC may still correct the card.
 /** A player looking at their own secret roll: only its spend and done controls, and nothing that names its result. */
 const secretView = ({ message, user }) => !!message?.blind && !(user ?? globalThis.game?.user)?.isGM;
+// What a secret roll's roller may do is judged only on what they can see: the card is theirs and not yet narrated or
+// replaced. Nothing that follows from the hidden result (a hit, a miss, an error, a defense) may change it.
+const secretOpen = ctx => ownsResult(ctx) && !ctx.check.resolved && !ctx.check.superseded;
 const boostEnded = ({ check, user }) => hiddenMissSettled(check) && !(user ?? globalThis.game?.user)?.isGM;
 // An attack whose damage has started is fixed (its result can no longer change), so it offers no boost either.
 const attackDamageStarted = ({ actor, check, message }) =>
@@ -353,7 +356,7 @@ core("boostControl", 9140, ctx => {
   const { message, actor } = ctx;
   // On a secret roll the spend is a request the GC's client makes: offered whatever the hidden result is.
   if (secretView(ctx))
-    return open(ctx) && actor?.type === "agent" && ctx.check.actionDiceAllowed !== false
+    return secretOpen(ctx) && actor?.type === "agent" && ctx.check.actionDiceAllowed !== false
       ? card(loc`Spend action dice…`, () => actor.boostCheck(message))
       : null;
   if (open(ctx) && actor?.type === "agent" && boostEnded(ctx))
@@ -447,7 +450,25 @@ const coverReviewOpen = check => {
   }
 };
 
+/** The roller's mark that this result can be narrated, or its undo. */
+function happyControl(ctx) {
+  const happy = markedHappy(ctx.check);
+  return [
+    {
+      label: happy ? loc`Not done yet` : loc`Done with this roll`,
+      labelKey: happy ? "SPYCRAFT.RollControl.notHappy" : "SPYCRAFT.RollControl.happy",
+      run: () => ctx.actor.markCheckHappy(ctx.message, !happy),
+      placement: "card",
+      emphasis: "quiet",
+      hint: happy
+        ? loc`Take back the mark: the GC sees this roll as still in play`
+        : loc`Tell the GC this result can be narrated; you can still spend action dice until they do`
+    }
+  ];
+}
+
 core("finishControl", 9180, ctx => {
+  if (secretView(ctx)) return secretOpen(ctx) && narratedCard(ctx.check) ? happyControl(ctx) : null;
   // A damage card waiting on the cover review is not closed from here: closing it would skip that step.
   if (
     !ownsResult(ctx) ||
@@ -458,23 +479,7 @@ core("finishControl", 9180, ctx => {
     coverReviewOpen(ctx.check)
   )
     return null;
-  if (narratedCard(ctx.check) && !ctx.user?.isGM) {
-    const happy = markedHappy(ctx.check);
-    return [
-      {
-        label: happy ? loc`Not done yet` : loc`Done with this roll`,
-        labelKey: happy ? "SPYCRAFT.RollControl.notHappy" : "SPYCRAFT.RollControl.happy",
-        run: () => ctx.actor.markCheckHappy(ctx.message, !happy),
-        placement: "card",
-        emphasis: "quiet",
-        hint: happy
-          ? loc`Take back the mark: the GC sees this roll as still in play`
-          : loc`Tell the GC this result can be narrated; you can still spend action dice until they do`
-      }
-    ];
-  }
-  // Any other secret roll is closed by the GC, who sees it.
-  if (secretView(ctx)) return null;
+  if (narratedCard(ctx.check) && !ctx.user?.isGM) return happyControl(ctx);
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
   // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.
