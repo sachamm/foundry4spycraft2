@@ -1521,6 +1521,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ...[
           "dashboard",
           "identities",
+          "reference",
           "reference-abilities",
           "reference-combat",
           "combat-attacks",

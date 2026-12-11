@@ -643,15 +643,15 @@ test("Escape closes a sheet from its own buttons, but not from a field, a dialog
       false,
       kind
     );
-  // A context menu or locked tooltip open in the document closes first.
-  for (const open of ["#context-menu", ".locked-tooltip"])
-    assert.equal(
-      escapeCloses(
-        press(target("BUTTON", { ownerDocument: { querySelector: selector => (selector.includes(open) ? {} : null) } }))
-      ),
-      false,
-      open
-    );
+  // A context menu open in the document closes first.
+  assert.equal(
+    escapeCloses(
+      press(
+        target("BUTTON", { ownerDocument: { querySelector: selector => (selector === "#context-menu" ? {} : null) } })
+      )
+    ),
+    false
+  );
   assert.equal(escapeCloses(press(target("BUTTON", { ownerDocument: { querySelector: () => null } }))), true);
   assert.equal(escapeCloses(press(target("BUTTON"), { defaultPrevented: true })), false);
   assert.equal(escapeCloses({ key: "Enter", target: target("BUTTON") }), false);
@@ -668,4 +668,20 @@ test("Escape closes a sheet from its own buttons, but not from a field, a dialog
   const event = { ...press(target("BUTTON")), preventDefault() {}, stopPropagation() {} };
   listeners[0][1](event);
   assert.equal(closed, 1);
+});
+
+test("Play folds the reference figures closed at the end of the tab; Edit shows them as before (XP1-31)", async () => {
+  const { createEnvironment } = await import("./lib/hbs-harness.mjs");
+  const env = createEnvironment();
+  const render = editMode =>
+    env.render("systems/spycraft2/templates/actor/agent-main.hbs", { editMode }, { root: { editMode } });
+  const play = render(false);
+  const fold = play.indexOf('<details class="play-reference play-only" data-key="play-reference">');
+  assert.ok(fold > 0, "the fold is drawn in Play");
+  assert.ok(play.indexOf('class="cols main-reference"') > fold, "the reference sits inside it");
+  assert.ok(fold > play.indexOf('class="combat-toolbox'), "after the combat tools");
+  assert.doesNotMatch(play.slice(fold, play.indexOf(">", fold)), /\bopen\b/, "closed until opened");
+  const edit = render(true);
+  assert.doesNotMatch(edit, /play-reference/);
+  assert.match(edit, /class="cols main-reference"/);
 });

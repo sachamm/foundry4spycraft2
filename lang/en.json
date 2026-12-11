@@ -229,6 +229,8 @@
    "AnimalActionReview": "Animal actions depend on Intelligence and granted gear (p.445); review with the GC. Equipment and extra opponents are unavailable while grappling."
   },
   "Play": {
+   "Reference": "Reference",
+   "ReferenceHint": "Thresholds, Knowledge and Request checks, carrying, origin and class abilities",
    "TrainedSkills": "Trained and pinned skills",
    "NoTrainedSkills": "No trained skills yet. Any skill can be rolled from the Skills tab.",
    "AbilitiesInPlay": "Abilities in play",
