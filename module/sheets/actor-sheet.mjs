@@ -2330,6 +2330,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // A blank level-1 INT field falls back to the sheet's own score; show that value as the field's placeholder.
     const startingInt = sys.skillPoints?.[0]?.intelligenceModifier;
     context.startingIntPlaceholder = Number.isFinite(startingInt) ? String(startingInt) : "";
+    // The rarely needed Dossier fields open by themselves once one of them holds a value (NP1-12).
+    context.correctionsSet =
+      (sys.relinquishedInterests ?? 0) > 0 ||
+      !!sys.crossroadsTitle ||
+      Number.isFinite(sys.startingIntelligenceModifier);
     context.forteSkills = {
       cultures: loc`Cultures`,
       drive: loc`Drive`,

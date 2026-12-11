@@ -62,6 +62,30 @@ test("forte fields retain usable width in a narrow Training column and contact g
   await expect(page.getByRole("combobox", { name: "Contact grade" })).toBeVisible();
 });
 
+test("the Dossier folds its rare and GC-ruled fields, opening the fold once one holds a value (NP1-12)", async ({
+  page
+}) => {
+  const render = correctionsSet =>
+    createEnvironment().render("systems/spycraft2/templates/actor/agent-training.hbs", {
+      editMode: true,
+      system: { relinquishedInterests: correctionsSet ? 1 : 0, skillFortes: [], contacts: [] },
+      correctionsSet
+    });
+  for (const set of [false, true]) {
+    await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent edit-mode">${render(set)}</div>`);
+    const fold = page.locator("details.sc2-corrections");
+    await expect(fold).toHaveCount(1);
+    expect(await fold.evaluate(el => el.open)).toBe(set);
+    // All three rare fields sit inside it, none outside.
+    for (const name of [
+      "system.relinquishedInterests",
+      "system.crossroadsTitle",
+      "system.startingIntelligenceModifier"
+    ])
+      expect(await page.locator(`[name="${name}"]`).evaluate(el => !!el.closest("details.sc2-corrections"))).toBe(true);
+  }
+});
+
 test("compact Play keeps its turn pane beside a scrolling rail", async ({ page }) => {
   await page.setContent(`<style>${css}*{box-sizing:border-box}.application{width:640px;height:650px;display:flex;flex-direction:column}.window-content{flex:1;min-height:0}.window-header{height:40px}</style>
     <div class="application spycraft2 sheet agent play-mode"><header class="window-header">Agent</header><form class="window-content">
