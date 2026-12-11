@@ -16,7 +16,7 @@ export function preferredInitiativeRoll(first, { validate = () => {}, actorUuid 
       await second.evaluate(options);
       validate();
       const rolls = [first, second];
-      if (rolls.some(r => !Number.isFinite(r.total))) throw new Refusal(loc`Review the Initiative roll results.`);
+      if (rolls.some(r => !Number.isFinite(r.total))) throw new Error(loc`Review the Initiative roll results.`);
       // The higher result starts selected, and closing the dialog keeps it: a higher Count is almost always wanted.
       const best = rolls[1].total > rolls[0].total ? 1 : 0;
       const input = await formDialog({
@@ -58,7 +58,7 @@ export function preferredInitiativeRoll(first, { validate = () => {}, actorUuid 
       if (key === "evaluate") return evaluate;
       if (key === "evaluateSync")
         return () => {
-          throw new Refusal(
+          throw new Error(
             loc`Lightning Reflexes Initiative requires asynchronous rolling and a preferred-result choice.`
           );
         };

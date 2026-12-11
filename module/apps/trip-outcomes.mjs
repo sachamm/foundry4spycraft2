@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { reconcilePowerStanceInitiative } from "./power-stance.mjs";
@@ -32,7 +33,7 @@ function participants(actor, a, d) {
     d?.flags?.spycraft2?.actorUuid !== opponent.uuid ||
     ![a, d].every(m => visible(m) && game.messages.get(m.id) === m)
   )
-    throw Error(loc`An owner of both Trip participants must choose their visible logged checks.`);
+    throw new Refusal(loc`An owner of both Trip participants must choose their visible logged checks.`);
   return opponent;
 }
 function savedOutcome(a, d) {
@@ -48,7 +49,9 @@ function savedOutcome(a, d) {
       r.defenderMessage !== d.uuid ||
       stable(r.sourceEvidence) !== stable(evidence(a, d))
     )
-      throw Error(loc`This Trip card is already bound to another pair or changed evidence; ask the GC to review.`);
+      throw new Refusal(
+        loc`This Trip card is already bound to another pair or changed evidence; ask the GC to review.`
+      );
   for (const r of rows) {
     const plan = tripOutcomePlan(a.flags.spycraft2, d.flags.spycraft2, {
       attackerUuid: a.flags.spycraft2.actorUuid,
@@ -65,7 +68,7 @@ function savedOutcome(a, d) {
       typeof r.operationId !== "string" ||
       !r.operationId
     )
-      throw Error(loc`The saved Trip outcome fields are malformed; ask the GC to review.`);
+      throw new Refusal(loc`The saved Trip outcome fields are malformed; ask the GC to review.`);
   }
   const core = r => {
     const c = { ...r };
@@ -73,7 +76,7 @@ function savedOutcome(a, d) {
     return c;
   };
   if (rows.length === 2 && stable(core(x)) !== stable(core(y)))
-    throw Error(loc`The saved Trip pair has conflicting outcome records.`);
+    throw new Refusal(loc`The saved Trip pair has conflicting outcome records.`);
   return rows.find(r => r.state === "applied") ?? rows[0];
 }
 async function finishSprawledExit(actor) {
@@ -83,7 +86,7 @@ async function finishSprawledExit(actor) {
 }
 async function stamp(a, d, prepared, result = {}) {
   if (stable(prepared.sourceEvidence) !== stable(evidence(a, d)))
-    throw Error(loc`Trip cards changed during settlement; retain the condition for GC review.`);
+    throw new Refusal(loc`Trip cards changed during settlement; retain the condition for GC review.`);
   const final = { ...prepared, ...result, state: "applied" };
   for (const m of [a, d]) await m.update({ "flags.spycraft2.tripSettlement": final });
   return final;
@@ -100,7 +103,8 @@ export function settleTripOutcome(actor, a, d, input = {}) {
 async function settleTripOutcomeWork(actor, a, d, input = {}) {
   const opponent = participants(actor, a, d);
   if (a.flags.spycraft2.tripAttack?.version === 2) validateCounterTripReceipt(actor, a);
-  if (input.opposedConfirmed !== true) throw Error(loc`Confirm these checks belong to the same ordinary opposed Trip.`);
+  if (input.opposedConfirmed !== true)
+    throw new Refusal(loc`Confirm these checks belong to the same ordinary opposed Trip.`);
   return queueResources(
     [actor, opponent],
     async () => {
@@ -115,7 +119,7 @@ async function settleTripOutcomeWork(actor, a, d, input = {}) {
             e => e.flags?.spycraft2?.conditionOperation === saved.operationId && e.statuses.has(saved.condition)
           );
         if (saved.condition && !saved.wasCondition && !effect)
-          throw Error(
+          throw new Refusal(
             loc`The interrupted Trip condition needs explicit GC review; it may already have ended. Do not refresh it automatically.`
           );
         if (saved.condition === "sprawled") await finishSprawledExit(t);
@@ -173,7 +177,8 @@ export async function reviewTripOutcome(actor, a, d, { confirmed = false, resolu
       participants(actor, a, d);
       if (a.flags.spycraft2.tripAttack?.version === 2) validateCounterTripReceipt(actor, a);
       const saved = savedOutcome(a, d);
-      if (!saved || saved.state !== "prepared") throw Error(loc`Choose a matching interrupted prepared Trip pair.`);
+      if (!saved || saved.state !== "prepared")
+        throw new Refusal(loc`Choose a matching interrupted prepared Trip pair.`);
       const t = saved.conditionActorUuid === actor.uuid ? actor : opponent;
       let effect = { changed: false };
       if (resolution === "applyPending" && saved.condition)
@@ -271,15 +276,15 @@ registerRelay("settleTrip", {
       opponent = a?.flags?.spycraft2?.tripAttack?.opponentUuid
         ? await fromUuid(a.flags.spycraft2.tripAttack.opponentUuid)
         : null;
-    if (!actor || !a) throw new Error(loc`The Trip checks are no longer there.`);
+    if (!actor || !a) throw new Refusal(loc`The Trip checks are no longer there.`);
     if (!actor.testUserPermission(user, "OWNER"))
-      throw new Error(loc`That player does not own the tripping character.`);
+      throw new Refusal(loc`That player does not own the tripping character.`);
     const esc = foundry.utils.escapeHTML;
     return loc`${esc(user.name)} asks to settle ${esc(characterName(actor))}'s Trip against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
   },
   async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed }) {
     const actor = actorUuid ? await fromUuid(actorUuid) : null;
-    if (!actor) throw new Error(loc`The Trip checks are no longer there.`);
+    if (!actor) throw new Refusal(loc`The Trip checks are no longer there.`);
     await settleTripOutcome(actor, await fromUuid(actingMessage), await fromUuid(defendingMessage), {
       opposedConfirmed: opposedConfirmed === true
     });
@@ -297,7 +302,7 @@ export function tripFinalSource(actor, message) {
     a?.flags?.spycraft2?.actorUuid !== actor.uuid ||
     ![a, d].every(m => visible(m) && game.messages.get(m.id) === m)
   )
-    throw Error(loc`Choose your visible critical Trip pair.`);
+    throw new Refusal(loc`Choose your visible critical Trip pair.`);
   const saved = savedOutcome(a, d);
   if (
     saved?.state !== "applied" ||
@@ -306,7 +311,7 @@ export function tripFinalSource(actor, message) {
     saved.attackerUuid !== actor.uuid ||
     saved.finalAttackPenalty !== 4
   )
-    throw Error(loc`Settle the winning critical Trip before taking its final attack.`);
+    throw new Refusal(loc`Settle the winning critical Trip before taking its final attack.`);
   return { acting: a, defending: d, settlement: saved };
 }
 
@@ -317,7 +322,7 @@ export function counterTripSource(actor, defending) {
     defending?.flags?.spycraft2?.actorUuid !== actor.uuid ||
     ![acting, defending].every(m => visible(m) && game.messages.get(m.id) === m)
   )
-    throw Error(loc`Choose your visible settled critical Trip defense.`);
+    throw new Refusal(loc`Choose your visible settled critical Trip defense.`);
   const saved = savedOutcome(acting, defending);
   if (
     saved?.state !== "applied" ||
@@ -326,7 +331,7 @@ export function counterTripSource(actor, defending) {
     saved.counterTripDepth !== 0 ||
     saved.defenderUuid !== actor.uuid
   )
-    throw Error(
+    throw new Refusal(
       loc`Only the original critical defender win earns a free counter-Trip; the second Trip never grants a third.`
     );
   return { acting, defending, settlement: saved };

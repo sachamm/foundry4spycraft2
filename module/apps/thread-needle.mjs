@@ -4,7 +4,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../rules/outcomes.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { loc } from "../i18n.mjs";
-import { decline } from "../error-notices.mjs";
+import { decline, Refusal } from "../error-notices.mjs";
 import { stable } from "../rules/equal.mjs";
 const active = new Set();
 const messages = () => [...(game.messages ?? [])],
@@ -26,7 +26,7 @@ export function threadNeedleSource(actor, input) {
     !target?.isOwner ||
     target === actor
   )
-    throw Error(loc`An owner of both Thread the Needle participants must review this hold.`);
+    throw new Refusal(loc`An owner of both Thread the Needle participants must review this hold.`);
   const chain = [],
     seen = new Set();
   let current = attack;
@@ -41,12 +41,12 @@ export function threadNeedleSource(actor, input) {
       stable(f.attackContext?.meleeTrick) !== stable(facts.trick) ||
       (f.attackContext?.targetActorUuid || f.attackContext?.characterTarget?.actorUuid) !== target.uuid
     )
-      throw Error(loc`The original Thread the Needle source or participants changed.`);
+      throw new Refusal(loc`The original Thread the Needle source or participants changed.`);
     chain.push({ uuid: current.uuid, evidence: JSON.parse(rollEvidence(f)) });
     if (!f.rerollOf) break;
     const previous = message(f.rerollOf);
     if (previous?.flags?.spycraft2?.superseded !== current.uuid)
-      throw Error(loc`Use only the actually adopted original Thread the Needle replacement.`);
+      throw new Refusal(loc`Use only the actually adopted original Thread the Needle replacement.`);
     current = previous;
   }
   if (!current || current.flags.spycraft2.rerollOf || chain.length !== seen.size)
@@ -79,7 +79,7 @@ function saved(src) {
     (r.state === "active" && !r.effectId) ||
     (r.state === "ended" && !["release", "movedBeyond", "escape", "gcAlreadyEnded"].includes(r.end?.reason))
   )
-    throw Error(loc`Review the saved Thread the Needle hold and its original hit.`);
+    throw new Refusal(loc`Review the saved Thread the Needle hold and its original hit.`);
   return r;
 }
 function ownedEffects(src, r) {
@@ -97,10 +97,10 @@ function ownedEffects(src, r) {
       !e.statuses.has("held") ||
       (e.changes ?? []).length
     )
-      throw Error(loc`Review the modified Thread the Needle effect before changing it.`);
+      throw new Refusal(loc`Review the modified Thread the Needle effect before changing it.`);
   }
   if (rows.length > 1 || (r.state === "active" && rows.length && rows[0].id !== r.effectId))
-    throw Error(loc`Review duplicate or changed Thread the Needle effect sources.`);
+    throw new Refusal(loc`Review duplicate or changed Thread the Needle effect sources.`);
   return rows;
 }
 async function stamp(src, row) {
@@ -110,9 +110,9 @@ async function stamp(src, row) {
       (previous.operationId !== row.operationId || (previous.state === "ended" && stable(previous) !== stable(row)))) ||
     (!previous && row.state !== "prepared")
   )
-    throw Error(loc`The original Thread the Needle hold history changed during its outcome.`);
+    throw new Refusal(loc`The original Thread the Needle hold history changed during its outcome.`);
   if (stable(threadNeedleSource(src.actor, src.attack).proof) !== stable(src.proof))
-    throw Error(loc`The Thread the Needle source changed during its outcome.`);
+    throw new Refusal(loc`The Thread the Needle source changed during its outcome.`);
   await src.root.update({ "flags.spycraft2.threadNeedleHold": row });
   return row;
 }
@@ -139,7 +139,7 @@ async function createHold(src, r) {
     }
   ]);
   if (!e || !ownedEffects(src, r).some(x => x.id === e.id) || e.disabled || !src.target.statuses.has("held"))
-    throw Error(loc`Review the interrupted Thread the Needle effect; do not apply another hold.`);
+    throw new Refusal(loc`Review the interrupted Thread the Needle effect; do not apply another hold.`);
   return e;
 }
 export async function applyThreadNeedle(actor, input) {
@@ -151,7 +151,8 @@ export async function applyThreadNeedle(actor, input) {
       active.add(key);
       try {
         const src = threadNeedleSource(actor, input);
-        if (stable(src.proof) !== stable(before.proof)) throw Error(loc`The original hold hit or target changed.`);
+        if (stable(src.proof) !== stable(before.proof))
+          throw new Refusal(loc`The original hold hit or target changed.`);
         const r = saved(src);
         if (r?.state === "ended") return r;
         if (r?.state === "active") {
@@ -161,7 +162,7 @@ export async function applyThreadNeedle(actor, input) {
         if (r) {
           const e = ownedEffects(src, r)[0];
           if (!e || e.disabled)
-            throw Error(
+            throw new Refusal(
               loc`The interrupted hold may have already ended; owning-GC review is required before any reapplication.`
             );
           return await stamp(src, { ...r, state: "active", effectId: e.id, recovered: true });
@@ -220,7 +221,7 @@ function completedEscape(src, r, end) {
       e => e.flags?.spycraft2?.threadNeedleHold?.operationId === r.operationId && e.statuses?.has("held")
     )
   )
-    throw Error(loc`Finish this target’s opposed grapple escape and its required move before closing this hold.`);
+    throw new Refusal(loc`Finish this target’s opposed grapple escape and its required move before closing this hold.`);
   return { ...end, escapeEvidence: rollEvidence(c) };
 }
 export async function endThreadNeedle(actor, input, options = {}) {
@@ -230,9 +231,9 @@ export async function endThreadNeedle(actor, input, options = {}) {
     async () => {
       const src = threadNeedleSource(actor, input),
         r = saved(src);
-      if (!r) throw Error(loc`Apply or review this hold first.`);
+      if (!r) throw new Refusal(loc`Apply or review this hold first.`);
       if (r.state === "ended") return r;
-      if (r.state !== "active") throw Error(loc`The interrupted hold needs owning-GC review first.`);
+      if (r.state !== "active") throw new Refusal(loc`The interrupted hold needs owning-GC review first.`);
       let end = threadNeedleEndPlan(options);
       if (end.reason === "escape") end = completedEscape(src, r, end);
       else {
@@ -249,22 +250,23 @@ export async function reviewThreadNeedle(actor, input, { resolution } = {}) {
     throw Error(loc`The owning GC must review whether the interrupted hold is still pending or already ended.`);
   const before = threadNeedleSource(actor, input);
   if (active.has(actor.uuid + ":" + before.root.uuid))
-    throw Error(loc`This client is still applying the original Thread the Needle hold.`);
+    throw new Refusal(loc`This client is still applying the original Thread the Needle hold.`);
   return queueResources(
     [actor, before.target],
     async () => {
       const src = threadNeedleSource(actor, input),
         r = saved(src);
-      if (!r) throw Error(loc`Choose the original logged hold.`);
+      if (!r) throw new Refusal(loc`Choose the original logged hold.`);
       if (r.state === "ended") return r;
       const e = ownedEffects(src, r)[0];
       if (resolution === "alreadyEnded") {
-        if (e) throw Error(loc`End or separately correct the source effect before recording it as already ended.`);
+        if (e)
+          throw new Refusal(loc`End or separately correct the source effect before recording it as already ended.`);
         return stamp(src, { ...r, state: "ended", gcReviewed: true, end: { reason: "gcAlreadyEnded" } });
       }
-      if (r.state !== "prepared") throw Error(loc`A previously active hold cannot be refreshed after it ended.`);
+      if (r.state !== "prepared") throw new Refusal(loc`A previously active hold cannot be refreshed after it ended.`);
       const effect = e ?? (await createHold(src, r));
-      if (effect.disabled) throw Error(loc`The old hold effect is inactive; review it separately.`);
+      if (effect.disabled) throw new Refusal(loc`The old hold effect is inactive; review it separately.`);
       return stamp(src, { ...r, state: "active", effectId: effect.id, gcReviewed: true });
     },
     { messages: [before.attack, before.root] }

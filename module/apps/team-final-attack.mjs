@@ -1,4 +1,5 @@
 /** Fire-Team Supremacy’s free final attack from the Main tab (see module/rules/team-feats.mjs). */
+import { Refusal } from "../error-notices.mjs";
 import { limitedFinalAttack, finalAttackOptions, finalWeaponReady } from "./final-attack.mjs";
 import { fireTeamSupremacyPlan } from "../rules/team-feats.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
@@ -22,7 +23,7 @@ export async function takeFireTeamSupremacy(actor, options = {}) {
   }
   const opts = finalAttackOptions(input),
     item = actor.items.get(input.weaponId);
-  if (!finalWeaponReady(item)) throw new Error(loc`Choose an owned readied weapon for the final attack.`);
+  if (!finalWeaponReady(item)) throw new Refusal(loc`Choose an owned readied weapon for the final attack.`);
   const plan = () => fireTeamSupremacyPlan(actor.system, expertiseCombatContext(actor)),
     original = plan(),
     preview = actor.weaponAttack(item, opts);
