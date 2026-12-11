@@ -285,7 +285,13 @@ test("an attack's time comes from what was declared: fire actions, Pummel and un
 
 test("Begin combat names whoever has no Initiative and can roll for NPCs first", async () => {
   const { unrolledCombatants, confirmInitiativeBeforeStart } = await import("../module/apps/gc/combat.mjs");
-  const pc = { id: "pc", name: "Vector", hasPlayerOwner: true, initiative: null, players: [{ id: "u1" }] };
+  const pc = {
+    id: "pc",
+    name: "Vector",
+    hasPlayerOwner: true,
+    initiative: null,
+    players: [{ id: "u1", active: true }]
+  };
   const npc = { id: "npc", name: "Guard", hasPlayerOwner: false, initiative: null };
   const down = { id: "down", name: "Thug", isDefeated: true, initiative: null };
   const rolled = { id: "r", name: "Inez", hasPlayerOwner: true, initiative: 18 };
@@ -313,7 +319,8 @@ test("Begin combat names whoever has no Initiative and can roll for NPCs first",
   assert.match(asks[0].content, /Vector, Guard/);
   assert.equal(npc.initiative, 12);
   assert.deepEqual(whispers[0].whisper, ["u1"]);
-  assert.equal(asks[0].buttons[0].label, "Roll for Guard (no player)");
+  assert.equal(asks[0].buttons[0].label, "Roll for Guard");
+  assert.match(asks[0].content, /No player here to roll for: Guard\./);
   assert.equal(asks.length, 2, "with players still to roll the GC is asked again after the roll");
   assert.equal(await confirmInitiativeBeforeStart(combat), false);
   assert.equal(
@@ -324,6 +331,19 @@ test("Begin combat names whoever has no Initiative and can roll for NPCs first",
   assert.equal(asked.buttons.find(button => button.default).action, "remind");
   pc.initiative = 15;
   assert.equal(await confirmInitiativeBeforeStart(combat), true, "nothing to ask once everyone has rolled");
+  // An agent whose player is not connected is rolled for by the GC too (UX4-06).
+  const away = {
+    id: "away",
+    name: "Latch",
+    hasPlayerOwner: true,
+    initiative: null,
+    players: [{ id: "u2", active: false }]
+  };
+  combat.combatants.push(away);
+  asks.length = 0;
+  assert.equal(await confirmInitiativeBeforeStart(combat), true);
+  assert.equal(asks[0].buttons[0].label, "Roll for Latch");
+  assert.equal(away.initiative, 12);
 });
 
 test("cover chosen at Resolve raises the Defense and a miss it alone caused hits the cover", async () => {
