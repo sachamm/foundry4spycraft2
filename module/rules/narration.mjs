@@ -3,6 +3,9 @@ import { loc } from "../i18n.mjs";
 import { automaticSkillSuccessSources } from "./class-checks.mjs";
 import { spendOrderOpen } from "./action-dice.mjs";
 
+/** A standing spend order not yet settled: still waiting for the DC, or being applied by the GC now. */
+const spendOrderWaiting = check => spendOrderOpen(check) || !!check?.spendOrderState?.applying;
+
 /**
  * A plain skill check or attack stays open until the GC narrates its outcome (p.61: action dice can be spent on it
  * until then). The roller marks it as done instead of closing it. Cards with a step of their own after closing (gear
@@ -281,7 +284,7 @@ export function openRolls(
       what: plainText(check.baseFlavor) || (check.checkKind === "attack" ? loc`Attack` : loc`Skill check`),
       blind: !!message.blind,
       happy: markedHappy(check),
-      waiting: secretBoostRequests(check).length > 0 || spendOrderOpen(check),
+      waiting: secretBoostRequests(check).length > 0 || spendOrderWaiting(check),
       critical: criticalAsked(check),
       ready: narrateReady(check, actorOf(check.actorUuid))
     });

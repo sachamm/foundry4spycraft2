@@ -420,4 +420,11 @@ rollPipeline.register({
     return spendUpTo === given ? null : { spendUpTo };
   }
 });
-rollPipeline.register({ id: "spendOrderRecord", kinds: ["skill"], order: 9607, record: ["spendUpTo"] });
+rollPipeline.register({
+  id: "spendOrderRecord",
+  kinds: ["skill"],
+  order: 9607,
+  record: ["spendUpTo"],
+  // A reroll starts without an order: the first card's may have been taken back or spent already.
+  flags: ({ options }) => (options?.rerollOf ? { spendUpTo: null } : null)
+});

@@ -7,6 +7,8 @@
 import { spendOrderLimit, spendOrderOpen, spendOrderStep } from "../rules/action-dice.mjs";
 import { errorDecisionOpen } from "../rules/narration.mjs";
 import { refuse } from "../error-notices.mjs";
+import { shakenRules } from "../rules/shaken.mjs";
+import { deletionEntry } from "../rules/record-patch.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 
@@ -15,6 +17,7 @@ const REASONS = {
   used: () => loc`the order was used up`,
   "out of reach": () => loc`the dice left could not reach the DC`,
   withdrawn: () => loc`the roller took the order back`,
+  closed: () => loc`the card was narrated or replaced`,
   refused: () => loc`a spend was refused`,
   unknown: () => loc`the total or DC is unknown`
 };
@@ -41,48 +44,72 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
     dc = Number(input.dc);
   }
   if (!Number.isFinite(dc)) return refuse(loc`Enter the DC to apply the spend order against.`);
-  let spent = 0,
-    reason;
-  for (;;) {
-    const current = message.flags.spycraft2;
-    // The roller may take the order back while the DC is being asked for or between dice: nothing more is spent.
-    if (!spendOrderOpen(current)) {
-      if (!spent) return refuse(loc`The roller took this spend order back.`);
-      reason = "withdrawn";
-      break;
+  // The DC dialog may have stayed open a while: the order and the error decision are judged again now.
+  if (!spendOrderOpen(message.flags.spycraft2)) return refuse(loc`The roller took this spend order back.`);
+  if (errorDecisionOpen(message.flags.spycraft2)) return refuse(loc`Settle the opponents' error decision first.`);
+  // One application at a time: a second press, here or on another GC's client, finds the order claimed.
+  if (applying.has(message.id)) return refuse(loc`This spend order is already being applied.`);
+  const token = globalThis.foundry?.utils?.randomID?.() ?? `order-${Date.now()}-${Math.random()}`;
+  applying.add(message.id);
+  try {
+    await message.update({ "flags.spycraft2.spendOrderState": { applying: token, dc, at: Date.now() } });
+    const ours = () => message.flags.spycraft2.spendOrderState?.applying === token;
+    if (!ours()) return refuse(loc`This spend order is already being applied.`);
+    // Shaken (p.342) adds dice to every boost: those count toward the order too.
+    const cost = () => 1 + (shakenRules(actor.actionDiceFundingSystem ?? actor.system ?? {}).extraDice ?? 0);
+    let spent = 0,
+      reason;
+    for (;;) {
+      const current = message.flags.spycraft2;
+      // Taken back between dice, or the card narrated or replaced meanwhile: nothing more is spent.
+      if (!ours()) {
+        reason = "withdrawn";
+        break;
+      }
+      if (current.resolved || current.superseded) {
+        reason = "closed";
+        break;
+      }
+      const each = cost();
+      const next = spendOrderStep({
+        total: current.effectiveTotal,
+        dc,
+        spent: 0,
+        limit: Math.floor((limit - spent) / each),
+        die: actor.system?.actionDice?.die,
+        available: Math.floor((Number(actor.system?.actionDice?.value) || 0) / each)
+      });
+      if (next.step === "stop") {
+        reason = next.reason;
+        break;
+      }
+      // The same choices a pressed boost makes for this character (a Schemer's Calculating, the opening round).
+      const result = await actor.boostCheck(message, { ...boostInput(), count: 1 });
+      if (!result || result.requested) {
+        reason = "refused";
+        break;
+      }
+      spent += each;
     }
-    const next = spendOrderStep({
-      total: current.effectiveTotal,
-      dc,
-      spent,
-      limit,
-      die: actor.system?.actionDice?.die,
-      available: actor.system?.actionDice?.value
-    });
-    if (next.step === "stop") {
-      reason = next.reason;
-      break;
+    if (ours()) {
+      // Nothing spent because of something the GC can clear: the order stays waiting for another try.
+      if (!spent && (reason === "unknown" || reason === "refused"))
+        await message.update(Object.fromEntries([deletionEntry("flags.spycraft2.spendOrderState")]));
+      else await message.update({ "flags.spycraft2.spendOrderState": { dc, spent, reason, at: Date.now() } });
     }
-    // The same choices a pressed boost makes for this character (a Schemer's Calculating, the opening round).
-    const result = await actor.boostCheck(message, { ...boostInput(), count: 1 });
-    if (!result || result.requested) {
-      reason = "refused";
-      break;
-    }
-    spent++;
+    ui.notifications?.info?.(
+      countNoun(
+        spent,
+        loc`Spend order: 1 action die spent; ${REASONS[reason]()}.`,
+        loc`Spend order: ${spent} action dice spent; ${REASONS[reason]()}.`
+      )
+    );
+    return { spent, reason };
+  } finally {
+    applying.delete(message.id);
   }
-  // A take-back that landed during the last die stays recorded as the roller's.
-  if (!message.flags.spycraft2.spendOrderState)
-    await message.update({ "flags.spycraft2.spendOrderState": { dc, spent, reason, at: Date.now() } });
-  ui.notifications?.info?.(
-    countNoun(
-      spent,
-      loc`Spend order: 1 action die spent; ${REASONS[reason]()}.`,
-      loc`Spend order: ${spent} action dice spent; ${REASONS[reason]()}.`
-    )
-  );
-  return { spent, reason };
 }
+const applying = new Set();
 
 /** The roller takes their order back before the GC applies it. */
 export async function withdrawSpendOrder(message) {

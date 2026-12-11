@@ -1401,6 +1401,9 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
       .spendUpTo,
     3
   );
+  // The order is recorded on the card; a reroll starts without one, whatever the first card carried.
+  assert.equal(rollPipeline.flags({ checkKind: "skill", options: { spendUpTo: 2 } }).spendUpTo, 2);
+  assert.equal(rollPipeline.flags({ checkKind: "skill", options: { spendUpTo: 2, rerollOf: "m" } }).spendUpTo, null);
   const untouched = { check: "x" };
   assert.equal(rollPipeline.read({ dialog: "skill", actor: { system: {} } }, untouched), untouched);
 
@@ -1458,6 +1461,71 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     });
     assert.deepEqual(await applySpendOrder(midway, roller, { dc: 12 }), { spent: 1, reason: "withdrawn" });
     assert.deepEqual(midway.flags.spycraft2.spendOrderState, { cancelled: true });
+    // Shaken II adds a die to every boost: an order for 3 then buys one boost, paid with 2 dice.
+    const shaken = message({ effectiveTotal: 5, spendUpTo: 3 });
+    shaken.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) {
+        const key = path.split(".").at(-1).replace(/^-=/, "");
+        if (path.includes("-=")) delete shaken.flags.spycraft2[key];
+        else shaken.flags.spycraft2[key] = value;
+      }
+    };
+    let shakenBoosts = 0;
+    const strained = makeActor({
+      system: {
+        classLevels: {},
+        activeFeatNames: [],
+        resourceUses: {},
+        actionDice: { value: 5, die: 6 },
+        shakenState: { sourceKind: "effects", grade: 2 }
+      },
+      async boostCheck(msg) {
+        shakenBoosts++;
+        msg.flags.spycraft2.effectiveTotal += 1;
+        return { ok: true };
+      }
+    });
+    assert.deepEqual(await applySpendOrder(shaken, strained, { dc: 14 }), { spent: 2, reason: "used" });
+    assert.equal(shakenBoosts, 1);
+    // A first boost refused leaves the order waiting for another try.
+    const refusedCard = message({ effectiveTotal: 5, spendUpTo: 2 });
+    refusedCard.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) {
+        const key = path.split(".").at(-1).replace(/^-=/, "");
+        if (path.includes("-=") || value?.constructor?.name === "ForcedDeletion")
+          delete refusedCard.flags.spycraft2[key];
+        else refusedCard.flags.spycraft2[key] = value;
+      }
+    };
+    const refusing = makeActor({
+      system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
+      async boostCheck() {
+        return null;
+      }
+    });
+    assert.deepEqual(await applySpendOrder(refusedCard, refusing, { dc: 9 }), { spent: 0, reason: "refused" });
+    assert.equal(refusedCard.flags.spycraft2.spendOrderState, undefined);
+    // A second press while the first is still spending finds the order claimed.
+    let release;
+    const slowCard = message({ id: "slow", effectiveTotal: 5, spendUpTo: 2 });
+    slowCard.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) slowCard.flags.spycraft2[path.split(".").at(-1)] = value;
+    };
+    const slow = makeActor({
+      system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
+      boostCheck: msg =>
+        new Promise(resolve => {
+          release = () => {
+            msg.flags.spycraft2.effectiveTotal = 20;
+            resolve({ ok: true });
+          };
+        })
+    });
+    const first = applySpendOrder(slowCard, slow, { dc: 8 });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(await applySpendOrder(slowCard, slow, { dc: 8 }), false);
+    release();
+    assert.deepEqual(await first, { spent: 1, reason: "reached" });
     // A player cannot apply one, and takes back only an order still waiting.
     game.user = { id: "player", isGM: false };
     const other = message({ effectiveTotal: 10, spendUpTo: 2 });
