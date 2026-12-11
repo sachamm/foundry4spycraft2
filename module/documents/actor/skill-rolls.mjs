@@ -303,19 +303,34 @@ export const ActorSkillRolls = Base =>
         const esc = foundry.utils.escapeHTML;
         // The error range shown is the one that will apply to this agent (untrained, gear and the like), not the
         // printed one; a plan that cannot be worked out yet falls back to the printed range.
-        const appliedError = check => {
+        const stored = this.system.focusTotals?.[key] ?? this.system.focuses?.[key] ?? [];
+        const ownedFocus =
+          (Array.isArray(stored) ? stored : Object.keys(stored ?? {}))
+            .map(focus => String(focus?.name ?? focus ?? "").trim())
+            .find(Boolean) ?? "";
+        const errorWith = (check, focus) => {
           try {
-            const planned = planFor({ ...options, check: check.id, method: "roll" }, check, null);
+            const planned = planFor({ ...options, check: check.id, method: "roll", focus }, check, null);
             return Number.isFinite(planned?.error) ? planned.error : check.error;
           } catch {
             return check.error;
           }
         };
+        // With an owned focus first, as the dialog offers it; when leaving the focus out widens the range, both are
+        // said, so the line stays true whatever is picked in the focus field.
+        const errorLine = check => {
+          const focus = options.focus || ownedFocus,
+            withFocus = errorWith(check, focus),
+            without = focus ? errorWith(check, "") : withFocus;
+          return without !== withFocus
+            ? loc`error range ${formatRange("error", withFocus)} (${formatRange("error", without)} without a focus)`
+            : loc`error range ${formatRange("error", withFocus)}`;
+        };
         const choices = checks
           .map(
             check =>
               // The option is the check's name; its mechanics show under the select for whichever one is chosen.
-              `<option value="${check.id}" data-detail="${esc(loc`${check.attributes.join("/").toUpperCase()} · ${check.mode} · error range ${formatRange("error", appliedError(check))}`)}"${options.initialCheck === check.id ? " selected" : ""}>${esc(check.name)}${gearSuffix(check)}</option>`
+              `<option value="${check.id}" data-detail="${esc(loc`${check.attributes.join("/").toUpperCase()} · ${check.mode} · ${errorLine(check)}`)}"${options.initialCheck === check.id ? " selected" : ""}>${esc(check.name)}${gearSuffix(check)}</option>`
           )
           .join("");
         const abilities = skill.totals

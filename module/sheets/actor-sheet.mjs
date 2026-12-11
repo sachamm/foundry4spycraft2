@@ -2565,7 +2565,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.outsideFightLine = outsideFightLine(actor);
     // How to move is said where the turn is played, not only in a tooltip: drag the token.
     context.moveLine =
-      context.ownTurn && !readyNow && context.roundActionsLeft > 0 && Number(sys.speed) > 0
+      context.ownTurn &&
+      !readyNow &&
+      context.roundActionsLeft > 0 &&
+      Number(sys.speed) > 0 &&
+      // Prone or sprawled: no Standard Move until the agent stands, so the line is not offered then.
+      sys.postureMovement?.standardMove !== false
         ? loc`To move, drag your token: up to ${Number(sys.speed)} ft. for each half action.`
         : "";
     context.roundActions = Array.from({ length: pipCount }, (_, index) => ({
