@@ -220,6 +220,28 @@ export function reopenBlocked(check, message = null) {
  */
 export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisionPending(check ?? {});
 
+/** The roller asked the GC to open this narrated card again, and the GC has not answered yet. */
+export const reopenAsked = check =>
+  !!check?.reopenRequest && !!check.resolved && !!check.narrated && !check.superseded && !reopenBlocked(check);
+
+/**
+ * An attack with nothing left to do on its card: it hit, a damage card answers every hit (so no die can be spent on
+ * it and no critical activated, p.61), and no request, error decision, cover review or outcome still waits. Such a
+ * card closes by itself (module/apps/auto-close.mjs). `damageCards` is how many damage cards name this attack.
+ */
+export function attackDamageDone(check, damageCards) {
+  if (!check || check.checkKind !== "attack" || !narratedCard(check) || check.resolved || check.superseded)
+    return false;
+  if (check.attackResolution?.hit !== true || check.npcDefensePending) return false;
+  if (!(damageCards >= Math.max(1, Number(check.attackResolution.hits) || 1))) return false;
+  if (secretBoostRequests(check).length || errorDecisionOpen(check) || criticalAsked(check)) return false;
+  if (check.coverAwaiting && check.coverInterception?.state !== "complete") return false;
+  if (check.requiredBonusPoolId && !check.requiredBonusSpent) return false;
+  if (typeof check.successConfirmed === "boolean") return true;
+  const candidates = checkCandidates(check);
+  return !(check.takedown || check.damageSave || candidates.error || candidates.threat || candidates.triumph);
+}
+
 /**
  * A card the GC can narrate along with others, with no question left to ask: a skill check its roller has marked done,
  * with no spend waiting, no error decision open and no threat, error, Triumph or class-feature outcome still to
@@ -227,10 +249,6 @@ export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisi
  * needed: a card whose actor is gone cannot be narrated in bulk. `marked: false` asks the same of a card whose roller
  * has not marked it (a card closing by itself, module/apps/auto-close.mjs).
  */
-/** The roller asked the GC to open this narrated card again, and the GC has not answered yet. */
-export const reopenAsked = check =>
-  !!check?.reopenRequest && !!check.resolved && !!check.narrated && !check.superseded && !reopenBlocked(check);
-
 export function narrateReady(check, actor, { marked = true } = {}) {
   if (!check || !actor || !narratedCard(check) || check.checkKind !== "skill") return false;
   if (check.resolved || check.superseded) return false;

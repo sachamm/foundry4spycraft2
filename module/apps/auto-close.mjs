@@ -2,10 +2,11 @@
  * Open skill checks close by themselves when play has plainly moved on: the same character rolls again, or that
  * character's turn in combat ends. Only a card that asks nothing more is closed (no spend or critical request waiting,
  * no threat, error or class outcome to confirm); every other card stays for the GC. A card closed here is narrated, so
- * the GC can reopen it. The lead GC's client does this, one card at a time.
+ * the GC can reopen it. An attack closes too once damage has been rolled for every hit. The lead GC's client does
+ * this, one card at a time.
  */
 import { isLeadGM } from "../writers.mjs";
-import { narrateReady } from "../rules/narration.mjs";
+import { attackDamageDone, narrateReady } from "../rules/narration.mjs";
 
 const SCAN = 200;
 let chain = Promise.resolve(0);
@@ -50,6 +51,36 @@ async function close(cards, { actorUuid, reason }) {
 }
 
 /**
+ * A damage card was posted: the attack it answers closes once every hit has its damage card and nothing else waits
+ * on it. Nothing could be spent on that attack any more, so this only takes it off the GC's list.
+ */
+export function closeDamagedAttack(damage, game = globalThis.game) {
+  const uuid = damage?.flags?.spycraft2?.sourceAttack?.uuid;
+  if (!isLeadGM(game) || damage.flags.spycraft2.checkKind !== "damage" || !uuid) return Promise.resolve(0);
+  const list = listOf(game),
+    attack = list.find(message => message.uuid === uuid);
+  if (!attack) return Promise.resolve(0);
+  chain = chain
+    .catch(() => 0)
+    .then(async () => {
+      const check = attack.flags?.spycraft2,
+        cards = listOf(game).filter(
+          message =>
+            message.flags?.spycraft2?.checkKind === "damage" && message.flags.spycraft2.sourceAttack?.uuid === uuid
+        ).length,
+        actor = globalThis.fromUuidSync?.(check?.actorUuid);
+      if (!actor || !attackDamageDone(check, cards)) return 0;
+      try {
+        return (await actor.finishCheck(attack, { narrate: true, closedBy: "damage" })) ? 1 : 0;
+      } catch (error) {
+        console.error(error);
+        return 0;
+      }
+    });
+  return chain;
+}
+
+/**
  * The character whose turn a combat update ends, or null when the turn did not move forward. `from` is where the
  * combat stood before the update ({ combatantId, round, turn }); stepping back a turn ends nobody's.
  */
@@ -67,6 +98,7 @@ export function turnEnded(combat, changed, options = {}) {
 export function installAutoClose() {
   Hooks.on("createChatMessage", message => {
     const check = message.flags?.spycraft2;
+    if (check?.checkKind === "damage") return void closeDamagedAttack(message).catch(console.error);
     if (!check?.actorUuid || !["skill", "attack"].includes(check.checkKind)) return;
     // A reroll replaces its card by itself, and a roll that answers an earlier card leaves that card as it is.
     if (check.rerollOf) return;

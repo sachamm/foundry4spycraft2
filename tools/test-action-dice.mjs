@@ -806,3 +806,59 @@ test("open skill checks close by themselves when the character rolls again or th
     globalThis.fromUuidSync = prior.from;
   }
 });
+
+test("an attack closes by itself once damage has been rolled for every hit", async () => {
+  const { closeDamagedAttack } = await import("../module/apps/auto-close.mjs");
+  const { attackDamageDone } = await import("../module/rules/narration.mjs");
+  const base = { checkKind: "attack", actionDiceAllowed: true, actorUuid: "Actor.test", rawTotal: 25, naturalDie: 12 };
+  const hit = { ...base, attackResolution: { hit: true, hits: 2 } };
+  // Every hit needs its damage card; a miss, a waiting request or a threat still to confirm keeps the card open.
+  assert.equal(attackDamageDone(hit, 1), false);
+  assert.equal(attackDamageDone(hit, 2), true);
+  assert.equal(attackDamageDone({ ...base, attackResolution: { hit: false } }, 1), false);
+  assert.equal(attackDamageDone({ ...hit, secretBoostRequests: { a: { input: {} } } }, 2), false);
+  assert.equal(attackDamageDone({ ...hit, naturalDie: 20, threat: 20 }, 2), false);
+  assert.equal(attackDamageDone({ ...hit, naturalDie: 20, threat: 20, successConfirmed: true }, 2), true);
+  assert.equal(attackDamageDone({ ...hit, resolved: true }, 2), false);
+  assert.equal(attackDamageDone({ ...hit, checkKind: "skill" }, 2), false);
+  const actor = new SpycraftActor();
+  const attack = {
+    id: "attack",
+    uuid: "ChatMessage.attack",
+    flags: { spycraft2: { ...hit } },
+    async update(data) {
+      for (const [path, value] of Object.entries(data)) {
+        if (path === "flavor") this.flavor = value;
+        else this.flags.spycraft2[path.replace("flags.spycraft2.", "")] = value;
+      }
+      return this;
+    }
+  };
+  const damage = id => ({ id, flags: { spycraft2: { checkKind: "damage", sourceAttack: { uuid: attack.uuid } } } });
+  const prior = { user: game.user, users: game.users, messages: game.messages, from: globalThis.fromUuidSync };
+  const gc = { id: "gc", isGM: true };
+  globalThis.fromUuidSync = () => actor;
+  game.user = gc;
+  game.users = { activeGM: gc };
+  try {
+    const first = damage("d1");
+    game.messages = [attack, first];
+    assert.equal(await closeDamagedAttack(first), 0);
+    assert.notEqual(attack.flags.spycraft2.resolved, true);
+    const second = damage("d2");
+    game.messages.push(second);
+    // A player's client leaves it to the lead GC's.
+    game.user = { id: "player", isGM: false };
+    assert.equal(await closeDamagedAttack(second), 0);
+    game.user = gc;
+    assert.equal(await closeDamagedAttack(second), 1);
+    assert.equal(attack.flags.spycraft2.resolved, true);
+    assert.equal(attack.flags.spycraft2.narrated, true);
+    assert.equal(attack.flags.spycraft2.closedBy, "damage");
+  } finally {
+    game.user = prior.user;
+    game.users = prior.users;
+    game.messages = prior.messages;
+    globalThis.fromUuidSync = prior.from;
+  }
+});
