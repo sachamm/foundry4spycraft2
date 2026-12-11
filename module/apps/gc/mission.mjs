@@ -73,10 +73,13 @@ export async function editMission() {
   const mission = getMission(),
     agents = [...game.actors].filter(actor => actor.type === "agent" && !actor.system?.companionOf?.ownerUuid);
   const team = agents
-    .map(
-      actor =>
-        `<label><input type="checkbox" name="team-${actor.id}" data-level="${Number(actor.system.level) || 0}" ${mission.team.includes(actor.id) || (!mission.team.length && actor.hasPlayerOwner) ? "checked" : ""} /> ${loc`${esc(characterName(actor))} (level ${actor.system.level ?? "?"})`}</label>`
-    )
+    .map(actor => {
+      const ticked = mission.team.includes(actor.id) || (!mission.team.length && actor.hasPlayerOwner);
+      // A first team is ticked from the player-owned agents; say why another agent starts unticked.
+      const why =
+        !ticked && !mission.team.length ? ` <span class="hint">${loc`(no player; tick to include)`}</span>` : "";
+      return `<label><input type="checkbox" name="team-${actor.id}" data-level="${Number(actor.system.level) || 0}" ${ticked ? "checked" : ""} /> ${loc`${esc(characterName(actor))} (level ${actor.system.level ?? "?"})`}${why}</label>`;
+    })
     .join("");
   // The Threat Level the record gives now, said in words: base from the team, the shift, and what applies (pp.422–423).
   const threatLine = (levels, adjust, override) => {

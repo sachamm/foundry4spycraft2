@@ -411,8 +411,8 @@ export function clearMeasurement(element) {
 }
 
 /**
- * The opponent an attack in a fight must mean when none is marked: the only standing combatant of the other side
- * next to this character, or the only one standing at all.
+ * The opponent an attack in a fight most likely means when none is marked: the only standing combatant of the other
+ * side next to this character, the only one standing at all, or, with nobody adjacent, the one clearly nearest.
  * @returns {string|null} that character's uuid
  */
 export function soleOpponent(actor, combat = globalThis.game?.combat) {
@@ -442,8 +442,28 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
     }
   };
   const beside = standing.filter(near);
-  const pick = beside.length === 1 ? beside[0] : standing.length === 1 ? standing[0] : null;
-  return pick?.actor?.uuid ?? null;
+  if (beside.length) return beside.length === 1 ? (beside[0].actor?.uuid ?? null) : null;
+  if (standing.length === 1) return standing[0].actor?.uuid ?? null;
+  // Nobody adjacent: the one opponent clearly nearest, when no other stands as close.
+  const measured = standing
+    .map(row => {
+      try {
+        // Measured as the attack dialog measures: the scene's square and its diagonal rule.
+        return {
+          row,
+          feet: distanceFeet(tokenBox(own.token, grid), tokenBox(row.token, grid), {
+            square: grid.distance,
+            diagonal: diagonalRule()
+          })
+        };
+      } catch {
+        return null;
+      }
+    })
+    .filter(entry => entry && Number.isFinite(entry.feet))
+    .sort((a, b) => a.feet - b.feet);
+  if (measured.length !== standing.length || !measured.length) return null;
+  return measured.length === 1 || measured[0].feet < measured[1].feet ? (measured[0].row.actor?.uuid ?? null) : null;
 }
 
 /** A dialog `render` callback that fills in what the scene shows for this character's attack. */

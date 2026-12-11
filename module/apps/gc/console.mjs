@@ -365,7 +365,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
           ? new Controls().render({ force: true })
           : refuse(loc`Open Configure Controls from Game Settings.`);
       }),
-      fightEnd: guard(() => combat.endFight()),
+      fightEnd: guard(() => combat.endFight(undefined, { waitingDamage: turn.waitingDamageInFight })),
       combatReference: guard(() => combat.combatReferenceDialog()),
       // A readied action goes off on somebody else's turn, so its button sits with the order, not the acting block.
       triggerReadied: guard(async function (event, target) {
