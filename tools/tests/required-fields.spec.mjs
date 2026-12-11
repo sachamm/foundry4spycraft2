@@ -173,3 +173,20 @@ test("a dialog that asks for something gains a Cancel that closes it as the cros
   await cancel.click();
   expect(await page.evaluate(() => window.closedIds)).toEqual(["asks"]);
 });
+
+test("a refused press puts the keyboard on the field the check names, marked invalid (XG9-01)", async ({ page }) => {
+  await page.setContent(requestDialog);
+  await page.evaluate(async hold => {
+    const { holdUntilValid } = await import(hold);
+    const dialog = document.querySelector("dialog");
+    holdUntilValid(dialog, values =>
+      values.homeTurf ? null : { reason: "Tick the box to confirm the saves were reviewed.", field: "homeTurf" }
+    );
+  }, uiModuleUrl("module/apps/hold-until-valid.mjs"));
+  await page.locator('[name="name"]').fill("Lockpicks");
+  await page.locator('[name="name"]').focus();
+  await page.getByRole("button", { name: "Roll" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Tick the box to confirm the saves were reviewed.");
+  await expect(page.locator('[name="homeTurf"]')).toBeFocused();
+  await expect(page.locator('[name="homeTurf"]')).toHaveAttribute("aria-invalid", "true");
+});
