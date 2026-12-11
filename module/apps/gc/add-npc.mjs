@@ -13,7 +13,7 @@ import { antagonistRecorded, antagonistRowFor, markAntagonistsFaced, recordAntag
 import { getMission, missionEpoch, teamActors } from "./state.mjs";
 import { minionSquad } from "../../rules/npc-qualities.mjs";
 import { postUndo } from "../undo.mjs";
-import { pickScenePoint } from "./pick-square.mjs";
+import { PICK_CANCELLED, pickScenePoint } from "./pick-square.mjs";
 
 const kindLabel = type =>
   ({ standard: loc`standard`, special: loc`special`, villain: loc`special`, animal: loc`animal` })[type] ?? "";
@@ -323,6 +323,8 @@ export async function addNpcToScene({ uuid = null } = {}) {
   const picked = await pickScenePoint(
     loc`Click the spot on the map for the NPC. Right-drag moves the view; Esc places it at the centre of the view.`
   );
+  // A newer placement or a scene change replaced this one while it waited: nothing is placed.
+  if (picked === PICK_CANCELLED) return null;
   // The dialog does not block the map: the scene it was opened for must still be the one in view.
   const scene = canvas?.scene;
   if (!scene || scene.id !== sceneId)
@@ -342,13 +344,17 @@ export async function addNpcToScene({ uuid = null } = {}) {
       : null,
     typed = Math.trunc(Number(input.copies)) || 0;
   const count = Math.min(20, Math.max(1, typed || squad?.size || 1));
-  const origin = viewCentreCorner({
-    centre: picked ?? canvas.stage.pivot,
-    gridSize: canvas.grid.size,
-    width: prototype.width,
-    height: prototype.height,
-    snap: point => canvas.grid.getTopLeftPoint?.(point) ?? point
-  });
+  const snap = point => canvas.grid.getTopLeftPoint?.(point) ?? point;
+  // A clicked spot names its square: the token's top-left square is the one clicked. The view centre is centred on.
+  const origin = picked
+    ? snap(picked)
+    : viewCentreCorner({
+        centre: canvas.stage.pivot,
+        gridSize: canvas.grid.size,
+        width: prototype.width,
+        height: prototype.height,
+        snap
+      });
   const others = [...scene.tokens];
   const corners = onGrid(
     spreadCorners({

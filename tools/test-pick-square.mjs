@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-const { pickPoint } = await import("../module/apps/gc/pick-square.mjs");
+const { pickPoint, cancelPick, PICK_CANCELLED } = await import("../module/apps/gc/pick-square.mjs");
 
 /** A document stand-in: capture listeners on the root run first and can stop the board's own handler. */
 function page() {
@@ -50,5 +50,20 @@ test("Escape keeps the old placement around the centre of the view", async () =>
   send("keydown", { key: "Escape" });
   assert.equal(await answer, null);
   assert.deepEqual(seen, []);
+  assert.equal(root.listeners.pointerdown.length + root.listeners.keydown.length, 0);
+});
+
+test("a second placement replaces a pick still waiting, so one click never places two NPCs", async () => {
+  const { root, board, send } = page();
+  const first = pickPoint({ board, root, toCanvas });
+  const second = pickPoint({ board, root, toCanvas });
+  assert.equal(await first, PICK_CANCELLED);
+  assert.equal(root.listeners.pointerdown.length, 1);
+  send("pointerdown", { clientX: 1, clientY: 2 });
+  assert.deepEqual(await second, { x: 2, y: 4 });
+  // A scene change ends a waiting pick the same way.
+  const third = pickPoint({ board, root, toCanvas });
+  cancelPick();
+  assert.equal(await third, PICK_CANCELLED);
   assert.equal(root.listeners.pointerdown.length + root.listeners.keydown.length, 0);
 });
