@@ -173,6 +173,10 @@ test("failed message update refunds the action die; queued double-clicks cannot 
 test("the boost dialog holds nothing: another spend on the character goes ahead while it is open", async () => {
   const { registerActorPrompts } = await import("../module/documents/actor/prompts.mjs");
   const { queueResources } = await import("../module/services/transactions.mjs");
+  const boostDialog = (await import("../module/documents/actor/prompts.mjs")).registeredActorPrompt(
+    "outcomes.boostCheck"
+  );
+  const priorFoundry = globalThis.foundry;
   globalThis.foundry ??= { utils: { escapeHTML: text => text } };
   const actor = new SpycraftActor(),
     msg = message();
@@ -187,9 +191,15 @@ test("the boost dialog holds nothing: another spend on the character goes ahead 
       return { count: 1 };
     }
   });
-  const result = await actor.boostCheck(msg);
-  assert.equal(other, "other spend");
-  assert.equal(result.effectiveTotal, 45);
+  try {
+    const result = await actor.boostCheck(msg);
+    assert.equal(other, "other spend");
+    assert.equal(result.effectiveTotal, 45);
+  } finally {
+    globalThis.foundry = priorFoundry;
+    // Put the real dialog back for the tests after this one.
+    registerActorPrompts({ "outcomes.boostCheck": boostDialog });
+  }
 });
 
 test("RAW p.62: opponents decide error activation before boosting; activated critical failures cannot be boosted", () => {

@@ -135,13 +135,14 @@ const holdsHere = (actor, scope, token) =>
 /** Asks the client that took a lock whether it is still working under it. */
 export const HOLDS_LOCK_QUERY = "spycraft2.holdsLock";
 const HOLDER_TIMEOUT_MS = 3000;
+const OFFLINE_GRACE_MS = 5000;
 /**
  * A lock nobody is working under any more, so it can be removed without asking the GC. That is true when:
  * - it is bookkeeping that started long ago (see `abandonedBackgroundLock`);
- * - the user who took it is no longer connected (closed the browser, lost the connection);
- * - that user is connected but their client no longer holds it (it reloaded mid-step);
- * - it is this user's own, this page did not take it, and it is older than BACKGROUND_LOCK_STALE_MS;
- * - that client does not answer and the lock is older than BACKGROUND_LOCK_STALE_MS.
+ * - the user who took it has been disconnected for a few seconds (closed the browser, lost the connection);
+ * - that user's client says it no longer holds it (it reloaded mid-step), or does not answer, and the lock is older
+ *   than BACKGROUND_LOCK_STALE_MS;
+ * - it is this user's own, this page did not take it, and it is older than BACKGROUND_LOCK_STALE_MS.
  * A client still working under its lock answers true, even while one of its dialogs is open, so the lock stays. The
  * roll spends make their choices before locking; some other spends still ask inside the lock, and rely on that answer.
  */
@@ -151,22 +152,26 @@ export async function abandonedLock(item, actor, scope = RESOURCE_LOCK_ID, now =
   if (abandonedBackgroundLock(item, actor, scope, now)) return true;
   const game = globalThis.game,
     user = game?.users?.get?.(lock.userId);
-  if (!user?.active) return true;
-  // The same account can be signed in from another browser, whose locks this one cannot see: a lock of our own user
-  // that this page did not take is treated as left behind only once it is old (a reload mid-step, most often).
-  if (user.isSelf || user.id === game?.user?.id)
-    return Number.isFinite(lock.started) && now - lock.started >= BACKGROUND_LOCK_STALE_MS;
-  if (typeof user.query !== "function") return false;
+  const age = Number.isFinite(lock.started) ? now - lock.started : 0;
+  // A connection that drops for a moment comes back and finishes its step: give it a few seconds first.
+  if (!user?.active) return age >= OFFLINE_GRACE_MS;
+  // The same account can be signed in from another browser, and the browser that answers the question below may not
+  // be the one that took the lock. So "not mine" (or no answer) frees a lock only once it is old: most often a reload
+  // mid-step, which then waits BACKGROUND_LOCK_STALE_MS rather than for the GC.
+  if (user.isSelf || user.id === game?.user?.id || typeof user.query !== "function")
+    return age >= BACKGROUND_LOCK_STALE_MS;
+  let holds;
   try {
-    const answer = await user.query(
-      HOLDS_LOCK_QUERY,
-      { actorUuid: actor.uuid, scope, token: lock.token },
-      { timeout: HOLDER_TIMEOUT_MS }
-    );
-    return answer === false;
+    holds =
+      (await user.query(
+        HOLDS_LOCK_QUERY,
+        { actorUuid: actor.uuid, scope, token: lock.token },
+        { timeout: HOLDER_TIMEOUT_MS }
+      )) !== false;
   } catch {
-    return Number.isFinite(lock.started) && now - lock.started >= BACKGROUND_LOCK_STALE_MS;
+    holds = false;
   }
+  return !holds && age >= BACKGROUND_LOCK_STALE_MS;
 }
 /**
  * A bookkeeping lock nobody is working under any more. Bookkeeping (see `background` on queueResources) only
@@ -203,6 +208,8 @@ function clearAbandonedLock(actor, scope) {
       const token = stored.flags.spycraft2.resourceLock.token,
         current = (await readActor(actor)).items.get(scope);
       if (current?.flags?.spycraft2?.resourceLock?.token !== token) return false;
+      // Known limit: the delete goes by id and cannot test the token, so a lock taken in the moment between this
+      // read and the delete would go too. A live holder answers before any of this, which keeps that gap rare.
       await actor.deleteEmbeddedDocuments("Item", [scope], { render: false });
       return true;
     });

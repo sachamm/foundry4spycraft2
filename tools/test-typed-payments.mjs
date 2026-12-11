@@ -801,6 +801,36 @@ test("a confirmed critical payment is asked once, with nothing locked, and then 
   }
 });
 
+test("a result that changes while the GC confirms a critical payment is refused and nothing is paid", async () => {
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  b.uuid = "Actor.opponent";
+  const dialog = foundry.applications.api.DialogV2,
+    oldConfirm = dialog.confirm;
+  dialog.confirm = async () => {
+    m.flags.spycraft2 = { ...m.flags.spycraft2, rawTotal: m.flags.spycraft2.rawTotal + 3 };
+    return true;
+  };
+  try {
+    assert.equal(
+      await a.activateCritical(m, {
+        ...criticalOptions,
+        kind: "failure",
+        payer: b,
+        opponent: true,
+        lineOfSight: true,
+        opponentPaymentConfirmed: false
+      }),
+      false
+    );
+    assert.equal(b.system.bonusActionDice.mp.remaining, 4);
+    assert.equal(m.flags.spycraft2.criticalFailure, undefined);
+  } finally {
+    dialog.confirm = oldConfirm;
+  }
+});
+
 test("opponent payment names its payer on the card and tells the participating owners", async () => {
   const a = actor(),
     b = new SpycraftActor(),

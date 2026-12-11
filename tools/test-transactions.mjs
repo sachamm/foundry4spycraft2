@@ -207,10 +207,11 @@ test("a bookkeeping lock left by a closed client is cleared by the next transact
 test("an action's lock clears itself once its client is gone or no longer holds it; never while it works", async () => {
   reset();
   const prior = game.users;
-  const leave = (target, userId) => {
+  const old = Date.now() - BACKGROUND_LOCK_STALE_MS - 1;
+  const leave = (target, userId, started = Date.now()) => {
     const item = {
       ...lock("old"),
-      flags: { spycraft2: { resourceLock: { token: "old", userId, started: Date.now() } } }
+      flags: { spycraft2: { resourceLock: { token: "old", userId, started } } }
     };
     records.get(target.uuid).items.push(copy(item));
     target.updateSource(records.get(target.uuid));
@@ -230,18 +231,32 @@ test("an action's lock clears itself once its client is gone or no longer holds 
   };
   try {
     game.users = { get: id => users[id] };
-    // The user who took it closed their browser: the next spend goes through.
+    // The user who took it dropped off a moment ago: their connection may come back, so it is kept.
+    const blip = new NativeActor("blip");
+    leave(blip, "offline");
+    await assert.rejects(
+      runNativeResourceTransaction([blip], async () => true),
+      ResourceBusyError
+    );
+    // A few seconds later they are still gone (closed the browser): the next spend goes through.
     const gone = new NativeActor("gone");
-    leave(gone, "offline");
+    leave(gone, "offline", Date.now() - 6000);
     assert.equal(await runNativeResourceTransaction([gone], async () => "paid"), "paid");
     assert.equal(records.get(gone.uuid).items.length, 0);
-    // Their client reloaded mid-step and no longer holds it.
+    // Their client says it no longer holds it. That may be another browser on the same account answering, so a
+    // fresh lock is kept; an old one (a reload mid-step) goes.
     const reloaded = new NativeActor("reloaded");
     leave(reloaded, "reloaded");
+    await assert.rejects(
+      runNativeResourceTransaction([reloaded], async () => true),
+      ResourceBusyError
+    );
+    records.get(reloaded.uuid).items[0].flags.spycraft2.resourceLock.started = old;
+    reloaded.updateSource(records.get(reloaded.uuid));
     assert.equal(await runNativeResourceTransaction([reloaded], async () => "paid"), "paid");
     // A client still working under its lock keeps it.
     const busy = new NativeActor("busy");
-    leave(busy, "working");
+    leave(busy, "working", old);
     await assert.rejects(
       runNativeResourceTransaction([busy], async () => true),
       ResourceBusyError
@@ -255,7 +270,7 @@ test("an action's lock clears itself once its client is gone or no longer holds 
       ResourceBusyError
     );
     const stored = records.get(quiet.uuid).items[0];
-    stored.flags.spycraft2.resourceLock.started = Date.now() - BACKGROUND_LOCK_STALE_MS - 1;
+    stored.flags.spycraft2.resourceLock.started = old;
     quiet.updateSource(records.get(quiet.uuid));
     assert.equal(await runNativeResourceTransaction([quiet], async () => "paid"), "paid");
     // A lock of this user's own that this page did not take may be another browser's: kept until it is old.
@@ -266,12 +281,12 @@ test("an action's lock clears itself once its client is gone or no longer holds 
       runNativeResourceTransaction([twin], async () => true),
       ResourceBusyError
     );
-    records.get(twin.uuid).items[0].flags.spycraft2.resourceLock.started = Date.now() - BACKGROUND_LOCK_STALE_MS - 1;
+    records.get(twin.uuid).items[0].flags.spycraft2.resourceLock.started = old;
     twin.updateSource(records.get(twin.uuid));
     assert.equal(await runNativeResourceTransaction([twin], async () => "paid"), "paid");
     // While its holder is being asked, it finishes and takes a new lock: the new one is not removed.
     const turnover = new NativeActor("turnover");
-    leave(turnover, "reloaded");
+    leave(turnover, "reloaded", old);
     let asked = 0;
     users.reloaded.query = async (name, { token }) => {
       if (token !== "old") return true;
