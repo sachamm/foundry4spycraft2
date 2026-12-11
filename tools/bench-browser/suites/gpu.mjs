@@ -293,9 +293,7 @@ export async function runGpuIdleOverheadScenario(
       C: delta(testC, baselineA),
       D: delta(testD, baselineA)
     },
-    checksum: hashText(
-      JSON.stringify({ idleWindowMs: idleMs, baselineA: Boolean(baselineA), tooltipHovered: Boolean(tipBox) })
-    )
+    checksum: hashText(JSON.stringify({ idleWindowMs: idleMs }))
   };
 }
 
@@ -309,6 +307,7 @@ export async function runGpuSuite({
   caseFilter = null,
   allowSoftwareWebGL = false,
   idleMs = IDLE_WINDOW_MS,
+  iters = 5,
   trace = false
 }) {
   validateCaseFilter(caseFilter, GPU_CASE_IDS, "GPU");
@@ -348,7 +347,7 @@ export async function runGpuSuite({
 
     const cases = {};
     if (wants("gpu/token-drag")) {
-      cases["gpu/token-drag"] = await runCanvasTokenDragScenario(page, cdp, inspector, { trace });
+      cases["gpu/token-drag"] = await runCanvasTokenDragScenario(page, cdp, inspector, { iters, trace });
     }
     if (wants("gpu/idle-overhead")) {
       cases["gpu/idle-overhead"] = await runGpuIdleOverheadScenario(page, cdp, inspector, {

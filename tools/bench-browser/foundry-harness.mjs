@@ -87,9 +87,11 @@ export function discoverFoundryDataPath(explicit = null) {
  * `.bench-foundry-data`, or carry the `.spycraft2-bench-data.json` sentinel file.
  */
 export function assertSafeBenchDataDir(dataDir) {
+  const norm = p => (process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p));
   const abs = resolve(dataDir);
+  const absKey = norm(abs);
   for (const liveDir of discoverFoundryDataPaths()) {
-    if (abs === resolve(liveDir)) {
+    if (absKey === norm(liveDir)) {
       throw new Error(`Refusing to overwrite live Foundry user data directory via --foundry-data: ${dataDir}`);
     }
   }
@@ -264,17 +266,16 @@ function collectFilesWithExt(dirAbs, relPrefix, ext, out) {
   }
 }
 
-/** Compute SHA-256 hash of system manifests, module code, compendium JSON sources, fixtures, and seeder inputs. */
+/** Compute SHA-256 hash of system manifests, schema models, compendium JSON sources, fixtures, and seeder inputs. */
 export function computeSnapshotInputsHash(repoRoot) {
   const hash = createHash("sha256");
   const candidates = [
     "system.json",
     "template.json",
-    "spycraft2.mjs",
     join("tools", "bench-browser", "seed-world.mjs"),
     join("tools", "bench", "fixtures.mjs")
   ];
-  collectFilesWithExt(join(repoRoot, "module"), "module", ".mjs", candidates);
+  collectFilesWithExt(join(repoRoot, "module", "data"), "module/data", ".mjs", candidates);
   collectFilesWithExt(join(repoRoot, "src", "data"), "src/data", ".json", candidates);
   for (const rel of candidates) {
     const abs = join(repoRoot, rel);

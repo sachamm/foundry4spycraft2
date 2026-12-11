@@ -459,6 +459,7 @@ async function main() {
         caseFilter,
         allowSoftwareWebGL: opts.allowSoftwareWebGL,
         idleMs: opts.idleMs,
+        iters: opts.itersExplicit ? opts.iters : 5,
         trace: opts.trace
       });
       report = buildEnvelope({
