@@ -123,6 +123,8 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
     });
     if (!input || input === "cancel") return null;
     if (input === "coverStops") {
+      // Only ever offered here, where no shot reached the target directly (initial.directHits === 0): an attack
+      // with direct hits never opens this dialog, so the ruling cannot take those hits away.
       // The ruling is for the attack as it stood when the dialog opened: a boost or reroll since then is not
       // settled as a miss on the old total.
       check = checkOf(message);
