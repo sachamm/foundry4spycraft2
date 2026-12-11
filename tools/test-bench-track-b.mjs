@@ -3,16 +3,33 @@
  * Runs under `npm test` (including Node 22 CI without Chromium or Foundry installed).
  */
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { evaluateCiGate } from "./bench/lib/ci.mjs";
 import { compareCaseMetrics } from "./bench/lib/stats.mjs";
 import { createB1Server } from "./bench-browser/b1-server.mjs";
+import { wrapAppClassPrototype } from "./bench-browser/bench-probe/probe.mjs";
+import {
+  assertSafeBenchDataDir,
+  BENCH_DATA_SENTINEL,
+  buildFoundryStorageState,
+  discoverFoundryAppPath,
+  discoverFoundryDataPath,
+  ensureFoundryLicense,
+  expectedSnapshotMeta,
+  formatFoundryCliArgs,
+  isSnapshotCurrent,
+  isSoftwareWebGLRenderer,
+  restoreWorldSnapshot,
+  saveWorldSnapshot,
+  startFoundryServer
+} from "./bench-browser/foundry-harness.mjs";
 import {
   BROWSER_CI_CASE_IDS,
   buildBrowserCiBudgets,
@@ -20,15 +37,42 @@ import {
   loadBrowserCiBudgets,
   saveBrowserCiBudgets
 } from "./bench-browser/lib/ci.mjs";
-import { aggregateForkCase } from "./bench-browser/lib/compare.mjs";
-import { diffCdpMetrics, installSc2BenchInPage, isRepoModuleUrl, parseTraceResults } from "./bench-browser/metrics.mjs";
+import { aggregateForkCase, compareBrowserBaselineCase } from "./bench-browser/lib/compare.mjs";
+import {
+  diffCdpMetrics,
+  installSc2BenchInPage,
+  isRepoModuleUrl,
+  parseTraceResults,
+  validateCaseFilter
+} from "./bench-browser/metrics.mjs";
 import { parseArgs } from "./bench-browser/run.mjs";
+import {
+  attachSocketInspector,
+  captureSettleAnchor,
+  createSocketInspectorState,
+  parseSocketIoPacket,
+  splitPollingFrames,
+  waitForSettle
+} from "./bench-browser/socket-inspector.mjs";
+import { assertSeededTargetWorld, B2_CASE_IDS } from "./bench-browser/suites/b2.mjs";
+import { GPU_CASE_IDS } from "./bench-browser/suites/gpu.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+after(() => {
+  delete globalThis.__SC2_BENCH__;
+});
 
 test("parseArgs validates modes, numeric bounds, and defaults cleanly", () => {
   const def = parseArgs([]);
   assert.equal(def.mode, "b1");
+  assert.equal(def.allowMutation, false);
+  const mut = parseArgs(["--mode=b2", "--allow-mutation"]);
+  assert.equal(mut.allowMutation, true);
+  assert.throws(
+    () => parseArgs(["--mode=b2", "--seed", "--foundry-url=http://127.0.0.1:30000"]),
+    /--seed cannot be combined with --foundry-url/
+  );
   assert.equal(def.warmup, 3);
   assert.equal(def.iters, 15);
   assert.equal(def.throttle, 1);
@@ -40,12 +84,29 @@ test("parseArgs validates modes, numeric bounds, and defaults cleanly", () => {
   assert.equal(ci.warmup, 1);
   assert.equal(ci.iters, 1);
 
+  const b2 = parseArgs(["--mode=b2", "--bundle=bundle", "--latency=80ms", "--throttle=4", "--case=b2/world-load"]);
+  assert.equal(b2.mode, "b2");
+  assert.equal(b2.bundle, "bundle");
+  assert.equal(b2.latency, 80);
+  assert.equal(b2.throttle, 4);
+  assert.deepEqual(b2.cases, ["b2/world-load"]);
+
+  const gpu = parseArgs(["--mode=gpu", "--idle-ms=5000", "--allow-software-webgl", "--trace"]);
+  assert.equal(gpu.mode, "gpu");
+  assert.equal(gpu.idleMs, 5000);
+  assert.equal(gpu.allowSoftwareWebGL, true);
+  assert.equal(gpu.trace, true);
+
   assert.throws(() => parseArgs(["--mode=nope"]), /Invalid --mode/);
   assert.throws(() => parseArgs(["--iters=0"]), /Invalid value for --iters/);
   assert.throws(() => parseArgs(["--iters=abc"]), /Invalid value for --iters/);
   assert.throws(() => parseArgs(["--warmup=-1"]), /Invalid value for --warmup/);
   assert.throws(() => parseArgs(["--throttle=0.5"]), /Invalid value for --throttle/);
   assert.throws(() => parseArgs(["--unknown-flag"]), /Unknown CLI argument/);
+  assert.throws(() => parseArgs(["--mode=b2", "--ci"]), /only supported in Mode B1/);
+  assert.throws(() => parseArgs(["--mode=gpu", "--compare=HEAD"]), /only supported in Mode B1/);
+  assert.throws(() => parseArgs(["--mode=gpu", "--throttle=4"]), /not supported in --mode=gpu/);
+  assert.throws(() => parseArgs(["--mode=gpu", "--foundry-url=http://127.0.0.1:30000"]), /only supported in --mode=b2/);
 });
 
 test("parseTraceResults slices strictly between sc2:start and sc2:end and filters FSL to module/", () => {
@@ -383,6 +444,448 @@ test("installSc2BenchInPage filters late pre-window observer entries and drains 
   } finally {
     globalThis.performance = prevPerf;
     globalThis.PerformanceObserver = prevPO;
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
+  }
+});
+
+test("Socket.IO v4 parser splits polling batches, drops Engine.IO pings, and tracks ackIds", () => {
+  const frames = splitPollingFrames(
+    '4217["modifyDocument",{"type":"Actor","operation":{"action":"update"}}]\x1e2\x1e3'
+  );
+  assert.equal(frames.length, 3);
+
+  assert.equal(parseSocketIoPacket("2"), null);
+  assert.equal(parseSocketIoPacket("3"), null);
+
+  const state = createSocketInspectorState();
+  state.recordPacket("sent", '4217["modifyDocument",{"type":"Actor"}]');
+  assert.equal(state.inFlightCount, 1);
+  assert.equal(state.snapshot().sentFrames, 1);
+  assert.equal(state.snapshot().byEvent["modifyDocument:Actor"].count, 1);
+
+  state.recordPacket("sent", "2");
+  assert.equal(state.snapshot().sentFrames, 1);
+
+  state.recordPacket("received", '4317[{"result":{}}]');
+  assert.equal(state.inFlightCount, 0);
+  assert.equal(state.snapshot().receivedFrames, 1);
+  assert.equal(state.snapshot().byEvent.ack.count, 1);
+});
+
+test("foundry-harness helpers classify WebGL renderers, honor FOUNDRY_APP_PATH, and stop child on startup timeout", async () => {
+  assert.equal(isSoftwareWebGLRenderer("Google SwiftShader"), true);
+  assert.equal(isSoftwareWebGLRenderer("llvmpipe (LLVM 15.0.7, 256 bits)"), true);
+  assert.equal(isSoftwareWebGLRenderer("Microsoft Basic Render Driver"), true);
+  assert.equal(isSoftwareWebGLRenderer(""), true);
+  assert.equal(isSoftwareWebGLRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0)"), false);
+
+  const cli = formatFoundryCliArgs({
+    dataPath: join(REPO_ROOT, ".bench-foundry-data"),
+    port: 31234,
+    worldId: "spycraft2-bench"
+  });
+  assert.ok(cli.some(a => a.startsWith("--dataPath=")));
+  assert.ok(cli.includes("--port=31234"));
+  assert.ok(cli.includes("--world=spycraft2-bench"));
+  assert.ok(cli.includes("--noupnp"));
+
+  const state = buildFoundryStorageState("http://127.0.0.1:31234", { noCanvas: true, maxFPS: 60, performanceMode: 0 });
+  const kv = Object.fromEntries(state.origins[0].localStorage.map(e => [e.name, e.value]));
+  assert.equal(kv["core.noCanvas"], "true");
+  assert.equal(kv["core.maxFPS"], "60");
+  assert.equal(kv["core.performanceMode"], "0");
+
+  const tempDir = mkdtempSync(join(tmpdir(), "sc2-fake-foundry-"));
+  const fakeApp = join(tempDir, "app");
+  const fakeData = join(tempDir, "data");
+  mkdirSync(fakeApp, { recursive: true });
+  writeFileSync(join(fakeApp, "main.mjs"), "setInterval(() => {}, 1000);\n", "utf8");
+
+  const prevEnv = process.env.FOUNDRY_APP_PATH;
+  process.env.FOUNDRY_APP_PATH = fakeApp;
+  try {
+    assert.equal(discoverFoundryAppPath(null, { allowAutoDiscover: false }), resolve(fakeApp));
+    await assert.rejects(
+      () => startFoundryServer({ foundryAppPath: fakeApp, dataDir: fakeData, port: 49123, startupTimeoutMs: 200 }),
+      /did not start within 200ms/
+    );
+  } finally {
+    if (prevEnv === undefined) delete process.env.FOUNDRY_APP_PATH;
+    else process.env.FOUNDRY_APP_PATH = prevEnv;
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("bench-probe lives strictly under tools/ and uses v14 TextEditor.implementation without bare globals", () => {
+  const probePath = join(REPO_ROOT, "tools", "bench-browser", "bench-probe", "probe.mjs");
+  const manifestPath = join(REPO_ROOT, "tools", "bench-browser", "bench-probe", "module.json");
+  const probeSrc = readFileSync(probePath, "utf8");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+
+  assert.equal(manifest.id, "spycraft2-bench-probe");
+  assert.match(probeSrc, /foundry\??\.applications\??\.ux\??\.TextEditor\??\.implementation/);
+  assert.ok(probeSrc.includes("new WeakSet()"));
+  assert.equal(
+    /\bTextEditor\b/.test(probeSrc.replace(/foundry\??\.applications\??\.ux\??\.TextEditor\??\.implementation/g, "")),
+    false
+  );
+});
+
+test("isSnapshotCurrent detects version/input staleness and restores world files cleanly", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sc2-snap-meta-"));
+  try {
+    const worldDir = join(dir, "Data", "worlds", "spycraft2-bench");
+    const dbDir = join(worldDir, "data", "actors");
+    mkdirSync(dbDir, { recursive: true });
+    writeFileSync(join(worldDir, "world.json"), '{"id":"spycraft2-bench"}');
+    writeFileSync(join(dbDir, "0001.ldb"), "clean-snapshot");
+
+    const meta = expectedSnapshotMeta({ repoRoot: REPO_ROOT, foundryAppPath: null });
+    assert.ok(meta.inputsHash);
+
+    await saveWorldSnapshot(dir, "spycraft2-bench", meta);
+    assert.equal(isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath: null, dataDir: dir }), true);
+
+    // Mutate live world, then restore clean snapshot.
+    writeFileSync(join(worldDir, "extra-dirty-file.txt"), "dirty");
+    writeFileSync(join(dbDir, "0001.ldb"), "mutated");
+    await restoreWorldSnapshot(dir, "spycraft2-bench");
+    assert.equal(existsSync(join(worldDir, "extra-dirty-file.txt")), false);
+    assert.equal(existsSync(join(worldDir, "snapshot-meta.json")), false);
+    assert.equal(readFileSync(join(dbDir, "0001.ldb"), "utf8"), "clean-snapshot");
+
+    // Stale systemVersion
+    await saveWorldSnapshot(dir, "spycraft2-bench", { ...meta, systemVersion: "0.0.0-stale" });
+    assert.equal(isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath: null, dataDir: dir }), false);
+
+    // Stale inputsHash
+    await saveWorldSnapshot(dir, "spycraft2-bench", { ...meta, inputsHash: "stale-hash" });
+    assert.equal(isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath: null, dataDir: dir }), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("socket-inspector clears stale ACKs on drain timeout or navigation and waitForSettle throws on timeout", async () => {
+  class FakeCdp extends EventEmitter {
+    async send() {
+      return {};
+    }
+  }
+  const cdp = new FakeCdp();
+  const fakePage = {
+    waitForTimeout: () => new Promise(r => setTimeout(r, 5)),
+    evaluate: async () => ({ now: 1000, lastEvent: 900, lastPaint: 900, quietFor: 100, q: 100 })
+  };
+
+  const origWarn = console.warn;
+  console.warn = () => {};
+  const inspector = await attachSocketInspector(cdp, fakePage);
+  try {
+    cdp.emit("Network.webSocketFrameSent", { response: { payloadData: '4299["modifyDocument",{"type":"Actor"}]' } });
+    assert.equal(inspector.inFlightCount, 1);
+
+    // Outbound client ACK replying to a server request with the same numeric ID must not clear client's pending request.
+    cdp.emit("Network.webSocketFrameSent", { response: { payloadData: '4399[{"ok":true}]' } });
+    assert.equal(inspector.inFlightCount, 1);
+
+    await assert.rejects(
+      () => waitForSettle(fakePage, inspector, { timeoutMs: 25 }),
+      /waitForSettle timed out after 25ms \(inFlightAcks=1, sawActivity=true, conditionMet=true pending=\[99:modifyDocument:Actor\]\)/
+    );
+
+    const optOut = await waitForSettle(fakePage, inspector, { timeoutMs: 10, throwOnTimeout: false });
+    assert.equal(optOut.timedOut, true);
+
+    const drained = await inspector.drainAndReset({ timeoutMs: 15 });
+    assert.deepEqual(drained, { drained: false, clearedAcks: 1 });
+    assert.equal(inspector.inFlightCount, 0);
+
+    cdp.emit("Network.webSocketFrameSent", { response: { payloadData: '42100["modifyDocument",{"type":"Actor"}]' } });
+    assert.equal(inspector.inFlightCount, 1);
+
+    // Subframe navigation should not drop top-level in-flight tracking; top-level navigation must clear it.
+    cdp.emit("Page.frameNavigated", { frame: { id: "sub", parentId: "main" } });
+    assert.equal(inspector.inFlightCount, 1);
+
+    cdp.emit("Page.frameNavigated", { frame: { id: "main" } });
+    assert.equal(inspector.inFlightCount, 0);
+  } finally {
+    inspector.detach();
+    console.warn = origWarn;
+  }
+});
+
+test("wrapAppClassPrototype prevents super-call double counting and tracks rejected async phase", async () => {
+  class BaseSheet {
+    async _prepareContext() {
+      return "base";
+    }
+    async _renderHTML() {
+      throw new Error("render boom");
+    }
+  }
+  class SubSheet extends BaseSheet {
+    async _prepareContext() {
+      return super._prepareContext();
+    }
+  }
+
+  const prevSc2 = globalThis.__sc2Bench;
+  wrapAppClassPrototype(BaseSheet.prototype, "BaseSheet");
+  wrapAppClassPrototype(SubSheet.prototype, "SubSheet");
+  try {
+    globalThis.__SC2_BENCH__.resetStats();
+
+    const sheet = new SubSheet();
+    assert.equal(await sheet._prepareContext(), "base");
+    await assert.rejects(() => sheet._renderHTML(), /render boom/);
+
+    const stats = globalThis.__SC2_BENCH__.getStats();
+    assert.equal(stats.appPhases._prepareContext.calls, 1);
+    assert.equal(stats.appPhases._renderHTML.calls, 1);
+    assert.equal(stats.byClass.SubSheet._prepareContext.calls, 1);
+    assert.equal(stats.byClass.SubSheet._renderHTML.calls, 1);
+    assert.equal(stats.byClass.BaseSheet, undefined);
+  } finally {
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
+  }
+});
+
+test("discoverFoundryDataPath and ensureFoundryLicense respect FOUNDRY_DATA_PATH when explicit is null", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sc2-data-env-"));
+  const srcData = join(dir, "custom-foundry-data");
+  const targetData = join(dir, "bench-data");
+  mkdirSync(join(srcData, "Config"), { recursive: true });
+  writeFileSync(join(srcData, "Config", "license.json"), '{"license":"test-key"}\n', "utf8");
+
+  const prev = process.env.FOUNDRY_DATA_PATH;
+  process.env.FOUNDRY_DATA_PATH = srcData;
+  try {
+    assert.equal(discoverFoundryDataPath(null), resolve(srcData));
+    const copied = ensureFoundryLicense({ dataDir: targetData, licenseSourcePath: null });
+    assert.equal(readFileSync(copied, "utf8"), '{"license":"test-key"}\n');
+  } finally {
+    if (prev === undefined) delete process.env.FOUNDRY_DATA_PATH;
+    else process.env.FOUNDRY_DATA_PATH = prev;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("installSc2BenchInPage schedulePaint defers lastPaintedTs until frame post-paint completes", async () => {
+  const prevPerf = globalThis.performance;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevMC = globalThis.MessageChannel;
+  const prevSc2 = globalThis.__sc2Bench;
+
+  let now = 100;
+  let rafQueue = [];
+  globalThis.performance = { now: () => now, mark: () => {} };
+  globalThis.requestAnimationFrame = cb => {
+    rafQueue.push(cb);
+    return rafQueue.length;
+  };
+  globalThis.MessageChannel = class {
+    constructor() {
+      this.port1 = { onmessage: null };
+      this.port2 = {
+        postMessage: () => {
+          queueMicrotask(() => this.port1.onmessage?.({ data: null }));
+        }
+      };
+    }
+  };
+
+  try {
+    const api = installSc2BenchInPage();
+    assert.equal(api.lastPaintedTs, 100);
+    now = 120;
+    api.schedulePaint();
+    assert.equal(api.paintPending, true);
+    assert.equal(api.lastPaintedTs, 100);
+
+    now = 165;
+    while (rafQueue.length) {
+      const cb = rafQueue.shift();
+      cb(now);
+      await new Promise(r => setTimeout(r, 0));
+    }
+    assert.equal(api.paintPending, false);
+    assert.equal(api.lastPaintedTs, 165);
+  } finally {
+    globalThis.performance = prevPerf;
+    globalThis.requestAnimationFrame = prevRaf;
+    globalThis.MessageChannel = prevMC;
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
+  }
+});
+
+test("assertSeededTargetWorld rejects arbitrary worlds on --foundry-url unless --allow-mutation is set", () => {
+  assert.throws(
+    () => assertSeededTargetWorld({ worldId: "campaign-live", seeded: false }, { allowMutation: false }),
+    /Refusing destructive B2 mutations against world "campaign-live"/
+  );
+  assert.throws(
+    () => assertSeededTargetWorld({ worldId: "spycraft2-bench", seeded: false }, { allowMutation: false }),
+    /Pass --allow-mutation to override/
+  );
+  assert.doesNotThrow(() =>
+    assertSeededTargetWorld({ worldId: "campaign-live", seeded: false }, { allowMutation: true })
+  );
+  assert.doesNotThrow(() =>
+    assertSeededTargetWorld({ worldId: "spycraft2-bench", seeded: true }, { allowMutation: false })
+  );
+});
+
+test("validateCaseFilter rejects misspelled B2 and GPU scenario IDs and accepts valid lists", () => {
+  assert.equal(validateCaseFilter(null, B2_CASE_IDS, "Mode B2"), null);
+  assert.deepEqual(validateCaseFilter(["b2/world-load", "b2/agent-sheet"], B2_CASE_IDS, "Mode B2"), [
+    "b2/world-load",
+    "b2/agent-sheet"
+  ]);
+  assert.throws(
+    () => validateCaseFilter(["b2/agent-shet"], B2_CASE_IDS, "Mode B2"),
+    /Unknown Mode B2 case ID\(s\): b2\/agent-shet/
+  );
+  assert.throws(() => validateCaseFilter(["gpu/bad"], GPU_CASE_IDS, "GPU"), /Unknown GPU case ID\(s\): gpu\/bad/);
+});
+
+test("compareBrowserBaselineCase supports signed idle deltas and rejects mismatched idleWindowMs checksums", () => {
+  const baseIdle = { regime: "idle", idleWindowMs: 10000, timing: { median: -1.5, iqr: 1.0 }, checksum: "idle-10000" };
+  const regressed = { regime: "idle", idleWindowMs: 10000, timing: { median: 10.5, iqr: 1.0 }, checksum: "idle-10000" };
+  const improved = { regime: "idle", idleWindowMs: 10000, timing: { median: -12.0, iqr: 1.0 }, checksum: "idle-10000" };
+  const noisy = { regime: "idle", idleWindowMs: 10000, timing: { median: 0.5, iqr: 1.0 }, checksum: "idle-10000" };
+  const shortWindow = { regime: "idle", idleWindowMs: 100, timing: { median: -2.0, iqr: 0.5 }, checksum: "idle-100" };
+
+  assert.equal(compareBrowserBaselineCase(baseIdle, regressed).verdict, "regression");
+  assert.equal(compareBrowserBaselineCase(baseIdle, improved).verdict, "improvement");
+  assert.equal(compareBrowserBaselineCase(baseIdle, noisy).verdict, "unchanged");
+  assert.equal(compareBrowserBaselineCase(baseIdle, shortWindow).verdict, "invalid-checksum");
+  const warmZero = { regime: "warm", timing: { median: 0, iqr: 0 }, samples: { rawByFork: [[0]] }, checksum: "w" };
+  const warmCmp = compareBrowserBaselineCase(warmZero, warmZero);
+  assert.equal(warmCmp.floorMs, undefined);
+});
+
+test("assertSafeBenchDataDir rejects populated custom dirs lacking sentinel and permits benchmark dirs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sc2-safe-dir-"));
+  const customLive = join(dir, "live-foundry");
+  const benchCustom = join(dir, "custom-bench");
+  const namedBench = join(dir, ".bench-foundry-data");
+  mkdirSync(join(customLive, "Config"), { recursive: true });
+  writeFileSync(join(customLive, "Config", "options.json"), "{}\n", "utf8");
+  mkdirSync(join(namedBench, "Data"), { recursive: true });
+
+  try {
+    assert.throws(
+      () => assertSafeBenchDataDir(customLive),
+      /Refusing to stage or overwrite non-benchmark Foundry data directory/
+    );
+    assert.equal(assertSafeBenchDataDir(benchCustom), resolve(benchCustom));
+    assert.equal(existsSync(join(benchCustom, BENCH_DATA_SENTINEL)), true);
+    assert.equal(assertSafeBenchDataDir(namedBench), resolve(namedBench));
+    assert.equal(existsSync(join(namedBench, BENCH_DATA_SENTINEL)), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("waitForSettle requireActivity waits past stale idle windows until broadcast/activity arrives", async () => {
+  const prevPerf = globalThis.performance;
+  const prevSc2 = globalThis.__sc2Bench;
+  let now = 500;
+  let eventCount = 0;
+  globalThis.performance = { now: () => now, mark: () => {} };
+  const state = createSocketInspectorState({
+    onEvent: () => {
+      eventCount += 1;
+      now += 15;
+      globalThis.__sc2Bench.touchPaint();
+    }
+  });
+  globalThis.__sc2Bench = {
+    lastEventTs: 100,
+    lastPaintedTs: 100,
+    eventSeq: 1,
+    paintPending: false,
+    touchPaint() {
+      this.eventSeq += 1;
+      this.lastEventTs = now;
+      this.lastPaintedTs = now;
+    },
+    afterPaint: async () => {}
+  };
+  const fakePage = {
+    evaluate: (fn, arg) => Promise.resolve(fn(arg)),
+    waitForTimeout: async () => {
+      now += 10;
+      if (now === 520) {
+        state.recordPacket("received", '42["modifyDocument",{"type":"ChatMessage"}]');
+      }
+    }
+  };
+  try {
+    const anchor = await captureSettleAnchor(fakePage, state);
+    assert.equal(anchor.startTs, 500);
+    now = 510;
+    const res = await waitForSettle(fakePage, state, { anchor, quietMs: 25, timeoutMs: 500, requireActivity: true });
+    assert.equal(eventCount, 1);
+    assert.equal(res.timedOut, false);
+    assert.equal(res.lastPaintedTs, 535);
+    assert.equal(res.elapsedMs, 35);
+  } finally {
+    globalThis.performance = prevPerf;
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
+  }
+});
+
+test("waitForSettle does not accept stale lastPaint when socket activity arrives mid-evaluate", async () => {
+  const prevPerf = globalThis.performance;
+  const prevSc2 = globalThis.__sc2Bench;
+  let now = 500;
+  let evalCount = 0;
+  globalThis.performance = { now: () => now, mark: () => {} };
+  const state = createSocketInspectorState();
+  globalThis.__sc2Bench = {
+    lastEventTs: 100,
+    lastPaintedTs: 100,
+    eventSeq: 1,
+    paintPending: false,
+    afterPaint: async () => {}
+  };
+  const fakePage = {
+    evaluate: async (fn, arg) => {
+      evalCount += 1;
+      if (evalCount === 2) {
+        // Simulate a socket broadcast arriving in Node mid-evaluate before the browser receives schedulePaint.
+        now = 540;
+        state.recordPacket("received", '42["modifyDocument",{"type":"ChatMessage"}]');
+      } else if (evalCount === 3) {
+        // Next poll sees the browser paint finish at t=565.
+        now = 565;
+        globalThis.__sc2Bench.eventSeq = 2;
+        globalThis.__sc2Bench.lastEventTs = 565;
+        globalThis.__sc2Bench.lastPaintedTs = 565;
+      } else if (evalCount >= 4) {
+        now = 620;
+      }
+      return fn(arg);
+    },
+    waitForTimeout: async () => {
+      now += 10;
+    }
+  };
+  try {
+    const anchor = await captureSettleAnchor(fakePage, state);
+    const res = await waitForSettle(fakePage, state, { anchor, quietMs: 25, timeoutMs: 500, requireActivity: true });
+    assert.equal(res.timedOut, false);
+    assert.equal(res.lastPaintedTs, 565);
+    assert.equal(res.elapsedMs, 65);
+  } finally {
+    globalThis.performance = prevPerf;
     if (prevSc2 === undefined) delete globalThis.__sc2Bench;
     else globalThis.__sc2Bench = prevSc2;
   }

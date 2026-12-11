@@ -121,19 +121,59 @@ export function installSc2BenchInPage() {
     rafState.id = requestAnimationFrame(rafTick);
   };
 
+  let eventSeq = 0;
+  let paintGeneration = 0;
+  let paintPending = false;
+  const flushScheduledPaint = () => {
+    const gen = paintGeneration;
+    afterPaint({ record: false }).then(
+      () => {
+        if (paintGeneration !== gen) {
+          flushScheduledPaint();
+          return;
+        }
+        api.touchPaint();
+        paintPending = false;
+      },
+      () => {
+        paintPending = false;
+      }
+    );
+  };
+
   const api = {
     installed: true,
     lastPaintedTs: performance.now(),
     lastEventTs: performance.now(),
+    get eventSeq() {
+      return eventSeq;
+    },
+    get paintPending() {
+      return paintPending;
+    },
     afterPaint,
     touchPaint() {
       const now = performance.now();
+      eventSeq += 1;
       api.lastPaintedTs = now;
       api.lastEventTs = now;
       return now;
     },
+    schedulePaint() {
+      api.touchActivity();
+      if (typeof requestAnimationFrame !== "function") {
+        return api.touchPaint();
+      }
+      paintGeneration += 1;
+      if (!paintPending) {
+        paintPending = true;
+        flushScheduledPaint();
+      }
+      return api.lastEventTs;
+    },
     touchActivity() {
       const now = performance.now();
+      eventSeq += 1;
       api.lastEventTs = now;
       return now;
     },
@@ -440,4 +480,15 @@ export function parseTraceResults(
       topFrames: topFslFrames
     }
   };
+}
+
+/** Validate `--case` filter entries against a suite's supported scenario IDs. */
+export function validateCaseFilter(caseFilter, validIds, suiteLabel = "benchmark") {
+  if (!caseFilter || !caseFilter.length) return null;
+  const validSet = new Set(validIds);
+  const unknown = caseFilter.filter(id => !validSet.has(id));
+  if (unknown.length) {
+    throw new Error(`Unknown ${suiteLabel} case ID(s): ${unknown.join(", ")}. Valid: ${validIds.join(", ")}`);
+  }
+  return caseFilter;
 }

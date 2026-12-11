@@ -11,45 +11,30 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { chromium } from "@playwright/test";
 
-import { buildEnvelope, checkEnvCompatibility, compareCaseMetrics } from "../bench/lib/stats.mjs";
+import { buildEnvelope, checkEnvCompatibility } from "../bench/lib/stats.mjs";
 import { createB1Server } from "./b1-server.mjs";
+import { assertSafeBenchDataDir, discoverFoundryAppPath, isSnapshotCurrent } from "./foundry-harness.mjs";
 import { buildBrowserCiBudgets, evaluateBrowserCiGate, loadBrowserCiBudgets, saveBrowserCiBudgets } from "./lib/ci.mjs";
-import { formatBrowserSummaryTable, padRow, runBrowserCompare } from "./lib/compare.mjs";
+import { compareBrowserBaselineCase, formatBrowserSummaryTable, padRow, runBrowserCompare } from "./lib/compare.mjs";
 import {
   CHROMIUM_LAUNCH_ARGS,
   createCdpSession,
   DEFAULT_VIEWPORT,
   installSc2BenchInPage,
-  launchBenchChromium
+  launchBenchChromium,
+  validateCaseFilter
 } from "./metrics.mjs";
+import { seedBenchmarkWorld } from "./seed-world.mjs";
 import { B1_SCENARIOS, prepareB1Fixtures, runB1Scenario } from "./suites/b1.mjs";
+import { B2_CASE_IDS, runB2Suite } from "./suites/b2.mjs";
+import { GPU_CASE_IDS, runGpuSuite } from "./suites/gpu.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");
 const DEFAULT_CI_BUDGETS_PATH = resolve(REPO_ROOT, "tools", "bench", "ci-budgets.json");
 
-const VALID_MODES = new Set(["b1"]);
+const VALID_MODES = new Set(["b1", "b2", "gpu"]);
 const VALID_BUNDLE_MODES = new Set(["dev", "bundle"]);
-
-function discoverFoundryAppPath(explicit, { allowAutoDiscover = true } = {}) {
-  const envPath = process.env.FOUNDRY_APP_PATH || null;
-  const preferred = explicit ?? envPath;
-  const candidates = allowAutoDiscover
-    ? [
-        preferred,
-        "C:/Program Files/Foundry Virtual Tabletop/resources/app",
-        "C:/Program Files (x86)/Foundry Virtual Tabletop/resources/app",
-        "/opt/foundryvtt/resources/app",
-        "/usr/share/foundryvtt/resources/app",
-        "/Applications/Foundry Virtual Tabletop.app/Contents/Resources/app"
-      ].filter(Boolean)
-    : [preferred].filter(Boolean);
-  for (const candidate of candidates) {
-    const abs = resolve(candidate);
-    if (existsSync(join(abs, "main.mjs"))) return abs;
-  }
-  return null;
-}
 
 function parsePositiveInt(raw, flagName, { min = 0 } = {}) {
   if (raw === undefined || raw === "" || !/^-?\d+$/.test(String(raw))) {
@@ -77,6 +62,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     cases: [],
     warmup: null,
     iters: null,
+    itersExplicit: false,
     forks: 5,
     throttle: 1,
     trace: null,
@@ -94,6 +80,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     foundryApp: null,
     foundryData: null,
     foundryUrl: null,
+    allowMutation: false,
     allowSoftwareWebGL: false,
     idleMs: 10000,
     budgetsPath: DEFAULT_CI_BUDGETS_PATH,
@@ -111,6 +98,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     else if (arg === "--seed") opts.seed = true;
     else if (arg === "--force") opts.force = true;
     else if (arg === "--allow-software-webgl") opts.allowSoftwareWebGL = true;
+    else if (arg === "--allow-mutation") opts.allowMutation = true;
     else if (arg.startsWith("--mode=")) opts.mode = arg.slice("--mode=".length);
     else if (arg.startsWith("--case=")) {
       const vals = arg
@@ -121,8 +109,10 @@ export function parseArgs(argv = process.argv.slice(2)) {
       if (!vals.length) throw new Error("--case requires a non-empty case ID.");
       opts.cases.push(...vals);
     } else if (arg.startsWith("--warmup=")) opts.warmup = parsePositiveInt(arg.slice(9), "--warmup", { min: 0 });
-    else if (arg.startsWith("--iters=")) opts.iters = parsePositiveInt(arg.slice(8), "--iters", { min: 1 });
-    else if (arg.startsWith("--forks=")) opts.forks = parsePositiveInt(arg.slice(8), "--forks", { min: 1 });
+    else if (arg.startsWith("--iters=")) {
+      opts.iters = parsePositiveInt(arg.slice(8), "--iters", { min: 1 });
+      opts.itersExplicit = true;
+    } else if (arg.startsWith("--forks=")) opts.forks = parsePositiveInt(arg.slice(8), "--forks", { min: 1 });
     else if (arg.startsWith("--throttle=")) opts.throttle = parsePositiveFloat(arg.slice(11), "--throttle", { min: 1 });
     else if (arg.startsWith("--compare=")) opts.compare = arg.slice(10) || null;
     else if (arg.startsWith("--baseline=")) opts.baseline = resolve(arg.slice(11));
@@ -147,7 +137,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
 
   if (!VALID_MODES.has(opts.mode)) {
-    throw new Error(`Invalid --mode "${opts.mode}". Valid options: b1.`);
+    throw new Error(`Invalid --mode "${opts.mode}". Valid options: b1, b2, gpu.`);
   }
   if (opts.ciUpdate) opts.ci = true;
   if (opts.trace === null) opts.trace = opts.ci;
@@ -158,6 +148,15 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
   if (opts.compare && opts.mode !== "b1") {
     throw new Error("--compare=<git-ref> is only supported in Mode B1.");
+  }
+  if (opts.mode === "gpu" && opts.throttle > 1) {
+    throw new Error("--throttle is not supported in --mode=gpu.");
+  }
+  if (opts.mode === "gpu" && opts.foundryUrl) {
+    throw new Error("--foundry-url is only supported in --mode=b2.");
+  }
+  if (opts.seed && opts.foundryUrl) {
+    throw new Error("--seed cannot be combined with --foundry-url.");
   }
   return opts;
 }
@@ -200,15 +199,18 @@ function printBaselineComparison(baselinePath, report, { force = false, json = f
   for (const [id, currCase] of Object.entries(report.cases ?? {})) {
     const baseCase = base.cases?.[id];
     if (!baseCase) continue;
-    const cmp = compareCaseMetrics(baseCase, currCase, { mode: "baseline" });
+    const cmp = compareBrowserBaselineCase(baseCase, currCase);
     if (cmp.verdict === "regression" || cmp.verdict === "invalid-checksum") failures += 1;
     if (!json) {
+      const deltaLabel = Number.isFinite(cmp.pctDelta)
+        ? `${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`
+        : `${cmp.absDelta >= 0 ? "+" : ""}${cmp.absDelta.toFixed(1)}ms`;
       console.log(
         padRow([
           [id, 32],
           [cmp.medianA.toFixed(2), 10, 1],
           [cmp.medianB.toFixed(2), 10, 1],
-          [`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`, 8, 1],
+          [deltaLabel, 8, 1],
           [cmp.verdict, 16, 1]
         ])
       );
@@ -312,7 +314,7 @@ async function main() {
     console.log(
       [
         "Usage: node tools/bench-browser/run.mjs [options]",
-        "  --mode=b1                Benchmark mode (b1; Mode B2 & GPU arrive in Slice 4)",
+        "  --mode=<b1|b2|gpu>       Benchmark mode (default: b1)",
         "  --case=<id>              Run specific scenario ID(s), repeatable or comma-separated",
         "  --warmup=<n>             Warmup iterations for B1 (default: 3, or 1 with --ci)",
         "  --iters=<n>              Measured iterations for B1 (default: 15, or 1 with --ci)",
@@ -323,7 +325,15 @@ async function main() {
         "  --compare=<git-ref>      Interleaved A/B compare vs <git-ref> (Mode B1)",
         "  --baseline=<path>        Compare against saved JSON report",
         "  --forks=<n>              Fork clusters for --compare (default: 5)",
-        "  --foundry-app=<path>     Explicit Foundry resources/app directory for foundry2.css (also FOUNDRY_APP_PATH)",
+        "  --seed                   Force rebuild of .bench-foundry-data world snapshot",
+        "  --bundle=<dev|bundle>    System staging mode in Mode B2",
+        "  --latency=<ms>           HTTP RTT latency (ms) in B2 Scenario 1",
+        "  --foundry-app=<path>     Foundry resources/app directory override (also FOUNDRY_APP_PATH)",
+        "  --foundry-data=<path>    Isolated data directory override (default: .bench-foundry-data)",
+        "  --foundry-url=<url>      Attach interactive B2 scenarios to an already-running Foundry (mutates live world)",
+        "  --allow-mutation         Allow destructive B2 writes on non-seeded --foundry-url worlds",
+        "  --idle-ms=<n>            Idle measurement window in gpu mode (default: 10000)",
+        "  --allow-software-webgl   Allow gpu suite under SwiftShader/software WebGL",
         "  --headed                 Run browser headed",
         "  --json                   Emit schemaVersion: 1 JSON report on stdout",
         "  --out=<path>             Write JSON report to file"
@@ -377,6 +387,96 @@ async function main() {
       foundryApp: opts.foundryApp,
       allowAutoDiscover: !(opts.ci || opts.ciUpdate)
     });
+  } else {
+    let caseFilter = opts.cases.length ? opts.cases : null;
+    if (opts.mode === "b2") {
+      validateCaseFilter(caseFilter, B2_CASE_IDS, "Mode B2");
+    } else {
+      validateCaseFilter(caseFilter, GPU_CASE_IDS, "GPU");
+    }
+
+    const foundryAppPath = discoverFoundryAppPath(opts.foundryApp);
+    if (!foundryAppPath && !opts.foundryUrl) {
+      throw new Error("Foundry v14 installation not found. Install Foundry VTT or pass --foundry-app=<path>.");
+    }
+    const dataDir = opts.foundryData ?? join(REPO_ROOT, ".bench-foundry-data");
+    if (!opts.foundryUrl) {
+      assertSafeBenchDataDir(dataDir);
+    }
+    const needsSeed = opts.seed || !isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath, dataDir });
+
+    if (!opts.foundryUrl && needsSeed) {
+      await seedBenchmarkWorld({
+        repoRoot: REPO_ROOT,
+        foundryAppPath,
+        dataDir,
+        headless: !opts.headed && opts.mode !== "gpu"
+      });
+    }
+
+    const git = readGitState(REPO_ROOT);
+
+    if (opts.mode === "b2") {
+      if (opts.foundryUrl && !caseFilter) {
+        if (!opts.json) {
+          console.log("--foundry-url active: skipping b2/world-load and running interactive Scenarios 2-5.");
+        }
+        caseFilter = ["b2/agent-sheet", "b2/roll-damage", "b2/combat-gc", "b2/compendium-browser"];
+      }
+      const includesWorldLoad = !caseFilter || caseFilter.includes("b2/world-load");
+      const reportedBundleMode = opts.bundle ?? (includesWorldLoad ? "matrix" : "dev");
+      const b2Out = await runB2Suite({
+        repoRoot: REPO_ROOT,
+        foundryAppPath,
+        dataDir,
+        foundryUrl: opts.foundryUrl,
+        caseFilter,
+        bundleMode: opts.bundle,
+        latency: opts.latency,
+        throttle: opts.throttle,
+        iters: opts.itersExplicit ? opts.iters : null,
+        trace: opts.trace,
+        allowMutation: opts.allowMutation
+      });
+      report = buildEnvelope({
+        env: {
+          mode: "b2",
+          chromium: b2Out.chromium ?? null,
+          foundryMode: "local-foundry-v14",
+          bundleMode: reportedBundleMode,
+          throttle: opts.throttle,
+          latencyMs: includesWorldLoad ? (opts.latency ?? "matrix") : 0,
+          gitSha: git.gitSha,
+          dirty: git.dirty
+        },
+        cases: b2Out.cases
+      });
+    } else {
+      const gpuOut = await runGpuSuite({
+        repoRoot: REPO_ROOT,
+        foundryAppPath,
+        dataDir,
+        caseFilter,
+        allowSoftwareWebGL: opts.allowSoftwareWebGL,
+        idleMs: opts.idleMs,
+        iters: opts.itersExplicit ? opts.iters : 5,
+        trace: opts.trace
+      });
+      report = buildEnvelope({
+        env: {
+          mode: "gpu",
+          chromium: gpuOut.chromium ?? null,
+          webglRenderer: gpuOut.webgl?.renderer ?? null,
+          foundryMode: "local-foundry-v14-gpu",
+          bundleMode: "dev",
+          throttle: 1,
+          latencyMs: 0,
+          gitSha: git.gitSha,
+          dirty: git.dirty
+        },
+        cases: gpuOut.cases
+      });
+    }
   }
 
   if (opts.out) writeOut(opts.out, report);

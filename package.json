@@ -28,7 +28,9 @@
     "bench:ci:update": "node tools/bench/run.mjs --ci-update",
     "bench:browser": "node tools/bench-browser/run.mjs",
     "bench:ci:browser": "node tools/bench-browser/run.mjs --ci",
-    "bench:ci:browser:update": "node tools/bench-browser/run.mjs --ci-update"
+    "bench:ci:browser:update": "node tools/bench-browser/run.mjs --ci-update",
+    "bench:foundry": "node tools/bench-browser/run.mjs --mode=b2",
+    "bench:gpu": "node tools/bench-browser/run.mjs --mode=gpu"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
