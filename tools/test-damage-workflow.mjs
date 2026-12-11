@@ -1009,7 +1009,12 @@ test("first cover contact identifies the attacker and protected target before an
     error: 1,
     attackContext: { ranged: true }
   });
-  const oldInput = foundry.applications.api.DialogV2.input;
+  const oldInput = foundry.applications.api.DialogV2.input,
+    oldCanvas = globalThis.canvas;
+  // Two characters stand in the way: a recorded animal (its type is the GC's to say) and a guard (its sheet says).
+  const dog = { uuid: "Actor.cover-dog", name: "Dog", type: "npc", system: { npcType: "animal" } },
+    guard = { uuid: "Actor.cover-guard", name: "Guard", type: "npc", system: { npcType: "standard" } };
+  globalThis.canvas = { scene: { tokens: [dog, guard].map(actor => ({ actor, name: actor.name })) } };
   let dialog;
   try {
     foundry.applications.api.DialogV2.input = async options => {
@@ -1031,8 +1036,11 @@ test("first cover contact identifies the attacker and protected target before an
     assert.match(dialog.content, /CoverDialogShooter → cover protecting CoverDialogTarget/);
     assert.match(dialog.window.title, /CoverDialogTarget/);
     assert.equal(source.flags.spycraft2.coverAwaiting, undefined);
+    // The type question shows for unrecorded cover and the animal, not for the guard.
+    assert.match(dialog.content, /data-when="actorUuid=\|Actor\.cover-dog"/);
   } finally {
     foundry.applications.api.DialogV2.input = oldInput;
+    globalThis.canvas = oldCanvas;
   }
 });
 

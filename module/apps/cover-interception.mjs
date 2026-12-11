@@ -66,7 +66,8 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
         ({ actor: a }) =>
           ["agent", "npc", "vehicle"].includes(a.type) && a.uuid !== attacker.uuid && a.uuid !== resolution.targetUuid
       )
-      .map(({ actor, label }) => ({ uuid: actor.uuid, name: label }));
+      // Whether it is an animal is kept: the sheet says nothing of an animal's type, so the GC is asked.
+      .map(({ actor, label }) => ({ uuid: actor.uuid, name: label, animal: actor.system?.npcType === "animal" }));
     const attackerName = onScene.find(row => row.actor.uuid === attacker.uuid)?.label ?? attacker.name;
     const targetName =
       onScene.find(row => row.actor.uuid === resolution.targetUuid)?.label ??
@@ -112,7 +113,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
           ),
           raw(
             // Asked only where the sheet does not say: unrecorded cover, or a recorded animal.
-            `<label data-when="actorUuid=${["", ...actors.filter(a => a.system?.npcType === "animal").map(a => a.uuid)].map(esc).join("|")}">${loc`What kind of cover is it?`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label>`
+            `<label data-when="actorUuid=${["", ...actors.filter(a => a.animal).map(a => a.uuid)].map(esc).join("|")}">${loc`What kind of cover is it?`} <select name="characterType"><option value="object">${loc`Object or scenery`}</option><option value="standard">${loc`Standard character`}</option><option value="special">${loc`Special character`}</option></select></label>`
           ),
           raw(`<p class="hint">`),
           raw(
