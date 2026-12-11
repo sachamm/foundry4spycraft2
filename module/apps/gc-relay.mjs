@@ -441,7 +441,7 @@ registerRelay("markCard", {
         check.coverAwaiting ||
         (value.evidence !== undefined && value.evidence !== rollEvidence(check)))
     )
-      throw Error(
+      throw new Refusal(
         loc`This attack changed or was settled while Defense was open. The late answer was not applied; review the current card.`
       );
     // The player whose own character took the damage may record that on the attacker's card: the damage itself, and

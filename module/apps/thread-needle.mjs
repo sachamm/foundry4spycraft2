@@ -139,7 +139,7 @@ async function createHold(src, r) {
     }
   ]);
   if (!e || !ownedEffects(src, r).some(x => x.id === e.id) || e.disabled || !src.target.statuses.has("held"))
-    throw new Refusal(loc`Review the interrupted Thread the Needle effect; do not apply another hold.`);
+    throw new Error(loc`Review the interrupted Thread the Needle effect; do not apply another hold.`);
   return e;
 }
 export async function applyThreadNeedle(actor, input) {
@@ -247,7 +247,7 @@ export async function endThreadNeedle(actor, input, options = {}) {
 }
 export async function reviewThreadNeedle(actor, input, { resolution } = {}) {
   if (game.user.isGM !== true || !["applyPending", "alreadyEnded"].includes(resolution))
-    throw Error(loc`The owning GC must review whether the interrupted hold is still pending or already ended.`);
+    throw new Refusal(loc`The owning GC must review whether the interrupted hold is still pending or already ended.`);
   const before = threadNeedleSource(actor, input);
   if (active.has(actor.uuid + ":" + before.root.uuid))
     throw new Refusal(loc`This client is still applying the original Thread the Needle hold.`);
