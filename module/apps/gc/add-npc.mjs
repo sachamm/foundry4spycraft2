@@ -13,6 +13,7 @@ import { antagonistRecorded, antagonistRowFor, markAntagonistsFaced, recordAntag
 import { getMission, missionEpoch, teamActors } from "./state.mjs";
 import { minionSquad } from "../../rules/npc-qualities.mjs";
 import { postUndo } from "../undo.mjs";
+import { pickScenePoint } from "./pick-square.mjs";
 
 const kindLabel = type =>
   ({ standard: loc`standard`, special: loc`special`, villain: loc`special`, animal: loc`animal` })[type] ?? "";
@@ -312,10 +313,16 @@ export async function addNpcToScene({ uuid = null } = {}) {
       <label><input type="checkbox" name="hidden" /> ${loc`Hidden from the players`}</label>
       <label><input type="checkbox" name="fresh" /> ${loc`A compendium NPC already in this world: import a fresh copy instead of reusing it`}</label>
       ${fight ? `<label><input type="checkbox" name="join" checked /> ${loc`Join the fight on the tracker`}</label>` : ""}
-      <p class="hint">${loc`A compendium NPC is imported once and reused after that. Tokens go on free squares around the centre of your view, numbered when there are several.`} ${loc`Left blank, a Minion comes as a squad the team's size (twice that with Horde), one of them its Commander if it has that quality (pp.447–448).`}</p></div>`
+      <p class="hint">${loc`A compendium NPC is imported once and reused after that.`}
+      ${loc`Then click a spot on the map (Esc: the centre of your view); tokens fill the free squares around it, numbered when several.`}
+      ${loc`Left blank, a Minion comes as a squad the team's size (twice that with Horde), one of them its Commander if it has that quality (pp.447–448).`}</p></div>`
   });
   if (!input) return null;
   if (!input.uuid) return refuse(loc`No NPC is chosen. Clear the search or pick one from the list.`);
+  // The GC clicks where they go; Escape puts them around the centre of the view (XG1-05).
+  const picked = await pickScenePoint(
+    loc`Click the spot on the map for the NPC. Right-drag moves the view; Esc places it at the centre of the view.`
+  );
   // The dialog does not block the map: the scene it was opened for must still be the one in view.
   const scene = canvas?.scene;
   if (!scene || scene.id !== sceneId)
@@ -336,7 +343,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
     typed = Math.trunc(Number(input.copies)) || 0;
   const count = Math.min(20, Math.max(1, typed || squad?.size || 1));
   const origin = viewCentreCorner({
-    centre: canvas.stage.pivot,
+    centre: picked ?? canvas.stage.pivot,
     gridSize: canvas.grid.size,
     width: prototype.width,
     height: prototype.height,
@@ -357,7 +364,10 @@ export async function addNpcToScene({ uuid = null } = {}) {
     }),
     canvas.grid
   );
-  if (!corners.length) return refuse(loc`There is no free square near the centre of the view.`);
+  if (!corners.length)
+    return refuse(
+      picked ? loc`There is no free square near that spot.` : loc`There is no free square near the centre of the view.`
+    );
   const names = numberedNames(
     prototype.name || actor.name,
     corners.length,

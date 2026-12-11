@@ -61,4 +61,4 @@ owner rulings) is done: Sacha ruled on 2026-12-10 and the three choices were bui
 | B-497 | Focus after card steps | Cancelling "Activate threat…" returns focus to it instead of Roll damage (XG10-02). |
 | B-501 | Play sheet length and order | Play reads turn, weapons, skills, abilities in play, attributes, combat tools, then the reference, which folds closed (XP1-31); skill pins keep one line (XP3-05); one main button (UX1-10). Still open: the chat dice tray takes too much height at 768 (UX1-18). |
 | B-502 | New-player explanations | An "Asked" state on both card copies and the action-die cost on both critical buttons (NP7-01, NP6-02, NP1-26). |
-| B-503 | GC labels and NPC handling | Code name with real name on cards and rows, in more than one form (XG2-10, NG2-09 names); the GC cannot pick a placed NPC's square (XG1-05); critical miss marked after Resolve on a natural 1 (XG3-07). |
+| B-503 | GC labels and NPC handling | Code name with real name on cards and rows, in more than one form (XG2-10, NG2-09 names); critical miss marked after Resolve on a natural 1 (XG3-07). |
