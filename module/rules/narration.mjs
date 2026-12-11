@@ -20,7 +20,7 @@ export const narratedCard = check =>
  * to the GC's client as a request (applySecretBoosts), so no button, refusal or wait on their side depends on the
  * hidden result: an opponents' error decision, a hidden miss or a cap is met there, not shown to them.
  */
-export const SECRET_ROLL_CONTROLS = new Set(["boostControl", "finishControl"]);
+export const SECRET_ROLL_CONTROLS = new Set(["boostControl", "withdrawBoostControl", "finishControl"]);
 
 /**
  * The card as its roller may see it: the settled outcome taken away (a critical failure, a confirmation, a hit or
