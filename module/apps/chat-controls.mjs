@@ -17,6 +17,7 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { automaticSkillSuccessSources, cunningPlanCheck, manualAdjustmentSource } from "../rules/class-checks.mjs";
 import { rerollEligibility } from "../rules/limited-uses.mjs";
 import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
+import { markedHappy, narratedCard, reopenBlocked } from "../rules/narration.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { criticalFundingReason } from "../rules/critical-effects.mjs";
@@ -432,20 +433,6 @@ const coverReviewOpen = check => {
   }
 };
 
-/**
- * A plain skill check or attack stays open until the GC narrates its outcome (p.61: action dice can be spent on it
- * until then). The roller marks it as done instead of closing it. Cards with a step of their own after closing (gear
- * acquisition, a damage save, a restraint escape) keep the roller's Finish, and so does a result no die can change
- * (taken 10 or 20, or one that allows no action dice).
- */
-export const narratedCard = check =>
-  ["skill", "attack"].includes(check.checkKind) &&
-  check.actionDiceAllowed !== false &&
-  (check.checkMethod ?? "roll") === "roll" &&
-  !check.gearAttempt &&
-  !check.damageSave &&
-  !check.restraintEscape;
-
 core("finishControl", 9180, ctx => {
   // A damage card waiting on the cover review is not closed from here: closing it would skip that step.
   if (
@@ -458,7 +445,7 @@ core("finishControl", 9180, ctx => {
   )
     return null;
   if (narratedCard(ctx.check) && !ctx.user?.isGM) {
-    const happy = !!ctx.check.happy;
+    const happy = markedHappy(ctx.check);
     return [
       {
         label: happy ? loc`Not done yet` : loc`Done with this roll`,
@@ -530,8 +517,8 @@ core("finishControl", 9180, ctx => {
         label: loc`Narrate`,
         labelKey: "SPYCRAFT.RollControl.narrate",
         // Once the roller is done, narrating is the card's next step.
-        ...(ctx.check.happy ? { emphasis: "primary" } : {}),
-        hint: ctx.check.happy
+        ...(markedHappy(ctx.check) ? { emphasis: "primary" } : {}),
+        hint: markedHappy(ctx.check)
           ? loc`The roller is done: describe the outcome and close the card; no more action dice can be spent on it`
           : loc`Describe the outcome and close the card; no more action dice can be spent on it`
       }
@@ -539,15 +526,15 @@ core("finishControl", 9180, ctx => {
   return [{ ...control, hint: loc`Close this card: its result stands and no further step is offered` }];
 });
 
-// The GC opens a narrated roll again, so dice can still be spent on it, unless its damage has already been rolled.
+// The GC opens a narrated roll again, so dice can still be spent on it, while nothing has been settled from it.
 core("reopenControl", 9190, ctx => {
-  if (!ctx.user?.isGM || !resolved(ctx) || ctx.check.superseded || !narratedCard(ctx.check)) return null;
+  if (!ctx.user?.isGM || !resolved(ctx) || reopenBlocked(ctx.check)) return null;
   if (ctx.check.checkKind === "attack" && (damageHitCount(ctx.actor, ctx.message) ?? damageCardsOf(ctx.message)) > 0)
     return null;
-  if (ctx.check.damageApplicationStarted || ctx.check.coverDamageFrozen) return null;
   return [
     {
       label: loc`Reopen`,
+      labelKey: "SPYCRAFT.RollControl.reopenControl",
       run: () => ctx.actor.reopenCheck(ctx.message),
       placement: "card",
       emphasis: "quiet",

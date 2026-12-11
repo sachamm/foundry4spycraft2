@@ -1128,31 +1128,43 @@ test("the player's next-step key explains that a checked Defense waits on the at
   }
 });
 
-test("a roll stays open until the GC narrates it: the roller marks it done, the GC narrates and can reopen it", () => {
+test("a roll stays open until the GC narrates it: the roller marks it done, the GC narrates and can reopen it", async () => {
+  const { happyMark } = await import("../module/rules/narration.mjs");
   actor = makeActor();
-  const gc = { isGM: true };
+  const gc = { isGM: true },
+    done = patch => message({ ...patch, happy: happyMark(message(patch).flags.spycraft2) });
   // The roller: a done mark that can be taken back, never a close.
   assert.equal(labels(message({})).at(-1), "card:Done with this roll");
-  assert.equal(labels(message({ happy: true })).at(-1), "card:Not done yet");
+  assert.equal(labels(done({})).at(-1), "card:Not done yet");
+  // A boost or reroll after the mark takes it away by itself.
+  const changed = done({});
+  changed.flags.spycraft2.effectiveTotal = 19;
+  assert.equal(labels(changed).at(-1), "card:Done with this roll");
   // The GC narrates; once the roller is done, narrating leads the row.
   assert.equal(labels(message({}), gc).at(-1), "card:Narrate");
-  const ready = rollPipeline
-    .chatControls({
-      message: message({ happy: true }),
-      check: message({ happy: true }).flags.spycraft2,
-      actor,
-      user: gc
-    })
+  const ready = done({});
+  const narrate = rollPipeline
+    .chatControls({ message: ready, check: ready.flags.spycraft2, actor, user: gc })
     .find(c => c.id === "finishControl");
-  assert.equal(ready.label, "Narrate");
-  assert.equal(ready.emphasis, "primary");
+  assert.equal(narrate.label, "Narrate");
+  assert.equal(narrate.emphasis, "primary");
   // A narrated roll: the GC can open it again, the roller cannot.
-  assert.deepEqual(labels(message({ resolved: true }), gc), ["card:Reopen"]);
-  assert.deepEqual(labels(message({ resolved: true })), []);
-  assert.deepEqual(labels(message({ resolved: true, superseded: true }), gc), []);
-  // Not once its damage has started.
-  assert.deepEqual(labels(message({ resolved: true, checkKind: "attack", damageApplicationStarted: true }), gc), []);
+  const narrated = { resolved: true, narrated: true };
+  assert.deepEqual(labels(message(narrated), gc), ["card:Reopen"]);
+  assert.deepEqual(labels(message(narrated)), []);
+  // Only a card closed with Narrate, and only while nothing was settled from its result.
+  assert.deepEqual(labels(message({ resolved: true }), gc), []);
+  for (const settled of [
+    { superseded: true },
+    { attackResolution: { hit: true } },
+    { opposed: { outcome: "won", total: 12 } },
+    { successConfirmed: true },
+    { criticalSuccess: true },
+    { betterLuckRefunded: true },
+    { checkKind: "attack", damageApplicationStarted: true }
+  ])
+    assert.deepEqual(labels(message({ ...narrated, ...settled }), gc), [], JSON.stringify(settled));
   // A result no die can change keeps the roller's Finish, and is not reopened.
   assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
-  assert.deepEqual(labels(message({ resolved: true, checkMethod: "take10" }), gc), []);
+  assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
 });

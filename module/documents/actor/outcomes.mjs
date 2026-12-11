@@ -51,6 +51,7 @@ import {
   checkFlavor,
   rollEvidence
 } from "../../rules/outcomes.mjs";
+import { happyMark, narratedCard, reopenBlocked } from "../../rules/narration.mjs";
 import { rerollEligibility } from "../../rules/limited-uses.mjs";
 import { betterLuckSettlement, betterLuckNote } from "../../rules/better-luck.mjs";
 import { actionDieBoostPlan, actionDieBoostResult, generousBoostPlan } from "../../rules/action-dice.mjs";
@@ -1439,6 +1440,8 @@ export const ActorOutcomes = Base =>
           const luck = betterLuckSettlement(this.system, current, { periods: this.usagePeriods });
           const result = await message.update({
             "flags.spycraft2.resolved": true,
+            // Closed by the GC's Narrate: only such a card can be reopened.
+            ...(narratedCard(current) ? { "flags.spycraft2.narrated": true } : {}),
             ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {}),
             flavor: checkFlavor({ ...current, resolved: true })
           });
@@ -1459,32 +1462,34 @@ export const ActorOutcomes = Base =>
       if (!check || check.actorUuid !== this.uuid || !(message.isAuthor || game.user?.isGM))
         return refuse(loc`Only the roller or the GC can mark this result.`);
       if (check.resolved || check.superseded) return refuse(loc`This result is already narrated or replaced.`);
-      await message.update({ "flags.spycraft2.happy": !!happy });
+      if (!narratedCard(check)) return refuse(loc`This card closes with Finish.`);
+      await message.update({ "flags.spycraft2.happy": happy ? happyMark(check) : null });
       return true;
     }
 
     /**
-     * The GC opens a narrated card again, so action dice can be spent on it once more. Anything its narration settled
-     * stays settled (a forfeited class bonus die, a returned Better Luck die), and a card whose damage has been rolled
-     * stays closed: reopening it would leave that damage behind.
+     * The GC opens a narrated card again, so action dice can be spent on it once more, while nothing has been settled
+     * from its result (see `reopenBlocked`). A class bonus die forfeited at narration stays forfeited.
      */
     async reopenCheck(message) {
       if (!game.user?.isGM) return refuse(loc`Only the GC can reopen a narrated result.`);
       const check = message.flags?.spycraft2;
       if (!check || check.actorUuid !== this.uuid) return refuse(loc`Choose a logged roll made by this actor.`);
-      if (!check.resolved || check.superseded) return refuse(loc`Only a narrated result can be reopened.`);
+      const blocked = reopenBlocked(check);
+      if (blocked) return refuse(blocked);
       assertDamageNotStarted(this, message);
       const expected = rollEvidence(check);
       return queueResources(
         [this],
         async () => {
           const current = message.flags.spycraft2;
-          if (!current.resolved || current.superseded || rollEvidence(current) !== expected)
+          if (reopenBlocked(current) || rollEvidence(current) !== expected)
             return refuseStep(loc`This result changed before it could be reopened. Review the card.`);
           assertDamageNotStarted(this, message);
           await message.update({
             "flags.spycraft2.resolved": false,
-            "flags.spycraft2.happy": false,
+            "flags.spycraft2.narrated": false,
+            "flags.spycraft2.happy": null,
             flavor: checkFlavor({ ...current, resolved: false })
           });
           return true;

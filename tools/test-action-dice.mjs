@@ -382,26 +382,37 @@ test("a roller marks a result done without closing it; only the GC narrates and 
   const priorUser = game.user;
   game.user = { isGM: false };
   try {
+    const { markedHappy } = await import("../module/rules/narration.mjs");
     assert.equal(await actor.markCheckHappy(msg), true);
-    assert.equal(msg.flags.spycraft2.happy, true);
+    assert.equal(markedHappy(msg.flags.spycraft2), true);
     assert.equal(msg.flags.spycraft2.resolved, undefined);
-    // Still open to action dice once marked done.
+    // Still open to action dice once marked done; the boost takes the mark away.
     await actor.boostCheck(msg, { count: 1 });
     assert.equal(msg.flags.spycraft2.boostTotal, 5);
+    assert.equal(markedHappy(msg.flags.spycraft2), false);
+    assert.equal(await actor.markCheckHappy(msg), true);
     assert.equal(await actor.markCheckHappy(msg, false), true);
-    assert.equal(msg.flags.spycraft2.happy, false);
+    assert.equal(msg.flags.spycraft2.happy, null);
     // A player cannot reopen a narrated result.
     msg.flags.spycraft2.resolved = true;
+    msg.flags.spycraft2.narrated = true;
     assert.equal(await actor.reopenCheck(msg), false);
     assert.equal(msg.flags.spycraft2.resolved, true);
     assert.equal(await actor.markCheckHappy(msg), false);
     game.user = { isGM: true };
-    msg.flags.spycraft2.happy = true;
+    // A result something was settled from stays narrated.
+    msg.flags.spycraft2.betterLuckRefunded = true;
+    assert.equal(await actor.reopenCheck(msg), false);
+    delete msg.flags.spycraft2.betterLuckRefunded;
     assert.equal(await actor.reopenCheck(msg), true);
     assert.equal(msg.flags.spycraft2.resolved, false);
-    assert.equal(msg.flags.spycraft2.happy, false);
+    assert.equal(msg.flags.spycraft2.narrated, false);
+    assert.equal(msg.flags.spycraft2.happy, null);
+    // Narrating again marks it narrated once more.
+    await actor.finishCheck(msg);
+    assert.equal(msg.flags.spycraft2.resolved, true);
+    assert.equal(msg.flags.spycraft2.narrated, true);
     // A replaced result is not reopened.
-    msg.flags.spycraft2.resolved = true;
     msg.flags.spycraft2.superseded = true;
     assert.equal(await actor.reopenCheck(msg), false);
     assert.equal(msg.flags.spycraft2.resolved, true);
