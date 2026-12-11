@@ -177,7 +177,7 @@ function startBeat(actor, scope, token) {
       .updateEmbeddedDocuments?.("Item", [{ _id: scope, "flags.spycraft2.resourceLock.beat": lockClock.now() }], {
         render: false
       })
-      ?.catch?.(() => {});
+      ?.catch?.(error => console.warn("Field Agent's Handbook | Could not mark a held resource lock", error));
   }, LOCK_BEAT_MS);
   timer.unref?.();
   beats.set(key, timer);
@@ -293,6 +293,9 @@ export function registerLockRecovery() {
     globalThis.Hooks?.on?.(hook, item => {
       if (isResourceLock(item)) noteLock(item);
     });
+  globalThis.Hooks?.on?.("deleteItem", item => {
+    if (isResourceLock(item) && item.parent?.uuid) lockSeen.delete(lockKey(item.parent, item.id));
+  });
   // Another client asks whether this one still works under a lock it took.
   CONFIG.queries[HOLDS_LOCK_QUERY] = async ({ actorUuid, scope, token } = {}) => {
     if (typeof actorUuid !== "string" || typeof token !== "string") return true;

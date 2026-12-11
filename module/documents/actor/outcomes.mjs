@@ -148,7 +148,13 @@ export const ActorOutcomes = Base =>
         errorDecisionPending(message.flags?.spycraft2 ?? {}) &&
         input.errorDeclined === undefined
       ) {
-        prepared ??= rollEvidence(message.flags?.spycraft2 ?? {});
+        if (prepared === null) {
+          assertDamageNotStarted(this, message);
+          const reason = blocked();
+          if (reason) return refuseStep(reason);
+          prepared = rollEvidence(message.flags?.spycraft2 ?? {});
+          preparedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
+        }
         const decision = await actorPrompt("outcomes.boostCheck2", this);
         if (!decision) return null;
         input = { ...input, errorDeclined: !!decision.errorDeclined };
@@ -160,7 +166,7 @@ export const ActorOutcomes = Base =>
         const check = message.flags.spycraft2;
         const expected = rollEvidence(check);
         if (prepared !== null && expected !== prepared)
-          throw new Error(loc`This result changed while the boost was being prepared. Review the current result.`);
+          throw new Refusal(loc`This result changed while the boost was being prepared. Review the current result.`);
         const currentShaken = shakenRules(this.actionDiceFundingSystem);
         if (preparedShaken !== null && JSON.stringify(currentShaken) !== preparedShaken)
           throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
