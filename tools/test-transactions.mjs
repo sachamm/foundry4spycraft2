@@ -419,7 +419,7 @@ test("a client back from a long pause writes nothing under a lock it lost, whate
     assert.equal(records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token, "someone-else");
     records.get(actor.uuid).items = [];
     actor.updateSource(records.get(actor.uuid));
-    // A lock confirmed a moment ago writes with no extra read; an older one that is still ours writes after one read.
+    // A lock marked a moment ago writes with no extra read; an older one that is still ours writes after a read.
     await runNativeResourceTransaction([actor], async () => {
       const before = reads;
       await backend.update("Actor", { updates: [] });
@@ -427,13 +427,12 @@ test("a client back from a long pause writes nothing under a lock it lost, whate
       now += LOCK_FRESH_MS;
       await backend.update("Actor", { updates: [] });
       assert.equal(reads, before + 1);
-      // Confirmed again just now, so the next write needs no read.
+      // A read is not a mark (other clients' quiet time goes on), so the next write reads again.
       await backend.update("Actor", { updates: [] });
-      assert.equal(reads, before + 1);
+      assert.equal(reads, before + 2);
       // The lock's own writes never wait on the fence.
-      now += LOCK_FRESH_MS;
       await backend.update("Item", { [LOCK_WRITE]: true });
-      assert.equal(reads, before + 1);
+      assert.equal(reads, before + 2);
     });
     assert.equal(backend.sent.length, 4);
     // With no lock held, writes pass straight through.
