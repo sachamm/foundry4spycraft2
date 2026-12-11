@@ -180,8 +180,7 @@ const facts = {
   targetLevel: 6,
   missionThreatLevel: 6,
   sharedClassAbility: "Accurate",
-  sharedFeats: [],
-  confirmed: true
+  sharedFeats: []
 };
 const roll = (a, patch = {}) =>
   a.rollCheck(
@@ -204,8 +203,6 @@ test("every level boundary and both alternate shared-source qualifications requi
     { sharedClassAbility: "", sharedFeats: ["Training", "Charmer"] },
     { sharedFeats: ["Unknown"] },
     { target: "" },
-    { confirmed: "true" },
-    { confirmed: false },
     { targetLevel: 0 },
     { targetLevel: 6.5 },
     { missionThreatLevel: NaN },
@@ -346,10 +343,10 @@ test("the prompt supports decline and cancellation with no roll, and rejects inc
     foundry.applications.api.DialogV2.input = async () => ({
       apply: true,
       ...facts,
-      confirmed: false,
+      target: "",
       sharedFeats: ""
     });
-    await assert.rejects(a.rollAbility("cha"), /Confirm/);
+    await assert.rejects(a.rollAbility("cha"), /Name one/);
   } finally {
     foundry.applications.api.DialogV2.input = original;
   }

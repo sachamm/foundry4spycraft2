@@ -34,7 +34,7 @@ export async function recordGCRuling(message, input = null) {
   if (!game.user?.isGM) throw Error(loc`Only the GC records a ruling on a roll.`);
   const check = message.flags?.spycraft2 ?? {};
   input ??= await formDialog({
-    title: loc`GC ruling on this roll`,
+    title: loc`Record a GC ruling`,
     ok: loc`Record the ruling`,
     intro: loc`The ruling is written on the card with your reason. The dice and anything already applied stay as they are.`,
     fields: [
@@ -43,9 +43,9 @@ export async function recordGCRuling(message, input = null) {
         label: loc`This roll counts as`,
         selected: check.gcRuling?.outcome ?? "success",
         options: [
-          ["success", loc`A success`],
-          ["failure", loc`A failure`],
-          ["", loc`What the dice say (remove the ruling)`]
+          ["success", loc`Success`, loc`Count this roll as a success regardless of the dice.`],
+          ["failure", loc`Failure`, loc`Count this roll as a failure regardless of the dice.`],
+          ["", loc`What the dice say`, loc`Remove the GC ruling from this card.`]
         ]
       },
       { text: "note", label: loc`Reason`, maxlength: 200, value: check.gcRuling?.note ?? "" }

@@ -8,6 +8,7 @@ import { sortedWeapons } from "../rules/item-order.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { combatantName } from "./token-labels.mjs";
 import { loc, locKey } from "../i18n.mjs";
+import { settleChatScroll } from "./chat-follow.mjs";
 import { appliedDamageEntries } from "../rules/damage-application.mjs";
 import { rollPendingDamageSave } from "./damage-saves.mjs";
 import { settlePendingDamageSave } from "./damage-settlement.mjs";
@@ -409,7 +410,7 @@ function showPressed(button) {
     globalThis.ui.sidebar.toggleExpanded?.(true);
     globalThis.ui.sidebar.changeTab?.("chat", "primary");
   }
-  card.scrollIntoView?.({ block: "nearest" });
+  settleChatScroll(card, { block: "nearest" });
   card.classList?.add("sc2-pressed");
   setTimeout(() => card.classList?.remove("sc2-pressed"), 1500);
 }
@@ -481,8 +482,15 @@ export function pressNextStep(selector, { event } = {}) {
     const current = card => (actingNow ? card === actingNewest : card === newest);
     // A GC step pressed once whose card has not changed since (the dialog closed with nothing done, a refusal) is
     // passed over: it stays on the card for a click, and the key moves on to the turn's own steps.
+    // On an NPC's turn only its own card counts: an earlier NPC's unanswered step does not take the key from it.
+    const npcTurn = !!actingNow && !actingNow.actor?.hasPlayerOwner;
+    // A player's card keeps its place: a step only the GC can take there holds up that player.
+    const otherNpcCard = card => {
+      const speaker = globalThis.game?.actors?.get?.(cardMessage(card)?.speaker?.actor);
+      return !!speaker && !speaker.hasPlayerOwner;
+    };
     const required = chatCards()
-      .filter(thisRound)
+      .filter(card => thisRound(card) && (!npcTurn || !actingNewest || card === actingNewest || !otherNpcCard(card)))
       .flatMap(card =>
         [...card.querySelectorAll("button[data-gc-step]:not([disabled])")].filter(
           button => button.dataset?.gcOptional !== "true" && pressable(button)
@@ -938,10 +946,19 @@ let shortcutSheet = null;
 function actingWeapon(index) {
   const combatant = actingCombatantFor(game.combat),
     actor = combatant?.actor;
-  if (!actor) return false;
+  if (!actor) {
+    // The key says why it does nothing, as the other turn keys do.
+    if (!game.user?.isGM || game.combat?.started) return false;
+    ui.notifications.info(loc`No fight is running: attack from the character's sheet.`);
+    return true;
+  }
   // These are the Console's weapon buttons, including an agent the GC is acting for.
   if (!["agent", "npc"].includes(actor.type) || combatant.isDefeated || actorUnableToAct(actor)) {
-    ui.notifications.info(loc`${combatantName(combatant)} cannot attack now: choose a standing character's turn.`);
+    ui.notifications.info(
+      !combatant.isDefeated && actorUnableToAct(actor)
+        ? loc`${combatantName(combatant)} cannot act now: pass the turn.`
+        : loc`${combatantName(combatant)} cannot attack now: choose a standing character's turn.`
+    );
     return true;
   }
   // The same order as the console's buttons, which list the sheet's weapons as the sheet does.
@@ -1184,7 +1201,7 @@ const bindings = ({ openConsole }) => [
   [
     "cardPrimary",
     locKey`Press the next step on the newest card`,
-    locKey`Presses waiting requests, saves and damage before the acting combatant's next step, then your own newest waiting card. Taking over a connected player's card needs a second press within twelve seconds.`,
+    locKey`Presses waiting requests, saves and damage first, then the acting combatant's step or your newest card. Taking a player's card needs a double press.`,
     [{ key: "Enter", modifiers: ["Alt"] }],
     false,
     context => pressNextStep("button.sc2-primary-action[data-roll-control]", context)
@@ -1293,7 +1310,9 @@ function installChoiceControlShortcuts(handlers) {
         )
       );
       for (const { id, restricted, onDown } of handlers) {
-        if (!choice && id !== "mySheet") continue;
+        // The GC Console opens with the focus in its tool search: the GC's turn keys (Alt+N, Alt+1…) work from there.
+        const consoleSearch = !!event.target?.closest?.(".sc2-tool-search") && event.altKey && !event.ctrlKey;
+        if (!choice && !consoleSearch && id !== "mySheet") continue;
         if (restricted && !game.user?.isGM) continue;
         const keys = game.keybindings.get?.("spycraft2", id) ?? [];
         const match = keys.some(

@@ -1,30 +1,22 @@
 import { toolShedKitState } from "./tool-shed.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Intruder Criminal Mind: Improvisation, p.38. Generated objects do not spend foresight reserves. */
 export function hasImprovisation(system) {
   return (system.classOptionSelections ?? []).some(e => e.classId === "intruder" && e.name === "Improvisation");
 }
 export function improvisationPlan(
   system,
-  {
-    name = "",
-    weight = 0,
-    description = "",
-    commonConfirmed = false,
-    fullActionConfirmed = false,
-    id = "",
-    at = 0
-  } = {}
+  { name = "", weight = 0, description = "", fullActionConfirmed = false, id = "", at = 0 } = {}
 ) {
-  if (!hasImprovisation(system)) throw new Error(loc`An earned Intruder Improvisation option is required.`);
-  if (commonConfirmed !== true || fullActionConfirmed !== true)
-    throw new Error(loc`Confirm this is a Common Item and spend the required full action.`);
+  if (!hasImprovisation(system)) throw new Refusal(loc`An earned Intruder Improvisation option is required.`);
+  if (fullActionConfirmed !== true) throw new Refusal(loc`Spend the required full action.`);
   name = String(name).trim();
   weight = Number(weight);
   if (!name || !Number.isFinite(weight) || weight < 0)
-    throw new Error(loc`Name the Common Item and enter its nonnegative weight in pounds.`);
+    throw new Refusal(loc`Name the Common Item and enter its nonnegative weight in pounds.`);
   if (!/^[A-Za-z0-9_-]+$/.test(id) || system.classGearGrants?.[id])
-    throw new Error(loc`A new unique grant identifier is required.`);
+    throw new Refusal(loc`A new unique grant identifier is required.`);
   const epoch = String(system.usagePeriods?.mission ?? "initial");
   return {
     id,

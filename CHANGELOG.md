@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Grapple movement happens on the scene. The opening winner's card, and Move, Throw and Escape Hold, have a button
+  that lights the legal squares; drag the token onto one, or click it (a throw is always a click). Walls, occupied
+  squares, the scene edge and Speed are checked; held or pinned opponents follow a Move, and moving a token the player
+  does not own asks the GC.
 - Token drags and arrow-key movement share the Standard Move allowance and spend actions. The scene ruler shows
   green movement within one allowance and yellow beyond it; free or forced movement remains available.
 - Attack, cover, critical, Ready, damage-save and Undo workflows retain their decisions and original results across
@@ -9,6 +13,8 @@
 - Character setup and gear approval keep required choices, remaining picks and approval status visible. Dialogs,
   chat steps and sheet controls improve keyboard focus, announcements, NPC save breakdowns and touch targets.
 - Foundry 14 update deletions use native operators with compatibility fallback.
+- Vitality, wounds and action dice bookkeeping settles for a character holding a remembered fall of a maximum.
+  It used to repeat its background write for as long as that character's writing client stayed connected.
 
 ## 0.9.0 — 2026-12-01
 

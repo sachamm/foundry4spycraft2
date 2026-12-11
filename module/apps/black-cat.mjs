@@ -10,18 +10,16 @@ export async function applyBlackCat(actor, options = {}) {
   const esc = foundry.utils.escapeHTML,
     choices = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid);
   let input = options;
-  if (!Object.hasOwn(input, "sightConfirmed")) {
+  if (!Object.hasOwn(input, "targetUuids")) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Black Cat` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Free action, once per scene: up to ${chanceFeatCount(actor.system)} opponents in line of sight (one per Chance feat). Their checks’ error ranges increase by 2 until the end of the scene. No character carries more than one Black Cat (p.189).`}</p>${choices
+      content: `<div class="spycraft2-roll-options"><p>${loc`Free action, once a scene: up to ${chanceFeatCount(actor.system)} foes in sight (one per Chance feat) get error +2 until the scene ends. Nobody carries more than one Black Cat (p.189).`}</p>${choices
         .map(
           a =>
             `<label><input type="checkbox" name="target_${esc(a.uuid.replaceAll(".", "_"))}" /> ${esc(a.name)}${activeBlackCat(a.flags?.spycraft2?.blackCat, actor.usagePeriods) ? " " + loc`(already carries a Black Cat)` : ""}</label>`
         )
-        .join(
-          ""
-        )}<label><input data-sc2-agreed name="sightConfirmed" type="checkbox" /> ${loc`The GC confirms every chosen opponent is in line of sight`}</label></div>`
+        .join("")}</div>`
     });
     if (!input) return null;
     input = {
@@ -42,7 +40,6 @@ export async function applyBlackCat(actor, options = {}) {
       sourceUuid: actor.uuid,
       sourceName: actor.name,
       periods: actor.usagePeriods,
-      sightConfirmed: input.sightConfirmed === true,
       at: game.time?.worldTime ?? 0
     });
   plan();

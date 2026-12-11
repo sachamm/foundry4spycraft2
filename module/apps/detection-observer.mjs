@@ -34,8 +34,7 @@ export function detectionObserverContext(input) {
       detectionDistraction: "",
       detectionTargetSystem: null,
       detectionActorUuid: "",
-      detectionActorName: "",
-      detectionConfirmed: false
+      detectionActorName: ""
     };
   const uuid = input.detectionActorUuid;
   if (typeof uuid !== "string") throw new Error(loc`Choose a listed detection target.`);
@@ -48,8 +47,7 @@ export function detectionObserverContext(input) {
     detectionDistraction: severity,
     detectionTargetSystem: a.system,
     detectionActorUuid: a.uuid,
-    detectionActorName: a.name,
-    detectionConfirmed: input.detectionConfirmed === true
+    detectionActorName: a.name
   };
 }
 export function detectionObserverContent(key) {
@@ -62,7 +60,7 @@ export function detectionObserverContent(key) {
     raw(loc`Character-detection distraction`),
     raw(`</summary>`),
     {
-      note: loc`Only Notice/Awareness or Search/Perception against one agent character. Apply the observer’s distraction from Table 2.25 and Ghost Mastery’s additional−4 when the target has it.`
+      note: loc`Only Notice/Awareness or Search/Perception against one agent. Apply the observer's distraction (Table 2.25) and Ghost Mastery's extra −4 when the target has it.`
     },
     raw(
       `<label>${loc`Distraction`} <select name="detectionDistraction"><option value="">${loc`No selected distraction component`}</option><option value="minor">${loc`Minor: check−2, error+0`}</option><option value="moderate">${loc`Moderate: check−4, error+1`}</option><option value="major">${loc`Major: check−8, error+3`}</option></select></label>`
@@ -70,11 +68,6 @@ export function detectionObserverContent(key) {
     raw(
       `<label>${loc`Character being detected`} <select name="detectionActorUuid"><option value="">${loc`Choose the character`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
     ),
-    {
-      check: "detectionConfirmed",
-      label: loc`The GC confirms this detection check targets that character and the observer faces the selected distraction`,
-      agreed: true
-    },
     raw(`</details>`)
   ]);
 }
@@ -82,8 +75,7 @@ export function validateDetectionObserverProof(proof, { checkKind, skillKey, che
   if (!proof) return;
   const c = detectionObserverContext({
       detectionDistraction: proof.severity,
-      detectionActorUuid: proof.targetActorUuid,
-      detectionConfirmed: proof.confirmed
+      detectionActorUuid: proof.targetActorUuid
     }),
     p = detectionObserverPlan(
       c.detectionTargetSystem,
@@ -93,7 +85,6 @@ export function validateDetectionObserverProof(proof, { checkKind, skillKey, che
         actorUuid: c.detectionActorUuid,
         actorName: c.detectionActorName,
         severity: c.detectionDistraction,
-        confirmed: c.detectionConfirmed,
         method: checkMethod
       }
     );

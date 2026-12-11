@@ -3,6 +3,7 @@ import { restraintActionBlock } from "./restraints.mjs";
 import { uncannyDodgePlan } from "./defense.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Combat Instincts p.172: an explicit immediate reaction may occur outside own Count. */
 export function combatInstinctsPlan(
   system,
@@ -10,7 +11,6 @@ export function combatInstinctsPlan(
   check,
   {
     defenseTotal,
-    triggerConfirmed = false,
     adjacentConfirmed = false,
     notFlatFootedConfirmed = false,
     immediateConfirmed = false,
@@ -18,8 +18,8 @@ export function combatInstinctsPlan(
   } = {}
 ) {
   if (!system.activeFeatNames?.includes("Combat Instincts"))
-    throw new Error(loc`Combat Instincts has not been earned.`);
-  if (!validOwnCountClock(combat)) throw new Error(loc`Resolve Combat Instincts in this character’s started combat.`);
+    throw new Refusal(loc`Combat Instincts has not been earned.`);
+  if (!validOwnCountClock(combat)) throw new Refusal(loc`Resolve Combat Instincts in this character’s started combat.`);
   if (
     !check ||
     check.checkKind !== "attack" ||
@@ -33,25 +33,25 @@ export function combatInstinctsPlan(
     check.rollCombat?.id !== combat.id ||
     check.rollCombat.round !== combat.round
   )
-    throw new Error(
+    throw new Refusal(
       loc`Choose the current round’s logged, resolved missed attack against you; opposed Disarm checks do not qualify.`
     );
-  if ([triggerConfirmed, adjacentConfirmed, notFlatFootedConfirmed, immediateConfirmed].some(v => v !== true))
-    throw new Error(
-      loc`The GC must confirm this attack targeted you, adjacency, your non-flat-footed state at the miss and the immediate reaction.`
+  if ([adjacentConfirmed, notFlatFootedConfirmed, immediateConfirmed].some(v => v !== true))
+    throw new Refusal(
+      loc`Confirm adjacency, that you were not flat-footed at the miss and that this is the immediate reaction.`
     );
   const margin = defenseTotal - check.effectiveTotal;
   if (!Number.isFinite(defenseTotal) || !Number.isFinite(margin) || margin < 5)
-    throw new Error(loc`The incoming Defense must exceed the final attack result by at least 5.`);
+    throw new Refusal(loc`The incoming Defense must exceed the final attack result by at least 5.`);
   const knownFlatFooted = system.conditionContext?.flatFooted === true && !uncannyDodgePlan(system).cannotBeFlatFooted;
   if (knownFlatFooted && !gcTimingResolution.trim())
-    throw new Error(loc`The flat-footed source needs GC timing review before claiming a non-flat-footed trigger.`);
+    throw new Refusal(loc`The flat-footed source needs GC timing review before claiming a non-flat-footed trigger.`);
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
-    throw new Error(block || loc`This character cannot take the final attack.`);
+    throw new Refusal(block || loc`This character cannot take the final attack.`);
   const refresh = system.refreshAction;
   if (refresh?.state === "waiting" && refresh.combatId === combat.id && refresh.startRound === combat.round)
-    throw new Error(loc`Refresh forfeited this round’s chance to act.`);
+    throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
   return {
     source: "combatInstincts",
     combatId: combat.id,

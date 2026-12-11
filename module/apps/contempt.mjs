@@ -18,7 +18,7 @@ export async function takeContempt(actor, options = {}) {
   finalAttackOptions(options);
   const clock = JSON.stringify(expertiseCombatContext(actor));
   let input = options;
-  if (!Object.hasOwn(input, "targetStandardConfirmed")) {
+  if (!Object.hasOwn(input, "targetUuid")) {
     const esc = foundry.utils.escapeHTML,
       rows = await Promise.all(
         damageTargetChoices().actors.map(async row => {
@@ -36,7 +36,7 @@ export async function takeContempt(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Contempt final attack`,
-      intro: loc`Once per round, a free final Standard Attack against a standard character, up to your starting action-die count per combat (no dice spent). Special NPCs and agents don't qualify.`,
+      intro: loc`Once a round, a free final Standard Attack on a standard character, up to your starting action dice a combat (none spent). Not on special NPCs or agents.`,
       fields: [
         {
           select: "targetUuid",
@@ -47,17 +47,10 @@ export async function takeContempt(actor, options = {}) {
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
         {
-          check: "targetStandardConfirmed",
-          agreed: true,
-          label: loc`The GC confirms this target is a standard character (including a standard animal)`
-        },
-        {
-          check: "attackLegalConfirmed",
-          agreed: true,
-          label: loc`This is a legal final Standard Attack against that target now; action/position/target requirements are satisfied`
-        },
-        {
-          note: loc`Set Single-Shot mode first. No adjustments or other action combinations. For combined class declarations, use their normal controls and ask the GC to record the use in both round and combat counters.`
+          note:
+            loc`Set Single-Shot mode first. No adjustments or other combinations.` +
+            " " +
+            loc`For combined class declarations, use their own controls and ask the GC to log the use in both counters.`
         }
       ]
     });
@@ -73,7 +66,7 @@ export async function takeContempt(actor, options = {}) {
       return target;
     },
     target = await currentTarget(),
-    plan = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(target), input),
+    plan = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(target)),
     opts = await completeCharacterTarget(
       actor,
       actor.items.get(input.weaponId)?.system,
@@ -104,7 +97,7 @@ export async function takeContempt(actor, options = {}) {
         throw new Error(loc`The Initiative Count or ownership changed.`);
     },
     changed: async () => {
-      const fresh = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(await currentTarget()), input),
+      const fresh = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(await currentTarget())),
         w = actor.items.get(input.weaponId);
       return (
         JSON.stringify(fresh) !== JSON.stringify(plan) ||

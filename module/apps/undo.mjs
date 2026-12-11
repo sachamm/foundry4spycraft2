@@ -321,6 +321,7 @@ export function postUndo(
     gcDiceSession,
     gcDefenseDeliveryUuid,
     npcHitDefenseUndo,
+    flatFootedEndAttackUuid,
     declaredDCUndo,
     damageApplicationUndo,
     antagonist = null,
@@ -361,6 +362,7 @@ export function postUndo(
             : {}),
           ...(gcDefenseDeliveryUuid ? { gcDefenseDeliveryUuid } : {}),
           ...(npcHitDefenseUndo ? { npcHitDefenseUndo } : {}),
+          ...(flatFootedEndAttackUuid ? { flatFootedEndAttackUuid } : {}),
           ...(declaredDCUndo ? { declaredDCUndo } : {}),
           antagonist,
           dcBoost,
@@ -415,29 +417,30 @@ const chatDocument = uuid => {
   }
 };
 /**
- * A pending Defense review still stands as a die left it when everything but its Defense corrections matches, and the
- * corrections only add to the ones it had: a correction made after the die keeps that die's Undo.
+ * A pending Defense review still stands as a die left it when everything but its Defense corrections and reopenings
+ * matches, and those logs only add to what it had: a correction or reopening made after the die keeps that die's Undo.
  */
-const withoutCorrections = review => {
+const withoutHistory = review => {
   const rest = { ...(review ?? {}) };
   delete rest.corrections;
+  delete rest.reopenings;
   return rest;
 };
-const standsAsDieLeft = (pending, after) => {
-  const had = after?.corrections ?? [],
-    now = pending?.corrections ?? [];
-  return (
-    !!pending &&
-    same(withoutCorrections(pending), withoutCorrections(after)) &&
-    now.length >= had.length &&
-    same(now.slice(0, had.length), had)
-  );
+const prefixMatches = (had = [], now = []) => now.length >= had.length && same(now.slice(0, had.length), had);
+const standsAsDieLeft = (pending, after) =>
+  !!pending &&
+  same(withoutHistory(pending), withoutHistory(after)) &&
+  prefixMatches(after?.corrections, pending?.corrections) &&
+  prefixMatches(after?.reopenings, pending?.reopenings);
+/** The review before the die, with every Defense correction and reopening made since kept. */
+const beforeKeepingCorrections = (before, pending) => {
+  if (!pending?.corrections?.length && !pending?.reopenings?.length) return before;
+  return {
+    ...structuredClone(before),
+    ...(pending.corrections?.length ? { corrections: structuredClone(pending.corrections) } : {}),
+    ...(pending.reopenings?.length ? { reopenings: structuredClone(pending.reopenings) } : {})
+  };
 };
-/** The review before the die, with every Defense correction made since kept. */
-const beforeKeepingCorrections = (before, pending) =>
-  pending?.corrections?.length
-    ? { ...structuredClone(before), corrections: structuredClone(pending.corrections) }
-    : before;
 
 export function npcHitDefenseUndoReason(record) {
   const change = record?.npcHitDefenseUndo;
@@ -973,20 +976,19 @@ export async function reviewLegacyGCRefund(message, input = {}) {
     initial.gcDiceRefundReview?.state === "submitting"
       ? initial.gcDiceRefundReview.session
       : String(readSetting("usagePeriods", {})?.session ?? "initial");
-  if (initial.gcDiceRefundReview?.state !== "submitting" && input.confirmed !== true) {
+  if (initial.gcDiceRefundReview?.state !== "submitting" && !Object.hasOwn(input ?? {}, "outcome")) {
     input = await systemDialog.input({
       window: { title: loc`Review old GC refund` },
       rejectClose: false,
       ok: { label: loc`Record refund review` },
       content: fieldsMarkup([
         {
-          note: loc`The character changes are already undone. This note lacks the original GC session. Check that payment before returning ${initial.gcDice} dice; an earlier session's dice do not carry into the current pool.`
+          note: loc`The character changes are already undone, but this note lacks the original GC session. Check that payment before returning ${initial.gcDice} dice.`
         },
         raw(
           `<label>${loc`Original payment`} <select name="outcome"><option value="earlier">${loc`Earlier session; do not credit this pool`}</option><option value="current">${loc`Current session; return the dice`}</option></select></label>`
         ),
-        { text: "note", label: loc`GC review note`, required: true },
-        { check: "confirmed", label: loc`The GC checked the original payment and session`, agreed: true }
+        { text: "note", label: loc`GC review note`, required: true }
       ])
     });
   }
@@ -1006,12 +1008,8 @@ export async function reviewLegacyGCRefund(message, input = {}) {
         throw Error(loc`The old refund changed during review. Review the current note again.`);
       let intent = current.gcDiceRefundReview;
       if (intent?.state !== "submitting") {
-        if (
-          input.confirmed !== true ||
-          !["current", "earlier"].includes(input.outcome) ||
-          !String(input.note ?? "").trim()
-        )
-          throw Error(loc`Confirm the original session and give the GC's refund review note.`);
+        if (!["current", "earlier"].includes(input.outcome) || !String(input.note ?? "").trim())
+          throw Error(loc`Choose the original session and give the GC's refund review note.`);
         intent = {
           version: 1,
           state: "submitting",

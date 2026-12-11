@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const epoch = (s, key) => String(s.usagePeriods?.[key] ?? "initial");
 const text = (value, max = 200) => typeof value === "string" && !!value.trim() && value.length <= max;
 const idValid = id => typeof id === "string" && /^house_[A-Za-z0-9_-]+$/.test(id);
@@ -13,25 +14,22 @@ export function safeHouseSource(system) {
 /** p.209: declaration facts; the GC supplies the exact location in the following placement step. */
 export function safeHouseDeclarationPlan(
   system,
-  { atSceneStartConfirmed = false, locationConfirmed = false, currentLocation = "", population } = {}
+  { atSceneStartConfirmed = false, currentLocation = "", population } = {}
 ) {
   const source = safeHouseSource(system);
   if (!source)
-    throw new Error(loc`An active Safe House feat, Lifestyle 3+ and an active Tradecraft selection are required.`);
-  if (atSceneStartConfirmed !== true || locationConfirmed !== true)
-    throw new Error(
-      loc`Confirm this is the scene-opening declaration and the GC-confirmed current location and population.`
-    );
+    throw new Refusal(loc`An active Safe House feat, Lifestyle 3+ and an active Tradecraft selection are required.`);
+  if (atSceneStartConfirmed !== true) throw new Refusal(loc`Confirm this is the scene-opening declaration.`);
   if (!text(currentLocation) || !Number.isSafeInteger(population) || population < 0)
-    throw new Error(loc`Record the current location and its whole-number city population (0 outside a city).`);
+    throw new Refusal(loc`Record the current location and its whole-number city population (0 outside a city).`);
   const records = Object.entries(system.safeHouses ?? {}),
     current = records.filter(([, r]) => r?.epoch === source.mission);
   if (records.some(([, r]) => !r || typeof r.epoch !== "string"))
-    throw new Error(loc`The GC must correct the unknown Safe House history before another declaration.`);
+    throw new Refusal(loc`The GC must correct the unknown Safe House history before another declaration.`);
   if (current.length >= source.limit)
-    throw new Error(loc`All Safe House declarations available this mission are already logged.`);
+    throw new Refusal(loc`All Safe House declarations available this mission are already logged.`);
   if (current.some(([, r]) => r.scene === source.scene))
-    throw new Error(loc`A Safe House was already declared at this scene’s start.`);
+    throw new Refusal(loc`A Safe House was already declared at this scene’s start.`);
   return {
     source,
     record: {
@@ -61,7 +59,7 @@ export function safeHouseGrant(plan, { id, missionUse, sceneUse, at = 0 } = {}) 
     sceneUse?.epoch !== plan.source.scene ||
     sceneUse.used !== 1
   )
-    throw new Error(loc`The Safe House declaration has no valid reserved mission and scene use.`);
+    throw new Refusal(loc`The Safe House declaration has no valid reserved mission and scene use.`);
   return {
     id,
     ...structuredClone(plan.record),
@@ -147,9 +145,9 @@ export function safeHousePlacementPlan(
     !idValid(record.id) ||
     !["withinTenMiles", "nearestCity"].includes(record.route)
   )
-    throw new Error(loc`Choose a logged Safe House declaration.`);
+    throw new Refusal(loc`Choose a logged Safe House declaration.`);
   if (!allowExpired && record.epoch !== epoch(system, "mission"))
-    throw new Error(loc`This Safe House was lost at the end of its mission.`);
+    throw new Refusal(loc`This Safe House was lost at the end of its mission.`);
   if (
     gcConfirmed !== true ||
     natureConfirmed !== true ||
@@ -159,13 +157,13 @@ export function safeHousePlacementPlan(
     !Number.isSafeInteger(cityPopulation) ||
     cityPopulation < 10000
   )
-    throw new Error(
+    throw new Refusal(
       loc`The GC must confirm the city of at least 10,000, exact location, and home description matching its Lifestyle tier.`
     );
   if (record.route === "withinTenMiles" && (currentCityConfirmed !== true || withinTenMilesConfirmed !== true))
-    throw new Error(loc`This house must be in the declaration’s current city and within 10 miles.`);
+    throw new Refusal(loc`This house must be in the declaration’s current city and within 10 miles.`);
   if (record.route === "nearestCity" && nearestCityConfirmed !== true)
-    throw new Error(loc`The GC must choose the nearest city with at least 10,000 people.`);
+    throw new Refusal(loc`The GC must choose the nearest city with at least 10,000 people.`);
   return {
     city: city.trim(),
     cityPopulation,

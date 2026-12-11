@@ -244,10 +244,10 @@ test("failed condition creation cleans up only its own tagged effect, including 
 });
 const { SpycraftActor } = await import("../module/documents/actor.mjs");
 await import("../module/apps/actor-prompts/index.mjs");
-test("the reviewed-condition API serializes duplicate apply/clear requests, requires confirmation and retains read-only ownership boundaries", async () => {
+test("the reviewed-condition API serializes duplicate apply/clear requests, requires a choice and retains read-only ownership boundaries", async () => {
   const a = makeActor();
   Object.setPrototypeOf(a, SpycraftActor.prototype);
-  assert.equal(await a.setReviewedCondition("sickened", { active: true }), false);
+  assert.equal(await a.setReviewedCondition("sickened", { active: "yes" }), false);
   await Promise.all([
     a.setSickened({ active: true, confirmed: true }),
     a.setSickened({ active: true, confirmed: true })
@@ -348,7 +348,6 @@ test("new-touch and damage waking clear only Sleep aliases and preserve unconsci
     assert.equal((await a.wakeFromSleep({ cause, confirmed: true })).changed, false);
   }
   const a = sleeper();
-  assert.equal(await a.wakeFromSleep({ cause: "damage" }), false);
   assert.equal(await a.wakeFromSleep({ cause: "ongoingTouch", confirmed: true }), false);
   a.isOwner = false;
   assert.equal(await a.wakeFromSleep({ cause: "damage", confirmed: true }), null);

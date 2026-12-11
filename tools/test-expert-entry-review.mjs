@@ -62,10 +62,10 @@ test("GC entry review records historical qualification and restores only that re
   assert.equal(actor.system.progression[5].careerEntryId, "later");
 });
 
-test("review does not grant an illegally early expert entry or waive confirmation and source notes", async () => {
+test("review does not grant an illegally early expert entry or waive source notes", async () => {
   await assert.rejects(new Reviewed(4).reviewExpertEntry(decision), /before Career Level 5/);
   const actor = new Reviewed();
-  await assert.rejects(actor.reviewExpertEntry({ ...decision, confirmed: false }), /confirm the GC/);
+  await assert.rejects(actor.reviewExpertEntry({ ...decision, classId: "nope" }), /Choose the original expert class/);
   await assert.rejects(actor.reviewExpertEntry({ ...decision, note: "" }), /identify the reviewed source/);
   await assert.rejects(actor.reviewExpertEntry({ ...decision, decision: "other" }), /Choose an entry-history/);
   game.user.isGM = false;

@@ -9,7 +9,7 @@ export async function rollDisarm(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const clock = JSON.stringify(expertiseCombatContext(actor));
   let input = options;
-  if (!Object.hasOwn(input, "confirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     const esc = foundry.utils.escapeHTML,
       choices = actor.items
         .filter(i => i.type === "weapon")
@@ -17,7 +17,7 @@ export async function rollDisarm(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Disarm opposed attack check`,
-      intro: loc`This rolls your part of the opposed Standard Attack check. The GC confirms the opponent’s held weapon Size and compares both results. A ranged attempt must be within CQB Range; a melee/unarmed attempt within Reach. A ranged weapon gains no weapon-Size bonus. This action is not a final attack.`,
+      intro: loc`This rolls your side of the opposed Standard Attack; the GC checks the foe's weapon Size. Ranged: in CQB Range, no Size bonus. Melee: in Reach. No final attack.`,
       fields: [
         { select: "weaponId", label: loc`Your readied weapon (or Unarmed Gear entry)`, optionsHtml: raw(choices) },
         { text: "opponentLabel", label: loc`Opponent / weapon`, maxlength: 160 },
@@ -32,26 +32,16 @@ export async function rollDisarm(actor, options = {}) {
           check: "opponentArmedConfirmed",
           label: loc`The opponent holds the declared weapon; unarmed opponents cannot be disarmed`
         },
-        { check: "lineOfSightConfirmed", required: true, label: loc`I have line of sight to the opponent` },
-        { check: "rangeConfirmed", label: loc`The opponent is within my Reach (melee/unarmed) or CQB Range (ranged)` },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms this weapon Size, legal Disarm and action/ammunition costs`
-        }
+        { check: "lineOfSightConfirmed", required: true, label: loc`Line of sight to the opponent` },
+        { check: "rangeConfirmed", label: loc`The opponent is within my Reach (melee/unarmed) or CQB Range (ranged)` }
       ]
     });
     if (!input) return null;
   }
   const context = Object.fromEntries(
-      [
-        "confirmed",
-        "opponentLabel",
-        "opponentWeaponSize",
-        "opponentArmedConfirmed",
-        "lineOfSightConfirmed",
-        "rangeConfirmed"
-      ].map(k => [k, input[k]])
+      ["opponentLabel", "opponentWeaponSize", "opponentArmedConfirmed", "lineOfSightConfirmed", "rangeConfirmed"].map(
+        k => [k, input[k]]
+      )
     ),
     opts = await completeCharacterTarget(actor, actor.items.get(input.weaponId)?.system, {
       ...standardAttackContextInput(input),

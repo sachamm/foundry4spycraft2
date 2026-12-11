@@ -1,0 +1,28 @@
+{{!-- The short follow-up dialogs a roll opens when one fact is missing (module/rolls/dialogs/follow-ups.mjs). One
+     file serves all five; `is` names the one being drawn. Rule modules add pieces through rollPipeline, placed by
+     sc2slot (the reach geometry fields arrive at 20). --}}
+{{sc2slot 0 10}}
+{{#if is.killerInstinct}}
+  <label><input type="checkbox" name="withinCQB" /> {{localize "SPYCRAFT.RollDialog.FollowUp.KillerInstinct" range=cqbRange}}</label>
+  {{sc2slot 10}}
+{{else}}
+  <div class="spycraft2-roll-options">
+    {{#if is.launcherDamage}}<p>{{localize "SPYCRAFT.RollDialog.FollowUp.LauncherIntro"}}</p>{{/if}}
+    {{#if is.cqbDamageDistance}}<p>{{localize "SPYCRAFT.RollDialog.FollowUp.CqbIntro"}}</p>{{/if}}
+    {{sc2slot 10 20}}
+    {{#if is.mortarDamage}}<label><input name="mortarSpaceConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.FollowUp.MortarSpace"}}</label>{{/if}}
+    {{#if underbarrel}}<label><input type="checkbox" name="underbarrelMountConfirmed" /> {{localize "SPYCRAFT.RollDialog.FollowUp.Underbarrel"}}</label>{{/if}}
+    {{#if is.cqbDamageDistance}}<label>{{localize "SPYCRAFT.RollDialog.FollowUp.TargetDistance"}} <input name="distanceFeet" type="number" min="0" step="any" required autofocus value="{{knownDistance}}" /></label>{{/if}}
+    {{sc2slot 20 30}}
+    {{#if tripodOrVehicle}}
+      <label><input type="checkbox" name="usingIntegralTripod" /> {{localize "SPYCRAFT.RollDialog.FollowUp.Tripod"}}</label>
+      <label><input type="checkbox" name="vehicleMounted" /> {{localize "SPYCRAFT.RollDialog.FollowUp.VehicleMounted"}}</label>
+    {{/if}}
+    {{#if distanceFromMap}}<p class="hint">{{localize "SPYCRAFT.RollDialog.FollowUp.DistanceFromMap"}}</p>{{/if}}
+    {{#if distanceFromLastAttack}}<p class="hint">{{localize "SPYCRAFT.RollDialog.FollowUp.DistanceFromLast"}}</p>{{/if}}
+    {{sc2slot 30 40}}
+    {{#if is.launcherDamage}}<label><input type="checkbox" name="indirectFire" /> {{localize "SPYCRAFT.RollDialog.FollowUp.IndirectFire"}}</label>{{/if}}
+    {{sc2slot 40 90}}
+  </div>
+  {{sc2slot 90}}
+{{/if}}

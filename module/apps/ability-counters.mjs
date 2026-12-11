@@ -118,12 +118,11 @@ export async function resetCustomAbilityPeriod(actor, id, options = {}) {
     input = await systemDialog.input({
       window: { title: loc`Start a custom period: ${definition.name}` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`This replenishes this benefit's allowance for every target or task. It does not change any other counter.`}</p><label>${loc`Source or reason this period has ended`} <input name="reason" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" required /> ${loc`The GC confirms a new period`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`This replenishes this benefit's allowance for every target or task. It does not change any other counter.`}</p><label>${loc`Source or reason this period has ended`} <input name="reason" required /></label></div>`
     });
     if (!input) return null;
   }
-  if (!input.confirmed || !String(input.reason).trim())
-    throw Error(loc`Confirm the new custom period and record its reason.`);
+  if (!String(input.reason ?? "").trim()) throw Error(loc`Record the reason this custom period ended.`);
   return queueResources([actor], async () => {
     requireGC(actor);
     if ((actor.system.manualUsePeriods?.[id] ?? "initial") !== previousEpoch)

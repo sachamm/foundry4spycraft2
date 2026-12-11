@@ -12,19 +12,20 @@ import { campaignRules } from "./campaign-rules.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { formatRange, outcomeLabel } from "./outcome-labels.mjs";
 import { checkCandidates, errorDecisionPending, triumphAt, triumphCheck } from "./check-candidates.mjs";
+import { Refusal } from "../error-notices.mjs";
 export { checkCandidates, errorDecisionPending };
 export function adjudicateCheck(check, succeeded) {
   if (check.manualAdjustment && !succeeded)
-    throw new Error(
+    throw new Refusal(
       loc`Manual Adjustment already reversed this failure. Review its effect before changing the outcome.`
     );
-  if (typeof succeeded !== "boolean") throw new Error(loc`Confirm whether the check succeeded or failed.`);
+  if (typeof succeeded !== "boolean") throw new Refusal(loc`Confirm whether the check succeeded or failed.`);
   if (check.checkKind === "attack" && check.effectiveTotal >= triumphAt(check) && !succeeded)
-    throw new Error(
+    throw new Refusal(
       loc`An attack Triumph is a critical hit (pp.330–331). Correct the result before marking it a miss.`
     );
   if ((check.criticalFailure && succeeded) || (check.criticalSuccess && !succeeded))
-    throw new Error(loc`Resolve the activated critical result before changing this outcome.`);
+    throw new Refusal(loc`Resolve the activated critical result before changing this outcome.`);
   const cap = Object.hasOwn(check, "boostCap") ? check.boostCap : check.cap;
   const result = resolveSkillResult(check.rawTotal, check.naturalDie, {
     cap,
@@ -167,7 +168,7 @@ export function checkFlavor(check) {
   if (check.manualAdjustment) {
     const m = check.manualAdjustment;
     notes.push(
-      loc`Manual Adjustment: half action; failure reversed at the lowest positive grade against DC ${m.difficultyClass} (class level +20 = ${m.threshold}). Original roll retained; one session use spent.`
+      loc`Manual Adjustment: half action; a failure becomes the lowest success against DC ${m.difficultyClass} (class level +20 = ${m.threshold}). The original roll stays; one session use spent.`
     );
   }
   const automatic = check.automaticSkillSuccess ?? check.flawlessSearch;
@@ -203,13 +204,13 @@ export function checkFlavor(check) {
     campaignRules().catchPhrase
   )
     notes.push(
-      loc`Catch Phrase: once per session a player or special character may say their line as a free action, for a morale bonus of twice their Charisma bonus (+1 at least) to Defense and Resist checks for half their career level in rounds, rounded up.`
+      `${loc`Catch Phrase: once a session, a player or special character may say their line as a free action.`} ${loc`It gives Defense and Resist a morale bonus of twice the Cha bonus (min +1) for half the career level in rounds, rounded up.`}`
     );
   if (check.triumphed) {
     notes.push(`<strong>${loc`Triumph.`}</strong>`);
     if (check.checkKind === "attack")
       notes.push(
-        loc`Includes a one-action-die critical hit; choose its effect before damage, spending only for higher results. At the table: once-per-mission team +10% XP; witnessing opponents suffer the applicable stress damage and make Morale checks (p.331).`
+        loc`Includes a one-die critical; pick its effect before damage (pay only for higher). Team +10% XP once a mission; witnessing foes take stress, roll Morale (p.331).`
       );
   } else if (!known && candidates.triumph)
     notes.push(
@@ -271,7 +272,7 @@ export function checkFlavor(check) {
     );
   if (check.tenSecondSolution)
     notes.push(
-      loc`10-Second Solution: declared natural 20 on a standalone Intelligence skill or Knowledge check, outside Complex Tasks/Dramatic Conflicts. May become a critical success after confirming success; cannot be forcibly rerolled.`
+      loc`10-Second Solution: a declared natural 20 on a standalone Intelligence skill or Knowledge check. It may become a critical success and can't be forced to reroll.`
     );
   if (check.oneInAMillion)
     notes.push(
@@ -352,6 +353,7 @@ export function rollEvidence(check) {
           {
             reach: check.attackContext.reach,
             reachAdjacent: check.attackContext.reachAdjacent,
+            // Kept so cards posted while Reach geometry was a GC box keep their evidence.
             reachGeometryConfirmed: check.attackContext.reachGeometryConfirmed
           }
         ]

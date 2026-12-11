@@ -203,7 +203,10 @@ test("opposed Grapple escape is distinct from static-restraint Escape, with Gras
 
 test("Grapple requires reviewed proficiency and Size context; the larger participant gains +4 per category on their own check", () => {
   const s = compute({ held: true });
-  assert.match(resolveBase(s, "athletics", escape, { ability: "str" }).blockedReason, /Confirm.*Grapple/);
+  assert.match(
+    resolveBase(s, "athletics", escape, { ability: "str" }).blockedReason,
+    /Size difference for this Grapple/
+  );
   const normal = resolveSkillCheck(s, "athletics", escape, { ability: "str" });
   for (const difference of [-2, -1, 0, 1, 2]) {
     const r = resolveSkillCheck(s, "athletics", escape, { ability: "str", grappleSizeDifference: difference });
@@ -212,7 +215,7 @@ test("Grapple requires reviewed proficiency and Size context; the larger partici
   }
   assert.match(
     resolveSkillCheck(s, "athletics", escape, { ability: "str", grappleSizeDifference: 0.5 }).blockedReason,
-    /Confirm/
+    /Size difference/
   );
 });
 test("untrained Grapple doubles its action time and raises error by two; no time-reducing ability can shorten it", () => {
@@ -258,5 +261,5 @@ test("ordinary Grapple uses reviewed proficiency and Size, doubles untrained tim
   assert.equal(untrained.restraintEscape, null, "winning a normal Grapple check does not masquerade as a release");
   const bigger = resolveSkillCheck(s, "athletics", GRAPPLE_CHECK, { ability: "str", grappleSizeDifference: 2 });
   assert.equal(bigger.total, trained.total + 8);
-  assert.equal(resolveSkillCheck(s, "athletics", GRAPPLE_CHECK, { grappleContextConfirmed: false }).blocked, true);
+  assert.equal(resolveSkillCheck(s, "athletics", GRAPPLE_CHECK, { grappleSizeDifference: 0.5 }).blocked, true);
 });

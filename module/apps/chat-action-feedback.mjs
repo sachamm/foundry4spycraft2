@@ -2,6 +2,7 @@ import { isRefusal, lastRefusalMessage, plainErrorMessage, refusalCount } from "
 import { loc } from "../i18n.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
+import { settleChatScroll } from "./chat-follow.mjs";
 
 // Request IDs and source cards identify relay replies. Older callers without identity are attributed only while
 // one action is running; two simultaneous actions on the same card also leave ambiguous replies unclaimed.
@@ -50,6 +51,8 @@ export async function runChatAction(button, run) {
     finished = false;
   let shared = false;
   let identified = false;
+  // A step that posts a card of its own: the keyboard goes on there.
+  let followId = null;
   const requests = new Set();
   const alone = () => {
     if (inFlight > 1) shared = true;
@@ -113,6 +116,7 @@ export async function runChatAction(button, run) {
   try {
     const refusedBefore = refusalCount();
     const result = await run();
+    if (result?.documentName === "ChatMessage" && result.id && result.id !== messageId) followId = result.id;
     // Three endings. A refusal is already on screen as a notice (see refuse()): the handler returned false, or a
     // nested step refused and its value was lost on the way up. null is a dialog the user closed, which needs no
     // status line. Anything else ran to the end.
@@ -123,9 +127,14 @@ export async function runChatAction(button, run) {
     } else if (result === false && (sentToGC || gcFailed) && (!shared || identified)) {
       // Only an explicit decline passes over this step. A failed or expired query stays available to retry.
       if (gcRefused) declined(gcReason);
-      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
-        notice: true
-      });
+      say(
+        gcReason
+          ? loc`Not done: ${gcReason}`
+          : loc`Not done: the GC did not carry out the request. Ask them, then try again.`,
+        {
+          notice: true
+        }
+      );
     } else if (result === false) say(loc`Not done.`, { notice: true });
     else if (result === null) status?.remove();
     // A step that says how it ended (a Defense sent or not sent) has its own words on the card.
@@ -140,9 +149,14 @@ export async function runChatAction(button, run) {
       // The declined step stays on the card for a second try, but no longer as its next step: the keyboard passes
       // over it and it loses its primary look until the card is redrawn.
       if (gcRefused) declined(gcReason);
-      say(gcReason ? loc`Not done: ${gcReason}` : loc`Not done: the GC's client did not carry out the request.`, {
-        notice: true
-      });
+      say(
+        gcReason
+          ? loc`Not done: ${gcReason}`
+          : loc`Not done: the GC did not carry out the request. Ask them, then try again.`,
+        {
+          notice: true
+        }
+      );
     } else if (sentToGC) {
       // The GC's client did it; the card redraws with the result. Until then the button stays spent, so a second
       // press does not send the GC the same request again.
@@ -173,15 +187,66 @@ export async function runChatAction(button, run) {
     button.disabled = finished;
     button.removeAttribute?.("aria-busy");
     // A dialog may deliberately have taken focus. Only recover focus that fell back to the page body.
-    if (focused && doc?.activeElement === doc.body) {
-      const message = [...doc.querySelectorAll("[data-message-id]")].find(node => node.dataset.messageId === messageId);
-      const destination = button.isConnected
-        ? button
-        : message?.querySelector(".sc2-result-guide .sc2-guide-title, button[data-roll-control]");
-      if (destination) {
+    const copyOf = id => {
+      // The copy in the chat log, not a hidden pop-up copy of the same card.
+      const copies = [...doc.querySelectorAll("[data-message-id]")].filter(
+        node => node.dataset.messageId === id && !node.closest(".deleting")
+      );
+      return (
+        copies.find(node => node.closest("#chat-log, .chat-log")) ?? copies.find(node => !node.closest("[hidden]"))
+      );
+    };
+    // A card's next step, or its result line when no step is marked as next: never an optional extra, which a
+    // habitual second press would then spend.
+    const nextOn = card =>
+      card?.querySelector("button[data-roll-control].sc2-primary-action:not([disabled])") ??
+      card?.querySelector(".sc2-result-guide .sc2-guide-title") ??
+      // A card with neither still holds the focus itself, where Space is quiet.
+      card ??
+      null;
+    const recover = () => {
+      const active = doc?.activeElement;
+      // Lost: on the page, or parked on a card's frame (where Space would still pause the game).
+      const parked = active?.matches?.("[data-message-id]") && active.dataset.messageId === messageId;
+      const onOldCard = !!followId && active?.closest?.("[data-message-id]")?.dataset.messageId === messageId;
+      if (!focused || (active !== doc.body && !parked && !onOldCard)) return;
+      const next = followId ? nextOn(copyOf(followId)) : null;
+      const destination =
+        next ??
+        (button.isConnected && !button.disabled && !button.closest("[hidden]") ? button : nextOn(copyOf(messageId)));
+      if (destination && destination !== active) {
         if (destination.tagName !== "BUTTON") destination.tabIndex = -1;
-        destination.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        settleChatScroll(destination, { block: "nearest", inline: "nearest" });
         destination.focus({ preventScroll: true });
+      }
+    };
+    recover();
+    // The card is often redrawn a moment after its step ends, which drops the focus again: look once more then.
+    // A press anywhere in between is the user's own choice of place, and ends the looking.
+    if (focused && typeof setTimeout === "function") {
+      let chosen = false;
+      doc.addEventListener?.("pointerdown", () => (chosen = true), { once: true, capture: true });
+      // A card another client redraws (a player's spend the GC carries out) comes back later still.
+      for (const wait of [150, 600, 1500]) setTimeout(() => chosen || recover(), wait);
+      // The log follows a newer card to its end, which can carry the resting place out of sight: it is brought back
+      // into view, so the focus ring is never off screen.
+      const keepInView = () => {
+        const resting = doc.activeElement,
+          // The box that scrolls, not the full-height list inside it.
+          log = resting?.closest?.(".chat-scroll") ?? resting?.closest?.("#chat-log, .chat-log");
+        if (chosen || !log || !resting.getBoundingClientRect) return;
+        const at = resting.getBoundingClientRect(),
+          frame = log.getBoundingClientRect();
+        if (at.top < frame.top || at.bottom > frame.bottom) resting.scrollIntoView?.({ block: "nearest" });
+      };
+      // A later card (an Undo note, the GC's receipt) can pull the log down again after the first look.
+      for (const wait of [1000, 2500, 5000]) setTimeout(keepInView, wait);
+      // A new card is drawn a little after it is made: it is looked for again when it appears.
+      if (followId && globalThis.Hooks?.on) {
+        const drawn = message => message?.id === followId && setTimeout(() => chosen || recover(), 0);
+        const names = ["renderChatMessageHTML", "renderChatMessage"];
+        const ids = names.map(name => Hooks.on(name, drawn));
+        setTimeout(() => names.forEach((name, index) => Hooks.off(name, ids[index])), 3000);
       }
     }
   }

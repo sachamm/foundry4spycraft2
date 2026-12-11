@@ -132,7 +132,7 @@ test("every carried reviewed knife is considered readied; holding stays a separa
     [false, true, false]
   );
   assert.ok(plan.knives.every(k => k.consideredReadied));
-  assert.match(plan.notes[0], /free action.*counts as readied.*does not spend Quick Draw/);
+  assert.match(plan.notes[0], /drawing a knife is free.*counts as readied.*No Quick Draw use/);
   const none = knifeBasicsPlan({ activeFeatNames: [] }, items);
   assert.equal(none.active, false);
   assert.equal(none.freeDraw, false);
@@ -225,7 +225,7 @@ test("Circling Stance uses the shared half-action stance lifecycle, has no movem
   assert.equal(combatStanceState(circlingSystem("circling", [])), null);
   const a = make();
   assert.match(combatStanceContent(a), /Circling Stance<\/option>/);
-  assert.match(combatStanceContent(a), /counts only half its dodge bonus \(round up\)/);
+  assert.match(combatStanceContent(a), /keeps half its dodge bonus \(round up/);
   assert.doesNotMatch(combatStanceContent(make([])), /Circling Stance<\/option>/);
 });
 test("Circling halves a positive dodge bonus rounding up, for every bonus from 0 to 12", () => {
@@ -314,7 +314,7 @@ test("a melee attack made in Circling Stance carries its target-Defense and auto
   a.system.combatStance = { version: 1, id: "c1", key: "circling" };
   assert.match(
     a.weaponAttack(a.items[0], opts()).notes,
-    /Circling Stance:.*only half its dodge bonus \(round up\).*step into a free square beside you/
+    /Circling Stance \(p\.179\):.*keeps half its dodge bonus \(round up\).*Then step aside into an empty adjacent square/
   );
   a.system.combatStance = null;
   assert.doesNotMatch(a.weaponAttack(a.items[0], opts()).notes, /Circling Stance/);
@@ -476,12 +476,7 @@ test("wrong family, unheld knife, thrown use or incomplete declarations reject b
     assert.equal(draws, 0);
     assert.equal(game.messages.length, 0);
   }
-  for (const extra of [
-    { attackAction: "other" },
-    { meleeTrickFullActionConfirmed: false },
-    { meleeTrickOnlyConfirmed: false },
-    { meleeFeatTrick: "chop" }
-  ]) {
+  for (const extra of [{ attackAction: "other" }, { meleeTrickOnlyConfirmed: false }, { meleeFeatTrick: "chop" }]) {
     const a = make();
     await attack(a, extra);
     assert.equal(game.messages.length, 0);

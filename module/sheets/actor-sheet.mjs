@@ -1348,9 +1348,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       reviewUsagePeriod() {
         return game.spycraft2.reviewUsagePeriod();
       },
-      async resetUsagePeriod(event, target) {
-        await game.spycraft2.resetUsagePeriod(target.dataset.period);
-        this.render();
+      // The usagePeriods setting's onChange redraws every open sheet on every client (refreshUsagePeriodActors).
+      resetUsagePeriod(event, target) {
+        return game.spycraft2.resetUsagePeriod(target.dataset.period);
       },
       initializeResources() {
         return this.actor.initializeStartingResources();
@@ -1505,7 +1505,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   };
 
   static PARTS = {
-    rail: { template: `${TPL}/agent-rail.hbs`, scrollable: [""] },
+    rail: { template: `${TPL}/agent-rail.hbs`, scrollable: ["", ".rail-scroll"] },
     track: { template: `${TPL}/agent-track.hbs` },
     tabs: { template: "templates/generic/tab-navigation.hbs" },
     // The Play tab is one part built from partials, so it keeps one scroll position and one pinned-tools row.
@@ -1644,8 +1644,27 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // An agent in a started fight is being played, whatever reminders are open.
     const fighting = !!actor.participatingCombat?.started;
     const setupGuide = buildSetupGuide(sys.todo);
+    // A sample agent is ready-made, and one the GC has put in the tracker is about to be played: both open in Play
+    // with their reminders on the "Setup: N left" badge.
+    const listed = [...(globalThis.game?.combats ?? [])].some(combat =>
+      combat.combatants?.some(c => c.actor?.uuid === actor.uuid)
+    );
     const played =
-      !!actor.flags?.spycraft2?.sessionDiceReset || !!actor.flags?.spycraft2?.startingDiceCreation?.claimed || fighting;
+      !!actor.flags?.spycraft2?.sessionDiceReset ||
+      !!actor.flags?.spycraft2?.startingDiceCreation?.claimed ||
+      !!actor.flags?.spycraft2?.sampleAgent ||
+      listed ||
+      fighting;
+    // A sheet left in its setup view when the fight began turns to Play once for that fight: the turn controls are
+    // what its player needs now. Edit stays a press away.
+    const fight = fighting ? actor.participatingCombat.id : null;
+    if (fight && this._playTurnedFor !== fight) {
+      this._playTurnedFor = fight;
+      if (this._editMode) {
+        this._editMode = false;
+        if (this.tabGroups?.primary !== "play") this.tabGroups.primary = "play";
+      }
+    }
     // A combatant in a started fight opens on its turn controls even at Career Level 0; Edit stays a press away.
     this._editMode ??= this.isEditable && !fighting && (sys.level === 0 || (!played && setupGuide.count > 0));
     const cfg = CONFIG.SPYCRAFT;
@@ -1670,6 +1689,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       gameTermsLabel: loc`Game terms`,
       reviewCharismaPicksLabel: loc`Choose Charisma pick losses`,
       pendingPossessions: pendingPossessions(actor).length,
+      // A finished agent with no token on the scene in view: the sheet says how it gets onto the map.
+      offMap:
+        !!globalThis.canvas?.scene && ![...(globalThis.canvas.scene.tokens ?? [])].some(t => t.actorId === actor.id),
       possessionApprovalWaiting: gearApprovalWaiting(actor),
       possessionApprovalLabel: gearApprovalWaiting(actor)
         ? loc`Approval requested`
@@ -3569,9 +3591,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
       callQualitySave(event, target) {
         return callQualitySave(this.actor, target.dataset.id);
       },
-      async resetDamageTrack() {
-        await resetDamageTrack(this.actor);
-        this.render();
+      // The actor update redraws the sheet; nothing changed means nothing to redraw.
+      resetDamageTrack() {
+        return resetDamageTrack(this.actor);
       },
       async endPromotion() {
         await this.actor.update({ "system.promotion": null });

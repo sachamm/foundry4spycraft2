@@ -311,7 +311,7 @@ export const ActorOutcomes = Base =>
           });
         } catch (error) {
           ui.notifications.warn(
-            loc`The boost was applied to the original result, but its supplementary chat message could not be posted. The dice remain spent; check the original result before retrying.`
+            loc`The boost was applied to the original result, but its follow-up chat message couldn't be posted. The dice stay spent; check the original result before retrying.`
           );
         }
         return result;
@@ -757,7 +757,7 @@ export const ActorOutcomes = Base =>
         if (check.damageSave && succeeded !== check.effectiveTotal >= check.damageSave.dc)
           return refuseStep(loc`The confirmed outcome must match this damage save’s final result and logged DC.`);
         if (options.campaignDC) {
-          const planned = campaignSkillDCPlan(check, { baseDC: options.campaignDC.baseDC, confirmed: true });
+          const planned = campaignSkillDCPlan(check, { baseDC: options.campaignDC.baseDC });
           if (
             JSON.stringify(planned) !== JSON.stringify(options.campaignDC) ||
             planned.succeeded !== succeeded ||
@@ -799,7 +799,6 @@ export const ActorOutcomes = Base =>
           try {
             const wake = await this.settleSleepWake(next.sleepSnapshot, {
               cause: "awareness",
-              confirmed: true,
               check: next
             });
             next = { ...next, sleepWake: wake };

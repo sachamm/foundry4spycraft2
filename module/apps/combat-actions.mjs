@@ -3,6 +3,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 /** Baseline combat actions in play: the dialog sections that declare them and the buttons that settle them. */
 import { esc } from "../html.mjs";
 import { grappleBenefitDamageContributor } from "./grapple-damage.mjs";
+import { grappleMovementContributor } from "./grapple-movement.mjs";
 import { refuse, refuseOrThrow } from "../error-notices.mjs";
 import { animalGrappleBenefitAllowed, validateAnimalGrapple } from "../rules/animal-grapple.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -42,7 +43,7 @@ import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { grappleCardFacts } from "../rules/grapple-check.mjs";
 import { withUndo } from "./undo.mjs";
-import { measureAttack, measureInto } from "./map.mjs";
+import { actorToken, measureAttack, measureInto, targetedToken } from "./map.mjs";
 import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { resolveHazardSave } from "./hazards.mjs";
 import { isLeadGM } from "../writers.mjs";
@@ -61,6 +62,7 @@ const post = (actor, lines, flags = null) =>
   });
 const whole = value => (value === "" || value === null || value === undefined ? null : Math.trunc(Number(value)));
 rollPipeline.register(grappleBenefitDamageContributor);
+rollPipeline.register(grappleMovementContributor);
 
 /* -------------------------------------------- */
 /*  Declaring a fire action                      */
@@ -79,15 +81,49 @@ export function fireActionContent(preview, item, actor = null) {
       : counted
         ? counted.loaded
         : (known ?? parseAmmunitionCode(item?.system?.ammo)?.capacity ?? "");
-  const option = (value, label, show = true) => (show ? `<option value="${value}">${label}</option>` : "");
   return fieldsMarkup([
     raw(`<fieldset class="spycraft2-fire-action"><legend>`),
     raw(loc`Fire action`),
     raw(`</legend>`),
-    raw(
-      `<label>${loc`Action`} <select name="fireAction">${option("", loc`One attack, as declared above`)}${option("burst", loc`Burst — Burst mode, 3 shots, error +1 (a Standard Attack)`, modes.includes("burst"))}${option("twoShotBurst", loc`Two-Shot Burst — Single-Shot or Burst mode, 2 shots, at most 2 hits (Autofire Basics)`, (modes.includes("single") || modes.includes("burst")) && actor?.system?.activeFeatNames?.includes("Autofire Basics") === true)}${option("autofire", loc`Autofire — Full Auto, 3 shots a volley, –1 a volley, error +2`, modes.includes("auto"))}${option("strafe", loc`Strafe — Full Auto, 3 shots a square, recoil doubled, error +2`, modes.includes("auto"))}${option("coverFire", loc`Cover Fire — 5 shots, the target saves (no attack check)`)}${option("suppressiveFire", loc`Suppressive Fire — 5 shots at an empty square (no attack check)`)}${option("suppressiveFinal", loc`Final attack from Suppressive Fire — 1 shot, –4`)}</select></label>`
-    ),
-    { number: "fireCount", label: loc`Volleys (Autofire) or squares (Strafe)`, min: 1, max: 100, step: 1, value: 1 },
+    {
+      select: "fireAction",
+      label: loc`Action`,
+      options: [
+        ["", loc`One attack, as declared above`],
+        ...(modes.includes("burst") ? [["burst", loc`Burst — Burst mode, 3 shots, error +1 (a Standard Attack)`]] : []),
+        ...((modes.includes("single") || modes.includes("burst")) &&
+        actor?.system?.activeFeatNames?.includes("Autofire Basics") === true
+          ? [
+              [
+                "twoShotBurst",
+                loc`Two-Shot Burst — Single-Shot or Burst mode, 2 shots, at most 2 hits (Autofire Basics)`
+              ]
+            ]
+          : []),
+        ...(modes.includes("auto")
+          ? [
+              ["autofire", loc`Autofire — Full Auto, 3 shots a volley, –1 a volley, error +2`],
+              ["strafe", loc`Strafe — Full Auto, 3 shots a square, recoil doubled, error +2`]
+            ]
+          : []),
+        ["coverFire", loc`Cover Fire — 5 shots, the target saves (no attack check)`],
+        ["suppressiveFire", loc`Suppressive Fire — 5 shots at an empty square (no attack check)`],
+        ["suppressiveFinal", loc`Final attack from Suppressive Fire — 1 shot, –4`]
+      ]
+    },
+    // Only a Full Auto weapon can fire volleys or strafe: a single-shot weapon is never asked for a count.
+    ...(modes.includes("auto")
+      ? [
+          {
+            number: "fireCount",
+            label: loc`Volleys (Autofire) or squares (Strafe)`,
+            min: 1,
+            max: 100,
+            step: 1,
+            value: 1
+          }
+        ]
+      : []),
     raw(
       `<label>${loc`Shots left in the weapon`} <input type="number" name="shotsRemaining" min="0" step="1" value="${capacity}"${known !== null || counted || weaponHasUnlimitedAmmunition(item) ? " readonly" : ""} /></label>`
     ),
@@ -105,14 +141,21 @@ export function fireActionContent(preview, item, actor = null) {
 
 /** Steel Rain's hurled-weapon fire actions: the Burst trick, Cover Fire and Suppressive Fire. */
 function steelRainContent() {
-  const option = (value, label) => `<option value="${value}">${label}</option>`;
   return fieldsMarkup([
     raw(`<fieldset class="spycraft2-fire-action"><legend>`),
     raw(loc`Fire action (Steel Rain)`),
     raw(`</legend>`),
-    raw(
-      `<label>${loc`Action`} <select name="fireAction">${option("", loc`One attack, as declared above`)}${option("burst", loc`Burst — 3 hurled weapons, error +1 (a Standard Attack)`)}${option("coverFire", loc`Cover Fire — 5 hurled weapons, the target saves (no attack check)`)}${option("suppressiveFire", loc`Suppressive Fire — 5 hurled weapons at an empty square (no attack check)`)}${option("suppressiveFinal", loc`Final attack from Suppressive Fire — 1 hurled weapon, –4`)}</select></label>`
-    ),
+    {
+      select: "fireAction",
+      label: loc`Action`,
+      options: [
+        ["", loc`One attack, as declared above`],
+        ["burst", loc`Burst — 3 hurled weapons, error +1 (a Standard Attack)`],
+        ["coverFire", loc`Cover Fire — 5 hurled weapons, the target saves (no attack check)`],
+        ["suppressiveFire", loc`Suppressive Fire — 5 hurled weapons at an empty square (no attack check)`],
+        ["suppressiveFinal", loc`Final attack from Suppressive Fire — 1 hurled weapon, –4`]
+      ]
+    },
     { number: "shotsRemaining", label: loc`Hurled weapons of this kind on you`, min: 0, step: 1 },
     raw(`<p class="hint">`),
     raw(loc`Each “shot” is one hurled weapon thrown. They are not deducted for you (p.182).`),
@@ -270,7 +313,31 @@ export async function coverFire(actor, item, input = {}) {
       const reason = coverFireTargetIssue(actor, item, target, values, { requireFacts: true });
       return reason ? { reason, field: "distanceFeet" } : true;
     },
-    content: `<div class="spycraft2-roll-options"><p>${input.halfAction ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.` : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`}</p><label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Not listed — the GC rolls the save`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label><label>${loc`Distance to this opponent (ft.)`} <input name="distanceFeet" type="number" min="0" value="${selected === input.targetActorUuid && Number.isFinite(Number(input.distanceFeet)) ? esc(input.distanceFeet) : ""}" required /></label><label><input type="checkbox" name="targetNotInMelee" data-sc2-choice /> ${loc`Opponent is not in melee (when no map measurement is available)`}</label></div>`
+    content: optionsMarkup({
+      intro: input.halfAction
+        ? loc`A half action (Autofire Basics) and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`
+        : loc`A full action and 5 shots. The opponent must not be in melee. Will save DC ${dc}.`,
+      fields: [
+        {
+          select: "targetActorUuid",
+          label: loc`Opponent`,
+          blank: loc`Not listed — the GC rolls the save`,
+          selected,
+          options: targets.map(a => [a.uuid, a.name])
+        },
+        {
+          number: "distanceFeet",
+          label: loc`Distance to this opponent (ft.)`,
+          min: 0,
+          value:
+            selected === input.targetActorUuid && Number.isFinite(Number(input.distanceFeet)) ? input.distanceFeet : "",
+          required: true
+        },
+        raw(
+          `<label><input type="checkbox" name="targetNotInMelee" data-sc2-choice /> ${loc`Opponent is not in melee (when no map measurement is available)`}</label>`
+        )
+      ]
+    })
   });
   if (!chosen) return null;
   const target = chosen.targetActorUuid ? await fromUuid(chosen.targetActorUuid) : null;
@@ -279,7 +346,9 @@ export async function coverFire(actor, item, input = {}) {
   const message = await post(
     actor,
     [
-      loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots. Will save DC ${dc}. On a failure the opponent takes –4 to attack and skill checks for a round; failing by 5 or more lets the attacker spend an action die on a final attack with this weapon, without Aim (p.356).`
+      loc`Cover Fire with ${esc(item.name)}${target ? loc` at ${esc(target.name)}` : ""}: 5 shots, Will DC ${dc}. Failure: the foe has –4 to attacks and skills for a round.` +
+        " " +
+        loc`Failing by 5+ lets the shooter spend a die on a final attack with it, no Aim (p.356).`
     ],
     {
       actorUuid: actor.uuid,
@@ -600,7 +669,8 @@ export async function suppressiveFire(actor, item, input = {}) {
   const shots = weaponHasUnlimitedAmmunition(item) ? null : whole(input.shotsRemaining);
   if (shots !== null && shots < SUPPRESSIVE_FIRE.shots) return refuse(loc`Suppressive Fire takes 5 shots.`);
   await post(actor, [
-    loc`Suppressive Fire with ${esc(item.name)}: 5 shots into an empty square within maximum range. For a round, anyone hostile crossing the square draws a final attack at –4 (1 more shot each, no Aim) and takes –4 to attack and skill checks until the start of the attacker's next Initiative Count (p.361).`,
+    loc`Suppressive Fire with ${esc(item.name)}: 5 shots into an empty square in range. For a round, a foe crossing it draws a final attack at –4 (1 more shot each, no Aim).`,
+    loc`A foe crossing the square also takes –4 to attacks and skill checks until the start of the attacker's next Initiative Count (p.361).`,
     loc`Roll each final attack from the ranged attack dialog with the fire action "Final attack from Suppressive Fire".`
   ]);
   await spendWeaponShots(item, SUPPRESSIVE_FIRE.shots);
@@ -743,6 +813,16 @@ const grappleTargeted = () => {
   return targeted.length === 1 ? (targeted[0].actor?.uuid ?? "") : "";
 };
 
+function grappleParticipantTokenUuid(who, { preferTarget = false } = {}) {
+  if (!who) return "";
+  if (who.token?.uuid) return who.token.uuid;
+  if (preferTarget) {
+    const target = targetedToken();
+    if (target?.actor?.uuid === who.uuid && target.document?.uuid) return target.document.uuid;
+  }
+  return actorToken(who)?.document?.uuid ?? "";
+}
+
 /** The conditions a grapple can set or clear on a character the player does not own. */
 const GRAPPLE_CONDITIONS = ["held", "pinned", "sprawled", "prone", "mute", "vulnerable", "flat-footed"];
 
@@ -819,8 +899,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
   const winner = outcome.winner === "actor" ? actor : opponent,
     loser = outcome.winner === "actor" ? opponent : actor;
   let chosen = input.benefits,
-    recipientUuids = input.benefitRecipients ?? [],
-    recipientsConfirmed = input.benefitRecipientsConfirmed === true;
+    recipientUuids = input.benefitRecipients ?? [];
   if (!Array.isArray(chosen)) {
     const list = GRAPPLE_BENEFITS.filter(benefit => animalGrappleBenefitAllowed(winner?.system, benefit.id))
       .map(benefit => {
@@ -867,11 +946,6 @@ async function grappleBenefitsChosen(actor, input, outcome) {
                 `<label>${loc`Recipient for benefit ${index + 1}`} <select name="benefitRecipient${index}"><option value="">${esc(winner?.name ?? loc`The winner`)}</option>${recipients}</select></label>`
             ).join("")
           ),
-          {
-            check: "benefitRecipientsConfirmed",
-            label: loc`The GC confirms each selected recipient belongs to this grapple and reviews all sources of Held and Pinned`,
-            agreed: true
-          },
           raw(`</details><p class="hint">`),
           raw(
             loc`The GC is asked for condition changes on a character you do not own. Equipment choices and movement need table review.`
@@ -886,7 +960,6 @@ async function grappleBenefitsChosen(actor, input, outcome) {
     );
     chosen = slots.map(index => picked[`benefit${index}`]);
     recipientUuids = slots.map(index => picked[`benefitRecipient${index}`] || "");
-    recipientsConfirmed = picked.benefitRecipientsConfirmed === true;
   }
   if (!chosen.length) return [];
   if (chosen.length > outcome.benefits || chosen.some(id => !GRAPPLE_BENEFITS.some(b => b.id === id)))
@@ -913,8 +986,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
     loserUuid: loser?.uuid,
     winnerStatuses: winner?.statuses ?? [],
     loserStatuses: loser?.statuses ?? [],
-    recipients: recipients.map(a => ({ uuid: a?.uuid, statuses: a?.statuses ?? [] })),
-    recipientsConfirmed
+    recipients: recipients.map(a => ({ uuid: a?.uuid, statuses: a?.statuses ?? [] }))
   });
   await withUndo(
     [...new Set([winner, loser, ...recipients])].filter(who => who?.isOwner),
@@ -932,7 +1004,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
         }
         if (id === "escape")
           lines.push(
-            loc`${esc(recipient?.name ?? loc`The freed participant`)} must immediately make a Standard Move of at least 5 ft., up to Speed. The GC reviews other holds, the group's exits in Initiative order and clearing Vulnerable when the grapple ends (p.357).`
+            loc`${esc(recipient?.name ?? loc`The freed participant`)} must at once make a Standard Move of 5 ft. or more, up to Speed. The GC reviews other holds, exits in Initiative order and Vulnerable ending (p.357).`
           );
       }
     }
@@ -953,7 +1025,7 @@ async function grappleBenefitsChosen(actor, input, outcome) {
       );
     else if (["injure", "useWeapon"].includes(id))
       lines.push(
-        loc`Roll the selected legal weapon or unarmed damage once for this benefit and apply it before defenses. Any lethal/subdual conversion penalty belongs on the opposed Athletics check, with the feat waiver.`
+        loc`Roll the chosen weapon or unarmed damage once for this benefit and apply it before defenses. A lethal/subdual switch penalty goes on the Athletics check.`
       );
   }
   return { lines, chosen, winner, loser, eligibility };
@@ -1023,7 +1095,7 @@ export async function settleGrapple(actor, options = {}) {
             `<label>${loc`Opponent check card`} <select name="opponentCardUuid"><option value="">${loc`Enter result below`}</option>${cards.theirs.map(cardOption).join("")}</select></label>`
           ),
           {
-            note: loc`Both sides roll Athletics (Str); the Grasp tag and the Armor Check Penalty tag apply. The bigger character adds +4 for each Size category of difference (p.356). Enter the two results.`
+            note: loc`Both roll Athletics (Str) with the Grasp and Armor Check Penalty tags; the bigger one adds +4 per Size category of difference (p.356). Enter both results.`
           },
           raw(`<p class="hint">`),
           raw(recentResultsHint()),
@@ -1067,11 +1139,6 @@ export async function settleGrapple(actor, options = {}) {
           },
           {
             note: loc`Target smaller than you: at most 2 grapplers; same Size: 4; one Size larger: 8. The GC checks every participant when Sizes differ.`
-          },
-          {
-            check: "grappleContextConfirmed",
-            label: loc`For an opening grapple, the GC confirms adjacency, current Sizes and the other-grappler count; logged character Sizes take precedence`,
-            agreed: true
           }
         ]
       })
@@ -1137,28 +1204,48 @@ export async function settleGrapple(actor, options = {}) {
   const tricks = grappleTrickLines(actor.system);
   if (tricks.length)
     benefits.push(loc`Your grapple tricks:`, `<ul>${tricks.map(line => `<li>${esc(line)}</li>`).join("")}</ul>`);
-  await post(actor, [
-    loc`Grapple: ${input.total} against ${input.opponentTotal}.`,
-    openingContext
-      ? openingContext.recorded
-        ? loc`Opening Sizes: ${openingContext.size} against ${openingContext.otherSize}; adjacency confirmed.`
-        : loc`Opening Size difference: ${openingContext.difference}; the GC confirmed unrecorded Sizes and adjacency.`
-      : "",
-    openingContext
-      ? loc`This target has ${openingContext.grapplers} ${countNoun(openingContext.grapplers, loc`grappler`, loc`grapplers`)}, including this character, against a Size-based limit of ${openingContext.limit}.`
-      : "",
-    openingContext?.secondOpponent
-      ? loc`Second-opponent benefit: the current opponent was held, not pinned, and the opposed Athletics result includes the −4 penalty.`
-      : "",
-    ...outcome.effects.map(esc),
-    sizeBonus ? loc`Size: the bigger character's result includes +${sizeBonus}.` : "",
-    ...benefits,
-    ...(await withUndo(
-      [actor, input.opponentUuid ? await fromUuid(input.opponentUuid) : null].filter(who => who?.isOwner),
-      loc`Grapple: ${characterName(actor)}`,
-      () => grappleConditions(actor, input, outcome)
-    ))
-  ]);
+  // Winning an opening grapple puts the winner in the opponent's square (p.356); the card offers that step on the map.
+  const opponentActor = input.opponentUuid ? await fromUuid(input.opponentUuid) : null;
+  const entered =
+    input.opening && outcome.winner === "actor" && input.opponentUuid
+      ? {
+          actorUuid: actor.uuid,
+          checkKind: "grappleSettle",
+          grappleEnter: {
+            version: 1,
+            moverUuid: actor.uuid,
+            targetUuid: input.opponentUuid,
+            moverTokenUuid: grappleParticipantTokenUuid(actor),
+            targetTokenUuid: grappleParticipantTokenUuid(opponentActor, { preferTarget: true })
+          }
+        }
+      : null;
+  await post(
+    actor,
+    [
+      loc`Grapple: ${input.total} against ${input.opponentTotal}.`,
+      openingContext
+        ? openingContext.recorded
+          ? loc`Opening Sizes: ${openingContext.size} against ${openingContext.otherSize}; adjacency confirmed.`
+          : loc`Opening Size difference: ${openingContext.difference}; the GC confirmed unrecorded Sizes and adjacency.`
+        : "",
+      openingContext
+        ? loc`This target has ${openingContext.grapplers} ${countNoun(openingContext.grapplers, loc`grappler`, loc`grapplers`)}, including this character, against a Size-based limit of ${openingContext.limit}.`
+        : "",
+      openingContext?.secondOpponent
+        ? loc`Second-opponent benefit: the current opponent was held, not pinned, and the opposed Athletics result includes the −4 penalty.`
+        : "",
+      ...outcome.effects.map(esc),
+      sizeBonus ? loc`Size: the bigger character's result includes +${sizeBonus}.` : "",
+      ...benefits,
+      ...(await withUndo(
+        [actor, input.opponentUuid ? await fromUuid(input.opponentUuid) : null].filter(who => who?.isOwner),
+        loc`Grapple: ${characterName(actor)}`,
+        () => grappleConditions(actor, input, outcome)
+      ))
+    ],
+    entered
+  );
   const taken = await grappleBenefitsChosen(actor, input, outcome);
   if (taken?.lines?.length)
     await post(
@@ -1172,6 +1259,12 @@ export async function settleGrapple(actor, options = {}) {
               version: 1,
               winnerUuid: taken.winner.uuid,
               loserUuid: taken.loser.uuid,
+              winnerTokenUuid: grappleParticipantTokenUuid(taken.winner, {
+                preferTarget: taken.winner.uuid !== actor.uuid
+              }),
+              loserTokenUuid: grappleParticipantTokenUuid(taken.loser, {
+                preferTarget: taken.loser.uuid !== actor.uuid
+              }),
               benefits: taken.chosen,
               eligibility: taken.eligibility
             }

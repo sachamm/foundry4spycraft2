@@ -142,9 +142,8 @@ async function createHold(src, r) {
     throw Error(loc`Review the interrupted Thread the Needle effect; do not apply another hold.`);
   return e;
 }
-export async function applyThreadNeedle(actor, input, options = {}) {
+export async function applyThreadNeedle(actor, input) {
   const before = threadNeedleSource(actor, input);
-  if (options.confirmed !== true) throw Error(loc`Confirm the Thread the Needle hit and source-specific Held outcome.`);
   return queueResources(
     [actor, before.target],
     async () => {
@@ -245,8 +244,8 @@ export async function endThreadNeedle(actor, input, options = {}) {
     { messages: [before.attack, before.root] }
   );
 }
-export async function reviewThreadNeedle(actor, input, { confirmed = false, resolution } = {}) {
-  if (game.user.isGM !== true || confirmed !== true || !["applyPending", "alreadyEnded"].includes(resolution))
+export async function reviewThreadNeedle(actor, input, { resolution } = {}) {
+  if (game.user.isGM !== true || !["applyPending", "alreadyEnded"].includes(resolution))
     throw Error(loc`The owning GC must review whether the interrupted hold is still pending or already ended.`);
   const before = threadNeedleSource(actor, input);
   if (active.has(actor.uuid + ":" + before.root.uuid))
@@ -288,7 +287,7 @@ export async function manageThreadNeedle(actor, input = {}) {
       window: { title: loc`Thread the Needle — hold outcome` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Standard weapon damage is resolved normally. Apply only this hit’s Held source; release removes only that source and preserves independent holds or pins. The trick does not start a Grapple or make its user vulnerable. Geometry and action costs remain with the GC.`}</p><label>${loc`Hit or logged hold`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Weapon damage resolves as usual. Apply only this hit's Held source; releasing removes only it. The trick starts no Grapple and doesn't make its user vulnerable.`}</p><label>${loc`Hit or logged hold`} <select name="sourceMessage">` +
         choices
           .map(
             ({ s, row }) =>
@@ -299,7 +298,7 @@ export async function manageThreadNeedle(actor, input = {}) {
               "</option>"
           )
           .join("") +
-        `</select></label><label>${loc`Operation`} <select name="operation"><option value="apply">${loc`Apply / recover original hold`}</option><option value="escape">${loc`Record target’s completed escape and required move`}</option><option value="release">${loc`I released this target`}</option><option value="movedBeyond">${loc`Holder moved farther than 5 ft. from this target`}</option>` +
+        `</select></label><label>${loc`Operation`} <select name="operation"><option value="apply">${loc`Apply / recover original hold`}</option><option value="escape">${loc`Record target’s completed escape and required move`}</option><option value="release">${loc`Released this target`}</option><option value="movedBeyond">${loc`Holder moved farther than 5 ft. from this target`}</option>` +
         (game.user.isGM
           ? `<option value="reviewPending">${loc`GC: interrupted hold still needs application`}</option><option value="reviewEnded">${loc`GC: original hold already ended`}</option>`
           : "") +
@@ -313,17 +312,7 @@ export async function manageThreadNeedle(actor, input = {}) {
             step: "any"
           },
           {
-            check: "holderMovedConfirmed",
-            label: loc`The holder actually completed the reviewed legal movement; this is resulting separation, not distance traveled`,
-            agreed: true
-          },
-          {
-            check: "confirmed",
-            label: loc`The GC confirms this original hit, participants and selected outcome; no client is still applying it`,
-            agreed: true
-          },
-          {
-            note: loc`Escape with the usual opposed Athletics (Str) check from the target’s Skills tab and take the Standard Move, then note the escape here. A hold that has ended grants nothing more.`
+            note: loc`Escape with the usual opposed Athletics (Str) check from the Skills tab and take the Standard Move, then note it here. An ended hold grants nothing more.`
           },
           raw(`</div>`)
         ])
@@ -340,16 +329,13 @@ export async function manageThreadNeedle(actor, input = {}) {
     return endThreadNeedle(actor, input.sourceMessage, {
       reason: input.operation,
       escapeMessage: input.escapeMessage,
-      confirmed: input.confirmed,
-      holderMovedConfirmed: input.holderMovedConfirmed,
       separationFeet: n
     });
   }
   if (input.operation === "reviewPending" || input.operation === "reviewEnded")
     return reviewThreadNeedle(actor, input.sourceMessage, {
-      confirmed: input.confirmed,
       resolution: input.operation === "reviewPending" ? "applyPending" : "alreadyEnded"
     });
   if (input.operation && input.operation !== "apply") throw Error(loc`Choose a listed Thread the Needle operation.`);
-  return applyThreadNeedle(actor, input.sourceMessage, { confirmed: input.confirmed });
+  return applyThreadNeedle(actor, input.sourceMessage);
 }

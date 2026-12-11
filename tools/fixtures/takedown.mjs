@@ -96,8 +96,6 @@ export async function fixture({ manual = false, attackReplacement = false, damag
     preDRDamage: 6,
     netDamage: 6,
     woundsLost: true,
-    confirmed: true,
-    targetConfirmed: true,
     askContext: false
   };
   return { source, target, weapon, attack, damage, input };

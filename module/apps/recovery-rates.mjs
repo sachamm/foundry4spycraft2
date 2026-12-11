@@ -10,9 +10,17 @@ export async function calculateRecoveryRates(actor, options = {}) {
       rejectClose: false,
       content: optionsMarkup({
         fields: [
-          raw(
-            `<label>${loc`Resolved Medicine/Treatment for the current day`} <select name="treatment"><option value="none">${loc`None`}</option><option value="success">${loc`Success (×2)`}</option><option value="threat">${loc`Threat (×3)`}</option><option value="criticalSuccess">${loc`Activated critical success (×5)`}</option><option value="error">${loc`Any Treatment error today: cannot heal naturally`}</option></select></label>`
-          ),
+          {
+            select: "treatment",
+            label: loc`Resolved Medicine/Treatment for the current day`,
+            options: [
+              ["none", loc`None`],
+              ["success", loc`Success (×2)`],
+              ["threat", loc`Threat (×3)`],
+              ["criticalSuccess", loc`Activated critical success (×5)`],
+              ["error", loc`Any Treatment error today: cannot heal naturally`]
+            ]
+          },
           {
             check: "interest",
             label: loc`At least one hour indulging in one or more Interests (stress recovery only)`
@@ -54,7 +62,9 @@ export async function calculateRecoveryRates(actor, options = {}) {
       fields: [
         {
           note: raw(
-            loc`Natural recovery: ${plan.vitalityPoints} vitality per ${esc(plan.vitalityIntervalLabel)} of rest; ${plan.woundPoints} wounds per ${esc(plan.woundIntervalLabel)} of rest. Restrict activity to light activity, with no combat. Critical injuries do not prevent this recovery; they are not removed by it.`
+            loc`Natural recovery: ${plan.vitalityPoints} vitality per ${esc(plan.vitalityIntervalLabel)} of rest; ${plan.woundPoints} wounds per ${esc(plan.woundIntervalLabel)} of rest, with light activity only and no combat.` +
+              " " +
+              loc`Critical injuries don't block it and aren't healed by it.`
           )
         },
         {
@@ -70,7 +80,7 @@ export async function calculateRecoveryRates(actor, options = {}) {
         raw(rows),
         raw(`</tbody></table>`),
         {
-          note: loc`These are the printed threshold rows using current derived stress/subdual thresholds; use the applicable current damage state. Rates apply only during the qualifying rest, Treatment or Interest period. This calculator does not change damage, injuries, conditions, time or resources.`
+          note: loc`These rows use current stress and subdual thresholds and damage. Rates apply only during qualifying rest, Treatment or Interest; nothing changes here.`
         }
       ]
     })

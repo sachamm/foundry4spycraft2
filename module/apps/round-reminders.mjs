@@ -26,7 +26,7 @@ const TEXT = {
   dying: name => loc`${name} is dying: roll to stabilize at the end of the round.`,
   burning: name => loc`${name} is on fire: take the fire's damage at the start of the turn.`,
   stratagem: name =>
-    loc`Stratagem: ${name} and the teammates who can hear or see ${name} gain Initiative Count this round. The button raises the Count of ${name} and of every combatant on the same side; lower it again for anyone out of sight and hearing.`
+    loc`Stratagem: ${name} and teammates who hear or see ${name} gain Initiative Count this round. The button raises ${name}'s whole side; lower anyone out of sight and hearing.`
 };
 const BUTTON = {
   dying: () => loc`Roll to stabilize`,

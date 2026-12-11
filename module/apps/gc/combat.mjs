@@ -49,6 +49,7 @@ import {
   actionBudget,
   resetActions,
   setActionsUsed,
+  giveBackAction,
   spendAction
 } from "../../rules/action-budget.mjs";
 import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.mjs";
@@ -56,7 +57,7 @@ export { actingCombatantFor, triggeredReadied };
 import { formDialog, raw } from "../dialog-kit.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
 import { npcIsSpecial } from "./npc-play.mjs";
-import { markAntagonistsFaced } from "./mission.mjs";
+import { antagonistRecorded, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
 import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
@@ -70,7 +71,8 @@ const ask = (title, content, ok, validate = null, dialog = undefined) =>
 const options = (rows, selected) =>
   rows
     .map(
-      ([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`
+      ([value, label, detail]) =>
+        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
     )
     .join("");
 const setting = key => {
@@ -114,6 +116,9 @@ export async function confirmInitiativeBeforeStart(combat) {
   if (!missing.length || !game.user?.isGM) return true;
   const npcs = missing.filter(c => !c.hasPlayerOwner);
   const names = missing.map(c => esc(c.name)).join(", ");
+  // Those rolled here have no player: a named agent among them is not an "NPC" to the GC reading the button.
+  const rollLabel =
+    npcs.length === 1 ? loc`Roll for ${esc(npcs[0]?.name)} (no player)` : loc`Roll for ${npcs.length} with no player`;
   const choice = await systemDialog.wait({
     window: { title: loc`Begin combat` },
     content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,
@@ -123,7 +128,7 @@ export async function confirmInitiativeBeforeStart(combat) {
         ? [
             {
               action: "roll",
-              label: npcs.length === 1 ? loc`Roll 1 NPC` : loc`Roll ${npcs.length} NPCs`,
+              label: rollLabel,
               default: true
             }
           ]
@@ -134,7 +139,11 @@ export async function confirmInitiativeBeforeStart(combat) {
   });
   if (!choice) return false;
   if (choice === "begin") return true;
-  if (choice === "roll" && npcs.length) await combat.rollInitiative(npcs.map(c => c.id));
+  if (choice === "roll" && npcs.length) {
+    await combat.rollInitiative(npcs.map(c => c.id));
+    // Players still to roll: ask again, now between reminding them and beginning, rather than reminding unasked.
+    return unrolledCombatants(combat).length ? confirmInitiativeBeforeStart(combat) : true;
+  }
   missing = unrolledCombatants(combat).filter(c => c.hasPlayerOwner);
   if (missing.length) {
     for (const entry of missing) {
@@ -205,8 +214,8 @@ export async function jointActionDialog() {
     return refuse(loc`A Joint Action needs a leader and at least one other combatant with a Count.`);
   const name = c => labels.get(c.id) ?? c.name;
   const input = await ask(
-    loc`Joint Action`,
-    `<p>${loc`The leader makes a Tactics check as a full action: DC 10 for each teammate or ally included, at most Charisma modifier + 1 of them. With success, all of them act on the leader's Count next round (p.358).`}</p>
+    loc`Record a Joint Action`,
+    `<p>${loc`The leader rolls Tactics (full action): DC 10 per teammate or ally included, max Cha modifier + 1 of them.` + " " + loc`On success all act on the leader's Count next round (p.358).`}</p>
     <label>${loc`Leader`} <select name="leader">${options(
       rolled.map(c => [c.id, `${name(c)}: ${c.initiative}`]),
       combat.combatant?.id
@@ -615,9 +624,9 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
       : "");
   const immediate = new Set(["delay", "press", "ready"]);
   const input = await ask(
-    loc`Fluid initiative — Table 5.2`,
+    loc`Log a fluid initiative event`,
     `
-    <p>${loc`Logged modifiers apply when the round ends, limited to ±10 in a round. Delay, Press and a triggered Ready change the Count at once.`}</p>
+    <p>${loc`Logged modifiers apply when the round ends, limited to ±10 in a round (Table 5.2). Delay, Press and a triggered Ready change the Count at once.`}</p>
     <label>${loc`Combatant and Initiative Count`} <select name="combatantId">${options(rows, preset?.id ?? combat.combatant?.id)}</select></label>
     <label>${loc`Event`} <select name="id">${eventOptions}</select></label>
     <p class="hint" data-fluid-preview aria-live="polite"></p>
@@ -699,6 +708,14 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
 /** The actions a combatant has spent on the current turn. */
 const actionsOf = combatant =>
   actionBudget(combatant.flags?.spycraft2?.actions, { round: combatant.parent?.round ?? 0 });
+
+/** Give back up to `count` of the half actions a combatant has marked this turn (an Undo of a card's mark). */
+export async function giveBackHalfActions(combatant, count) {
+  let state = actionsOf(combatant);
+  for (let given = 0; given < count && state.used > 0; given++) state = giveBackAction(state, -1);
+  await combatant.update({ "flags.spycraft2.actions": state });
+  return state;
+}
 
 /** Half actions a combatant has spent this turn, whatever a Press added to its budget. */
 export const halfActionsSpent = combatant => actionsOf(combatant).used;
@@ -1045,14 +1062,14 @@ export async function surpriseRoundDialog(combat = game.combat) {
   if (!game.user.isGM) return null;
   if (!combat) return refuse(loc`Create the combat first.`);
   const input = await ask(
-    loc`Surprise round — p.323`,
+    loc`Set the surprise round`,
     `
-    <p>${loc`Enter each side's opposed team Blend/Stealth or Sneak/Hide result. The winners get a single free, half or full action in Initiative order (no splitting a full action, one free action at most).`}</p>
+    <p>${loc`Enter each side's opposed team Blend/Stealth or Sneak/Hide result (p.323). Winners get one free, half or full action in Initiative order (1 free action max).`}</p>
     <label>${loc`Awareness`} <select name="aware">${options(
       [
-        ["none", loc`Neither side knows the other is there`],
-        ["some", loc`One group is concealing itself`],
-        ["all", loc`Everyone is aware (no surprise round)`]
+        ["none", loc`Neither side aware`, loc`Neither side knows the other is there.`],
+        ["some", loc`One side concealing`, loc`One group is concealing itself from the other.`],
+        ["all", loc`Everyone aware`, loc`No surprise round occurs.`]
       ],
       "none"
     )}</select></label>
@@ -1448,7 +1465,7 @@ export function installFluidInitiativeHooks() {
     if (changed?.round !== 1 || options?.direction < 0 || diceOffered.has(combat.id)) return;
     if (!isLeadGM() || gcDiceStatus().current) return;
     diceOffered.add(combat.id);
-    // One short dialog: the two numbers, the count they give and Set up the pool; closing it means not now.
+    // One short dialog: the two numbers, the count they give and Set up GC action dice; closing it means not now.
     const mission = getMission();
     return setUpGCDice({ playersPresent: teamActors(mission).length, caliber: mission.caliber }).catch(error =>
       ui.notifications.warn(error.message)
@@ -1571,6 +1588,18 @@ export function installFluidInitiativeHooks() {
       start.setAttribute("aria-label", loc`Begin combat`);
     }
     const combat = game.combat;
+    // A new GC meets the tracker first: it points to the console, where NPC turns, attacks and damage are run.
+    if (game.user?.isGM && combat && root && !root.querySelector(".spycraft2-console-pointer")) {
+      const pointer = document.createElement("button");
+      pointer.type = "button";
+      pointer.className = "spycraft2-console-pointer";
+      pointer.textContent = loc`Run turns in the GC Console`;
+      pointer.dataset.tooltip = loc`NPC turns, attacks, damage and the next step of each card are run from the GC Console.`;
+      pointer.addEventListener("click", () => game.spycraft2?.gc?.open?.());
+      const footer = root.querySelector(".combat-controls, footer, .directory-footer");
+      if (footer) footer.before(pointer);
+      else root.append(pointer);
+    }
     for (const combatant of combat?.combatants ?? []) {
       const row = root?.querySelector?.(`[data-combatant-id="${combatant.id}"]`);
       // The acting row says so to a screen reader too, not by its highlight alone.
@@ -2017,28 +2046,32 @@ export function trackerRowStates(actor, { health = false } = {}) {
 /** GC dialog: roll a base encounter distance, a deviation, a gas cloud's or a fire's spread, or look up a surface. */
 export async function combatReferenceDialog() {
   const input = await ask(
-    loc`Combat references`,
+    loc`Look up a combat reference`,
     `<label>${loc`Look up`} <select name="tool">${options([
-      ["encounter", loc`Base encounter distance (Table 5.1)`],
-      ["deviation", loc`Deviation of a miss (Table 5.11)`],
-      ["gas", loc`Gas cloud spread`],
-      ["fire", loc`Fire at the end of the round`],
-      ["surface", loc`Special surface (Table 5.3)`]
+      ["encounter", loc`Base encounter distance`, loc`Roll starting distance by location (Table 5.1).`],
+      [
+        "deviation",
+        loc`Deviation of a miss`,
+        loc`Roll scatter direction and distance by range increment (Table 5.11).`
+      ],
+      ["gas", loc`Gas cloud spread`, loc`Check cloud radius and drift for the wind and rounds elapsed.`],
+      ["fire", loc`Fire spread`, loc`Check end-of-round fire growth and save DC.`],
+      ["surface", loc`Special surface`, loc`Look up movement and footing effects for a surface (Table 5.3).`]
     ])}</select></label>
-    <label data-when="tool=encounter">${loc`Location (encounter)`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
-    <label data-when="tool=deviation">${loc`Range increment to the target (deviation)`} <input type="number" name="increment" min="1" max="10" value="1" /></label>
-    <label data-when="tool=gas">${loc`Rounds since release (gas)`} <input type="number" name="rounds" min="0" value="0" /></label>
-    <label data-when="tool=gas">${loc`Wind (gas)`} <select name="wind">${options([
+    <label data-when="tool=encounter">${loc`Location`} <select name="location">${options(Object.keys(ENCOUNTER_DISTANCES).map(key => [key, ENCOUNTER_LABELS[key]]))}</select></label>
+    <label data-when="tool=deviation">${loc`Range increment to the target`} <input type="number" name="increment" min="1" max="10" value="1" /></label>
+    <label data-when="tool=gas">${loc`Rounds since release`} <input type="number" name="rounds" min="0" value="0" /></label>
+    <label data-when="tool=gas">${loc`Wind`} <select name="wind">${options([
       ["none", loc`Still`],
       ["light", loc`Light`],
       ["moderate", loc`Moderate`],
       ["strong", loc`Strong or severe`]
     ])}</select></label>
-    <label data-when="tool=fire">${loc`Fire damage now (fire)`} <input type="number" name="fireDamage" min="1" max="100" value="10" /></label>
+    <label data-when="tool=fire">${loc`Fire damage now`} <input type="number" name="fireDamage" min="1" max="100" value="10" /></label>
     <label data-when="tool=fire">${loc`Lowest Damage save bonus next to the fire`} <input type="number" name="saveBonus" value="0" /></label>
-    <label data-when="tool=fire">${loc`Weather or other save modifier (fire)`} <input type="number" name="saveModifier" value="0" /></label>
+    <label data-when="tool=fire">${loc`Weather or other save modifier`} <input type="number" name="saveModifier" value="0" /></label>
     <label data-when="tool=surface">${loc`Surface`} <select name="surface">${options(Object.keys(SURFACES).map(key => [key, SURFACE_LABELS[key]]))}</select></label>
-    <label data-when="tool=surface">${loc`Speed for the move (surface)`} <input type="number" name="speed" min="0" value="30" /></label>`,
+    <label data-when="tool=surface">${loc`Speed for the move`} <input type="number" name="speed" min="0" value="30" /></label>`,
     loc`Look up`,
     // Refused inside the dialog, so the tool and the figures chosen stay; nothing is quietly clamped.
     values => {
@@ -2162,8 +2195,124 @@ export async function addSelectedToFight() {
   return fight;
 }
 
-/** End the fight the console runs; Foundry's own end-combat question confirms it. */
+/** The conditions an actor carries, by the names the status list gives them. */
+const lingeringConditions = actor => {
+  const known = globalThis.CONFIG?.statusEffects ?? [];
+  // Flat-footed belongs to the fight and goes with it.
+  return [...(actor?.statuses ?? [])]
+    .filter(id => id !== "flat-footed")
+    .map(id => known.find(status => status.id === id)?.name)
+    .filter(Boolean)
+    .map(name => game.i18n.localize(name));
+};
+
+/**
+ * End the fight the console runs. The question uses the system's own verbs and says what stays behind: conditions on
+ * the combatants are not cleared by ending a fight, so the GC is told which remain.
+ */
 export async function endFight(fight = game.combat) {
   if (!fight) return refuse(loc`No fight is running.`);
-  return fight.endCombat();
+  const lingering = [...(fight.combatants ?? [])]
+    .filter(combatant => !combatant.isDefeated)
+    .map(combatant => ({ name: combatantName(combatant), conditions: lingeringConditions(combatant.actor) }))
+    .filter(entry => entry.conditions.length);
+  const stays = lingering.length
+    ? `<p>${loc`Conditions stay until you lift them:`} ${lingering
+        .map(entry => `${esc(entry.name)} (${esc(entry.conditions.join(", "))})`)
+        .join("; ")}.</p>`
+    : "";
+  const rounds = Math.max(0, Number(fight.round) || 0);
+  const ok = await systemDialog.confirm({
+    window: { title: loc`End combat` },
+    content: `<p>${loc`The tracker is cleared and turn order ends. Damage already applied stays.`}</p>${stays}`,
+    yes: { label: loc`End combat` },
+    no: { label: loc`Keep fighting` },
+    rejectClose: false
+  });
+  if (!ok) return null;
+  const unrecorded = unrecordedOpposition(fight);
+  await fight.delete();
+  ui.notifications.info(
+    rounds > 0
+      ? loc`The fight is over after ${rounds} ${countNoun(rounds, loc`round`, loc`rounds`)}.`
+      : loc`The fight is over.`
+  );
+  // NPCs prepared on the scene were never asked about (only Add NPC asks): the mission's XP record is offered them
+  // once the fight they were met in is over.
+  if (unrecorded.length) {
+    // One tick for each, all ticked: an NPC that only stood by is left out with one press.
+    const rows = unrecorded
+      .map(
+        (actor, index) =>
+          `<label><input type="checkbox" name="npc" value="${index}" checked /> ${esc(characterName(actor))}</label>`
+      )
+      .join("");
+    const chosen = await systemDialog.confirm({
+      window: { title: loc`Add to mission XP` },
+      content: `<p>${esc(loc`These fought and are not on this mission's antagonist list yet. Add the ticked ones as faced, so they count toward mission XP?`)}</p>${rows}`,
+      yes: {
+        label: loc`Add to mission XP`,
+        default: true,
+        // A form that cannot be read is no answer: nothing is added, and nobody is left out of the next offer.
+        callback: (event, button) =>
+          button?.form?.querySelectorAll
+            ? [...button.form.querySelectorAll('input[name="npc"]:checked')].map(input => Number(input.value))
+            : null
+      },
+      no: { label: loc`Not now` },
+      rejectClose: false
+    });
+    const picked = Array.isArray(chosen) ? chosen.map(index => unrecorded[index]).filter(Boolean) : [];
+    // An NPC unticked in a confirmed offer is not offered again this session; "Not now" or a closed dialog asks
+    // again after the next fight.
+    if (Array.isArray(chosen))
+      for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
+    let count = 0;
+    for (const actor of picked) if (await recordAntagonist(actor, { encountered: true })) count++;
+    if (count) ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
+  }
+  return true;
+}
+
+/**
+ * NPC types the GC left out of the XP offer, kept for the play session and mission they were left out in: a new
+ * session or another mission offers them again.
+ */
+const skips = { scope: "", keys: new Set() };
+const notOffered = {
+  scoped() {
+    let scope;
+    try {
+      scope = `${getMission()?.recordId ?? ""}|${gcDiceStatus().session ?? ""}`;
+    } catch {
+      scope = "";
+    }
+    if (scope !== skips.scope) ((skips.scope = scope), skips.keys.clear());
+    return skips.keys;
+  },
+  add: key => notOffered.scoped().add(key),
+  has: key => notOffered.scoped().has(key)
+};
+const oppositionKey = actor => (actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid);
+
+/**
+ * The fight's hostile NPC types (a secret disposition counts: a hidden opponent) that are not on an active mission's XP
+ * record, one actor for each. Neutral and friendly tokens are left out.
+ */
+export function unrecordedOpposition(
+  fight,
+  { mission = getMission(), recorded = antagonistRecorded, skipped = notOffered } = {}
+) {
+  if (!mission?.active) return [];
+  const seen = new Set(),
+    found = [];
+  for (const combatant of fight?.combatants ?? []) {
+    const actor = combatant.actor;
+    if (actor?.type !== "npc" || !(combatant.token?.disposition < 0) || recorded(actor)) continue;
+    const key = oppositionKey(actor);
+    if (seen.has(key) || skipped.has(key)) continue;
+    seen.add(key);
+    found.push(actor);
+  }
+  return found;
 }

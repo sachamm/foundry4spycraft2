@@ -5,6 +5,7 @@ import { rollEvidence, errorDecisionPending } from "./outcomes.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 const whole = n => Number.isSafeInteger(n) && n >= 0;
 export const forensicTaskSource = s => s.activeFeatNames?.includes("Forensic Genius") === true;
 const validTiming = t =>
@@ -133,27 +134,27 @@ export function createAnalysisTaskPlan(
       v => typeof v !== "boolean"
     )
   )
-    throw new Error(loc`Confirm the task’s pressure condition with explicit boolean choices.`);
+    throw new Refusal(loc`Confirm the task’s pressure condition with explicit boolean choices.`);
   if (pressuredConfirmed === true && (unpressuredConfirmed === true || unpressuredUntimedConfirmed === true))
-    throw new Error(loc`Choose one pressure condition for this task.`);
+    throw new Refusal(loc`Choose one pressure condition for this task.`);
   if (
     pressuredConfirmed !== true &&
     unpressuredConfirmed !== true &&
     !(unpressuredUntimedConfirmed === true && timeLimitSeconds === null)
   )
-    throw new Error(loc`The GC must confirm this Complex Analysis Task is unpressured.`);
+    throw new Refusal(loc`The GC must confirm this Complex Analysis Task is unpressured.`);
   if (
     (timeLimitSeconds !== null && (!Number.isFinite(timeLimitSeconds) || timeLimitSeconds <= 0)) ||
     !Number.isFinite(at) ||
     (timeLimitSeconds !== null && !Number.isFinite(at + timeLimitSeconds))
   )
-    throw new Error(loc`Enter a positive finite time limit in seconds, or leave it empty for no deadline.`);
+    throw new Refusal(loc`Enter a positive finite time limit in seconds, or leave it empty for no deadline.`);
   if (typeof id !== "string" || !/^task_[A-Za-z0-9]+$/.test(id) || system.analysisTasks?.[id])
-    throw new Error(loc`Choose a new task identifier.`);
+    throw new Refusal(loc`Choose a new task identifier.`);
   if (typeof title !== "string" || !title.trim() || title.trim().length > 160)
-    throw new Error(loc`Enter a task name of 1–160 characters.`);
+    throw new Refusal(loc`Enter a task name of 1–160 characters.`);
   if (!Number.isSafeInteger(baseChallenges) || baseChallenges < 2)
-    throw new Error(
+    throw new Refusal(
       loc`Enter a whole unmodified Challenge count of at least 2 (pp.99–100); apply feat reductions afterward.`
     );
   const forensicGenius = forensicTaskSource(system),
@@ -184,14 +185,7 @@ export function analysisTaskCheckPlan(
   system,
   key,
   check,
-  {
-    analysisTaskId = "",
-    inCombat = false,
-    taskPressure = false,
-    taskWorldTime = null,
-    taskChallengeDC = null,
-    taskChallengeDCConfirmed = false
-  } = {}
+  { analysisTaskId = "", inCombat = false, taskPressure = false, taskWorldTime = null, taskChallengeDC = null } = {}
 ) {
   if (!analysisTaskId) return { context: null, blockedReason: "", notes: [] };
   const reject = blockedReason => ({ context: null, blockedReason, notes: [] }),
@@ -224,8 +218,8 @@ export function analysisTaskCheckPlan(
         : loc`Complete this Challenge’s Resolve(Con) pressure check first.`
     );
   const dc = typeof taskChallengeDC === "string" && taskChallengeDC.trim() ? Number(taskChallengeDC) : taskChallengeDC;
-  if (pressureCheck && (!Number.isSafeInteger(dc) || dc < 0 || taskChallengeDCConfirmed !== true))
-    return reject(loc`Confirm the upcoming Challenge’s whole DC before its Resolve pressure check.`);
+  if (pressureCheck && (!Number.isSafeInteger(dc) || dc < 0))
+    return reject(loc`Enter the upcoming Challenge’s whole DC before its Resolve pressure check.`);
   const spec = pressureCheck ? taskPressureUseSpec(t) : null;
   return {
     context: {
@@ -258,12 +252,8 @@ export function analysisTaskCheckPlan(
   };
 }
 /** The owning GC may record the opponents’ decision without requiring a boost or a payment. */
-export function analysisTaskSettlementDecision(check, { errorActivationDeclinedConfirmed = false } = {}) {
+export function analysisTaskSettlementDecision(check) {
   if (!check || check.criticalFailure || !errorDecisionPending(check)) return structuredClone(check);
-  if (errorActivationDeclinedConfirmed !== true)
-    throw new Error(
-      loc`The GC must confirm opponents declined error activation, or finish activating the critical failure first.`
-    );
   return { ...structuredClone(check), errorActivationDeclined: true };
 }
 export function analysisTaskOutcomeEvidence(check) {
@@ -276,14 +266,7 @@ export function analysisTaskOutcomeEvidence(check) {
     activation: check.criticalActivation ?? null
   });
 }
-export function settleAnalysisTaskPlan(
-  system,
-  id,
-  check,
-  { actorUuid, messageUuid, sourceEffectsResolved = false, at = 0 } = {}
-) {
-  if (sourceEffectsResolved !== true)
-    throw new Error(loc`The GC must finish critical activation decisions and all other Challenge effects first.`);
+export function settleAnalysisTaskPlan(system, id, check, { actorUuid, messageUuid, at = 0 } = {}) {
   const t = system.analysisTasks?.[id],
     plan = analysisTaskCheckPlan(
       analysisTaskReceiptSystem(system, t),
@@ -291,7 +274,7 @@ export function settleAnalysisTaskPlan(
       { id: check?.checkId },
       { analysisTaskId: id, taskWorldTime: check?.analysisTask?.completedAt ?? null }
     );
-  if (plan.blockedReason) throw new Error(plan.blockedReason);
+  if (plan.blockedReason) throw new Refusal(plan.blockedReason);
   if (
     !check ||
     check.checkKind !== "skill" ||
@@ -301,35 +284,35 @@ export function settleAnalysisTaskPlan(
     check.superseded ||
     check.analysisTaskSettlement
   )
-    throw new Error(loc`Choose an unsettled Analysis card bound to this task’s current Challenge.`);
+    throw new Refusal(loc`Choose an unsettled Analysis card bound to this task’s current Challenge.`);
   if (typeof messageUuid !== "string" || !messageUuid || t.events.some(e => e.messageUuid === messageUuid))
-    throw new Error(loc`This card is missing or already settled.`);
+    throw new Refusal(loc`This card is missing or already settled.`);
   if (typeof check.successConfirmed !== "boolean" || (!check.criticalFailure && errorDecisionPending(check)))
-    throw new Error(loc`Resolve this check’s success and error decision before settling the Challenge.`);
+    throw new Refusal(loc`Resolve this check’s success and error decision before settling the Challenge.`);
   if (
     (check.criticalSuccess && (!check.successConfirmed || check.criticalFailure)) ||
     (check.criticalFailure && check.successConfirmed)
   )
-    throw new Error(loc`The critical result contradicts the outcome.`);
+    throw new Refusal(loc`The critical result contradicts the outcome.`);
   if (t.timing && (!Number.isFinite(check.analysisTask.completedAt) || check.analysisTask.completedAt > at))
-    throw new Error(loc`The task card needs its completion time, no later than the GC settlement.`);
+    throw new Refusal(loc`The task card needs its completion time, no later than the GC settlement.`);
   let change = check.successConfirmed ? 1 : 0,
     activationCount = 0;
   if (check.criticalSuccess) {
     if (check.criticalActivation?.kind !== "success" || !whole(check.criticalActivation.cost))
-      throw new Error(loc`The critical success needs its activation.`);
+      throw new Refusal(loc`The critical success needs its activation.`);
     change = 2;
   }
   if (check.criticalFailure) {
     const a = check.criticalActivation;
     if (a?.kind !== "failure" || !whole(a.cost))
-      throw new Error(loc`The critical failure needs its activation-die cost.`);
+      throw new Refusal(loc`The critical failure needs its activation-die cost.`);
     activationCount = a.cost;
     change = -activationCount;
   }
   const completed = check.criticalFailure ? t.completed + change : Math.min(t.requiredChallenges, t.completed + change);
   if (!Number.isSafeInteger(completed))
-    throw new Error(loc`The resulting progress is outside the supported whole-number range.`);
+    throw new Refusal(loc`The resulting progress is outside the supported whole-number range.`);
   const event = {
     ...(t.pressured ? { pressureRevision: plan.context.pressureRevision } : {}),
     messageUuid,
@@ -370,19 +353,18 @@ export function validateAnalysisTaskRoll(
       analysisTaskId: context.id,
       taskWorldTime: now,
       inCombat,
-      taskChallengeDC: context.challengeDC,
-      taskChallengeDCConfirmed: true
+      taskChallengeDC: context.challengeDC
     }
   );
   if (checkKind !== "skill" || p.blockedReason || !same(untimedContext(context), p.context))
-    throw new Error(p.blockedReason || loc`The task or its current Challenge changed before the check completed.`);
+    throw new Refusal(p.blockedReason || loc`The task or its current Challenge changed before the check completed.`);
 }
-export function expireAnalysisTaskPlan(system, id, { at, confirmed = false } = {}) {
+export function expireAnalysisTaskPlan(system, id, { at } = {}) {
   const t = system.analysisTasks?.[id];
   if (!analysisTaskValid(t) || t.id !== id || t.status !== "active" || !t.timing)
-    throw new Error(loc`Choose an active task with a deadline.`);
-  if (confirmed !== true || !Number.isFinite(at) || at < t.timing.deadline)
-    throw new Error(loc`The GC must confirm the task’s time limit has elapsed.`);
+    throw new Refusal(loc`Choose an active task with a deadline.`);
+  if (!Number.isFinite(at) || at < t.timing.deadline)
+    throw new Refusal(loc`The task’s time limit has not elapsed yet.`);
   return { ...structuredClone(t), status: "failed", timedOutAt: at };
 }
 

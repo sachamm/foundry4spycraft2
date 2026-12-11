@@ -62,7 +62,8 @@ const ask = (title, content, ok, options = {}) => formDialog({ title, ok, fields
 const options = (rows, selected) =>
   rows
     .map(
-      ([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`
+      ([value, label, detail]) =>
+        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
     )
     .join("");
 const gm = () => ChatMessage.getWhisperRecipients("GM").map(user => user.id);
@@ -420,7 +421,7 @@ export async function advanceConflict(id) {
       const input = await ask(
         loc`${conflict.name}: opposed check`,
         `
-        <p>${loc`Enter each final result with its Strategy modifier already applied (${esc(strategy(conflict, "predator").name)} ${signed(strategyModifier(conflict, "predator"))}; ${esc(strategy(conflict, "prey").name)} ${signed(strategyModifier(conflict, "prey"))}). Criticals only shift the Lead by 1; threats and errors otherwise do nothing here.`}</p>
+        <p>${loc`Enter each final result with its Strategy modifier included (${esc(strategy(conflict, "predator").name)} ${signed(strategyModifier(conflict, "predator"))}; ${esc(strategy(conflict, "prey").name)} ${signed(strategyModifier(conflict, "prey"))}). Criticals shift the Lead by 1 only; threats and errors do nothing here.`}</p>
         <p class="hint">${recentResultsHint()}</p>
         <div class="sc2-conflict-sides"><fieldset><legend>${esc(sideName(conflict, "predator"))} (${loc`Predator`})</legend>
           <label>${loc`Final result`} <input type="number" name="predator" required /></label>${critical("predator")}</fieldset>
@@ -1154,18 +1155,23 @@ export async function manageConflict(id) {
     ${conflict.chase ? `<p>${chaseLine(conflict, chaseState(conflict))}.</p>` : ""}
     <label>${loc`Action`} <select name="action">${options(
       [
-        ...(conflict.winner && conflict.crashUndo ? [["undoCrash", loc`Undo crash (reopen this chase)`]] : []),
-        ["lead", loc`Set the Lead (outside effect or correction)`],
+        ...(conflict.winner && conflict.crashUndo
+          ? [["undoCrash", loc`Undo crash`, loc`Reopen this chase to its state before the crash.`]]
+          : []),
+        ["lead", loc`Set the Lead`, loc`Adjust the Lead for an outside effect or correction.`],
         // A chase rated by hand keeps only its Room grade, so it can still change Room but has no Smash to track.
-        ...(conflict.type === "chase" ? [["room", loc`Change the Maneuvering Room`]] : []),
-        ...(conflict.chase ? [["smash", loc`Set Smash points (altitude)`]] : []),
+        ...(conflict.type === "chase"
+          ? [["room", loc`Change Maneuvering Room`, loc`Set a new Maneuvering Room grade for this chase.`]]
+          : []),
+        ...(conflict.chase ? [["smash", loc`Set Smash points`, loc`Update altitude Smash holder and points.`]] : []),
         ...(conflict.type === "chase"
           ? ["predator", "prey"].flatMap(side => [
               ...((conflict[side].feats ?? []).includes("Photo Finish")
                 ? [
                     [
                       `photoFinish-${side}`,
-                      loc`${sideName(conflict, side)}: Photo Finish (all Acceleration and Turning −2)`
+                      loc`${sideName(conflict, side)}: Photo Finish`,
+                      loc`All Acceleration and Turning ratings drop by 2.`
                     ]
                   ]
                 : []),
@@ -1173,7 +1179,8 @@ export async function manageConflict(id) {
                 ? [
                     [
                       `instinct-${side}`,
-                      loc`${sideName(conflict, side)}: Driving Instincts (guess the opponent’s Strategy)`
+                      loc`${sideName(conflict, side)}: Driving Instincts`,
+                      loc`Guess the opponent’s Strategy before reveal.`
                     ]
                   ]
                 : []),
@@ -1181,8 +1188,12 @@ export async function manageConflict(id) {
                 .filter(
                   feat => (conflict[side].feats ?? []).includes(feat) && !conflict.featUses?.[side]?.includes(feat)
                 )
-                .map(feat => [`feat-${side}-${feat}`, loc`${sideName(conflict, side)}: ${feat} (once per chase)`]),
-              [`crash-${side}`, loc`${sideName(conflict, side)} crashes (rolls the damage; out of the chase)`]
+                .map(feat => [`feat-${side}-${feat}`, loc`${sideName(conflict, side)}: ${feat}`, loc`Once per chase.`]),
+              [
+                `crash-${side}`,
+                loc`${sideName(conflict, side)}: crash`,
+                loc`Rolls crash damage and removes this side from the chase.`
+              ]
             ])
           : []),
         ...(["interrogation", "brainwashing"].includes(conflict.type)
@@ -1193,11 +1204,12 @@ export async function manageConflict(id) {
               .filter(([side, feat]) => (conflict[side].feats ?? []).includes(feat))
               .map(([side, feat]) => [
                 `pace-${side}`,
-                loc`${sideName(conflict, side)}: ${feat} (+1 error range, change this round’s duration)`
+                loc`${sideName(conflict, side)}: ${feat}`,
+                loc`Adds +1 to error range and changes this round’s duration.`
               ])
           : []),
-        ["concedePredator", `${sideName(conflict, "predator")} concedes`],
-        ["concedePrey", `${sideName(conflict, "prey")} concedes`],
+        ["concedePredator", loc`${sideName(conflict, "predator")}: concede`],
+        ["concedePrey", loc`${sideName(conflict, "prey")}: concede`],
         ["remove", loc`Remove this conflict`]
       ],
       conflict.winner && conflict.crashUndo ? "undoCrash" : "lead"
@@ -1219,7 +1231,7 @@ export async function manageConflict(id) {
     ${
       conflict.chase
         ? `<fieldset><legend>${loc`Smash (p.365)`}</legend>
-      <p>${loc`A pilot in a powered aircraft at least 200 ft. above every opponent holds 1 Smash point per Lead point to the next highest opponent; a threat on a Maneuver check gains 1 (or costs the holder 1 when someone else scores it).`}</p>
+      <p>${loc`A pilot of a powered aircraft 200+ ft. above every foe holds 1 Smash point per Lead point over the next foe; a Maneuver threat adds 1 (or costs 1 if a foe's).`}</p>
       <label>${loc`Held by`} <select name="smashSide">${options(
         [
           ["", loc`Nobody`],

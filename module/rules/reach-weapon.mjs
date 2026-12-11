@@ -3,6 +3,7 @@ import { ownedWeaponTraining, weaponSourceIdentity } from "./weapon-training.mjs
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export function reachWeaponPlan(
   system,
   weapon,
@@ -10,7 +11,6 @@ export function reachWeaponPlan(
     trained = false,
     ranged = false,
     adjacent = null,
-    geometryConfirmed = false,
     defensive = false,
     operatingProficiency = weapon?.proficiency ?? null
   } = {}
@@ -19,7 +19,6 @@ export function reachWeaponPlan(
     trained,
     ranged,
     adjacent,
-    geometryConfirmed,
     defensive,
     polearmBasics: system.activeFeatNames?.includes("Polearm Basics") === true
   });
@@ -34,13 +33,8 @@ export function reachWeaponPlan(
 }
 export function validateReachWeaponProof(actor, proof, context = {}) {
   if (!proof) return;
-  if (
-    proof.listedFeet &&
-    !proof.defensive &&
-    ((context.attackContext?.reachAdjacent ?? null) !== proof.adjacent ||
-      (context.attackContext?.reachGeometryConfirmed === true) !== proof.geometryConfirmed)
-  )
-    throw Error(loc`The Reach adjacency or geometry declaration changed.`);
+  if (proof.listedFeet && !proof.defensive && (context.attackContext?.reachAdjacent ?? null) !== proof.adjacent)
+    throw new Refusal(loc`The Reach adjacency declaration changed.`);
   const { weapon, trained, operatingProficiency } = ownedWeaponTraining(actor, proof, context),
     ranged = !["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(operatingProficiency);
   if (context.rerollOf) {
@@ -56,7 +50,7 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
       c.superseded ||
       stable(c.attackContext?.reach) !== stable(proof)
     )
-      throw Error(loc`Use the owned unresolved Reach attack for its original replacement.`);
+      throw new Refusal(loc`Use the owned unresolved Reach attack for its original replacement.`);
     // Training/quality guards still apply normally; the earned feat waiver is temporal.
     const s = { ...actor.system, activeFeatNames: proof.polearmWaiver ? ["Polearm Basics"] : [] },
       p = reachWeaponPlan(s, weapon, {
@@ -64,11 +58,10 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
         ranged,
         operatingProficiency,
         defensive: context.attackContext?.disarm?.role === "defender",
-        adjacent: proof.adjacent,
-        geometryConfirmed: proof.geometryConfirmed
+        adjacent: proof.adjacent
       });
     if (p.blocked || stable(p.evidence) !== stable(proof))
-      throw Error(loc`The original Reach weapon or training changed before replacement.`);
+      throw new Refusal(loc`The original Reach weapon or training changed before replacement.`);
     return;
   }
   const c = context.attackContext ?? {},
@@ -77,17 +70,14 @@ export function validateReachWeaponProof(actor, proof, context = {}) {
       ranged,
       operatingProficiency,
       defensive: c.disarm?.role === "defender",
-      adjacent: c.reachAdjacent ?? null,
-      geometryConfirmed: c.reachGeometryConfirmed === true
+      adjacent: c.reachAdjacent ?? null
     });
   if (
     p.blocked ||
-    (p.evidence.listedFeet &&
-      !p.evidence.defensive &&
-      (!p.evidence.geometryConfirmed || p.evidence.adjacent === null)) ||
+    (p.evidence.listedFeet && !p.evidence.defensive && p.evidence.adjacent === null) ||
     stable(p.evidence) !== stable(proof)
   )
-    throw Error(loc`The Reach weapon, training, polearm feat or confirmed geometry changed before posting.`);
+    throw new Refusal(loc`The Reach weapon, training, polearm feat or confirmed geometry changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

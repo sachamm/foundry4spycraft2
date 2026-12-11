@@ -4,6 +4,7 @@ import { currentReserves, missionEpoch, reserveAllocations } from "./gear-acquis
 import { historicalCaliber } from "./gear-era.mjs";
 import { loc } from "../i18n.mjs";
 import { campaignPickCaliber } from "./campaign-gear.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Reviewed mission-pick exceptions. Upgrade buying/effects at Caliber V remain separate. */
 export const MISSION_CALIBER_SOURCES = {
   heavilyArmed: {
@@ -264,7 +265,7 @@ export function campaignMissionBonusPicks(system, items = []) {
     assignments.push({ id: item.id, sourceItemId: s.campaignBonusOf, count, funded });
     if (!valid || funded < count)
       warnings.push(
-        loc`${item.name}: review its Big Budget extra mission item. It needs an unused same-category Caliber I allowance and cannot also spend a paid pick or exceed its bundle quantity.`
+        loc`${item.name}: review its Big Budget extra mission item: it needs an unused same-category Caliber I allowance; no paid pick and no more than its bundle.`
       );
   }
   const ordinary = validMission ? campaignPickCaliber(mission.caliber, effects) : null;
@@ -286,13 +287,13 @@ export function missionCaliberPlan(system, items, { source: key, itemId, intelCo
     mission = currentReserves(system),
     epoch = missionEpoch(system);
   if (!source || !missionCaliberSourceActive(system, key))
-    throw new Error(loc`Choose an earned mission-Caliber ability.`);
-  if (!intelConfirmed) throw new Error(loc`Confirm this item was chosen as mission gear during Intel.`);
-  if (!mission) throw new Error(loc`Record mission Caliber in reserve setup first; zero reserves are allowed.`);
+    throw new Refusal(loc`Choose an earned mission-Caliber ability.`);
+  if (!intelConfirmed) throw new Refusal(loc`Confirm this item was chosen as mission gear during Intel.`);
+  if (!mission) throw new Refusal(loc`Record mission Caliber in reserve setup first; zero reserves are allowed.`);
   if (!Number.isSafeInteger(mission.caliber) || mission.caliber < 1 || mission.caliber > 5)
-    throw new Error(loc`Review the mission Caliber before assigning an exception.`);
+    throw new Refusal(loc`Review the mission Caliber before assigning an exception.`);
   if (mission.caliber === 5)
-    throw new Error(
+    throw new Refusal(
       loc`${source.name} grants extra upgrades at Caliber V instead; upgrade purchasing and effects require separate adjudication.`
     );
   const previous = system.missionCaliberPicks?.[key]?.epoch === epoch ? system.missionCaliberPicks[key] : null,
@@ -303,20 +304,20 @@ export function missionCaliberPlan(system, items, { source: key, itemId, intelCo
       (previous.additionalItemIds !== undefined && !Array.isArray(previous.additionalItemIds)) ||
       previous.missionCaliber !== mission.caliber)
   )
-    throw new Error(loc`Review the existing mission selection before assigning another pick.`);
+    throw new Refusal(loc`Review the existing mission selection before assigning another pick.`);
   if (previous && ids.length >= missionCaliberLimit(system, key))
-    throw new Error(loc`${source.name} has already been selected this mission.`);
-  if (ids.includes(itemId)) throw new Error(loc`This pick has already been selected for this ability.`);
+    throw new Refusal(loc`${source.name} has already been selected this mission.`);
+  if (ids.includes(itemId)) throw new Refusal(loc`This pick has already been selected for this ability.`);
   const item = items.find(i => i.id === itemId);
   const maximumCaliber = campaignPickCaliber(Math.min(5, mission.caliber + 1), system.campaignEffects).caliber;
   if (!eligibleItem(system, item, source) || item.system.caliber > maximumCaliber)
-    throw new Error(
+    throw new Refusal(
       loc`Choose one paid ${source.category === "*" ? "matching-category" : source.category} mission pick within this ability's adjusted Caliber limit (${maximumCaliber}).`
     );
   if ((item.system.quantity ?? 1) < 1 || (item.system.quantity ?? 1) > (item.system.bundleSize ?? 1))
-    throw new Error(loc`Choose one available paid mission bundle.`);
+    throw new Refusal(loc`Choose one available paid mission bundle.`);
   if (item.system.missionCaliberGrant?.epoch === epoch || item.system.bigStickMissionPick?.epoch === epoch)
-    throw new Error(loc`An item cannot combine mission-Caliber exceptions.`);
+    throw new Refusal(loc`An item cannot combine mission-Caliber exceptions.`);
   return {
     key,
     record: {

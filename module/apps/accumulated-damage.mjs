@@ -11,7 +11,7 @@ export async function checkAccumulatedDamage(actor) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
   const input = await formDialog({
     title: loc`Stress/subdual thresholds`,
-    intro: loc`Check one new damage event using the GC-confirmed existing total and damage remaining after all defenses. Stress ignores all DR; subdual doubles applicable DR. Apply resistance and other defenses separately before entering damage.`,
+    intro: loc`Check one new damage event against the GC's existing total and damage left after defenses. Stress ignores DR; subdual doubles it. Apply resistances first.`,
     fields: [
       {
         select: "kind",
@@ -24,7 +24,6 @@ export async function checkAccumulatedDamage(actor) {
       { number: "currentDamage", label: loc`Already accumulated damage`, min: "0", step: "1", required: true },
       { number: "newDamage", label: loc`New damage after defenses`, min: "0", step: "1", required: true },
       { check: "criticalHit", label: loc`This event came from a critical hit` },
-      { check: "confirmed", agreed: true, label: loc`The GC confirmed both totals and resolved all defenses` },
       {
         note: loc`This checks the calculation. It does not apply damage, roll or settle a save, change conditions or recover damage.`
       }
@@ -37,8 +36,7 @@ export async function checkAccumulatedDamage(actor) {
       kind: input.kind,
       currentDamage: whole(input.currentDamage),
       newDamage: whole(input.newDamage),
-      criticalHit: input.criticalHit ?? false,
-      confirmed: input.confirmed
+      criticalHit: input.criticalHit ?? false
     });
   } catch (error) {
     return refuseOrThrow(error);
@@ -86,7 +84,7 @@ export async function checkAccumulatedDamage(actor) {
         ),
         raw(`</tbody></table>`),
         {
-          note: loc`Damage accumulates separately from vitality/wounds, causes no critical injuries, and cannot be boosted with action dice. These saves may use ordinary eligible save benefits. Recovery and condition application require separate resolution.`
+          note: loc`This damage is tracked separately from vitality and wounds, causes no critical injuries and can't be boosted. Usual save benefits apply; recovery is separate.`
         }
       ]
     })

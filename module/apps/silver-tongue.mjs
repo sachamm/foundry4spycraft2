@@ -151,17 +151,12 @@ export async function settleSilverTongueVictory(source, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`After a won seduction Conflict, inflict one temporary Wisdom damage on its opponent, never reducing Wisdom below 6 (p.205). Reuse the same Conflict ID on retries. This does not resolve the Conflict itself.`
+            note: loc`After winning a seduction Conflict, deal 1 temporary Wisdom damage to the foe, never below 6 (p.205). Reuse its ID on retries; this doesn't end the Conflict.`
           },
           raw(
             `<label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
           ),
           { text: "conflictId", label: loc`Stable seduction Conflict ID`, maxlength: 200, required: true },
-          {
-            check: "victoryConfirmed",
-            label: loc`The GC confirms this character won that seduction Conflict against this opponent`,
-            agreed: true
-          },
           { check: "sourceAtVictoryConfirmed", label: loc`Silver Tongue was active at that victory` }
         ]
       })
@@ -177,7 +172,6 @@ export async function settleSilverTongueVictory(source, options = {}) {
       targetActorUuid: target.uuid,
       targetName: target.name,
       conflictId: input.conflictId,
-      victoryConfirmed: input.victoryConfirmed,
       sourceAtVictoryConfirmed: input.sourceAtVictoryConfirmed,
       confirmedBy: game.user.id,
       worldTime: now(),
@@ -215,10 +209,10 @@ export async function correctSilverTongueVictory(source, id, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Cancel this erroneous victory and remove only its remaining Wisdom damage. All original damage and recovery history remains logged; unrelated sources stay intact.`
+            note: loc`Cancel this mistaken victory and remove only its remaining Wisdom damage. Earlier damage and recovery stay logged; other sources are untouched.`
           },
           { text: "reason", label: loc`Reason`, maxlength: 200, required: true },
-          { check: "confirmed", label: loc`I confirm this victory or target was erroneous` }
+          { check: "confirmed", label: loc`Confirm this victory or target was erroneous` }
         ]
       })
     });
@@ -252,18 +246,12 @@ export async function recoverSilverTongueAtMissionEnd(actor, options = {}) {
   if (!Object.keys(input).length) {
     input = await formDialog({
       title: loc`GC: mission-end attribute recovery`,
-      intro: loc`End-of-mission recovery heals temporary Silver Tongue Wisdom damage (p.17). Permanent damage stays. Resolve pending victories first; this records recovery for the current mission and is separate from starting the next mission.`,
-      fields: [
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms the current mission has ended and outstanding seduction victories have been settled`
-        }
-      ]
+      intro: loc`End-of-mission recovery heals temporary Silver Tongue Wisdom damage (p.17); permanent damage stays. Settle pending victories first.`,
+      fields: [],
+      ok: loc`Heal Silver Tongue damage`
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) throw new Error(loc`Confirm the end of the current mission.`);
   const sources = actors().filter(
     a =>
       a.type === "agent" &&

@@ -15,4 +15,6 @@ export const trickShotEligible = (system, check) =>
   !/\bBLS\b/.test(check.weaponQualities ?? "");
 
 export const trickShotNote = (targetName, damage) =>
-  loc`Trick Shot: ${targetName} takes no damage and is held instead. Escaping is a half-action Athletics (Str) check, DC ${damage}; with more Trick Shots on them this round, one check against the combined damage (p.183).`;
+  loc`Trick Shot: ${targetName} takes no damage and is held instead.` +
+  " " +
+  loc`Escape: half-action Athletics (Str), DC ${damage}; with several Trick Shots this round, one check vs. the total (p.183).`;

@@ -46,7 +46,7 @@ const HARD = {
     /\b(GM|HP|VP|WP|AD)\b|Game Master|Game Controller|game moderator|Threat level|GC pool|session pool|[Ss]aving throw|[Ff]lat ?[Ff]ooted|defence|Tyre/,
   "a number glued to a word (4.4)": /\b(by|minimum|maximum|level|than|to|of|at|Use|or)\d|[a-z]{3,}\d+[a-z]/,
   "a hyphen in a number range; use the en dash (4.4)": /\d+-\d+/,
-  "more than 300 characters": /^.{301,}$/s,
+  "more than 160 characters (B-158)": /^.{161,}$/s,
   "a CSS selector (selectors are code, not text)": /\[(name|data-[\w-]+)[\^$*]?=|:not\(\[/,
   "developer words (4.3)": /\bRAW\b|\bnpm\b|flags must|\b[Aa]ctual\b|receipt|\b[Rr]ecorded\b/
 };
@@ -56,12 +56,16 @@ for (const [name, pattern] of Object.entries(HARD))
     assert.equal(found.length, 0, `${found.length} found:${sample(found)}`);
   });
 
-// Old text still to be reworded (backlog B-155 to B-158). Lower a cap whenever its count falls.
+// Old text still to be reworded (backlog B-155 to B-157). Lower a cap whenever its count falls.
 const RATCHET = {
   "a fragment: starts or ends with a separator or bracket": [/^[)·—,/]|[(·—]$/, 0],
-  "the first person": [/^I |I am/, 88],
-  "more than 160 characters": [/^.{161,}$/s, 388]
+  // Only the four strings naming the "I Can Swim" feat remain.
+  "the first person": [/^I |I am/, 4]
 };
+test("no non-feat user-facing string uses the first person (B-104)", () => {
+  const found = hits(/^I |I am/).filter(([, value]) => !/^I Can Swim\b/.test(value));
+  assert.equal(found.length, 0, `${found.length} found:${sample(found)}`);
+});
 for (const [name, [pattern, cap]] of Object.entries(RATCHET))
   test(`strings with ${name} do not grow past ${cap}`, () => {
     const found = hits(pattern);
@@ -92,4 +96,14 @@ test("stylesheets take colours from the tokens and keep text at 13px or more", (
   assert.equal(old.length, 0, `Use the role tokens (action, danger, surface, rule):${sample(old)}`);
   const small = lineHits(sheets, /font(-size)?:[^;]*\b(9|10|11|12)px/);
   assert.equal(small.length, 0, `Text under 13px:${sample(small)}`);
+});
+
+test("no dialog hides a pre-ticked GC-agreement box (B-104, #232)", () => {
+  // A box that only said the GC agreed used to stay in the form, ticked and hidden, so the rule code that read it
+  // learned nothing. Rules now trust the table for those steps, and a box whose value matters stays a visible control.
+  const found = lineHits(
+    [...files("module", ".mjs"), ...files("templates", ".hbs")],
+    /data-sc2-agreed|\bagreed: (true|")/
+  );
+  assert.deepEqual(found, [], `Hidden agreement boxes:${found.map(([at]) => `\n  ${at}`).join("")}`);
 });

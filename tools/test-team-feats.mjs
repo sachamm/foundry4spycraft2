@@ -57,11 +57,7 @@ test("Fire-Team Supremacy: one free final attack per round with a confirmed 2-to
     [1, "round"]
   );
   assert.ok(FINAL_ATTACK_WORKFLOWS.has("fireTeamSupremacy"));
-  const plan = fireTeamSupremacyPlan(sys(["Fire-Team Supremacy"]), own, { advantageConfirmed: true, confirmed: true });
+  const plan = fireTeamSupremacyPlan(sys(["Fire-Team Supremacy"]), own);
   assert.equal(plan.free, true);
-  assert.throws(() => fireTeamSupremacyPlan(sys(["Fire-Team Supremacy"]), own, { confirmed: true }), /2-to-1/);
-  assert.throws(
-    () => fireTeamSupremacyPlan(sys([]), own, { advantageConfirmed: true, confirmed: true }),
-    /not been earned/
-  );
+  assert.throws(() => fireTeamSupremacyPlan(sys([]), own), /not been earned/);
 });

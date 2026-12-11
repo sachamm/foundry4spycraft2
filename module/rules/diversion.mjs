@@ -10,6 +10,7 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const DIVERSION_PAGE = 357;
 const acting = (key, system) =>
@@ -41,14 +42,7 @@ export function diversionCheckPlan(
   system,
   key,
   check,
-  {
-    method = "roll",
-    diversionOpponentUuid = "",
-    diversionOpponentName = "",
-    diversionSightConfirmed = false,
-    diversionIncomingLegalConfirmed = false,
-    diversionCombat = null
-  } = {}
+  { method = "roll", diversionOpponentUuid = "", diversionOpponentName = "", diversionCombat = null } = {}
 ) {
   const role =
       acting(key, system) && check?.id === "diversion"
@@ -71,10 +65,6 @@ export function diversionCheckPlan(
         ? loc`Take the Diversion during your Initiative Count in a started combat.`
         : loc`Resist a Diversion in a started combat.`
     );
-  if (role === "attacker" && diversionSightConfirmed !== true)
-    return reject(loc`Confirm with the GC that you and the opponent can see each other.`);
-  if (role === "defender" && diversionIncomingLegalConfirmed !== true)
-    return reject(loc`The GC must confirm this answers a legal incoming Diversion.`);
   const evidence = {
     version: 1,
     source: "Diversion",
@@ -111,19 +101,17 @@ export function validateDiversionProof(
       method: checkMethod,
       diversionOpponentUuid: proof.opponentUuid,
       diversionOpponentName: proof.opponentName,
-      diversionSightConfirmed: proof.sightConfirmed === true,
-      diversionIncomingLegalConfirmed: proof.incomingLegalConfirmed === true,
       diversionCombat: combat
     }
   );
   if (checkKind !== "skill" || !p.evidence || JSON.stringify(p.evidence) !== JSON.stringify(proof))
-    throw new Error(p.blockedReason || loc`The Diversion participants or Initiative Count changed before posting.`);
+    throw new Refusal(p.blockedReason || loc`The Diversion participants or Initiative Count changed before posting.`);
 }
 
 /** Who won; mirrors the Taunt outcome on the `diversion` evidence. */
 export function diversionOutcome(acting, defending = null, { declared = "", tieWinner = "" } = {}) {
   if (acting?.diversion?.role !== "attacker" || acting.resolved !== true || acting.superseded)
-    throw new Error(loc`Resolve the Diversion check in chat first.`);
+    throw new Refusal(loc`Resolve the Diversion check in chat first.`);
   let attackerWon, critical;
   if (defending) {
     const q = defending.diversion;
@@ -134,18 +122,18 @@ export function diversionOutcome(acting, defending = null, { declared = "", tieW
       defending.actorUuid !== acting.diversion.opponentUuid ||
       q.opponentUuid !== acting.actorUuid
     )
-      throw new Error(loc`Pair the Diversion with the opponent’s resolved Resist Diversion check.`);
+      throw new Refusal(loc`Pair the Diversion with the opponent’s resolved Resist Diversion check.`);
     const a = acting.effectiveTotal,
       d = defending.effectiveTotal;
     if (a === d && !["attacker", "defender"].includes(tieWinner))
-      throw new Error(loc`The results are tied: break the tie (p.91) and name the winner.`);
+      throw new Refusal(loc`The results are tied: break the tie (p.91) and name the winner.`);
     attackerWon = a > d || (a === d && tieWinner === "attacker");
     critical = attackerWon
       ? acting.criticalSuccess === true || defending.criticalFailure === true
       : defending.criticalSuccess === true || acting.criticalFailure === true;
   } else {
     if (!["won", "wonCritical", "lost", "lostCritical"].includes(declared))
-      throw new Error(loc`Choose how the opposed Diversion ended.`);
+      throw new Refusal(loc`Choose how the opposed Diversion ended.`);
     attackerWon = declared.startsWith("won");
     critical = declared.endsWith("Critical");
   }
@@ -180,8 +168,6 @@ rollPipeline.register({
       method,
       diversionOpponentUuid: input.diversionOpponentUuid ?? "",
       diversionOpponentName: input.diversionOpponentName ?? "",
-      diversionSightConfirmed: input.diversionSightConfirmed === true,
-      diversionIncomingLegalConfirmed: input.diversionIncomingLegalConfirmed === true,
       diversionCombat: input.diversionCombat ?? null
     });
     return skillPlanTerm("diversion", plan, { noteAt: 192, blockAt: 172 });

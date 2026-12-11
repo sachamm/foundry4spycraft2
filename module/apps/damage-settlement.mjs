@@ -53,15 +53,14 @@ export async function settlePendingDamageSave(actor, options = {}) {
         record.kind === "stress"
           ? `<label><input name="selfInflicted" type="checkbox"${record.settlement?.selfInflicted ? " checked" : ""} /> ${loc`This stress source was caused by the character's own action`}</label>`
           : ""
-      }<label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${
+      }<p>${
         record.kind === "stress"
           ? loc`Apply it: a pass clears the save, a failed stress save adds its listed condition once`
           : loc`Apply it: a pass clears the save, a failed save knocks the character out`
-      }</label><label><input name="outcomeHandled" type="checkbox" /> ${loc`A Drained or GC-decided outcome has been applied by hand`}</label><p>${loc`Accumulated damage remains until separately recovered. An interrupted settlement resumes its original logged details.`}</p></div>`
+      }</p><label><input name="outcomeHandled" type="checkbox" /> ${loc`A Drained or GC-decided outcome has been applied by hand`}</label><p>${loc`Accumulated damage remains until separately recovered. An interrupted settlement resumes its original logged details.`}</p></div>`
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) return null;
   if (
     record.kind === "stress" &&
     record.state !== "settling" &&
@@ -129,7 +128,6 @@ export async function settlePendingDamageSave(actor, options = {}) {
           id: plan.applicationId,
           grade: plan.grade,
           source: "Stress damage: " + current.source,
-          confirmed: true,
           selfInflicted: plan.selfInflicted
         });
       if (plan.unconscious && !actor.statuses?.has("unconscious")) {

@@ -36,7 +36,6 @@ const balance = cfg.skills.acrobatics.checks.find(c => c.id === "balance"),
     balanceDistanceFeet: 30,
     balanceBuckled: false,
     balanceSlippery: false,
-    balanceConfirmed: true,
     ...patch
   });
 test("every named use confines Balance proof/errors/DC to its exact scope without treating a lower DC as a roll bonus", () => {
@@ -191,12 +190,7 @@ test("Actor parses counted movement and records table DC/check count without acc
   assert.equal(c.balanceSurface.distanceFeet, 30);
   assert.equal(c.rollData.total, 10);
   assert.equal(c.error, 1);
-  for (const patch of [
-    { balanceDistanceFeet: "" },
-    { balanceDistanceFeet: "61" },
-    { balanceConfirmed: false },
-    { balanceSurface: "climb61plus" }
-  ]) {
+  for (const patch of [{ balanceDistanceFeet: "" }, { balanceDistanceFeet: "61" }, { balanceSurface: "climb61plus" }]) {
     const n = posts.length;
     await a.rollSkill("acrobatics", null, { check: "balance", ...input(patch) });
     assert.equal(posts.length, n);

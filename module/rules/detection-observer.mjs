@@ -10,7 +10,7 @@ export function detectionObserverPlan(
   targetSystem,
   key,
   check,
-  { actorUuid = "", actorName = "", severity = "", confirmed = false, method = "roll" } = {}
+  { actorUuid = "", actorName = "", severity = "", method = "roll" } = {}
 ) {
   const empty = { evidence: null, penalty: 0, errorIncrease: 0, blockedReason: "", notes: [] },
     reject = blockedReason => ({ ...empty, blockedReason });
@@ -28,10 +28,9 @@ export function detectionObserverPlan(
     !/^Actor\.[A-Za-z0-9_-]+$/.test(actorUuid) ||
     typeof actorName !== "string" ||
     !actorName.trim() ||
-    actorName.trim().length > 200 ||
-    confirmed !== true
+    actorName.trim().length > 200
   )
-    return reject(loc`Choose the covert character and confirm this detection check and distraction with the GC.`);
+    return reject(loc`Choose the covert character for this detection check.`);
   if (
     !targetSystem ||
     typeof targetSystem !== "object" ||
@@ -67,7 +66,7 @@ export function detectionObserverPlan(
     errorIncrease,
     blockedReason: "",
     notes: [
-      loc`Character-detection distraction (${severity}) against ${actorName.trim()}: check ${row.penalty}, error range +${errorIncrease} before ordinary reductions${sources.length ? loc`; Ghost Mastery additional check −4` : ""}. Total distraction check modifier ${penalty} (Table 2.25, p.119; p.195).`
+      loc`Character-detection distraction (${severity}) vs. ${actorName.trim()}: check ${row.penalty}, error +${errorIncrease} before reductions${sources.length ? loc`; Ghost Mastery additional check −4` : ""}. Total distraction modifier ${penalty} (Table 2.25, p.119; p.195).`
     ]
   };
 }

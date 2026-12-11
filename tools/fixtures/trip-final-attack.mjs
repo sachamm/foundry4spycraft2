@@ -106,8 +106,6 @@ export function actor() {
       tripAttackOpponentSize: "Medium",
       tripAttackAdjacent: true,
       tripAttackSizeDifference: 0,
-      tripAttackParticipantsConfirmed: true,
-      tripAttackHalfActionConfirmed: true,
       tripAttackCombat: clock()
     }).evidence,
     q = tripDefensePlan(a.system, "acrobatics", tripDefenseSkillChecks("acrobatics")[0], {
@@ -116,7 +114,6 @@ export function actor() {
       tripOpponentSize: "Medium",
       tripAdjacent: true,
       tripSizeDifference: 0,
-      tripIncomingConfirmed: true,
       tripDefenseCombat: { ...clock(), combatantId: "defender", ownTurnIndex: 1 }
     }).evidence,
     base = { checkKind: "skill", skillKey: "acrobatics", resolved: true, checkMethod: "roll", rollData: { total: 2 } },

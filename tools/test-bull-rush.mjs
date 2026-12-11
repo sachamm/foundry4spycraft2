@@ -14,9 +14,7 @@ const check = checks("athletics", [])[0],
   input = (patch = {}) => ({
     bullRushOpponentName: "Rushing opponent",
     bullRushSizeDifference: 0,
-    bullRushIncomingConfirmed: true,
     bullRushOnFootConfirmed: true,
-    bullRushContactConfirmed: true,
     ...patch
   }),
   p = (s = sys(), patch = {}) => plan(s, "athletics", check, input(patch)),
@@ -76,12 +74,8 @@ test("strict named legal targeted on-foot contact, rolled method and exact Size 
     { method: "take20" },
     { bullRushOpponentName: "" },
     { bullRushOpponentName: "x".repeat(201) },
-    { bullRushIncomingConfirmed: false },
-    { bullRushIncomingConfirmed: "true" },
     { bullRushOnFootConfirmed: false },
     { bullRushOnFootConfirmed: "true" },
-    { bullRushContactConfirmed: false },
-    { bullRushContactConfirmed: "true" },
     ...[-12, 12, 1.5, "0", null, NaN].map(bullRushSizeDifference => ({ bullRushSizeDifference }))
   ])
     assert.ok(p(sys(), patch).blockedReason, JSON.stringify(patch));

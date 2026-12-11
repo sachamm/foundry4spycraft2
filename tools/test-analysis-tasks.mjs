@@ -262,14 +262,13 @@ test("critical failure undoes the recorded number of dice, including zero-cost a
     }
   }
 });
-test("outcomes must be adjudicated, error decisions resolved and critical costs recorded; unrelated, stale, replaced and already-used receipts are rejected", async () => {
+test("outcomes must be adjudicated and critical costs recorded; unrelated, stale, replaced and already-used receipts are rejected", async () => {
   const a = reset(),
     t = await create(a),
     m = await roll(a, t.id),
     original = structuredClone(m.flags.spycraft2);
   for (const patch of [
     {},
-    { successConfirmed: false, naturalDie: 1, error: 1 },
     { successConfirmed: true, actorUuid: "Actor.other" },
     { successConfirmed: true, skillKey: "search" },
     { successConfirmed: true, superseded: true },
@@ -283,7 +282,6 @@ test("outcomes must be adjudicated, error decisions resolved and critical costs 
   }
   m.flags.spycraft2 = structuredClone(original);
   result(m, true);
-  await assert.rejects(a.settleAnalysisTask(t.id, m, { sourceEffectsResolved: false }));
   const stale = await roll(a, t.id);
   result(stale, true);
   await settle(a, t, m);
@@ -595,13 +593,12 @@ test("missing, late or future completion times cannot settle a timed task and ti
   bad.analysisTask.completedAt++;
   assert.equal(rollEvidenceMatches(e, bad), false);
 });
-test("expired tasks fail permanently only after any timely pending Challenge is settled; early or unconfirmed expiry cannot change progress", async () => {
+test("expired tasks fail permanently only after any timely pending Challenge is settled; early expiry cannot change progress", async () => {
   const a = reset(),
     t = await timed(a),
     m = await roll(a, t.id);
   await assert.rejects(a.expireAnalysisTask(t.id, { confirmed: true }), /elapsed/);
   game.time.worldTime = 2;
-  await assert.rejects(a.expireAnalysisTask(t.id), /confirm/);
   await assert.rejects(a.expireAnalysisTask(t.id, { confirmed: true }), /timely/);
   result(m, false);
   await settle(a, t, m);
@@ -689,18 +686,11 @@ test("deadline expiry in a final asynchronous validation cannot create a late re
 
 const pendingError = m =>
   Object.assign(m.flags.spycraft2, { successConfirmed: false, errorConfirmed: true, naturalDie: 1, error: 1 });
-test("GC-confirmed declined errors settle ordinary failure without dice, boosting or a critical activation, and require a strict separate declaration", async () => {
+test("declined errors settle ordinary failure without dice, boosting or a critical activation", async () => {
   const a = reset(),
     t = await create(a),
     m = await roll(a, t.id);
   pendingError(m);
-  for (const value of [undefined, false, "true", 1])
-    await assert.rejects(
-      a.settleAnalysisTask(t.id, m, { sourceEffectsResolved: true, errorActivationDeclinedConfirmed: value }),
-      /declined/
-    );
-  assert.equal(a.system.analysisTasks[t.id].completed, 0);
-  assert.equal(m.flags.spycraft2.errorActivationDeclined, undefined);
   const r = await a.settleAnalysisTask(t.id, m, {
     sourceEffectsResolved: true,
     errorActivationDeclinedConfirmed: true

@@ -51,8 +51,8 @@ test("release preserves other Held and Pinned effects, and movement ending needs
   ]);
   await apply(a, m, opt);
   for (const x of [
-    { reason: "movedBeyond", confirmed: true, holderMovedConfirmed: false, separationFeet: 20 },
-    { reason: "movedBeyond", confirmed: true, holderMovedConfirmed: true, separationFeet: 5 }
+    { reason: "movedBeyond", separationFeet: 5 },
+    { reason: "movedBeyond", separationFeet: NaN }
   ])
     await assert.rejects(end(a, m, x));
   assert.equal(target.effects.length, 3);

@@ -1,4 +1,4 @@
-import { optionsMarkup, raw } from "./dialog-kit.mjs";
+import { optionsMarkup } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { unarmedWeapon } from "../rules/kick.mjs";
 import {
@@ -148,8 +148,7 @@ export async function settleCheapShotRecovery(actor, message) {
 }
 export async function manageCheapShots(actor) {
   if (!actor.isOwner) return null;
-  const esc = foundry.utils.escapeHTML,
-    ms = [...game.messages].filter(
+  const ms = [...game.messages].filter(
       m =>
         m.visible !== false &&
         m.isContentVisible !== false &&
@@ -177,21 +176,32 @@ export async function manageCheapShots(actor) {
     content: optionsMarkup({
       fields: [
         {
-          note: loc`Resolve the attack or Fortitude save in chat first. A hit affects the target; a miss leaves the attacker flat-footed. The target may save to recover once a minute (DC 20, starting now).`
+          note:
+            loc`Resolve the attack or Fortitude save in chat first. A hit affects the target; a miss leaves the attacker flat-footed.` +
+            " " +
+            loc`The target may save to recover once a minute, starting now (DC 20).`
         },
-        raw(
-          `<label>${loc`Operation`} <select name="operation"><option value="">${loc`Choose…`}</option>${pending.map(m => `<option value="apply|${esc(m.uuid)}">${loc`Apply resolved Cheap Shot: ${esc(m.flags.spycraft2.attackContext.cheapShot.targetName)}`}</option>`).join("")}${effects.map(r => `<option value="save|${esc(r.sourceMessage)}">${loc`Roll recovery: ${esc(r.choice)}`}</option>`).join("")}${
-            game.user.isGM
+        {
+          select: "operation",
+          label: loc`Operation`,
+          blank: loc`Choose…`,
+          options: [
+            ...pending.map(m => [
+              `apply|${m.uuid}`,
+              loc`Apply resolved Cheap Shot: ${m.flags.spycraft2.attackContext.cheapShot.targetName}`
+            ]),
+            ...effects.map(r => [`save|${r.sourceMessage}`, loc`Roll recovery: ${r.choice}`]),
+            ...(game.user.isGM
               ? effects
                   .filter(r => r.attemptId && r.attemptResolved !== true)
-                  .map(
-                    r =>
-                      `<option value="review|${esc(r.sourceMessage)}">${loc`GC review interrupted recovery: ${esc(r.choice)}`}</option>`
-                  )
-                  .join("")
-              : ""
-          }${saves.map(m => `<option value="settle|${esc(m.uuid)}">${loc`Apply resolved recovery DC ${esc(m.flags.spycraft2.cheapShotRecovery.dc)}`}</option>`).join("")}</select></label>`
-        )
+                  .map(r => [`review|${r.sourceMessage}`, loc`GC review interrupted recovery: ${r.choice}`])
+              : []),
+            ...saves.map(m => [
+              `settle|${m.uuid}`,
+              loc`Apply resolved recovery DC ${m.flags.spycraft2.cheapShotRecovery.dc}`
+            ])
+          ]
+        }
       ]
     })
   });
@@ -211,7 +221,7 @@ export async function reviewCheapShotRecovery(actor, sourceMessage, options = {}
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Review interrupted Cheap Shot recovery` },
       rejectClose: false,
-      content: `<p>${loc`If a save was posted, finish and apply that existing card. If no card exists, this review closes the reserved attempt while retaining the minute as spent. It never authorizes another roll during the same minute.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`I reviewed the posted saves and reserved attempt`}</label>`
+      content: `<p>${loc`If a save was posted, finish and apply that card. Without one, this closes the reserved attempt; the minute stays spent and allows no other roll.`}</p><label><input name="confirmed" type="checkbox" /> ${loc`Posted saves and reserved attempt reviewed`}</label>`
     });
     if (input?.confirmed !== true) return null;
   }

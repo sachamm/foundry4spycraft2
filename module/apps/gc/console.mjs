@@ -43,6 +43,7 @@ import {
   pinConsoleTurnBar,
   explainUnavailableControls,
   consoleWindowPosition,
+  placementMoved,
   consoleView,
   consoleSections,
   effectLabel,
@@ -238,7 +239,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         if (
           await systemDialog.confirm({
             window: { title: loc`Clear the mission record` },
-            content: `<p class="bad">${loc`This cannot be undone.`}</p><p>${loc`Remove every objective, complication and antagonist from the mission record? To keep a copy, use Plan the next mission after the mission ends: it files the record in a journal entry.`}</p>`,
+            content: `<p class="bad">${loc`This cannot be undone.`}</p><p>${loc`Remove every objective, complication and antagonist from the mission? To keep a copy, use Plan the next mission once it ends (it files a journal entry).`}</p>`,
             yes: { label: loc`Clear the record`, default: false },
             no: { label: loc`Cancel`, default: true }
           })
@@ -610,6 +611,9 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
   }
 
   async close(options) {
+    // Escape closes what is on top (a token HUD, a dialog) and then every window: the console in its own window is
+    // the GC's standing tool and stays; its X closes it.
+    if (options?.closeKey && this.isPopout) return this;
     this._clearHover();
     return super.close(options);
   }
@@ -619,11 +623,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
     super._onPosition?.(position);
     if (!this.isPopout || !game.user?.isGM) return;
     clearTimeout(this._positionTimer);
-    this._positionTimer = setTimeout(() => {
-      const { left, top, width, height } = this.position ?? {};
-      if (Number.isFinite(left) && Number.isFinite(top))
-        game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height }).catch(() => null);
-    }, 400);
+    this._positionTimer = setTimeout(() => rememberPlacement(this), 400);
   }
 
   /**
@@ -753,7 +753,9 @@ const controlKey = (element, root = null) => {
     nth: Math.max(0, twins(root, wanted).indexOf(element)),
     // Its place among the same buttons of other rows: after a Remove, the next row's button takes that place.
     row: list ? siblings(root, wanted).indexOf(element) : -1,
-    section: element.closest?.("details[data-section]")?.dataset.section ?? null
+    section: element.closest?.("details[data-section]")?.dataset.section ?? null,
+    // A first-session step: after a redraw the list's own next step takes the focus, not a same-named button.
+    step: !!element.closest?.(".gc-checklist, .gc-checklist-next")
   };
 };
 /** The same button on every row of one mission list (Remove, Done…), whatever the row. */
@@ -808,9 +810,16 @@ export function restoreConsoleState(root, kept) {
       ? root.querySelector(".sc2-tool-search input")
       : kept.focus.quick
         ? root.querySelector("input[name='quickObjective']")
-        : kept.focus.action
-          ? (same[kept.focus.nth ?? 0] ?? same[0] ?? nextRow(root, kept.focus) ?? heading)
-          : heading;
+        : kept.focus.step
+          ? (same.find(copy => copy.closest(".gc-checklist, .gc-checklist-next")) ??
+            root.querySelector(
+              '.gc-checklist li[aria-current="step"] button, .gc-checklist-next button:not([disabled])'
+            ) ??
+            same[0] ??
+            heading)
+          : kept.focus.action
+            ? (same[kept.focus.nth ?? 0] ?? same[0] ?? nextRow(root, kept.focus) ?? heading)
+            : heading;
     // An open dialog owns the keyboard: the redrawn Console does not take the focus from it (a second Enter would
     // press the Console's button again instead of answering the dialog).
     const dialog = [...(root.ownerDocument?.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);
@@ -941,7 +950,7 @@ export function consoleContext() {
       spendDice: withKey(loc`Opens Spend dice with the acting NPC chosen`, "spendDice"),
       spendDiceAny: withKey(loc`Opens Spend dice: choose what the GC action dice buy and for whom`, "spendDice"),
       cardNextStep: withKey(
-        loc`Their newest chat card: presses its main button (Roll damage, Apply) and says which. The key also presses your own newest card when this combatant has none waiting`,
+        loc`Their newest chat card: presses its main button (Roll damage, Apply) and says which. With none waiting, it presses your own newest card`,
         "cardPrimary"
       )
     },
@@ -1270,7 +1279,8 @@ export function registerGCConsoleTab() {
         if (entry)
           lastCardFeedback = {
             turn: feedbackTurn(game.combat),
-            text: loc`Applied ${entry.damage} damage to ${entry.name}.`
+            // The card's own summary gives what got through (and the rolled figure); the bare rolled number misled.
+            text: entry.summary ? `${entry.summary}.` : loc`Applied ${entry.damage} damage to ${entry.name}.`
           };
       }
       refreshSoon();
@@ -1295,8 +1305,9 @@ export function registerGCConsoleTab() {
     });
   Hooks.on("closeGCConsole", app => {
     if (!app?.isPopout || !app.position) return;
-    const { left, top, width, height } = app.position;
-    game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height }).catch(() => null);
+    // The close can come before the pending save of a last move.
+    clearTimeout(app._positionTimer);
+    rememberPlacement(app);
   });
   CONFIG.ui.gc = GCConsole;
   const Sidebar = CONFIG.ui.sidebar;
@@ -1318,6 +1329,21 @@ function focusOpenedConsole(app) {
 }
 
 /**
+ * Remember where the GC put the console window. Only a window moved or sized since it opened is remembered, marked as
+ * placed: one left where it opened keeps following the default, which stays clear of the sidebar and the chat column.
+ */
+function rememberPlacement(app) {
+  const opened = app?._sc2OpenedAt,
+    now = app?.position;
+  if (!opened || !now || !Number.isFinite(now.left) || !Number.isFinite(now.top)) return;
+  // Once a place has been saved during this opening, later moves update it, a move back to the start included.
+  if (!app._sc2Placed && !placementMoved(opened, now)) return;
+  app._sc2Placed = true;
+  const { left, top, width, height } = now;
+  game.settings.set("spycraft2", "gcConsolePosition", { left, top, width, height, placed: true }).catch(() => null);
+}
+
+/**
  * Open the console. By default it opens in its own window, so the chat log, where the cards are resolved, stays in
  * the sidebar beside it; the "GC Console in its own window" setting turns that off. The sidebar tab still works.
  */
@@ -1329,16 +1355,29 @@ export async function openGCConsole({ window: windowed = readSetting("gcConsoleW
     const opened = !instance.popout?.rendered;
     const popout = (await instance.renderPopout()) ?? instance.popout;
     // A fresh window goes where this GC last left it.
-    const kept = readSetting("gcConsolePosition", {});
+    // A place saved before only moved windows were remembered is not the GC's choice: the default is used.
+    const saved = readSetting("gcConsolePosition", {}) ?? {};
+    const kept = saved.placed === true ? saved : {};
     const view = popout?.element?.ownerDocument?.defaultView ?? globalThis.window;
-    if (opened && view)
+    if (opened && view) {
       popout?.setPosition?.(
         consoleWindowPosition(
           { width: view.innerWidth, height: view.innerHeight },
           kept,
-          view.document.querySelector("#sidebar")?.getBoundingClientRect?.().left
+          // Clear of the sidebar, its tab strip and, with the sidebar folded, the column where chat cards pop up:
+          // a player's request is answered there.
+          ["#sidebar", "#sidebar-tabs", "#chat-notifications"]
+            .map(selector => view.document.querySelector(selector)?.getBoundingClientRect?.())
+            .filter(box => box && box.width > 0)
+            .reduce((left, box) => Math.min(left, box.left), Infinity)
         )
       );
+      const { left, top, width, height } = popout?.position ?? {};
+      if (popout) {
+        popout._sc2OpenedAt = { left, top, width, height };
+        popout._sc2Placed = false;
+      }
+    }
     // A minimised window is opened out again, not just raised as its title bar.
     if (popout?.minimized) await popout.maximize?.();
     popout?.bringToFront?.();

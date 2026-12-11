@@ -38,7 +38,7 @@ export async function takeMissTrick(actor, options = {}) {
       );
     input = await formDialog({
       title: loc`Immediate miss trick: Double Twirl / Remiss`,
-      intro: loc`A resolved Standard Attack miss without an error permits one immediate final attack with the same weapon against the same opponent. This uses the shared final-attack allowance; it does not spend an action die.`,
+      intro: loc`A Standard Attack miss with no error allows one final attack at once, same weapon and foe. It uses the shared final-attack allowance, not an action die.`,
       fields: [
         {
           select: "messageId",
@@ -72,20 +72,9 @@ export async function takeMissTrick(actor, options = {}) {
           )
         },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
-        { check: "sameTargetConfirmed", agreed: true, label: loc`The GC confirms this was the original opponent` },
         {
           check: "immediateConfirmed",
           label: loc`This is the immediate reaction to that miss, with no intervening action`
-        },
-        {
-          check: "attackLegalConfirmed",
-          agreed: true,
-          label: loc`This same-weapon final Standard Attack is legal now, including Reach and line of sight`
-        },
-        {
-          check: "legacySourceConfirmed",
-          agreed: true,
-          label: loc`Older card only: the GC confirms this was a Standard Attack and the feat/exact readied weapon qualified at the original miss`
         }
       ]
     });

@@ -412,7 +412,7 @@ export async function reviewCountDialog(message) {
     content: optionsMarkup({
       fields: [
         {
-          note: loc`Review the original round, current Count and later actions. Withdrawing a pending modifier keeps its trigger consumed. A correction sets the reviewed current Count once; it never rerolls the trigger.`
+          note: loc`Review the original round, current Count and later actions. Withdrawing a pending modifier keeps its trigger used; a correction never rerolls.`
         },
         {
           select: "event",

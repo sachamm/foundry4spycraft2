@@ -40,11 +40,11 @@ registerActorPrompts({
         <label><input type="checkbox" name="atStartOfInitiative" /> ${loc`Completing: this is the start of my next initiative`}</label>
         <label><input type="checkbox" name="notTargeted" /> ${loc`Completing: no attack targeted me since Refresh began, including misses`}</label>
         <label>${loc`Recover`} <select name="resource"><option value="vitality">${loc`One action die’s result in vitality`}</option><option value="wounds">${loc`2 wounds`}</option></select></label>
-        <p>${loc`Begin with no conditions. Complete at the start of your next initiative. The GC confirms action timing. Attack targeting is confirmed manually, including attacks made outside this system.`}</p></div>`
+        <p>${loc`Start with no conditions; this completes at the start of your next Initiative. The GC confirms timing and any attacks targeted, including ones made off-system.`}</p></div>`
     }),
   "action-dice.boostDefenseWithActionDie": (actor, { validate, roundStart }) =>
     systemDialog.input({
-      window: { title: loc`Boost Defense for rolled rounds` },
+      window: { title: loc`Boost Defense` },
       rejectClose: false,
       validate,
       content: optionsMarkup({
@@ -84,12 +84,7 @@ registerActorPrompts({
               ? `<label><input name="restoreLimitedUses" type="checkbox" /> ${loc`No replacement result or other activation effect remains; restore this activation’s logged limited uses`}</label>`
               : ""
           ),
-          { text: "resolution", label: loc`Resolution`, required: true },
-          {
-            check: "healthReviewed",
-            label: loc`The GC reviewed health, action state and action-die balances and completed any required corrections`,
-            agreed: true
-          }
+          { text: "resolution", label: loc`Resolution`, required: true }
         ]
       })
     }),
@@ -118,8 +113,7 @@ registerActorPrompts({
           raw(
             `<label>${loc`Confirmed GC dice`} <input name="gcBalance" type="number" min="0" step="1" value="${current.gc?.value ?? 0}" /></label>`
           ),
-          { text: "resolution", label: loc`Resolution`, required: true },
-          { check: "confirmed", label: loc`The GC reviewed the award, balances and card`, agreed: true }
+          { text: "resolution", label: loc`Resolution`, required: true }
         ]
       })
     }),
@@ -131,7 +125,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Base mission XP gains 25 per awarded action die, capped at 25 × Career Level. Multiply that combined base by the lower of Career Level and Threat Level. Current award count: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
+            note: loc`(Base mission XP + 25 per awarded die, max 25 × Career Level) × the lower of Career Level and Threat Level. Awards so far: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
           },
           raw(
             `<label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label>`
@@ -144,7 +138,7 @@ registerActorPrompts({
             `<label>${loc`Source of additional XP`} <input name="modifierReason" placeholder="${loc`GC-calculated Triumph or other bonus`}" /></label>`
           ),
           {
-            note: loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base automatically, rounded up. A title first earned this mission starts its XP benefit next mission. Enter Triumph and other separately calculated modifiers as other XP; exclude Crossroads from that amount.`
+            note: loc`Crossroads adds ${xpPolicy.percent}% of the multiplied base, rounded up; a title earned this mission pays from the next. Enter Triumph and other modifiers as other XP.`
           },
           raw(
             xpPolicy.percent > 0
@@ -173,7 +167,6 @@ registerActorPrompts({
             `<label>${loc`Confirmed total XP`} <input name="xp" type="number" min="0" step="1" value="${actor.system.xp}" /></label>`
           ),
           { text: "resolution", label: loc`Resolution`, required: true },
-          { check: "confirmed", label: loc`The GC reviewed XP, mission reward and any posted card`, agreed: true },
           { note: loc`This sets the confirmed XP balance; it does not add the reward again.` }
         ]
       })

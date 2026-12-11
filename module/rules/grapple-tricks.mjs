@@ -15,7 +15,11 @@ export const GRAPPLE_TRICKS = Object.freeze([
     page: 176,
     text: system => {
       const repeats = 1 + (has(system, "Darting Weapon") ? 1 : 0) + (has(system, "Flashing Weapon") ? 1 : 0);
-      return loc`Clobber: Athletics (Str) at −2 (1-handed) or −4 (2-handed). Success deals unarmed damage plus the weapon’s damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown, and moves the opponent 1 square. The grapple ends either way.`;
+      return (
+        loc`Clobber: Athletics (Str), −2 1-handed or −4 2-handed. Success: unarmed damage plus the weapon's damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown.` +
+        " " +
+        loc`The foe moves to an open adjacent square. The grapple ends either way.`
+      );
     }
   },
   {
@@ -23,14 +27,14 @@ export const GRAPPLE_TRICKS = Object.freeze([
     feat: "Garrote Basics",
     page: 178,
     text: () =>
-      loc`Tighten the Noose: a threat or critical hit on a held opponent starts their suffocation saves as though they had held their breath for twice their Constitution in rounds, until released, escaped or dead.`
+      loc`Tighten the Noose: a threat or critical on a held foe starts their suffocation saves, as if breath was held 2× Con rounds, until released, escaped or dead.`
   },
   {
     id: "headButt",
     feat: "Brawling Basics",
     page: 185,
     text: () =>
-      loc`Head Butt: unarmed damage on an opponent you hold or pin adds twice as much flash damage; while pinned, a full action deals flash damage of twice your unarmed damage to your grappler.`
+      loc`Head Butt: unarmed damage on a foe you hold or pin adds twice as much flash damage; pinned, a full action deals your grappler flash damage of 2× your unarmed.`
   },
   {
     id: "sleeperHold",
@@ -44,7 +48,7 @@ export const GRAPPLE_TRICKS = Object.freeze([
     feat: "Submission Basics",
     page: 188,
     text: () =>
-      loc`Snap!: when your unarmed damage hits an opponent you pin, try to break a limb of your choice; they make a Fortitude save (DC 10 + half the damage) or suffer a broken limb critical injury (p.332).`
+      loc`Snap!: when your unarmed damage hits a foe you pin, try to break a limb you pick: they save (Fort DC 10 + half the damage) or take a broken limb injury (p.332).`
   },
   {
     id: "boneGrind",

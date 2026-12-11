@@ -9,12 +9,7 @@ export function targetSkillEffectApplicable(system, key) {
     (["analysis", "investigation"].includes(key) && system.activeFeatNames?.includes("Zeroed") === true)
   );
 }
-export function targetSkillEffectPlan(
-  targetSystem,
-  key,
-  check,
-  { actorUuid = "", actorName = "", confirmed = false, purpose = "" } = {}
-) {
+export function targetSkillEffectPlan(targetSystem, key, check, { actorUuid = "", actorName = "", purpose = "" } = {}) {
   const empty = { evidence: null, errorIncrease: 0, timeMultiplier: 1, blockedReason: "", notes: [] },
     reject = blockedReason => ({ ...empty, blockedReason });
   if (!actorUuid) return empty;
@@ -22,10 +17,9 @@ export function targetSkillEffectPlan(
     typeof actorUuid !== "string" ||
     !/^Actor\.[A-Za-z0-9_-]+$/.test(actorUuid) ||
     typeof actorName !== "string" ||
-    !actorName.trim() ||
-    confirmed !== true
+    !actorName.trim()
   )
-    return reject(loc`Choose a target character and confirm with the GC that this skill check targets them.`);
+    return reject(loc`Choose the target character of this skill check.`);
   if (!targetSystem || !targetSkillEffectApplicable(targetSystem, key))
     return reject(loc`The selected target no longer has an applicable target feat source for this skill.`);
   if (typeof purpose !== "string" || !["", "past", "location", "intentions", "motives"].includes(purpose))

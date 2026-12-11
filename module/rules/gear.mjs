@@ -54,6 +54,7 @@ import { planTerms, planTotal } from "./roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { breakdownRows } from "./bonus-breakdown.mjs";
 import { possessionUnavailable, weaponGrip, weaponUnavailable } from "./weapon-use.mjs";
+import { Refusal } from "../error-notices.mjs";
 export { possessionUnavailable, weaponGrip, weaponUnavailable };
 /** Actual equipment category, separate from the pick used to acquire it. Legacy typed items have known categories. */
 export function equipmentCategory(item) {
@@ -353,7 +354,6 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
       ranged,
       operatingProficiency: weapon.proficiency,
       adjacent: options.reachAdjacent ?? null,
-      geometryConfirmed: options.reachGeometryConfirmed ?? false,
       defensive: options.disarm?.role === "defender"
     });
   } catch (error) {
@@ -466,7 +466,9 @@ export function weaponAttack(system, weapon, cfg, type = "agent", options = {}) 
     [
       40,
       attacking && stanceKey === "circling"
-        ? loc`Circling Stance: if a square beside you is empty, this target counts only half its dodge bonus (round up) against this melee attack; select yourself in the target’s Incoming attack preview. Afterwards you step into a free square beside you of your choosing (p.179).`
+        ? loc`Circling Stance (p.179): beside an empty square, this target keeps half its dodge bonus (round up) on this melee attack (pick yourself in its preview).` +
+          " " +
+          loc`Then step aside into an empty adjacent square.`
         : ""
     ],
     [
@@ -1118,9 +1120,9 @@ export function armorGrantMatches(system, item) {
 }
 export function armorGrantPlan(system, items, { itemId, intelConfirmed = false } = {}) {
   const status = armorGrantStatus(system, items);
-  if (!intelConfirmed) throw new Error(loc`Confirm that this armor was selected during the Intel Phase.`);
-  if (!status.caliber) throw new Error(loc`An earned Armor Use grade is required.`);
-  if (status.used) throw new Error(loc`Armor Use armor has already been selected for this mission.`);
+  if (!intelConfirmed) throw new Refusal(loc`Confirm that this armor was selected during the Intel Phase.`);
+  if (!status.caliber) throw new Refusal(loc`An earned Armor Use grade is required.`);
+  if (status.used) throw new Refusal(loc`Armor Use armor has already been selected for this mission.`);
   const item = items.find(i => i.id === itemId),
     gear = item?.system;
   if (
@@ -1129,7 +1131,7 @@ export function armorGrantPlan(system, items, { itemId, intelConfirmed = false }
     gear.caliber < 1 ||
     gear.caliber > status.caliber
   )
-    throw new Error(loc`Choose owned Caliber I–${status.caliber} armor.`);
+    throw new Refusal(loc`Choose owned Caliber I–${status.caliber} armor.`);
   if (
     gear.pick ||
     gear.possessionSource ||
@@ -1139,9 +1141,9 @@ export function armorGrantPlan(system, items, { itemId, intelConfirmed = false }
     gear.missionCaliberGrant?.epoch === String(system.usagePeriods?.mission ?? "initial") ||
     gear.armorMissionGrant?.epoch === String(system.usagePeriods?.mission ?? "initial")
   )
-    throw new Error(loc`Choose unassigned armor with no personal, mission, reserve or current grant record.`);
+    throw new Refusal(loc`Choose unassigned armor with no personal, mission, reserve or current grant record.`);
   if ((gear.quantity ?? 1) !== 1 || (gear.pickCount ?? 1) !== 1)
-    throw new Error(loc`Armor Use grants exactly one piece of armor.`);
+    throw new Refusal(loc`Armor Use grants exactly one piece of armor.`);
   const epoch = String(system.usagePeriods?.mission ?? "initial");
   return {
     record: { epoch, itemId, caliber: gear.caliber, grade: status.baseCaliber ?? status.caliber },
@@ -1222,30 +1224,31 @@ export function bigStickMatches(system, item) {
 }
 export function bigStickPlan(system, items, { itemId, intelConfirmed = false } = {}) {
   const status = bigStickStatus(system, items);
-  if (!intelConfirmed) throw new Error(loc`Confirm that this weapon was chosen as mission gear during Intel.`);
-  if (!status.active) throw new Error(loc`An earned Big Stick selection is required.`);
+  if (!intelConfirmed) throw new Refusal(loc`Confirm that this weapon was chosen as mission gear during Intel.`);
+  if (!status.active) throw new Refusal(loc`An earned Big Stick selection is required.`);
   if (!status.caliber)
-    throw new Error(
+    throw new Refusal(
       loc`Record this mission’s Caliber using the mission-reserve setup first; zero reserves are allowed.`
     );
   if (status.caliber === 5)
-    throw new Error(
+    throw new Refusal(
       loc`At Caliber V Big Stick grants starting-action-dice extra upgrades instead of raising a weapon’s Caliber. Upgrade purchasing is still adjudicated separately.`
     );
-  if (status.used) throw new Error(loc`Big Stick’s higher-Caliber weapon has already been selected for this mission.`);
+  if (status.used)
+    throw new Refusal(loc`Big Stick’s higher-Caliber weapon has already been selected for this mission.`);
   const item = items.find(i => i.id === itemId);
   if (
     !bigStickWeapon(system, item) ||
     !system.weaponSpecialist?.proficiencies?.includes(item.system.proficiency) ||
     item.system.caliber > status.maximumCaliber
   )
-    throw new Error(
+    throw new Refusal(
       loc`Choose one paid mission Weapon pick covered by your specialist proficiencies, within the adjusted Caliber limit (${status.maximumCaliber}).`
     );
   if ((item.system.quantity ?? 1) < 1 || (item.system.quantity ?? 1) > (item.system.bundleSize ?? 1))
-    throw new Error(loc`Choose one available paid weapon bundle.`);
+    throw new Refusal(loc`Choose one available paid weapon bundle.`);
   const epoch = String(system.usagePeriods?.mission ?? "initial");
   if (item.system.bigStickMissionPick?.epoch === epoch || item.system.missionCaliberGrant?.epoch === epoch)
-    throw new Error(loc`Review this item’s existing Big Stick provenance with the GC.`);
+    throw new Refusal(loc`Review this item’s existing Big Stick provenance with the GC.`);
   return { record: { epoch, itemId, missionCaliber: status.caliber }, stamp: { epoch, source: "Big Stick" } };
 }

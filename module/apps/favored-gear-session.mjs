@@ -1,4 +1,4 @@
-import { optionsMarkup, raw } from "./dialog-kit.mjs";
+import { fieldsMarkup, optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   favoredGearSessionItems,
@@ -63,11 +63,6 @@ export async function recordFavoredGearLevelChoices(actor, options = {}) {
           raw(`<ul>`),
           raw(rows.map(row => `<li>${esc(row.name)} — ${loc`Caliber ${row.caliber}`}</li>`).join("")),
           raw(`</ul>`),
-          raw(
-            !record(actor)
-              ? `<label><input data-sc2-agreed name="emptyStartConfirmed" type="checkbox" /> ${loc`The GC checked the session-start record: no favored items were held at that time`}</label>`
-              : ""
-          ),
           { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
           {
             check: "confirmed",
@@ -193,20 +188,45 @@ export async function reviewFavoredGearSession(actor, options = {}) {
           raw(
             `<label>${loc`Ordinary dice remaining`} <input name="ordinaryBalance" type="number" min="0" step="1" value="${actor.system.actionDice.value}" required /></label>`
           ),
-          raw(
-            items
-              .map(
-                (item, i) =>
-                  `<fieldset><legend>${esc(item.name)} — ${loc`Caliber ${item.caliber}`}</legend><label>${loc`Item access`} <select name="access_${i}" required><option value="">${loc`Choose history`}</option><option value="${item.difference < 0 && !item.levelChoice ? "pay" : "available"}">${item.difference < 0 && !item.levelChoice ? loc`The required ${-item.difference} dice were already discarded` : loc`Available this mission`}</option><option value="forfeit">${loc`Access lost for this mission`}</option></select></label>${item.difference > 0 && !item.levelChoice ? `<div data-when="access_${i}=available"><label>${loc`Item-restricted die`} <select name="die_${i}">${[4, 6, 8, 10, 12].map(d => `<option value="${d}">d${d}</option>`).join("")}</select></label><label>${loc`Item-restricted dice remaining`} <input name="remaining_${i}" type="number" min="0" step="1" required /></label></div>` : ""}</fieldset>`
-              )
-              .join("")
-          ),
-          { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
-          {
-            check: "confirmed",
-            label: loc`The GC confirms these balances and each item's access history`,
-            agreed: true
-          }
+          ...items.map((item, i) => ({
+            fieldset: `${item.name} — ${loc`Caliber ${item.caliber}`}`,
+            fields: [
+              {
+                select: `access_${i}`,
+                label: loc`Item access`,
+                blank: loc`Choose history`,
+                required: true,
+                options: [
+                  [
+                    item.difference < 0 && !item.levelChoice ? "pay" : "available",
+                    item.difference < 0 && !item.levelChoice
+                      ? loc`The required ${-item.difference} dice were already discarded`
+                      : loc`Available this mission`
+                  ],
+                  ["forfeit", loc`Access lost for this mission`]
+                ]
+              },
+              item.difference > 0 &&
+                !item.levelChoice &&
+                raw(
+                  `<div data-when="access_${i}=available">${fieldsMarkup([
+                    {
+                      select: `die_${i}`,
+                      label: loc`Item-restricted die`,
+                      options: [4, 6, 8, 10, 12].map(d => [String(d), `d${d}`])
+                    },
+                    {
+                      number: `remaining_${i}`,
+                      label: loc`Item-restricted dice remaining`,
+                      min: 0,
+                      step: 1,
+                      required: true
+                    }
+                  ])}</div>`
+                )
+            ]
+          })),
+          { text: "note", label: loc`GC review note`, maxlength: 500, required: true }
         ]
       })
     });
@@ -218,7 +238,6 @@ export async function reviewFavoredGearSession(actor, options = {}) {
       remaining: numeric(input[`remaining_${i}`])
     }));
   }
-  if (input.confirmed !== true) throw Error(loc`The GC must confirm the Favored Gear history.`);
   const careerLevel = numeric(input.careerLevel),
     careerDie = CONFIG.SPYCRAFT.tables.levels[careerLevel]?.actionDie;
   if (!Number.isSafeInteger(careerLevel) || careerLevel < 1 || careerLevel > 20)
@@ -365,24 +384,35 @@ export async function settleFavoredGearSession(actor, options = {}) {
             note: loc`Settle each item once for this session, using the mission's Caliber. Bonus dice stay with their specific item.`
           },
           { note: loc`Ordinary action dice available: ${startingBalance}. Mission Caliber: ${missionCaliber}.` },
-          raw(
-            rows
-              .map(
-                (row, i) =>
-                  `<fieldset><legend>${esc(row.name)} — ${loc`Caliber ${row.caliber}`}</legend>${row.unavailable ? `<p>${loc`Access was already lost for this mission.`}</p>` : row.difference > 0 ? `<p>${loc`Gain ${row.difference} item-restricted action dice before any die-type improvement.`}</p>` : row.difference === 0 ? `<p>${loc`No dice gained or discarded.`}</p>` : `<label>${loc`Keep access this mission`} <select name="choice_${i}"><option value="pay">${loc`Discard ${-row.difference} ordinary action dice`}</option><option value="forfeit">${loc`Lose access for this mission`}</option></select></label>`}</fieldset>`
-              )
-              .join("")
-          ),
+          ...rows.map((row, i) => ({
+            fieldset: `${row.name} — ${loc`Caliber ${row.caliber}`}`,
+            fields: [
+              row.unavailable
+                ? { note: loc`Access was already lost for this mission.` }
+                : row.difference > 0
+                  ? { note: loc`Gain ${row.difference} item-restricted action dice before any die-type improvement.` }
+                  : row.difference === 0
+                    ? { note: loc`No dice gained or discarded.` }
+                    : {
+                        select: `choice_${i}`,
+                        label: loc`Keep access this mission`,
+                        options: [
+                          ["pay", loc`Discard ${-row.difference} ordinary action dice`],
+                          ["forfeit", loc`Lose access for this mission`]
+                        ]
+                      }
+            ]
+          })),
           raw(
             options.fresh === true
               ? ""
-              : `<label><input data-sc2-agreed name="firstSettlementConfirmed" type="checkbox" /> ${loc`The GC confirms these Favored Gear adjustments have not already been handled this session`}</label><p class="hint">${loc`If already handled manually, cancel and have the GC review the dice and access history before recording another settlement.`}</p>`
+              : `<p class="hint">${loc`If already handled manually, cancel and have the GC review the dice and access history before recording another settlement.`}</p>`
           )
         ]
       })
     });
     if (!input) return null;
-    if (options.fresh !== true && (!game.user?.isGM || input.firstSettlementConfirmed !== true))
+    if (options.fresh !== true && !game.user?.isGM)
       throw Error(loc`The GC must review unknown Favored Gear history before adding or discarding dice.`);
     input.choices = Object.fromEntries(rows.map((row, i) => [row.itemUuid, input[`choice_${i}`]]));
   }

@@ -188,8 +188,10 @@ async function createCompanionLocked(owner, feat) {
     speaker: ChatMessage.getSpeaker({ actor: owner }),
     content: foundry.utils.escapeHTML(
       feat === ANIMAL_PARTNER
-        ? loc`Animal Partner: ${owner.name} gains ${characterName(actor)}. Build it as an animal with an XP reward up to ${animalPartnerCap(owner.system)}, plus 2 free trained qualities; it uses Threat Level ${partnerThreatLevel(owner.system.level)}, special-character health one grade higher, no action dice of its own, and is Helpful to ${owner.name} (p.201).`
-        : loc`Personal Lieutenant: ${owner.name} gains ${characterName(actor)}. Build its Career Level from the feat acquisition and subsequent owner advancement, with 32 attribute points, 1 action die and no personal Wealth, contacts, Interests or Subplots (p.204).`
+        ? loc`Animal Partner: ${owner.name} gains ${characterName(actor)}: an animal of XP up to ${animalPartnerCap(owner.system)}, 2 free trained qualities, Threat Level ${partnerThreatLevel(owner.system.level)}, health a grade up, no action dice, Helpful to ${owner.name} (p.201).`
+        : loc`Personal Lieutenant: ${owner.name} gains ${characterName(actor)}: Career Level from the feat and the owner's later levels.` +
+            " " +
+            loc`It has 32 attribute points and 1 action die, but no Wealth, contacts, Interests or Subplots (p.204).`
     )
   });
   actor.sheet?.render(true);
@@ -298,7 +300,7 @@ export async function reviewLieutenantHistory(actor) {
     ok: { label: loc`Record review` },
     content: fieldsMarkup([
       {
-        note: loc`Verify when the owner gained Personal Lieutenant. Keep the lieutenant's existing build and original dice; correct any level difference through normal advancement.`
+        note: loc`Check when the owner gained Personal Lieutenant. Keep the lieutenant's build and dice; fix any level gap through normal advancement.`
       },
       raw(`<label>${loc`Owner UUID`} <input name="ownerUuid" value="${esc(original.ownerUuid)}" required /></label>`),
       raw(
@@ -349,7 +351,7 @@ export async function recordCompanionDeath(owner, companionUuid) {
   const confirmed = await systemDialog.confirm({
     window: { title: loc`Companion lost` },
     content: `<p>${foundry.utils.escapeHTML(
-      loc`Record ${companion.name}’s death? ${owner.name} loses Reputation equal to their career level (or Net Worth for a freelancer). Keep the character and its history; a replacement becomes available next mission.`
+      loc`Record ${companion.name}'s death? ${owner.name} loses Reputation equal to their career level (Net Worth if freelance). The character stays; a replacement comes next mission.`
     )}</p>`,
     rejectClose: false
   });
@@ -400,7 +402,28 @@ export async function reviewCompanionLoss(owner, companionUuid) {
     window: { title: loc`Review companion loss` },
     rejectClose: false,
     ok: { label: loc`Record review` },
-    content: `<p>${esc(original.companionName)}: ${esc(loc`Verify the original loss and the owner's present balance. An uncertain charge is never repeated automatically. To reverse a mistake, include the refund in the balance below.`)}</p><p>${loc`Original balance change`}: ${original.before} → ${original.after}</p><label>${loc`Verified outcome`} <select name="outcome"><option value="charged">${loc`Companion lost; replacement next mission`}</option><option value="cancelled">${loc`Loss reversed; companion remains`}</option></select></label><label>${loc`Present balance after resolving this loss`} <input type="number" name="balance" step="1" value="${beforeBalance}" required /></label><label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`
+    content: fieldsMarkup([
+      {
+        note: `${original.companionName}: ${loc`Check the original loss and the owner's balance now. A doubtful charge is never repeated on its own; to undo a mistake, include the refund in the balance below.`}`
+      },
+      { note: `${loc`Original balance change`}: ${original.before} → ${original.after}` },
+      {
+        select: "outcome",
+        label: loc`Verified outcome`,
+        options: [
+          ["charged", loc`Companion lost; replacement next mission`],
+          ["cancelled", loc`Loss reversed; companion remains`]
+        ]
+      },
+      {
+        number: "balance",
+        label: loc`Present balance after resolving this loss`,
+        step: 1,
+        value: beforeBalance,
+        required: true
+      },
+      raw(`<label>${loc`What actually happened`} <textarea name="note" maxlength="500" required></textarea></label>`)
+    ])
   });
   if (!input) return null;
   return queueResources([owner], async () => {

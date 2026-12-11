@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /** Campaign affiliation constrains gear rules and the currency used for standing (p.407). */
 export function campaignAffiliationProblem(system = {}, effects = {}) {
@@ -13,11 +14,11 @@ export function campaignAffiliationProblem(system = {}, effects = {}) {
 }
 
 export function campaignStandingCurrency(system, effects = {}, fallback = "reputation") {
-  if (system?.companionOf?.ownerUuid) throw new Error(loc`PC standing rewards do not apply to a companion.`);
+  if (system?.companionOf?.ownerUuid) throw new Refusal(loc`PC standing rewards do not apply to a companion.`);
   const problem = campaignAffiliationProblem(system, effects);
-  if (problem) throw new Error(problem);
+  if (problem) throw new Refusal(problem);
   if (["faction", "freelance", "hybrid"].includes(effects.gearRules))
     return system.affiliationType === "freelance" ? "netWorth" : "reputation";
-  if (!["reputation", "netWorth"].includes(fallback)) throw new Error(loc`Choose Reputation or Net Worth.`);
+  if (!["reputation", "netWorth"].includes(fallback)) throw new Refusal(loc`Choose Reputation or Net Worth.`);
   return fallback;
 }

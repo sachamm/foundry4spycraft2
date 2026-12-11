@@ -1036,6 +1036,74 @@ test("first cover contact identifies the attacker and protected target before an
   }
 });
 
+test("a player who chooses less cover than the map shows sends the choice to the GC", async () => {
+  reset();
+  const before = {
+    user: game.user,
+    users: game.users,
+    input: foundry.applications.api.DialogV2.input,
+    confirm: foundry.applications.api.DialogV2.confirm
+  };
+  const shooter = character("LoweredCoverShooter", { activeFeatNames: [] });
+  const target = character("LoweredCoverTarget", { defense: { total: 12 } }, { hasPlayerOwner: true });
+  const source = card("lowered-cover-source", {
+    checkKind: "attack",
+    actorUuid: shooter.uuid,
+    weaponUuid: shooter.uuid + ".Item.weapon",
+    rawTotal: 14,
+    effectiveTotal: 14,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    attackContext: { ranged: true, targetActorUuid: target.uuid }
+  });
+  game.user = { id: "player", name: "Player C", isGM: false };
+  game.users = [];
+  try {
+    foundry.applications.api.DialogV2.input = async () => ({
+      targetUuid: target.uuid,
+      defense: "",
+      cover: "0",
+      coverMap: "4",
+      coverEdited: "1",
+      coverLive: "1"
+    });
+    const answer = await resolveAttack(source);
+    assert.match(answer.cardStatus, /saved for the GC/);
+    assert.equal(source.flags.spycraft2.coverRequest.state, "queued");
+    assert.equal(source.flags.spycraft2.coverRequest.input.cover, 0);
+    assert.equal(source.flags.spycraft2.coverRequest.input.byHand.cover, true);
+    assert.equal(source.flags.spycraft2.attackResolution, undefined, "the hit is not settled by the player alone");
+    assert.equal(source.flags.spycraft2.coverRequest.kind, "lowered");
+    const { rollPipeline } = await import("../module/rules/roll-pipeline.mjs");
+    const saved = user =>
+      rollPipeline
+        .chatControls({ check: source.flags.spycraft2, actor: shooter, message: source, user, checkKind: "attack" })
+        .find(button => button.key === "resolveQueuedCover");
+    // The player pressing the saved request again asks again: it never settles on the player's client.
+    game.users = Object.assign([], { activeGM: null });
+    await saved(game.user).run?.();
+    assert.equal(source.flags.spycraft2.attackResolution, undefined);
+    // The GC resuming it is asked, and keeping the map's cover hands the card back unresolved.
+    game.user = { id: "gc", isGM: true };
+    assert.match(saved(game.user).label, /rule on the chosen cover/);
+    let question;
+    foundry.applications.api.DialogV2.confirm = async options => {
+      question = options;
+      return false;
+    };
+    await saved(game.user).run();
+    assert.match(question.content, /None.*Total/);
+    assert.equal(source.flags.spycraft2.coverRequest.state, "cancelled");
+    assert.equal(source.flags.spycraft2.attackResolution, undefined);
+  } finally {
+    game.user = before.user;
+    game.users = before.users;
+    foundry.applications.api.DialogV2.input = before.input;
+    foundry.applications.api.DialogV2.confirm = before.confirm;
+  }
+});
+
 test("offline cover choices survive until a GC resumes them and the first confirmation succeeds", async () => {
   reset();
   const before = { user: game.user, users: game.users, input: foundry.applications.api.DialogV2.input };
@@ -2945,10 +3013,7 @@ test("benefit settlement frees another participant and preserves the winner", as
   assert.equal(posted.at(-1).flags.spycraft2.grappleBenefits.eligibility[0].recipientUuid, ally.uuid);
   await settleGrapple(winner, { ...input, benefits: ["escape"] });
   assert.equal(ally.statuses.size, 0);
-  assert.match(
-    posted.at(-1).content,
-    /Pinned ally must immediately make a Standard Move of at least 5 ft., up to Speed/
-  );
+  assert.match(posted.at(-1).content, /Pinned ally must at once make a Standard Move of 5 ft. or more, up to Speed/);
 });
 test("missing, unreviewed or inappropriate assistance changes no conditions", async () => {
   reset();
@@ -2963,11 +3028,7 @@ test("missing, unreviewed or inappropriate assistance changes no conditions", as
     benefitRecipients: [ally.uuid],
     benefitRecipientsConfirmed: true
   };
-  for (const patch of [
-    { benefitRecipientsConfirmed: false },
-    { benefitRecipients: ["Actor.missing"] },
-    { benefits: ["injure"] }
-  ]) {
+  for (const patch of [{ benefitRecipients: ["Actor.missing"] }, { benefits: ["injure"] }]) {
     await assert.rejects(settleGrapple(winner, { ...input, ...patch }));
     assert.deepEqual([...ally.statuses], ["pinned"]);
     assert.deepEqual([...foe.statuses], ["held"]);
@@ -4074,5 +4135,77 @@ test("a cover-review save uses its declared bonus and DC, posts the original sho
     assert.equal(posted.length, 1);
   } finally {
     globalThis.Roll = NativeRoll;
+  }
+});
+
+test("the GC's one-press ruling settles a shot the cover stopped as a miss with nothing left to review", async () => {
+  reset();
+  const before = { user: game.user, input: foundry.applications.api.DialogV2.input };
+  const confirmed = [];
+  const shooter = character(
+    "StoppedCoverShooter",
+    { activeFeatNames: [] },
+    {
+      async confirmCheckOutcome(message, options) {
+        confirmed.push(options);
+        await message.update({ "flags.spycraft2.successConfirmed": options.succeeded });
+        return message.flags.spycraft2;
+      }
+    }
+  );
+  const target = character("StoppedCoverTarget", { defense: { total: 12 } }, { hasPlayerOwner: true });
+  const source = card("stopped-cover-source", {
+    checkKind: "attack",
+    actorUuid: shooter.uuid,
+    weaponUuid: shooter.uuid + ".Item.weapon",
+    rawTotal: 14,
+    effectiveTotal: 14,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    attackContext: { ranged: true, targetActorUuid: target.uuid }
+  });
+  game.user = { id: "gc", isGM: true };
+  let asked;
+  try {
+    foundry.applications.api.DialogV2.input = async options => {
+      asked = options;
+      return "coverStops";
+    };
+    await resolveAttack(source, { targetUuid: target.uuid, defense: 12, cover: 2 });
+    assert.equal(asked.ok.label, "Work out penetration…");
+    assert.ok(asked.buttons.some(button => button.action === "coverStops" && button.label === "Cover stops it"));
+    const resolution = source.flags.spycraft2.attackResolution;
+    assert.equal(resolution.hit, false);
+    assert.equal(resolution.hitsCover, false, "no cover review is left waiting");
+    assert.equal(resolution.coverStopped, true);
+    assert.equal(source.flags.spycraft2.coverAwaiting, undefined);
+    assert.equal(source.flags.spycraft2.successConfirmed, false);
+    assert.equal(confirmed.at(-1).succeeded, false);
+    // An attack that changed while the dialog was open is not settled on its old total.
+    const boosted = card("boosted-cover-source", {
+      ...source.flags.spycraft2,
+      attackResolution: undefined,
+      resolved: false
+    });
+    boosted.flags.spycraft2.successConfirmed = undefined;
+    foundry.applications.api.DialogV2.input = async () => {
+      boosted.flags.spycraft2.effectiveTotal = 24;
+      return "coverStops";
+    };
+    assert.ok(!(await resolveAttack(boosted, { targetUuid: target.uuid, defense: 12, cover: 2 })));
+    assert.equal(boosted.flags.spycraft2.attackResolution, undefined);
+    // Any later resolution writes the field again, so a corrected result never keeps the old ruling.
+    const plain = card("plain-miss-source", {
+      ...source.flags.spycraft2,
+      attackResolution: undefined,
+      resolved: false
+    });
+    await resolveAttack(plain, { targetUuid: target.uuid, defense: 30, cover: 0 });
+    assert.equal(plain.flags.spycraft2.attackResolution.hit, false);
+    assert.equal(plain.flags.spycraft2.attackResolution.coverStopped, null);
+  } finally {
+    game.user = before.user;
+    foundry.applications.api.DialogV2.input = before.input;
   }
 });

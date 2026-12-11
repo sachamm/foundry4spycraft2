@@ -5,6 +5,7 @@
  * once per mission.
  */
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 // The tree is stored as its key ("rangedCombat"); older data used its name.
 const rangedFeats = system =>
@@ -33,9 +34,9 @@ export function gunslingerSpec(system) {
 
 /** What the character learns, or an error if this target was already sized up this mission. */
 export function gunslingerReading(target, { history = {}, mission = "initial" } = {}) {
-  if (!target?.uuid) throw new Error(loc`Choose a character to size up.`);
+  if (!target?.uuid) throw new Refusal(loc`Choose a character to size up.`);
   if ((history[mission] ?? []).includes(target.uuid))
-    throw new Error(loc`${target.name} was already sized up this mission.`);
+    throw new Refusal(loc`${target.name} was already sized up this mission.`);
   const s = target.system ?? {};
   return {
     rangedAttack: s.attack?.ranged ?? null,
@@ -45,4 +46,4 @@ export function gunslingerReading(target, { history = {}, mission = "initial" } 
 }
 
 export const gunslingerNote = (target, r) =>
-  loc`Gunslinger’s Eye on ${target.name}: ranged attack bonus ${r.rangedAttack ?? "?"}, Initiative bonus ${r.initiative ?? "?"}, ${r.rangedFeats} Ranged Combat feats. The target may spend 1 action die per detail to keep it hidden (p.182).`;
+  loc`Gunslinger's Eye on ${target.name}: ranged attack bonus ${r.rangedAttack ?? "?"}, Initiative bonus ${r.initiative ?? "?"}, ${r.rangedFeats} Ranged Combat feats. The target may pay 1 action die per detail to hide it (p.182).`;

@@ -8,6 +8,7 @@ import { primaryWriterFor } from "../writers.mjs";
 import { halfActionsLeft } from "./gc/combat.mjs";
 import { refuse } from "../error-notices.mjs";
 import { countNoun, loc } from "../i18n.mjs";
+import { interceptMovement } from "./movement-interceptors.mjs";
 
 export const FREE_MOVEMENT = "spycraftFree";
 const EPSILON = 1e-7;
@@ -58,6 +59,8 @@ function readyAvailable(c, state) {
 }
 /** Initiator-only synchronous hook: cancelled/blocked movement never spends an action. */
 export function preTokenMovement(token, movement) {
+  // A drag another feature handles (a grapple movement on its highlighted squares) never reaches Standard Move.
+  if (interceptMovement(token, movement) === false) return false;
   const c = context(token),
     feet = measuredFeet(movement);
   if (!c || !positive(feet)) return;
@@ -75,7 +78,6 @@ export function preTokenMovement(token, movement) {
     if (!positive(state.speed)) throw Error(loc`Resolve the character’s current Speed before moving.`);
     combatMovementPlan(c.actor.system, {
       distanceFeet: Math.min(feet, state.speed),
-      routeConfirmed: true,
       stanceDistanceFeet: movement.passed?.distance ?? feet,
       stanceCombat: stanceClock(c)
     });
@@ -163,6 +165,7 @@ export async function recordTokenMovement(token, movement) {
   );
 }
 
+/** A colour from styles/tokens.css as a number for the canvas, or the fallback when the theme does not define it. */
 function color(name, fallback) {
   let scope = globalThis.document?.querySelector?.(".sc2-movement-label"),
     probe;
@@ -305,3 +308,6 @@ export function installTokenMovement() {
     recordTokenMovement(token, movement).catch(error => refuse(error.message));
   });
 }
+
+// Shared with the grapple movement highlights. Kept apart from `color` itself, which the ruler layout test lifts as source.
+export { color as themeColor };

@@ -12,8 +12,6 @@ export const clock = () => ({
 export const input = (patch = {}) => ({
   feintOpponentName: "Opponent",
   feintAdjacent: true,
-  feintTargetEligibleConfirmed: true,
-  feintLegalConfirmed: true,
   feintCombat: clock(),
   ...patch
 });

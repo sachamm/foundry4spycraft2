@@ -1,10 +1,11 @@
 import { attributeDamagePlan, attributeDamageState } from "./attribute-damage.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const string = v => typeof v === "string" && v.trim() === v && v.length > 0 && v.length <= 200,
   actorId = v => typeof v === "string" && /^Actor\.[A-Za-z0-9_-]+$/.test(v);
 export function silverVictoryKey(mission, conflictId) {
   if (!string(mission) || !string(conflictId))
-    throw new Error(loc`Choose a stable named seduction Conflict identifier in the current mission.`);
+    throw new Refusal(loc`Choose a stable named seduction Conflict identifier in the current mission.`);
   return "silver_" + encodeURIComponent(JSON.stringify([mission, conflictId])).replaceAll(".", "%2E");
 }
 export function silverVictoryRecordValid(record, key = record?.id) {
@@ -64,7 +65,6 @@ export function silverVictoryPlan(
     targetActorUuid,
     targetName,
     conflictId,
-    victoryConfirmed = false,
     sourceAtVictoryConfirmed = false,
     confirmedBy,
     worldTime,
@@ -78,33 +78,30 @@ export function silverVictoryPlan(
     !actorId(targetActorUuid) ||
     sourceActorUuid === targetActorUuid ||
     !string(targetName) ||
-    victoryConfirmed !== true ||
     sourceAtVictoryConfirmed !== true ||
     typeof confirmedBy !== "string" ||
     !confirmedBy
   )
-    throw new Error(
-      loc`Confirm an opposing character, a won seduction Conflict, and Silver Tongue active at that victory.`
-    );
+    throw new Refusal(loc`Choose an opposing character and confirm Silver Tongue was active at that victory.`);
   if (
     !records ||
     typeof records !== "object" ||
     Array.isArray(records) ||
     Object.entries(records).some(([key, r]) => !silverVictoryRecordValid(r, key))
   )
-    throw new Error(loc`Review the saved Silver Tongue victory history.`);
+    throw new Refusal(loc`Review the saved Silver Tongue victory history.`);
   const existing = records[id];
   if (existing) {
     if (existing.sourceActorUuid !== sourceActorUuid || existing.targetActorUuid !== targetActorUuid)
-      throw new Error(loc`This seduction Conflict already belongs to a different target.`);
+      throw new Refusal(loc`This seduction Conflict already belongs to a different target.`);
     return { record: structuredClone(existing), alreadyRecorded: true };
   }
   if (Object.values(records).some(r => ["pending", "cancelling"].includes(r.status)))
-    throw new Error(loc`Resolve the interrupted Silver Tongue victory before recording another.`);
+    throw new Refusal(loc`Resolve the interrupted Silver Tongue victory before recording another.`);
   if (!sourceSystem.activeFeatNames?.includes("Silver Tongue"))
-    throw new Error(loc`The character must currently have a qualified Silver Tongue source.`);
+    throw new Refusal(loc`The character must currently have a qualified Silver Tongue source.`);
   if ((targetSystem.usagePeriods?.mission ?? "initial") !== missionId)
-    throw new Error(loc`The source and target must share the current mission.`);
+    throw new Refusal(loc`The source and target must share the current mission.`);
   const damage = attributeDamagePlan(targetSystem, {
     id: `Silver Tongue:${sourceActorUuid}:${id}`,
     ability: "wis",
@@ -128,6 +125,6 @@ export function silverVictoryPlan(
     confirmedBy,
     at: worldTime
   };
-  if (!silverVictoryRecordValid(record, id)) throw new Error(loc`Review the prepared Silver Tongue victory record.`);
+  if (!silverVictoryRecordValid(record, id)) throw new Refusal(loc`Review the prepared Silver Tongue victory record.`);
   return { record, damage, alreadyRecorded: false };
 }

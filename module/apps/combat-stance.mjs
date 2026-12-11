@@ -1,10 +1,5 @@
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
-import {
-  preparePowerStanceEntry,
-  powerStanceExitPatch,
-  reconcilePowerStanceInitiative,
-  powerCountEntryNeedsConfirmation
-} from "./power-stance.mjs";
+import { preparePowerStanceEntry, powerStanceExitPatch, reconcilePowerStanceInitiative } from "./power-stance.mjs";
 import { settleStanceDamage, manageStanceDamage } from "./stance-damage.mjs";
 import { stanceMovementSummary, stanceMovementSystem } from "./stance-movement.mjs";
 import { stanceMovementReviewPlan } from "../rules/stance-movement.mjs";
@@ -25,7 +20,7 @@ export function combatStanceContent(actor) {
     fields: [
       {
         note: raw(
-          loc`Current stance: ${esc(current?.name ?? loc`Normal`)}. Entering a stance costs one half action; returning to normal is free. Only one stance applies. Helpless, prone, sprawled or any non-melee attack immediately ends it (p.177).`
+          loc`Current stance: ${esc(current?.name ?? loc`Normal`)}. Entering one costs a half action; back to normal is free. One at a time; helpless, prone, sprawled or a non-melee attack ends it (p.177).`
         )
       },
       raw(
@@ -37,49 +32,49 @@ export function combatStanceContent(actor) {
           .join("")}</select></label>`
       ),
       {
-        note: loc`Power Stance: Initiative Count increases by your current Strength score while active; at most 10 ft. movement during any round. Existing tracked Counts change only by the verified stance component. An uncertain Count requires GC review.`
+        note: loc`Power Stance: Initiative Count up by your Strength score while active; 10 ft. of movement a round at most. The GC reviews any doubtful Count.`
       },
       {
-        note: loc`Driving Stance: each successful melee hit pushes its opponent 5 ft. away; an occupied or blocked destination causes 1d4 subdual instead. After a push you may move 5 ft. toward that opponent. Use Driving Stance outcome to record the reviewed route or damage.`
+        note: loc`Driving Stance: a melee hit pushes the foe 5 ft. (1d4 subdual if blocked) and you may follow 5 ft. Record the route or damage as a Driving Stance outcome.`
       },
       {
-        note: loc`Menacing Stance: each qualifying melee hit inflicts an additional 2 stress damage. Record its separate component through Stance damage; resolve the target’s stress defenses separately.`
+        note: loc`Menacing Stance: each qualifying melee hit adds 2 stress damage. Record that part through Stance damage; the target's stress defenses apply separately.`
       },
       {
-        note: loc`Punishing Stance: each melee attack inflicts an additional 2 subdual damage. After resolving a hit, use Punishing Stance damage to record its separate component.`
+        note: loc`Punishing Stance: each melee attack adds 2 subdual damage. After a hit, record that part with Punishing Stance damage.`
       },
       {
-        note: loc`Side Stance: Defense −1, at most 20 ft. of movement a round. A Feint won in this stance banks one sneak die for the next attack on that opponent (spent even on a miss; lost when you leave the stance).`
+        note: loc`Side Stance: Defense −1; move 20 ft. a round at most. A Feint won here banks a sneak die for your next attack on that foe (spent on a miss, lost on leaving).`
       },
       {
-        note: loc`Striking Stance: once a round, when an opponent steps next to you, make a melee final Standard Attack (uses the final-attack allowance). At most 5 ft. of movement a round (p.179).`
+        note: loc`Striking Stance: once a round, when a foe steps next to you, make a final melee Standard Attack (uses that allowance). Move 5 ft. a round at most (p.179).`
       },
       {
-        note: loc`Whirling Stance: characters with lower career levels cannot flank you. Equal or higher levels use ordinary flanking rules. It grants no unconditional Defense bonus and requires no held staff (p.179).`
+        note: loc`Whirling Stance: characters of lower career level can't flank you; equal or higher ones flank as usual. No flat Defense bonus and no staff needed (p.179).`
       },
       {
-        note: loc`Gripping Stance: use a two-handed weapon in one hand, with −2 on attack checks when doing so (p.179). A non-melee attack immediately ends the stance and uses the normal grip restrictions.`
+        note: loc`Gripping Stance: wield a two-handed weapon in one hand at −2 to attack (p.179). A non-melee attack ends the stance and the normal grip rules return.`
       },
       {
         note: loc`Stalking Stance: +3 to Sneak checks made while participating in started combat; at most 20 ft. movement per round (p.179).`
       },
       {
-        note: loc`Circling Stance: when you make a melee attack with an empty square beside you, the target counts only half its dodge bonus (round up); select this attacker in the target’s Incoming attack preview. Afterwards you step into a free square beside you; the GC confirms which one (p.179).`
+        note: loc`Circling Stance: beside an empty square, your melee target keeps half its dodge bonus (round up; pick this attacker in its preview), then step aside (p.179).`
       },
       {
-        note: loc`Furious Stance: at the end of each round in this stance, your Initiative Count rises by the number of melee attacks you made that round. The GC’s client counts your posted melee attacks when the round advances (p.177).`
+        note: loc`Furious Stance: at each round's end in this stance, your Initiative Count rises by your melee attacks that round, which the GC's client counts (p.177).`
       },
       {
-        note: loc`Unbeatable Stance: +1 morale bonus to attack checks against an opponent your melee weapons have already damaged this combat; tick it in the attack dialog for the GC to confirm. Lost while you wield a finesse weapon (p.180).`
+        note: loc`Unbeatable Stance: +1 morale to attacks on a foe your melee weapons have damaged this combat (tick it in the attack dialog). Not with a finesse weapon (p.180).`
       },
       {
-        note: loc`Shifting Stance: your unarmed attacks halve the target’s dodge bonus to Defense, rounded up (select this attacker in the target’s Incoming attack preview); on a threat or critical hit you may move to the far side of the opponent (p.186).`
+        note: loc`Shifting Stance: unarmed attacks halve the target's dodge bonus (pick this attacker in its preview); on a threat or critical you may move past it (p.186).`
       },
       {
-        note: loc`Closed Stance: you may end your movement in an opponent’s square; sharing it, you are adjacent, have DR 2/— against their attacks and +2 unarmed damage against them (ask on the damage roll), and they take no bonus 5-ft. steps (p.184).`
+        note: loc`Closed Stance: you may stop in an opponent's square: you're adjacent, have DR 2/— vs. them and +2 unarmed damage; they get no bonus 5-ft. steps (p.184).`
       },
       {
-        note: loc`Open Stance: once per round, when an opponent within your Reach misses you, you may pull them into your square and at once Grapple or Trip them as a free action (the GC offers it on the miss). No Run actions in this stance (p.189).`
+        note: loc`Open Stance: once a round, when a foe in Reach misses you, you may pull them into your square and Grapple or Trip them, free (the GC offers it). No Run (p.189).`
       },
       {
         note: loc`Ready Stance: when you hit a target with an unarmed attack, it suffers −2 to attack checks until the end of the round (p.185).`
@@ -89,20 +84,14 @@ export function combatStanceContent(actor) {
       },
       { note: loc`Rooted Stance: +1 to all saves; you may not leave your square, even when forced to move (p.187).` },
       {
-        note: loc`Prone Stance: +1 to skill checks made in a Grapple, no attack penalty for being prone, sprawled effects make you prone instead, and becoming prone does not end the stance (p.188).`
+        note: loc`Prone Stance: +1 to skill checks in a Grapple, no prone attack penalty, sprawled makes you prone instead, and going prone keeps the stance (p.188).`
       },
       raw(
-        actor.system.activeFeatNames?.includes("Great Sword Basics") && powerCountEntryNeedsConfirmation(actor)
-          ? `<label><input data-sc2-agreed type="checkbox" name="powerCountConfirmed" /> ${loc`For first Power Stance entry, the GC confirms the existing Count contains no Power Stance bonus`}</label>`
-          : ""
-      ),
-      raw(
         Object.values(COMBAT_STANCES).some(s => s.movementLimitFeet && actor.system.activeFeatNames?.includes(s.feat))
-          ? `<label>${loc`Total distance already moved this round (ft.; required for a stance with a movement cap)`} <input name="roundMovementFeet" type="number" min="${movement.feet}" step="any" value="${movement.feet}" /></label><label><input data-sc2-agreed name="roundMovementConfirmed" type="checkbox" /> ${loc`The GC confirms this total includes all movement earlier in this round`}</label>`
+          ? `<label>${loc`Total distance already moved this round (ft.; required for a stance with a movement cap)`} <input name="roundMovementFeet" type="number" min="${movement.feet}" step="any" value="${movement.feet}" /></label>`
           : ""
       ),
-      { check: "halfActionConfirmed", label: loc`I spend one half action to enter this stance`, required: true },
-      { check: "legalConfirmed", label: loc`This stance action is legal now`, agreed: true }
+      { check: "halfActionConfirmed", label: loc`Spend one half action to enter this stance`, required: true }
     ]
   });
 }
@@ -127,7 +116,6 @@ export async function declareCombatStance(actor, input = {}) {
       stanceMovementReviewPlan(stanceMovementSystem(actor), {
         combat: beforeCombat,
         totalFeet: total,
-        confirmed: input.roundMovementConfirmed,
         enteringStance: beforePlan.key
       });
     }
@@ -145,7 +133,6 @@ export async function declareCombatStance(actor, input = {}) {
         updates["system.stanceRoundMovement"] = stanceMovementReviewPlan(stanceMovementSystem(actor), {
           combat,
           totalFeet: total,
-          confirmed: input.roundMovementConfirmed,
           enteringStance: plan.key
         });
       }

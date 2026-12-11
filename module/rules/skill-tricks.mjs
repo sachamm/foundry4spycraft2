@@ -9,6 +9,7 @@
  *                            Fake Out (Brawling Moves)
  */
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
+import { fieldsMarkup } from "../dialog-fields.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 
 /** The character's standard unarmed damage as a formula, e.g. "1d4+2". */
@@ -44,7 +45,11 @@ const EFFECTS = {
       1 +
       (system?.activeFeatNames?.includes("Darting Weapon") ? 1 : 0) +
       (system?.activeFeatNames?.includes("Flashing Weapon") ? 1 : 0);
-    return loc`Clobber: ${twoHanded ? "−4 (2-handed weapon)" : "−2 (1-handed weapon)"}; on success deal your unarmed damage (${u}), then the weapon’s damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown; move the opponent to an adjacent open square. Either way the grapple ends and you cannot attack them again this round`;
+    return (
+      loc`Clobber: ${twoHanded ? "−4 (2-handed weapon)" : "−2 (1-handed weapon)"}; success: unarmed damage (${u}), then the weapon's damage ${repeats} ${countNoun(repeats, loc`time`, loc`times`)}, each with takedown; foe moves to an open adjacent square.` +
+      " " +
+      loc`The grapple ends either way, and you can't attack them again this round.`
+    );
   },
   fakeOut: () =>
     loc`Fake Out: if this Feint succeeds, your Defense against the target’s attacks rises by 2 for 1 full round`
@@ -97,11 +102,27 @@ rollPipeline.register({
       {
         at: 206,
         html: owned.length
-          ? `<details><summary>${loc`Unarmed trick on this check`}</summary><label>${loc`Trick`} <select name="skillTrick"><option value="">${loc`None`}</option>${owned
-              .map(([k, d]) => `<option value="${k}">${d.name} (${d.feat})</option>`)
-              .join(
-                ""
-              )}</select></label>${owned.some(([k]) => k === "clobber") ? `<label><input name="skillTrickTwoHanded" type="checkbox" /> ${loc`Clobber: my readied melee weapon is 2-handed (−4 instead of −2)`}</label>` : ""}${owned.some(([k]) => k === "mudInYourEye") ? `<label><input name="skillTrickOnceConfirmed" type="checkbox" /> ${loc`Mud in Your Eye: not yet used against this opponent this combat`}</label>` : ""}</details>`
+          ? fieldsMarkup([
+              {
+                details: loc`Unarmed trick on this check`,
+                fields: [
+                  {
+                    select: "skillTrick",
+                    label: loc`Trick`,
+                    blank: loc`None`,
+                    options: owned.map(([k, d]) => [k, `${d.name} (${d.feat})`])
+                  },
+                  owned.some(([k]) => k === "clobber") && {
+                    check: "skillTrickTwoHanded",
+                    label: loc`Clobber: my readied melee weapon is 2-handed (−4 instead of −2)`
+                  },
+                  owned.some(([k]) => k === "mudInYourEye") && {
+                    check: "skillTrickOnceConfirmed",
+                    label: loc`Mud in Your Eye: not yet used against this opponent this combat`
+                  }
+                ]
+              }
+            ])
           : ""
       }
     ];

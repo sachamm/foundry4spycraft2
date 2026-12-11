@@ -12,19 +12,17 @@ export async function takeOpportunist(actor, options = {}) {
   const combat = expertiseCombatContext(actor),
     clock = JSON.stringify(combat);
   let input = options;
-  if (!Object.hasOwn(input, "triggerConfirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     input = await formDialog({
       title: loc`Opportunist final attack`,
-      intro: loc`Once per round, when another opponent becomes stunned or falls below 0 wound points while you and this opponent can both see them, make one free final attack against this opponent. A hit deals half damage, rounded up (p.175).`,
+      intro:
+        loc`Once a round, when another foe is stunned or drops below 0 wounds in sight of you and this target, you may attack this target.` +
+        " " +
+        loc`It's a free final attack on this target, not the downed foe, at half damage, round up (p.175).`,
       fields: [
         { text: "triggerDescription", label: loc`What happened`, maxlength: 300 },
         weaponField(actor, loc`Your readied weapon`, { ready: finalWeaponReady }),
         raw(standardAttackContextContent(actor)),
-        {
-          check: "triggerConfirmed",
-          agreed: true,
-          label: loc`The GC confirms another opponent just became stunned or fell below 0 wound points`
-        },
         { check: "sightConfirmed", required: true, label: loc`You and this opponent both have line of sight to them` },
         { check: "immediateConfirmed", required: true, label: loc`This attack follows at once` }
       ]

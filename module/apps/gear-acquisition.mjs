@@ -212,7 +212,7 @@ export async function rollGearAcquisition(actor, options = {}) {
    `),
           raw(
             record.initialized === false
-              ? `<p>${loc`An earned free origin Resource pick or Personal Stash does not need a Reserve allocation. Allocate mission reserves before making ordinary Gear checks or Requests.`}</p>`
+              ? `<p>${loc`An earned free origin Resource pick or Personal Stash needs no Reserve. Allocate mission reserves before ordinary Gear checks or Requests.`}</p>`
               : ""
           ),
           raw(`
@@ -236,25 +236,21 @@ export async function rollGearAcquisition(actor, options = {}) {
           raw(`
    `),
           {
-            check: "networkConfirmed",
-            label: loc`Automatic Request: the GC confirms our network can fulfill this Request`,
-            agreed: "kind=request;requestAbility!="
+            select: "politicalOption",
+            label: loc`Political feat option`,
+            blank: loc`Select only with a Political Request feat`,
+            options: [
+              ["invitation", loc`Invitation (Political Clout)`],
+              ["extradition", loc`Extradition (Political Favors)`],
+              ["legalImmunity", loc`Legal immunity (Political Immunity)`]
+            ]
           },
-          raw(`
-   `),
-          raw(
-            `<label>${loc`Political feat option`} <select name="politicalOption"><option value="">${loc`Select only with a Political Request feat`}</option><option value="invitation">${loc`Invitation (Political Clout)`}</option><option value="extradition">${loc`Extradition (Political Favors)`}</option><option value="legalImmunity">${loc`Legal immunity (Political Immunity)`}</option></select></label>`
-          ),
           raw(`
    `),
           { number: "politicalPowerRating", label: loc`Political Resource Power Rating`, min: 6, max: 6, value: 6 },
           raw(`
    `),
-          {
-            check: "politicalOptionConfirmed",
-            label: loc`The GC confirms this exact Political option and Power Rating. Only Political Clout waives the base Request action-die cost.`,
-            agreed: "politicalOption!="
-          },
+          { note: loc`Only Political Clout waives the base Request action-die cost.` },
           raw(`
    `),
           raw(
@@ -267,23 +263,12 @@ export async function rollGearAcquisition(actor, options = {}) {
           ),
           raw(`
    `),
-          {
-            check: "sourcesOptionConfirmed",
-            label: loc`The GC confirms this is that Resource option (Sources only)`,
-            agreed: "sourcesOption!="
-          },
-          raw(`
-   `),
           raw(
             `<label>${loc`Free origin Resource`} <select name="originResource"><option value="">${loc`Select only with Privileged or Rescuer`}</option><option value="legalImmunity">${loc`Privileged: Caliber II legal immunity`}</option><option value="medicalAssistance">${loc`Rescuer: Caliber II medical assistance`}</option></select></label>`
           ),
           raw(`
    `),
-          {
-            check: "originResourceConfirmed",
-            label: loc`The GC confirms the exact Resource and its Caliber II source. This benefit works in any mission and consumes no Reserve pick.`,
-            agreed: "originResource!="
-          },
+          { note: loc`A free origin Resource works in any mission and uses no Reserve pick.` },
           raw(`
    `),
           { text: "name", label: loc`Exact item or option`, required: true },
@@ -356,13 +341,6 @@ export async function rollGearAcquisition(actor, options = {}) {
           },
           raw(`
    `),
-          {
-            check: "categoryConfirmed",
-            label: loc`Request: the GC confirms category and Faction availability`,
-            agreed: "kind=request"
-          },
-          raw(`
-   `),
           raw(
             actor.system.activeFeatNames?.includes("Office Gossip")
               ? `<label><input type="checkbox" name="requestTake10" /> ${loc`Request: take 10 (Office Gossip)`}</label>`
@@ -377,17 +355,12 @@ export async function rollGearAcquisition(actor, options = {}) {
           ),
           raw(`
    `),
-          {
-            check: "commonConfirmed",
-            label: loc`Gear check: the GC confirms this is a Common Item`,
-            agreed: "kind=common"
-          },
           raw(`
    <details><summary>`),
           raw(loc`Shared Request funding (optional)`),
           raw(`</summary>`),
           {
-            note: loc`Leave all zero to pay the full cost from your ordinary dice. Otherwise contributions must total the base Request cost after waivers plus the requester’s Shaken surcharge. Teammates may pay any portion of this total.`
+            note: loc`All at 0: pay from your own dice. Else contributions must total the Request cost after waivers plus the requester's Shaken surcharge; teammates may pay part.`
           },
           raw(
             funders
@@ -415,7 +388,13 @@ export async function rollGearAcquisition(actor, options = {}) {
           raw(`
    `),
           {
-            note: loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request uses a Reserve pick and costs action dice equal to its Caliber; Privileged and Rescuer give one Caliber II Resource a mission with no pick or check. A Gear check uses a Reserve Common Item. Boost before the result.`
+            note: loc`Shaken surcharge: ${shakenRules(actor.actionDiceFundingSystem).extraDice} ${countNoun(shakenRules(actor.actionDiceFundingSystem).extraDice, loc`action die`, loc`action dice`)}, even after a waiver. A Request takes a Reserve pick and dice equal to its Caliber; a Gear check a Reserve Common Item.`
+          },
+          {
+            note: loc`Privileged and Rescuer give one Caliber II Resource a mission with no pick or check.`
+          },
+          {
+            note: loc`Boost the check before its result.`
           }
         ]
       })
@@ -878,12 +857,11 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
     if (
       !game.user?.isGM ||
       typeof game.user.id !== "string" ||
-      options.confirmed !== true ||
       typeof options.note !== "string" ||
       !options.note.trim() ||
       options.note.length > 500
     )
-      throw Error(loc`The GC must confirm the delivery result and add a review note.`);
+      throw Error(loc`Only the GC records the delivery result, with a review note.`);
     const value = Number(options.deliveryTotal),
       bounds = deliveryBounds(spec);
     if (!Number.isSafeInteger(value) || value < bounds.minimum || value > bounds.maximum)
@@ -906,13 +884,12 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
         content: optionsMarkup({
           fields: [
             {
-              note: loc`The acquisition result is closed. Record the delivery roll total (${spec.formula}), before its time multiplier. Do not reroll a result that already occurred; adjudicate an unknown result separately.`
+              note: loc`The acquisition result is closed. Record the delivery roll total (${spec.formula}) before its time multiplier. Don't reroll a result that happened.`
             },
             raw(
               `<label>${loc`Delivery roll total`} <input name="deliveryTotal" type="number" min="${bounds.minimum}" max="${bounds.maximum}" step="1" required /></label>`
             ),
-            { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
-            { check: "confirmed", label: loc`The GC reviewed this delivery result`, agreed: true }
+            { text: "note", label: loc`GC review note`, maxlength: 500, required: true }
           ]
         })
       });
@@ -1096,8 +1073,7 @@ export async function claimGearAcquisition(actor, options = {}) {
           )
         },
         { text: "kitLocation", label: loc`Fixed location if this is a non-portable kit` },
-        { check: "delivered", label: loc`Request: the delivery time has elapsed and the item is available` },
-        { check: "gcConfirmed", label: loc`The GC confirms the acquired item and its specifications`, agreed: true }
+        { check: "delivered", label: loc`Request: the delivery time has elapsed and the item is available` }
       ])
     });
     if (!input) return null;
@@ -1171,8 +1147,8 @@ export async function claimGearAcquisition(actor, options = {}) {
       attempt = record?.attempts?.[input.attemptId];
     if (!attempt?.success || attempt.epoch !== record.epoch || attempt.claimedItemId)
       throw new Error(loc`This acquisition did not succeed or was already claimed.`);
-    if (!input.gcConfirmed || (attempt.kind === "request" && !input.delivered))
-      throw new Error(loc`Confirm the item specifications and any required delivery before claiming.`);
+    if (attempt.kind === "request" && !input.delivered)
+      throw new Error(loc`Confirm the Request delivery has arrived before claiming.`);
     const data = structuredClone(input.itemData);
     if (attempt.politicalPowerRating != null && Number(data.system?.powerRating) !== attempt.politicalPowerRating)
       throw Error(loc`Claim the original Political Resource with its Power Rating 6.`);

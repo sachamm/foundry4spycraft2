@@ -41,7 +41,7 @@ export async function reviewDamageLedger(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Confirm the accumulated totals. An uninitialized ledger has no assumed zero balance. Resolve any recovery and conditions separately before recording a correction.`
+            note: loc`Confirm the accumulated totals; a new ledger doesn't assume zero. Settle any recovery and conditions before recording a correction.`
           },
           raw(
             `<label>${loc`Stress`} <input name="stress" type="number" min="0" step="1" value="${ledger ? esc(ledger.stress) : ""}" required /></label>`
@@ -52,7 +52,7 @@ export async function reviewDamageLedger(actor, options = {}) {
           { text: "note", label: loc`GC review note`, maxlength: 500, required: true },
           {
             check: "confirmed",
-            label: loc`I checked both totals; this does not heal or remove conditions automatically`
+            label: loc`Totals checked (no automatic healing or condition removal)`
           }
         ]
       })
@@ -118,7 +118,7 @@ export async function applyAccumulatedDamage(actor, options = {}) {
         fields: [
           { number: "newDamage", label: loc`New damage amount`, min: 0, step: 1, required: true },
           {
-            note: loc`Logged stress ${expected.ledger.stress}; subdual ${expected.ledger.subdual}. Record one GC-confirmed event. Choose whether the amount is final or still needs the prepared defenses below.`
+            note: loc`Logged stress ${expected.ledger.stress}; subdual ${expected.ledger.subdual}. Record one event. Choose whether the amount is final or still needs the prepared defenses below.`
           },
           { text: "source", label: loc`Unique source reference`, maxlength: 300, required: true },
           {
@@ -127,11 +127,21 @@ export async function applyAccumulatedDamage(actor, options = {}) {
           raw(
             `<label>${loc`Type`} <select name="kind"><option value="stress">${loc`Stress`}</option><option value="subdual">${loc`Subdual`}</option></select></label>`
           ),
-          raw(
-            `<label>${loc`Damage calculation`} <select name="damageMode"><option value="net">${loc`Final damage after all defenses`}</option><option value="stressBeforeResistance">${loc`Stress before campaign modifiers and prepared resistance`}</option><option value="fireStressBeforeDefenses">${loc`Fire stress before campaign modifiers, Firefighter Training and resistance`}</option><option value="subdualBeforeDefenses">${loc`Subdual before listed DR and resistance`}</option></select></label>`
-          ),
           {
-            note: loc`Stress resistance: ${resistanceLabel}, subtracted for you. Enter stress damage (not fire damage) before resistance. Fire-stress mode also halves it for Firefighter Training. Final-damage mode takes the amount as it stands. DR never reduces stress.`
+            select: "damageMode",
+            label: loc`Damage calculation`,
+            options: [
+              ["net", loc`Final damage after all defenses`],
+              ["stressBeforeResistance", loc`Stress before campaign modifiers and prepared resistance`],
+              [
+                "fireStressBeforeDefenses",
+                loc`Fire stress before campaign modifiers, Firefighter Training and resistance`
+              ],
+              ["subdualBeforeDefenses", loc`Subdual before listed DR and resistance`]
+            ]
+          },
+          {
+            note: loc`Stress resistance: ${resistanceLabel}, taken off for you. Enter stress (not fire) damage before it; fire-stress mode halves it for Firefighter Training. DR never cuts stress.`
           },
           raw(`<fieldset><legend>`),
           raw(loc`Subdual defense calculation`),
@@ -149,15 +159,10 @@ export async function applyAccumulatedDamage(actor, options = {}) {
           { number: "armorPiercing", label: loc`Armor-piercing points`, min: 0, step: 1, value: 0 },
           { check: "armorPiercingAll", label: loc`This damage has AP(all)` },
           {
-            note: loc`AP reduces the listed DR before it becomes twice as effective. DR stopping the hit still causes 1 subdual bruising damage; prepared subdual resistance applies afterward. Use final damage when a special rule changes these defenses or accompanying effects.`
+            note: loc`AP cuts the listed DR before it doubles. DR that stops the hit still deals 1 subdual bruise; prepared subdual resistance applies after.`
           },
           raw(`</fieldset>`),
           { check: "criticalHit", label: loc`This event came from a critical hit` },
-          {
-            check: "confirmed",
-            label: loc`The GC confirmed this event, damage calculation and any separately adjudicated defenses`,
-            agreed: true
-          },
           {
             note: loc`Each required save is retained for separate resolution, in order. This records damage, without rolling saves or applying conditions, level loss or recovery.`
           }
@@ -166,7 +171,6 @@ export async function applyAccumulatedDamage(actor, options = {}) {
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) return null;
   return queueResources([actor], async () => {
     if (!owned(actor)) throw new Error(loc`Ownership changed before damage was logged.`);
     const id = foundry.utils.randomID(),

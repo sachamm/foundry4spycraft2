@@ -53,8 +53,6 @@ test("invisibility is lost at exactly 25 percent visible material or strictly mo
 test("strict declarations require distinct actor identities, supported grades, booleans and finite measurements", () => {
   for (const patch of [
     { declared: "true" },
-    { confirmed: "true" },
-    { confirmed: false },
     { actorUuid: "Item.ghost" },
     { opponentActorUuid: "Actor.ghost" },
     { actorName: "" },

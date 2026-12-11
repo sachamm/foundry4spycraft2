@@ -1,5 +1,6 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const MANEUVER_SKILLS = ["acrobatics", "athletics", "drive", "survival", "tactics"];
 export function oneHandManeuverSource(system) {
   return system.activeFeatNames?.includes("One Hand on the Wheel")
@@ -14,13 +15,7 @@ export function oneHandManeuverPlan(
   system,
   key,
   check,
-  {
-    wheelFreeManeuver = false,
-    wheelFreeActionConfirmed = false,
-    maneuverCombat = null,
-    timingReduction = "auto",
-    tenSecondSolution = false
-  } = {}
+  { wheelFreeManeuver = false, maneuverCombat = null, timingReduction = "auto", tenSecondSolution = false } = {}
 ) {
   const reject = blockedReason => ({
     selected: wheelFreeManeuver === true,
@@ -37,8 +32,6 @@ export function oneHandManeuverPlan(
     return reject(loc`An active One Hand on the Wheel feat and Chase feat allowance are required.`);
   if (check.id !== "maneuver" || !MANEUVER_SKILLS.includes(key))
     return reject(loc`One Hand on the Wheel converts only a named Maneuver check.`);
-  if (wheelFreeActionConfirmed !== true)
-    return reject(loc`Confirm this is a legal Maneuver and a free action you may take now.`);
   if (
     maneuverCombat !== null &&
     (!validOwnCountClock(maneuverCombat) || maneuverCombat.turn !== maneuverCombat.ownTurnIndex)
@@ -85,6 +78,6 @@ export function oneHandManeuverUseProof(system, evidence, previous = null) {
     use.used > evidence.limit ||
     (previous && JSON.stringify(previous) !== JSON.stringify(use))
   )
-    throw new Error(loc`The reserved free Maneuver use changed before posting.`);
+    throw new Refusal(loc`The reserved free Maneuver use changed before posting.`);
   return structuredClone(use);
 }

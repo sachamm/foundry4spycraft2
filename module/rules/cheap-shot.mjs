@@ -8,6 +8,7 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { cheapShotPenalty } from "./cheap-shot-effects.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const CHEAP_SHOT_CHOICES = ["str", "dex", "con", "int", "wis", "cha", "speed"];
 /** p.355 Standard Attack plus a free-action trick, not a separate attack action. */
 export function cheapShotPlan(
@@ -50,11 +51,10 @@ export function cheapShotPlan(
     typeof context.targetName !== "string" ||
     !context.targetName.trim() ||
     context.targetName.length > 200 ||
-    context.confirmed !== true ||
     context.eligibleConfirmed !== true
   )
     return reject(
-      loc`Choose the opponent and one attribute or Speed before rolling; confirm a legal Standard Attack/free action and no previous successful Cheap Shot against this target this scene.`
+      loc`Choose the foe and one attribute or Speed first. Needs a legal Standard Attack and free action, and no earlier successful Cheap Shot on this target this scene.`
     );
   let flailBasics = null;
   try {
@@ -67,7 +67,7 @@ export function cheapShotPlan(
           ready.blockedReason ||
           flailBasics.weapons.some(w => !ready.weapons.some(r => r.id === w.id && r.hands === w.hands))
         )
-          throw Error(ready?.blockedReason || loc`Review the held flail and grip.`);
+          throw new Refusal(ready?.blockedReason || loc`Review the held flail and grip.`);
       }
     }
   } catch (e) {
@@ -96,7 +96,9 @@ export function cheapShotPlan(
       ...(flailBasics
         ? [loc`Flail Basics: +2 gear with this melee Cheap Shot attack while holding a reviewed readied flail (p.178).`]
         : []),
-      loc`Miss: the attacker is flat-footed. Hit: −2 to checks with the chosen attribute, or −10 ft. Speed, until the scene ends or a Fortitude save (DC 20, −2 per minute; one try a minute). One Cheap Shot per target a scene.`
+      loc`Miss: attacker flat-footed.`,
+      loc`Hit: −2 to the chosen attribute's checks or −10 ft. Speed until the scene ends or a Fort save (DC 20, −2 a minute; one try a minute).`,
+      loc`One Cheap Shot per target a scene.`
     ]
   };
 }
@@ -108,7 +110,7 @@ export function validateCheapShotProof(
   if (!proof) return;
   const item = actor.items?.get?.(proof.weaponId) ?? actor.items?.find?.(i => i.id === proof.weaponId);
   if (checkKind !== "attack" || !item || item.type !== "weapon" || (weaponUuid && item.uuid !== weaponUuid))
-    throw Error(loc`The Cheap Shot attack weapon changed.`);
+    throw new Refusal(loc`The Cheap Shot attack weapon changed.`);
   const trainedSource = ownedWeaponTraining(actor, proof, { checkKind, weaponUuid, weaponProficiency, attackContext });
   const items = readiedItemsForCheck(actor, { rerollOf, cheapShot: proof }),
     source = items.find(i => (i.id ?? i._id) === proof.weaponId) ?? item,
@@ -132,7 +134,9 @@ export function validateCheapShotProof(
       }
     );
   if (p.blocked || stable(p) !== stable(proof))
-    throw Error(loc`The Cheap Shot choice, held flail, qualified feat or Initiative Count changed before posting.`);
+    throw new Refusal(
+      loc`The Cheap Shot choice, held flail, qualified feat or Initiative Count changed before posting.`
+    );
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

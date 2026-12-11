@@ -396,13 +396,13 @@ test("a fall without a check uses qualified reductions and ordinary landing effe
   }
 });
 
-test("uncontrolled fluid falls post subdual without lethal stress, while invalid or unconfirmed events do nothing", async () => {
+test("uncontrolled fluid falls post subdual without lethal stress, while invalid events do nothing", async () => {
   const f = fixture();
   f.actor.type = "npc";
   f.actor.system = { activeFeatNames: [] };
   for (const input of [
-    { distanceFeet: 30, surface: "fluid" },
-    { distanceFeet: NaN, surface: "fluid", confirmed: true }
+    { distanceFeet: 30, surface: "rock" },
+    { distanceFeet: NaN, surface: "fluid" }
   ])
     await assert.rejects(recordUncontrolledFall(f.actor, input));
   assert.deepEqual(f.calls, []);

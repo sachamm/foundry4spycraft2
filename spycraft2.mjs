@@ -14,6 +14,7 @@ import { renderOpenSheet } from "./module/services/refresh.mjs";
 import { installUITooltipHooks } from "./module/apps/ui-tooltips.mjs";
 import { installNumberFieldHooks } from "./module/apps/number-fields.mjs";
 import { installFocusReturn } from "./module/apps/focus-return.mjs";
+import { installChatFollow } from "./module/apps/chat-follow.mjs";
 import { installSampleAgentHooks } from "./module/sample-agents.mjs";
 import { registerGCTableSetup, setupGCTables, inputRollTableClass } from "./module/gc-table-setup.mjs";
 import { registerSoundtrackSetup, setupSoundtrack } from "./module/soundtrack.mjs";
@@ -36,6 +37,7 @@ import { registerMapSettings } from "./module/apps/map.mjs";
 import { installRoundStateEffects } from "./module/apps/round-state-effects.mjs";
 import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
+import { installSkillActionMark } from "./module/apps/skill-action-mark.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
 import { installAnnouncements } from "./module/announcements.mjs";
 import { renderCheckControls, primaryCardStep } from "./module/apps/chat-controls.mjs";
@@ -100,6 +102,7 @@ import { evaluate, renderTemplate } from "./module/rules/formula.mjs";
 import { checkPrerequisites, describe } from "./module/rules/prerequisites.mjs";
 import { loc, locKey } from "./module/i18n.mjs";
 import { registerSystemHelpers } from "./module/handlebars-helpers.mjs";
+import { loadRollDialogTemplates } from "./module/rolls/dialog-templates.mjs";
 import { localizeConfig } from "./module/i18n-data.mjs";
 import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
@@ -169,6 +172,33 @@ Hooks.once("init", () => {
   installUITooltipHooks();
   installNumberFieldHooks();
   installFocusReturn();
+  installChatFollow();
+  // The agent sheet says when its agent has no token on the scene in view: a token placed or removed, or another
+  // scene opened, redraws the open sheets it concerns.
+  const redrawFor = actorId => {
+    for (const actor of game.actors ?? []) {
+      if (actor.type !== "agent" || (actorId && actor.id !== actorId)) continue;
+      if (actor.sheet?.rendered) actor.sheet.render();
+    }
+  };
+  // Space on a focused button presses it, as anywhere on the web: Foundry's pause key (also Space) is kept from
+  // firing as well, which paused the game for the table each time a keyboard GC pressed a console button.
+  globalThis.document?.body?.addEventListener?.("keydown", event => {
+    if (event.code !== "Space" || event.ctrlKey || event.altKey || event.metaKey) return;
+    const target = event.target;
+    // The same for focus resting on a card's result line or a window's body: a habitual Space there does nothing.
+    if (
+      target?.matches?.("input, textarea, select") ||
+      target?.isContentEditable ||
+      target === globalThis.document.body
+    )
+      return;
+    if (target?.closest?.(".spycraft2, .chat-message, #gc")) event.stopPropagation();
+  });
+  const onView = token => token?.parent && token.parent === globalThis.canvas?.scene;
+  Hooks.on("createToken", token => onView(token) && redrawFor(token.actorId));
+  Hooks.on("deleteToken", token => onView(token) && redrawFor(token.actorId));
+  Hooks.on("canvasReady", () => redrawFor());
   CONFIG.SPYCRAFT = SPYCRAFT;
   registerKeybindings({ openConsole: openGCConsole });
   // The token HUD lists this system's conditions only. Core entries are kept when Foundry itself reads them
@@ -284,6 +314,7 @@ Hooks.once("init", () => {
   installDramaticInitiative();
   installRoundReminders();
   installInitiativeBoost();
+  installSkillActionMark();
   installIdentitySpeaker();
   installTokenNumbers();
   installTokenMovement();
@@ -385,6 +416,10 @@ Hooks.once("init", () => {
 
   // Partials are loaded by the sheet part that uses them (PARTS.x.templates), when that sheet first renders.
   registerSystemHelpers(Handlebars);
+  // Roll dialogs drawn from templates are compiled now, so each one renders at once when it opens.
+  loadRollDialogTemplates().catch(error =>
+    console.error(loc`Field Agent's Handbook | Roll dialog templates failed to load`, error)
+  );
 });
 
 // Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs).

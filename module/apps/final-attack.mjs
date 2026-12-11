@@ -20,7 +20,7 @@ export function finalAttackOptions(input) {
   ])
     if (input[key])
       throw new Error(
-        loc`This control resolves one final Standard Attack. Resolve combined class declarations through their normal controls and GC use-count review; other actions cannot be combined.`
+        loc`This resolves one final Standard Attack. Combined class declarations use their own controls and the GC's count check; nothing else can be combined.`
       );
   return { ...standardAttackContextInput(input), attackAction: "standard", freeFinalAttack: true };
 }
@@ -52,7 +52,7 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`A claim prevents the same event from granting another extra attack, even if a chat result was deleted. Keep it consumed if the attack rolled. Release it only after confirming no attack rolled. Saved round uses and other conditions have their own review controls.`
+            note: loc`A claim stops one event granting a second extra attack, even if its chat card was deleted. Keep it if the attack rolled; release it only once sure none did.`
           },
           {
             select: "key",
@@ -69,8 +69,7 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
           raw(
             `<label>${loc`Resolution`} <select name="resolution"><option value="consumed">${loc`Keep consumed: the attack rolled`}</option><option value="unused">${loc`Release unused: no attack rolled`}</option></select></label>`
           ),
-          { text: "note", label: loc`Review note`, required: true },
-          { check: "confirmed", label: loc`The GC checked the results and confirms this resolution`, agreed: true }
+          { text: "note", label: loc`Review note`, required: true }
         ]
       })
     });
@@ -81,13 +80,8 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
   return queueResources([actor], async () => {
     if (!actor.isOwner || !game.user?.isGM || !same(actor.flags?.spycraft2?.triggeredAttacks?.[input.key], expected))
       throw new Error(loc`The extra-attack claim or permissions changed. Review it again.`);
-    if (
-      input.confirmed !== true ||
-      typeof input.note !== "string" ||
-      !input.note.trim() ||
-      !["consumed", "unused"].includes(input.resolution)
-    )
-      throw new Error(loc`Confirm the attack outcome and add a review note.`);
+    if (typeof input.note !== "string" || !input.note.trim() || !["consumed", "unused"].includes(input.resolution))
+      throw new Error(loc`Choose the attack outcome and add a review note.`);
     if (
       !expected?.id ||
       !expected.source ||

@@ -238,3 +238,101 @@ test("a press Foundry handles from the click alone is checked too, with the fiel
   await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => window.pressed)).toEqual(["ok", "ok"]);
 });
+
+test("select options with data-detail show a detail line under the select and respect data-when (B-044)", async ({
+  page
+}) => {
+  await page.setContent(`<dialog open class="spycraft2 sc2-dialog"><form><div class="spycraft2-roll-options">
+    <label>Kind <select name="kind">
+      <option value="simple" data-detail="Simple mode." selected>Simple</option>
+      <option value="extra" data-detail="Extra mode.">Extra</option>
+      <option value="plain">Plain</option>
+    </select></label>
+    <label data-when="kind=extra">Sub <select name="sub">
+      <option value="a" data-detail="Sub option A detail." selected>Sub A</option>
+      <option value="b">Sub B</option>
+    </select></label>
+  </div></form></dialog>`);
+  await page.evaluate(
+    async ([themeUrl, kitUrl]) => {
+      const { wireSelectDetails } = await import(themeUrl);
+      const { wireConditionalFields } = await import(kitUrl);
+      const dialog = document.querySelector("dialog");
+      wireSelectDetails(dialog);
+      wireConditionalFields(dialog);
+    },
+    [uiModuleUrl("module/apps/dialog-theme.mjs"), uiModuleUrl("module/apps/dialog-kit.mjs")]
+  );
+  const kindDetail = page.locator('.sc2-check-detail[data-sc2-detail-for="kind"]');
+  const subDetail = page.locator('.sc2-check-detail[data-sc2-detail-for="sub"]');
+  await expect(kindDetail).toBeVisible();
+  await expect(kindDetail).toHaveText("Simple mode.");
+  await expect(kindDetail).toHaveAttribute("aria-live", "polite");
+  await expect(page.locator('[name="kind"]')).toHaveAccessibleDescription("Simple mode.");
+  await expect(subDetail).toBeHidden();
+
+  await page.locator('[name="kind"]').selectOption("extra");
+  await expect(kindDetail).toHaveText("Extra mode.");
+  await expect(subDetail).toBeVisible();
+  await expect(subDetail).toHaveText("Sub option A detail.");
+
+  await page.locator('[name="sub"]').selectOption("b");
+  await expect(subDetail).toBeHidden();
+
+  await page.locator('[name="kind"]').selectOption("plain");
+  await expect(kindDetail).toBeHidden();
+  await expect(subDetail).toBeHidden();
+});
+
+test("wireSelectDetails and enhanceSkillDialog share one detail line for the check selector (B-044)", async ({
+  page
+}) => {
+  await page.setContent(`<dialog open class="spycraft2 sc2-dialog"><form><div class="spycraft2-roll-options">
+    <label>Check <select name="check">
+      <option value="general" data-detail="INT · roll · error range 1" selected>General</option>
+      <option value="hack" data-detail="INT · roll · error range 1–2">Hack</option>
+    </select></label>
+    <label>Attribute <select name="ability"><option value="int">INT</option></select></label>
+    <label>Method <select name="method"><option value="roll">Roll</option></select></label>
+    <footer class="form-footer"><button type="button" data-action="ok">Roll</button></footer>
+  </div></form></dialog>`);
+  await page.evaluate(
+    async ([themeUrl, skillUrl]) => {
+      const { wireSelectDetails } = await import(themeUrl);
+      const { enhanceSkillDialog } = await import(skillUrl);
+      const dialog = document.querySelector("dialog");
+      wireSelectDetails(dialog);
+      enhanceSkillDialog(null, { element: dialog }, [
+        { id: "general", attributes: ["int"] },
+        { id: "hack", attributes: ["int"] }
+      ]);
+    },
+    [uiModuleUrl("module/apps/dialog-theme.mjs"), uiModuleUrl("module/apps/skill-dialog-ux.mjs")]
+  );
+  await expect(page.locator(".sc2-check-detail")).toHaveCount(1);
+  await expect(page.locator(".sc2-check-detail")).toHaveText("INT · roll · error range 1");
+  await page.locator('[name="check"]').selectOption("hack");
+  await expect(page.locator(".sc2-check-detail")).toHaveText("INT · roll · error range 1–2");
+});
+
+test("a themed dialog opened without formDialog still hides data-when fields and relaxes their limits (#234)", async ({
+  page
+}) => {
+  await page.setContent(`<div class="application spycraft2 sc2-dialog"><form><div class="spycraft2-roll-options">
+    <label>Limit <select name="max"><option value="3" selected>Same Size</option><option value="gc">GC</option></select></label>
+    <label data-when="max=gc">Helpers <input name="gcMax" type="number" min="1" max="7" value="8" /></label>
+  </div><footer><button type="submit" data-action="ok">Roll</button></footer></form></div>`);
+  await page.evaluate(async url => {
+    const { themeSystemDialog } = await import(url);
+    const element = document.querySelector(".application");
+    themeSystemDialog({ element, position: { width: 560 }, setPosition() {} });
+    themeSystemDialog({ element, position: { width: 560 }, setPosition() {} });
+  }, uiModuleUrl("module/apps/dialog-theme.mjs"));
+  const field = page.locator('[data-when="max=gc"]');
+  await expect(field).toBeHidden();
+  expect(await page.locator('[name="gcMax"]').evaluate(input => input.hasAttribute("max"))).toBe(false);
+  expect(await page.locator("form").evaluate(form => form.checkValidity())).toBe(true);
+  await page.locator('[name="max"]').selectOption("gc");
+  await expect(field).toBeVisible();
+  expect(await page.locator('[name="gcMax"]').getAttribute("max")).toBe("7");
+});

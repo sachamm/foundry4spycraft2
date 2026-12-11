@@ -11,6 +11,7 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { resolveSkillResult } from "./checks.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { campaignSkillDC } from "./campaign-rules.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const HELPER_BASE_DC = 15;
 /** The helpers' base DC after Cakewalk or Comedy of Errors (p.406). */
@@ -44,7 +45,7 @@ export function helperLimit(check, { charismaMod = 0 } = {}) {
  */
 export function helperDC({ setDC = false, leaderResult = null } = {}) {
   if (setDC) return helperBaseDC();
-  if (!Number.isFinite(leaderResult)) throw new Error(loc`The leader's result is needed to set the helpers' DC.`);
+  if (!Number.isFinite(leaderResult)) throw new Refusal(loc`The leader's result is needed to set the helpers' DC.`);
   return campaignSkillDC(Math.max(HELPER_BASE_DC, leaderResult - 10));
 }
 
@@ -95,7 +96,7 @@ export function helperResult(check) {
  * bonus, so the tally can be redone as helpers finish.
  */
 export function applyCooperativeBonus(check, helpers, { max = null } = {}) {
-  if (check?.cooperative?.role !== "leader") throw new Error(loc`Only the leader's check takes the helpers' bonus.`);
+  if (check?.cooperative?.role !== "leader") throw new Refusal(loc`Only the leader's check takes the helpers' bonus.`);
   const previous = check.cooperative.result?.bonus ?? 0,
     baseRaw = check.rawTotal - previous;
   const outcome = cooperativeOutcome(helpers, { priorSynergy: check.cooperative.priorSynergy ?? 0, max });
@@ -149,29 +150,36 @@ export function cooperativeNotes(check) {
 /** Check a declared cooperative role against the named check; throws when it cannot stand. */
 export function validateCooperative(cooperative, { check, checkMethod = "roll", charismaMod = 0 } = {}) {
   if (!cooperative) return;
-  if (!["leader", "helper"].includes(cooperative.role)) throw new Error(loc`Choose leader or helper.`);
-  if (checkMethod !== "roll") throw new Error(loc`Nobody takes 10 or 20 in a cooperative check (p.91).`);
+  if (!["leader", "helper"].includes(cooperative.role)) throw new Refusal(loc`Choose leader or helper.`);
+  if (checkMethod !== "roll") throw new Refusal(loc`Nobody takes 10 or 20 in a cooperative check (p.91).`);
   if (
     check?.id === "grapple" &&
-    (cooperative.grappleConfirmed !== true ||
-      !["opening", "joined"].includes(cooperative.grappleMode) ||
-      ![1, 3, 7].includes(cooperative.max) ||
+    cooperative.grappleLimit === "gc" &&
+    !(Number.isInteger(cooperative.max) && cooperative.max >= 1 && cooperative.max <= 7)
+  )
+    throw new Refusal(loc`Enter the number of helpers the GC allows for this mixed-Size group, from 1 to 7.`);
+  if (
+    check?.id === "grapple" &&
+    (!["opening", "joined"].includes(cooperative.grappleMode) ||
+      !(cooperative.grappleLimit === "gc"
+        ? Number.isInteger(cooperative.max) && cooperative.max >= 1 && cooperative.max <= 7
+        : [1, 3, 7].includes(cooperative.max)) ||
       cooperative.setDC === true)
   )
-    throw Error(
-      loc`Confirm a simultaneous opening or a group already joined with the required action, positions and the Size limit. Use 1, 3 or 7 helpers and an opposed check.`
+    throw new Refusal(
+      loc`Choose a simultaneous opening or a group already joined, and the Size limit. Use 1, 3 or 7 helpers and an opposed check.`
     );
   const limit = helperLimit(check, { charismaMod });
   if (cooperative.role === "leader" && !limit.allowed)
-    throw new Error(
+    throw new Refusal(
       check?.cooperative
         ? loc`This leader's Charisma bonus allows no helpers for this check.`
         : loc`This check cannot be made as a cooperative check (Table 2.9).`
     );
   if (cooperative.role === "helper") {
-    if (!check?.cooperative) throw new Error(loc`This check cannot be made as a cooperative check (Table 2.9).`);
+    if (!check?.cooperative) throw new Refusal(loc`This check cannot be made as a cooperative check (Table 2.9).`);
     if (!Number.isFinite(cooperative.dc) || cooperative.dc < helperBaseDC())
-      throw new Error(loc`A helper needs the DC set by the leader's check, at least ${helperBaseDC()}.`);
+      throw new Refusal(loc`A helper needs the DC set by the leader's check, at least ${helperBaseDC()}.`);
   }
 }
 

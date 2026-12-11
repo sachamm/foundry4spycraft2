@@ -6,7 +6,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { opponentsFirst } from "./target-order.mjs";
 import { meleeReach } from "./map.mjs";
 import { actorOutOfFight, actorDamageFinished } from "../rules/condition-context.mjs";
-import { queueFlatFootedEnd, deliverFlatFootedEnd } from "./flat-footed-delivery.mjs";
+import { queueFlatFootedEnd, deliverFlatFootedEnd, combatTurnMark } from "./flat-footed-delivery.mjs";
 import { applyElectricalOutcome } from "./electrical-outcomes.mjs";
 /**
  * The join between an attack, its target and the target's health.
@@ -55,7 +55,13 @@ import { campaignStress } from "../rules/campaign-rules.mjs";
 import { resolvedTargetRole } from "../rules/npc-qualities.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { blastExposurePlan } from "../rules/blast-exposure.mjs";
-import { interceptedBasis, prepareCoverAttack, confirmPreparedCover, reviewCoverSaves } from "./cover-interception.mjs";
+import {
+  COVER_STOPS,
+  interceptedBasis,
+  prepareCoverAttack,
+  confirmPreparedCover,
+  reviewCoverSaves
+} from "./cover-interception.mjs";
 import {
   coveredAttackOutcome,
   validateCoverAttack,
@@ -91,7 +97,13 @@ import { COVER_GRADES } from "../rules/cover.mjs";
 import { currentInjuryEffects, currentCampaignRules } from "../rules/gc/campaign.mjs";
 import { applyShaken } from "./shaken-application.mjs";
 import { applyNpcStressDrained } from "./stress-drained.mjs";
-import { beginNpcDefenseReview, reviewNpcHitDefense } from "./gc/post-hit-defense.mjs";
+import {
+  beginNpcDefenseReview,
+  reviewNpcHitDefense,
+  reopenNpcHitDefenseDecision,
+  cancelNpcHitDefenseReopening
+} from "./gc/post-hit-defense.mjs";
+import { npcDefenseFinalizedSnapshot } from "../rules/gc/post-hit-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { damageApplicationKey } from "../rules/attack-damage-hits.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
@@ -502,10 +514,10 @@ async function resolveAttackOnce(message, options = {}) {
           { number: "defense", label: loc`Defense, if different from the target's sheet`, min: 0, step: 1 },
           raw(`<p class="hint">`),
           raw(
-            loc`Cover adds to the Defense used, and a miss that only the cover caused hits the cover (p.345). Enter a different Defense for a declared defense or another circumstance; an agent's "Incoming attack — Defense" check works that out. Spend action dice on the attack before resolving it.`
+            loc`Cover adds to Defense; a miss caused only by cover hits the cover (p.345). Enter another Defense for a declared defense. Spend dice on the attack first.`
           ),
           raw(`</p><p class="hint">`),
-          raw(loc`Resolving a miss against hidden Defense ends attack boosting.`),
+          raw(loc`Spend action dice on the attack before you resolve: after a miss no more can be added.`),
           raw(`</p>`)
         ]
       })
@@ -587,13 +599,15 @@ async function resolveAttackOnce(message, options = {}) {
         edited: input.coverEdited,
         mapValue: input.coverMap
       })
-    : game.user?.isGM && input.byHand && typeof input.byHand === "object"
+    : // A note that came with the request: on the GC's client, or on the player's when a saved request is sent again.
+      input.byHand && typeof input.byHand === "object"
       ? {
           byHand: {
             defense: input.byHand.defense === true,
             cover: input.byHand.cover === true,
             userName: String(input.byHand.userName ?? "").slice(0, 80),
             ...(Number.isSafeInteger(input.byHand.defenseValue) ? { defenseValue: input.byHand.defenseValue } : {}),
+            ...(Number.isSafeInteger(input.byHand.mapCoverGrade) ? { mapCoverGrade: input.byHand.mapCoverGrade } : {}),
             ...Object.fromEntries(
               ["coverLabel", "mapCoverLabel"]
                 .filter(key => typeof input.byHand[key] === "string")
@@ -619,37 +633,52 @@ async function resolveAttackOnce(message, options = {}) {
     ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
     // Updates merge: a later resolution without a hand-set value clears the note.
     byHand: null,
+    // Likewise the GC's one-press cover ruling: a corrected result does not keep saying the cover stopped it.
+    coverStopped: null,
     ...byHand,
     ...outcome
   };
   if (cover?.grade === 4) Object.assign(resolution, { hit: false, hits: 0 });
-  if (cover && interceptedBasis(message, attacker, resolution) && !game.user?.isGM) {
+  // A player who chose less cover than the map reads does not settle the attack alone (Sacha's ruling, 2026-12-10):
+  // the GC gets the same cover request as for a shot into cover, and allows the choice or keeps the map's.
+  const lowered =
+    !game.user?.isGM &&
+    byHand.byHand?.cover === true &&
+    Number.isSafeInteger(byHand.byHand.mapCoverGrade) &&
+    (cover?.grade ?? 0) < byHand.byHand.mapCoverGrade;
+  if (!game.user?.isGM && (lowered || (cover && interceptedBasis(message, attacker, resolution)))) {
     // The card stays as it is until the GC has ruled: say so, and let a second press wait for the first.
     if (coverAsked.has(message.id)) return refuse(loc`The GC is already ruling on the cover for this shot.`);
     coverAsked.add(message.id);
     const request = {
       id: foundry.utils.randomID(),
       state: gcAvailable() ? "waiting" : "queued",
+      // Which ruling is asked for: a request saved for an absent GC is resumed as the same question.
+      ...(lowered ? { kind: "lowered" } : {}),
       userId: game.user.id,
       input: {
         targetUuid: target?.uuid ?? "",
         defense: baseDefense,
-        cover: cover.grade,
-        coverBonus: cover.bonus,
+        cover: cover?.grade ?? 0,
+        ...(cover ? { coverBonus: cover.bonus } : {}),
         ...byHand
       },
       expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
     };
     // With no GC connected the request itself says so: no promise of a ruling then.
     if (game.users?.activeGM)
-      ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
+      ui.notifications.info(
+        lowered
+          ? loc`You chose less cover than the map shows: the GC rules on it now. The card updates when they have.`
+          : loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`
+      );
     try {
       await message.update({ "flags.spycraft2.coverRequest": request });
       if (request.state === "queued")
         return {
           cardStatus: loc`Cover review saved for the GC. The target, Defense and cover choices will be here when a GC joins.`
         };
-      const result = await askGC("resolveCoverAttack", {
+      const result = await askGC(lowered ? "resolveLoweredCover" : "resolveCoverAttack", {
         messageId: message.id,
         input: request.input
       });
@@ -664,7 +693,9 @@ async function resolveAttackOnce(message, options = {}) {
         message.flags?.spycraft2?.coverRequest?.id === request.id &&
         message.flags.spycraft2.coverRequest.state === "waiting"
       )
-        await message.update({ "flags.spycraft2.coverRequest.state": "failed" });
+        // A lowered cover the GC did not allow leaves the card ready to resolve again, with the map's cover.
+        await message.update({ "flags.spycraft2.coverRequest.state": lowered ? "cancelled" : "failed" });
+      if (lowered) return refuse(loc`${error.message} Resolve again with the cover the map shows, or ask once more.`);
       throw error;
     } finally {
       coverAsked.delete(message.id);
@@ -792,12 +823,33 @@ export async function settleAttackResolution(
     check.gcPostHitDefense?.reviewId === npcDefenseReviewId &&
     JSON.stringify(check.attackResolution) === JSON.stringify(resolution);
   if (check.resolved && !alreadySettled) return refuse(loc`This attack has already been settled.`);
-  if (!check.coverAwaiting && interceptedBasis(message, attacker, resolution))
-    return prepareCoverAttack(message, attacker, resolution, { npcDefenseReviewId });
+  if (!check.coverAwaiting && interceptedBasis(message, attacker, resolution)) {
+    const prepared = await prepareCoverAttack(message, attacker, resolution, { npcDefenseReviewId });
+    if (prepared !== COVER_STOPS) return prepared;
+    // The GC's one-press ruling: the cover stopped the shot. It settles as a miss with nothing left to review.
+    return settleAttackResolution(
+      message,
+      attacker,
+      target,
+      { ...resolution, hit: false, hits: 0, hitsCover: false, coverStopped: true },
+      { npcDefenseReviewId }
+    );
+  }
   if (!alreadySettled) {
+    const finalizedSnapshot =
+      npcDefenseReviewId && pending && !completingCover
+        ? npcDefenseFinalizedSnapshot(
+            pending,
+            check,
+            message.flavor,
+            combatTurnMark(),
+            !!(target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted"))
+          )
+        : null;
     await message.update({
       "flags.spycraft2.attackResolution": resolution,
-      ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {})
+      ...(npcDefenseReviewId ? { "flags.spycraft2.gcPostHitDefense": resolution.gcDefenseBoost } : {}),
+      ...(finalizedSnapshot ? { "flags.spycraft2.npcDefenseFinalized": finalizedSnapshot } : {})
     });
     try {
       if (!completingCover)
@@ -815,7 +867,8 @@ export async function settleAttackResolution(
           ? beforeBoost
             ? { "flags.spycraft2.gcPostHitDefense": beforeBoost }
             : { ...Object.fromEntries([deletionEntry("flags.spycraft2.gcPostHitDefense")]) }
-          : {})
+          : {}),
+        ...(finalizedSnapshot ? Object.fromEntries([deletionEntry("flags.spycraft2.npcDefenseFinalized")]) : {})
       });
       return refuse(error.message);
     }
@@ -834,13 +887,18 @@ export async function settleAttackResolution(
   if (outcome.hit && (target?.statuses?.has("flat-footed") || target?.statuses?.has("flatFooted")))
     try {
       if (target.isOwner)
-        await withUndo([target], loc`Hit ends ${tokenName(target)}'s flat-footedness`, () =>
-          setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] })
+        await withUndo(
+          [target],
+          loc`Hit ends ${tokenName(target)}'s flat-footedness`,
+          () => setConditionStatus(target, "flat-footed", false, { label: loc`Flat-footed`, aliases: ["flatFooted"] }),
+          { flatFootedEndAttackUuid: message.uuid }
         );
       else if (await queueFlatFootedEnd(message, target)) {
         if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
         else
-          globalThis.ui?.notifications?.info?.(loc`Flat-footed removal queued for the GC. It will survive a reload.`);
+          globalThis.ui?.notifications?.info?.(
+            loc`The GC's game will clear the target's flat-footed condition. This is kept across a reload.`
+          );
       }
     } catch (error) {
       globalThis.ui?.notifications?.warn?.(loc`The GC must review flat-footed removal: ${error.message}`);
@@ -883,6 +941,31 @@ registerRelay("endFlatFooted", {
   }
 });
 
+async function resolveRelayedCover({ messageId, input }) {
+  const message = game.messages.get(messageId);
+  if (!message) throw Error(loc`The original attack is unavailable.`);
+  return !!(await resolveAttack(message, input));
+}
+
+registerRelay("resolveLoweredCover", {
+  alwaysAsk: true,
+  get acceptLabel() {
+    return loc`Allow this cover`;
+  },
+  resultLabel: value =>
+    value ? loc`Cover allowed. The attack card is resolved.` : loc`Nothing changed. Continue from the attack card.`,
+  async describe({ messageId, input }, user) {
+    const check = game.messages.get(messageId)?.flags?.spycraft2;
+    const attacker = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
+    const targetUuid = input?.targetUuid ?? check?.attackContext?.targetActorUuid;
+    const target = targetUuid ? await fromUuid(targetUuid) : null;
+    const chosen = esc(String(input?.byHand?.coverLabel ?? COVER_GRADES[Number(input?.cover) || 0]));
+    const map = esc(String(input?.byHand?.mapCoverLabel ?? loc`more`));
+    return loc`${esc(user.name)} chose cover "${chosen}" where the map shows "${map}", on ${esc(attacker ? tokenName(attacker) : loc`the attacker`)}'s attack against ${esc(target ? tokenName(target) : loc`the target`)}. Allow it, or decline to keep the map's cover.`;
+  },
+  run: resolveRelayedCover
+});
+
 registerRelay("resolveCoverAttack", {
   alwaysAsk: true,
   get acceptLabel() {
@@ -899,11 +982,7 @@ registerRelay("resolveCoverAttack", {
     const target = targetUuid ? await fromUuid(targetUuid) : null;
     return loc`${esc(user.name)} asks to review cover on ${esc(attacker ? tokenName(attacker) : loc`the attacker`)}'s attack against ${esc(target ? tokenName(target) : loc`the target`)}.`;
   },
-  async run({ messageId, input }) {
-    const message = game.messages.get(messageId);
-    if (!message) throw Error(loc`The original attack is unavailable.`);
-    return !!(await resolveAttack(message, input));
-  }
+  run: resolveRelayedCover
 });
 
 /**
@@ -940,7 +1019,7 @@ export function standingAgainst(check, defense, attacker, uncovered = null) {
 export function registerQuickResolveSetting() {
   game.settings.register("spycraft2", "quickNpcResolve", {
     name: locKey`Resolve quick NPC attacks at once`,
-    hint: locKey`On: when an NPC's attack is rolled without its dialog against one targeted token, it is resolved against that token's Defense straight away. Use a normal click when you want to spend action dice on the attack first.`,
+    hint: locKey`On: quick NPC attacks against one targeted token resolve against its Defense at once. Use a normal click to spend action dice before resolving.`,
     scope: "client",
     config: true,
     type: Boolean,
@@ -1038,7 +1117,11 @@ rollPipeline.register({
       const requestId = check.coverRequest.id;
       return [
         {
-          label: user.isGM ? loc`GC: review the waiting cover contact` : loc`Cover review saved for the GC`,
+          label: user.isGM
+            ? check.coverRequest.kind === "lowered"
+              ? loc`GC: rule on the chosen cover`
+              : loc`GC: review the waiting cover contact`
+            : loc`Cover review saved for the GC`,
           key: "resolveQueuedCover",
           placement: "card",
           gcStep: user.isGM,
@@ -1055,6 +1138,21 @@ rollPipeline.register({
               await message.update(
                 Object.fromEntries([deletionEntry("flags.spycraft2.gcDeclinedSteps.attackResolutionControl")])
               );
+            // A lowered cover is the GC's to allow: resuming it asks, and a refusal hands the card back to the player.
+            if (user.isGM && current.kind === "lowered") {
+              const by = current.input?.byHand ?? {};
+              const allowed = await systemDialog.confirm({
+                window: { title: loc`Rule on the chosen cover` },
+                content: `<p>${esc(loc`${by.userName || loc`A player`} chose cover "${by.coverLabel ?? COVER_GRADES[Number(current.input?.cover) || 0]}" where the map shows "${by.mapCoverLabel ?? loc`more`}". Allow it?`)}</p>`,
+                yes: { label: loc`Allow this cover` },
+                no: { label: loc`Keep the map's cover` }
+              });
+              if (allowed === null || allowed === undefined) return null;
+              if (!allowed) {
+                await message.update({ "flags.spycraft2.coverRequest.state": "cancelled" });
+                return { cardStatus: loc`The map's cover stands. The player resolves the attack again.` };
+              }
+            }
             return resolveAttack(message, current.input ?? { ask: true });
           }
         }
@@ -1132,6 +1230,33 @@ rollPipeline.register({
         label: loc`GC: review damage hits`,
         placement: "card",
         run: () => reviewDamageHitDialog(actor, message)
+      });
+    if (
+      user?.isGM &&
+      check.gcPostHitDefense &&
+      check.npcDefenseFinalized &&
+      !check.resolved &&
+      !check.superseded &&
+      !check.coverAwaiting &&
+      !check.coverInterception &&
+      !check.criticalSuccess &&
+      !check.criticalFailure &&
+      !check.criticalDeclined &&
+      !check.manualAdjustment &&
+      !check.damageApplicationStarted
+    )
+      controls.push({
+        label: loc`GC: reopen NPC Defense decision`,
+        hint: loc`Undoes what the hit did on this attack and returns the decision to pending. Paid Defense dice stay.`,
+        placement: "card",
+        run: () => reopenNpcHitDefenseDecision(message)
+      });
+    if (user?.isGM && check.gcPostHitDefense && check.npcDefenseReopening)
+      controls.push({
+        label: loc`GC: keep the hit and stop reopening`,
+        hint: loc`Clears an unfinished reopening so damage can be rolled. Anything it already undid stays undone.`,
+        placement: "card",
+        run: () => cancelNpcHitDefenseReopening(message)
       });
     if (!check.resolved && !check.gcPostHitDefense && check.npcDefenseReroll)
       controls.push({
@@ -1260,7 +1385,7 @@ rollPipeline.register({
             ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
             : known
               ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
-              : { hint: loc`Resolving a miss against hidden Defense ends attack boosting.` }),
+              : { hint: loc`Spend action dice on the attack before you resolve: after a miss no more can be added.` }),
           placement: "card",
           // Resolving again is a correction, not the next step: it stays available but quiet.
           ...(check.attackResolution ? { emphasis: "quiet" } : known ? {} : { emphasis: "primary" }),
@@ -1456,7 +1581,7 @@ export async function reviewDamageHitDialog(actor, message) {
       window: { title: loc`Review older attack damage` },
       position: { width: 560 },
       rejectClose: false,
-      content: `<p>${loc`Count all hits that already had damage rolled, including deleted cards and unknown interrupted results. These hits stay consumed. Existing damage cards remain valid; do not reroll them.`}</p><label>${loc`Hits already rolled`} <input name="legacyUsed" type="number" min="0" max="${message.flags.spycraft2.attackResolution.hits}" step="1" required /></label>`,
+      content: `<p>${loc`Count every hit whose damage was rolled, deleted cards and interrupted results included. Those hits stay used; their damage cards stand, so don't reroll them.`}</p><label>${loc`Hits already rolled`} <input name="legacyUsed" type="number" min="0" max="${message.flags.spycraft2.attackResolution.hits}" step="1" required /></label>`,
       ok: { label: loc`Record reviewed history` }
     });
     if (input) return reviewDamageHits(actor, message, { legacyUsed: Number(input.legacyUsed) });
@@ -1584,7 +1709,8 @@ function byHandNote({ attacker, target, message, typedDefense, defenseValue, cov
       ...(coverSet
         ? {
             coverLabel: COVER_GRADES[Number(cover)],
-            mapCoverLabel: Number.isSafeInteger(seen) ? COVER_GRADES[Math.min(4, seen)] : loc`Not measured`
+            mapCoverLabel: Number.isSafeInteger(seen) ? COVER_GRADES[Math.min(4, seen)] : loc`Not measured`,
+            ...(Number.isSafeInteger(seen) ? { mapCoverGrade: Math.min(4, seen) } : {})
           }
         : {})
     }
@@ -1640,10 +1766,10 @@ hazardSaveResolvers.set("massiveDamage", async (actor, message, save, succeeded)
   const reference = `massive-${message?.id ?? foundry.utils.randomID(8)}`,
     source = loc`Massive damage: ${save.damage} in one hit`;
   if (actor.type === "agent") {
-    await rollCriticalInjury(actor, { id: reference, damage: save.damage, source, confirmed: true });
+    await rollCriticalInjury(actor, { id: reference, damage: save.damage, source });
     lines.push(loc`The critical injury is rolled on its own card.`);
   } else {
-    const plan = criticalInjuryRollPlan(actor.system, { id: reference, damage: save.damage, source, confirmed: true }),
+    const plan = criticalInjuryRollPlan(actor.system, { id: reference, damage: save.damage, source }),
       roll = await new Roll(plan.formula).evaluate(),
       result = criticalInjuryResult(plan, roll.total - plan.damage);
     rolls.push(roll);
@@ -1685,8 +1811,7 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
       const application = await applyShaken(actor, {
         id: `stress-${reference}`,
         grade,
-        source: loc`Failed stress damage save`,
-        confirmed: true
+        source: loc`Failed stress damage save`
       });
       if (!application)
         throw new Error(loc`Shaken was not logged. Review ownership and the stress event before retrying.`);
@@ -1956,20 +2081,77 @@ export async function applyDamage(message, options = {}) {
                 }
               : "",
       ok: { label: loc`Apply` },
-      content: `<div class="spycraft2-roll-options">${applied.length ? `<p class="inventory-warning">${loc`Already applied to: ${esc(applied.map(appliedLabel).join(", "))}.`}</p>` : ""}<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p><label>${loc`Target`} <select name="targetUuid"><option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>${targetOptions(
-        ordered,
-        selected,
-        actor =>
-          attack?.coverAwaiting && !coverAllowed(actor.uuid)
-            ? loc`${targetLabel(actor)} (not part of this cover review)`
-            : actor.isOwner || game.user?.isGM
-              ? targetLabel(actor)
-              : gcHere
-                ? loc`${targetLabel(actor)} (sent to the GC)`
-                : loc`${targetLabel(actor)} (needs the GC online)`,
-        actor =>
-          (!actor.isOwner && !gcHere && !game.user?.isGM) || (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
-      )}</select></label>${gcHere || game.user?.isGM ? "" : `<p class="hint">${loc`No GC is online, so damage can only go to characters you own.`}</p>`}<label>${loc`Damage`} <input type="number" name="damage" min="0" step="1" value="${startAmount}" /></label>${sharedFields(profile, kindOfAttack)}${criticalHint(crit)}<label><input type="checkbox" name="critical"${crit.critical ? " checked" : ""} /> ${loc`An activated critical hit (a special character with vitality left takes it on wounds)`}</label><label>${loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`} <input type="number" name="criticalDice" min="0" step="1" value="${crit.criticalDice}" /></label><label><input type="checkbox" name="blast"${profile.blast ? " checked" : ""} /> ${loc`The damage has a blast increment`}</label>${choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) ? `<label>${loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`} <input type="number" name="juggernaut" min="0" step="1" value="0" /></label>` : ""}<p class="hint">${game.user?.isGM || !gcHere ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.` : loc`Damage to a character you own is applied here; damage to anyone else is sent to the GC to apply. Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`}</p>${attack?.coverAwaiting ? `<p class="hint">${loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its first contact.`}</p>` : ""}</div>`
+      content: optionsMarkup({
+        fields: [
+          applied.length && {
+            note: loc`Already applied to: ${applied.map(appliedLabel).join(", ")}.`,
+            className: "inventory-warning"
+          },
+          raw(
+            `<p class="inventory-warning" data-miss-notes="${esc(JSON.stringify(missNotes))}"${missNote ? "" : " hidden"}>${esc(missNote ?? "")}</p>`
+          ),
+          {
+            select: "targetUuid",
+            label: loc`Target`,
+            optionsHtml: raw(
+              `<option value=""${selected ? "" : " selected"}>${loc`Choose a target`}</option>` +
+                targetOptions(
+                  ordered,
+                  selected,
+                  actor =>
+                    attack?.coverAwaiting && !coverAllowed(actor.uuid)
+                      ? loc`${targetLabel(actor)} (not part of this cover review)`
+                      : actor.isOwner || game.user?.isGM
+                        ? targetLabel(actor)
+                        : gcHere
+                          ? loc`${targetLabel(actor)} (sent to the GC)`
+                          : loc`${targetLabel(actor)} (needs the GC online)`,
+                  actor =>
+                    (!actor.isOwner && !gcHere && !game.user?.isGM) ||
+                    (!!attack?.coverAwaiting && !coverAllowed(actor.uuid))
+                )
+            )
+          },
+          !(gcHere || game.user?.isGM) && {
+            note: loc`No GC is online, so damage can only go to characters you own.`,
+            className: "hint"
+          },
+          { number: "damage", label: loc`Damage`, min: 0, step: 1, value: startAmount },
+          raw(sharedFields(profile, kindOfAttack)),
+          raw(criticalHint(crit)),
+          {
+            check: "critical",
+            checked: Boolean(crit.critical),
+            label: loc`An activated critical hit (a special character with vitality left takes it on wounds)`
+          },
+          {
+            number: "criticalDice",
+            label: loc`Size of the critical hit in action dice, before any discount (a standard NPC fails that many more Damage saves)`,
+            min: 0,
+            step: 1,
+            value: crit.criticalDice
+          },
+          { check: "blast", checked: Boolean(profile.blast), label: loc`The damage has a blast increment` },
+          choices.actors.some(actor => juggernautConversion(actor.system, 2) > 0) && {
+            number: "juggernaut",
+            label: loc`Lethal damage taken as subdual instead (Juggernaut, Brawler 10th: up to half of what gets past damage reduction)`,
+            min: 0,
+            step: 1,
+            value: 0
+          },
+          {
+            note:
+              game.user?.isGM || !gcHere
+                ? loc`Enter the damage before damage reduction; the target's is read from its sheet. Special damage types use their hazard rules for agents and special NPCs.`
+                : loc`Damage to your own character applies here; anyone else's goes to the GC. Enter it before DR (read from the target). Special types follow their hazard rules.`,
+            className: "hint"
+          },
+          attack?.coverAwaiting && {
+            note: loc`The protected target is limited to the reviewed damage remaining after cover. A cover critical applies only to its first contact.`,
+            className: "hint"
+          }
+        ]
+      })
     });
     if (!input) return null;
     input = { ...input, reviewType: true };
@@ -2318,8 +2500,7 @@ export async function applyDamage(message, options = {}) {
       const plan = criticalInjuryRollPlan(target.system, {
           id: `ouch-${message.id}-${target.id}`,
           damage: result.net,
-          source: loc`Critical hit: ${weapon?.name ?? loc`Damage`}`,
-          confirmed: true
+          source: loc`Critical hit: ${weapon?.name ?? loc`Damage`}`
         }),
         roll = await new Roll(plan.formula).evaluate(),
         injury = criticalInjuryResult(plan, roll.total - plan.damage);
@@ -2599,7 +2780,18 @@ export async function applyBlast(message, options = {}) {
       position: { width: 700 },
       rejectClose: false,
       ok: { label: loc`Apply to those ticked` },
-      content: `<div class="spycraft2-roll-options"><p>${caught ? loc`Distances are measured from the targeted token at Ground Zero. Blast increment ${increment} ft.` : loc`Target the one token at Ground Zero to measure from the scene, or tick each character caught and enter its distance. Blast increment ${increment} ft.`}</p><table><thead><tr><th>${loc`Character`}</th><th>${loc`Feet from Ground Zero`}</th><th>${loc`Before cover`}</th><th>${loc`Blast path`}</th></tr></thead><tbody>${rows}</tbody></table>${sharedFields(profile, attackKind)}${blastGeometryFields()}</div>`
+      content: optionsMarkup({
+        intro: caught
+          ? loc`Distances are measured from the targeted token at Ground Zero. Blast increment ${increment} ft.`
+          : loc`Target the one token at Ground Zero to measure from the scene, or tick each character caught and enter its distance. Blast increment ${increment} ft.`,
+        fields: [
+          raw(
+            `<table><thead><tr><th>${loc`Character`}</th><th>${loc`Feet from Ground Zero`}</th><th>${loc`Before cover`}</th><th>${loc`Blast path`}</th></tr></thead><tbody>${rows}</tbody></table>`
+          ),
+          raw(sharedFields(profile, attackKind)),
+          raw(blastGeometryFields())
+        ]
+      })
     });
     if (!entered) return null;
     input = {
@@ -2989,7 +3181,7 @@ rollPipeline.register({
       ? globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2?.attackContext?.calledShot
       : null;
     const assumes = called
-      ? loc`Applies the rolled damage as the card shows it: a Called Shot ignores the target's armor DR (p.355), other DR still counts, and no further boost. To change any of that, use Apply damage to a target.`
+      ? loc`Applies the damage as shown: a Called Shot ignores the target's armor DR (p.355), other DR counts, no more boosts. To change that, use Apply damage to a target.`
       : loc`Applies the rolled damage as the card shows it, with the target's armor and no further boost. To change any of that, use Apply damage to a target.`;
     if (
       targeted.length > 1 &&
@@ -3102,7 +3294,7 @@ export async function reviewTargetDamageDialog(message) {
     rejectClose: false,
     content: fieldsMarkup([
       {
-        note: loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice. Release only after verifying that no effects or dice occurred. Saved Undo evidence can be restored for a completed application.`
+        note: loc`Check the target's health, saves, conditions and reports first. Keep effects without replaying dice; release only if none happened. Saved Undo data can restore.`
       },
       raw(components ? `<ul>${components}</ul>` : ""),
       {
@@ -3120,7 +3312,7 @@ export async function reviewTargetDamageDialog(message) {
       raw(
         `<label>${loc`Decision`} <select name="decision"><option value="keep">${loc`Keep effects; restore saved Undo note`}</option><option value="release">${loc`Verified no effects or dice; allow same result again`}</option></select></label>`
       ),
-      { check: "confirmedNoEffects", label: loc`I verified that no effects or dice occurred` },
+      { check: "confirmedNoEffects", label: loc`Verified that no effects or dice occurred` },
       raw(`<label>${loc`What actually happened`} <textarea name="note" required></textarea></label>`)
     ]),
     ok: { label: loc`Record review` },

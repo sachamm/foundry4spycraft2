@@ -18,6 +18,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { specialtyAttackAction, specialtyAttackBonus } from "./specialty-attacks.mjs";
 import { unlimitedAmmunition } from "./ammunition-use.mjs";
 import { validateAnimalGrapple, animalAttackActionRefusal } from "./animal-grapple.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 /**
  * The time each sheet action takes, where the action table gives one (pp.352–353). Most sheet tools record or
@@ -179,7 +180,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: burstError,
       shots: rule.shots,
       notes: [
-        loc`Burst: 3 shots, error range +${burstError}. One shot hits; two if the result beats Defense by 5, all three by 10. A critical hit applies only the first shot to wounds (p.354).`
+        loc`Burst: 3 shots, error +${burstError}. One hits; two if the result beats Defense by 5, all three by 10. A critical puts only the first shot on wounds (p.354).`
       ]
     };
   }
@@ -221,7 +222,7 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
       error: rule.error,
       shots: chosen * rule.shotsEach,
       notes: [
-        loc`Autofire: ${chosen} ${countNoun(chosen, loc`volley`, loc`volleys`)}, ${chosen * rule.shotsEach} shots, attack –${chosen}, error range +2. One shot hits, plus one more for each 4 points the result is over Defense, up to ${chosen}. A critical hit applies only the first shot to wounds (p.353).`
+        loc`Autofire: ${chosen} ${countNoun(chosen, loc`volley`, loc`volleys`)}, ${chosen * rule.shotsEach} shots, attack –${chosen}, error +2. One hits, plus one per 4 points over Defense, up to ${chosen}. A critical puts only one shot on wounds (p.353).`
       ]
     };
   // The check's recoil penalty counts twice.
@@ -235,7 +236,9 @@ function baseFireActionPlan(facts = {}, { action = "", volleys = null, squares =
     error: rule.error,
     shots: chosen * rule.shotsEach,
     notes: [
-      loc`Strafe: ${chosen} ${countNoun(chosen, loc`adjacent square`, loc`adjacent squares`)}, ${chosen * rule.shotsEach} shots, recoil penalty doubled (${2 * recoil} in all), error range +2. One result against each target in turn, whose Defense rises by 2 for each target so far. A critical hit applies to one opponent's wounds (p.359).`
+      loc`Strafe: ${chosen} ${countNoun(chosen, loc`adjacent square`, loc`adjacent squares`)}, ${chosen * rule.shotsEach} shots, recoil doubled (${2 * recoil} in all), error +2. One result per target in turn, Defense +2 per target so far (this one included).` +
+        " " +
+        loc`A critical affects one foe's wounds (p.359).`
     ]
   };
 }
@@ -300,7 +303,7 @@ export function blastIncrementFeet(qualities = "", campaignEffects = campaignRul
   const match = String(qualities).match(/\bBLS\s*\((\d[\d,]*)\s*ft\.?/i);
   const multiplier = campaignEffects.blastIncrementMultiplier ?? 1;
   if (!Number.isFinite(multiplier) || multiplier < 1)
-    throw new Error(loc`Review the campaign's blast-increment multiplier.`);
+    throw new Refusal(loc`Review the campaign's blast-increment multiplier.`);
   return (match ? Number(match[1].replace(/,/g, "")) : 5) * multiplier;
 }
 
@@ -331,13 +334,7 @@ export function grappleAllowed(difference) {
 export function grappleOpeningContext(
   system,
   opponentSystem,
-  {
-    sizeDifference: declared,
-    grappleContextConfirmed = false,
-    otherGrapplers = 0,
-    heldOpponents = 0,
-    secondOpponentBenefit = false
-  } = {}
+  { sizeDifference: declared, otherGrapplers = 0, heldOpponents = 0, secondOpponentBenefit = false } = {}
 ) {
   validateAnimalGrapple(system, { heldOpponents });
   const knownSize = source => {
@@ -349,12 +346,10 @@ export function grappleOpeningContext(
     otherSize = knownSize(opponentSystem);
   const recorded = !!(size && otherSize);
   const difference = recorded ? sizeDifference(size, otherSize) : declared;
-  if (grappleContextConfirmed !== true)
-    throw new Error(loc`Confirm adjacency and the current participants' Sizes before starting a grapple.`);
   if (!Number.isSafeInteger(difference) || Math.abs(difference) >= SIZES.length)
-    throw new Error(loc`Record a valid Size difference for the grapple participants.`);
+    throw new Refusal(loc`Record a valid Size difference for the grapple participants.`);
   if (!grappleAllowed(difference))
-    throw new Error(loc`The target is more than one Size category larger; this opening grapple is not allowed.`);
+    throw new Refusal(loc`The target is more than one Size category larger; this opening grapple is not allowed.`);
   if (
     !Number.isSafeInteger(heldOpponents) ||
     heldOpponents < 0 ||
@@ -363,14 +358,14 @@ export function grappleOpeningContext(
     (heldOpponents === 1 && secondOpponentBenefit !== true) ||
     (secondOpponentBenefit === true && heldOpponents !== 1)
   )
-    throw new Error(
+    throw new Refusal(
       loc`A new hold requires no held opponent, or exactly one held (not pinned) opponent and the earned second-opponent benefit; never a third target.`
     );
   const limit = grapplerLimit(-difference);
   if (!Number.isSafeInteger(otherGrapplers) || otherGrapplers < 0)
-    throw new Error(loc`Enter the number of other characters grappling this target.`);
+    throw new Refusal(loc`Enter the number of other characters grappling this target.`);
   if (otherGrapplers + 1 > limit)
-    throw new Error(loc`This target already has the maximum ${limit} grapplers for the acting character's Size.`);
+    throw new Refusal(loc`This target already has the maximum ${limit} grapplers for the acting character's Size.`);
   return {
     difference,
     size,
@@ -385,7 +380,7 @@ export function grappleOpeningContext(
 /** The most characters who may grapple one target, by the target's Size relative to theirs (p.357). */
 export function grapplerLimit(targetDifference) {
   if (!Number.isSafeInteger(targetDifference))
-    throw new Error(loc`Record a whole Size difference for the grappler limit.`);
+    throw new Refusal(loc`Record a whole Size difference for the grappler limit.`);
   const d = targetDifference;
   return d < 0 ? 2 : d === 0 ? 4 : d === 1 ? 8 : 0;
 }
@@ -424,7 +419,7 @@ export const GRAPPLE_BENEFIT_CONDITIONS = {
 export function grappleBenefitChanges(benefits = []) {
   const changes = [];
   for (const id of benefits) {
-    if (!GRAPPLE_BENEFITS.some(benefit => benefit.id === id)) throw new Error(loc`Choose a listed grapple benefit.`);
+    if (!GRAPPLE_BENEFITS.some(benefit => benefit.id === id)) throw new Refusal(loc`Choose a listed grapple benefit.`);
     for (const side of ["winner", "loser"]) {
       const effect = GRAPPLE_BENEFIT_CONDITIONS[id]?.[side];
       for (const condition of effect?.remove ?? []) changes.push({ side, id: condition, active: false });
@@ -443,8 +438,7 @@ export function grappleBenefitEligibility(
     loserStatuses = [],
     winnerUuid = "winner",
     loserUuid = "loser",
-    recipients = [],
-    recipientsConfirmed = false
+    recipients = []
   } = {}
 ) {
   validateAnimalGrapple(winnerSystem, { benefits });
@@ -460,13 +454,11 @@ export function grappleBenefitEligibility(
       participants.set(recipient.uuid, new Set(recipient.statuses ?? []));
   }
   for (const [index, id] of benefits.entries()) {
-    if (!GRAPPLE_BENEFITS.some(b => b.id === id)) throw Error(loc`Choose a listed grapple benefit.`);
+    if (!GRAPPLE_BENEFITS.some(b => b.id === id)) throw new Refusal(loc`Choose a listed grapple benefit.`);
     const recipient = recipients[index],
       assisted = recipient?.uuid && recipient.uuid !== winnerUuid;
-    if (assisted && (!["breakPin", "escape"].includes(id) || recipientsConfirmed !== true))
-      throw Error(
-        loc`Only Break Pin or Escape Hold may help another participant. Confirm the recipient belongs to this grapple.`
-      );
+    if (assisted && !["breakPin", "escape"].includes(id))
+      throw new Refusal(loc`Only Break Pin or Escape Hold may help another participant.`);
     const freed = assisted ? participants.get(recipient.uuid) : winner,
       held = loser.has("held") || loser.has("pinned"),
       pinned = loser.has("pinned");
@@ -476,7 +468,7 @@ export function grappleBenefitEligibility(
       (id === "useWeapon" && !pinned) ||
       (["injure", "pin", "mute", "sprawl", "throw"].includes(id) && !held)
     )
-      throw Error(
+      throw new Refusal(
         loc`This benefit needs a held or pinned participant in the chosen order. Review the current grapple.`
       );
     result.push({ heldTarget: held, pinnedTarget: pinned, ...(assisted ? { recipientUuid: recipient.uuid } : {}) });
@@ -527,7 +519,7 @@ export function grappleOutcome({
   opponentCriticalFailure = false
 } = {}) {
   if (!Number.isFinite(total) || !Number.isFinite(opponentTotal))
-    throw new Error(loc`Both Athletics results are needed to settle a grapple.`);
+    throw new Refusal(loc`Both Athletics results are needed to settle a grapple.`);
   // A critical failure loses the check whatever the totals.
   const winner =
     criticalFailure && !opponentCriticalFailure

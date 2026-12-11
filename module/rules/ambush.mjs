@@ -1,5 +1,6 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** User ruling: Supremacy reduces the standard slow ambush from ten minutes to one.
  * Tactics/Ambush p.168, Ambush feats p.193. Outcome rewards remain subject to successful opposition. */
 export function ambushCheckPlan(system, key, check, { ambushPreparation = "slow", ambushRole = "" } = {}) {
@@ -12,9 +13,10 @@ export function ambushCheckPlan(system, key, check, { ambushPreparation = "slow"
       timeChoices: [],
       notes: []
     };
-  if (!["quick", "slow"].includes(ambushPreparation)) throw new Error(loc`Choose a quick or slow Ambush preparation.`);
+  if (!["quick", "slow"].includes(ambushPreparation))
+    throw new Refusal(loc`Choose a quick or slow Ambush preparation.`);
   if (!["", "leader", "helper"].includes(ambushRole))
-    throw new Error(loc`Choose leader, helper or an unspecified role for this Ambush.`);
+    throw new Refusal(loc`Choose leader, helper or an unspecified role for this Ambush.`);
   const feats = new Set(system.activeFeatNames ?? []),
     quick = ambushPreparation === "quick",
     mastery = feats.has("Ambush Mastery"),
@@ -60,7 +62,7 @@ export function ambushCheckPlan(system, key, check, { ambushPreparation = "slow"
             ]
           : [],
     notes: [
-      loc`${quick ? loc`Quick` : loc`Slow`} Ambush: normal preparation ${quick ? loc`1 minute` : loc`10 minutes`}${quick ? loc`; base error range +2` : ""}. With success, leader/helpers gain one standard half-action surprise round, +${quick ? 2 : 5} Initiative and ${quick ? 1 : 2}d6 sneak attack damage during that surprise round; adjudicate opposition and rewards at the table (p.168).`,
+      loc`${quick ? loc`Quick` : loc`Slow`} Ambush: preparation ${quick ? loc`1 minute` : loc`10 minutes`}${quick ? loc`; base error range +2` : ""}. On success, leader and helpers get a half-action surprise round with +${quick ? 2 : 5} Initiative and ${quick ? 1 : 2}d6 sneak damage (p.168).`,
       ...(crossCheckGranted ? [loc`Ambush Basics grants Cross-Check for this declared leader/helper (p.193).`] : []),
       ...(mastery
         ? [

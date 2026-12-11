@@ -29,8 +29,7 @@ registerActorPrompts({
           raw(esc(JSON.stringify(actor.system.resourceUses?.[id]) ?? "missing")),
           raw(`</pre></details>`),
           { number: "used", label: loc`Uses already spent`, min: 0, step: 1, required: true },
-          { text: "reason", label: loc`Reason / source of corrected history`, required: true },
-          { check: "confirmed", label: loc`This is the GC-confirmed count for the current period`, agreed: true }
+          { text: "reason", label: loc`Reason / source of corrected history`, required: true }
         ]
       })
     }),
@@ -47,9 +46,6 @@ registerActorPrompts({
             spec.manualScope && !spec.scopeKey
               ? `<label>${esc(spec.manualScope)} <input name="scope" maxlength="200" required /></label>`
               : ""
-          ),
-          raw(
-            `<label><input data-sc2-agreed name="confirmed" type="checkbox" required /> ${loc`The GC confirms this use and its circumstances were resolved`}</label>`
           ),
           raw(
             actor.type === "npc"
@@ -90,10 +86,8 @@ registerActorPrompts({
       content: `<div class="spycraft2-roll-options"><p>${loc`${round.perRound} per round: take the action below as a ${round.cost} action. Resolve the action itself normally at the table.`}</p><label>${loc`Action`} <select name="action">${round.actions
         .map(a => `<option value="${esc(a)}">${esc(a)}</option>`)
         .join("")}</select></label>${
-        round.advantage
-          ? `<label><input data-sc2-agreed type="checkbox" name="advantageConfirmed" /> ${loc`The GC confirms your side has a 2-to-1 or greater advantage`}</label>`
-          : ""
-      }<label>${loc`Target and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`GC confirms this action is otherwise legal now`}</label></div>`
+        round.advantage ? `<p>${loc`Needs your side to outnumber the opposition 2 to 1 or more.`}</p>` : ""
+      }<label>${loc`Target and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label></div>`
     }),
   "abilities.useFeatFreeAction2": (actor, { source, esc }) =>
     systemDialog.input({
@@ -101,24 +95,26 @@ registerActorPrompts({
       rejectClose: false,
       content: optionsMarkup({
         fields: [
-          raw(
-            `<p>${source === "quickDraw" ? loc`Twice per round, take Draw Weapon, Holster Weapon, Pick Up Weapon or Reload as a free action. Each action retains its ordinary limits (one two-handed weapon or two one-handed weapons for Draw/Holster/Pick Up; normal Reload amount).` + (actor.system.knifeBasics?.active ? loc` Knife Basics already makes drawing a knife a free action: do not spend a Quick Draw use to draw a knife.` : "") : loc`Once per round, take one additional non-attack half action as a free action; session uses equal starting action dice.`}</p>`
-          ),
+          {
+            note:
+              source === "quickDraw"
+                ? loc`Twice a round, Draw, Holster, Pick Up or Reload a weapon as a free action, each with its usual limits (one two-handed or two one-handed weapons).` +
+                  (actor.system.knifeBasics?.active
+                    ? loc` Knife Basics already makes drawing a knife a free action: do not spend a Quick Draw use to draw a knife.`
+                    : "")
+                : loc`Once per round, take one additional non-attack half action as a free action; session uses equal starting action dice.`
+          },
           raw(
             source === "quickDraw"
               ? `<label>${loc`Action`} <select name="action">${Object.entries(QUICK_DRAW_ACTIONS)
                   .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
                   .join("")}</select></label>`
-              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input data-sc2-agreed type="checkbox" name="purelyMentalConfirmed" /> ${loc`GC confirms this is purely mental`}</label>`
+              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input type="checkbox" name="purelyMentalConfirmed" data-sc2-choice /> ${loc`This action is purely mental`}</label>`
           ),
           raw(
             `<label>${loc`Action, weapons and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label>`
           ),
-          {
-            check: "confirmed",
-            label: loc`GC confirms this action is otherwise legal now; resolve its checks, movement, gear and ammunition changes at the table`,
-            agreed: true
-          }
+          { note: loc`Resolve the action's checks, movement, gear and ammunition at the table.` }
         ]
       })
     }),
@@ -161,19 +157,28 @@ registerActorPrompts({
         fields: [
           {
             note: raw(
-              loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} ${countNoun(source.count, loc`feat`, loc`feats`)} in acquisition order, until this mission ends. All prerequisites apply. A prior temporary selection can qualify a later temporary selection; it cannot qualify permanent feats or expert classes.`
+              loc`Choose ${source.count} temporary ${esc(CONFIG.SPYCRAFT.featTrees[source.tree] ?? source.tree)} ${countNoun(source.count, loc`feat`, loc`feats`)} in order until the mission ends. Prerequisites apply; a temporary pick can qualify a later one, not permanent feats or classes.`
             )
           },
-          raw(
-            Array.from(
-              { length: source.count },
-              (_, i) =>
-                `<label>${loc`Feat ${i + 1}`} <select name="feat${i}"><option value="">${loc`Choose a feat`}</option>${choices.map(f => `<option value="${esc(f._id)}">${esc(f.name)}</option>`).join("")}</select></label>${source.tree === "basicCombat" ? `<label>${loc`Choice for selection ${i + 1}: Weapon Focus proficiency or Armor Basics/Mastery type`} <select name="choice${i}"><option value="">${loc`Choose only if required by this feat`}</option><optgroup label="Armor type"><option value="P">${loc`Partial`}</option><option value="M">${loc`Moderate`}</option><option value="F">${loc`Full`}</option></optgroup><optgroup label="Weapon Focus proficiency">${proficiencies}</optgroup></select></label>` : ""}`
-            ).join("")
-          ),
+          ...Array.from({ length: source.count }, (_, i) => [
+            {
+              select: `feat${i}`,
+              label: loc`Feat ${i + 1}`,
+              blank: loc`Choose a feat`,
+              options: choices.map(f => [f._id, f.name])
+            },
+            source.tree === "basicCombat" && {
+              select: `choice${i}`,
+              label: loc`Choice for selection ${i + 1}: Weapon Focus proficiency or Armor Basics/Mastery type`,
+              blank: loc`Choose only if required by this feat`,
+              optionsHtml: raw(
+                `<optgroup label="Armor type"><option value="P">${loc`Partial`}</option><option value="M">${loc`Moderate`}</option><option value="F">${loc`Full`}</option></optgroup><optgroup label="Weapon Focus proficiency">${proficiencies}</optgroup>`
+              )
+            }
+          ]).flat(),
           {
             check: "intelPhaseConfirmed",
-            label: loc`I choose these during the current mission’s Intel Phase`,
+            label: loc`Chosen during the current mission’s Intel Phase`,
             required: true
           }
         ]
@@ -186,16 +191,39 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Choose two focuses or fortes in order. A forte must name a subdivision of a focus already possessed, including an earlier choice. Profession names and forte subdivisions require the GC’s ordinary approval. These choices expire with this feat.`
+            note: loc`Pick two focuses or fortes in order; a forte subdivides a focus you have (earlier picks count). The GC approves Professions and fortes. Both end with the feat.`
           },
-          raw(
-            [0, 1]
-              .map(i => {
-                const row = existing[i] ?? {};
-                return `<fieldset><legend>${loc`Choice ${i + 1}`}</legend><label>${loc`Type`} <select name="kind${i}"><option value="focus"${selected(row.kind, "focus")}>${loc`Focus`}</option><option value="forte"${selected(row.kind, "forte")}>${loc`Forte`}</option></select></label><label>${loc`Skill`} <select name="skill${i}">${groups.map(key => `<option value="${key}"${selected(row.skill, key)}>${esc(CONFIG.SPYCRAFT.skills[key].name)}</option>`).join("")}</select></label><label>${loc`Focus`} <input name="focus${i}" type="text" list="temporary-focus-names" value="${esc(row.focus ?? "")}" /></label><label>${loc`Forte subdivision (forte only)`} <input name="forte${i}" type="text" value="${esc(row.forte ?? "")}" /></label></fieldset>`;
-              })
-              .join("")
-          ),
+          ...[0, 1].map(i => {
+            const row = existing[i] ?? {};
+            return {
+              fieldset: loc`Choice ${i + 1}`,
+              fields: [
+                {
+                  select: `kind${i}`,
+                  label: loc`Type`,
+                  selected: row.kind,
+                  options: [
+                    ["focus", loc`Focus`],
+                    ["forte", loc`Forte`]
+                  ]
+                },
+                {
+                  select: `skill${i}`,
+                  label: loc`Skill`,
+                  selected: row.skill,
+                  options: groups.map(key => [key, CONFIG.SPYCRAFT.skills[key].name])
+                },
+                raw(
+                  `<label>${loc`Focus`} <input name="focus${i}" type="text" list="temporary-focus-names" value="${esc(row.focus ?? "")}" /></label>`
+                ),
+                {
+                  text: `forte${i}`,
+                  label: loc`Forte subdivision (forte only)`,
+                  value: row.forte ?? ""
+                }
+              ]
+            };
+          }),
           raw(`<datalist id="temporary-focus-names">`),
           raw(
             Object.values(CONFIG.SPYCRAFT.focuses)
@@ -214,7 +242,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Gain two temporary Advanced Skill feats in acquisition order until this mission ends. All prerequisites apply; level-one-only feats remain unavailable at Scientist 10+. Repeatable self-grants follow each feat’s own restrictions.`
+            note: loc`Gain two Advanced Skill feats in order until the mission ends. Prerequisites apply; no level-1-only feats at Scientist 10+; repeatable ones keep their limits.`
           },
           raw(
             [0, 1]
@@ -226,7 +254,7 @@ registerActorPrompts({
           ),
           {
             check: "freeActionConfirmed",
-            label: loc`I spend the required free action (during my initiative if in combat)`,
+            label: loc`Spend free action (during your initiative in combat)`,
             required: true
           }
         ]
@@ -254,7 +282,7 @@ registerActorPrompts({
           },
           {
             check: "freeActionConfirmed",
-            label: loc`I spend the required free action (during my initiative if in combat)`,
+            label: loc`Spend free action (during your initiative in combat)`,
             required: true
           }
         ]
@@ -267,12 +295,13 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Add your starting action-die count (${actor.system.actionDice.max}) to one attribute for up to ten rounds, then be exhausted for twice as long (ending in the same Count counts as one round). Exhausted again means unconscious.`
+            note: loc`Add your starting action dice (${actor.system.actionDice.max}) to one attribute for up to 10 rounds, then be exhausted twice as long (same Count: 1 round). Exhausted again: unconscious.`
           },
           raw(
             `<label>${loc`Attribute`} <select name="ability"><option value="dex">${loc`Dexterity`}</option><option value="int">${loc`Intelligence`}</option><option value="wis">${loc`Wisdom`}</option></select></label>`
           ),
-          { check: "confirmed", label: loc`I activate Mental Leap now (during my initiative if in combat)` }
+          { check: "confirmed", label: loc`Activate Mental Leap now` },
+          { note: loc`Must be activated on your initiative if in combat.`, className: "hint" }
         ]
       })
     }),
@@ -296,11 +325,11 @@ registerActorPrompts({
           },
           {
             check: "freeActionConfirmed",
-            label: loc`I end this effect as a free action during my initiative (if in combat)`,
+            label: loc`End Mental Leap as a free action`,
             required: true
           },
           {
-            note: loc`At least one active round counts, even if you end it during its activation initiative. Exhaustion follows immediately for twice the active rounds.`
+            note: loc`Must be ended on your initiative if in combat. At least one active round counts; exhaustion follows for twice the active rounds.`
           }
         ]
       })
@@ -311,26 +340,21 @@ registerActorPrompts({
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Record one event after the GC resolves defenses and determines final wound loss. This subtracts that wound loss and grants at most one bonus die for an eligible event, within the session limit. It does not resolve damage defenses, critical injuries or death.`
+          note: loc`Record one event after the GC settles defenses and final wound loss: it removes that loss and grants at most one bonus die, within the session limit.`
         },
         { text: "eventRef", label: loc`Unique attack/fall/damage-event reference`, required: true },
         { number: "loss", label: loc`Final wound loss`, min: 1, step: 1, value: 1 },
         raw(
           `<label>${loc`Cause`} <select name="cause"><option value="attack">${loc`Attack`}</option><option value="fall">${loc`Falling damage`}</option><option value="explosion">${loc`Explosive damage`}</option><option value="other">${loc`Other wound loss`}</option></select></label>`
         ),
-        { check: "opponentAttack", label: loc`Attack: made by an opponent` },
-        {
-          check: "confirmed",
-          label: loc`The GC confirms this single event and final wound loss have not already been applied`,
-          agreed: true
-        }
+        { check: "opponentAttack", label: loc`Attack: made by an opponent` }
       ])
     }),
   "abilities.useStrut": actor =>
     systemDialog.input({
       window: { title: loc`Strut — next half action` },
       rejectClose: false,
-      content: `<p>${loc`Gain one default-type bonus action die, improved by Fortune Favors the Bold if applicable. Unspent dice expire at combat end, without award XP.`}</p><label><input data-sc2-agreed type="checkbox" name="nextHalfActionConfirmed" /> ${loc`The GC confirms that my next half action after this attack was spent posturing`}</label>`
+      content: `<p>${loc`Gain one default-type bonus action die, improved by Fortune Favors the Bold if applicable. Unspent dice expire at combat end, without award XP.`}</p><p>${loc`Use this once your next half action after the attack was spent posturing.`}</p>`
     }),
   "abilities.activateMasterPlan": (actor, { initial }) =>
     systemDialog.input({
@@ -338,9 +362,8 @@ registerActorPrompts({
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Gain ${initial.units} bonus d${initial.die} ${countNoun(initial.units, loc`action die`, loc`action dice`)} as a free action, once per mission. Unused dice expire at the end of this scene. Current Intelligence modifier ${initial.intelligenceModifier} is frozen when granted.`
-        },
-        { check: "freeActionConfirmed", label: loc`The GC confirms this free action may be taken now`, agreed: true }
+          note: loc`Gain ${initial.units} bonus d${initial.die} ${countNoun(initial.units, loc`action die`, loc`action dice`)} as a free action, once a mission. Unused dice expire at the scene's end. Your Intelligence modifier (${initial.intelligenceModifier}) is fixed when granted.`
+        }
       ])
     }),
   "abilities.summonClassAssistants": (actor, { source, esc }) =>
@@ -351,7 +374,7 @@ registerActorPrompts({
         fields: [
           {
             note: raw(
-              loc`Summon ${actor.system.actionDice.max} Tier II ${esc(source.template)} assistants until the end of the following scene. This records the group; the GC supplies its NPCs and adjudicates their help. No action die is spent.`
+              loc`Summon ${actor.system.actionDice.max} Tier II ${esc(source.template)} assistants until the end of the next scene. This records the group; the GC supplies the NPCs and rules their help. No die is spent.`
             )
           },
           raw(`<label>${loc`Current city`} <input name="city" type="text" /></label>`),
@@ -361,7 +384,6 @@ registerActorPrompts({
             check: "nonCombatConfirmed",
             label: loc`The requested help is non-combat work within their skills/equipment`
           },
-          { check: "gcHelpApproved", label: loc`The GC approved this assistance`, agreed: true },
           raw(
             source.kitGrade
               ? `<p>${loc`For required-kit skill checks while helping, these standard NPCs are assumed to possess one appropriate grade I kit.`}</p>`
@@ -377,15 +399,25 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           { note: loc`The entire group leaves when any one member meets a stated withdrawal condition.` },
-          raw(
-            `<label>${loc`Condition`} <select name="event"><option value="failedMorale">${loc`Failed Morale check`}</option><option value="criticalInjury">${loc`Critical injury`}</option>${police ? `<option value="vitalityLoss">${loc`Lost more than half maximum vitality (rounded down)`}</option><option value="woundLoss">${loc`Lost at least one wound point`}</option>` : `<option value="failedDamageSave">${loc`Failed Damage save`}</option>`}</select></label>`
-          ),
+          {
+            select: "event",
+            label: loc`Condition`,
+            options: [
+              ["failedMorale", loc`Failed Morale check`],
+              ["criticalInjury", loc`Critical injury`],
+              ...(police
+                ? [
+                    ["vitalityLoss", loc`Lost more than half maximum vitality (rounded down)`],
+                    ["woundLoss", loc`Lost at least one wound point`]
+                  ]
+                : [["failedDamageSave", loc`Failed Damage save`]])
+            ]
+          },
           raw(
             police
               ? `<label>${loc`Officer maximum vitality`} <input name="maxVitality" type="number" min="1" step="1" value="1" /></label><label>${loc`Total vitality lost by that officer`} <input name="vitalityLost" type="number" min="0" step="1" value="0" /></label><label>${loc`Wounds lost by that officer`} <input name="woundsLost" type="number" min="0" step="1" value="0" /></label>`
               : ""
-          ),
-          { check: "confirmed", label: loc`The GC confirmed at least one member met this condition`, agreed: true }
+          )
         ]
       })
     }),
@@ -397,7 +429,7 @@ registerActorPrompts({
         fields: [
           {
             note: raw(
-              loc`Before this skill check, spend current-level points only in ${esc(CONFIG.SPYCRAFT.skills[key].name)}. Class/cross-class costs, discounts, linked ranks and rank limits apply normally. Training costs one point per rank. Allocated ranks remain purchased even if the following check is cancelled.`
+              loc`Before this check, spend this level's points in ${esc(CONFIG.SPYCRAFT.skills[key].name)} only, at normal costs and limits (Training 1 per rank). Ranks bought stay if the check is cancelled.`
             )
           },
           raw(
@@ -413,7 +445,7 @@ registerActorPrompts({
           ),
           {
             check: "freeActionConfirmed",
-            label: loc`I spend the free action before this skill check (during my initiative if in combat)`,
+            label: loc`Spend free action before this check`,
             required: true
           }
         ]
@@ -426,7 +458,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`As a full action, gain one unpossessed non-virtual Basic Skill feat until this session ends. Uses per mission equal your number of eligible Advanced Skill feats; granted Basic Skill feats do not increase this limit.`
+            note: loc`Full action: gain a non-virtual Basic Skill feat you lack until the session ends. Uses a mission: your eligible Advanced Skill feats (not granted ones).`
           },
           {
             select: "featId",
@@ -435,7 +467,7 @@ registerActorPrompts({
           },
           {
             check: "fullActionConfirmed",
-            label: loc`I spend the required full action (during my initiative if in combat)`,
+            label: loc`Spend full action (during your initiative in combat)`,
             required: true
           }
         ]
@@ -448,14 +480,14 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Gain one temporary Basic Skill feat until this mission ends. Choose a feat you do not already possess. It supplies no permanent feat slot or permanent prerequisite qualification.`
+            note: loc`Gain a Basic Skill feat you lack until the mission ends. It gives no permanent feat slot and meets no permanent prerequisite.`
           },
           {
             select: "featId",
             label: loc`Feat`,
             optionsHtml: raw(choices.map(i => `<option value="${esc(i._id)}">${esc(i.name)}</option>`).join(""))
           },
-          { check: "freeActionConfirmed", label: loc`I spend the required free action`, required: true }
+          { check: "freeActionConfirmed", label: loc`Spend the required free action`, required: true }
         ]
       })
     }),

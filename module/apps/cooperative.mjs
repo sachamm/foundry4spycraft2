@@ -70,17 +70,27 @@ export function cooperativeContent(key, actor) {
           raw(
             `<label>${loc`New or unlisted leader: participation`} <select name="cooperativeGrappleMode"><option value="opening">${loc`Opening together at the same Count`}</option><option value="joined">${loc`Already joined this grapple with the required full action`}</option></select></label>`
           ),
-          raw(
-            `<label>${loc`New or unlisted leader: maximum helpers, excluding the leader`} <select name="cooperativeGrappleMax"><option value="">${loc`Choose from Sizes…`}</option><option value="1">${loc`1 helper: target smaller (2 participants)`}</option><option value="3">${loc`3 helpers: same Size (4 participants)`}</option><option value="7">${loc`7 helpers: target one Size larger (8 participants)`}</option></select></label>`
-          ),
           {
-            check: "cooperativeGrappleConfirmed",
-            label: loc`The GC confirms every participant, positions and Size limit: opening together requires the same Count and an adjacent target; an existing helper must have joined with the full action. A listed leader supplies its mode and limit.`,
-            agreed: true
+            select: "cooperativeGrappleMax",
+            label: loc`New or unlisted leader: maximum helpers, excluding the leader`,
+            blank: loc`Choose from Sizes…`,
+            options: [
+              ["1", loc`1 helper: target smaller (2 participants)`],
+              ["3", loc`3 helpers: same Size (4 participants)`],
+              ["7", loc`7 helpers: target one Size larger (8 participants)`],
+              ["gc", loc`Mixed Sizes: the GC sets the limit`, loc`The GC weighs each member's own limit above.`]
+            ]
+          },
+          // No browser limits on this field: it is checked only when a roll uses it (a leader's own mixed-Size
+          // limit), so a solo roll or a helper never stops on it.
+          {
+            number: "cooperativeGrappleGcMax",
+            label: loc`Helpers the GC allows (1 to 7)`,
+            when: "cooperativeGrappleMax=gc"
           },
           raw(`<p class="hint">`),
           raw(
-            loc`For mixed Sizes, review every participant. Joining without helping another participant resolves in Initiative order instead of as a helper.`
+            loc`Mixed Sizes: each member's limit follows its own Size; the GC sets the group's. Joining without helping resolves in Initiative order.`
           ),
           raw(`</p></fieldset>`)
         ])
@@ -112,6 +122,10 @@ export function cooperativeContent(key, actor) {
   ]);
 }
 
+/** The helpers a grapple leader may count: a Size row's limit, or the number the GC set for a mixed-Size group. */
+const grappleMax = input =>
+  input.cooperativeGrappleMax === "gc" ? Number(input.cooperativeGrappleGcMax) : Number(input.cooperativeGrappleMax);
+
 /** What the section's fields mean for the roll. */
 export function cooperativeInput(input = {}, { actor, key } = {}) {
   if (Object.hasOwn(input, "cooperative") || !input.cooperativeRole) return null;
@@ -122,11 +136,15 @@ export function cooperativeInput(input = {}, { actor, key } = {}) {
     const cooperative = {
       role: "leader",
       setDC: input.cooperativeSetDC === true,
-      max: grapple ? Number(input.cooperativeGrappleMax) : limit.max,
+      max: grapple ? grappleMax(input) : limit.max,
       smallItem: limit.smallItem,
       special: limit.special,
       ...(grapple
-        ? { grappleConfirmed: input.cooperativeGrappleConfirmed === true, grappleMode: input.cooperativeGrappleMode }
+        ? {
+            grappleConfirmed: true,
+            grappleMode: input.cooperativeGrappleMode,
+            ...(input.cooperativeGrappleMax === "gc" ? { grappleLimit: "gc" } : {})
+          }
         : {})
     };
     if (grapple) validateCooperative(cooperative, { check });
@@ -160,9 +178,12 @@ export function cooperativeInput(input = {}, { actor, key } = {}) {
     dc,
     ...(grapple
       ? {
-          max: leaderCheck?.cooperative?.max ?? Number(input.cooperativeGrappleMax),
-          grappleConfirmed: input.cooperativeGrappleConfirmed === true,
+          max: leaderCheck?.cooperative?.max ?? grappleMax(input),
+          grappleConfirmed: true,
           grappleMode: leaderCheck?.cooperative?.grappleMode ?? input.cooperativeGrappleMode,
+          ...((leaderCheck ? leaderCheck.cooperative?.grappleLimit : input.cooperativeGrappleMax) === "gc"
+            ? { grappleLimit: "gc" }
+            : {}),
           setDC: leaderCheck?.cooperative?.setDC === true
         }
       : {})
@@ -191,6 +212,7 @@ export async function applyHelpers(message) {
           m.flags.spycraft2.checkId !== "grapple" ||
           m.flags.spycraft2.cooperative?.grappleConfirmed !== true ||
           m.flags.spycraft2.cooperative?.max !== check.cooperative.max ||
+          (m.flags.spycraft2.cooperative?.grappleLimit ?? "") !== (check.cooperative.grappleLimit ?? "") ||
           m.flags.spycraft2.cooperative?.grappleMode !== check.cooperative.grappleMode
       )
     )

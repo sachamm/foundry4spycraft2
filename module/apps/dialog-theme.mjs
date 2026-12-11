@@ -6,8 +6,8 @@ import { readSetting } from "../settings.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { holdUntilValid } from "./hold-until-valid.mjs";
 import { watchDialogSpace } from "./dialog-space.mjs";
-import { recordAgreementsOnClose, watchAgreements } from "./table-agreements.mjs";
-import { hasRequirements, markRequiredFields } from "./required-fields.mjs";
+import { hasRequirements, markRequiredFields, rulesHold } from "./required-fields.mjs";
+import { wireConditionalFields } from "./conditional-fields.mjs";
 export { formValues } from "./hold-until-valid.mjs";
 
 /** Keep Foundry's dialog behavior and callbacks; opt system-owned dialogs into the skin. */
@@ -58,10 +58,7 @@ export const systemDialog = {
 /** Existing roll-option dialogs identify themselves through their system-owned content. */
 export function themeSystemDialog(dialog) {
   const element = dialog.element;
-  if (
-    !element ||
-    (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options, [data-sc2-agreed]"))
-  )
+  if (!element || (!element.classList.contains("sc2-dialog") && !element.querySelector(".spycraft2-roll-options")))
     return;
   element.classList.add("spycraft2", "sc2-dialog");
   globalThis.game?.tooltip?.deactivate?.();
@@ -73,14 +70,14 @@ export function themeSystemDialog(dialog) {
   nameMainButton(element);
   addCancelButton(dialog);
   enterFromSelect(element);
+  wireSelectDetails(element);
+  wireConditionalFields(element);
   // Cancel always closes: it skips the browser's field checks, which would otherwise hold the dialog open.
   for (const button of element.querySelectorAll?.('button[data-action="cancel"]') ?? []) button.formNoValidate = true;
   // What the action cannot go ahead without is ticked and tagged before the trust note counts the rest, and a
   // missing entry holds the dialog open.
   markRequiredFields(element);
   if (hasRequirements(element)) holdUntilValid(element);
-  // Boxes that only say the GC agreed are settled at the table and recorded in the chat, not ticked by hand.
-  watchAgreements(dialog);
   if (tableTrusted()) trustConfirmations(element);
   // The GC is the one these boxes ask: they open ticked for the GC, who unticks any that do not hold.
   else if (globalThis.game?.user?.isGM) trustConfirmations(element, { asGC: true });
@@ -93,7 +90,13 @@ export function focusWithinDialog(element) {
   if (!element?.addEventListener || element.dataset.sc2FocusWithin) return;
   element.dataset.sc2FocusWithin = "true";
   const controls = () =>
-    [...element.querySelectorAll('button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]')].filter(
+    // A fold's summary takes Tab too: without it, Tab from a summary counted as outside the ring and jumped to the
+    // dialog's first field.
+    [
+      ...element.querySelectorAll(
+        'button, input:not([type="hidden"]), select, textarea, a[href], [tabindex], details > summary'
+      )
+    ].filter(
       control =>
         !control.disabled &&
         control.tabIndex >= 0 &&
@@ -148,7 +151,7 @@ export function addCancelButton(dialog) {
   const buttons = [...footer.querySelectorAll("button")];
   if (!buttons.length || buttons.some(button => LEAVES.includes(button.dataset?.action))) return false;
   const asks = [...(element.querySelectorAll?.("input, select, textarea") ?? [])].some(
-    control => control.type !== "hidden" && !control.disabled && !control.hasAttribute?.("data-sc2-agreed")
+    control => control.type !== "hidden" && !control.disabled
   );
   if (!asks && buttons.length < 2) return false;
   const cancel = element.ownerDocument.createElement("button");
@@ -207,6 +210,66 @@ export function enterFromSelect(element) {
   });
 }
 
+let selectDetailId = 0;
+
+/**
+ * Show one detail line under each select whose options carry `data-detail`, so option labels stay short names
+ * (docs/ui-style-guide.md, Roll dialogs). Safe to call again on the same dialog.
+ */
+export function wireSelectDetails(element) {
+  const doc = element?.ownerDocument ?? globalThis.document;
+  if (!doc || !element?.querySelectorAll) return 0;
+  const form = element.querySelector?.("form") ?? element;
+  const valueOf = name => {
+    const control = form.querySelector?.(`[name="${name}"]`);
+    if (!control) return "";
+    if (control.type === "checkbox") return control.checked ? "on" : "";
+    if (control.type === "radio") return String(form.querySelector?.(`[name="${name}"]:checked`)?.value ?? "");
+    return String(control.value ?? "");
+  };
+  let wired = 0;
+  for (const select of element.querySelectorAll("select")) {
+    if (select.dataset?.sc2SelectDetail || !select.querySelector?.("option[data-detail]")) continue;
+    const host = select.closest?.("label") ?? select;
+    if (
+      host.nextElementSibling?.classList?.contains?.("sc2-check-detail") ||
+      (select.name && form.querySelector?.(`.sc2-check-detail[data-sc2-detail-for="${select.name}"]`))
+    )
+      continue;
+    select.dataset.sc2SelectDetail = "true";
+    const detail = doc.createElement("p");
+    detail.className = "hint sc2-check-detail";
+    detail.id = `sc2-select-detail-${++selectDetailId}`;
+    detail.setAttribute?.("aria-live", "polite");
+    if (select.name) detail.dataset.sc2DetailFor = select.name;
+    host.after?.(detail);
+    select.setAttribute?.(
+      "aria-describedby",
+      [...new Set([...(select.getAttribute?.("aria-describedby") ?? "").split(/\s+/), detail.id].filter(Boolean))].join(
+        " "
+      )
+    );
+    const whenRules = [];
+    for (let node = host; node && node !== form; node = node.parentElement) {
+      if (node.dataset?.when) whenRules.push(node.dataset.when);
+    }
+    const update = () => {
+      const selected = select.selectedOptions?.[0] ?? select.options?.[select.selectedIndex];
+      const text = selected?.dataset?.detail ?? "";
+      const visible = whenRules.length
+        ? whenRules.every(rule => rulesHold(rule, valueOf))
+        : !host.hidden && !host.closest?.("[hidden]");
+      detail.textContent = text;
+      detail.hidden = !text || !visible;
+    };
+    select.addEventListener?.("change", update);
+    if (whenRules.length) form.addEventListener?.("change", update);
+    update();
+    wired++;
+  }
+  return wired;
+}
+
 /**
  * A main button still carrying Foundry's stock "Confirm" takes the dialog's own title, so it says what it will do
  * (style guide, Dialogs). A long title or a question is left alone. Returns the label set, or "".
@@ -262,7 +325,6 @@ export function installDialogThemeHooks() {
   Hooks.on("renderApplicationV2", (app, element, context, options) => {
     if (options?.isFirstRender) globalThis.game?.tooltip?.deactivate?.();
   });
-  Hooks.on("closeDialogV2", recordAgreementsOnClose);
   // A fold opened inside a dialog makes it taller: the window is placed again so its buttons stay on screen.
   globalThis.document?.addEventListener?.(
     "toggle",

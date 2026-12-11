@@ -1,5 +1,6 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** p.361 paired ordinary/counter outcomes. Weapon TRP variants remain separate. */
 export function tripOutcomePlan(
   a,
@@ -8,7 +9,6 @@ export function tripOutcomePlan(
     attackerUuid,
     defenderUuid,
     combat,
-    tieResolvedConfirmed = false,
     allowCriticalAttackerWin = false,
     allowCriticalCounter = false,
     activeCombatantId = null,
@@ -37,7 +37,7 @@ export function tripOutcomePlan(
     p.opponentUuid !== defenderUuid ||
     q.opponentUuid !== attackerUuid
   )
-    throw Error(
+    throw new Refusal(
       loc`Pair attacking and defending ordinary Trip cards with reciprocal logged character identities; name-only responses require manual adjudication.`
     );
   if (
@@ -48,7 +48,7 @@ export function tripOutcomePlan(
       p.counterTrip.targetUuid !== defenderUuid ||
       p.counterTrip.activeCombatantId !== q.combat?.combatantId)
   )
-    throw Error(loc`The counter-Trip must retain its reciprocal parent participants and one-step chain.`);
+    throw new Refusal(loc`The counter-Trip must retain its reciprocal parent participants and one-step chain.`);
   for (const c of [a, d])
     if (
       c.resolved !== true ||
@@ -58,19 +58,20 @@ export function tripOutcomePlan(
       !Number.isFinite(c.effectiveTotal) ||
       !Number.isFinite(c.rollData?.total)
     )
-      throw Error(loc`Confirm and finish both adopted Trip checks, including boosts and critical activation.`);
+      throw new Refusal(loc`Confirm and finish both adopted Trip checks, including boosts and critical activation.`);
   for (const c of [a, d])
     if ((c.criticalSuccess && c.successConfirmed !== true) || (c.criticalFailure && c.successConfirmed !== false))
-      throw Error(loc`The activated critical Trip must agree with its confirmed winner or loser.`);
+      throw new Refusal(loc`The activated critical Trip must agree with its confirmed winner or loser.`);
   const criticalFinal = a.successConfirmed === true && (a.criticalSuccess === true || d.criticalFailure === true),
     // Sweep (Kicking Basics, p.186): the attacker's own critical failure gives the opponent no free counter-Trip.
     criticalCounter =
       a.successConfirmed === false && (d.criticalSuccess === true || (a.criticalFailure === true && !sweep));
   if ((criticalFinal && allowCriticalAttackerWin !== true) || (criticalCounter && allowCriticalCounter !== true))
-    throw Error(
+    throw new Refusal(
       loc`This critical Trip needs its final-attack or counter-Trip sequence adjudicated separately; ordinary settlement is unavailable.`
     );
-  if (a.successConfirmed === d.successConfirmed) throw Error(loc`The opposed Trip must have one winner and one loser.`);
+  if (a.successConfirmed === d.successConfirmed)
+    throw new Refusal(loc`The opposed Trip must have one winner and one loser.`);
   if (
     !validOwnCountClock(p.combat) ||
     !validOwnCountClock(q.combat) ||
@@ -86,7 +87,7 @@ export function tripOutcomePlan(
     combat.round !== p.combat.round ||
     combat.turn !== p.combat.turn
   )
-    throw Error(loc`Settle the ordinary Trip during the original round and attacking Initiative Count.`);
+    throw new Refusal(loc`Settle the ordinary Trip during the original round and attacking Initiative Count.`);
   if (
     p.adjacent !== true ||
     q.adjacent !== true ||
@@ -102,14 +103,12 @@ export function tripOutcomePlan(
     p.sizeBonus !== 4 * Math.max(0, p.sizeDifference) ||
     q.sizeBonus !== 4 * Math.max(0, q.sizeDifference)
   )
-    throw Error(loc`The participants, adjacency or reciprocal Trip Size declarations disagree.`);
+    throw new Refusal(loc`The participants, adjacency or reciprocal Trip Size declarations disagree.`);
   const delta = a.effectiveTotal - d.effectiveTotal,
     bonus = a.rollData.total - d.rollData.total,
     expected = delta ? delta > 0 : bonus ? bonus > 0 : null;
   if (expected !== null && a.successConfirmed !== expected)
-    throw Error(loc`The declared Trip winner disagrees with the opposed totals or higher skill bonus on a tie.`);
-  if (expected === null && tieResolvedConfirmed !== true)
-    throw Error(loc`Equal totals and skill bonuses require confirmation of the GC’s p.91 random 1d20 tie-break.`);
+    throw new Refusal(loc`The declared Trip winner disagrees with the opposed totals or higher skill bonus on a tie.`);
   return {
     version: counter ? 4 : criticalFinal ? 2 : criticalCounter ? 3 : 1,
     ...(counter

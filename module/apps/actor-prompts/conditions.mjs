@@ -13,18 +13,10 @@ registerActorPrompts({
       window: { title: rule.label },
       rejectClose: false,
       ok: { label: loc`Set condition` },
-      // A missing tick keeps the dialog open on its box; the choice is not lost.
-      validate: values =>
-        values.confirmed === true ? null : { reason: loc`Tick the box once the GC has agreed.`, field: "confirmed" },
       content: fieldsMarkup([
         raw(
           `<label>${loc`Condition`} <select name="active"><option value="true"${actor.system.conditionContext?.[condition] ? "" : " selected"}>${loc`Apply ${rule.label}`}</option><option value="false"${actor.system.conditionContext?.[condition] ? " selected" : ""}>${loc`Clear ${rule.label}`}</option></select></label>`
         ),
-        {
-          check: "confirmed",
-          label: loc`The GC has agreed at the table that this applies, or that its cause has ended`,
-          agreed: true
-        },
         raw(`<p>${rule.text}</p>`),
         raw(`<p class="hint">`),
         raw(
@@ -43,11 +35,6 @@ registerActorPrompts({
         raw(
           `<label>${loc`New event`} <select name="cause"><option value="newTouch">${loc`New touch`}</option><option value="damage">${loc`Damage received`}</option></select></label>`
         ),
-        {
-          check: "confirmed",
-          label: loc`The GC confirms this new event occurred after this sleep began`,
-          agreed: true
-        },
         {
           note: loc`Ongoing contact is not a new touch. Successful Notice/Awareness wakes through its outcome. Source-specific effects remain subject to their own rules (p.342).`
         }
@@ -69,7 +56,6 @@ registerActorPrompts({
             check: "selfInflicted",
             label: loc`This penalty is inflicted by my own action (Uncanny Dodge does not halve it)`
           },
-          { check: "confirmed", label: loc`The GC confirms this loss and its source`, agreed: true },
           { note: loc`Incoming losses are halved, rounded down, with Uncanny Dodge IV. No action die is spent.` }
         ]
       })
@@ -84,12 +70,7 @@ registerActorPrompts({
             `<label>${loc`At the start of this round`} <select name="standing"><option value="true">${loc`Standing — roll the five-foot reposition`}</option><option value="false">${loc`Not standing — no reposition this round`}</option></select></label>`
           ),
           {
-            check: "roundStartConfirmed",
-            label: loc`The GC confirms this round-start condition and posture`,
-            agreed: true
-          },
-          {
-            note: loc`Direction 1 points to the top of the scene; 2–8 proceed clockwise. This involuntary movement does not count against allowed movement. The GC resolves the position, walls and hazards; recording a roll alone does not move a token.`
+            note: loc`Direction 1 is the top of the scene, 2–8 clockwise; this move uses no allowed movement. The roll moves no token: the GC places it around walls and hazards.`
           }
         ]
       })
@@ -108,12 +89,7 @@ registerActorPrompts({
             )
           },
           {
-            check: "routeConfirmed",
-            label: loc`The GC confirms the direction and forced movement path; obstacles and hazards are resolved`,
-            agreed: true
-          },
-          {
-            note: loc`The selected token moves exactly five feet in the frozen direction without spending allowed movement. Other grids and unresolved paths use manual reposition confirmation.`
+            note: loc`The token moves exactly 5 ft. in the rolled direction without using allowed movement. On other grids or unclear paths, confirm the move by hand.`
           }
         ]
       })
@@ -123,15 +99,8 @@ registerActorPrompts({
       window: { title: loc`Confirm Drunk reposition` },
       rejectClose: false,
       content: fieldsMarkup([
-        raw(
-          actor.system.drunkRepositions?.find(r => r.id === input.id)?.state === "moving"
-            ? `<label><input data-sc2-agreed name="interruptedMovementReviewed" type="checkbox" /> ${loc`The GC reviewed the interrupted token movement and its resolution`}</label>`
-            : ""
-        ),
         {
-          check: "movementConfirmed",
-          label: loc`The GC confirms the five-foot movement actually occurred and did not reduce allowed movement; obstacles and hazards were resolved`,
-          agreed: true
+          note: loc`Record that the five-foot move happened without using allowed movement, with any obstacles or hazards resolved.`
         }
       ])
     }),
@@ -157,7 +126,6 @@ registerActorPrompts({
             check: "ordinaryRuleConfirmed",
             label: loc`This condition uses its ordinary recovery rule; any special source restrictions are met`
           },
-          { check: "confirmed", label: loc`The GC confirms the required sleep/rest begins now`, agreed: true },
           raw(
             actor.system[restKey]?.completedAt === null
               ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the tracked rest period from now`}</label>`
@@ -171,7 +139,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: restKind === "drunk" ? loc`Confirm Drunk recovery` : loc`Confirm fatigue recovery` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><label><input data-sc2-agreed name="fullRecoveryConfirmed" type="checkbox" /> ${loc`The GC confirms the full required period of sleep or inactive rest was completed`}</label><p>${loc`The game clock must also reach the required duration. This clears only the tracked ordinary condition; other conditions and health remain unchanged.`}</p></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Record that the full required period of sleep or inactive rest was completed.`}</p><p>${loc`The game clock must also reach the required duration. This clears only the tracked ordinary condition; other conditions and health remain unchanged.`}</p></div>`
     }),
   "conditions.applyFatigue": actor =>
     systemDialog.input({
@@ -184,12 +152,7 @@ registerActorPrompts({
           ),
           { text: "source", label: loc`Source of this application`, required: true },
           {
-            check: "confirmed",
-            label: loc`The GC confirms this is a new application of the selected condition`,
-            agreed: true
-          },
-          {
-            note: loc`A second fatigue replaces Fatigued with Exhausted. Fatigue or exhaustion received while already Exhausted causes unconsciousness (pp.340–342). No action die is spent.`
+            note: loc`A second fatigue turns Fatigued into Exhausted; any more while Exhausted knocks you unconscious (pp.340–342). No action die is spent.`
           }
         ]
       })
@@ -198,7 +161,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Repeated fatigue / exhaustion` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Receiving fatigue or exhaustion while already exhausted causes unconsciousness (p.341).`}</p><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The GC confirmed another application while this character is already exhausted`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Receiving fatigue or exhaustion while already exhausted causes unconsciousness (p.341).`}</p></div>`
     }),
   "conditions.startMentalLeapSleep": (actor, { newCauses, beforeInput, esc }) =>
     systemDialog.input({
@@ -207,7 +170,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Each applicable new cause receives a frozen 2d4-hour sleep requirement. The GC decides whether another application can affect an already unconscious character (p.340). Existing rolled requirements remain in force.`
+            note: loc`Each new cause sets a fixed 2d4-hour sleep. Requirements already rolled stand; the GC decides if another dose affects a character already unconscious (p.340).`
           },
           raw(
             newCauses
@@ -226,12 +189,7 @@ registerActorPrompts({
             beforeInput?.completedAt === null
               ? `<label><input name="restart" type="checkbox" /> ${loc`Restart the current tracked sleep period from now`}</label>`
               : ""
-          ),
-          {
-            check: "confirmed",
-            label: loc`The GC confirms these causes and the beginning or continuation of sleep`,
-            agreed: true
-          }
+          )
         ]
       })
     }),
@@ -244,22 +202,10 @@ registerActorPrompts({
           raw(
             requirements.map(r => `<p>${loc`Retained requirement: ${r.requiredHours} full hours asleep.`}</p>`).join("")
           ),
-          {
-            check: "fullSleepConfirmed",
-            label: loc`The GC confirms all required sleep for every retained requirement was completed`,
-            agreed: true
-          },
+          { note: loc`Record that all required sleep for every retained requirement was completed.` },
           raw(
             sleep && !Array.isArray(sleep.causeKeys)
               ? `<label><input name="reviewLegacyNoNewCause" type="checkbox" /> ${loc`The GC confirms no additional cause was omitted from this earlier sleep record`}</label>`
-              : ""
-          ),
-          raw(
-            sleep?.legacyReviewRequired ||
-              (sleep &&
-                !Array.isArray(sleep.requirements) &&
-                sleep.previousDueAt > sleep.at + sleep.requiredHours * 3600)
-              ? `<label><input data-sc2-agreed name="earlierRequirementsConfirmed" type="checkbox" /> ${loc`The GC reviewed and satisfied all earlier retained sleep requirements`}</label>`
               : ""
           ),
           { note: loc`The game clock must also reach every deadline. Other conditions and health remain separate.` }
@@ -273,12 +219,11 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`The GC determines a new Frenzied/Terrified episode with equal probability every 2d10 minutes while Wisdom is zero or lower. This records the roll; the GC applies the condition and tracks the next episode.`
+            note: loc`While Wisdom is 0 or less, the GC rolls a new Frenzied or Terrified episode (even odds) every 2d10 minutes. This records the roll; the GC applies the condition.`
           },
           { check: "sleeping", label: loc`Currently asleep` },
           { check: "stunned", label: loc`Currently stunned` },
-          { check: "unconscious", label: loc`Currently unconscious` },
-          { check: "confirmed", label: loc`The GC confirmed a new episode is due now`, agreed: true }
+          { check: "unconscious", label: loc`Currently unconscious` }
         ]
       })
     })

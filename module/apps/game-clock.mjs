@@ -434,7 +434,7 @@ export async function addTimerDialog(preset = {}) {
         { check: "shared", label: loc`Show this timer to everyone at the table` },
         raw(`<p class="hint">`),
         raw(
-          loc`A timer on a character is one of its effects: it counts combat rounds while the character is in a fight and game time otherwise. A round is ${ROUND_SECONDS} seconds. You are told when it ends.`
+          loc`A timer is one of the character's effects: it counts rounds while they fight and game time otherwise. A round is ${ROUND_SECONDS} seconds. You are told when it ends.`
         ),
         raw(`</p>`)
       ]
@@ -677,13 +677,23 @@ function clockClass() {
               ""
             )}</p><p class="sc2-clock-steps"><button type="button" data-action="advance">${loc`Move the clock…`}</button><button type="button" data-action="setDate">${loc`Set the date…`}</button></p>`
         : "";
+      const newTimer = [
+        `<div class="sc2-timer-new">`,
+        `<input type="text" name="label" maxlength="120" placeholder="${loc`What it is for`}" aria-label="${loc`Timer name`}" />`,
+        `<input type="number" name="count" min="1" step="1" value="1" aria-label="${loc`Length`}" />`,
+        `<select name="unit" aria-label="${loc`Unit`}">${unitOptions("round")}</select>`,
+        `<select name="actorUuid" class="sc2-timer-holder" aria-label="${loc`Kept on`}">${holderOptions()}</select>`,
+        `<label class="sc2-timer-shared"><input type="checkbox" name="shared" /> ${loc`Show everyone`}</label>`,
+        `<button type="button" data-action="quickTimer">${loc`Start timer`}</button>`,
+        "</div>"
+      ].join("");
       return `<section class="sc2-game-clock-body">${
         clockVisible()
           ? `<p class="sc2-clock-now">${esc(clockLabel())}</p>`
           : `<p class="muted">${loc`The GC keeps the time.`}</p>`
       }${combat ? `<p class="muted">${loc`Combat round ${combat.round}. Each round is ${ROUND_SECONDS} seconds.`}</p>` : ""}${gc}<h3>${loc`My timers`}</h3><ul class="sc2-timers">${
         own.map(timerRow).join("") || `<li class="muted">${loc`None running.`}</li>`
-      }</ul><div class="sc2-timer-new"><input type="text" name="label" maxlength="120" placeholder="${loc`What it is for`}" aria-label="${loc`Timer name`}" /><input type="number" name="count" min="1" step="1" value="1" aria-label="${loc`Length`}" /><select name="unit" aria-label="${loc`Unit`}">${unitOptions("round")}</select><select name="actorUuid" class="sc2-timer-holder" aria-label="${loc`Kept on`}">${holderOptions()}</select><label class="sc2-timer-shared"><input type="checkbox" name="shared" /> ${loc`Show everyone`}</label><button type="button" data-action="quickTimer">${loc`Start timer`}</button></div>${
+      }</ul>${newTimer}${
         shared.length
           ? `<h3>${loc`Shared timers`}</h3><ul class="sc2-timers">${shared.map(timerRow).join("")}</ul>`
           : ""
@@ -795,7 +805,7 @@ export function installGameClock() {
   });
   game.settings.register("spycraft2", "advanceClockInCombat", {
     name: locKey`Advance the clock each combat round`,
-    hint: loc`Each combat round adds ${ROUND_SECONDS} seconds to the game clock, so timers, onset times and timed conditions keep pace with the fight. Going back a round takes the time off again.`,
+    hint: loc`Each combat round adds ${ROUND_SECONDS} seconds to the game clock, so timers and timed conditions keep pace. Going back a round takes the time off again.`,
     scope: "world",
     config: true,
     type: Boolean,

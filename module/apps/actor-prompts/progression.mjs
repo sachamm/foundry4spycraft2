@@ -20,7 +20,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Review the level this character had when the last mission began, or explicitly approve a starting level or special level grant. This records permission for this mission period and changes no levels or XP.`
+            note: loc`Review this character's level at the last mission's start, or approve a starting level or special grant. Records permission only; levels and XP stay.`
           },
           raw(
             `<label>${loc`Review type`} <select name="mode"><option value="history">${loc`Original level at the last mission's start`}</option><option value="grant">${loc`Starting level or GC level grant`}</option></select></label>`
@@ -31,8 +31,7 @@ registerActorPrompts({
           raw(
             `<label>${loc`Approved career level ceiling`} <input name="ceiling" type="number" min="${level}" max="20" value="${Math.min(20, level + 1)}" step="1" /></label>`
           ),
-          { text: "note", label: loc`Source or ruling note`, required: true },
-          { check: "confirmed", label: loc`The GC confirms the history or this explicit level grant`, agreed: true }
+          { text: "note", label: loc`Source or ruling note`, required: true }
         ]
       })
     }),
@@ -44,7 +43,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Each additional feat costs 2 attribute points. Alternatively, each surrendered creation feat choice adds 2 attribute points. Named granted feats and later-level choices cannot be surrendered.`
+            note: loc`Each extra feat costs 2 attribute points; each creation feat pick you give up adds 2. Named granted feats and picks from later levels can't be given up.`
           },
           raw(
             `<label>${loc`Additional feats`} <input name="bought" type="number" min="0" max="${Math.floor(budget / 2)}" step="1" value="${Number(expected.trade?.bought ?? 0)}" /></label>`
@@ -74,7 +73,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Select the qualities and character type that applied at creation. Creation allowances follow this record across seasons. Current campaign rules govern advancement and play.`
+            note: loc`Pick the qualities and character type from creation. Creation allowances follow this record across seasons; current campaign rules govern advancement and play.`
           },
           raw(
             CREATION_QUALITIES.map(
@@ -98,8 +97,7 @@ registerActorPrompts({
                 .join("")
             )
           },
-          { text: "note", label: loc`Source or review note`, required: true },
-          { check: "confirmed", label: loc`The GC confirms the character's original creation rules`, agreed: true }
+          { text: "note", label: loc`Source or review note`, required: true }
         ]
       })
     }),
@@ -111,7 +109,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Review the original attributes, base bonuses, ranks and feats before the first expert level. Do not use that class's later benefits to qualify its entry. Current requirements are checked separately; this review cannot waive them.`
+            note: loc`Review attributes, base bonuses, ranks and feats from before the first expert level; its own benefits can't qualify it. Current requirements still apply.`
           },
           {
             select: "classId",
@@ -129,8 +127,7 @@ registerActorPrompts({
             `<label>${loc`Decision`} <select name="decision"><option value="review">${loc`Record the original entry review`}</option><option value="restore">${loc`Restore the previous entry record`}</option></select></label>`
           ),
           { check: "metAtEntry", label: loc`The original entry requirements were met` },
-          raw(`<label>${loc`Original source or ruling`} <textarea name="note"></textarea></label>`),
-          { check: "confirmed", label: loc`The GC confirms this entry-history decision`, agreed: true }
+          raw(`<label>${loc`Original source or ruling`} <textarea name="note"></textarea></label>`)
         ]
       }),
       ok: { label: loc`Record entry history` }
@@ -143,7 +140,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record the original scores including Origin benefits, before later increases, damage or temporary effects. This review changes no current attribute or health value.`
+            note: loc`Record the original scores with Origin benefits, before later raises, damage or temporary effects. Current attributes and health don't change.`
           },
           raw(
             CREATION_ABILITIES.map(
@@ -152,8 +149,7 @@ registerActorPrompts({
             ).join("")
           ),
           raw(historical),
-          { text: "note", label: loc`Source or review note`, required: true },
-          { check: "confirmed", label: loc`The GC confirms these original starting scores`, agreed: true }
+          { text: "note", label: loc`Source or review note`, required: true }
         ]
       })
     }),
@@ -168,12 +164,7 @@ registerActorPrompts({
             note: loc`Cost: ${quote.record.cost} XP. XP: ${quote.record.beforeXP} → ${quote.record.afterXP}. Required minimum: ${quote.record.minimumXP}.`
           },
           {
-            note: loc`One additional permanent feat choice, once for this mission. Choose a qualifying feat on the Feats tab after purchasing. Normal prerequisites and acquisition timing still apply.`
-          },
-          {
-            check: "missionCompleteConfirmed",
-            label: loc`The GC confirms this mission has ended and its XP settlement is complete`,
-            agreed: true
+            note: loc`One more permanent feat pick, once this mission; choose it on the Feats tab after buying. Normal prerequisites and timing apply.`
           }
         ]
       })

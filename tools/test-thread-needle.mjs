@@ -19,7 +19,7 @@ test("Thread the Needle is a staff Standard Attack, no full action or numeric at
   assert.equal(c.attackContext.meleeTrick.attackBonus, 0);
   assert.equal(a.system.actionDice.value, 0);
   assert.match(meleeTrickContent(a), /hit holds the target/);
-  assert.match(c.baseFlavor, /source-specific Held/);
+  assert.match(c.baseFlavor, /applies its Held condition/);
 });
 test("wrong source/family/readiness, nonstandard/ranged/disarm, manual target and conflicting feat trick reject before RNG", async () => {
   for (const patch of [
@@ -107,18 +107,9 @@ test("finished source requires the exact character hit and preserves immutable t
   assert.notEqual(e, rollEvidence(n));
 });
 test("ending by movement uses resulting separation beyond five feet and holder movement, never distance traveled or guessed target movement", () => {
-  assert.deepEqual(threadNeedleEndPlan({ reason: "release", confirmed: true }), { reason: "release" });
-  assert.equal(
-    threadNeedleEndPlan({ reason: "movedBeyond", confirmed: true, holderMovedConfirmed: true, separationFeet: 5.1 })
-      .separationFeet,
-    5.1
-  );
-  for (const x of [
-    { reason: "escape", confirmed: true },
-    { reason: "release", confirmed: false },
-    { reason: "movedBeyond", confirmed: true, separationFeet: 20 },
-    { reason: "movedBeyond", confirmed: true, holderMovedConfirmed: true, separationFeet: 5 }
-  ])
+  assert.deepEqual(threadNeedleEndPlan({ reason: "release" }), { reason: "release" });
+  assert.equal(threadNeedleEndPlan({ reason: "movedBeyond", separationFeet: 5.1 }).separationFeet, 5.1);
+  for (const x of [{ reason: "escape" }, { reason: "movedBeyond", separationFeet: 5 }, { reason: "other" }])
     assert.throws(() => threadNeedleEndPlan(x));
 });
 
@@ -133,7 +124,6 @@ test("a genuine earned final Standard Attack may declare Thread without bypassin
     sourceMessage: "ChatMessage.source",
     weaponId: "sword",
     immediateConfirmed: true,
-    attackLegalConfirmed: true,
     meleeTrick: "threadNeedle",
     meleeTrickOnlyConfirmed: true
   });

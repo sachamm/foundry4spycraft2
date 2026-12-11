@@ -3,6 +3,7 @@ import { combatStanceState } from "./combat-stance.mjs";
 import { stanceMovementState } from "./stance-movement.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const stableStriking = v =>
   JSON.stringify(v, (_k, x) =>
     x && typeof x === "object" && !Array.isArray(x)
@@ -24,32 +25,28 @@ export function strikingTriggerPlan(
   combat,
   {
     activeCombatantId,
-    entryConfirmed = false,
     alreadyInStanceConfirmed = false,
     immediateConfirmed = false,
     roundMovementConfirmed = false,
-    attackLegalConfirmed = false,
     entryDescription = ""
   } = {}
 ) {
   const stance = combatStanceState(system);
   if (stance?.key !== "striking" || !Number.isFinite(system.combatStance?.enteredAt))
-    throw Error(loc`Enter the earned Striking Stance before the opponent moves into adjacency.`);
+    throw new Refusal(loc`Enter the earned Striking Stance before the opponent moves into adjacency.`);
   if (!validOwnCountClock(combat) || typeof activeCombatantId !== "string" || !activeCombatantId)
-    throw Error(loc`Take the immediate Striking reaction in its started combat and active participant’s Count.`);
+    throw new Refusal(loc`Take the immediate Striking reaction in its started combat and active participant’s Count.`);
   if (
-    [entryConfirmed, alreadyInStanceConfirmed, immediateConfirmed, roundMovementConfirmed, attackLegalConfirmed].some(
-      v => v !== true
-    ) ||
+    [alreadyInStanceConfirmed, immediateConfirmed, roundMovementConfirmed].some(v => v !== true) ||
     typeof entryDescription !== "string" ||
     entryDescription.length > 300
   )
-    throw Error(
-      loc`The GC must confirm this opponent just entered adjacency while you were already in this stance, the immediate legal melee final attack and all completed round movement.`
+    throw new Refusal(
+      loc`Confirm you were already in this stance, that this follows the entry at once, and all completed round movement.`
     );
   const movement = stanceMovementState(system, combat);
   if (movement.feet > 5)
-    throw Error(
+    throw new Refusal(
       loc`Striking Stance permits no more than 5 ft. movement during any round. Review all completed movement before reacting.`
     );
   return {
@@ -59,11 +56,9 @@ export function strikingTriggerPlan(
     combat: structuredClone(combat),
     activeCombatantId,
     movementAtTrigger: { key: movement.key, feet: movement.feet },
-    entryConfirmed: true,
     alreadyInStanceConfirmed: true,
     immediateConfirmed: true,
     roundMovementConfirmed: true,
-    attackLegalConfirmed: true,
     entryDescription: entryDescription.trim()
   };
 }

@@ -293,7 +293,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
               : ""
           ),
           { text: "resolution", label: loc`GC explanation` },
-          { check: "healthReviewed", label: loc`I reviewed health, action state, benefit and all selected balances` }
+          { check: "healthReviewed", label: loc`Health, action state, benefit and balances reviewed` }
         ]
       })
     });

@@ -12,6 +12,7 @@
  */
 import { chanceFeatCount } from "./fortunate.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const BLACK_CAT = "Black Cat";
 export const BLACK_CAT_ERROR = 2;
@@ -38,21 +39,17 @@ export function activeBlackCat(mark, periods) {
  * @param {object} source    the Black Cat character's prepared system data
  * @param {object[]} targets [{ uuid, name, mark }] where mark is the target's current Black Cat record, if any
  */
-export function blackCatPlan(
-  source,
-  targets,
-  { sourceUuid, sourceName = "", periods, sightConfirmed = false, at = 0 } = {}
-) {
-  if (!source.activeFeatNames?.includes(BLACK_CAT)) throw Error(loc`Black Cat has not been earned.`);
-  if (sightConfirmed !== true) throw Error(loc`The GC must confirm each chosen opponent is in line of sight.`);
+export function blackCatPlan(source, targets, { sourceUuid, sourceName = "", periods, at = 0 } = {}) {
+  if (!source.activeFeatNames?.includes(BLACK_CAT)) throw new Refusal(loc`Black Cat has not been earned.`);
   const limit = chanceFeatCount(source);
-  if (!Array.isArray(targets) || !targets.length) throw Error(loc`Choose at least one opponent.`);
-  if (targets.length > limit) throw Error(loc`Black Cat targets at most ${limit} opponents (one per Chance feat).`);
-  if (new Set(targets.map(t => t.uuid)).size !== targets.length) throw Error(loc`Choose each opponent once.`);
+  if (!Array.isArray(targets) || !targets.length) throw new Refusal(loc`Choose at least one opponent.`);
+  if (targets.length > limit)
+    throw new Refusal(loc`Black Cat targets at most ${limit} opponents (one per Chance feat).`);
+  if (new Set(targets.map(t => t.uuid)).size !== targets.length) throw new Refusal(loc`Choose each opponent once.`);
   for (const t of targets) {
-    if (t.uuid === sourceUuid) throw Error(loc`Black Cat targets opponents, not yourself.`);
+    if (t.uuid === sourceUuid) throw new Refusal(loc`Black Cat targets opponents, not yourself.`);
     if (activeBlackCat(t.mark, periods))
-      throw Error(loc`${t.name || t.uuid} already carries a Black Cat; no character carries more than one.`);
+      throw new Refusal(loc`${t.name || t.uuid} already carries a Black Cat; no character carries more than one.`);
   }
   const mark = {
     version: 1,

@@ -316,6 +316,14 @@ const spendsActionDice = ({ actor, check, user, message }) =>
   actor?.type === "agent" &&
   !boostEnded({ check, user }) &&
   !attackDamageStarted({ actor, check, message }) &&
+  // A single attack's recorded hit gains nothing from a higher total: a player's die would be spent for nothing. A
+  // fire action (Burst, Autofire) still can: its margin over Defense adds hits until damage starts.
+  !(
+    check.checkKind === "attack" &&
+    check.attackResolution?.hit === true &&
+    !check.attackContext?.fireAction &&
+    !(user ?? globalThis.game?.user)?.isGM
+  ) &&
   check.actionDiceAllowed !== false &&
   // One action die per damage result (p.61): once it is spent, the card offers no more.
   !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
@@ -661,13 +669,16 @@ export function renderCheckControls(message, html) {
         element.dataset.gcDeclined = "true";
         element.classList.remove("sc2-primary-action");
         // The redraw keeps the line that said why, unless a press has just put its own there.
-        if (!element.nextElementSibling?.matches?.(".sc2-action-feedback")) {
+        const text =
+          typeof reason === "string" && reason ? loc`Not done: ${reason}` : loc`Not done: the GC declined the request.`;
+        // Nor a second copy of a line the card already carries elsewhere.
+        const said = [...(html.querySelectorAll?.(".sc2-action-feedback") ?? [])].some(
+          line => line.textContent.trim().toLocaleLowerCase() === text.toLocaleLowerCase()
+        );
+        if (!said && !element.nextElementSibling?.matches?.(".sc2-action-feedback")) {
           const status = element.ownerDocument.createElement("p");
           status.className = "spycraft2 sc2-action-feedback";
-          status.textContent =
-            typeof reason === "string" && reason
-              ? loc`Not done: ${reason}`
-              : loc`Not done: the GC declined the request.`;
+          status.textContent = text;
           element.after(status);
         }
       }

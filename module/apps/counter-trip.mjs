@@ -178,11 +178,6 @@ export async function takeCounterTrip(actor, input = {}) {
           },
           { check: "tripAttackAdjacent", label: loc`The original attacker is still adjacent` },
           {
-            check: "tripAttackParticipantsConfirmed",
-            label: loc`The GC confirms both Sizes and a legal free counter-Trip`,
-            agreed: true
-          },
-          {
             check: "immediateConfirmed",
             label: loc`This immediately follows that Trip with no intervening action`,
             required: true
@@ -248,7 +243,6 @@ export async function takeCounterTrip(actor, input = {}) {
       tripAttackOpponentUuid: target.uuid,
       tripAttackOpponentName: target.name,
       tripAttackSizeDifference: difference,
-      tripAttackHalfActionConfirmed: false,
       tripCounter: facts,
       tripCounterLease: lease
     });
@@ -302,7 +296,7 @@ export async function reviewCounterTrip(actor, input = {}) {
         fieldsMarkup([
           raw(`<div class="spycraft2-roll-options">`),
           {
-            note: loc`Recover any interrupted resource lock first. Reattach a unique posted counter-Trip without rolling again. If no result exists, review its original skill-payment transaction. You may close the unused opportunity while preserving resource history and authorizing no new roll.`
+            note: loc`Finish any interrupted step, then reattach the posted counter-Trip without rerolling. With no result, check its payment; closing it allows no roll.`
           },
           raw(`<label>`),
           raw(loc`Original critical defense`),

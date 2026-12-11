@@ -23,6 +23,7 @@ export function consoleWindowPosition(
   saved = {},
   sidebarLeft = screenWidth - 300
 ) {
+  if (!Number.isFinite(sidebarLeft)) sidebarLeft = screenWidth - 300;
   const margin = 8,
     width = Math.min(Number(saved.width) || 480, Math.max(240, screenWidth - 2 * margin)),
     height = Math.min(Number(saved.height) || 800, Math.max(200, screenHeight - 2 * margin));
@@ -38,6 +39,14 @@ export function consoleWindowPosition(
       Math.min(Number.isFinite(saved.top) ? saved.top : TOAST_CLEARANCE, screenHeight - height - margin)
     )
   };
+}
+
+/** Whether a window's place or size differs from where it opened; a size that is not a number ("auto") is compared as is. */
+export function placementMoved(opened, now) {
+  return ["left", "top", "width", "height"].some(key => {
+    const gap = Math.abs(Number(now[key]) - Number(opened[key]));
+    return !Number.isFinite(gap) ? now[key] !== opened[key] : gap > 2;
+  });
 }
 
 /** Keep unavailable actions reachable and explain them beside their row, without allowing their handler to run. */

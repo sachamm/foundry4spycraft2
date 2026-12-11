@@ -25,12 +25,7 @@ test("Feat Purchase costs 1000 XP per career level, once per completed mission, 
     assert.equal(purchasedFeatSources(records, level, cfg).sources.length, 1);
     assert.throws(() => featPurchasePlan(s, records, cfg, options), /already been purchased/);
   }
-  for (const extra of [
-    { effects: {} },
-    { mission: "initial" },
-    { missionActive: true },
-    { missionCompleteConfirmed: false }
-  ])
+  for (const extra of [{ effects: {} }, { mission: "initial" }, { missionActive: true }])
     assert.throws(() => featPurchasePlan(system(), {}, cfg, { ...options, ...extra }));
 });
 

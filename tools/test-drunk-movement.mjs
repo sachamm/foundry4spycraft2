@@ -104,7 +104,7 @@ test("posture is recorded once at round start: not standing skips without a die 
   const p = drunkRepositionPlan({ ...s, drunkRepositions: [r] }, combat, request);
   assert.equal(p.reused, true);
   assert.equal(p.record.state, "skipped");
-  assert.throws(() => drunkRepositionPlan(s, combat, { standing: true }), /GC/);
+  assert.throws(() => drunkRepositionPlan(s, combat, {}), /standing/);
   assert.throws(() => drunkRepositionPlan({ ...s, conditionContext: {} }, combat, request), /active Drunk/);
 });
 test("malformed, duplicate, future, interrupted or edited-roll histories require review and cannot draw again", () => {
@@ -123,13 +123,12 @@ test("malformed, duplicate, future, interrupted or edited-roll histories require
   ])
     assert.throws(() => drunkRepositionPlan({ ...base(), drunkRepositions: records }, combat, request), /review/i);
 });
-test("a frozen result is completed only after movement confirmation, and later rounds retain earlier pending obligations", () => {
+test("a frozen result is completed once the move is recorded, and later rounds retain earlier pending obligations", () => {
   const one = freezeDrunkReposition(drunkRepositionPlan(base(), combat, request).record, {
       die: 3,
       rollJSON: rollJSON(3)
     }),
     s = { ...base(), drunkRepositions: [one] };
-  assert.throws(() => drunkRepositionCompletion(s, { id: one.id }), /actually occurred/);
   const done = drunkRepositionCompletion(s, { id: one.id, movementConfirmed: true });
   assert.equal(done.record.state, "applied");
   assert.equal(drunkRepositionCompletion({ ...s, drunkRepositions: [done.record] }, { id: one.id }).reused, true);
@@ -283,7 +282,7 @@ test("all frozen directions move exactly one five-foot grid step and preserve to
       assert.equal(p.record.movementAllowanceCost, 0);
     }
 });
-test("automatic token movement rejects other actors, unowned tokens, unconfirmed paths, unsupported grids, off-map paths and earlier rounds", () => {
+test("automatic token movement rejects other actors, unowned tokens, unsupported grids, off-map paths and earlier rounds", () => {
   const a = { uuid: "Actor.test" },
     r = freezeDrunkReposition(drunkRepositionPlan(base(), combat, request).record, { die: 3, rollJSON: rollJSON(3) }),
     s = { ...base(), actorUuid: a.uuid, drunkRepositions: [r] },
@@ -300,7 +299,6 @@ test("automatic token movement rejects other actors, unowned tokens, unconfirmed
     assert.throws(() =>
       drunkTokenMovementPlan(s, combat, { id: r.id, token: { ...token, ...bad }, routeConfirmed: true })
     );
-  assert.throws(() => drunkTokenMovementPlan(s, combat, { id: r.id, token }), /GC/);
   assert.throws(
     () => drunkTokenMovementPlan(s, { ...combat, round: 2 }, { id: r.id, token, routeConfirmed: true }),
     /current Drunk/
@@ -393,7 +391,7 @@ test("a reservation write that commits before failing retains the original start
   assert.equal(t.moves(), 1);
   assert.equal(a.system.drunkRepositions[0].state, "applied");
 });
-test("newer token positions are preserved and interrupted movement requires a separate explicit GC review before manual completion", async () => {
+test("newer token positions are preserved and interrupted movement can be completed by hand", async () => {
   const a = actor(),
     t = withToken(a);
   await a.rollDrunkReposition(request);
@@ -405,7 +403,6 @@ test("newer token positions are preserved and interrupted movement requires a se
   await assert.rejects(apply(a), /another position/);
   assert.equal(t.token.x, 350);
   assert.equal(t.moves(), 1);
-  await assert.rejects(a.confirmDrunkReposition({ id: "combat:1", movementConfirmed: true }), /interrupted/);
   await a.confirmDrunkReposition({ id: "combat:1", movementConfirmed: true, interruptedMovementReviewed: true });
   assert.equal(a.system.drunkRepositions[0].interruptedMovementReviewed, true);
   assert.equal(t.token.x, 350);

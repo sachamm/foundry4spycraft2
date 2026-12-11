@@ -15,9 +15,25 @@ export function tauntContent(key, actor) {
   const acting = key === "manipulate",
     options = attackCharacterTargetChoices()
       .filter(a => a.uuid !== actor?.uuid)
-      .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
-      .join("");
-  return `<details><summary>${acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`}</summary><p>${acting ? loc`Choose Taunt Action above. A half action on your Initiative Count; the opponent answers with Sense Motive (Wis).` : loc`Choose Resist Taunt above to answer an opponent’s Taunt.`}</p><label>${acting ? loc`Opponent` : loc`The taunting opponent`} <select name="tauntOpponentUuid"><option value="">${loc`Choose`}</option>${options}</select></label>${acting ? `<label><input data-sc2-agreed name="tauntInRangeConfirmed" type="checkbox" /> ${loc`The GC confirms the opponent is within my CQB Range and can hear me`}</label>` : `<label><input data-sc2-agreed name="tauntIncomingLegalConfirmed" type="checkbox" /> ${loc`The GC confirms this answers a legal incoming Taunt`}</label>`}</details>`;
+      .map(a => [a.uuid, a.name]);
+  return fieldsMarkup([
+    {
+      details: acting ? loc`Taunt action (p.361)` : loc`Resist Taunt (p.361)`,
+      fields: [
+        {
+          note: acting
+            ? loc`Choose Taunt Action above. A half action on your Initiative Count; the opponent answers with Sense Motive (Wis).`
+            : loc`Choose Resist Taunt above to answer an opponent’s Taunt.`
+        },
+        {
+          select: "tauntOpponentUuid",
+          label: acting ? loc`Opponent` : loc`The taunting opponent`,
+          blank: loc`Choose`,
+          options
+        }
+      ]
+    }
+  ]);
 }
 
 export function tauntInput(input = {}, actor = null) {
@@ -71,9 +87,19 @@ export async function settleTaunt(message) {
           ? `<p>${loc`Paired with ${esc(target.name)}’s Resist Taunt: ${check.effectiveTotal} against ${paired.f.effectiveTotal}.`}</p><label>${loc`On a tie, the winner`} <select name="tieWinner"><option value="">—</option><option value="attacker">${esc(actor.name)}</option><option value="defender">${esc(target.name)}</option></select></label>`
           : fieldsMarkup([
               { note: raw(loc`No resolved Resist Taunt from ${esc(target.name)} was found; enter the outcome.`) },
-              raw(
-                `<label>${loc`Outcome`} <select name="declared"><option value="won">${loc`${esc(characterName(actor))} wins`}</option><option value="wonCritical">${loc`${esc(characterName(actor))} wins with a critical (or the opponent’s critical failure)`}</option><option value="lost">${loc`${esc(target.name)} wins`}</option><option value="lostCritical">${loc`${esc(target.name)} wins with a critical (or the taunter’s critical failure)`}</option></select></label>`
-              )
+              {
+                select: "declared",
+                label: loc`Outcome`,
+                options: [
+                  ["won", loc`${characterName(actor)} wins`],
+                  [
+                    "wonCritical",
+                    loc`${characterName(actor)} wins with a critical (or the opponent’s critical failure)`
+                  ],
+                  ["lost", loc`${target.name} wins`],
+                  ["lostCritical", loc`${target.name} wins with a critical (or the taunter’s critical failure)`]
+                ]
+              }
             ])
       ),
       raw(

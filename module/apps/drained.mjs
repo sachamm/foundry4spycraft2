@@ -102,14 +102,7 @@ async function retainedForm(actor, effectiveLevel, { source = "", levels = 1, re
       value: selection?.wealth[key] ?? 0,
       required: true
     });
-  fields.push(
-    { text: "note", label: loc`Acquisition history and other effect review`, maxlength: 1000 },
-    {
-      check: "confirmed",
-      agreed: true,
-      label: loc`The GC verified retained choices and resolved other affected benefits`
-    }
-  );
+  fields.push({ text: "note", label: loc`Acquisition history and other effect review`, maxlength: 1000 });
   const input = await formDialog({
     title: review ? loc`GC: review Drained build` : loc`GC: apply Drained`,
     ok: review ? loc`Save retained build` : loc`Apply Drained`,
@@ -140,7 +133,7 @@ export async function applyDrained(actor, options = {}) {
     levels = options.levels ?? 1,
     effectiveLevel = Math.max(1, state.effectiveLevel - levels);
   if (expected.record?.applications?.[options.id]) return expected.record;
-  const input = options.confirmed === true ? options : await retainedForm(actor, effectiveLevel, options);
+  const input = typeof options.note === "string" ? options : await retainedForm(actor, effectiveLevel, options);
   if (!input) return null;
   return queueResources([actor], async () => {
     requireGC(actor);
@@ -163,37 +156,35 @@ export async function reviewDrainedBuild(actor, options = {}) {
   let correction = {};
   const maximum = Math.max(0, actor.system.progression.length - 1);
   if (record.version !== 1 || !Number.isSafeInteger(record.levels) || record.levels > maximum || record.levels < 0) {
-    correction =
-      options.levelCountVerified === true
-        ? options
-        : await formDialog({
-            title: loc`GC: correct Drained level count`,
-            ok: loc`Review retained options`,
-            intro: loc`This imported record cannot define a safe temporary build. Verify the number of lost levels; the complete owned career remains saved.`,
-            fields: [
-              {
-                number: "correctedLevels",
-                label: loc`Drained levels`,
-                min: 0,
-                max: maximum,
-                step: 1,
-                value: 0,
-                required: true
-              },
-              { check: "levelCountVerified", agreed: true, label: loc`The GC verified the number of lost levels` },
-              { text: "note", label: loc`Original history and correction reason` }
-            ]
-          });
+    correction = Object.hasOwn(options, "correctedLevels")
+      ? options
+      : await formDialog({
+          title: loc`GC: correct Drained level count`,
+          ok: loc`Review retained options`,
+          intro: loc`This imported record cannot define a safe temporary build. Verify the number of lost levels; the complete owned career remains saved.`,
+          fields: [
+            {
+              number: "correctedLevels",
+              label: loc`Drained levels`,
+              min: 0,
+              max: maximum,
+              step: 1,
+              value: 0,
+              required: true
+            },
+            { text: "note", label: loc`Original history and correction reason` }
+          ]
+        });
     if (!correction) return null;
     correction = { ...correction, correctedLevels: Number(correction.correctedLevels) };
   }
   const levels = correction.correctedLevels ?? record.levels;
   let input =
-    options.confirmed === true
+    typeof options.note === "string"
       ? options
       : levels
         ? await retainedForm(actor, actor.system.progression.length - levels, { review: true })
-        : { confirmed: correction.levelCountVerified, note: correction.note };
+        : { note: correction.note };
   if (!input) return null;
   input = { ...input, ...correction };
   return queueResources([actor], async () => {
@@ -241,16 +232,10 @@ export async function rollDrainedRecovery(actor, options = {}) {
       : await formDialog({
           title: loc`Mission-end Drained recovery`,
           ok: loc`Roll recovery`,
-          intro: loc`At the end of each mission, one Resolve (Wis) check can restore the newest lost level. Its DC is 15 + 5 per currently Drained level. This does not clear stress damage.`,
-          fields: [
-            {
-              check: "confirmed",
-              agreed: true,
-              label: loc`The GC confirms this mission has actually ended and this is its recovery attempt`
-            }
-          ]
+          intro: loc`At each mission's end, a Resolve (Wis) check can restore the newest lost level: DC 15 + 5 per Drained level. Stress damage stays.`,
+          fields: []
         });
-  if (!input?.confirmed) return null;
+  if (!input) return null;
   let recovery;
   const reserved = await queueResources([actor], async () => {
     if (!ownRecovery(actor) || missionOf(actor) !== mission) throw Error(loc`Ownership or the mission changed.`);
@@ -258,7 +243,6 @@ export async function rollDrainedRecovery(actor, options = {}) {
     const next = beginDrainedRecovery(actor.system, itemsOf(actor), recordOf(actor), {
       mission,
       attempt: foundry.utils.randomID(),
-      confirmed: true,
       at: now()
     });
     recovery = next.recoveries[mission];
@@ -345,19 +329,14 @@ export async function settleDrainedRecoveryCheck(actor, options = {}) {
   let review = options;
   if (
     drainedRestorationReview(actor.system, itemsOf(actor), recordOf(actor)) &&
-    !options.restorationConfirmed &&
+    typeof options.restorationNote !== "string" &&
     recoveryMessage(actor, expected.record?.recoveries?.[mission])?.flags?.spycraft2?.successConfirmed === true
   ) {
     review = await formDialog({
       title: loc`GC: restore the newest NPC loss`,
       ok: loc`Settle original recovery`,
-      intro: loc`On success, restore only the newest loss's manual statistics and exceptional class or Origin options. Automatic grades, qualities and feats return from their saved originals.`,
+      intro: loc`On success, restore only the newest loss's hand-entered figures and special class or Origin options; automatic grades, qualities and feats return by themselves.`,
       fields: [
-        {
-          check: "restorationConfirmed",
-          agreed: true,
-          label: loc`The GC verified the newest loss and restored any manual benefits if the original check succeeded`
-        },
         { text: "restorationNote", label: loc`Restored statistics or options and original source`, maxlength: 1000 }
       ]
     });
@@ -390,7 +369,7 @@ export async function reviewDrainedRecovery(actor, options = {}) {
     : await formDialog({
         title: loc`GC: review original Drained recovery`,
         ok: loc`Record recovery review`,
-        intro: loc`Keep the original recovery dice. Record their verified outcome, or release an attempt only after verifying that no dice or restored level exist. No replacement dice are rolled by this review.`,
+        intro: loc`Keep the original recovery dice. Record their outcome, or release an attempt only once sure no dice or restored level exist. No dice are rerolled here.`,
         fields: [
           { note: loc`Mission ${mission}; original DC ${recovery.dc}.` },
           {
@@ -402,7 +381,6 @@ export async function reviewDrainedRecovery(actor, options = {}) {
               ["unused", loc`No dice or effects; release unused attempt`]
             ]
           },
-          { check: "actualOutcomeConfirmed", agreed: true, label: loc`The GC verified the original dice and outcome` },
           {
             check: "noDiceConfirmed",
             required: "mode=unused",
@@ -412,11 +390,6 @@ export async function reviewDrainedRecovery(actor, options = {}) {
           { text: "note", label: loc`Original dice, source and review reason`, maxlength: 1000 },
           ...(drainedRestorationReview(actor.system, itemsOf(actor), recordOf(actor))
             ? [
-                {
-                  check: "restorationConfirmed",
-                  agreed: true,
-                  label: loc`On success, the GC restored the newest loss's manual statistics and exceptional options`
-                },
                 {
                   text: "restorationNote",
                   label: loc`Restored statistics or options and original source`,

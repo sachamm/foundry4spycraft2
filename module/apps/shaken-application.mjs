@@ -21,7 +21,7 @@ export async function applyShaken(actor, options = {}) {
   if (!Object.keys(input).length) {
     input = await formDialog({
       title: loc`Apply a new Shaken source`,
-      intro: loc`Grades from separate Shaken applications add together (p.342). This records a direct condition after its required saves and immunities have been resolved. It does not add stress damage or schedule stress recovery.`,
+      intro: loc`Grades from separate Shaken sources add up (p.342). This records a direct condition after saves and immunities; no stress damage or recovery is added.`,
       fields: [
         { text: "id", label: loc`Event reference` },
         { text: "source", label: loc`Source` },
@@ -38,18 +38,12 @@ export async function applyShaken(actor, options = {}) {
         {
           check: "selfInflicted",
           label: loc`This condition is caused by my own action (Uncanny Dodge IV does not halve its Count penalty)`
-        },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms this new condition applies after all saves and immunities`
         }
       ]
     });
     if (!input) return null;
     input = { ...input, grade: Number(input.grade) };
   }
-  if (input.confirmed !== true) return null;
   return queueResources([actor], () => applyShakenLocked(actor, expected, input));
 }
 /** Call only inside queueResources with this actor already locked. */
@@ -160,14 +154,14 @@ export async function reviewShakenApplication(actor, options = {}) {
         fields: [
           {
             note: raw(
-              loc`${esc(review.source ?? loc`Unknown source`)}. Review and correct the source effects first. Keeping the event records its card; cancelling it requires ending its active Shaken source first. Neither choice removes independent effects.`
+              loc`${esc(review.source ?? loc`Unknown source`)}. Check and fix the source effects first. Keeping the event keeps its card; cancelling needs its active Shaken source ended. Other effects stay.`
             )
           },
           raw(
             `<label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Record the event as resolved`}</option><option value="cancel">${loc`Cancel the event`}</option></select></label>`
           ),
           { text: "resolution", label: loc`Review note` },
-          { check: "confirmed", label: loc`I reviewed the source effects` }
+          { check: "confirmed", label: loc`Source effects reviewed` }
         ]
       })
     });
@@ -195,8 +189,7 @@ export async function reviewShakenApplication(actor, options = {}) {
       { state: { totalGrade: 0 } },
       {
         ...review.record,
-        selfInflicted: typeof review.record.selfInflicted === "boolean" ? review.record.selfInflicted : undefined,
-        confirmed: true
+        selfInflicted: typeof review.record.selfInflicted === "boolean" ? review.record.selfInflicted : undefined
       },
       {},
       game.time.worldTime

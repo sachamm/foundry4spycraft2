@@ -20,7 +20,7 @@ export async function reviewStanceMovement(actor, input = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record the total distance this character has already moved in the current round, including earlier movement before entering a stance. Repeating the same total does not spend movement again. Returning to normal and re-entering a stance does not erase this total.`
+            note: loc`Record how far this character has moved this round, including before entering a stance. Repeating it spends nothing; re-entering a stance keeps it.`
           },
           raw(
             `<p>${state.cappedActive ? state.stanceName + ": " + state.limitFeet + loc` ft. maximum this round; ` + state.remainingFeet + loc` ft. remains.` : loc`No active stance movement cap. A capped stance cannot be entered after exceeding its round movement limit.`}</p>`
@@ -29,12 +29,7 @@ export async function reviewStanceMovement(actor, input = {}) {
             `<label>${loc`Total distance already moved this round (ft.)`} <input name="roundMovementFeet" type="number" min="${state.feet}" step="any" value="${state.feet}" required /></label>`
           ),
           {
-            check: "roundMovementConfirmed",
-            label: loc`The GC confirms this total includes all completed movement this round`,
-            agreed: true
-          },
-          {
-            note: loc`This records completed movement; check routes, move tokens and spend their actions at the table. A declared route check does not itself move the character or increase this total.`
+            note: loc`This records completed movement; routes, tokens and actions are handled at the table. A declared route check neither moves the character nor adds to this.`
           }
         ]
       })
@@ -45,7 +40,6 @@ export async function reviewStanceMovement(actor, input = {}) {
     const record = stanceMovementReviewPlan(stanceMovementSystem(actor), {
       combat: actor.mentalLeapCombatContext?.() ?? null,
       totalFeet: number(input.roundMovementFeet),
-      confirmed: input.roundMovementConfirmed,
       enteringSide: input.enteringSide === true
     });
     await actor.update({ "system.stanceRoundMovement": record });

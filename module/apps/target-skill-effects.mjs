@@ -124,8 +124,7 @@ export function dispositionSkillContext(input, key, acting) {
             worldTime: game.time?.worldTime ?? 0
           }
         : {}),
-      ...(frozen ? { combatPersuasion: frozen } : {}),
-      confirmed: !!frozen || input.dispositionTargetConfirmed === true
+      ...(frozen ? { combatPersuasion: frozen } : {})
     }
   };
 }
@@ -138,16 +137,14 @@ export function dispositionTargetContent(key) {
     raw(loc`Disposition toward this character`),
     raw(`</summary>`),
     {
-      note: loc`Select one target. NPCs use their attitude; PCs and villains use active scene effects for this acting character. The GC records successful sources and ends them early when required. Private targets require the GC.`
+      note:
+        loc`Pick one target. NPCs use their attitude; agents and villains use their active scene effects toward this character, which the GC tracks.` +
+        " " +
+        loc`Private targets need the GC.`
     },
     raw(
       `<label>${loc`Disposition target`} <select name="dispositionTargetUuid"><option value="">${loc`No selected disposition target`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
     ),
-    {
-      check: "dispositionTargetConfirmed",
-      label: loc`The GC confirms this check targets that character and its disposition effects apply`,
-      agreed: true
-    },
     raw(`</details>`)
   ]);
 }
@@ -157,7 +154,6 @@ export function validateDispositionSkillProof(proof, { actor, checkKind, skillKe
     target = dispositionSkillContext(
       {
         dispositionTargetUuid: proof.targetActorUuid,
-        dispositionTargetConfirmed: proof.targetConfirmed,
         ...(proof.combatPersuasion ? { combatPersuasion: proof.combatPersuasion } : {})
       },
       skillKey,
@@ -183,7 +179,6 @@ export function targetSkillContext(input, key) {
       targetSkillSystem: null,
       targetSkillActorUuid: "",
       targetSkillActorName: "",
-      targetSkillConfirmed: false,
       targetSkillPurpose: ""
     };
   if (typeof id !== "string") throw new Error(loc`Choose a listed target character.`);
@@ -196,7 +191,6 @@ export function targetSkillContext(input, key) {
     targetSkillSystem: a.system,
     targetSkillActorUuid: a.uuid,
     targetSkillActorName: a.name,
-    targetSkillConfirmed: input.targetSkillConfirmed === true,
     targetSkillPurpose: input.targetSkillPurpose ?? ""
   };
 }
@@ -209,18 +203,21 @@ export function targetSkillEffectContent(key) {
     raw(loc`Target character’s skill effects`),
     raw(`</summary>`),
     {
-      note: loc`For one character target. Apply the selected target’s Silver Tongue or Zeroed error modifier, or Faceless information-gathering time. Confirm the purpose; a target’s Faceless never triples unrelated checks. Class abilities, Requests and other options remain separate.`
+      note: loc`For one character target: apply its Silver Tongue or Zeroed error modifier, or Faceless information-gathering time. Faceless never triples unrelated checks.`
     },
     raw(
       `<label>${loc`Target character`} <select name="targetSkillActorUuid"><option value="">${loc`No selected target effect`}</option>${candidates.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
     ),
-    raw(
-      `<label>${loc`Information sought about this target (Faceless only)`} <select name="targetSkillPurpose"><option value="">${loc`No Faceless information-gathering effect`}</option><option value="past">${loc`Past`}</option><option value="location">${loc`Current location`}</option><option value="intentions">${loc`Intentions`}</option><option value="motives">${loc`Motives`}</option></select></label>`
-    ),
     {
-      check: "targetSkillConfirmed",
-      label: loc`The GC confirms this check targets the selected character and any selected information-gathering purpose`,
-      agreed: true
+      select: "targetSkillPurpose",
+      label: loc`Information sought about this target (Faceless only)`,
+      blank: loc`No Faceless information-gathering effect`,
+      options: [
+        ["past", loc`Past`],
+        ["location", loc`Current location`],
+        ["intentions", loc`Intentions`],
+        ["motives", loc`Motives`]
+      ]
     },
     raw(`</details>`)
   ]);
@@ -230,7 +227,6 @@ export function validateTargetSkillEffectProof(proof, { checkKind, skillKey, che
   const c = targetSkillContext(
       {
         targetSkillActorUuid: proof.targetActorUuid,
-        targetSkillConfirmed: proof.targetConfirmed,
         targetSkillPurpose: proof.purpose ?? ""
       },
       skillKey
@@ -242,7 +238,6 @@ export function validateTargetSkillEffectProof(proof, { checkKind, skillKey, che
       {
         actorUuid: c.targetSkillActorUuid,
         actorName: c.targetSkillActorName,
-        confirmed: c.targetSkillConfirmed,
         purpose: c.targetSkillPurpose
       }
     );

@@ -38,20 +38,15 @@ test("each feat gives its per-round uses; Quick Draw and Surge of Speed are unch
   assert.ok(all.includes("quickDraw") && all.includes("fireTeamBasics"));
 });
 
-test("team feats need the GC's 2-to-1 confirmation and the user's own Initiative Count", () => {
+test("team feats record the 2-to-1 advantage and need the user's own Initiative Count", () => {
   const plan = go(["Fire-Team Basics"], "fireTeamBasics");
   assert.deepEqual([plan.action, plan.actionCost, plan.advantageConfirmed], ["Cover Fire", "free", true]);
-  assert.throws(() => go(["Fire-Team Basics"], "fireTeamBasics", { advantageConfirmed: false }), /2-to-1/);
   assert.throws(() => go(["Fire-Team Basics"], "fireTeamBasics", {}, other), /Initiative Count/);
   assert.throws(() => go([], "fireTeamBasics"), /not been earned/);
   assert.throws(() => go(["Containment Mastery"], "containmentMastery", { action: "Cover Fire" }), /Choose one/);
   assert.equal(go(["Containment Mastery"], "containmentMastery", { action: "Taunt" }).action, "Taunt");
   assert.equal(go(["Tac-Squad Mastery"], "tacSquadMastery").actionCost, "half");
-  assert.equal(
-    go(["Merciless"], "merciless", { advantageConfirmed: false }).source,
-    "Merciless",
-    "no advantage needed"
-  );
+  assert.equal(go(["Merciless"], "merciless").advantageConfirmed, undefined, "no advantage needed");
 });
 
 test("Weather the Storm works at any Count, but only while in Total Defense", () => {

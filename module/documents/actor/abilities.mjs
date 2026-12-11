@@ -154,8 +154,7 @@ export const ActorAbilities = Base =>
         if (!currentStatus.counterReview && used === currentStatus.used) return false;
         const plan = resourceCounterReviewPlan(fresh, this.system.resourceUses, this.usagePeriods, {
           used,
-          reason: input.reason,
-          confirmed: !!input.confirmed
+          reason: input.reason
         });
         await this.update({ [`system.resourceUses.${id}`]: plan.record });
         try {
@@ -205,7 +204,7 @@ export const ActorAbilities = Base =>
       if (options.tableResolved && !input.confirmed) {
         const esc = foundry.utils.escapeHTML;
         input = await actorPrompt("abilities.useManualLimitedAbility", this, { spec, esc });
-        if (!input?.confirmed) return null;
+        if (!input) return null;
       }
       if (spec.manualScope && !spec.scopeKey) {
         if (!input.scope) {
@@ -1341,7 +1340,6 @@ export const ActorAbilities = Base =>
       const key = woundEventKey(input.eventRef);
       return queueResources([this], async () => {
         if (!game.user?.isGM) throw new Error(loc`Only the GC may record this wound loss.`);
-        if (input.confirmed !== true) throw new Error(loc`Confirm the wound-loss event.`);
         const existing = recordedWoundEvent(this.flags?.spycraft2?.woundEvents?.[key], {
           ...input,
           opponentAttack: input.opponentAttack ?? false,
@@ -1406,19 +1404,17 @@ export const ActorAbilities = Base =>
         combat = this.mentalLeapCombatContext(),
         signature = JSON.stringify(combat),
         careerDie = CONFIG.SPYCRAFT.tables.levels[this.system.level ?? 0]?.actionDie ?? 4;
-      const plan = confirmed =>
+      const plan = () =>
         strutGainPlan(this.actionDiceFundingSystem, message.flags.spycraft2, {
           actorUuid: this.uuid,
           messageUuid: message.uuid ?? message.id,
           combat: this.mentalLeapCombatContext(),
-          careerDie,
-          nextHalfActionConfirmed: confirmed
+          careerDie
         });
-      plan(true);
-      let input = options;
-      if (input.nextHalfActionConfirmed === undefined) {
-        input = await actorPrompt("abilities.useStrut", this);
-        if (!input) return null;
+      plan();
+      const input = options;
+      if (!Object.keys(input).length) {
+        if (!(await actorPrompt("abilities.useStrut", this))) return null;
       }
       return queueResources(
         [this],
@@ -1429,7 +1425,7 @@ export const ActorAbilities = Base =>
           )
             throw new Error(loc`The attack or initiative changed. Review the current Strut action.`);
           if (message.blind && !game.user?.isGM) throw new Error(loc`The GC resolves secret Strut results.`);
-          const gain = plan(input.nextHalfActionConfirmed),
+          const gain = plan(),
             id = foundry.utils.randomID(),
             pool = strutPool(
               { ...this.actionDiceFundingSystem, worldTime: game.time?.worldTime ?? this.system.worldTime },
@@ -1497,12 +1493,8 @@ export const ActorAbilities = Base =>
       const initial = masterPlanGainPlan(this.system),
         periods = this.usagePeriods,
         expected = JSON.stringify(["scene", "session", "mission"].map(k => String(periods[k] ?? "initial")));
-      let input = options;
-      if (input.freeActionConfirmed === undefined) {
-        input = await actorPrompt("abilities.activateMasterPlan", this, { initial });
-        if (!input) return null;
-      }
-      if (input.freeActionConfirmed !== true) return refuse(loc`Confirm the Master Plan free action.`);
+      if (!Object.keys(options).length && !(await actorPrompt("abilities.activateMasterPlan", this, { initial })))
+        return null;
       return this.useLimitedAbility(
         "masterPlan",
         async () => {
@@ -1636,7 +1628,7 @@ export const ActorAbilities = Base =>
             guard();
             await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor: this }),
-              content: loc`${esc(source.name)}: ${plan.count} Tier II ${esc(plan.template)} assistants in ${esc(plan.city)}; non-combat help at the GC’s discretion until the end of the following scene, subject to their withdrawal conditions.${plan.kitGrade ? loc` Required-kit checks assume one appropriate grade I kit.` : ""} One mission use spent; no action die spent.`,
+              content: loc`${esc(source.name)}: ${plan.count} Tier II ${esc(plan.template)} assistants in ${esc(plan.city)}; non-combat help as the GC allows until the next scene ends, unless they withdraw.${plan.kitGrade ? loc` Required-kit checks assume one appropriate grade I kit.` : ""} One mission use; no action die.`,
               flags: {
                 spycraft2: {
                   actorUuid: this.uuid,

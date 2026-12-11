@@ -1,6 +1,7 @@
 import { loc } from "../i18n.mjs";
 import { organizeOptions } from "./dialog-sections.mjs";
 import { installResolutionGuide } from "./resolution-guide.mjs";
+import { holdUntilValid } from "./hold-until-valid.mjs";
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -34,8 +35,10 @@ const CHECK_SECTIONS = {
   balanceSurface: ["balance"]
 };
 
+const focusWarning = () => loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
+
 /** Called by DialogV2's render event; does not alter check resolution. */
-export function enhanceSkillDialog(_event, dialog, checks = []) {
+export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false } = {}) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
   if (!root || root.dataset.uxReady) return;
   root.dataset.uxReady = "true";
@@ -58,13 +61,77 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
     const control = root.querySelector(`[name="${name}"]`);
     if (control) quick.append(control.closest("label") ?? control);
   }
+  // The focus a check uses changes its ranks: it sits under the check itself, not below the options.
+  const focusLabel = root.querySelector("label.sc2-owned-focus");
+  const focusChoice = focusLabel?.querySelector('select[name="focus"]') ?? null;
+  if (focusLabel) {
+    // Its suggestion list and its hint come with it.
+    const company = [];
+    for (let next = focusLabel.nextElementSibling; next?.matches?.("datalist, p.hint"); next = next.nextElementSibling)
+      company.push(next);
+    const after = check.closest("label");
+    if (after?.parentElement === quick) after.after(focusLabel, ...company);
+  }
   root.prepend(quick);
+  // A check named after one of the skill's focuses (a Science field) uses that focus, owned or not.
+  // The focus this set by itself is remembered: it is taken back when the next check names none, and a focus the
+  // player picked by hand is never replaced by that.
+  let autoFocus = null;
+  const focusNameOf = option =>
+    (option?.textContent ?? "")
+      .replace(/ · [^·]*$/, "")
+      .replace(/\s+Check$/i, "")
+      .trim()
+      .toLowerCase();
+  // Opened with no check asked for, the dialog starts on the first check whose focus the agent has, not on a field
+  // they would roll at half ranks.
+  if (focusChoice && !keepCheck && ![...check.options].some(option => option.defaultSelected)) {
+    const mine = [...focusChoice.options]
+      .filter(option => option.value && !option.closest("optgroup"))
+      .map(option => option.value.toLowerCase());
+    const known = [...check.options].find(option => !option.disabled && mine.includes(focusNameOf(option)));
+    if (known) check.value = known.value;
+  }
+  const focusForCheck = () => {
+    if (!focusChoice) return;
+    const name = focusNameOf(check.selectedOptions[0]);
+    const match = [...focusChoice.options].find(option => option.value && option.value.toLowerCase() === name);
+    const before = focusChoice.value;
+    if (match) autoFocus = focusChoice.value = match.value;
+    else if (autoFocus !== null && focusChoice.value === autoFocus) {
+      focusChoice.value = [...focusChoice.options].find(option => option.defaultSelected)?.value ?? "";
+      autoFocus = null;
+    }
+    if (focusChoice.value !== before) focusChoice.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  focusForCheck();
+  check.addEventListener("change", focusForCheck);
+  // With several focuses and none picked, the first press of Roll says what that costs; the second goes ahead.
+  if (
+    focusChoice &&
+    [...focusChoice.options].filter(option => !option.closest("optgroup") && option.value).length > 1
+  ) {
+    // One press may be checked more than once: the warning stands for a moment, then counts as read.
+    let warnedAt = 0;
+    // "None of mine" picked by hand already states its cost: that choice is not questioned again.
+    focusChoice.addEventListener("change", event => (warnedAt = !focusChoice.value && event.isTrusted ? 1 : 0));
+    holdUntilValid(dialog.element, () => {
+      if (focusChoice.value || focusChoice.disabled) return null;
+      if (warnedAt && Date.now() - warnedAt > 600) return null;
+      if (warnedAt) return focusWarning();
+      warnedAt = Date.now();
+      focusChoice.focus({ preventScroll: true });
+      return focusWarning();
+    });
+  }
   const submit = dialog.element.querySelector('[data-action="ok"]');
   const ability = root.querySelector('[name="ability"]');
   // One line under the select says what the chosen check uses, so the options themselves stay short names.
-  const detail = doc.createElement("p");
+  const checkHost = check.closest("label") ?? check;
+  const detail = root.querySelector('.sc2-check-detail[data-sc2-detail-for="check"]') ?? doc.createElement("p");
   detail.className = "hint sc2-check-detail";
-  (check.closest("label") ?? check).after(detail);
+  detail.dataset.sc2DetailFor = "check";
+  checkHost.after(detail);
   function update() {
     detail.textContent = check.selectedOptions[0]?.dataset.detail ?? "";
     detail.hidden = !detail.textContent;
@@ -89,6 +156,12 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
         if (rule) control.disabled = !relevant;
       }
       section.classList.toggle("sc2-check-context", !!relevant);
+      // A check that needs gear cannot be rolled until its gear question is answered: the question is shown open,
+      // not left inside a closed fold for the refusal to point at.
+      const needsGear = relevant && rule === undefined && !!section.querySelector('[name="gearStatus"]');
+      // Opened when it first applies, so a fold the user then closes stays closed.
+      if (needsGear && "open" in section && section.dataset.gearOpened !== "1") section.open = true;
+      if ("open" in section) section.dataset.gearOpened = needsGear ? "1" : "";
     }
     const name = check.selectedOptions[0]?.textContent.replace(/ · [^·]*$/, "") ?? "check";
     const method = root.querySelector('[name="method"]')?.value ?? "roll";
@@ -101,6 +174,36 @@ export function enhanceSkillDialog(_event, dialog, checks = []) {
     }
     organizeOptions(advanced);
   }
+  // A roll refused for want of the gear answer puts the question in view and under the keyboard. The refusal line is
+  // watched, since the held press never reaches the button itself.
+  const form = root.closest("form") ?? dialog.element;
+  // Only a press of Roll (or Enter) is an attempt: the refusal line is also rewritten while other fields are edited.
+  let attemptedAt = 0;
+  const attempt = event => {
+    if (event.type === "keydown" ? event.key === "Enter" : !!event.target?.closest?.('[data-action="ok"]'))
+      attemptedAt = Date.now();
+  };
+  for (const type of ["click", "keydown"]) dialog.element.addEventListener(type, attempt, { capture: true });
+  const showGearQuestion = changes => {
+    if (Date.now() - attemptedAt > 1500) return;
+    const refusal = form.querySelector(".sc2-dialog-refusal");
+    // Only a change to the refusal line itself counts: other redraws of the form leave the focus where it is.
+    const about = node => node === refusal || node?.parentNode === refusal;
+    if (!changes.some(change => about(change.target) || [...change.addedNodes].some(about))) return;
+    const gear = root.querySelector('[name="gearStatus"]');
+    const section = gear?.closest("details");
+    if (!refusal?.textContent || !gear || gear.disabled || gear.value !== "unknown") return;
+    // The line is the focus warning: that one keeps the keyboard on the focus list.
+    // That press is then spent: a later change of the focus list never sends the keyboard to the gear question.
+    if (refusal.textContent.trim() === focusWarning()) return void (attemptedAt = 0);
+    if (!section || section.hidden || section.dataset.gearOpened !== "1") return;
+    attemptedAt = 0;
+    section.open = true;
+    gear.scrollIntoView?.({ block: "center" });
+    gear.focus({ preventScroll: true });
+  };
+  if (typeof MutationObserver === "function")
+    new MutationObserver(showGearQuestion).observe(form, { childList: true, subtree: true, characterData: true });
   check.addEventListener("change", update);
   root.querySelector('[name="method"]')?.addEventListener("change", update);
   update();

@@ -242,16 +242,11 @@ export async function rollCriticalInjury(actor, options = {}) {
   if (!Object.hasOwn(input, "id")) {
     input = await formDialog({
       title: loc`Roll critical injury — Table of Ouch`,
-      intro: loc`Use only after the GC resolves the injury trigger, critical activation or failed Fortitude save. This rolls the injury; it does not apply damage, injury effects or healing.`,
+      intro: loc`Use only after the GC settles the injury trigger, critical or failed Fortitude save. This rolls the injury; it applies no damage, effects or healing.`,
       fields: [
         { text: "id", label: loc`Unique injury event reference` },
         { text: "source", label: loc`Source / confirmed trigger` },
-        { number: "damage", label: loc`Damage actually suffered after defenses`, min: "0", step: "1" },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms this event directs the character to the Table of Ouch`
-        }
+        { number: "damage", label: loc`Damage actually suffered after defenses`, min: "0", step: "1" }
       ]
     });
     if (!input) return null;
@@ -312,7 +307,7 @@ export async function reviewCriticalInjury(actor, id, options = {}) {
             `<label>${loc`Verified original die`} <input name="dieResult" type="number" min="1" max="${plan.die}" step="1" /></label>`
           ),
           { text: "resolution", label: loc`Recovery evidence / GC adjudication` },
-          { check: "confirmed", label: loc`I confirm this recovered original result` }
+          { check: "confirmed", label: loc`Confirm this recovered original result` }
         ]
       })
     });

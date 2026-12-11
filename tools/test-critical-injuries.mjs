@@ -30,8 +30,7 @@ test("Guts substitutes exactly one d10, ordinary injuries use one d20, and all d
     { damage: "2" },
     { damage: NaN },
     { damage: Number.MAX_SAFE_INTEGER },
-    { source: "" },
-    { confirmed: "true" }
+    { source: "" }
   ])
     assert.throws(() => plan({}, { ...input(), ...patch }));
 });

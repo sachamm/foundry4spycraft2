@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Finesse Mastery/Supremacy p.178. Melee scope includes unarmed, never hurled attacks. */
 const meleeProficiencies = new Set(["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"]);
 export const finesseMeleeWeapon = weapon => meleeProficiencies.has(weapon?.proficiency);
@@ -43,7 +44,7 @@ export function massiveWeaponPlan(system, weapon) {
     return { active: false, attackPenalty: 0, listedInitiativeLoss: 0, initiativeLoss: 0, waived: false, notes: [] };
   const strength = system.abilities?.str;
   if (!Number.isSafeInteger(strength?.value) || !Number.isSafeInteger(strength?.mod))
-    throw new Error(loc`Review the Strength score and modifier before using a Massive weapon.`);
+    throw new Refusal(loc`Review the Strength score and modifier before using a Massive weapon.`);
   const required = Number(String(weapon.sizeHands ?? "").match(/\/\s*([12])h/i)?.[1] ?? 0),
     waived =
       finesseMeleeWeapon(weapon) &&

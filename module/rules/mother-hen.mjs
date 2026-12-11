@@ -5,6 +5,7 @@
  */
 import { possessionUnavailable } from "./gear.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const MOTHER_HEN_SAVE = 4;
 
@@ -28,8 +29,8 @@ export function motherHenItem(item, owner) {
 
 /** How the damage splits after the owner's Reflex save. */
 export function motherHenTransfer(damage, reflexTotal) {
-  if (!Number.isSafeInteger(damage) || damage < 1) throw new Error(loc`Enter the damage the Possession suffers.`);
-  if (!Number.isFinite(reflexTotal)) throw new Error(loc`Roll the owner’s Reflex save.`);
+  if (!Number.isSafeInteger(damage) || damage < 1) throw new Refusal(loc`Enter the damage the Possession suffers.`);
+  if (!Number.isFinite(reflexTotal)) throw new Refusal(loc`Roll the owner’s Reflex save.`);
   if (reflexTotal < damage) return { saved: false, toOwner: 0, toItem: damage };
   const toOwner = Math.ceil(damage / 2);
   return { saved: true, toOwner, toItem: damage - toOwner };

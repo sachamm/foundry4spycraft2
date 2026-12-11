@@ -6,6 +6,7 @@ import { responseOwnSize } from "./trip.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** p.354 on-foot Bull Rush, chosen-target adjacency exception follows the user-confirmed p.326/p.354 ruling. */
 export function bullRushAttackSkillChecks(key, checks = []) {
   if (key !== "athletics") return checks;
@@ -36,9 +37,6 @@ export function bullRushAttackPlan(
     bullRushAttackSizeDifference = null,
     bullRushAttackDistanceFeet = null,
     bullRushAttackOnFootConfirmed = false,
-    bullRushAttackRouteConfirmed = false,
-    bullRushAttackContactConfirmed = false,
-    bullRushAttackFullActionConfirmed = false,
     bullRushAttackTargetThreatening = false,
     bullRushAttackOtherThreatAdjacency = false,
     bullRushAttackPassesOtherThreat = false,
@@ -56,12 +54,7 @@ export function bullRushAttackPlan(
     typeof bullRushAttackOpponentName !== "string" ||
     !bullRushAttackOpponentName.trim() ||
     bullRushAttackOpponentName.trim().length > 200 ||
-    ![
-      bullRushAttackOnFootConfirmed,
-      bullRushAttackRouteConfirmed,
-      bullRushAttackContactConfirmed,
-      bullRushAttackFullActionConfirmed
-    ].every(v => v === true) ||
+    bullRushAttackOnFootConfirmed !== true ||
     ![bullRushAttackTargetThreatening, bullRushAttackOtherThreatAdjacency, bullRushAttackPassesOtherThreat].every(
       v => typeof v === "boolean"
     ) ||
@@ -69,7 +62,7 @@ export function bullRushAttackPlan(
     Math.abs(bullRushAttackSizeDifference) > 11
   )
     return reject(
-      loc`The GC must confirm the on-foot opponent, straight legal route/contact, full action, threatening adjacency and Size difference (your Size minus the target’s).`
+      loc`Name the opponent, confirm both of you are on foot and give threatening adjacency and the Size difference (your Size minus the target’s).`
     );
   if (bullRushAttackOtherThreatAdjacency || bullRushAttackPassesOtherThreat)
     return reject(
@@ -132,8 +125,8 @@ export function bullRushAttackPlan(
     evidence,
     sizeBonus,
     notes: [
-      loc`Bull Rush: one full action, opposed Athletics(STR), Armor Check Penalty and action error+0; ${bullRushAttackDistanceFeet}/${speed} counted ft. directly toward the target; your Size bonus +${sizeBonus} (p.354).`,
-      loc`Still Standing helps resist, not this check. The target threatening you doesn't stop this Bull Rush; other threatening opponents do. Resolve the movement, push and results at the table.`
+      loc`Bull Rush: one full action, opposed Athletics (STR), Armor Check Penalty, error +0; ${bullRushAttackDistanceFeet}/${speed} counted ft. straight at the target; your Size bonus +${sizeBonus} (p.354).`,
+      loc`Still Standing helps resist, not this check. The target's own threat doesn't stop this Bull Rush; other threatening foes do. Settle the results at the table.`
     ]
   };
 }
@@ -153,9 +146,6 @@ export function validateBullRushAttackProof(
       bullRushAttackSizeDifference: proof.sizeDifference,
       bullRushAttackDistanceFeet: proof.distanceFeet,
       bullRushAttackOnFootConfirmed: proof.onFootConfirmed,
-      bullRushAttackRouteConfirmed: proof.routeConfirmed,
-      bullRushAttackContactConfirmed: proof.contactConfirmed,
-      bullRushAttackFullActionConfirmed: proof.fullActionConfirmed,
       bullRushAttackTargetThreatening: proof.targetThreatening,
       bullRushAttackOtherThreatAdjacency: proof.otherThreatAdjacency,
       bullRushAttackPassesOtherThreat: proof.passesOtherThreat,
@@ -168,9 +158,9 @@ export function validateBullRushAttackProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "str"))
-    throw Error(loc`The Bull Rush attacker attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Bull Rush attacker attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Bull Rush attack route, current Size/Speed, posture or Initiative Count changed before posting.`
     );
 }
@@ -209,9 +199,6 @@ rollPipeline.register({
       bullRushAttackSizeDifference = null,
       bullRushAttackDistanceFeet = null,
       bullRushAttackOnFootConfirmed = false,
-      bullRushAttackRouteConfirmed = false,
-      bullRushAttackContactConfirmed = false,
-      bullRushAttackFullActionConfirmed = false,
       bullRushAttackTargetThreatening = false,
       bullRushAttackOtherThreatAdjacency = false,
       bullRushAttackPassesOtherThreat = false,
@@ -223,9 +210,6 @@ rollPipeline.register({
       bullRushAttackSizeDifference,
       bullRushAttackDistanceFeet,
       bullRushAttackOnFootConfirmed,
-      bullRushAttackRouteConfirmed,
-      bullRushAttackContactConfirmed,
-      bullRushAttackFullActionConfirmed,
       bullRushAttackTargetThreatening,
       bullRushAttackOtherThreatAdjacency,
       bullRushAttackPassesOtherThreat,

@@ -36,7 +36,8 @@ const ask = (title, content, ok, validate = null, dialog = {}) =>
 const options = (rows, selected) =>
   rows
     .map(
-      ([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`
+      ([value, label, detail]) =>
+        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
     )
     .join("");
 const gmWhisper = () => ChatMessage.getWhisperRecipients("GM").map(user => user.id);
@@ -165,11 +166,16 @@ export async function spendGCDice(input = {}) {
     const actors = npcChoices(input.preferActor ?? null);
     const uses = GC_SPENDS.filter(spend => dramatic || !spend.dramaticOnly).map(spend => [
       spend.id,
-      `${spend.label} (p.${spend.page})`
+      spend.label,
+      loc`Page ${spend.page}.`
     ]);
     const qualityRows = GC_DATA.campaignQualities
       .filter(quality => quality.gcDice)
-      .map(quality => [quality.id, `${quality.name} (${quality.gcDice})`]);
+      .map(quality => [
+        quality.id,
+        quality.name,
+        loc`${quality.gcDice} ${countNoun(quality.gcDice, loc`GC action die`, loc`GC action dice`)}.`
+      ]);
     const eventRows = GC_DATA.tables.events.map(event => [event.id, event.name]);
     let shownTerminalCost = null,
       updateCostLine;
@@ -199,8 +205,8 @@ export async function spendGCDice(input = {}) {
       <label data-when="id=event"><input type="checkbox" name="free" /> ${loc`Prompted by a Subplot or another rule (no cost)`}</label>
       <label data-when="id=campaignQuality">${loc`Campaign quality`} <select name="qualityId">${options(qualityRows)}</select></label>
       <label data-when="id=healNpc">${loc`A special NPC regains`} <select name="healAs">${options([
-        ["vitality", loc`Vitality equal to the die`],
-        ["wounds", loc`2 wounds`]
+        ["vitality", loc`Vitality`, loc`Regain vitality equal to the die result.`],
+        ["wounds", loc`Wounds`, loc`Regain 2 wounds.`]
       ])}</select></label>
       <label data-when="id=saveNpc"><input type="checkbox" name="fromCapture" /> ${loc`Saving the NPC from capture rather than death`}</label>
       <label><input type="checkbox" name="public" /> ${loc`Show the result to the players`}</label>
@@ -510,16 +516,17 @@ export async function startDramaticScene(combat = game.combat, input = null) {
     input = await formDialog({
       title: loc`Make this scene dramatic`,
       ok: loc`Begin the dramatic scene`,
-      intro: loc`In a dramatic scene the GC's action dice explode on a 1 as well as their maximum, up to 3 dice may boost one DC, and each opponent's Initiative Count doubles, to 50 at most (p.424).`,
+      intro: loc`In a dramatic scene the GC's dice explode on a 1 and on their maximum, up to 3 may boost one DC, and each foe's Initiative Count doubles, to 50 max (p.424).`,
       fields: [
         {
           select: "source",
           label: loc`How it comes about`,
           options: [
-            ["scripted", loc`Scripted in the mission (no cost)`],
+            ["scripted", loc`Scripted in the mission`, loc`No GC action dice spent.`],
             [
               "spent",
-              loc`Declared now for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)} (${status.current ? status.value : 0} left)`
+              loc`Declared now`,
+              loc`Costs ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)} (${status.current ? status.value : 0} left).`
             ]
           ]
         },
@@ -636,7 +643,7 @@ export async function recordCaliberIncrease(caliber) {
   await ChatMessage.create({
     speaker: { alias: loc`Game Control` },
     content: esc(
-      loc`Mission Caliber is now ${roman}. At the end of this scene, agents may trade mission gear for new picks at Caliber ${roman}, and it caps every Request for the rest of the mission (p.398).`
+      loc`Mission Caliber is now ${roman}. At this scene's end, agents may swap mission gear for picks at Caliber ${roman}, which caps every later Request this mission (p.398).`
     )
   });
   return steps;

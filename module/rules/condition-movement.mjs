@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Drunk p.341; 1d8 Deviation Diagram p.346. Direction 1 uses the top of the scene. */
 export const DEVIATION_DIRECTIONS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const finite = n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER;
@@ -73,7 +74,7 @@ export function drunkRepositionHistory(system) {
   }
   return { rows, warnings };
 }
-export function drunkRepositionPlan(system, combat, { standing, roundStartConfirmed = false } = {}) {
+export function drunkRepositionPlan(system, combat, { standing } = {}) {
   if (
     system.conditionContext?.drunk !== true ||
     !combat?.started ||
@@ -83,14 +84,14 @@ export function drunkRepositionPlan(system, combat, { standing, roundStartConfir
     combat.round < 1 ||
     !finite(system.worldTime)
   )
-    throw new Error(loc`An active Drunk condition and a started participating combat round are required.`);
+    throw new Refusal(loc`An active Drunk condition and a started participating combat round are required.`);
   const history = drunkRepositionHistory(system);
-  if (history.warnings.length) throw new Error(history.warnings.join(" "));
+  if (history.warnings.length) throw new Refusal(history.warnings.join(" "));
   const id = combat.id + ":" + combat.round,
     existing = history.rows.find(r => r.id === id);
   if (existing) return { reused: true, record: existing };
-  if (typeof standing !== "boolean" || roundStartConfirmed !== true)
-    throw new Error(loc`The GC must confirm round start and whether the character was standing then.`);
+  if (typeof standing !== "boolean")
+    throw new Refusal(loc`Choose whether the character was standing at the start of the round.`);
   return {
     reused: false,
     record: {
@@ -123,25 +124,16 @@ export function freezeDrunkReposition(record, { die, rollJSON } = {}) {
     typeof rollJSON !== "string" ||
     !validRoll(rollJSON, die)
   )
-    throw new Error(loc`Freeze the original d8 result for the pending Drunk reposition.`);
+    throw new Refusal(loc`Freeze the original d8 result for the pending Drunk reposition.`);
   return { ...record, state: "pending", die, direction: DEVIATION_DIRECTIONS[die - 1], rollJSON };
 }
-export function drunkRepositionCompletion(
-  system,
-  { id, movementConfirmed = false, interruptedMovementReviewed = false } = {}
-) {
+export function drunkRepositionCompletion(system, { id } = {}) {
   const history = drunkRepositionHistory(system);
-  if (history.warnings.length) throw new Error(history.warnings.join(" "));
+  if (history.warnings.length) throw new Refusal(history.warnings.join(" "));
   const record = history.rows.find(r => r.id === id);
   if (!record || !["pending", "moving", "applied"].includes(record.state))
-    throw new Error(loc`Choose a frozen pending Drunk reposition.`);
+    throw new Refusal(loc`Choose a frozen pending Drunk reposition.`);
   if (record.state === "applied") return { record, reused: true };
-  if (record.state === "moving" && interruptedMovementReviewed !== true)
-    throw new Error(loc`The GC must review the interrupted token movement before confirming its resolution.`);
-  if (movementConfirmed !== true)
-    throw new Error(
-      loc`The GC must confirm the five-foot reposition actually occurred, without reducing allowed movement.`
-    );
   return {
     record: {
       ...record,
@@ -187,7 +179,7 @@ function tokenDestination(token, die) {
     !finite(g.distance) ||
     g.distance <= 0
   )
-    throw new Error(
+    throw new Refusal(
       loc`Automatic reposition requires a square grid measured in feet. Use the GC-confirmed manual reposition for this scene.`
     );
   if (
@@ -197,10 +189,10 @@ function tokenDestination(token, die) {
     rect.width <= 0 ||
     rect.height <= 0
   )
-    throw new Error(loc`Review the token size, position and scene bounds.`);
+    throw new Refusal(loc`Review the token size, position and scene bounds.`);
   const step = (g.size * 5) / g.distance;
   if (!Number.isSafeInteger(step) || step < 1)
-    throw new Error(
+    throw new Refusal(
       loc`This grid cannot represent exactly five feet at whole-pixel positions. Use the manual reposition.`
     );
   const [dx, dy] = directionOffsets[die - 1] ?? [],
@@ -211,7 +203,7 @@ function tokenDestination(token, die) {
       p.x + token.width * g.size <= rect.x + rect.width &&
       p.y + token.height * g.size <= rect.y + rect.height;
   if (!fits(token) || !fits(to))
-    throw new Error(loc`The five-foot reposition crosses the scene boundary. The GC must resolve it manually.`);
+    throw new Refusal(loc`The five-foot reposition crosses the scene boundary. The GC must resolve it manually.`);
   return to;
 }
 function validMovementPlan(record, now) {
@@ -235,15 +227,13 @@ function validMovementPlan(record, now) {
     return false;
   }
 }
-export function drunkTokenMovementPlan(system, combat, { id, token, routeConfirmed = false } = {}) {
+export function drunkTokenMovementPlan(system, combat, { id, token } = {}) {
   const history = drunkRepositionHistory(system);
-  if (history.warnings.length) throw new Error(history.warnings.join(" "));
+  if (history.warnings.length) throw new Refusal(history.warnings.join(" "));
   const record = history.rows.find(r => r.id === id);
   if (!record || !["pending", "moving", "applied"].includes(record.state))
-    throw new Error(loc`Choose a frozen Drunk reposition requiring movement.`);
+    throw new Refusal(loc`Choose a frozen Drunk reposition requiring movement.`);
   if (record.state === "applied") return { record, reused: true, moveRequired: false };
-  if (routeConfirmed !== true)
-    throw new Error(loc`The GC must confirm the forced movement path, obstacles and hazards before moving this token.`);
   if (
     !token ||
     token.isOwner !== true ||
@@ -251,7 +241,7 @@ export function drunkTokenMovementPlan(system, combat, { id, token, routeConfirm
     typeof token.uuid !== "string" ||
     !token.uuid
   )
-    throw new Error(loc`Choose an owned token for this character.`);
+    throw new Refusal(loc`Choose an owned token for this character.`);
   const currentRound =
     system.conditionContext?.drunk === true &&
     combat?.started &&
@@ -260,21 +250,23 @@ export function drunkTokenMovementPlan(system, combat, { id, token, routeConfirm
   if (record.state === "moving") {
     const p = record.movementPlan;
     if (token.uuid !== p.tokenUuid || token.actorUuid !== p.actorUuid)
-      throw new Error(loc`Resume the original token movement; a different token cannot inherit it.`);
+      throw new Refusal(loc`Resume the original token movement; a different token cannot inherit it.`);
     if (token.x === p.to.x && token.y === p.to.y)
       return { record, reused: false, moveRequired: false, movementPlan: p };
     if (token.x !== p.from.x || token.y !== p.from.y)
-      throw new Error(
+      throw new Refusal(
         loc`The token moved to another position. Preserve it and ask the GC to review the pending reposition.`
       );
     if (JSON.stringify(movementFrame(token)) !== JSON.stringify(p.frame))
-      throw new Error(loc`The token size or scene grid changed. Review the original movement plan.`);
+      throw new Refusal(loc`The token size or scene grid changed. Review the original movement plan.`);
     if (!currentRound)
-      throw new Error(loc`This pending move belongs to an earlier round. The GC must resolve it manually.`);
+      throw new Refusal(loc`This pending move belongs to an earlier round. The GC must resolve it manually.`);
     return { record, reused: false, moveRequired: true, movementPlan: p };
   }
   if (!currentRound)
-    throw new Error(loc`Automatic movement requires the current Drunk combat round. Confirm older movement manually.`);
+    throw new Refusal(
+      loc`Automatic movement requires the current Drunk combat round. Confirm older movement manually.`
+    );
   const p = {
     tokenUuid: token.uuid,
     actorUuid: token.actorUuid,

@@ -8,6 +8,7 @@ import { recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { sameValues } from "../../rules/equal.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { esc } from "../../html.mjs";
+import { fieldsMarkup } from "../../dialog-fields.mjs";
 import { loc } from "../../i18n.mjs";
 
 const current = (actor, ability) => actor.system.temporaryShares?.[ability];
@@ -243,12 +244,25 @@ export async function recoverShare(source, ability, input, ask) {
   if (input.grantId && input.grantId !== initial.id)
     throw Error(loc`Review the shared-feat selection on its current source card.`);
   if (!pending(initial)) return initial;
-  if (input.confirmed !== true) {
+  if (!Object.hasOwn(input, "action")) {
     input = await ask({
       window: { title: loc`Review shared-feat grants` },
       rejectClose: false,
       ok: { label: loc`Record delivery review` },
-      content: `<p>${loc`Stop the original action and inspect each recipient. Logged deliveries stay consumed even if their feats were later removed. Keep the original selection; do not choose new feats.`}</p><label>${loc`Recovery`} <select name="action"><option value="consume">${loc`Keep existing grants; retain consumption of missing grants`}</option><option value="finish">${loc`Complete only grants confirmed never delivered`}</option></select></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed name="confirmed" type="checkbox" /> ${loc`The original action has stopped and the GC checked recipient history`}</label>`
+      content: fieldsMarkup([
+        {
+          note: loc`Stop the original action and check each recipient. Logged deliveries stay used even if their feats were removed. Keep the original pick; choose no new feats.`
+        },
+        {
+          select: "action",
+          label: loc`Recovery`,
+          options: [
+            ["consume", loc`Keep existing grants`, loc`Missing grants stay consumed.`],
+            ["finish", loc`Complete undelivered grants`, loc`Only grants confirmed never delivered are completed.`]
+          ]
+        },
+        { text: "note", label: loc`GC review note`, required: true }
+      ])
     });
   }
   if (!input) return null;
@@ -259,7 +273,6 @@ export async function recoverShare(source, ability, input, ask) {
       let claim = current(source, ability);
       if (
         !sameValues(claim, initial) ||
-        input.confirmed !== true ||
         !["consume", "finish"].includes(input.action) ||
         !String(input.note ?? "").trim()
       )

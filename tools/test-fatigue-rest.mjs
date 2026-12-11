@@ -72,10 +72,9 @@ test("repeated starts preserve the same episode unless explicitly restarted, and
     /sources changed/
   );
 });
-test("only explicit ordinary recovery and actual-rest attestations qualify; malformed/future records, source changes and invalid clocks stay pending for review", () => {
+test("only explicit ordinary recovery qualifies; malformed/future records, source changes and invalid clocks stay pending for review", () => {
   const s = { worldTime: 0, conditionContext: { fatigued: true } };
   for (const extra of [
-    { confirmed: false },
     { ordinaryRuleConfirmed: false },
     { restart: "true" },
     { condition: "constructor" },
@@ -97,7 +96,6 @@ test("only explicit ordinary recovery and actual-rest attestations qualify; malf
     confirmed: true,
     ordinaryRuleConfirmed: true
   }).record;
-  assert.throws(() => fatigueRestCompletionPlan({ ...s, worldTime: 28800, fatigueRest: p }, { ids: ["x"] }), /GC/);
   for (const r of [
     { ...p, requiredHours: 4 },
     { ...p, startedAt: 1 },
@@ -231,6 +229,6 @@ test("starting a new period resets prior completion flags even when Foundry recu
   assert.equal(a.system.fatigueRest.fullRecoveryConfirmed, false);
   assert.equal(a.system.fatigueRest.needsReview, false);
   assert.equal(a.system.fatigueRest.startedAt, 28800);
-  await assert.rejects(a.completeFatigueRest({ fullRecoveryConfirmed: false }), /GC/);
+  await assert.rejects(a.completeFatigueRest({ fullRecoveryConfirmed: false }), /clock/);
   assert.equal(a.statuses.has("fatigued"), true);
 });

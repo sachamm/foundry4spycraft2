@@ -287,7 +287,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
     mission = getMission();
   const input = await cancellable(systemDialog.input, {
     window: { title: loc`Add NPC to scene` },
-    position: { width: 520 },
+    position: { width: 560 },
     rejectClose: false,
     ok: { label: loc`Place on the scene` },
     buttons: [cancelButton()],
@@ -308,11 +308,11 @@ export async function addNpcToScene({ uuid = null } = {}) {
       )
       .join("")}</select></label>
       <label>${loc`How many`} <input name="copies" type="number" min="1" max="20" placeholder="${esc(loc`1, or a Minion squad`)}" /></label>
-      <label>${loc`Stands toward the team as`} <select name="disposition"><option value="hostile" selected>${loc`Hostile`}</option><option value="neutral">${loc`Neutral`}</option><option value="friendly">${loc`Friendly`}</option><option value="keep">${loc`As its own token is set`}</option></select></label>
+      <label>${loc`Stands toward the team as`} <select name="disposition"><option value="hostile" selected>${loc`Hostile`}</option><option value="neutral">${loc`Neutral`}</option><option value="friendly">${loc`Friendly`}</option><option value="keep" data-detail="${esc(loc`Use the disposition already set on this NPC's token.`)}">${loc`Keep token default`}</option></select></label>
       <label><input type="checkbox" name="hidden" /> ${loc`Hidden from the players`}</label>
       <label><input type="checkbox" name="fresh" /> ${loc`A compendium NPC already in this world: import a fresh copy instead of reusing it`}</label>
       ${fight ? `<label><input type="checkbox" name="join" checked /> ${loc`Join the fight on the tracker`}</label>` : ""}
-      <p class="hint">${loc`A compendium NPC is imported the first time and reused after that. Tokens go on free squares around the centre of your view, numbered when there is more than one.`} ${loc`Left blank, a Minion comes as a squad the team's size (twice that with Horde), one of them its Commander if it has that quality (pp.447–448).`}</p></div>`
+      <p class="hint">${loc`A compendium NPC is imported once and reused after that. Tokens go on free squares around the centre of your view, numbered when there are several.`} ${loc`Left blank, a Minion comes as a squad the team's size (twice that with Horde), one of them its Commander if it has that quality (pp.447–448).`}</p></div>`
   });
   if (!input) return null;
   if (!input.uuid) return refuse(loc`No NPC is chosen. Clear the search or pick one from the list.`);
@@ -324,7 +324,9 @@ export async function addNpcToScene({ uuid = null } = {}) {
   if (actor?.pack)
     actor =
       (input.fresh ? null : importedCopy(input.uuid, game.actors, actor)) ??
-      (await game.actors.importFromCompendium(game.packs.get(actor.pack), actor.id, {}, { spycraft2Placing: true }));
+      (await importKeepingSidebarTab(() =>
+        game.actors.importFromCompendium(game.packs.get(actor.pack), actor.id, {}, { spycraft2Placing: true })
+      ));
   if (actor?.type !== "npc") return refuse(loc`That NPC could not be found.`);
   const prototype = await actor.getTokenDocument();
   // A Minion squad has as many members as the team, twice as many under Horde (pp.447–448).
@@ -437,4 +439,18 @@ export async function addNpcToScene({ uuid = null } = {}) {
     }
   ).catch(() => null);
   return tokens.length === 1 ? tokens[0] : tokens;
+}
+
+/**
+ * Foundry shows the Actors directory after an import from a compendium. The GC asked from the GC Console (or any other
+ * tab) and is working there: the sidebar goes back to the tab it was on.
+ */
+async function importKeepingSidebarTab(run) {
+  const sidebar = globalThis.ui?.sidebar,
+    before = sidebar?.tabGroups?.primary;
+  try {
+    return await run();
+  } finally {
+    if (before && sidebar?.tabGroups?.primary !== before) sidebar.changeTab?.(before, "primary");
+  }
 }

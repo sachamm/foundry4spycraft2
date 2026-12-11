@@ -65,12 +65,20 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
     raw(loc`Target for Cleave bonuses`),
     raw(`</legend>`),
     {
-      note: loc`Melee threat and critical-cost benefits require a standard character. An observed character sheet supplies its type. For an unrecorded target or animal, enter the GC’s classification. Use Object / non-character for environmental targets.`
+      note: loc`Melee threat and critical-cost benefits need a standard character, read from an observed sheet; else enter the GC's call (Object / non-character for things).`
     },
     raw(picker),
-    raw(
-      `<label>${loc`GC classification for unrecorded target, animal or object`} <select name="targetCharacterType"><option value="">${loc`Use the selected sheet`}</option><option value="standard"${input.targetCharacterType === "standard" ? " selected" : ""}>${loc`Standard character`}</option><option value="special"${input.targetCharacterType === "special" ? " selected" : ""}>${loc`Special character`}</option><option value="object"${input.targetCharacterType === "object" ? " selected" : ""}>${loc`Object / non-character`}</option></select></label>`
-    ),
+    {
+      select: "targetCharacterType",
+      label: loc`GC classification for unrecorded target, animal or object`,
+      blank: loc`Use the selected sheet`,
+      selected: input.targetCharacterType,
+      options: [
+        ["standard", loc`Standard character`],
+        ["special", loc`Special character`],
+        ["object", loc`Object / non-character`]
+      ]
+    },
     raw(
       `<label>${loc`Unrecorded target name`} <input name="targetName" maxlength="200" value="${esc(fixedTargetName ?? input.targetName ?? "")}"${fixed ? " readonly" : ""} /></label>`
     ),
@@ -213,7 +221,7 @@ export function observedAttackTargetContent(actor, input = {}) {
     targets = observedAttackTargetChoices(actor),
     targeted = values(game.user?.targets),
     selected = input.targetActorUuid ?? (targeted.length === 1 ? targeted[0].actor?.uuid : "") ?? "";
-  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`Unrecorded / GC-confirmed target`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
+  return `<label>${loc`Opponent (optional; kept on the attack card)`} <select name="targetActorUuid"><option value="">${loc`No target on the map`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${a.uuid === selected ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`;
 }
 
 // The attack dialog's target fields: a named character when Cleave needs one, otherwise the observed target.

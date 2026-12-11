@@ -164,12 +164,6 @@ export function reconcilePowerStanceInitiative(actor) {
     }
   });
 }
-export function powerCountEntryNeedsConfirmation(actor) {
-  return (
-    actor.system.combatStance?.key !== "power" &&
-    combatants(actor).some(c => Number.isFinite(c.initiative) && !record(c))
-  );
-}
 /** Called before committing entry, including when an already-paid callback owns the base queue. */
 export function preparePowerStanceEntry(actor, input) {
   if (input.stance !== "power") return Promise.resolve();
@@ -183,10 +177,6 @@ export function preparePowerStanceEntry(actor, input) {
       if (!record(c)) {
         if (actor.system.combatStance?.key === "power" || untracked(c))
           throw Error(loc`Review the existing Power Stance Count before entering again.`);
-        if (input.powerCountConfirmed !== true)
-          throw Error(
-            loc`The GC must confirm this existing Count does not already include Power Stance before first entry.`
-          );
         await write(
           c,
           {
@@ -239,7 +229,7 @@ export async function reviewPowerStanceInitiative(actor, combatId, combatantId, 
         fieldsMarkup([
           raw(`</p>`),
           {
-            note: loc`Enter the Power Stance bonus already included in this current Count, using the earlier Strength score if it changed. Use zero only when it contains none. Reconciliation changes only that component and preserves other Count gains/losses.`
+            note: loc`Enter the Power Stance bonus already in this Count (with the earlier Strength if it changed; 0 if none). Only that part changes; other Count changes stay.`
           },
           { number: "includedBonus", label: loc`Included Power Stance bonus`, min: 0, step: 1, required: true },
           { text: "resolution", label: loc`Review note`, maxlength: 500, required: true },

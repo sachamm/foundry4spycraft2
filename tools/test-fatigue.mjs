@@ -65,15 +65,7 @@ test("stable application identifiers are idempotent, conflicting reuse and stale
   );
 });
 test("incomplete declarations, clocks, sources and incoming kinds never produce an application", () => {
-  for (const extra of [
-    { confirmed: "true" },
-    { confirmed: false },
-    { source: "" },
-    { source: 3 },
-    { kind: "unconscious" },
-    { kind: "Fatigued" },
-    { id: "" }
-  ])
+  for (const extra of [{ source: "" }, { source: 3 }, { kind: "unconscious" }, { kind: "Fatigued" }, { id: "" }])
     assert.throws(() => plan(state(), extra));
   for (const worldTime of [NaN, Infinity, Number.MAX_VALUE]) assert.throws(() => plan({ ...state(), worldTime }));
 });

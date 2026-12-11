@@ -1,4 +1,5 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export function skillPurchasePolicyRecord(
   careerLevel,
@@ -17,7 +18,7 @@ export function skillPurchasePolicyRecord(
     !["level-entry", "gc-review"].includes(source) ||
     !Number.isFinite(at)
   )
-    throw Error(loc`Review the career level, skill-cost policy and its source.`);
+    throw new Refusal(loc`Review the career level, skill-cost policy and its source.`);
   return {
     version: 1,
     careerLevel,

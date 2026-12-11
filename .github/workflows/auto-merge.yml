@@ -1,3 +1,4 @@
+# Generated from sachamm/agent-ops (auto-merge/auto-merge-gate.js). Do not edit by hand.
 name: Auto-merge PRs
 
 on:
@@ -6,12 +7,14 @@ on:
     types: [completed]
   issue_comment:
     types: [created, edited]
-  pull_request:
-    types: [ready_for_review, unlabeled]
+  # pull_request_target runs this file from the base branch, so a PR cannot
+  # rewrite its own merge gate. The script never checks out or runs PR code.
+  pull_request_target:
+    types: [ready_for_review, unlabeled, edited]
   workflow_dispatch:
     inputs:
       pr_number:
-        description: "Optional PR number to re-evaluate (blank = all open PRs targeting main)"
+        description: "Optional PR to evaluate first (always checks all open PRs targeting main)"
         required: false
         type: string
 
@@ -19,50 +22,54 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
-  actions: read
-
-concurrency:
-  group: auto-merge-${{ github.event.workflow_run.head_sha || github.event.pull_request.number || github.event.issue.number || github.event.inputs.pr_number || 'all' }}
-  cancel-in-progress: false
+  actions: write # Explicitly dispatch CI on the merged integration commit.
 
 jobs:
   auto-merge:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) ||
       (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.event == 'pull_request' &&
+       (github.event.workflow_run.event == 'pull_request' ||
+        ((github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
+         github.event.workflow_run.head_branch == 'main')) &&
        github.event.workflow_run.conclusion == 'success') ||
       (github.event_name == 'issue_comment' &&
        github.event.issue.pull_request != null &&
-       (github.event.comment.user.login == 'sachamm' ||
-        github.event.comment.user.login == 'chatgpt-codex-connector[bot]') &&
-       (contains(github.event.comment.body, 'agent-review-state:v1') ||
-        contains(github.event.comment.body, 'codex-review-state:v1'))) ||
-      (github.event_name == 'pull_request' &&
+       ((github.event.comment.user.login == 'sachamm' &&
+         (contains(github.event.comment.body, 'agent-review-state:v1') ||
+          contains(github.event.comment.body, 'codex-review-state:v1') ||
+          contains(github.event.comment.body, '/auto-merge'))) ||
+        ((github.event.comment.user.login == vars.AGENT_REVIEW_LOGIN ||
+          github.event.comment.user.login == 'chatgpt-codex-connector[bot]') &&
+         (contains(github.event.comment.body, 'agent-review-state:v1') ||
+          contains(github.event.comment.body, 'codex-review-state:v1'))))) ||
+      (github.event_name == 'pull_request_target' &&
        github.event.pull_request.base.ref == 'main' &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.user.login == 'sachamm' &&
        (github.event.action == 'ready_for_review' ||
+        (github.event.action == 'edited' && github.event.changes.base.ref != null) ||
         (github.event.action == 'unlabeled' &&
          (github.event.label.name == 'do-not-merge' ||
           github.event.label.name == 'hold' ||
           github.event.label.name == 'status:blocked'))))
+    # Keep skipped/untrusted events out of the merge lane entirely.
+    concurrency:
+      group: auto-merge-${{ github.repository }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       AGENT_OPS_DISPATCH_TOKEN: ${{ secrets.AGENT_OPS_DISPATCH_TOKEN }}
+      # Login that posts agent-review-state markers (the reviewer GitHub App's bot,
+      # e.g. my-reviewer[bot]). Until this repo variable is set, falls back to sachamm.
+      AGENT_REVIEW_LOGIN: ${{ vars.AGENT_REVIEW_LOGIN }}
     steps:
       - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
           script: |
-            const { owner, repo } = context.repo;
-            const targetBase = 'main';
-            const ciWorkflowName = 'Validate';
-            const allowedAuthors = new Set(['sachamm']);
-            const trustedReviewers = new Set(['sachamm', 'chatgpt-codex-connector[bot]']);
-            const holdLabels = new Set(['do-not-merge', 'hold', 'status:blocked']);
-
-            function parseReviewState(body) {
+            function parseReviewState(body, core) {
               if (!body) return null;
               const match = body.match(/<!--\s*(agent-review-state|codex-review-state):v1\s+(\{[\s\S]*?\})\s*-->/);
               if (!match) return null;
@@ -71,231 +78,637 @@ jobs:
                 const raw = JSON.parse(match[2]);
                 const review = raw.code_review && typeof raw.code_review === 'object' ? raw.code_review : raw;
                 const security = raw.security_review && typeof raw.security_review === 'object' ? raw.security_review : null;
-                return { kind, review, security };
+                return { kind, review, security, agent: raw.agent };
               } catch (err) {
-                core.warning(`Failed to parse review-state JSON: ${err.message}`);
+                if (core && core.warning) core.warning(`Failed to parse review-state JSON: ${err.message}`);
                 return null;
               }
             }
 
-            async function getUnresolvedThreadCount(pullNumber) {
-              let unresolved = 0;
-              let cursor = null;
-              while (true) {
-                const res = await github.graphql(
-                  `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
-                    repository(owner: $owner, name: $repo) {
-                      pullRequest(number: $number) {
-                        reviewThreads(first: 100, after: $cursor) {
-                          nodes { isResolved }
-                          pageInfo { hasNextPage endCursor }
-                        }
-                      }
-                    }
-                  }`,
-                  { owner, repo, number: pullNumber, cursor }
+            function evaluateReviewComments(comments, { headSha, baseRef, baseSha, agentReviewer, codexReviewer = 'chatgpt-codex-connector[bot]', staleInProgressMs = 30 * 60 * 1000, nowMs = Date.now(), core } = {}) {
+              function isTrustedMarker(login, kind) {
+                return (kind === 'agent-review-state' && login === agentReviewer) ||
+                  (kind === 'codex-review-state' && login === codexReviewer);
+              }
+
+              // Review streams are independent: a clean result from one reviewer service
+              // must never erase findings or an unfinished security review from another.
+              const reviewStreams = new Map();
+              const requiredChannels = new Set();
+              const currentChannels = new Set();
+              let stickyFindings = null;
+              const newestFirst = [...comments].sort((a, b) =>
+                new Date(b.created_at) - new Date(a.created_at) || Number(b.id) - Number(a.id)
+              );
+
+              for (const comment of newestFirst) {
+                const parsed = parseReviewState(comment.body, core);
+                if (!parsed || !isTrustedMarker(comment.user?.login, parsed.kind)) continue;
+
+                // A local FINDINGS verdict sticks to its commit: re-running the review on the
+                // same head cannot overturn it. Push a new commit to get a fresh review.
+                // The reviewer always posts new comments, so an edited local marker is
+                // treated the same way: its original verdict can no longer be seen.
+                const editedAgentMarker = parsed.kind === 'agent-review-state' &&
+                  comment.updated_at && comment.updated_at !== comment.created_at;
+                const securitySha = parsed.security?.commit_sha ?? parsed.review?.commit_sha;
+                const securityForHead = Boolean(
+                  parsed.security && parsed.security.status !== null && securitySha === headSha
                 );
-                const threads = res.repository.pullRequest.reviewThreads;
-                unresolved += threads.nodes.filter(t => !t.isResolved).length;
-                if (!threads.pageInfo.hasNextPage) break;
-                cursor = threads.pageInfo.endCursor;
-              }
-              return unresolved;
-            }
+                const hasStickyCodeFindings = parsed.review?.commit_sha === headSha &&
+                  ((parsed.review.status === 'completed' && parsed.review.has_unresolved_findings !== false) ||
+                    editedAgentMarker);
+                const hasStickySecurityFindings = Boolean(securityForHead) &&
+                  ((parsed.security.status === 'completed' && parsed.security.has_unresolved_findings !== false) ||
+                    editedAgentMarker);
+                if (
+                  parsed.kind === 'agent-review-state' &&
+                  (hasStickyCodeFindings || hasStickySecurityFindings)
+                ) {
+                  stickyFindings = stickyFindings || comment;
+                }
 
-            async function getLatestPassingCiRun(headSha) {
-              const { data } = await github.rest.actions.listWorkflowRunsForRepo({
-                owner,
-                repo,
-                head_sha: headSha,
-                event: 'pull_request',
-                per_page: 30,
-              });
-              const ciRuns = data.workflow_runs
-                .filter(run => run.name === ciWorkflowName)
-                .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-              if (ciRuns.length === 0) return null;
-              const latest = ciRuns[0];
-              return latest.status === 'completed' && latest.conclusion === 'success' ? latest : null;
-            }
+                // Track local agent-review-state by service (not by engine) so a rotated engine
+                // completing cleanly supersedes an abandoned in_progress marker from a failed engine,
+                // while stickyFindings above still prevents re-rolling completed findings.
+                const service = `${parsed.kind}:${comment.user.login}`;
+                const streamKey = parsed.kind === 'agent-review-state'
+                  ? service
+                  : `${parsed.kind}:${comment.user.login}:${parsed.agent || 'default'}`;
 
-            async function requestBranchUpdate(pullNumber, headSha) {
-              const token = process.env.AGENT_OPS_DISPATCH_TOKEN;
-              if (!token) {
-                core.warning(`PR #${pullNumber} is behind ${targetBase} but AGENT_OPS_DISPATCH_TOKEN is not configured.`);
-                return;
-              }
-              const res = await fetch('https://api.github.com/repos/sachamm/agent-ops/dispatches', {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                  Accept: 'application/vnd.github+json',
-                  'X-GitHub-Api-Version': '2022-11-28',
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                  event_type: 'update-pr-branch',
-                  client_payload: {
-                    repo: `${owner}/${repo}`,
-                    pr_number: pullNumber,
-                    expected_head_sha: headSha,
-                  },
-                }),
-              });
-              if (!res.ok) {
-                core.warning(`Failed to dispatch update-pr-branch for PR #${pullNumber}: HTTP ${res.status}`);
-              } else {
-                core.info(`Dispatched update-pr-branch for PR #${pullNumber} (head ${headSha}).`);
-              }
-            }
-
-            let prNumbers = [];
-            if (context.eventName === 'pull_request') {
-              prNumbers = [context.payload.pull_request.number];
-            } else if (context.eventName === 'issue_comment') {
-              prNumbers = [context.payload.issue.number];
-            } else if (context.eventName === 'workflow_run') {
-              const headSha = context.payload.workflow_run.head_sha;
-              const { data: openPrs } = await github.rest.pulls.list({
-                owner,
-                repo,
-                state: 'open',
-                base: targetBase,
-                per_page: 100,
-              });
-              prNumbers = openPrs.filter(p => p.head.sha === headSha).map(p => p.number);
-            } else if (context.eventName === 'workflow_dispatch') {
-              const inputPr = Number(context.payload.inputs?.pr_number);
-              if (Number.isInteger(inputPr) && inputPr > 0) {
-                prNumbers = [inputPr];
-              } else {
-                const { data: openPrs } = await github.rest.pulls.list({
-                  owner,
-                  repo,
-                  state: 'open',
-                  base: targetBase,
-                  per_page: 100,
-                });
-                prNumbers = openPrs.map(p => p.number);
-              }
-            }
-
-            if (prNumbers.length === 0) {
-              core.info(`No matching open PRs targeting ${targetBase}.`);
-              return;
-            }
-
-            for (const pullNumber of prNumbers) {
-              const { data: pr } = await github.rest.pulls.get({
-                owner,
-                repo,
-                pull_number: pullNumber,
-              });
-
-              if (pr.state !== 'open' || pr.draft || pr.base.ref !== targetBase) {
-                core.info(`Skipping PR #${pr.number}: not an open non-draft PR targeting ${targetBase}.`);
-                continue;
-              }
-              if (pr.head.repo?.full_name !== `${owner}/${repo}`) {
-                core.info(`Skipping PR #${pr.number}: fork PRs are not auto-merged.`);
-                continue;
-              }
-              if (!allowedAuthors.has(pr.user?.login)) {
-                core.info(`Skipping PR #${pr.number}: author '${pr.user?.login}' is not in allowedAuthors.`);
-                continue;
-              }
-              const labels = pr.labels.map(l => (typeof l === 'string' ? l : l.name));
-              if (labels.some(name => holdLabels.has(name))) {
-                core.info(`Skipping PR #${pr.number}: has hold label.`);
-                continue;
-              }
-
-              const headSha = pr.head.sha;
-
-              const passingCi = await getLatestPassingCiRun(headSha);
-              if (!passingCi) {
-                core.info(`Skipping PR #${pr.number}: newest '${ciWorkflowName}' workflow has not completed with success for ${headSha}.`);
-                continue;
-              }
-
-              const comments = await github.paginate(github.rest.issues.listComments, {
-                owner,
-                repo,
-                issue_number: pr.number,
-                per_page: 100,
-              });
-
-              const matchingReviews = [];
-              for (const comment of comments) {
-                if (!trustedReviewers.has(comment.user?.login)) continue;
-                const parsed = parseReviewState(comment.body);
-                if (!parsed) continue;
-                if (parsed.review?.commit_sha === headSha) {
-                  matchingReviews.push({ comment, ...parsed });
+                // Once a reviewer participates, it must re-review subsequent heads.
+                if (parsed.review && parsed.review.status !== null) requiredChannels.add(`${service}:code`);
+                const matchesBase = parsed.kind !== 'agent-review-state' ||
+                  (baseRef && baseSha && parsed.review?.base_ref === baseRef && parsed.review?.base_sha === baseSha);
+                if (parsed.review?.commit_sha === headSha && matchesBase && !reviewStreams.has(`${streamKey}:code`)) {
+                  reviewStreams.set(`${streamKey}:code`, { comment, kind: parsed.kind, channel: 'code', state: parsed.review });
+                  currentChannels.add(`${service}:code`);
+                }
+                if (parsed.security && parsed.security.status !== null) requiredChannels.add(`${service}:security`);
+                if (
+                  securityForHead &&
+                  !reviewStreams.has(`${streamKey}:security`)
+                ) {
+                  const normalizedSecurity = parsed.security.commit_sha ? parsed.security : { ...parsed.security, commit_sha: securitySha };
+                  reviewStreams.set(`${streamKey}:security`, { comment, kind: parsed.kind, channel: 'security', state: normalizedSecurity });
+                  currentChannels.add(`${service}:security`);
                 }
               }
-              matchingReviews.sort(
-                (a, b) =>
-                  new Date(b.comment.updated_at || b.comment.created_at) -
-                  new Date(a.comment.updated_at || a.comment.created_at)
-              );
-              const matchedReview = matchingReviews[0] || null;
 
-              if (!matchedReview) {
-                core.info(`Skipping PR #${pr.number}: no trusted agent-review-state/codex-review-state comment for head ${headSha}.`);
-                continue;
+              const matchedReviews = [...reviewStreams.values()];
+              if (stickyFindings) {
+                return {
+                  ok: false,
+                  reason: `local review reported findings for ${headSha} (${stickyFindings.html_url}); a new commit is required.`,
+                  stickyFindings,
+                  matchedReviews,
+                };
               }
-              if (matchedReview.review.status !== 'completed' || matchedReview.review.has_unresolved_findings !== false) {
-                core.info(`Skipping PR #${pr.number}: review not clean.`);
-                continue;
+              const localCodeReview = matchedReviews.find(result => result.kind === 'agent-review-state' && result.channel === 'code');
+              if (!localCodeReview) {
+                return {
+                  ok: false,
+                  reason: `awaiting the required local agent review from ${agentReviewer} for ${headSha} against ${baseRef}@${baseSha}.`,
+                  needsLocalReview: true,
+                  stickyFindings: null,
+                  matchedReviews,
+                };
+              }
+              if (!matchedReviews.some(result => result.channel === 'code')) {
+                return {
+                  ok: false,
+                  reason: `no trusted code review for head ${headSha}.`,
+                  stickyFindings: null,
+                  matchedReviews,
+                };
               }
               if (
-                matchedReview.security &&
-                matchedReview.security.status !== null &&
-                (matchedReview.security.status !== 'completed' || matchedReview.security.has_unresolved_findings !== false)
+                [...requiredChannels].some(channel => !currentChannels.has(channel)) ||
+                matchedReviews.some(({ state }) =>
+                  state.commit_sha !== headSha || state.status !== 'completed' || state.has_unresolved_findings !== false
+                )
               ) {
-                core.info(`Skipping PR #${pr.number}: security review not clean.`);
-                continue;
+                const localAgeMs = nowMs - new Date(localCodeReview.comment.created_at).getTime();
+                const localNeedsRetry = localCodeReview.state.status === 'error' ||
+                  (localCodeReview.state.status === 'in_progress' && Number.isFinite(localAgeMs) && localAgeMs >= staleInProgressMs);
+                const missingCodexChannels = [...requiredChannels]
+                  .filter(channel => channel.startsWith('codex-review-state:') && !currentChannels.has(channel))
+                  .map(channel => channel.slice(channel.lastIndexOf(':') + 1)).sort();
+                const needsCodexRefresh = localCodeReview.state.status === 'completed' &&
+                  localCodeReview.state.has_unresolved_findings === false &&
+                  missingCodexChannels.length > 0;
+                return {
+                  ok: false,
+                  reason: localNeedsRetry
+                    ? `local review for ${headSha} against ${baseRef}@${baseSha} did not complete (${localCodeReview.state.status}); requesting a retry.`
+                    : `awaiting clean code/security review from every participant for ${headSha}.`,
+                  ...(localNeedsRetry || needsCodexRefresh ? { needsLocalReview: true } : {}),
+                  ...(needsCodexRefresh ? { codexRefreshChannels: missingCodexChannels } : {}),
+                  stickyFindings: null,
+                  matchedReviews,
+                };
               }
 
-              const unresolvedThreads = await getUnresolvedThreadCount(pr.number);
-              if (unresolvedThreads > 0) {
-                core.info(`Skipping PR #${pr.number}: ${unresolvedThreads} unresolved review thread(s).`);
-                continue;
+              return { ok: true, reason: null, stickyFindings: null, matchedReviews };
+            }
+
+            async function resolvePrWithMergeability(github, {
+              owner,
+              repo,
+              pullNumber,
+              initialPr = null,
+              maxAttempts = 4,
+              delayMs = 3000,
+              sleepImpl = (ms) => new Promise(resolve => (typeof setTimeout === 'function' ? setTimeout(resolve, ms) : resolve())),
+            }) {
+              let pr = initialPr;
+              for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                if (!pr) {
+                  const { data } = await github.rest.pulls.get({ owner, repo, pull_number: pullNumber });
+                  pr = data;
+                }
+                if (pr.mergeable_state && pr.mergeable_state !== 'unknown') {
+                  return pr;
+                }
+                if (attempt < maxAttempts) {
+                  await sleepImpl(delayMs);
+                  pr = null;
+                }
+              }
+              return pr;
+            }
+
+            async function runAutoMerge({
+              github,
+              context,
+              core,
+              targetBase,
+              ciWorkflowName,
+              ciWorkflowFile,
+              agentReviewer: agentReviewerInput,
+              dispatchToken,
+              manualMergePaths = [],
+              fetchImpl = (typeof fetch === 'function' ? fetch : undefined),
+              sleepImpl = (ms) => new Promise(resolve => (typeof setTimeout === 'function' ? setTimeout(resolve, ms) : resolve())),
+            }) {
+              const { owner, repo } = context.repo;
+              const allowedAuthors = new Set(['sachamm']);
+              const codexReviewer = 'chatgpt-codex-connector[bot]';
+              const agentReviewer = (agentReviewerInput || '').trim() || 'sachamm';
+              if (agentReviewer === 'sachamm') {
+                core.warning('AGENT_REVIEW_LOGIN is not set: trusting agent-review-state markers from sachamm, which PR authors share.');
+              }
+              const holdLabels = new Set(['do-not-merge', 'hold', 'status:blocked']);
+              if (!ciWorkflowFile) throw new Error('ciWorkflowFile is required for integration validation.');
+              const { data: baseBranch } = await github.rest.repos.getBranch({ owner, repo, branch: targetBase });
+              const baseSha = baseBranch.commit.sha;
+
+              // pulls.merge only guards the PR head. Supported consumers must retain strict
+              // up-to-date checks on GitHub to reject base movement after our last read.
+              // Use the branch metadata available to GITHUB_TOKEN; detailed protection
+              // queries require administration access, which the merge workflow never gets.
+              const checks = baseBranch.protection?.required_status_checks;
+              if (baseBranch.protected !== true || baseBranch.protection?.enabled !== true ||
+                  checks?.enforcement_level !== 'everyone' || !checks.contexts?.length) {
+                core.warning(`Stopping: ${targetBase} lacks enforced required checks for everyone; merge manually. Strict up-to-date protection is required for automatic merging.`);
+                return;
               }
 
-              if (pr.mergeable_state === 'behind') {
-                await requestBranchUpdate(pr.number, headSha);
-                continue;
+              function latestRun(runs) {
+                return [...runs].sort((a, b) =>
+                  new Date(b.run_started_at || b.created_at) - new Date(a.run_started_at || a.created_at) || b.id - a.id
+                )[0];
               }
 
-              try {
-                await github.rest.pulls.merge({
+              function isCiWorkflow(run) {
+                // REST name follows dynamic run-name too; identify the workflow by its path.
+                return run.path?.split('@')[0] === `.github/workflows/${ciWorkflowFile}`;
+              }
+
+              async function listRuns(headSha, event) {
+                return github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
+                  owner, repo, head_sha: headSha, ...(event ? { event } : {}), per_page: 100,
+                });
+              }
+
+              async function dispatchIntegrationCi(sha) {
+                const { data: currentBase } = await github.rest.repos.getBranch({ owner, repo, branch: targetBase });
+                if (currentBase.commit.sha !== sha) {
+                  core.warning(`Base moved before CI dispatch for ${sha}; the new tip must be validated before further merges.`);
+                  return;
+                }
+                // workflow_dispatch is explicitly allowed to trigger CI even with GITHUB_TOKEN.
+                await github.rest.actions.createWorkflowDispatch({ owner, repo, workflow_id: ciWorkflowFile, ref: targetBase });
+                core.info(`Dispatched integration CI for ${targetBase}@${sha}.`);
+              }
+
+              async function hasPassingIntegrationCi(sha) {
+                const run = latestRun((await listRuns(sha)).filter(run =>
+                  isCiWorkflow(run) && run.head_sha === sha && run.head_branch === targetBase &&
+                  ['push', 'workflow_dispatch'].includes(run.event)
+                ));
+                if (!run) {
+                  await dispatchIntegrationCi(sha);
+                } else if (run.status === 'completed' && run.conclusion === 'success') {
+                  return true;
+                }
+                core.info(`Stopping: integration CI has not passed for ${targetBase}@${sha}.`);
+                return false;
+              }
+
+              async function getUnresolvedThreadCount(pullNumber) {
+                let unresolved = 0;
+                let cursor = null;
+                while (true) {
+                  const res = await github.graphql(
+                    `query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+                      repository(owner: $owner, name: $repo) {
+                        pullRequest(number: $number) {
+                          reviewThreads(first: 100, after: $cursor) {
+                            nodes { isResolved }
+                            pageInfo { hasNextPage endCursor }
+                          }
+                        }
+                      }
+                    }`,
+                    { owner, repo, number: pullNumber, cursor }
+                  );
+                  const threads = res.repository.pullRequest.reviewThreads;
+                  unresolved += threads.nodes.filter(t => !t.isResolved).length;
+                  if (!threads.pageInfo.hasNextPage) break;
+                  cursor = threads.pageInfo.endCursor;
+                }
+                return unresolved;
+              }
+
+              async function getLatestPassingCiRun(pr, getComments) {
+                const runs = (await listRuns(pr.head.sha, 'pull_request')).filter(run =>
+                  isCiWorkflow(run) && run.head_sha === pr.head.sha && run.event === 'pull_request'
+                );
+                // pull_requests[] on old runs contains LIVE metadata, not the tested base.
+                // Consumer CI records the event snapshot in its immutable run-name instead.
+                const expectedTitle = `PR #${pr.number} ${pr.head.sha} -> ${targetBase}@${baseSha}`;
+                const latest = latestRun(runs.filter(run => run.display_title === expectedTitle));
+                // A base push does not necessarily restart PR CI. Updating an outdated head
+                // triggers synchronize and fresh PR CI/review instead of leaving it stranded.
+                if (!latest && runs.length > 0 && pr.mergeable_state !== 'dirty') {
+                  await requestBranchUpdate(pr.number, pr.head.sha, getComments);
+                }
+                if (!latest) return null;
+                return latest.status === 'completed' && latest.conclusion === 'success' ? latest : null;
+              }
+
+              function hasActiveRequestLease(comments, markerName, headSha, channels = []) {
+                const pattern = new RegExp(`<!--\\s*${markerName}:v1\\s+(\\{[\\s\\S]*?\\})\\s*-->`);
+                return comments.some(comment => {
+                  if (comment.user?.login !== 'github-actions[bot]') return false;
+                  const marker = comment.body?.match(pattern);
+                  if (!marker) return false;
+                  try {
+                    const state = JSON.parse(marker[1]);
+                    const age = Date.now() - new Date(comment.created_at).getTime();
+                    return state.commit_sha === headSha && state.base_ref === targetBase && state.base_sha === baseSha &&
+                      age >= 0 && age < 60 * 60 * 1000 &&
+                      channels.every(channel => Array.isArray(state.channels) && state.channels.includes(channel));
+                  } catch { return false; }
+                });
+              }
+
+              async function notifyMergeConflict(pullNumber, headSha, getComments) {
+                // GitHub runs no pull_request workflows (CI or the review dispatch) while a PR
+                // conflicts with its base, so nothing else tells the author why it is stuck.
+                // One notice per head commit; a later base move does not repeat it.
+                try {
+                  const comments = getComments ? await getComments() : [];
+                  const pattern = /<!--\s*agent-conflict-notice:v1\s+(\{[\s\S]*?\})\s*-->/;
+                  const alreadyNotified = comments.some(comment => {
+                    if (comment.user?.login !== 'github-actions[bot]') return false;
+                    const marker = comment.body?.match(pattern);
+                    if (!marker) return false;
+                    try { return JSON.parse(marker[1]).commit_sha === headSha; } catch { return false; }
+                  });
+                  if (alreadyNotified) return;
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: pullNumber,
+                    body: `<!-- agent-conflict-notice:v1 ${JSON.stringify({ commit_sha: headSha })} -->\n` +
+                      `This PR conflicts with \`${targetBase}\`. GitHub runs no CI and requests no automated review while a PR has conflicts, ` +
+                      `so it cannot be reviewed or auto-merged until the conflicts are resolved and pushed.`,
+                  });
+                } catch (error) {
+                  core.warning(`Could not record the merge-conflict notice for PR #${pullNumber}: ${error.message}`);
+                }
+              }
+
+              async function requestBranchUpdate(pullNumber, headSha, getComments) {
+                // The dispatch token reaches agent-ops; its update-pr-branch workflow uses
+                // local gh USER auth, not GITHUB_TOKEN, so the update triggers PR CI/review.
+                const comments = getComments ? await getComments() : [];
+                if (hasActiveRequestLease(comments, 'agent-branch-update-request', headSha)) {
+                  core.info(`PR #${pullNumber}: a branch update for this head/base was already requested within the last hour.`);
+                  return;
+                }
+                if (!dispatchToken) {
+                  core.warning(`PR #${pullNumber} is behind ${targetBase} but AGENT_OPS_DISPATCH_TOKEN is not configured.`);
+                  return;
+                }
+                try {
+                  const res = await fetchImpl('https://api.github.com/repos/sachamm/agent-ops/dispatches', {
+                    method: 'POST',
+                    headers: {
+                      Authorization: `Bearer ${dispatchToken}`,
+                      Accept: 'application/vnd.github+json',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                      event_type: 'update-pr-branch',
+                      client_payload: {
+                        repo: `${owner}/${repo}`,
+                        pr_number: pullNumber,
+                        expected_head_sha: headSha,
+                      },
+                    }),
+                  });
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  core.info(`Dispatched update-pr-branch for PR #${pullNumber} (head ${headSha}).`);
+                  const state = JSON.stringify({ commit_sha: headSha, base_ref: targetBase, base_sha: baseSha });
+                  await github.rest.issues.createComment({
+                    owner,
+                    repo,
+                    issue_number: pullNumber,
+                    body: `<!-- agent-branch-update-request:v1 ${state} -->\nBranch update requested for ${headSha} against ${targetBase}@${baseSha}.`,
+                  });
+                } catch (error) {
+                  // Dispatch/lease failures must not prevent evaluation of other ready PRs.
+                  core.warning(`Could not dispatch or record update-pr-branch for PR #${pullNumber}: ${error.message}`);
+                }
+              }
+
+              async function requestLocalReview(pullNumber, headSha, comments, codexRefreshChannels = []) {
+                // A completed local review has satisfied its original request. Its lease
+                // must not suppress a later request to refresh newly participating Codex channels.
+                const refreshCodex = codexRefreshChannels.length > 0;
+                const markerName = refreshCodex ? 'agent-codex-refresh-request' : 'agent-review-request';
+                if (hasActiveRequestLease(comments, markerName, headSha, codexRefreshChannels)) {
+                  core.info(`PR #${pullNumber}: a review for this head/base was already requested within the last hour.`);
+                  return;
+                }
+                if (!dispatchToken) {
+                  core.warning(`PR #${pullNumber} requires a review for the current base; AGENT_OPS_DISPATCH_TOKEN is not configured.`);
+                  return;
+                }
+                try {
+                  const res = await fetchImpl('https://api.github.com/repos/sachamm/agent-ops/dispatches', {
+                    method: 'POST',
+                    headers: {
+                      Authorization: `Bearer ${dispatchToken}`,
+                      Accept: 'application/vnd.github+json',
+                      'X-GitHub-Api-Version': '2022-11-28',
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ event_type: 'review-pr', client_payload: { repo: `${owner}/${repo}`, pr_number: pullNumber } }),
+                  });
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  const state = JSON.stringify({ commit_sha: headSha, base_ref: targetBase, base_sha: baseSha,
+                    ...(refreshCodex ? { channels: codexRefreshChannels } : {}) });
+                  await github.rest.issues.createComment({ owner, repo, issue_number: pullNumber,
+                    body: `<!-- ${markerName}:v1 ${state} -->\n${refreshCodex ? 'Codex refresh' : 'Local review'} requested for ${headSha} against ${targetBase}@${baseSha}.`,
+                  });
+                } catch (error) {
+                  // Dispatch/lease failures must not prevent evaluation of other ready PRs.
+                  core.warning(`Could not dispatch or record review-pr for PR #${pullNumber}: ${error.message}`);
+                }
+              }
+
+              if (!['pull_request_target', 'issue_comment', 'workflow_run', 'workflow_dispatch'].includes(context.eventName)) return;
+              // GitHub coalesces pending runs in a concurrency group. Every surviving wake-up
+              // must cover the entire queue, including PRs whose individual event was replaced.
+              // An explicit/event PR is a priority hint, never a restriction on the scan.
+              const priorityPr = Number(context.payload.pull_request?.number || context.payload.issue?.number ||
+                context.payload.inputs?.pr_number || context.payload.workflow_run?.pull_requests?.[0]?.number);
+              const openPrs = await github.paginate(github.rest.pulls.list, {
+                owner, repo, state: 'open', base: targetBase, per_page: 100,
+              });
+              const prNumbers = openPrs.map(p => p.number).sort((a, b) => (b === priorityPr) - (a === priorityPr));
+
+              if (prNumbers.length === 0) {
+                core.info(`No matching open PRs targeting ${targetBase}.`);
+                return;
+              }
+
+              // The target tip is the durable checkpoint. An interrupted job or a failed CI run
+              // cannot be bypassed by a later PR event, manual dispatch, or a queued gate job.
+              if (!await hasPassingIntegrationCi(baseSha)) return;
+
+              for (const pullNumber of prNumbers) {
+                const { data: initialPr } = await github.rest.pulls.get({
+                  owner,
+                  repo,
+                  pull_number: pullNumber,
+                });
+                let pr = initialPr;
+
+                if (pr.state !== 'open' || pr.draft || pr.base.ref !== targetBase) {
+                  core.info(`Skipping PR #${pr.number}: not an open non-draft PR targeting ${targetBase}.`);
+                  continue;
+                }
+                if (pr.head.repo?.full_name !== `${owner}/${repo}`) {
+                  core.info(`Skipping PR #${pr.number}: fork PRs are not auto-merged.`);
+                  continue;
+                }
+                if (!allowedAuthors.has(pr.user?.login)) {
+                  core.info(`Skipping PR #${pr.number}: author '${pr.user?.login}' is not in allowedAuthors.`);
+                  continue;
+                }
+                const labels = pr.labels.map(l => (typeof l === 'string' ? l : l.name));
+                if (labels.some(name => holdLabels.has(name))) {
+                  core.info(`Skipping PR #${pr.number}: has hold label.`);
+                  continue;
+                }
+
+                const headSha = pr.head.sha;
+
+                const changedFiles = await github.paginate(github.rest.pulls.listFiles, {
                   owner,
                   repo,
                   pull_number: pr.number,
-                  sha: headSha,
-                  merge_method: 'merge',
+                  per_page: 100,
                 });
-                core.info(`Merged PR #${pr.number} (${pr.title}).`);
-              } catch (error) {
-                if (error.status === 405 || error.status === 409) {
-                  core.warning(`Could not merge PR #${pr.number} (status ${error.status}): ${error.message}`);
+                const touchesGithubDir = changedFiles.some(f =>
+                  f.filename.startsWith('.github/') || (f.previous_filename || '').startsWith('.github/')
+                );
+                // listFiles stops at 3000 files; if the list is incomplete, assume .github/ is touched.
+                const fileListIncomplete = Number(pr.changed_files) > changedFiles.length;
+                if (touchesGithubDir || fileListIncomplete) {
+                  core.info(`Skipping PR #${pr.number}: changes .github/ (workflows, CI or merge gate) and requires a manual merge.`);
                   continue;
                 }
-                throw error;
-              }
+                if (manualMergePaths.length > 0) {
+                  const touchesManualPath = changedFiles.some(f =>
+                    manualMergePaths.some(pattern => {
+                      const prev = f.previous_filename || '';
+                      return pattern.endsWith('/')
+                        ? f.filename.startsWith(pattern) || prev.startsWith(pattern)
+                        : f.filename === pattern || prev === pattern;
+                    })
+                  );
+                  if (touchesManualPath) {
+                    core.info(`Skipping PR #${pr.number}: touches protected manual-merge path (${manualMergePaths.join(', ')}) and requires a manual merge.`);
+                    continue;
+                  }
+                }
 
-              await github.rest.issues.createComment({
-                owner,
-                repo,
-                issue_number: pr.number,
-                body: [
-                  `Integration gate record (auto-merge):`,
-                  `- Head SHA: \`${headSha}\``,
-                  `- CI (\`${ciWorkflowName}\`): passed (${passingCi.html_url})`,
-                  `- Review (\`${matchedReview.kind}\` by \`${matchedReview.comment.user?.login || 'unknown'}\`): completed with no unresolved findings (${matchedReview.comment.html_url})`,
-                  `- Unresolved review threads: 0`,
-                ].join('\n'),
-              });
+                let cachedComments = null;
+                async function getComments() {
+                  if (!cachedComments) {
+                    cachedComments = await github.paginate(github.rest.issues.listComments, {
+                      owner,
+                      repo,
+                      issue_number: pr.number,
+                      per_page: 100,
+                    });
+                  }
+                  return cachedComments;
+                }
+
+                // Refresh outdated heads before demanding CI for the new base.
+                if (pr.mergeable_state === 'dirty') {
+                  core.info(`Skipping PR #${pr.number}: has merge conflicts and requires manual resolution.`);
+                  await notifyMergeConflict(pr.number, headSha, getComments);
+                  continue;
+                }
+                if (pr.mergeable_state === 'behind') {
+                  await requestBranchUpdate(pr.number, headSha, getComments);
+                  continue;
+                }
+
+                const passingCi = await getLatestPassingCiRun(pr, getComments);
+                if (!passingCi) {
+                  core.info(`Skipping PR #${pr.number}: newest '${ciWorkflowName}' workflow has not completed with success for ${headSha}.`);
+                  continue;
+                }
+
+                const comments = await getComments();
+
+                const reviewEval = evaluateReviewComments(comments, {
+                  headSha,
+                  baseRef: targetBase,
+                  baseSha,
+                  agentReviewer,
+                  codexReviewer,
+                  core,
+                });
+                if (!reviewEval.ok) {
+                  core.info(`Skipping PR #${pr.number}: ${reviewEval.reason}`);
+                  if (reviewEval.needsLocalReview) await requestLocalReview(pr.number, headSha, comments, reviewEval.codexRefreshChannels || []);
+                  continue;
+                }
+                const matchedReviews = reviewEval.matchedReviews;
+
+                const unresolvedThreads = await getUnresolvedThreadCount(pr.number);
+                if (unresolvedThreads > 0) {
+                  core.info(`Skipping PR #${pr.number}: ${unresolvedThreads} unresolved review thread(s).`);
+                  continue;
+                }
+
+                if (!pr.mergeable_state || pr.mergeable_state === 'unknown') {
+                  pr = await resolvePrWithMergeability(github, {
+                    owner,
+                    repo,
+                    pullNumber: pr.number,
+                    initialPr: pr,
+                    sleepImpl,
+                  });
+                  const refreshedLabels = (pr.labels || []).map(l => (typeof l === 'string' ? l : l.name));
+                  if (
+                    pr.state !== 'open' ||
+                    pr.draft ||
+                    pr.base?.ref !== targetBase ||
+                    pr.head?.sha !== headSha ||
+                    refreshedLabels.some(name => holdLabels.has(name))
+                  ) {
+                    core.info(`Skipping PR #${pr.number}: PR eligibility or head SHA changed while resolving mergeability.`);
+                    continue;
+                  }
+                }
+
+                if (pr.mergeable_state === 'dirty') {
+                  core.info(`Skipping PR #${pr.number}: has merge conflicts and requires manual resolution.`);
+                  continue;
+                }
+                if (pr.mergeable_state === 'behind') {
+                  await requestBranchUpdate(pr.number, headSha, getComments);
+                  continue;
+                }
+
+                // Recheck even when the initial mergeability state was already known.
+                const { data: finalPr } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+                const finalLabels = (finalPr.labels || []).map(l => typeof l === 'string' ? l : l.name);
+                const { data: finalBase } = await github.rest.repos.getBranch({ owner, repo, branch: targetBase });
+                if (finalPr.state !== 'open' || finalPr.draft || finalPr.base?.ref !== targetBase ||
+                    finalBase.commit.sha !== baseSha || finalPr.head?.sha !== headSha ||
+                    finalLabels.some(name => holdLabels.has(name))) {
+                  core.info(`Skipping PR #${pr.number}: PR or base changed before merge.`);
+                  continue;
+                }
+                if (finalPr.mergeable_state === 'dirty') {
+                  core.info(`Skipping PR #${pr.number}: has merge conflicts before merge.`);
+                  continue;
+                }
+                if (finalPr.mergeable_state === 'behind') {
+                  await requestBranchUpdate(pr.number, headSha, getComments);
+                  continue;
+                }
+
+                let mergeSha;
+                try {
+                  const { data: result } = await github.rest.pulls.merge({
+                    owner,
+                    repo,
+                    pull_number: pr.number,
+                    sha: headSha,
+                    merge_method: 'merge',
+                  });
+                  if (!result.merged || !result.sha) throw new Error(`GitHub did not confirm the merge of PR #${pr.number}.`);
+                  mergeSha = result.sha;
+                  core.info(`Merged PR #${pr.number} (${pr.title}).`);
+                } catch (error) {
+                  if (error.status === 405 || error.status === 409) {
+                    core.warning(`Could not merge PR #${pr.number} (status ${error.status}): ${error.message}`);
+                    continue;
+                  }
+                  throw error;
+                }
+
+                await dispatchIntegrationCi(mergeSha);
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: pr.number,
+                  body: [
+                    `Integration gate record (auto-merge):`,
+                    `- Head SHA: \`${headSha}\``,
+                    `- Base SHA: \`${baseSha}\``,
+                    `- Merge SHA: \`${mergeSha}\` (integration CI requested; required before the next merge)`,
+                    `- CI (\`${ciWorkflowName}\`): passed (${passingCi.html_url})`,
+                    ...matchedReviews.map(result => `- ${result.channel} review (\`${result.kind}\` by \`${result.comment.user.login}\`): completed with no unresolved findings (${result.comment.html_url})`),
+                    `- Unresolved review threads: 0`,
+                  ].join('\n'),
+                });
+                // One merge per run. Integration CI completion starts the next evaluation.
+                return;
+              }
             }
+
+            await runAutoMerge({
+              github,
+              context,
+              core,
+              targetBase: 'main',
+              ciWorkflowName: 'Validate',
+              ciWorkflowFile: 'validate.yml',
+              agentReviewer: process.env.AGENT_REVIEW_LOGIN,
+              dispatchToken: process.env.AGENT_OPS_DISPATCH_TOKEN,
+            });

@@ -1,10 +1,12 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const careerAgentMissionKey = system =>
   "mission_" + encodeURIComponent(String(system.usagePeriods?.mission ?? "initial")).replaceAll(".", "%2E");
 export function careerAgentRewardSource(system) {
-  if (!system.activeFeatNames?.includes("Career Agent")) throw new Error(loc`An active Career Agent feat is required.`);
+  if (!system.activeFeatNames?.includes("Career Agent"))
+    throw new Refusal(loc`An active Career Agent feat is required.`);
   if (!["faction", "freelance"].includes(system.affiliationType))
-    throw new Error(loc`Choose the character’s Faction or Freelance affiliation.`);
+    throw new Refusal(loc`Choose the character’s Faction or Freelance affiliation.`);
   const freelance = system.affiliationType === "freelance";
   return {
     source: "Career Agent",
@@ -21,14 +23,14 @@ export function careerAgentRewardPlan(
   const source = careerAgentRewardSource(system),
     key = careerAgentMissionKey(system);
   if (missionCompleteConfirmed !== true || activeAtMissionEndConfirmed !== true)
-    throw new Error(loc`Confirm the mission has ended and Career Agent was active at its end.`);
+    throw new Refusal(loc`Confirm the mission has ended and Career Agent was active at its end.`);
   if (system.careerAgentRewards?.[key])
-    throw new Error(loc`The Career Agent reward for this mission is already logged.`);
-  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new Error(loc`A unique Career Agent reward card is required.`);
+    throw new Refusal(loc`The Career Agent reward for this mission is already logged.`);
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) throw new Refusal(loc`A unique Career Agent reward card is required.`);
   const before = system[source.field],
     after = before + source.amount;
   if (!Number.isSafeInteger(before) || !Number.isSafeInteger(after))
-    throw new Error(loc`Review the resource balance before granting the mission reward.`);
+    throw new Refusal(loc`Review the resource balance before granting the mission reward.`);
   return {
     key,
     field: source.field,
@@ -78,7 +80,7 @@ export function careerAgentReviewPlan(
     !Number.isSafeInteger(t.after) ||
     t.after !== t.before + r.amount
   )
-    throw new Error(loc`The Career Agent review has no valid mission transaction.`);
+    throw new Refusal(loc`The Career Agent review has no valid mission transaction.`);
   if (
     confirmed !== true ||
     typeof retainReward !== "boolean" ||
@@ -88,7 +90,7 @@ export function careerAgentReviewPlan(
     !reason.trim() ||
     reason.length > 1000
   )
-    throw new Error(loc`Confirm both resource balances, the reward disposition and a reason.`);
+    throw new Refusal(loc`Confirm both resource balances, the reward disposition and a reason.`);
   return {
     key: t.key,
     record: retainReward ? { ...r, reviewReason: reason.trim() } : null,

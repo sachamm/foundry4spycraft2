@@ -22,7 +22,7 @@ Foundry already supplies scenes, tokens, journals, roll tables and the combat tr
   below 0 is marked burned on the sheet and beside their name in the console, and cannot allocate reserves, make
   Requests or Gear checks.
 - Until the GC action dice are set up the console offers **Set up GC action dice**, pre-filled with the players present and the Caliber.
-- On an open NPC card the GC gets **GC boost** and **Activate threat (GC dice)**, paid from the GC pool.
+- On an open NPC card the GC gets **GC boost** and **Activate threat… (GC dice)**, paid from the GC pool.
 - A player's request to change something they do not own (damage to an NPC, treating a teammate) arrives as a card in
   the GC's chat with **Allow** and **Decline**, so play is not stopped by a pop-up. The card says when it runs out
   (the *Time to answer a player's request* setting, 110 seconds by default), and ends by saying whether the change was
@@ -34,8 +34,7 @@ World settings that change the flow:
 - *Show opponents' Defense to players* (on): players can resolve an attack against the targeted token in one click.
   Off keeps NPC Defense hidden; players pick the target in the resolve dialog.
 - *Trust the table* (off): dialogs open with the player's declaration boxes already ticked, with a note saying so.
-  Boxes that only said the GC agreed are gone whatever this says: the chat logs one line for each such action when it
-  goes ahead.
+  Boxes that only said the GC agreed are gone whatever this says; the rules trust the table.
 - *Record fluid initiative from damage* (on): losing wounds to an applied damage roll records the fluid initiative
   event without a trip to the console.
 

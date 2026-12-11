@@ -8,11 +8,14 @@ import { formDialog, raw } from "./dialog-kit.mjs";
 export async function rollCheapShot(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   let input = options;
-  if (!Object.hasOwn(input, "confirmed")) {
+  if (!Object.hasOwn(input, "cheapShotChoice")) {
     const esc = foundry.utils.escapeHTML;
     input = await formDialog({
       title: loc`Cheap Shot Standard Attack`,
-      intro: loc`Choose the opponent and attribute or Speed before this Standard Attack. Cheap Shot costs a free action, attack−4 and error+1. Flail Basics grants +2 gear on a melee check while a reviewed readied flail is held.`,
+      intro:
+        loc`Pick the foe and an attribute or Speed before the attack. Cheap Shot: free action, attack −4, error +1.` +
+        " " +
+        loc`Flail Basics: +2 gear on the melee check (readied flail).`,
       fields: [
         {
           select: "weaponId",
@@ -41,12 +44,7 @@ export async function rollCheapShot(actor, options = {}) {
           optionsHtml: raw(CHEAP_SHOT_CHOICES.map(k => `<option value="${k}">${k.toUpperCase()}</option>`).join(""))
         },
         raw(standardAttackContextContent(actor, { includeCheapShot: false, includeCharacterTarget: false })),
-        { check: "eligibleConfirmed", label: loc`The target has suffered no successful Cheap Shot this scene` },
-        {
-          check: "confirmed",
-          agreed: true,
-          label: loc`The GC confirms this legal Standard Attack, range/line of sight, free action and ammunition costs`
-        }
+        { check: "eligibleConfirmed", label: loc`The target has suffered no successful Cheap Shot this scene` }
       ]
     });
     if (!input) return null;
@@ -67,7 +65,6 @@ export async function rollCheapShot(actor, options = {}) {
         choice: input.cheapShotChoice,
         targetUuid: target.uuid,
         targetName: target.name,
-        confirmed: input.confirmed,
         eligibleConfirmed: input.eligibleConfirmed
       }
     },

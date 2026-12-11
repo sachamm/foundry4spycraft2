@@ -24,16 +24,18 @@
   grid-column: 2;
   grid-row: 2;
 }
-/* The agent's tabs: one row of equal, compact tabs (the shared look is in components.css). */
+/* The agent's tabs: one row of equal, compact tabs (the shared look is in components.css). They sit at the
+   28px compact floor of the style guide (5.5) and keep 13px text, so the bar gives its height back to the tab body. */
 .spycraft2.sheet.agent .sheet-tabs {
-  padding: 3px 0;
-  margin: 4px 0;
-  gap: 4px;
+  padding: 0;
+  margin: 2px 0;
+  gap: 2px;
 }
 .spycraft2.sheet.agent .sheet-tabs a {
   flex: 1;
-  min-height: var(--sc2-control);
-  padding: 3px 8px;
+  min-height: var(--sc2-control-compact);
+  padding: 2px 8px;
+  font-size: var(--sc2-text-s);
   text-align: center;
 }
 .spycraft2.sheet.agent .window-content > .tab {
@@ -167,6 +169,33 @@
 .spycraft2.sheet.agent .rail-block.action-dice {
   display: grid;
   gap: 6px;
+}
+/* In Play the part of the rail above the action dice scrolls by itself, so the dice and Boost Defense keep their
+   place at the rail's foot and never cover the saves. Elsewhere the wrapper is not a box and the rail scrolls whole. */
+.spycraft2.sheet.agent .sheet-rail > .rail-scroll {
+  display: contents;
+}
+/* The setup chips and lists: no box of their own. Outside Play they keep their place after the action dice. */
+.spycraft2.sheet.agent .sheet-rail .rail-tail {
+  display: contents;
+}
+.spycraft2.sheet.agent:not(.play-mode) .sheet-rail .rail-tail > * {
+  order: 1;
+}
+.spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
+  overflow: hidden;
+}
+.spycraft2.sheet.agent.play-mode .sheet-rail > .rail-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc2-space-1);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.spycraft2.sheet.agent.play-mode .sheet-rail > :not(.rail-scroll) {
+  flex: 0 0 auto;
 }
 .spycraft2.sheet.agent .action-dice .die {
   margin-left: 6px;
@@ -332,11 +361,17 @@
   table-layout: fixed;
   width: 100%;
 }
+/* Skill to Total take 84% of the table: at 630 they fit the 532px pane of the building width, so the pinned Total
+   covers no other column there. */
 .spycraft2.sheet.agent.edit-mode .skills-table {
-  min-width: 720px;
+  min-width: 630px;
 }
 .spycraft2.sheet.agent.edit-mode .skill-name-col {
-  width: 32%;
+  width: 30.5%;
+}
+/* Room for the "Bonus" heading at the table's least width. */
+.spycraft2.sheet.agent.edit-mode .skill-bonus-col {
+  width: 7.5%;
 }
 .spycraft2.sheet.agent .skill-override-col,
 .spycraft2.sheet.agent .skill-bonus-col {
@@ -493,6 +528,13 @@
     flex: 0 0 auto;
     overflow: visible;
   }
+  /* The folded rail scrolls with the sheet: nothing is pinned. */
+  .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
+    overflow: visible;
+  }
+  .spycraft2.sheet.agent.play-mode .sheet-rail > .rail-scroll {
+    display: contents;
+  }
   .spycraft2.sheet.agent .window-content > .tab {
     flex: 1 0 auto;
     min-height: 80px;
@@ -522,14 +564,40 @@
     overflow: hidden;
   }
   .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
-    overflow-y: auto;
+    overflow: hidden;
+  }
+  .spycraft2.sheet.agent.play-mode .sheet-rail > .rail-scroll {
+    display: flex;
   }
   .spycraft2.sheet.agent.play-mode .window-content > .tab {
     overflow-y: auto;
     min-height: 0;
   }
+  /* Defense and Initiative side by side, Speed with them, and the three saves in one row: all in view at rest. */
   .spycraft2.sheet.agent.play-mode .rail-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* The first column holds the longest caption (Defense). */
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-field {
+    padding: 4px 2px;
+    min-width: 0;
+  }
+  /* The notes follow the saves here, so the figures that get rolled are the last thing to leave the view. */
+  .spycraft2.sheet.agent.play-mode .rail-fields .rail-defense-note {
+    order: 1;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption {
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  /* A caption too long for a third of the rail shows its short form; the button's name stays the full word. */
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption[data-short] {
+    font-size: 0;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption[data-short]::after {
+    content: attr(data-short);
+    font-size: var(--sc2-text-s);
   }
   .spycraft2.sheet.agent.play-mode .play-dashboard .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -850,4 +918,27 @@
 /* Off the player's own turn an attack or reload still works (a readied action, the GC's call) but reads as quieter. */
 .spycraft2.sheet.agent button.sc2-off-turn {
   opacity: 0.75;
+}
+
+/* Column headings of the gear tables never break inside a word: short labels carry their full name as hover help. */
+.spycraft2.sheet.agent .tab[data-tab="gear"] table thead th {
+  overflow-wrap: normal;
+  word-break: normal;
+  hyphens: none;
+}
+
+/* While building, the skills table is wider than its pane: the Total stays in view at the right edge as points are
+   spent, and Threat and Cap scroll in behind it. */
+.spycraft2.sheet.agent.edit-mode .skills-table td.skill-totals,
+.spycraft2.sheet.agent.edit-mode .skills-table thead th.skill-totals {
+  position: sticky;
+  right: 0;
+  background: var(--sc2-surface);
+  box-shadow: -1px 0 0 var(--sc2-rule);
+}
+.spycraft2.sheet.agent.edit-mode .skills-table thead th.skill-totals {
+  z-index: 2;
+}
+.spycraft2.sheet.agent.edit-mode .skills-table tr.class-at-level td.skill-totals {
+  background: linear-gradient(var(--sc2-class), var(--sc2-class)), var(--sc2-surface);
 }

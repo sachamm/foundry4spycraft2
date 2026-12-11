@@ -11,6 +11,7 @@
 import { ownCountDurationActive, validOwnCountClock } from "./own-count-duration.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export function duelingBasicsState(system) {
   const r = system?.duelingBasics;
@@ -32,10 +33,10 @@ export const duelingChosenDodge = (system, fromChosenOpponent) => {
 };
 
 export function duelingBasicsPlan(system, combat, { opponentUuid = "", opponentName = "", confirmed = false } = {}) {
-  if (!system?.activeFeatNames?.includes("Dueling Basics")) throw new Error(loc`Dueling Basics has not been earned.`);
+  if (!system?.activeFeatNames?.includes("Dueling Basics")) throw new Refusal(loc`Dueling Basics has not been earned.`);
   if (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex)
-    throw new Error(loc`Choose during your own Initiative Count in a started combat.`);
-  if (confirmed !== true) throw new Error(loc`Confirm you are aware of the chosen opponent.`);
+    throw new Refusal(loc`Choose during your own Initiative Count in a started combat.`);
+  if (confirmed !== true) throw new Refusal(loc`Confirm you are aware of the chosen opponent.`);
   return {
     version: 1,
     combatId: combat.id,

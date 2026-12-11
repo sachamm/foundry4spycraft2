@@ -11,7 +11,7 @@ export async function takeMobileOffense(actor, options = {}) {
   finalAttackOptions(options);
   const clock = JSON.stringify(expertiseCombatContext(actor));
   let input = options;
-  if (!Object.hasOwn(input, "moveConfirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     const esc = foundry.utils.escapeHTML,
       weapons = actor.items
         .filter(i => i.type === "weapon")
@@ -19,7 +19,7 @@ export async function takeMobileOffense(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Mobile Offense during Standard Move`,
-      intro: loc`Once per round, a free final Standard Attack at any point during a Standard Move (even one granted outside your Count). Move the token yourself; the GC confirms the route.`,
+      intro: loc`Once a round, a free final Standard Attack at any point in a Standard Move (even one outside your Count). Move the token yourself; the GC confirms the route.`,
       fields: [
         {
           text: "offCountMoveSource",
@@ -56,20 +56,10 @@ export async function takeMobileOffense(actor, options = {}) {
           check: "passesThreateningAdjacency",
           label: loc`The route continues after entering new threatening adjacency`
         },
-        {
-          check: "routeConfirmed",
-          agreed: true,
-          label: loc`The GC confirms counted distance, terrain, route and threatening opponents`
-        },
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor)),
         {
-          check: "moveConfirmed",
-          agreed: true,
-          label: loc`A legal Standard Move is actually in progress and this final attack occurs at the declared point against its target now`
-        },
-        {
-          note: loc`Set Single-Shot mode beforehand. No adjustments or other action combinations. Other class attack controls may be used with GC review of the Mobile Offense counter.`
+          note: loc`Set Single-Shot mode first. No adjustments or other combinations; other class attacks need the GC to check the Mobile Offense counter.`
         }
       ]
     });

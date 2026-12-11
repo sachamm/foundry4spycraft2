@@ -30,7 +30,7 @@ export async function takeTotalDefense(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Spend one full action during your Initiative Count to gain +${4 + equilibrium.bonus} dodge Defense${equilibrium.bonus ? loc` (Total Defense +4, Equilibrium Basics +${equilibrium.bonus})` : ""} until the start of your next Initiative Count. You may make one Standard Move, up to ${rules.totalDefenseMoveFeet ?? "unresolved"} counted ft. Resolve token movement at the table; this control applies the timed Defense benefit.`
+            note: loc`Full action on your Count: +${4 + equilibrium.bonus} dodge Defense${equilibrium.bonus ? loc` (Total Defense +4, Equilibrium Basics +${equilibrium.bonus})` : ""} until the start of your next Count; you may make one Standard Move up to ${rules.totalDefenseMoveFeet ?? "unresolved"} counted ft. Tokens move by hand.`
           },
           {
             number: "distanceFeet",
@@ -41,12 +41,7 @@ export async function takeTotalDefense(actor, options = {}) {
           },
           { check: "adjacentThreateningOpponent", label: loc`Starting adjacent to a threatening opponent` },
           { check: "passesThreateningAdjacency", label: loc`Movement continues after entering threatening adjacency` },
-          {
-            check: "routeConfirmed",
-            label: loc`The GC confirms the route, counted distance, terrain and threatening opponents (only when moving)`,
-            agreed: true
-          },
-          { check: "actionConfirmed", label: loc`I spend the available full action for Total Defense`, checked: true }
+          { check: "actionConfirmed", label: loc`Spend full action for Total Defense`, checked: true }
         ]
       })
     });
@@ -81,7 +76,7 @@ export async function takeTotalDefense(actor, options = {}) {
     try {
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor }),
-        content: loc`Total Defense: +${4 + (record.equilibrium?.bonus ?? 0)} dodge Defense at declaration${record.equilibrium ? loc` (Total Defense +4, Equilibrium Basics +${record.equilibrium.bonus})` : ""} until the start of own Initiative Count in round ${record.dueRound}. Full action declared; included Standard Move ${record.movement.distanceFeet} / ${record.movement.maximumFeet} counted ft., movement resolved at the table. Dodge is lost when vulnerable.`,
+        content: loc`Total Defense: +${4 + (record.equilibrium?.bonus ?? 0)} dodge Defense${record.equilibrium ? loc` (Total Defense +4, Equilibrium Basics +${record.equilibrium.bonus})` : ""} until your Count in round ${record.dueRound}. Full action; Standard Move ${record.movement.distanceFeet} / ${record.movement.maximumFeet} counted ft., moved at the table. Lost when vulnerable.`,
         flags: {
           spycraft2: {
             actorUuid: actor.uuid,

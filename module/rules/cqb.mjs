@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { Refusal } from "../error-notices.mjs";
 const rangedProficiencies = new Set([
   "guided",
   "handgun",
@@ -31,7 +32,7 @@ export function cqbRangePlan(system, weapon, { distanceFeet, targetOpponentConfi
   if (!active) return empty;
   const range = system.cqbRange ?? 30;
   if (!Number.isFinite(range) || range < 0)
-    throw new Error(loc`Resolve current CQB Range before using its feat benefits.`);
+    throw new Refusal(loc`Resolve current CQB Range before using its feat benefits.`);
   const supplied =
       distanceFeet !== undefined &&
       distanceFeet !== null &&
@@ -43,9 +44,9 @@ export function cqbRangePlan(system, weapon, { distanceFeet, targetOpponentConfi
           ? Number(distanceFeet)
           : NaN;
   if (supplied && (!Number.isFinite(distance) || distance < 0))
-    throw new Error(loc`Enter a finite nonnegative CQB target distance.`);
+    throw new Refusal(loc`Enter a finite nonnegative CQB target distance.`);
   if (typeof targetOpponentConfirmed !== "boolean")
-    throw new Error(loc`Confirm whether this attack targets an opponent.`);
+    throw new Refusal(loc`Confirm whether this attack targets an opponent.`);
   const within = supplied && distance <= range,
     attackBonus = basics && within ? 1 : 0,
     damageBonus = attackBonus,
@@ -78,7 +79,7 @@ export function meleeFirePlan(system, weapon, { firingOutOfMelee = false, firing
   const ranged = cqbRangedWeapon(weapon);
   if (!ranged) return { applies: false, attackPenalty: 0, errorIncrease: 0, notes: [] };
   if ([firingOutOfMelee, firingIntoMelee].some(v => typeof v !== "boolean"))
-    throw new Error(loc`Declare into/out-of-melee firing with the checkboxes.`);
+    throw new Refusal(loc`Declare into/out-of-melee firing with the checkboxes.`);
   const basics = system.activeFeatNames?.includes("CQB Basics") === true,
     mastery = system.activeFeatNames?.includes("CQB Mastery") === true,
     outPenalty = firingOutOfMelee && !basics,
@@ -157,7 +158,7 @@ rollPipeline.register({
     if (!needsCQB) return null;
     const distanceFeet = enteredDistance(entered.distanceFeet);
     if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
-      throw new Error(loc`Enter the finite nonnegative CQB attack distance.`);
+      throw new Refusal(loc`Enter the distance to the target in feet (0 or more).`);
     return { distanceFeet, targetOpponentConfirmed: entered.targetOpponentConfirmed === true };
   }
 });

@@ -1,6 +1,7 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Threaten p.361 is a combat action, separate from Coercion/Domination pp.134–135. */
 export function threatenSkillChecks(key, checks = []) {
   const role = key === "intimidate" ? "attacker" : key === "resolve" ? "defender" : null;
@@ -23,7 +24,7 @@ export function threatenSkillChecks(key, checks = []) {
     }
   ];
 }
-/** GC confirms target identity/injury provenance; the prepared weapon list proves an actually held ranged weapon. */
+/** The prepared weapon list proves an actually held ranged weapon. */
 export function threatenCheckPlan(
   system,
   key,
@@ -32,12 +33,9 @@ export function threatenCheckPlan(
     method = "roll",
     threatenOpponentName = "",
     threatenOpponentConfirmed = false,
-    threatenContextConfirmed = false,
     threatenDistanceFeet = null,
     threatenVitalityLoss = 0,
     threatenWoundLoss = 0,
-    threatenInjuryFromYourAttacksConfirmed = false,
-    threatenIncomingLegalConfirmed = false,
     threatenWeaponId = "",
     threatenCombat = null,
     threatenOneWarning = false
@@ -55,19 +53,16 @@ export function threatenCheckPlan(
   if (method !== "roll") return reject(loc`Threaten is opposed; taking 10/20 is unavailable (p.91).`);
   if (
     threatenOpponentConfirmed !== true ||
-    threatenContextConfirmed !== true ||
     typeof threatenOpponentName !== "string" ||
     !threatenOpponentName.trim() ||
     threatenOpponentName.trim().length > 200
   )
-    return reject(loc`Name the opposing character and confirm the Threaten circumstances with the GC.`);
+    return reject(loc`Name the opposing character and confirm they are your opponent.`);
   if (
     role === "attacker" &&
     (!validOwnCountClock(threatenCombat) || threatenCombat.turn !== threatenCombat.ownTurnIndex)
   )
     return reject(loc`Take the Threaten attack action during your Initiative Count in a started combat.`);
-  if (role === "defender" && threatenIncomingLegalConfirmed !== true)
-    return reject(loc`The GC must confirm this is the Resolve(Wis) response to a legal incoming Threaten action.`);
   const basics = system.activeFeatNames?.includes("CQB Basics") === true,
     mastery = system.activeFeatNames?.includes("CQB Mastery") === true,
     glint = system.activeFeatNames?.includes("Glint of Madness") === true,
@@ -89,8 +84,7 @@ export function threatenCheckPlan(
       return reject(loc`Confirm a nonnegative measured target distance within your current CQB Range.`);
     if (![threatenVitalityLoss, threatenWoundLoss].every(n => Number.isSafeInteger(n) && n >= 0))
       return reject(loc`Enter nonnegative whole vitality/wound losses caused by your attacks.`);
-    const injuryQualified =
-        threatenInjuryFromYourAttacksConfirmed === true && (threatenVitalityLoss >= 5 || threatenWoundLoss >= 1),
+    const injuryQualified = threatenVitalityLoss >= 5 || threatenWoundLoss >= 1,
       // One Warning (Spirit Moves, p.187): once per opponent per combat, Threaten an uninjured target.
       oneWarning = threatenOneWarning === true && system.activeFeatNames?.includes("Spirit Moves") === true,
       injuryWaived = glint || oneWarning || (mastery && !!weapon);
@@ -103,7 +97,7 @@ export function threatenCheckPlan(
       cqbRange: system.cqbRange,
       vitalityLoss: threatenVitalityLoss,
       woundLoss: threatenWoundLoss,
-      injuryFromYourAttacksConfirmed: threatenInjuryFromYourAttacksConfirmed === true,
+      injuryFromYourAttacksConfirmed: true,
       injuryQualified,
       injuryWaived: !injuryQualified && injuryWaived,
       ...(oneWarning ? { oneWarning: true } : {})
@@ -132,7 +126,7 @@ export function threatenCheckPlan(
     bonuses: gearBonus ? [{ source: "CQB Basics (Threaten)", type: "gear", value: 2 }] : [],
     blockedReason: "",
     notes: [
-      loc`Threaten: ${role === "attacker" ? loc`Intimidate(Wis), half attack action` : loc`Resolve(Wis), opposed response`}; Hearing/Language, error modifier +0. ${gearBonus ? loc`CQB Basics adds +2 gear from the selected held/readied ranged weapon. ` : ""}${target?.oneWarning ? loc`One Warning: once per opponent per combat; a success adds stress equal to your base attack bonus minus the target’s (minimum 0). ` : ""}${target?.injuryWaived && !target?.oneWarning ? (glint ? loc`Glint of Madness waives the prior-injury requirement without requiring a weapon. ` : loc`CQB Mastery waives the prior-injury requirement. `) : ""}${role === "attacker" && glint && (system.abilities?.cha?.mod ?? 0) > 0 ? loc`Glint of Madness: a success adds +${system.abilities.cha.mod} (Charisma) to the stress damage. ` : ""}Compare the opposed results and resolve stress, fright and next-attack effects with the GC (pp.180,361).`
+      loc`Threaten: ${role === "attacker" ? loc`Intimidate(Wis), half attack action` : loc`Resolve(Wis), opposed response`}; Hearing/Language, error +0. ${gearBonus ? loc`CQB Basics adds +2 gear from the selected held/readied ranged weapon. ` : ""}${target?.oneWarning ? loc`One Warning: once per opponent per combat; a success adds stress equal to your base attack bonus minus the target’s (minimum 0). ` : ""}${target?.injuryWaived && !target?.oneWarning ? (glint ? loc`Glint of Madness waives the prior-injury requirement without requiring a weapon. ` : loc`CQB Mastery waives the prior-injury requirement. `) : ""}${role === "attacker" && glint && (system.abilities?.cha?.mod ?? 0) > 0 ? loc`Glint of Madness: a success adds +${system.abilities.cha.mod} (Charisma) to the stress damage. ` : ""}Compare the opposed results; the GC settles stress, fright and next-attack effects (pp.180,361).`
     ]
   };
 }
@@ -144,7 +138,9 @@ export function validateThreatenProof(
   { checkKind, skillKey, checkId, checkMethod = "roll", combat = null } = {}
 ) {
   if (!proof) return;
+  // Cards from before #232 could record an unticked injury box under a waiver: their losses never counted.
   const t = proof.target,
+    legacyUnconfirmed = t?.injuryFromYourAttacksConfirmed === false,
     p = threatenCheckPlan(
       system,
       skillKey,
@@ -153,17 +149,21 @@ export function validateThreatenProof(
         method: checkMethod,
         threatenOpponentName: proof.opponentName,
         threatenOpponentConfirmed: proof.opponentConfirmed,
-        threatenContextConfirmed: proof.contextConfirmed,
         threatenDistanceFeet: t?.distanceFeet,
-        threatenVitalityLoss: t?.vitalityLoss,
-        threatenWoundLoss: t?.woundLoss,
-        threatenInjuryFromYourAttacksConfirmed: t?.injuryFromYourAttacksConfirmed,
-        threatenIncomingLegalConfirmed: proof.incomingLegalConfirmed,
+        threatenVitalityLoss: legacyUnconfirmed ? 0 : t?.vitalityLoss,
+        threatenWoundLoss: legacyUnconfirmed ? 0 : t?.woundLoss,
         threatenWeaponId: proof.weapon?.id ?? "",
         threatenCombat: combat,
         threatenOneWarning: t?.oneWarning === true
       }
     );
+  if (legacyUnconfirmed && p.evidence?.target)
+    p.evidence.target = {
+      ...p.evidence.target,
+      vitalityLoss: t.vitalityLoss,
+      woundLoss: t.woundLoss,
+      injuryFromYourAttacksConfirmed: false
+    };
   if (
     checkKind !== "skill" ||
     proof.skillKey !== skillKey ||
@@ -171,7 +171,7 @@ export function validateThreatenProof(
     !p.evidence ||
     JSON.stringify(p.evidence) !== JSON.stringify(proof)
   )
-    throw new Error(
+    throw new Refusal(
       p.blockedReason || loc`The Threaten participants, CQB source, weapon or Initiative Count changed before posting.`
     );
 }
@@ -206,12 +206,9 @@ rollPipeline.register({
     const {
       threatenOpponentName = "",
       threatenOpponentConfirmed = false,
-      threatenContextConfirmed = false,
       threatenDistanceFeet = null,
       threatenVitalityLoss = 0,
       threatenWoundLoss = 0,
-      threatenInjuryFromYourAttacksConfirmed = false,
-      threatenIncomingLegalConfirmed = false,
       threatenWeaponId = "",
       threatenCombat = null,
       threatenOneWarning = false
@@ -220,12 +217,9 @@ rollPipeline.register({
       method,
       threatenOpponentName,
       threatenOpponentConfirmed,
-      threatenContextConfirmed,
       threatenDistanceFeet,
       threatenVitalityLoss,
       threatenWoundLoss,
-      threatenInjuryFromYourAttacksConfirmed,
-      threatenIncomingLegalConfirmed,
       threatenWeaponId,
       threatenCombat,
       threatenOneWarning

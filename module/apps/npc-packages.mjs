@@ -36,12 +36,12 @@ const list = items =>
 export function npcPackagePreview(plan) {
   return `<div class="spycraft2-roll-options"><p><strong>${esc(plan.label)}</strong> · ${loc`Effective TL`} ${plan.after.effectiveLevel}</p>
     <p>${loc`NPC reward`}: ${plan.before.xp} → <strong>${plan.after.xp} XP</strong> (${loc`change`}: ${plan.after.xp - plan.before.xp >= 0 ? "+" : ""}${plan.after.xp - plan.before.xp}). ${loc`Mission contribution`}: ${plan.before.missionXP} → ${plan.after.missionXP} XP.</p>
-    <p>${loc`Applying replaces the listed template items, including edited quantities and ammunition. Additional items and purchases are retained when their allowances and feat prerequisites remain valid. Apply between encounters; existing effects are retained.`}</p>
+    <p>${loc`Applying replaces the template's items, edited quantities and ammunition included. Extra items stay while their allowances hold. Apply between encounters.`}</p>
     <h3>${loc`Replace current template items`}</h3>${list(plan.replaced)}
     <h3>${loc`Include from package`}</h3>${list(plan.added)}
     <h3>${loc`Retain other items`}</h3>${list(plan.retained)}
     <h3>${loc`Resulting XP calculation`}</h3><table><tbody>${plan.after.breakdown.map(r => `<tr><td>${esc(r.label)}</td><td>${r.xp}</td></tr>`).join("")}</tbody></table>
-    <p>${loc`Equipment uses catalog Calibers. Each feat purchase costs 2 XP, including prerequisite feats. Threat Level bands are optional suggestions, not additional core rules.`}</p></div>`;
+    <p>${loc`Equipment uses catalog Calibers. Each feat costs 2 XP, prerequisites included. Threat Level bands are optional suggestions, not core rules.`}</p></div>`;
 }
 
 /** A single v14 document update keeps item replacement and its XP profile together. */

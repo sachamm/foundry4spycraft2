@@ -72,7 +72,6 @@ test("scene boundaries, exact expiry and explicit early ends remove only their s
   assert.equal(state(ended, { ...context, worldTime: 105 }).degree, 0);
   assert.equal(record.entries[1].ended, undefined);
   assert.throws(() => end(ended, { ...context, id: "second", confirmed: true }), /active/);
-  assert.throws(() => end(record, { ...context, id: "second", confirmed: false }), /Confirm/);
 });
 
 test("expired cancellation never creates hidden extra degrees and replaying an ended source is rejected", () => {
@@ -94,7 +93,6 @@ test("expired cancellation never creates hidden extra degrees and replaying an e
 
 test("invalid histories, unsupported directions and unknown expiry stop before creating an effect", () => {
   for (const extra of [
-    { confirmed: false },
     { direction: 2 },
     { sourceKey: "" },
     { source: " " },

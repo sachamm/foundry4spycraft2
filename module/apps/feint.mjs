@@ -12,7 +12,7 @@ export function feintContent(key, actor) {
     raw(acting ? loc`Feint action` : loc`Resist Feint`),
     raw(`</summary>`),
     {
-      note: loc`Choose ${acting ? (key === "impress" ? loc`Feint Action (Impress/CHA through Fan Service, Vision)` : loc`Feint Action (Sleight of Hand/DEX, Hands-On and Vision)`) : loc`Resist Feint (Notice/WIS, Vision)`} above. Both checks add action error+1. ${acting ? loc`The ordinary action requires one half action during your Initiative Count.` : loc`This rolls only your opposed response.`} Fencing Basics with a readied one-handed FIN sword or Flail Basics with a readied flail supplies +2 gear; these bonuses do not stack.`
+      note: loc`Choose ${acting ? (key === "impress" ? loc`Feint Action (Impress/CHA through Fan Service, Vision)` : loc`Feint Action (Sleight of Hand/DEX, Hands-On and Vision)`) : loc`Resist Feint (Notice/WIS, Vision)`} above; both checks add error +1. ${acting ? loc`The ordinary action requires one half action during your Initiative Count.` : loc`This rolls only your opposed response.`} Fencing Basics with a readied one-handed FIN sword, or Flail Basics with a flail, gives +2 gear (no stacking).`
     },
     raw(
       `<label>${loc`Opposing character`} <select name="feintOpponentUuid"><option value="">${loc`Unrecorded opponent (manual outcomes)`}</option>${attackCharacterTargetChoices()
@@ -23,17 +23,7 @@ export function feintContent(key, actor) {
     { text: "feintOpponentName", label: loc`Unrecorded opponent name`, maxlength: 200 },
     { check: "feintAdjacent", label: loc`The opponent is adjacent` },
     {
-      check: "feintTargetEligibleConfirmed",
-      label: loc`The GC confirms ${acting ? loc`the opponent has` : loc`I have`} not already been targeted by a successful Feint this round`,
-      agreed: true
-    },
-    {
-      check: "feintLegalConfirmed",
-      label: loc`The GC confirms the participants and ${acting ? loc`the legal half action is available now` : loc`this is a legal incoming Feint`}`,
-      agreed: true
-    },
-    {
-      note: loc`For a logged opponent, confirm and resolve both participant checks in chat, then use Feint outcomes on Main. Unrecorded opponents retain manual outcomes. A critical next-attack bonus requires the opponent on that attack. Alternative skills and free actions require their separate workflows.`
+      note: loc`For a logged foe, resolve both checks in chat, then use Feint outcomes on Main. A critical next-attack bonus needs that foe on the attack.`
     },
     raw(`</details>`)
   ]);

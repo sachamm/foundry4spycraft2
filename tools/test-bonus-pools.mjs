@@ -858,7 +858,6 @@ function checkForMaster() {
 }
 test("competing Master Plan activations grant once with zero ordinary dice and do not award XP or GC dice", async () => {
   const a = masterActor();
-  assert.equal(await a.activateMasterPlan({ freeActionConfirmed: false }), false);
   await Promise.all([activateMaster(a), activateMaster(a)]);
   const pools = Object.values(a.system.bonusActionDice);
   assert.equal(pools.length, 1);

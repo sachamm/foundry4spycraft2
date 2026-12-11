@@ -37,7 +37,7 @@ async function inputFor(actor, review) {
     content: optionsMarkup({
       fields: [
         {
-          note: loc`${review ? loc`Confirm changed cover. No cover ends the DR benefit immediately; regaining cover cannot restore that declaration.` : loc`During your Initiative Count, accept −2 to all attack and skill checks for one full round. DR equals the ordinary cover Reflex bonus while that cover remains.`} The penalty lasts until the start of your next Initiative Count, even if cover is lost. The GC confirms geometry; this control does not detect movement or line of sight.`
+          note: loc`${review ? loc`Confirm changed cover. No cover ends the DR benefit immediately; regaining cover cannot restore that declaration.` : loc`During your Initiative Count, accept −2 to all attack and skill checks for one full round. DR equals the ordinary cover Reflex bonus while that cover remains.`} The penalty lasts until your next Count, even if cover is lost. The GC confirms positions; this detects no movement or line of sight.`
         },
         {
           select: "personalCover",
@@ -50,12 +50,7 @@ async function inputFor(actor, review) {
           optionsHtml: raw(options(review ? (grades?.sceneryCover ?? 0) : 0))
         },
         raw(terrainCoverContent(actor.system, review ? (r?.terrainCover?.context ?? {}) : {})),
-        { text: "note", label: loc`Cover/source note`, maxlength: 300, required: true },
-        {
-          check: "confirmed",
-          label: loc`The GC confirms the current cover${review ? "" : loc` and I accept the full-round penalty`}`,
-          agreed: true
-        }
+        { text: "note", label: loc`Cover/source note`, maxlength: 300, required: true }
       ]
     })
   });
@@ -74,7 +69,7 @@ export async function declareSuperiorCover(actor, options = {}) {
   if (actor.type !== "agent" || actor.isOwner !== true) return null;
   const expected = snapshot(actor),
     input = Object.keys(options).length ? options : await inputFor(actor, false);
-  if (!input || input.confirmed !== true) return null;
+  if (!input) return null;
   return queueResources([actor], async () => {
     if (!actor.isOwner || snapshot(actor) !== expected)
       throw new Error(loc`The Superior Cover source or Initiative Count changed. Open the declaration again.`);
@@ -115,7 +110,7 @@ export async function reviewSuperiorCover(actor, options = {}) {
   if (actor.type !== "agent" || actor.isOwner !== true) return null;
   const expected = snapshot(actor),
     input = Object.keys(options).length ? options : await inputFor(actor, true);
-  if (!input || input.confirmed !== true) return null;
+  if (!input) return null;
   return queueResources([actor], async () => {
     if (!actor.isOwner || snapshot(actor) !== expected)
       throw new Error(loc`The Superior Cover source or Initiative Count changed. Open the review again.`);

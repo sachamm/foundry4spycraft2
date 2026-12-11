@@ -24,10 +24,15 @@ const requireGC = () => {
   if (!game.user?.isGM) throw Error(loc`The GC reviews cover and its Damage saves.`);
 };
 
+/** The GC's one-press ruling on a shot only its cover stopped: no contact record, damage roll or save. */
+export const COVER_STOPS = Symbol("coverStops");
+
 export function interceptedBasis(message, attacker, resolution) {
   const check = checkOf(message);
   // Resolved with no cover (grade None): nothing stands in the way, so no cover can be struck.
   if (!resolution.cover || !resolution.targetUuid || !(Number(resolution.cover.grade) > 0)) return null;
+  // The GC already ruled that the cover stopped it (Sacha's ruling, 2026-12-10): nothing is left to review.
+  if (resolution.coverStopped) return null;
   const basis = coverInterceptionBasis(check, {
     attackUuid: message.uuid,
     targetUuid: resolution.targetUuid,
@@ -71,16 +76,33 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       window: { title: loc`Review cover — protecting ${targetName}` },
       rejectClose: false,
       // A refused entry keeps the dialog and what was chosen: the reason shows beside the button.
-      render: (event, dialog) =>
-        holdUntilValid(dialog?.element ?? event?.target, values =>
+      render: (event, dialog) => {
+        const root = dialog?.element ?? event?.target;
+        // The one-press ruling asks for none of the fields, so it is never held for them.
+        const stop = root?.querySelector?.('button[data-action="coverStops"]');
+        if (stop) stop.formNoValidate = true;
+        holdUntilValid(root, values =>
           !values.actorUuid && !String(values.name ?? "").trim() ? loc`Name the cover, or choose a character.` : null
-        ),
-      ok: { label: loc`Confirm cover contact` },
+        );
+      },
+      ok: { label: loc`Work out penetration…` },
+      // Beside it: the cover simply stops the shot, with no contact record, damage roll or save. Not offered while
+      // an NPC Defense decision is being finalized, which fixes the outcome it settles.
+      // DialogV2.input keeps buttons given beside `ok` and answers with the pressed one's action (Foundry's API
+      // documentation for DialogV2.input and .prompt: "if additional buttons were provided, the identifier of the
+      // one that was pressed"); every Cancel button in this system is added the same way (withCancel).
+      buttons: [
+        ...(npcDefenseReviewId ? [] : [{ action: "coverStops", label: loc`Cover stops it` }]),
+        { action: "cancel", label: loc`Cancel` }
+      ],
       content: optionsMarkup({
         fields: [
           raw(`<p>${esc(loc`${attackerName} → cover protecting ${targetName}`)}</p>`),
           {
-            note: loc`This attack would hit without cover. It counts as successful against the cover before damage; any critical applies to its first contact. Total cover must be penetrated (p.345).`
+            note: loc`This attack would hit without cover, so it strikes the cover. "Cover stops it" ends it here as a miss.`
+          },
+          {
+            note: loc`"Work out penetration…" names the cover, rolls damage and reviews the cover's save. Total cover must be pierced (p.345).`
           },
           raw(
             `<label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
@@ -93,13 +115,23 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
           ),
           raw(`<p class="hint">`),
           raw(
-            loc`For combined cover, randomly determine personal cover, scenery or both, then use their order. Use the best personal and scenery grades, capped at total cover. The later save review records each contact and any damage remaining.`
+            loc`For combined cover, roll whether personal cover, scenery or both is hit, then go in order with the best grades (total cover at most).`
           ),
           raw(`</p>`)
         ]
       })
     });
-    if (!input) return null;
+    if (!input || input === "cancel") return null;
+    if (input === "coverStops") {
+      // Only ever offered here, where no shot reached the target directly (initial.directHits === 0): an attack
+      // with direct hits never opens this dialog, so the ruling cannot take those hits away.
+      // The ruling is for the attack as it stood when the dialog opened: a boost or reroll since then is not
+      // settled as a miss on the old total.
+      check = checkOf(message);
+      if (!sameValues(check, original) || check.resolved || check.superseded)
+        return refuse(loc`The attack changed while the cover was being ruled on. Resolve it again.`);
+      return COVER_STOPS;
+    }
   }
   const coverActor = initial.directHits === 0 && input?.actorUuid ? await fromUuid(input.actorUuid) : null;
   if (
@@ -271,7 +303,7 @@ function coverRowNote(values, index) {
 }
 
 /** Roll a declared contact's save against the frozen original damage, leaving penetration to the GC. */
-export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }) {
+export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }, report = {}) {
   requireGC();
   if (!Number.isSafeInteger(bonus) || !Number.isSafeInteger(dc) || dc < 1)
     throw Error(loc`Enter a whole cover save bonus and a positive whole DC, including the agreed adjustments.`);
@@ -290,6 +322,8 @@ export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }
   await valid();
   const roll = await new Roll("1d20 + @bonus", { bonus }).evaluate();
   await valid();
+  // For the review dialog, which sets the outcome the save points to.
+  report.passed = roll.total >= dc;
   const summary = loc`Cover save ${roll.total} vs DC ${dc}: ${roll.total >= dc ? loc`passed` : loc`failed`}.`;
   await roll.toMessage({
     speaker: { alias: pending.criticalName || loc`Cover` },
@@ -364,14 +398,35 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
               dc = root.querySelector(`[name="coverDC${index}"]`);
             const status = root.querySelector(`[data-cover-save-status="${index}"]`);
             button.disabled = true;
+            let next = null;
             try {
               if (!bonus?.value?.trim() || !dc?.value?.trim())
                 throw Error(loc`Enter the cover save bonus and DC first.`);
-              const summary = await rollCoverSaveInReview(message, pending, row, {
-                bonus: Number(bonus.value),
-                dc: Number(dc.value)
-              });
+              const report = {};
+              const summary = await rollCoverSaveInReview(
+                message,
+                pending,
+                row,
+                { bonus: Number(bonus.value), dc: Number(dc.value) },
+                report
+              );
               if (status) status.textContent = summary;
+              // A save that holds stops the shot and one that fails lets it through (p.345): the outcome follows the
+              // first save, and stays the GC's to change (a second contact, a ruling).
+              const outcome = root.querySelector(`select[name="result${index}"]`),
+                amount = root.querySelector(`input[name="remaining${index}"]`);
+              if (outcome && !outcome.value) {
+                outcome.value = report.passed ? "held" : "penetrated";
+                outcome.dispatchEvent(new Event("change", { bubbles: true }));
+              }
+              // The keyboard goes to what is still owed: the damage left, else the outcome.
+              const tick = root.querySelector('input[name="confirmed"]');
+              next =
+                outcome?.value === "penetrated" && amount && !amount.value
+                  ? amount
+                  : tick && !tick.checked
+                    ? tick
+                    : outcome;
               const note = root.querySelector(`[name="note${index}"]`);
               if (note) {
                 note.value = [note.value.trim(), summary].filter(Boolean).join("\n");
@@ -383,6 +438,8 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
               refuse(error.message);
             } finally {
               button.disabled = false;
+              // The press never leaves the focus on the page: the next field, else the button itself.
+              (next ?? button).focus?.({ preventScroll: false });
             }
           });
         }
@@ -407,17 +464,20 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         }
         return holdUntilValid(root, values => {
           // A shot through the cover needs the damage left typed in: 0 is never assumed for it.
-          for (const row of originals)
-            if (
-              row.index > pending.basis.directHits &&
+          // Everything still owed is named at once, so one press of the button is enough to learn it all.
+          const owed = [];
+          for (const row of originals) {
+            if (row.index <= pending.basis.directHits) continue;
+            if (!values[`result${row.index}`])
+              owed.push(loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`);
+            else if (
               values[`result${row.index}`] === "penetrated" &&
               String(values[`remaining${row.index}`] ?? "").trim() === ""
             )
-              return loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`;
-          for (const row of originals)
-            if (row.index > pending.basis.directHits && !values[`result${row.index}`])
-              return loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`;
-          if (values.confirmed !== true) return loc`Tick the box to confirm the saves were reviewed.`;
+              owed.push(loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`);
+          }
+          if (values.confirmed !== true) owed.push(loc`Tick the box to confirm the saves were reviewed.`);
+          if (owed.length) return owed.join(" ");
           try {
             const record = coverInterceptionPlan(pending.basis, rowsFrom(values), { id: pending.id, confirmed: true });
             if (coveredAttackOutcome(record).needsCoverReview.length)
@@ -432,17 +492,68 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`For each shot, list the cover it hits in order, with each Damage save and the damage that gets through. A special character as cover saves with Constitution (p.345); scenery and items use p.224.`
+            note: loc`Per shot, list the cover hit in order, each Damage save and the damage through. A special character as cover saves with Con (p.345); scenery and items: p.224.`
           },
-          raw(
-            originals
-              .map(row => {
-                const direct = row.index <= pending.basis.directHits,
-                  saved = previous?.rows?.[row.index - 1];
-                return `<fieldset><legend>${loc`Shot ${row.index}: original damage ${row.originalDamage}`}</legend>${direct ? `<p>${loc`Direct hit: full original damage reaches the protected target.`}</p>` : `${row.originalDamage > 0 ? `<p>${esc(saveLine(row))}</p><label>${loc`Cover save bonus (after adjustments)`} <input name="coverBonus${row.index}" type="number" step="1" value="${specialCover && Number.isSafeInteger(coverCharacter.system?.abilities?.con?.value) ? coverCharacter.system.abilities.con.value : ""}" /></label><label>${loc`Damage save DC (after DR and other adjustments)`} <input name="coverDC${row.index}" type="number" min="1" step="1" value="${damageSaveDC(row.originalDamage)}" /></label><button type="button" data-cover-save="${row.index}">${loc`Roll cover save`}</button><p role="status" data-cover-save-status="${row.index}"></p><p class="hint">${loc`Roll each contact in order, then choose the cover outcome and damage remaining. This save does not apply damage to the cover.`}</p>` : ""}<label>${loc`Cover outcome`} <select name="result${row.index}"><option value="">${loc`Choose outcome…`}</option><option value="held"${saved?.result === "held" ? " selected" : ""}>${loc`Cover stopped the shot`}</option><option value="penetrated"${saved?.result === "penetrated" ? " selected" : ""}>${loc`Shot penetrated all intervening cover`}</option></select></label><label>${loc`Damage remaining after cover`} <input name="remaining${row.index}" type="number" min="0" max="${Math.max(0, row.originalDamage)}" step="1" value="${saved?.remainingDamage ?? ""}" /></label><label>${loc`Contacts, save results and cover damage record (optional)`} <textarea name="note${row.index}" maxlength="2048">${esc(saved?.note ?? "")}</textarea></label>`}</fieldset>`;
-              })
-              .join("")
-          ),
+          ...originals.map(row => {
+            const direct = row.index <= pending.basis.directHits,
+              saved = previous?.rows?.[row.index - 1];
+            return {
+              fieldset: loc`Shot ${row.index}: original damage ${row.originalDamage}`,
+              fields: direct
+                ? [{ note: loc`Direct hit: full original damage reaches the protected target.` }]
+                : [
+                    ...(row.originalDamage > 0
+                      ? [
+                          { note: saveLine(row) },
+                          {
+                            number: `coverBonus${row.index}`,
+                            label: loc`Cover save bonus (after adjustments)`,
+                            step: 1,
+                            value:
+                              specialCover && Number.isSafeInteger(coverCharacter.system?.abilities?.con?.value)
+                                ? coverCharacter.system.abilities.con.value
+                                : ""
+                          },
+                          {
+                            number: `coverDC${row.index}`,
+                            label: loc`Damage save DC (after DR and other adjustments)`,
+                            min: 1,
+                            step: 1,
+                            value: damageSaveDC(row.originalDamage)
+                          },
+                          raw(`<button type="button" data-cover-save="${row.index}">${loc`Roll cover save`}</button>`),
+                          raw(`<p role="status" data-cover-save-status="${row.index}"></p>`),
+                          {
+                            note: loc`Roll each contact in order, then choose the cover outcome and damage remaining. This save does not apply damage to the cover.`,
+                            className: "hint"
+                          }
+                        ]
+                      : []),
+                    {
+                      select: `result${row.index}`,
+                      label: loc`Cover outcome`,
+                      blank: loc`Choose outcome…`,
+                      selected: saved?.result,
+                      options: [
+                        ["held", loc`Cover stopped the shot`],
+                        ["penetrated", loc`Shot penetrated all intervening cover`]
+                      ]
+                    },
+                    {
+                      number: `remaining${row.index}`,
+                      label: loc`Damage remaining after cover`,
+                      min: 0,
+                      max: Math.max(0, row.originalDamage),
+                      step: 1,
+                      value: saved?.remainingDamage ?? ""
+                    },
+                    // Folded away unless it already holds something: the dialog's last tick stays in view.
+                    raw(
+                      `<details${saved?.note ? " open" : ""}><summary>${loc`Contacts, save results and cover damage record (optional)`}</summary><textarea name="note${row.index}" maxlength="2048" aria-label="${esc(loc`Contacts, save results and cover damage record (optional)`)}">${esc(saved?.note ?? "")}</textarea></details>`
+                    )
+                  ]
+            };
+          }),
           { check: "confirmed", label: loc`Saves and original damage reviewed; no replacement damage rolled.` }
         ]
       })

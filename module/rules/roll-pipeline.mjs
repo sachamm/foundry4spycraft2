@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { skillPenaltyEntries, skillPenaltyDivisor } from "./skill-penalties.mjs";
+import { Refusal } from "../error-notices.mjs";
 /**
  * Roll pipeline: one registry that rule modules join instead of being wired into the Actor document by hand.
  *
@@ -12,6 +13,8 @@ import { skillPenaltyEntries, skillPenaltyDivisor } from "./skill-penalties.mjs"
  *     skillChecks(ctx, checks),      // return the named checks offered for ctx.skillKey
  *     dialogs: ['skill'],            // which roll dialogs `dialog` and `read` take part in
  *     dialog(ctx),                   // return [{at, html}] pieces of that dialog's form, placed by `at`
+ *     layout(ctx, pieces),           // one per dialog: draw the form (a template) around the sorted pieces, each
+ *                                    // {at, html}; without one the pieces are joined in order
  *     read(ctx, input),              // return fields to merge into what the player entered (coercion, lookups)
  *     acquire(ctx),                  // return run => … to reserve something before the roll, or nothing
  *     validate(ctx),                 // throw to stop the roll; runs before and after the dice (ctx.phase)
@@ -30,7 +33,18 @@ import { skillPenaltyEntries, skillPenaltyDivisor } from "./skill-penalties.mjs"
  * This module is pure: it knows nothing about Foundry, so it runs under Node tests.
  */
 
-const PHASES = ["skillChecks", "dialog", "read", "acquire", "validate", "terms", "modifiers", "flags", "chatControls"];
+const PHASES = [
+  "skillChecks",
+  "dialog",
+  "layout",
+  "read",
+  "acquire",
+  "validate",
+  "terms",
+  "modifiers",
+  "flags",
+  "chatControls"
+];
 
 export class RollPipeline {
   #contributors = [];
@@ -42,7 +56,7 @@ export class RollPipeline {
     const { id } = spec;
     if (typeof id !== "string" || !id) throw new TypeError(loc`A roll contributor needs a non-empty string id.`);
     if (this.#contributors.some(c => c.id === id))
-      throw new Error(loc`Roll contributor "${id}" is already registered.`);
+      throw new Refusal(loc`Roll contributor "${id}" is already registered.`);
     if (spec.kinds !== undefined && !(Array.isArray(spec.kinds) && spec.kinds.every(k => typeof k === "string"))) {
       throw new TypeError(loc`Roll contributor "${id}": kinds must be an array of check kinds.`);
     }
@@ -58,7 +72,7 @@ export class RollPipeline {
       }
     }
     if (
-      (spec.dialog || spec.read) &&
+      (spec.dialog || spec.layout || spec.read) &&
       !(Array.isArray(spec.dialogs) && spec.dialogs.length && spec.dialogs.every(d => typeof d === "string"))
     ) {
       throw new TypeError(
@@ -141,6 +155,18 @@ export class RollPipeline {
       }
     }
     pieces.sort((a, b) => a.at - b.at || a.sequence - b.sequence);
+    const layouts = this.#inDialog("layout", ctx);
+    if (layouts.length > 1)
+      throw new TypeError(
+        loc`Roll dialog "${ctx.dialog}" has more than one layout: ${layouts.map(c => c.id).join(", ")}.`
+      );
+    if (layouts.length)
+      return String(
+        layouts[0].layout(
+          ctx,
+          pieces.map(({ at, html }) => ({ at, html }))
+        )
+      );
     return pieces.map(piece => piece.html).join("");
   }
 
@@ -204,7 +230,7 @@ export class RollPipeline {
         }
         if (term.key) {
           if (Object.hasOwn(ctx.plans, term.key)) {
-            throw new Error(loc`Roll contributor "${c.id}": the term "${term.key}" is already planned.`);
+            throw new Refusal(loc`Roll contributor "${c.id}": the term "${term.key}" is already planned.`);
           }
           ctx.plans[term.key] = term.plan ?? null;
         }

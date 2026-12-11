@@ -6,7 +6,9 @@ import {
   addNpcHitDefenseDie,
   npcDefenseRerollProof,
   npcDefenseRerollOutcome,
-  correctNpcHitDefense
+  correctNpcHitDefense,
+  npcDefenseFinalizedSnapshot,
+  reopenNpcHitDefense
 } from "../module/rules/gc/post-hit-defense.mjs";
 import { attackOutcome } from "../module/rules/damage-application.mjs";
 import {
@@ -15,9 +17,12 @@ import {
   reviewNpcHitDefense,
   recoverNpcHitDefense,
   validateNpcDefenseReroll,
-  fixNpcHitDefense
+  fixNpcHitDefense,
+  reopenNpcHitDefenseDecision,
+  cancelNpcHitDefenseReopening
 } from "../module/apps/gc/post-hit-defense.mjs";
 import { applyUndo } from "../module/apps/undo.mjs";
+import { combatTurnMark, turnStartedSince } from "../module/apps/flat-footed-delivery.mjs";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { rollPipeline } from "../module/rules/roll-pipeline.mjs";
 const check = (total = 18) => ({
@@ -673,4 +678,520 @@ test("a Defense correction made after a paid die keeps that die's Undo, and Undo
     [[10, 8]],
     "the correction stays"
   );
+});
+
+test("reopenNpcHitDefense restores pending review with paid dice and records the reopening audit trail", () => {
+  const c = check(),
+    paid = addNpcHitDefenseDie(start(c), c, boost("a", [2])),
+    outcome = npcHitDefenseOutcome(paid, c),
+    snapshot = npcDefenseFinalizedSnapshot(
+      { ...paid, state: "finalizing", final: outcome, reviewerId: "gc" },
+      c,
+      "Attack"
+    ),
+    finalizedCheck = {
+      ...c,
+      successConfirmed: outcome.hit,
+      attackResolution: outcome,
+      gcPostHitDefense: outcome.gcDefenseBoost
+    },
+    reopened = reopenNpcHitDefense(snapshot, finalizedCheck, { by: "gc", reason: " Missed cover bonus " });
+  assert.equal(reopened.state, "pending");
+  assert.deepEqual(reopened.boosts, paid.boosts);
+  assert.deepEqual(reopened.reopenings, [{ defense: 17, hit: true, by: "gc", reason: "Missed cover bonus" }]);
+  assert.deepEqual(npcHitDefenseOutcome(reopened, c).gcDefenseBoost.reopenings, reopened.reopenings);
+  assert.throws(() => reopenNpcHitDefense(null, finalizedCheck, { by: "gc", reason: "x" }), /from before the hit/);
+  assert.throws(() => reopenNpcHitDefense(snapshot, finalizedCheck, { by: "gc", reason: " " }), /why/);
+  assert.throws(
+    () => reopenNpcHitDefense(snapshot, { ...finalizedCheck, resolved: true }, { by: "gc", reason: "x" }),
+    /finished or replaced/
+  );
+  assert.throws(
+    () => reopenNpcHitDefense(snapshot, { ...finalizedCheck, superseded: true }, { by: "gc", reason: "x" }),
+    /finished or replaced/
+  );
+  assert.throws(
+    () => reopenNpcHitDefense(snapshot, { ...finalizedCheck, coverAwaiting: { id: "cov" } }, { by: "gc", reason: "x" }),
+    /Cover-intercepted/
+  );
+  assert.throws(
+    () => reopenNpcHitDefense(snapshot, { ...finalizedCheck, criticalSuccess: true }, { by: "gc", reason: "x" }),
+    /activated critical/
+  );
+  assert.throws(() => npcHitDefenseOutcome({ ...reopened, reopenings: [{ defense: -1 }] }, c), /reopenings/);
+});
+
+function giveFlatFooted(ctx) {
+  // Give the mock NPC an actual flat-footed ActiveEffect so withUndo + applyUndo exercise the full round-trip.
+  const effectList = [
+    {
+      id: "ff1",
+      _id: "ff1",
+      name: "Flat-footed",
+      statuses: new Set(["flat-footed"]),
+      toObject() {
+        return { _id: this._id, name: this.name, statuses: [...this.statuses] };
+      }
+    }
+  ];
+  const syncStatuses = () => {
+    ctx.npc.statuses = new Set(effectList.flatMap(e => [...e.statuses]));
+  };
+  ctx.npc.effects = Object.assign(effectList, {
+    get: id => effectList.find(e => e.id === id)
+  });
+  ctx.npc.deleteEmbeddedDocuments = async (_type, ids) => {
+    for (const id of ids) {
+      const idx = effectList.findIndex(e => e.id === id);
+      if (idx >= 0) effectList.splice(idx, 1);
+    }
+    syncStatuses();
+  };
+  ctx.npc.createEmbeddedDocuments = async (_type, rows) => {
+    for (const row of rows)
+      effectList.push({
+        id: row._id,
+        _id: row._id,
+        name: row.name,
+        statuses: new Set(row.statuses ?? []),
+        toObject() {
+          return { _id: this._id, name: this.name, statuses: [...this.statuses] };
+        }
+      });
+    syncStatuses();
+  };
+  ctx.npc.toObject = () => ({ system: structuredClone(ctx.npc.system) });
+  syncStatuses();
+}
+
+test("the GC reopens a finalized NPC Defense decision, undoes hit settlement, corrects Defense and keeps paid dice", async () => {
+  const ctx = appContext();
+  ctx.attack.flags.spycraft2.rawTotal = 16;
+  ctx.attack.flags.spycraft2.effectiveTotal = 16;
+  ctx.original = {
+    ...ctx.original,
+    total: 16,
+    ...attackOutcome({ total: 16, defense: 10 })
+  };
+  giveFlatFooted(ctx);
+
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await boostNpcHitDefense(ctx.attack);
+  assert.equal(appSettings.gcActionDice.value, 9);
+  const firstFinal = await finish(ctx);
+  assert.equal(firstFinal.defense, 13);
+  assert.equal(firstFinal.hit, true);
+  assert.equal(ctx.npc.statuses.has("flat-footed"), false, "hit settlement cleared flat-footed");
+  assert.equal(ctx.attack.flags.spycraft2.npcDefensePending, undefined);
+  assert.ok(ctx.attack.flags.spycraft2.npcDefenseFinalized);
+
+  // Reopen the finalized decision without losing the paid die.
+  const reopened = await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(reopened.state, "pending");
+  assert.equal(appSettings.gcActionDice.value, 9, "paid die stays paid");
+  assert.equal(appRng, 1, "no new die rolled");
+  assert.deepEqual(reopened.boosts[0].rolls, [3]);
+  assert.equal(ctx.attack.flags.spycraft2.gcPostHitDefense, undefined);
+  assert.equal(ctx.attack.flags.spycraft2.attackResolution, undefined);
+  assert.equal(ctx.attack.flags.spycraft2.successConfirmed, undefined);
+  assert.equal(ctx.npc.statuses.has("flat-footed"), true, "flat-footed restored when hit settlement was undone");
+
+  // Correct Defense and finalize again: both correction and reopening history stay on gcPostHitDefense.
+  await fixNpcHitDefense(ctx.attack, { defense: 14, reason: "Half cover applies" });
+  const secondFinal = await finish(ctx);
+  assert.equal(secondFinal.defense, 17);
+  assert.equal(secondFinal.hit, false);
+  assert.equal(ctx.npc.statuses.has("flat-footed"), true, "miss leaves flat-footed intact");
+  assert.equal(ctx.attack.flags.spycraft2.gcPostHitDefense.total, 3);
+  assert.equal(ctx.attack.flags.spycraft2.gcPostHitDefense.corrections[0].defense, 14);
+  assert.equal(ctx.attack.flags.spycraft2.gcPostHitDefense.reopenings[0].reason, "Cover was omitted");
+});
+
+test("whether the NPC's turn has started since a hit is read from the combat's turn order", () => {
+  const npc = { uuid: "Actor.npc" },
+    other = { uuid: "Actor.other" },
+    combat = { uuid: "Combat.c", started: true, round: 2, turn: 0, turns: [{ actor: other }, { actor: npc }] };
+  game.combats = [combat];
+  const mark = { combatUuid: "Combat.c", round: 2, turn: 0 };
+  assert.equal(turnStartedSince(null, npc), false, "no mark: not in combat at the hit");
+  assert.equal(turnStartedSince(mark, npc), false, "same turn");
+  combat.turn = 1;
+  assert.equal(turnStartedSince(mark, npc), true, "the NPC's turn came next");
+  assert.equal(turnStartedSince({ ...mark, turn: 1 }, npc), false, "hit during the NPC's own turn");
+  combat.round = 3;
+  combat.turn = 0;
+  assert.equal(turnStartedSince({ ...mark, turn: 1 }, npc), false, "a new round, but not the NPC's turn yet");
+  combat.turn = 1;
+  assert.equal(turnStartedSince({ ...mark, turn: 1 }, npc), true, "the NPC's next turn");
+  assert.equal(turnStartedSince(mark, { uuid: "Actor.absent" }), false, "not a combatant");
+  combat.started = false;
+  assert.equal(turnStartedSince(mark, npc), true, "the fight has ended");
+  // A roster change since the hit: the saved position no longer lines up, so the GC decides.
+  const third = { uuid: "Actor.third" },
+    roster = {
+      uuid: "Combat.r",
+      started: true,
+      round: 1,
+      turn: 0,
+      turns: [
+        { id: "a", actor: other },
+        { id: "n", actor: npc },
+        { id: "t", actor: third }
+      ]
+    };
+  game.combats = [roster];
+  game.combat = roster;
+  const marked = combatTurnMark();
+  assert.deepEqual(marked.order, ["a", "n", "t"]);
+  roster.turn = 2;
+  assert.equal(turnStartedSince(marked, npc), true, "the NPC acted");
+  roster.turns.shift();
+  roster.turn = 1;
+  assert.equal(turnStartedSince(marked, npc), true, "still true after the first combatant leaves");
+  delete game.combat;
+  game.combats = [];
+});
+
+test("reopening after the NPC's own turn has come leaves flat-footed off", async () => {
+  const ctx = appContext();
+  ctx.attack.flags.spycraft2.rawTotal = 16;
+  ctx.attack.flags.spycraft2.effectiveTotal = 16;
+  ctx.original = { ...ctx.original, total: 16, ...attackOutcome({ total: 16, defense: 10 }) };
+  giveFlatFooted(ctx);
+  const combat = {
+    uuid: "Combat.c",
+    started: true,
+    round: 1,
+    turn: 0,
+    turns: [{ actor: ctx.attacker }, { actor: ctx.npc }]
+  };
+  combat.combatants = combat.turns;
+  game.combats = [combat];
+  game.combat = combat;
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await finish(ctx);
+  assert.equal(ctx.npc.statuses.has("flat-footed"), false, "the hit cleared flat-footed");
+  assert.deepEqual(ctx.attack.flags.spycraft2.npcDefenseFinalized.turnMark, {
+    combatUuid: "Combat.c",
+    round: 1,
+    turn: 0,
+    order: [null, null]
+  });
+  combat.turn = 1;
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(ctx.attack.flags.spycraft2.npcDefensePending.state, "pending");
+  assert.equal(ctx.npc.statuses.has("flat-footed"), false, "its own turn would have ended it anyway");
+  game.combats = [];
+  delete game.combat;
+});
+
+async function finalizedHit({ flatFooted = false, countContext = null } = {}) {
+  const ctx = appContext();
+  if (countContext) ctx.attack.flags.spycraft2.countContext = countContext;
+  ctx.attack.flags.spycraft2.rawTotal = 16;
+  ctx.attack.flags.spycraft2.effectiveTotal = 16;
+  ctx.original = { ...ctx.original, total: 16, ...attackOutcome({ total: 16, defense: 10 }) };
+  if (flatFooted) giveFlatFooted(ctx);
+  else ctx.npc.statuses = new Set();
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await finish(ctx);
+  return ctx;
+}
+
+test("reopening checks eligibility before asking for a reason", async () => {
+  const ctx = await finalizedHit();
+  let asked = false;
+  foundry.applications.api.DialogV2.input = async () => ((asked = true), null);
+  ctx.attack.flags.spycraft2.damageApplicationStarted = true;
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack), /Damage already started/);
+  assert.equal(asked, false);
+  delete ctx.attack.flags.spycraft2.damageApplicationStarted;
+  ctx.attack.flags.spycraft2.flatFootedEnd = { state: "review" };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /queued flat-footed removal/);
+  ctx.attack.flags.spycraft2.flatFootedEnd = { state: "waiting" };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /removal on this attack finish/);
+  delete ctx.attack.flags.spycraft2.flatFootedEnd;
+  game.messages.push({
+    id: "d",
+    uuid: "ChatMessage.d",
+    flags: {
+      spycraft2: { gcDefenseDelivery: { actorUuid: ctx.npc.uuid, attackUuid: ctx.attack.uuid, state: "rolling" } }
+    }
+  });
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /pending Defense die/);
+  game.messages.pop();
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined, "nothing was marked");
+});
+
+test("a failed flat-footed restore keeps the mark and hands the condition to the GC", async () => {
+  const ctx = await finalizedHit({ flatFooted: true });
+  ctx.npc.createEmbeddedDocuments = async () => {
+    throw Error("effect write failed");
+  };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }), /Set it by hand/);
+  assert.ok(ctx.attack.flags.spycraft2.gcPostHitDefense, "still finalized");
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening.flatFootedByHand, true, "kept for the GC");
+  const warnings = [];
+  ui.notifications.warn = text => warnings.push(text);
+  const reopened = await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(reopened.state, "pending");
+  assert.match(warnings.join(" "), /flat-footed again/);
+});
+
+test("reopening clears a damage ledger that only holds cancelled rolls", async () => {
+  const ctx = await finalizedHit();
+  ctx.attacker.flags = {
+    spycraft2: { attackDamageHits: { [ctx.attack.id]: { legacyUsed: 0, slots: [{ state: "cancelled" }] } } }
+  };
+  ctx.attacker.update = async function (change) {
+    patchDoc(this, change);
+  };
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(ctx.attacker.flags.spycraft2.attackDamageHits[ctx.attack.id], undefined);
+});
+
+test("a reopening cut off part-way blocks new damage and resumes on the next try", async () => {
+  const ctx = await finalizedHit();
+  const update = ctx.attack.update;
+  let failFinal = true;
+  ctx.attack.update = async function (change) {
+    if (failFinal && Object.hasOwn(change, "flags.spycraft2.npcDefensePending")) {
+      failFinal = false;
+      throw Error("lost write");
+    }
+    return update.call(this, change);
+  };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }), /lost write/);
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening.reason, "Cover was omitted");
+  const { acquireDamageHit } = await import("../module/documents/actor/damage-hits.mjs");
+  const reserve = acquireDamageHit({
+    checkKind: "damage",
+    actor: ctx.attacker,
+    options: { sourceAttack: { uuid: ctx.attack.uuid } }
+  });
+  await assert.rejects(
+    reserve(async () => null),
+    /reopening this attack/
+  );
+  const reopened = await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(reopened.state, "pending");
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined, "the mark is cleared with the reopening");
+});
+
+test("the GC can give up a stuck reopening and keep the hit", async () => {
+  const ctx = await finalizedHit();
+  await assert.rejects(cancelNpcHitDefenseReopening(ctx.attack), /no unfinished/);
+  ctx.attack.flags.spycraft2.npcDefenseReopening = { by: "gc", reason: "Cover was omitted" };
+  game.user.isGM = false;
+  await assert.rejects(cancelNpcHitDefenseReopening(ctx.attack), /GC decides/);
+  game.user.isGM = true;
+  await cancelNpcHitDefenseReopening(ctx.attack);
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined);
+  assert.ok(ctx.attack.flags.spycraft2.gcPostHitDefense, "the hit stays finalized");
+});
+
+test("an Undo card passed over by one reopening is not used by the next", async () => {
+  const ctx = appContext();
+  ctx.attack.flags.spycraft2.rawTotal = 16;
+  ctx.attack.flags.spycraft2.effectiveTotal = 16;
+  ctx.original = { ...ctx.original, total: 16, ...attackOutcome({ total: 16, defense: 10 }) };
+  giveFlatFooted(ctx);
+  const combat = {
+    uuid: "Combat.c",
+    started: true,
+    round: 1,
+    turn: 0,
+    turns: [{ actor: ctx.attacker }, { actor: ctx.npc }]
+  };
+  combat.combatants = combat.turns;
+  game.combats = [combat];
+  game.combat = combat;
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await finish(ctx);
+  combat.turn = 1;
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  await fixNpcHitDefense(ctx.attack, { defense: 17, reason: "Half cover applies" });
+  assert.equal((await finish(ctx)).hit, false);
+  // Finalized again during the NPC's own turn: no turn has started since this finalization.
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Check again" });
+  assert.equal(ctx.npc.statuses.has("flat-footed"), false, "the earlier hit's card belongs to the first finalization");
+  assert.equal(ctx.undo().flags.spycraft2.undo.done, false);
+  game.combats = [];
+  delete game.combat;
+});
+
+test("a Gunplay withdrawal refused by a lock keeps the reopening unfinished", async () => {
+  const ctx = await finalizedHit();
+  const key = "trigger-gunplayCount";
+  ctx.attacker.flags = {
+    spycraft2: { countShifts: { [key]: { actorUuid: ctx.attacker.uuid, state: "recorded", id: "row1" } } }
+  };
+  ctx.attacker.update = async function (change) {
+    patchDoc(this, change);
+  };
+  ctx.attack.flags.spycraft2.gunplayCount = { amount: 2, receiptKey: key };
+  const { ResourceLockedError } = await import("../module/services/transactions.mjs");
+  game.ready = true;
+  game.spycraft2 = {
+    resourceLocks: {
+      // Another client holds the attacker alone, just while the Count is withdrawn.
+      run: (actors, work) => {
+        if (actors.length === 1) throw new ResourceLockedError("busy");
+        return work();
+      }
+    }
+  };
+  try {
+    await assert.rejects(
+      reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }),
+      /could not be withdrawn yet/
+    );
+  } finally {
+    game.ready = false;
+    delete game.spycraft2;
+  }
+  assert.equal(ctx.attacker.flags.spycraft2.countShifts[key].state, "recorded");
+  assert.ok(ctx.attack.flags.spycraft2.npcDefenseReopening, "the mark stays for a retry");
+  assert.ok(ctx.attack.flags.spycraft2.npcDefenseFinalized, "the hit is not reopened");
+  assert.deepEqual(ctx.attack.flags.spycraft2.gunplayCount, { amount: 2, receiptKey: key });
+});
+
+test("reopening returns this roll's weapon effects to the pending outcome, and puts them back if the write fails", async () => {
+  const ctx = await finalizedHit();
+  const calls = [];
+  let restoredWeapon = 0;
+  ctx.attacker.syncRollErrorEffect = async (check, messageId) => {
+    calls.push({ successConfirmed: check.successConfirmed, messageId });
+    return async () => restoredWeapon++;
+  };
+  const update = ctx.attack.update;
+  let fail = true;
+  ctx.attack.update = async function (change) {
+    if (fail && Object.hasOwn(change, "flags.spycraft2.npcDefensePending")) {
+      fail = false;
+      throw Error("lost write");
+    }
+    return update.call(this, change);
+  };
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }), /lost write/);
+  assert.deepEqual(calls, [{ successConfirmed: undefined, messageId: ctx.attack.uuid }]);
+  assert.equal(restoredWeapon, 1, "the weapon is put back with the failed write");
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(calls.length, 2);
+  assert.equal(restoredWeapon, 1);
+});
+
+test("keeping the hit while a reopening is still running stops that reopening", async () => {
+  const ctx = await finalizedHit({ flatFooted: true });
+  const create = ctx.npc.createEmbeddedDocuments;
+  ctx.npc.createEmbeddedDocuments = async function (...args) {
+    // The GC keeps the hit while flat-footed is being put back.
+    await cancelNpcHitDefenseReopening(ctx.attack);
+    return create.apply(this, args);
+  };
+  await assert.rejects(
+    reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" }),
+    /stopped or taken over/
+  );
+  assert.ok(ctx.attack.flags.spycraft2.gcPostHitDefense, "the finalized hit stands");
+  assert.equal(ctx.attack.flags.spycraft2.npcDefensePending, undefined);
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseReopening, undefined);
+});
+
+test("reopening frees an undone Gunplay Count claim and warns when one was reviewed by hand", async () => {
+  for (const state of ["undone", "reviewed"]) {
+    const ctx = await finalizedHit();
+    const key = "trigger-gunplayCount";
+    ctx.attacker.flags = {
+      spycraft2: { countShifts: { [key]: { actorUuid: ctx.attacker.uuid, state, id: "row1" } } }
+    };
+    ctx.attacker.update = async function (change) {
+      patchDoc(this, change);
+    };
+    ctx.attack.flags.spycraft2.gunplayCount = { amount: 2, receiptKey: key };
+    const warnings = [];
+    ui.notifications.warn = text => warnings.push(text);
+    await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+    assert.equal(ctx.attack.flags.spycraft2.gunplayCount, undefined);
+    if (state === "undone") {
+      assert.equal(ctx.attacker.flags.spycraft2.countShifts[key], undefined, "the trigger can shift the Count again");
+      assert.deepEqual(warnings, []);
+    } else {
+      assert.equal(ctx.attacker.flags.spycraft2.countShifts[key].state, "reviewed");
+      assert.match(warnings[0], /reviewed by hand/);
+    }
+  }
+});
+
+test("reopening finds a Gunplay claim from the attack's trigger when the card's marker is missing", async () => {
+  const ctx = await finalizedHit({ countContext: { triggerId: "trig1" } });
+  const key = "trig1-gunplayCount";
+  ctx.attacker.flags = {
+    spycraft2: {
+      countShifts: { [key]: { actorUuid: ctx.attacker.uuid, sourceUuid: ctx.attack.uuid, state: "undone", id: "r" } }
+    }
+  };
+  ctx.attacker.update = async function (change) {
+    patchDoc(this, change);
+  };
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.equal(ctx.attacker.flags.spycraft2.countShifts[key], undefined, "the claim was found and freed");
+});
+
+test("a flat-footed removal with no Undo card is handed to the GC", async () => {
+  const ctx = await finalizedHit({ flatFooted: true });
+  assert.equal(ctx.attack.flags.spycraft2.npcDefenseFinalized.targetFlatFooted, true);
+  for (const m of game.messages)
+    if (m.flags?.spycraft2?.undo?.flatFootedEndAttackUuid) m.flags.spycraft2.undo.done = true;
+  const warnings = [];
+  ui.notifications.warn = text => warnings.push(text);
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Cover was omitted" });
+  assert.match(warnings.join(" "), /cannot be put back automatically/);
+});
+
+test("a reopened finalized decision keeps its paid die's Undo and preserves reopening history", async () => {
+  const ctx = appContext();
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await boostNpcHitDefense(ctx.attack);
+  await finish(ctx);
+  await reopenNpcHitDefenseDecision(ctx.attack, { reason: "Wrong target Defense" });
+  await applyUndo(ctx.undo());
+  const pending = ctx.attack.flags.spycraft2.npcDefensePending;
+  assert.equal(pending.boosts.length, 0, "paid die undone cleanly after reopening");
+  assert.equal(appSettings.gcActionDice.value, 10, "GC die returned");
+  assert.equal(pending.reopenings.length, 1, "reopening history preserved");
+  assert.equal(pending.reopenings[0].reason, "Wrong target Defense");
+});
+
+test("reopening a finalized decision refuses after damage, replacement attacks, non-GC users, or missing snapshots", async () => {
+  const ctx = appContext();
+  await beginNpcDefenseReview(ctx.attack, ctx.attacker, ctx.npc, ctx.original);
+  await boostNpcHitDefense(ctx.attack);
+  await finish(ctx);
+
+  // Non-GC refused
+  game.user.isGM = false;
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /GC decides/);
+  game.user.isGM = true;
+
+  // Damage started refused
+  ctx.attack.flags.spycraft2.damageApplicationStarted = true;
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /Damage already started/);
+  delete ctx.attack.flags.spycraft2.damageApplicationStarted;
+
+  // Replacement attack refused
+  const replacement = {
+    id: "rep",
+    uuid: "ChatMessage.rep",
+    flags: { spycraft2: { npcDefenseReroll: { sourceAttackUuid: ctx.attack.uuid } } }
+  };
+  game.messages.push(replacement);
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /replacement attack/);
+  game.messages.pop();
+
+  // Missing pre-settlement snapshot refused
+  const saved = ctx.attack.flags.spycraft2.npcDefenseFinalized;
+  delete ctx.attack.flags.spycraft2.npcDefenseFinalized;
+  await assert.rejects(reopenNpcHitDefenseDecision(ctx.attack, { reason: "Try" }), /from before the hit/);
+  ctx.attack.flags.spycraft2.npcDefenseFinalized = saved;
 });

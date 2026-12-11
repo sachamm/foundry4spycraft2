@@ -4,6 +4,7 @@ import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const GHOST = ["Ghost Basics", "Ghost Mastery", "Ghost Supremacy"];
 const same = (a, b) =>
   JSON.stringify(a, (_k, x) =>
@@ -26,8 +27,6 @@ export function hideMovementPlan(
     hideMovement = false,
     hideDistanceFeet = 0,
     hideMovementMode = "ground",
-    hideRouteConfirmed = false,
-    hideActionConfirmed = false,
     hideAdjacentThreat = false,
     hidePassesThreat = false,
     stanceDistanceFeet = null,
@@ -43,15 +42,8 @@ export function hideMovementPlan(
     return reject(
       loc`This Hide movement entry covers ordinary ground travel; balancing, climbing, swimming and entering/leaving water require their own movement rows.`
     );
-  if (
-    hideRouteConfirmed !== true ||
-    hideActionConfirmed !== true ||
-    typeof hideAdjacentThreat !== "boolean" ||
-    typeof hidePassesThreat !== "boolean"
-  )
-    return reject(
-      loc`Confirm the legal Hide action and ground route, counted distance, terrain costs and threatening opponents with the GC.`
-    );
+  if (typeof hideAdjacentThreat !== "boolean" || typeof hidePassesThreat !== "boolean")
+    return reject(loc`Say whether threatening opponents are adjacent along the Hide route.`);
   const speed = system.speed;
   if (!Number.isFinite(speed) || speed < 0 || system.conditionSpeedReview)
     return reject(loc`Resolve the character’s current Speed before declaring Hide movement.`);
@@ -127,7 +119,7 @@ export function hideMovementPlan(
             loc`Combat stance: this route adds ${stanceMovement.distanceFeet} ft. to ${stanceMovement.priorFeet} ft. already moved, total ${stanceMovement.totalFeet}/${stanceMovement.maximumRoundFeet} ft. this round. Record completed movement after the action.`
           ]
         : []),
-      loc`Hide ground movement: ${hideDistanceFeet} / ${maximumFeet} counted ft.; current Speed ${speed} ft., half-Speed threshold ${halfSpeedMaximumFeet} ft.; check ${penalty}, error range +${errorIncrease} before normal reductions${pace === "full" && basic ? loc` (Ghost Basics waives only the check penalty)` : pace === "faster" && supremacy ? loc` (Ghost Supremacy)` : pace === "faster" && mastery ? loc` (Ghost Mastery)` : ""}. Resolve the action, movement and observers at the table.`
+      loc`Hide ground movement: ${hideDistanceFeet} / ${maximumFeet} counted ft.; Speed ${speed} ft., half-Speed mark ${halfSpeedMaximumFeet} ft.; check ${penalty}, error +${errorIncrease} before reductions${pace === "full" && basic ? loc` (Ghost Basics waives only the check penalty)` : pace === "faster" && supremacy ? loc` (Ghost Supremacy)` : pace === "faster" && mastery ? loc` (Ghost Mastery)` : ""}.`
     ]
   };
 }
@@ -152,7 +144,7 @@ export function validateHideMovementProof(
       c.superseded ||
       !same(c.hideMovement, proof)
     )
-      throw Error(loc`Use the original owned Hide movement check for this replacement.`);
+      throw new Refusal(loc`Use the original owned Hide movement check for this replacement.`);
     comparison = structuredClone(proof);
     delete comparison.stanceMovement;
     validationSystem = { ...system, combatStance: null };
@@ -166,8 +158,6 @@ export function validateHideMovementProof(
       hideMovement: true,
       hideDistanceFeet: proof.distanceFeet,
       hideMovementMode: proof.mode,
-      hideRouteConfirmed: proof.routeConfirmed,
-      hideActionConfirmed: proof.actionConfirmed,
       hideAdjacentThreat: proof.adjacentThreat,
       hidePassesThreat: proof.passesThreat,
       stanceDistanceFeet: proof.stanceMovement?.distanceFeet ?? null,
@@ -182,7 +172,7 @@ export function validateHideMovementProof(
     p.blockedReason ||
     !same(p.evidence, comparison)
   )
-    throw new Error(
+    throw new Refusal(
       p.blockedReason || loc`The Hide route, current Speed, Ghost source or movement modifiers changed before posting.`
     );
 }

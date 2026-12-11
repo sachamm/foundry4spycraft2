@@ -106,7 +106,7 @@ test("a new-character review cannot hide excessive scores; historical level-one 
   const record = startingAttributeRecord(s, items, { ...review, scores: scores(18), alreadyInPlay: true });
   assert.equal(record.historical, true);
   assert.equal(startingAttributeReview(s, items, record, 18).violations.length, 0);
-  for (const patch of [{ scores: scores(19) }, { scores: { str: 12 } }, { confirmed: false }, { note: "" }])
+  for (const patch of [{ scores: scores(19) }, { scores: { str: 12 } }, { note: "" }])
     assert.throws(() =>
       startingAttributeRecord(s, items, { ...review, scores: scores(18), alreadyInPlay: true, ...patch })
     );

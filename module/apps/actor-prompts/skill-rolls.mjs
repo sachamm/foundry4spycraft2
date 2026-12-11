@@ -7,7 +7,7 @@ import { systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
-import { restoreChoices } from "../remembered-choices.mjs";
+import { rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
 import { enhanceSkillDialog } from "../skill-dialog-ux.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
 
@@ -24,7 +24,9 @@ registerActorPrompts({
       ok: { label: loc`Roll check` },
       render: (event, dialog) => {
         if (!options.initialCheck) restoreChoices(memoryKey, dialog?.element ?? event?.target);
-        enhanceSkillDialog(event, dialog, checks);
+        // A check asked for, or the one remembered from the last roll, is never replaced by the dialog's own pick.
+        const chosen = !!options.initialCheck || !!rememberedChoices(memoryKey)?.check;
+        enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen });
         // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
         if (options.draft) restoreDraft(dialog?.element ?? event?.target, options.draft);
       },
@@ -57,18 +59,34 @@ registerActorPrompts({
           raw(
             study
               ? ""
-              : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`I previously observed this target for at least one round`}</label>`
+              : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`Target observed for at least one round`}</label>`
           ),
           {
             check: "fullRoundConfirmed",
-            label: loc`I completed another full round studying this target`,
+            label: loc`Completed another full round studying this target`,
             required: true
           },
-          raw(
-            (study?.rounds ?? 0) >= 4
-              ? `<label>${loc`Next information`} <select name="stage"><option value="classes">${loc`Next class and level`}</option><option value="skills">${loc`Next skill and ranks`}</option><option value="remaining">${loc`Remaining Subplots and proficiencies`}</option></select></label><label><input name="allClassesKnownConfirmed" type="checkbox" /> ${loc`All target class names and levels are already known`}</label><label><input name="allSkillsKnownConfirmed" type="checkbox" /> ${loc`All target skill names and ranks are already known`}</label>`
-              : ""
-          )
+          ...((study?.rounds ?? 0) >= 4
+            ? [
+                {
+                  select: "stage",
+                  label: loc`Next information`,
+                  options: [
+                    ["classes", loc`Next class and level`],
+                    ["skills", loc`Next skill and ranks`],
+                    ["remaining", loc`Remaining Subplots and proficiencies`]
+                  ]
+                },
+                {
+                  check: "allClassesKnownConfirmed",
+                  label: loc`All target class names and levels are already known`
+                },
+                {
+                  check: "allSkillsKnownConfirmed",
+                  label: loc`All target skill names and ranks are already known`
+                }
+              ]
+            : [])
         ]
       })
     }),
@@ -87,7 +105,7 @@ registerActorPrompts({
           { check: "specialCharacterConfirmed", label: loc`The target is a special character` },
           {
             check: "onlyFreeActionsConfirmed",
-            label: loc`I performed no other non-free actions during the required search time`
+            label: loc`Only free actions taken during the search`
           }
         ]
       })
@@ -108,7 +126,7 @@ registerActorPrompts({
             label: loc`Normal target/action requirements are satisfied; spend the free action`
           },
           {
-            note: loc`Consumes one session use and this round’s allowance. Disarm/Feint/Tire resolution remains at the table. Smash rolls normally, including skill cap/error and any applicable conditions.`
+            note: loc`Uses one session use and this round's allowance. Disarm, Feint and Tire are settled at the table; Smash rolls as usual, with its cap, error and any conditions.`
           }
         ]
       })

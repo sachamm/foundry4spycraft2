@@ -1,5 +1,6 @@
 import { loc } from "../i18n.mjs";
 import { ruleName } from "./rule-name.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const CREATION_ABILITIES = ["str", "dex", "con", "int", "wis", "cha"];
 
@@ -81,23 +82,23 @@ export function startingAttributeReview(system, items, record, cap) {
 export function startingAttributeRecord(
   system,
   items,
-  { scores, cap, confirmed = false, note = "", reviewedBy = "GC", at = 0, alreadyInPlay = false } = {}
+  { scores, cap, note = "", reviewedBy = "GC", at = 0, alreadyInPlay = false } = {}
 ) {
-  if (confirmed !== true || typeof note !== "string" || !note.trim())
-    throw new Error(loc`Confirm the original starting scores and record the source reviewed.`);
+  if (typeof note !== "string" || !note.trim())
+    throw new Refusal(loc`Record the source reviewed for the original starting scores.`);
   if (
     !Number.isSafeInteger(cap) ||
     cap < 1 ||
     !CREATION_ABILITIES.every(k => Number.isSafeInteger(scores?.[k]) && scores[k] >= 1 && scores[k] <= cap)
   )
-    throw new Error(
+    throw new Refusal(
       loc`Enter all six starting attribute scores as whole numbers from 1 to ${cap}, including Origin benefits.`
     );
   const historical =
     !Array.isArray(system.progression) || (system.level ?? 0) > 1 || (system.level === 1 && alreadyInPlay === true);
   const current = currentCreationScores(system);
   if (!historical && CREATION_ABILITIES.some(k => scores[k] !== current[k]))
-    throw new Error(
+    throw new Refusal(
       loc`For a new character, correct the starting attributes before recording them. Use historical review only for a character already in play.`
     );
   return {
@@ -122,7 +123,6 @@ export function captureFirstLevelAttributes(system, items, record, { reviewedBy 
   return startingAttributeRecord(system, items, {
     scores: review.scores,
     cap,
-    confirmed: true,
     note: loc`Known first-level starting scores captured before later advancement.`,
     reviewedBy,
     at

@@ -142,12 +142,7 @@ test("Actor parses the fall and records authoritative source reductions rather t
   assert.equal(c.fallDistance.actualDistanceFeet, 50);
   assert.equal(c.fallDistance.reductionFeet, 30);
   assert.equal(c.rollData.total, 10);
-  for (const patch of [
-    { fallDistanceFeet: "" },
-    { fallDistanceFeet: "-1" },
-    { fallConfirmed: false },
-    { fallSoftSurface: "true" }
-  ]) {
+  for (const patch of [{ fallDistanceFeet: "" }, { fallDistanceFeet: "-1" }, { fallSoftSurface: "true" }]) {
     const n = posts.length;
     await a.rollSkill("acrobatics", null, { check: "falling", ...input(patch) });
     assert.equal(posts.length, n);

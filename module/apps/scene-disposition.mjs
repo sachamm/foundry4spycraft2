@@ -34,7 +34,7 @@ export async function manageSceneDisposition(actor, options = {}) {
     state = sceneDispositionState(start.record, start),
     id = foundry.utils.randomID();
   let input = options;
-  if (input.confirmed !== true) {
+  if (!Object.keys(input).length) {
     input = await systemDialog.input({
       window: { title: loc`${characterName(actor)}: scene disposition effects` },
       position: { width: 620 },
@@ -43,7 +43,10 @@ export async function manageSceneDisposition(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record each successful disposition-changing check, ability or rule once. Each source changes one degree, up to two either way. Opposite effects cancel by degrees. Only Intimacy and Fondness checks change; this does not control a PC or decide Loyalty or combat allegiance.`
+            note:
+              loc`Record each successful disposition change once: a degree per source, two at most either way; opposites cancel. Only Intimacy and Fondness checks change it.` +
+              " " +
+              loc`This doesn't control an agent or decide Loyalty or combat allegiance.`
           },
           {
             note: loc`Effects end with this scene. Enter an earlier remaining duration when known, or end the source here when its rule ends it.`
@@ -93,12 +96,7 @@ export async function manageSceneDisposition(actor, options = {}) {
               .join("")
           ),
           raw(`</select></label>
-      `),
-          {
-            check: "confirmed",
-            label: loc`The GC confirms this source succeeded and its direction and duration apply, or confirms its early end`,
-            agreed: true
-          }
+      `)
         ]
       })
     });
@@ -119,8 +117,7 @@ export async function manageSceneDisposition(actor, options = {}) {
       record = endSceneDispositionSource(current.record, {
         id: input.endId,
         scene,
-        worldTime: current.worldTime,
-        confirmed: input.confirmed
+        worldTime: current.worldTime
       });
     else if (input.action === "record" || input.action === undefined) {
       if (!candidates().some(a => a.uuid === input.actingActorUuid))

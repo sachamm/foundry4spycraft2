@@ -203,8 +203,6 @@ test("pressured creation requires a reviewed health ledger and an exclusive GC d
     { taskChallengeDC: null },
     { taskChallengeDC: -1 },
     { taskChallengeDC: 1.5 },
-    { taskChallengeDCConfirmed: false },
-    { taskChallengeDCConfirmed: "true" },
     { method: "take10", safeToTake: true }
   ]) {
     await pressure(a, t, patch);

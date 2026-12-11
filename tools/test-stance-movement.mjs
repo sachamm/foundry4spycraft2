@@ -149,8 +149,7 @@ test("out-of-combat six-second rounds and malformed records require finite conte
     { ...a.system, stanceRoundMovement: { version: 99 } }
   ])
     assert.throws(() => state(system, null));
-  for (const confirmed of [false, "true", 1])
-    assert.throws(() => review(a.system, { combat: clock(), totalFeet: 0, confirmed }));
+  for (const totalFeet of [NaN, -5, undefined]) assert.throws(() => review(a.system, { combat: clock(), totalFeet }));
   assert.throws(() => route(a.system, { combat: clock(), distanceFeet: undefined }));
 });
 

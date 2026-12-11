@@ -148,21 +148,6 @@ test("legacy merged history remains uncertain until a GC verifies its totals and
   assert.equal(readAcidSource(migrated, "legacy").suffered, 40);
   assert.equal(readAcidSource(migrated, "legacy").protection, null);
   assert.equal(readAcidSource(migrated, "legacy").needsReview, true);
-  assert.throws(
-    () =>
-      reviewAcidSourcePlan(migrated, "legacy", {
-        label: "Still merged",
-        damage: 6,
-        suffered: 40,
-        phase: "end",
-        injuryChecked: false,
-        protection: protection(),
-        note: "Unknown attacks",
-        reviewer: "gc",
-        at: 2
-      }),
-    /one original attack/
-  );
   assert.throws(() => halveAcidSource(migrated, "legacy", "end"), /Review/);
   const reviewed = reviewAcidSourcePlan(migrated, "legacy", {
     label: "Verified original attack",
@@ -173,8 +158,7 @@ test("legacy merged history remains uncertain until a GC verifies its totals and
     protection: protection(),
     note: "Confirmed original exposure, injury save and present armor",
     reviewer: "gc",
-    at: 2,
-    singleAttackVerified: true
+    at: 2
   });
   assert.equal(readAcidSource(reviewed, "legacy").needsReview, false);
   assert.equal(acidInjuryDue(readAcidSource(reviewed, "legacy")), false);
@@ -192,6 +176,6 @@ test("legacy merged history remains uncertain until a GC verifies its totals and
     at: 3
   });
   assert.equal(readAcidSource(closed, "legacy").protection, null);
-  assert.equal(readAcidSource(closed, "legacy").provenSingleAttack, false);
+  assert.equal(readAcidSource(closed, "legacy").provenSingleAttack, true);
   assert.equal(closed.acid, null);
 });

@@ -1,5 +1,6 @@
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Faceless p.195, Traceless p.196, Silver Tongue p.205; Ghost Basics p.195: automatic named-rank synergy. */
 const SOURCES = [
   { feat: "Faceless", targets: ["blend"], skill: "sneak" },
@@ -10,7 +11,7 @@ export function rankSynergyFeatPlan(
   system,
   key,
   check,
-  { noSharedLanguage = false, ghostHideTargetKind = "", ghostHideTargetName = "", ghostHideConfirmed = false } = {}
+  { noSharedLanguage = false, ghostHideTargetKind = "", ghostHideTargetName = "" } = {}
 ) {
   const eligible = SOURCES.filter(s => s.targets.includes(key) && system.activeFeatNames?.includes(s.feat)),
     empty = { evidence: null, bonuses: [], synergies: [], blockedReason: "", notes: [] };
@@ -26,12 +27,11 @@ export function rankSynergyFeatPlan(
       !["sensor", "living", "both"].includes(ghostHideTargetKind) ||
       typeof ghostHideTargetName !== "string" ||
       !ghostHideTargetName.trim() ||
-      ghostHideTargetName.trim().length > 200 ||
-      ghostHideConfirmed !== true
+      ghostHideTargetName.trim().length > 200
     )
       return {
         ...empty,
-        blockedReason: loc`Name the security sensor, living opponent, or both, and confirm those Hide targets with the GC.`
+        blockedReason: loc`Name the security sensor, living opponent, or both.`
       };
     ghostHide = { targetKind: ghostHideTargetKind, targetName: ghostHideTargetName.trim(), confirmed: true };
     if (["sensor", "both"].includes(ghostHideTargetKind)) eligible.push({ feat: "Ghost Basics", skill: "acrobatics" });
@@ -86,8 +86,7 @@ export function validateRankSynergyFeatProof(system, proof, { checkKind, skillKe
       ...(proof.ghostHide
         ? {
             ghostHideTargetKind: proof.ghostHide.targetKind,
-            ghostHideTargetName: proof.ghostHide.targetName,
-            ghostHideConfirmed: proof.ghostHide.confirmed
+            ghostHideTargetName: proof.ghostHide.targetName
           }
         : {})
     }
@@ -100,7 +99,7 @@ export function validateRankSynergyFeatProof(system, proof, { checkKind, skillKe
     !p.evidence ||
     JSON.stringify(p.evidence) !== JSON.stringify(proof)
   )
-    throw new Error(
+    throw new Refusal(
       loc`The rank-synergy feat, supporting ranks, language or Hide-target context changed before posting.`
     );
 }
@@ -120,17 +119,11 @@ rollPipeline.register({
   kinds: ["skill"],
   order: 9290,
   terms({ system, skillKey, check, method, input }) {
-    const {
-      noSharedLanguage = false,
-      ghostHideTargetKind = "",
-      ghostHideTargetName = "",
-      ghostHideConfirmed = false
-    } = input;
+    const { noSharedLanguage = false, ghostHideTargetKind = "", ghostHideTargetName = "" } = input;
     const plan = rankSynergyFeatPlan(system, skillKey, check, {
       noSharedLanguage,
       ghostHideTargetKind,
-      ghostHideTargetName,
-      ghostHideConfirmed
+      ghostHideTargetName
     });
     return skillPlanTerm("rankSynergyFeats", plan, { noteAt: 170, blockAt: 160, bonusAt: 70 });
   }

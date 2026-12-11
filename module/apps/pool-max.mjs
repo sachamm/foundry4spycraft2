@@ -9,6 +9,7 @@ import { worldMigrating } from "../migrations/index.mjs";
 import { primaryWriterFor, writerQueue } from "../writers.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { poolMaxPlan, poolRules, POOL_MAX_FLAG } from "../rules/pool-max.mjs";
+import { stable } from "../rules/equal.mjs";
 
 const planFor = actor => poolMaxPlan(actor.system, actor.flags?.spycraft2?.[POOL_MAX_FLAG], poolRules(actor.type));
 /** Agents, and NPCs: a special NPC's vitality and wounds come from its build and the Threat Level. */
@@ -21,11 +22,23 @@ const followed = actor => {
   return !!scene && game.scenes?.get?.(scene.id) === scene && scene.tokens?.get?.(token.id)?.actor === actor;
 };
 
+/**
+ * The plan a write left exactly as it was, by actor. The transaction around a write prepares the actor several times
+ * (its lock, a fresh read), and each preparation asks for another check, so a plan that a write cannot settle would
+ * otherwise be written again without end. Such a plan waits until the plan itself changes.
+ */
+const unsettled = new WeakMap();
+
 /** Write the plan for one agent. Returns the update written, or null when nothing changed. */
 export function followPoolMax(actor) {
   if (!followed(actor) || !actor.isOwner) return null;
   // Most updates move no maximum, so they are checked here without taking the character's resource lock.
-  if (!Object.keys(planFor(actor)).length) return null;
+  const first = planFor(actor);
+  if (!Object.keys(first).length) {
+    unsettled.delete(actor);
+    return null;
+  }
+  if (unsettled.get(actor) === stable(first)) return null;
   return queueResources(
     [actor],
     async () => {
@@ -33,6 +46,11 @@ export function followPoolMax(actor) {
       const patch = planFor(actor);
       if (!Object.keys(patch).length) return null;
       await actor.update(patch, { spycraft2PoolMax: true });
+      const wanted = stable(patch);
+      if (stable(planFor(actor)) === wanted) {
+        unsettled.set(actor, wanted);
+        console.warn("Field Agent's Handbook | Vitality, wounds and dice did not settle after a write.", actor.uuid);
+      } else unsettled.delete(actor);
       return patch;
     },
     { background: true }

@@ -71,8 +71,8 @@ async function reviewCrossroads(actor, options, sessionMode) {
       ok: { label: loc`Record eligibility` },
       content: `<div class="spycraft2-roll-options"><p>${
         sessionMode
-          ? loc`Record the title benefit eligible when this session began. A title earned during this session changes starting dice next session. This review preserves the current dice balance and held title.`
-          : loc`Record the title whose XP benefit was already eligible when this mission began. A title earned during this mission starts its XP benefit next mission. This records eligibility only; it does not change the held title, award XP or replay an earlier settlement.`
+          ? loc`Record the title benefit that applied when this session began; one earned during it changes starting dice next session. The dice balance and held title stay.`
+          : loc`Record the title whose XP benefit applied when this mission began; one earned during it pays from next mission. No XP or title changes.`
       }</p><label>${sessionMode ? loc`Title eligible for this session` : loc`Title eligible for this mission`} <select name="eligibleTitle" required><option value="choose">${loc`Choose the starting eligibility`}</option><option value="none"${policy.eligibleTitle === "" ? " selected" : ""}>${loc`No Crossroads benefit yet`}</option>${availableTitles
         .map(
           row =>
@@ -80,7 +80,7 @@ async function reviewCrossroads(actor, options, sessionMode) {
         )
         .join(
           ""
-        )}</select></label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${sessionMode ? loc`I checked which title benefit this session may use` : loc`I checked when the title was earned and which title benefit this mission may use`}</label></div>`
+        )}</select></label><label>${loc`GC review note`} <input name="note" maxlength="500" required /></label><label><input name="confirmed" type="checkbox" /> ${sessionMode ? loc`Checked which title benefit this session may use` : loc`Checked title timing and mission benefit eligibility`}</label></div>`
     });
     if (!input) return null;
   }
@@ -170,7 +170,7 @@ export async function completeCrossroads(actor, options = {}) {
             `<label>${loc`Crossroads Subplot`} <select name="index" required><option value="">${loc`Choose the completed Crossroads`}</option>${choices.map(row => `<option value="${row.index}"${row.error ? " disabled" : ""}>${esc(row.label)}${row.error ? ` — ${esc(row.error)}` : ""}</option>`).join("")}</select></label>`
           ),
           { text: "note", label: loc`GC completion note`, maxlength: 500, required: true },
-          { check: "confirmed", label: loc`I confirmed completion and the requirements when this Crossroads began` }
+          { check: "confirmed", label: loc`Completion and starting requirements confirmed` }
         ]
       })
     });

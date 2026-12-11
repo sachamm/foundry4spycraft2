@@ -35,7 +35,6 @@ const trip = tripDefenseSkillChecks("acrobatics", [])[0],
     tripOpponentName: "Opponent",
     tripAdjacent: true,
     tripSizeDifference: 0,
-    tripIncomingConfirmed: true,
     ...patch
   }),
   names = ["Equilibrium Mastery", "Equilibrium Basics", "Faceless"];
@@ -94,7 +93,6 @@ test("only Dexterity is selected before All According to Plan, with no invented 
   for (const patch of [
     { method: "take10", safeToTake: true },
     { method: "take20", safeToTake: true },
-    { tripIncomingConfirmed: false },
     { tripAdjacent: false },
     { tripSizeDifference: 2 }
   ])
@@ -170,12 +168,7 @@ test("Actor exposes the distinct response, parses Size and records authoritative
   assert.equal(c.tripDefense.sizeDifference, 1);
   assert.equal(c.rollData.total, 17);
   assert.equal(c.error, 2);
-  for (const patch of [
-    { tripSizeDifference: "" },
-    { tripSizeDifference: "1.5" },
-    { tripIncomingConfirmed: false },
-    { tripAdjacent: "true" }
-  ]) {
+  for (const patch of [{ tripSizeDifference: "" }, { tripSizeDifference: "1.5" }, { tripAdjacent: "true" }]) {
     const n = posts.length;
     await a.rollSkill("acrobatics", null, { check: "resist-trip", ...input(patch) });
     assert.equal(posts.length, n);

@@ -1,5 +1,6 @@
 import { mentalLeapState, mentalLeapFatigueEvent } from "./mental-leap.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const kinds = ["fatigued", "exhausted"],
   beforeStates = ["none", ...kinds],
   afterStates = [...kinds, "unconscious"];
@@ -56,9 +57,8 @@ export function fatigueStateSignature(system) {
     applications: system.fatigueApplications ?? []
   });
 }
-export function fatigueApplicationPlan(system, { id, kind, source = "", confirmed = false, expectedState } = {}) {
+export function fatigueApplicationPlan(system, { id, kind, source = "", expectedState } = {}) {
   if (
-    confirmed !== true ||
     !kinds.includes(kind) ||
     typeof source !== "string" ||
     !source.trim() ||
@@ -66,24 +66,23 @@ export function fatigueApplicationPlan(system, { id, kind, source = "", confirme
     !id ||
     !time(system.worldTime)
   )
-    throw new Error(loc`Confirm the incoming Fatigued/Exhausted application, its source and game clock.`);
+    throw new Refusal(loc`Choose the incoming Fatigued/Exhausted application, its source and game clock.`);
   const history = fatigueApplicationHistory(system);
-  if (history.warnings.length) throw new Error(history.warnings.join(" "));
+  if (history.warnings.length) throw new Refusal(history.warnings.join(" "));
   const existing = history.rows.find(r => r.id === id);
   if (existing) {
     if (existing.kind !== kind || existing.source !== source.trim())
-      throw new Error(loc`This application identifier already belongs to a different incoming condition.`);
+      throw new Refusal(loc`This application identifier already belongs to a different incoming condition.`);
     return { duplicate: true, record: existing };
   }
   if (expectedState !== undefined && expectedState !== fatigueStateSignature(system))
-    throw new Error(
+    throw new Refusal(
       loc`The fatigue state changed while confirming this application. Review the new state before applying it.`
     );
   const state = mentalLeapState(system),
     before = state.exhausted ? "exhausted" : state.fatigued ? "fatigued" : "none";
   const after = state.exhausted ? "unconscious" : kind === "exhausted" || state.fatigued ? "exhausted" : "fatigued";
-  const event =
-    after === "unconscious" ? mentalLeapFatigueEvent(system, { id: "fatigue-" + id, confirmed: true }) : null;
+  const event = after === "unconscious" ? mentalLeapFatigueEvent(system, { id: "fatigue-" + id }) : null;
   const record = {
     id,
     kind,
@@ -163,7 +162,7 @@ export function fatigueRestStatus(system, { restKind = "fatigue" } = {}) {
 }
 export function fatigueRestRecord(
   system,
-  { condition, ids, confirmed = false, ordinaryRuleConfirmed = false, restart = false, restKind = "fatigue" } = {}
+  { condition, ids, ordinaryRuleConfirmed = false, restart = false, restKind = "fatigue" } = {}
 ) {
   if (
     !restConditions(restKind).includes(condition) ||
@@ -171,13 +170,13 @@ export function fatigueRestRecord(
     !sourceIds(ids) ||
     !ids.length
   )
-    throw new Error(loc`Choose an existing condition in this recovery family and its current sources.`);
+    throw new Refusal(loc`Choose an existing condition in this recovery family and its current sources.`);
   if (condition === "fatigued" && system.conditionContext?.exhausted)
-    throw new Error(loc`Review the overlapping fatigue sources before tracking Fatigued recovery.`);
-  if (confirmed !== true || ordinaryRuleConfirmed !== true || typeof restart !== "boolean" || !time(system.worldTime))
-    throw new Error(loc`Confirm the start of sleep/rest and that this condition uses its ordinary recovery rule.`);
+    throw new Refusal(loc`Review the overlapping fatigue sources before tracking Fatigued recovery.`);
+  if (ordinaryRuleConfirmed !== true || typeof restart !== "boolean" || !time(system.worldTime))
+    throw new Refusal(loc`Confirm that this condition uses its ordinary recovery rule.`);
   const previous = fatigueRestStatus(system, { restKind });
-  if (previous?.needsReview) throw new Error(previous.warning);
+  if (previous?.needsReview) throw new Refusal(previous.warning);
   const canonical = sorted(ids);
   if (
     previous?.pending &&
@@ -188,7 +187,7 @@ export function fatigueRestRecord(
     return { record: system.fatigueRest, reused: true };
   const rule = REST[condition];
   if (!time(system.worldTime + rule.requiredHours * 3600))
-    throw new Error(loc`The required rest exceeds the safe game clock.`);
+    throw new Refusal(loc`The required rest exceeds the safe game clock.`);
   return {
     record: {
       condition,
@@ -203,22 +202,20 @@ export function fatigueRestRecord(
     reused: false
   };
 }
-export function fatigueRestCompletionPlan(system, { ids, fullRecoveryConfirmed = false, restKind = "fatigue" } = {}) {
+export function fatigueRestCompletionPlan(system, { ids, restKind = "fatigue" } = {}) {
   const state = fatigueRestStatus(system, { restKind });
-  if (!state) throw new Error(loc`Begin the required sleep/rest period first.`);
-  if (state.needsReview) throw new Error(state.warning);
+  if (!state) throw new Refusal(loc`Begin the required sleep/rest period first.`);
+  if (state.needsReview) throw new Refusal(state.warning);
   if (!state.pending) return { record: system.fatigueRest, duplicate: true, alreadyAbsent: true };
-  if (fullRecoveryConfirmed !== true)
-    throw new Error(loc`The GC must confirm the full required period was actually spent asleep or in inactive rest.`);
-  if (!sourceIds(ids)) throw new Error(loc`Review the current condition sources.`);
+  if (!sourceIds(ids)) throw new Refusal(loc`Review the current condition sources.`);
   if (state.secondsRemaining > 0)
-    throw new Error(loc`The game clock has not reached the required sleep/rest duration.`);
+    throw new Refusal(loc`The game clock has not reached the required sleep/rest duration.`);
   if (ids.length && JSON.stringify(sorted(ids)) !== JSON.stringify(sorted(state.sourceIds)))
-    throw new Error(
+    throw new Refusal(
       loc`The condition sources changed since this rest began. Review the new condition before recovering.`
     );
   if (!ids.length && system.conditionContext?.[state.condition])
-    throw new Error(loc`The condition remains active from an unreviewed source.`);
+    throw new Refusal(loc`The condition remains active from an unreviewed source.`);
   return {
     record: { ...system.fatigueRest, completedAt: system.worldTime, fullRecoveryConfirmed: true },
     duplicate: false,

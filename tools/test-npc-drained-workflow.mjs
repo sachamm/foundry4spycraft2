@@ -87,7 +87,7 @@ function fixture(npcType = "standard") {
     id: "original",
     source: "Original resolved stress save",
     levels: 1,
-    confirmed: true,
+    note: "GC reviewed the loss",
     forfeit: { kind: "quality", index: 0 }
   };
   return { actor, input, notes };
@@ -284,7 +284,6 @@ test("GC corrections preserve original recovery claims and a malformed history r
   assert.equal(npcDrainedView(actor).needsReview, true);
   await reviewNpcDrainedHistory(actor, {
     retained: [],
-    unknownHistoryResolved: true,
     confirmed: true,
     reference: "GC verified original history",
     note: "All unknown effects and dice resolved separately"
@@ -293,15 +292,12 @@ test("GC corrections preserve original recovery claims and a malformed history r
   assert.equal(actor.system.drainedState, undefined);
 });
 
-test("manual statistics and unavailable qualities require GC declarations before recording a loss", async () => {
+test("a manual NPC records its loss with a separately handled quality, and an unavailable quality is refused", async () => {
   const { actor, input } = fixture();
   await actor.update({ "system.npcProfile.enabled": false });
-  await assert.rejects(applyNpcDrained(actor, input), /manual NPC/);
-  await assert.rejects(applyNpcDrained(actor, { ...input, manualStatsHandled: true }), /already forfeited/);
+  await assert.rejects(applyNpcDrained(actor, input), /already forfeited/);
   await applyNpcDrained(actor, {
     ...input,
-    manualStatsHandled: true,
-    manualQualityHandled: true,
     forfeit: { kind: "manual" },
     note: "GC removed the independently tracked quality and adjusted statistics"
   });

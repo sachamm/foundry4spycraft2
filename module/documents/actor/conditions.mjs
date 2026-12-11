@@ -70,19 +70,19 @@ export const ActorConditions = Base =>
       const rules = {
         nauseated: {
           label: loc`Nauseated`,
-          text: loc`No Concentration skill checks and at most one final attack per round across all sources. Only one half action per round; the GC tracks that action budget at the table (p.342).`
+          text: loc`No Concentration checks, one final attack a round at most from any source, and only one half action a round, which the GC tracks (p.342).`
         },
         held: {
           label: loc`Held`,
-          text: loc`Vulnerable; no movement or non-free actions except a full-action Athletics (STR) Escape check with Armor Check Penalty (p.342). Escape success is adjudicated with the holder; this control reviews the current state.`
+          text: loc`Vulnerable; no move or non-free action but a full-action Athletics (STR) Escape, with Armor Check Penalty (p.342). The GC settles the Escape with the holder.`
         },
         pinned: {
           label: loc`Pinned`,
-          text: loc`Held and vulnerable; no movement or actions except a full-action Athletics (STR) Escape check with Armor Check Penalty. Adjacent melee/unarmed attackers gain +4. The holder controls speech and receives half cover; the GC resolves those interactions (p.342).`
+          text: loc`Held, vulnerable; only a full-action Athletics (STR) Escape (Armor Check Penalty). Adjacent melee +4; your holder has half cover and controls your speech.`
         },
         baffled: {
           label: loc`Baffled`,
-          text: loc`Skill bonuses are halved, rounded up; saves resisting further Baffled gain +8. A second new application replaces Baffled with Incompetent (p.340). This control reviews the current state.`
+          text: loc`Skill bonuses halved, round up; saves against more Baffled +8. A second new dose turns Baffled into Incompetent (p.340). This shows the current state.`
         },
         incompetent: {
           label: loc`Incompetent`,
@@ -90,7 +90,7 @@ export const ActorConditions = Base =>
         },
         prone: {
           label: loc`Prone`,
-          text: loc`No Standard Move, Bull Rush, Run or Withdraw. May crawl with ordinary 5-ft. bonus steps and Brace as a free action. Melee attacks −2; non-adjacent ranged attackers −2 (p.342).`
+          text: loc`No Standard Move, Bull Rush, Run or Withdraw. Crawl with normal 5-ft. steps; Brace is free. Melee attacks −2; ranged attacks from beyond adjacency −2 (p.342).`
         },
         sprawled: {
           label: loc`Sprawled`,
@@ -106,17 +106,17 @@ export const ActorConditions = Base =>
           id: "sleep",
           aliases: ["sleeping", "asleep"],
           label: loc`Sleeping`,
-          text: loc`Only passive actions; blinded and helpless. Wakes upon a new touch, any damage, or a successful Notice/Awareness check (p.342). Confirm waking with the GC; other sources of blindness or unconsciousness remain separate.`
+          text: loc`Passive actions only; blinded and helpless. Wakes on a new touch, any damage or a successful Notice/Awareness check (p.342), with GC confirmation.`
         },
         drunk: {
           label: loc`Drunk`,
-          text: loc`−2 Dexterity-/Wisdom-based checks. At each round start while standing, reposition 5 ft. randomly without counting against allowed movement. Recovery requires four full hours asleep (p.341); the GC resolves random repositioning.`
+          text: loc`−2 on Dexterity- and Wisdom-based checks. While standing, move 5 ft. in a random direction at each round start (free). Ends after four hours asleep (p.341).`
         },
         blinded: {
           id: "blind",
           aliases: ["blinded"],
           label: loc`Blinded`,
-          text: loc`Vulnerable; half Speed. Vision checks −8 and cap −20; targets gain +8 Defense and opponents gain +2 attacks against you. Cannot make checks requiring eyesight or eye-hand coordination (pp.340,351).`
+          text: loc`Vulnerable; half Speed. Vision checks −8 (cap −20); targets get +8 Defense, attacks on you +2. No checks needing sight or eye-hand coordination (pp.340,351).`
         },
         deafened: {
           id: "deaf",
@@ -147,8 +147,7 @@ export const ActorConditions = Base =>
         if (!input) return null;
         input = { ...input, active: input.active === "true" ? true : input.active === "false" ? false : null };
       }
-      if (input.confirmed !== true || typeof input.active !== "boolean")
-        return refuse(loc`Confirm whether ` + rule.label + " applies.");
+      if (typeof input.active !== "boolean") return refuse(loc`Choose whether ` + rule.label + " applies.");
       try {
         return await queueResources([this], async () => {
           // One posture at a time: going prone ends a crouch, and crouching ends prone.
@@ -169,9 +168,9 @@ export const ActorConditions = Base =>
       }
     }
 
-    async settleSleepWake(event, { cause, confirmed = false, check = null } = {}) {
+    async settleSleepWake(event, { cause, check = null } = {}) {
       if (this.type !== "agent" || !this.isOwner) throw new Error(loc`Choose an owned character to resolve waking.`);
-      const plan = sleepWakePlan(sleepingSourceSnapshot(this), event, { cause, confirmed, check });
+      const plan = sleepWakePlan(sleepingSourceSnapshot(this), event, { cause, check });
       if (plan.blocked) throw new Error(plan.reason);
       if (!plan.changed) return { state: "awake", changed: false, cause };
       await setConditionStatus(this, "sleep", false, { label: loc`Sleeping`, aliases: ["sleeping", "asleep"] });
@@ -187,9 +186,8 @@ export const ActorConditions = Base =>
         input = await actorPrompt("conditions.wakeFromSleep", this);
         if (!input) return null;
       }
-      if (!["newTouch", "damage"].includes(input.cause) || input.confirmed !== true)
-        return refuse(loc`Confirm the new waking event with the GC.`);
-      return queueResources([this], () => this.settleSleepWake(event, { cause: input.cause, confirmed: true }));
+      if (!["newTouch", "damage"].includes(input.cause)) return refuse(loc`Choose the new waking event.`);
+      return queueResources([this], () => this.settleSleepWake(event, { cause: input.cause }));
     }
 
     /** Resolve an incoming initiative loss, distinct from penalties inflicted by the character's own actions. */
@@ -209,7 +207,6 @@ export const ActorConditions = Base =>
           selfInflicted: input.selfInflicted === true
         };
       }
-      if (input.confirmed !== true) return refuse(loc`Confirm the Initiative Count loss and its source.`);
       return queueResources([this], async () => {
         const combat = game.combat,
           own = [...(combat?.combatants ?? [])].filter(c => c.actor?.uuid === this.uuid),
@@ -362,7 +359,7 @@ export const ActorConditions = Base =>
         expected = signature(this.system.drunkRepositions?.find(r => r.id === input.id)),
         tokens = this.drunkMovementTokens,
         positions = new Map(tokens.map(t => [t.uuid, JSON.stringify(this.drunkTokenSnapshot(t))]));
-      if (input.routeConfirmed === undefined) {
+      if (input.tokenUuid === undefined) {
         const esc = foundry.utils.escapeHTML,
           answer = await actorPrompt("conditions.applyDrunkReposition", this, { tokens, esc });
         if (!answer) return null;
@@ -421,7 +418,7 @@ export const ActorConditions = Base =>
               : null
           ),
         expected = signature(this.system.drunkRepositions?.find(r => r.id === input.id));
-      if (input.movementConfirmed === undefined) {
+      if (Object.keys(input).every(key => key === "id")) {
         const answer = await actorPrompt("conditions.confirmDrunkReposition", this, { input });
         if (!answer) return null;
         input = { ...input, ...answer };
@@ -746,7 +743,7 @@ export const ActorConditions = Base =>
     async recordFatigueEscalation(options = {}) {
       if (!["agent", "npc"].includes(this.type) || !this.isOwner) return null;
       let input = options;
-      if (input.confirmed === undefined) {
+      if (!Object.keys(input).length) {
         input = await actorPrompt("conditions.recordFatigueEscalation", this);
         if (!input) return null;
       }
@@ -788,7 +785,7 @@ export const ActorConditions = Base =>
         newCauses = causes.filter(c => !known.includes(c.key)),
         esc = foundry.utils.escapeHTML;
       let input = options;
-      if (input.confirmed === undefined) {
+      if (!Object.keys(input).length) {
         input = await actorPrompt("conditions.startMentalLeapSleep", this, { newCauses, beforeInput, esc });
         if (!input) return null;
         input = {
@@ -800,7 +797,6 @@ export const ActorConditions = Base =>
               : newCauses.filter((c, i) => input["cause" + i] !== true).map(c => c.key)
         };
       }
-      if (input.confirmed !== true) return refuse(loc`Confirm the sleep requirement with the GC.`);
       return queueResources([this], async () => {
         const current = JSON.stringify((this.system.mentalLeapState.unconsciousCauses ?? []).map(c => c.key).sort());
         if (current !== (input.expectedCauses ?? expected))
@@ -858,7 +854,7 @@ export const ActorConditions = Base =>
     async completeMentalLeapSleep(options = {}) {
       if (!["agent", "npc"].includes(this.type) || !this.isOwner) return null;
       let input = options;
-      if (input.fullSleepConfirmed === undefined) {
+      if (!Object.keys(input).length) {
         const sleep = this.system.mentalLeapSleep,
           requirements = Array.isArray(sleep?.requirements) ? sleep.requirements : [];
         input = await actorPrompt("conditions.completeMentalLeapSleep", this, { requirements, sleep });
@@ -897,11 +893,10 @@ export const ActorConditions = Base =>
     async rollWisdomCollapse(options = {}) {
       if (this.type !== "agent" || !this.isOwner || !attributeCollapsePlan(this.system).wisdomEpisode) return null;
       let input = options;
-      if (!input.confirmed) {
+      if (!Object.keys(input).length) {
         input = await actorPrompt("conditions.rollWisdomCollapse", this);
         if (!input) return null;
       }
-      if (input.confirmed !== true) return refuse(loc`Confirm with the GC that a new Wisdom-collapse episode is due.`);
       const choice = await new Roll("1d2").evaluate(),
         duration = await new Roll("2d10").evaluate(),
         values = duration.dice[0]?.results.filter(d => d.active !== false).map(d => d.result);

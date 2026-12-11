@@ -1,6 +1,7 @@
 import { loc } from "../i18n.mjs";
 import { CAMPAIGN_QUALITIES, campaignEffects } from "./gc/campaign.mjs";
 import { campaignCharacterEffects } from "./campaign-creation.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const CREATION_POLICY_KEYS = ["creationPointBuy", "startingAttributeCap", "startingWealth", "modularCreation"];
 export const CREATION_QUALITIES = CAMPAIGN_QUALITIES.filter(q =>
@@ -16,10 +17,10 @@ export const creationRole = (type, system = {}) =>
 
 export function creationEffectsForQualities(ids = []) {
   if (!Array.isArray(ids) || ids.some(id => !CREATION_QUALITIES.some(q => q.id === id)))
-    throw new Error(loc`Choose supported creation-only campaign qualities.`);
+    throw new Refusal(loc`Choose supported creation-only campaign qualities.`);
   const combined = campaignEffects(CREATION_QUALITIES.filter(q => ids.includes(q.id)));
   if (combined.conflicts.some(c => CREATION_POLICY_KEYS.includes(c.key)))
-    throw new Error(loc`Resolve the conflicting creation qualities first.`);
+    throw new Refusal(loc`Resolve the conflicting creation qualities first.`);
   return Object.fromEntries(
     CREATION_POLICY_KEYS.filter(k => Object.hasOwn(combined.effects, k)).map(k => [k, combined.effects[k]])
   );
@@ -62,7 +63,7 @@ export function creationPolicyValid(record) {
 
 export function creationPolicyRecord(
   effects,
-  { role = "pc", qualityIds = null, confirmed = false, note = "", at = 0, reviewedBy = "GC" } = {}
+  { role = "pc", qualityIds = null, note = "", at = 0, reviewedBy = "GC" } = {}
 ) {
   const chosen = Object.fromEntries(
     CREATION_POLICY_KEYS.filter(k => Object.hasOwn(effects, k)).map(k => [k, effects[k]])
@@ -76,7 +77,7 @@ export function creationPolicyRecord(
     version: 1,
     effects: chosen,
     role,
-    confirmed,
+    confirmed: true,
     note: typeof note === "string" ? note.trim() : "",
     qualityIds:
       qualityIds ??
@@ -87,7 +88,7 @@ export function creationPolicyRecord(
     reviewedBy
   };
   if (!creationPolicyValid(record))
-    throw new Error(loc`Confirm the character's original creation rules, role and review note.`);
+    throw new Refusal(loc`Record the character's original creation rules, role and review note.`);
   return record;
 }
 

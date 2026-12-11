@@ -105,21 +105,17 @@ test("Baffled/incompetent and untrained error stay in the common skill pipeline,
   s.skillTotals.acrobatics.ranks = 0;
   assert.equal(resolveSkillCheck(s, "acrobatics", attack, input()).error, 4);
 });
-test("ordinary action requires own Count, adjacency, character/Size confirmation and a legal half action, with no take10/20 or free-action bypass", () => {
+test("ordinary action requires own Count, adjacency and a Size difference, with no take10/20 or free-action bypass", () => {
   for (const patch of [
     { tripAttackCombat: null },
     { tripAttackCombat: { ...clock(), turn: 1 } },
     { tripAttackAdjacent: false },
-    { tripAttackParticipantsConfirmed: false },
-    { tripAttackHalfActionConfirmed: false },
-    { tripAttackHalfActionConfirmed: "true" },
     { tripAttackSizeDifference: -2 },
     { tripAttackSizeDifference: 1.5 },
     { tripAttackSizeDifference: 12 },
     { tripAttackOpponentName: "" },
     { method: "take10" },
-    { method: "take20" },
-    { tripAttackHalfActionConfirmed: false, freeActionConfirmed: true }
+    { method: "take20" }
   ])
     assert.ok(tripAttackPlan(state(), "acrobatics", attack, input(patch)).blockedReason, JSON.stringify(patch));
   for (const condition of ["held", "pinned", "stunned", "paralyzed", "sleeping"])
@@ -180,7 +176,7 @@ test("target picker rejects self, foreign documents, unseen targets and changed 
     {}
   );
 });
-test("manual named opponent remains available only with adjacency/Size/half-action confirmations", async () => {
+test("manual named opponent remains available only with adjacency and Size given", async () => {
   const a = actor(),
     m = await roll(a, { tripAttackOpponentUuid: "", tripAttackOpponentName: "GC-reviewed unrecorded adversary" });
   assert.equal(m.flags.spycraft2.tripAttack.opponentUuid, "");
@@ -188,7 +184,7 @@ test("manual named opponent remains available only with adjacency/Size/half-acti
   assert.match(m.flags.spycraft2.baseFlavor, /unrecorded adversary/);
 });
 test("current Count, own Size, target Size/availability and readied bonus changes during RNG reject unpublished Trip checks", async () => {
-  for (const change of ["round", "turn", "ownSize", "targetSize", "targetGone", "gear", "halfAction"]) {
+  for (const change of ["round", "turn", "ownSize", "targetSize", "targetGone", "gear"]) {
     const a = actor(),
       request = input({ check: "trip", tripAttackOpponentUuid: "Actor.target" }),
       n = game.messages.length;
@@ -202,7 +198,6 @@ test("current Count, own Size, target Size/availability and readied bonus change
         a.items[0].system.equipped = false;
         a.system = prep(a.system, a.items);
       }
-      if (change === "halfAction") request.tripAttackHalfActionConfirmed = false;
     };
     await assert.rejects(a.rollSkill("acrobatics", "dex", request), /changed|confirm|Confirm/);
     assert.equal(game.messages.length, n, change);
@@ -309,7 +304,6 @@ test("ordinary responding Trip keeps its separate Great Sword gear benefit and d
     tripOpponentName: "Incoming Trip opponent",
     tripAdjacent: true,
     tripSizeDifference: 0,
-    tripIncomingConfirmed: true,
     gearStatus: "available",
     synergySkill: "none"
   });
@@ -343,8 +337,6 @@ test("cancelling the skill dialog never rolls or mutates resources, and invalid 
   assert.equal(game.messages.length, before);
   for (const patch of [
     { tripAttackAdjacent: false },
-    { tripAttackHalfActionConfirmed: false },
-    { tripAttackParticipantsConfirmed: false },
     { tripAttackSizeDifference: "" },
     { tripAttackSizeDifference: "-2" },
     { method: "take10", safeToTake: true }

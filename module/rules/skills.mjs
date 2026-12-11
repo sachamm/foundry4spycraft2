@@ -100,46 +100,39 @@ const TUMBLE = Object.freeze({
   tumbleCircumstances: false,
   tumbleDistanceFeet: 0,
   tumbleAdjacentEnemySquares: 0,
-  tumbleOccupiedSquares: 0,
-  tumbleRouteConfirmed: false
+  tumbleOccupiedSquares: 0
 });
 const FALL = Object.freeze({
   fallDeclared: false,
   fallDistanceFeet: null,
-  fallSoftSurface: false,
-  fallConfirmed: false
+  fallSoftSurface: false
 });
 const BALANCE = Object.freeze({
   balanceCircumstances: false,
   balanceSurface: "",
   balanceDistanceFeet: 0,
   balanceBuckled: false,
-  balanceSlippery: false,
-  balanceConfirmed: false
+  balanceSlippery: false
 });
 const HIDE_CIRCUMSTANCES = Object.freeze({
   hideCircumstances: false,
   hideAreaPeople: null,
   hideApparentPlace: true,
   hideLocationKnown: false,
-  hideDistractionOpportunity: false,
-  hideCircumstancesConfirmed: false
+  hideDistractionOpportunity: false
 });
 const ANALYSIS_TASK = Object.freeze({
   analysisTaskId: "",
   taskWorldTime: null,
-  taskChallengeDC: null,
-  taskChallengeDCConfirmed: false
+  taskChallengeDC: null
 });
 const RESTRAINT = Object.freeze({
   grappleProficient: null,
-  grappleSizeDifference: null,
-  grappleContextConfirmed: false
+  grappleSizeDifference: null
 });
 const CLOSED_COURSE = Object.freeze({ closedCourseSeesYou: false, closedCourseSeesVehicle: false });
 const ONE_HAND_MANEUVER = Object.freeze({
   wheelFreeManeuver: false,
-  wheelFreeActionConfirmed: false,
   maneuverCombat: null
 });
 const FOG_SMOKE = Object.freeze({ obscurant: "", obscurantDensity: "" });
@@ -157,8 +150,6 @@ const HIDE_MOVEMENT = Object.freeze({
   hideMovement: false,
   hideDistanceFeet: 0,
   hideMovementMode: "ground",
-  hideRouteConfirmed: false,
-  hideActionConfirmed: false,
   hideAdjacentThreat: false,
   hidePassesThreat: false,
   stanceDistanceFeet: null
@@ -166,13 +157,11 @@ const HIDE_MOVEMENT = Object.freeze({
 const HARD_CORE = Object.freeze({
   hardCoreTarget: "",
   hardCoreDisposition: "",
-  hardCoreNPCConfirmed: false,
   influenceDuration: ""
 });
 const CHARMER = Object.freeze({
   charmerTarget: "",
   charmerDisposition: "",
-  charmerNPCConfirmed: false,
   charmerDuration: ""
 });
 const WEAPON_WORK = Object.freeze({
@@ -180,7 +169,6 @@ const WEAPON_WORK = Object.freeze({
   weaponWorkProficiency: "",
   weaponWorkDC: null,
   weaponWorkName: "",
-  weaponWorkConfirmed: false,
   weaponWorkItem: null
 });
 const SENSORY = Object.freeze({
@@ -238,7 +226,6 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     allAccordingToPlan = false,
     cunningPlan = false,
     ambientLight = "",
-    gcTakingPermissionConfirmed = false,
     scentUsable = false,
     terrain = "",
     underwater = false,
@@ -266,15 +253,13 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     targetSkillSystem = null,
     targetSkillActorUuid = "",
     targetSkillActorName = "",
-    targetSkillConfirmed = false,
     targetSkillPurpose = "",
     dispositionTarget = null,
     feintCombat = null,
     detectionDistraction = "",
     detectionTargetSystem = null,
     detectionActorUuid = "",
-    detectionActorName = "",
-    detectionConfirmed = false
+    detectionActorName = ""
   } = input;
   let {
     inComplexTask = false,
@@ -315,13 +300,11 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     actorUuid: detectionActorUuid,
     actorName: detectionActorName,
     severity: detectionDistraction,
-    confirmed: detectionConfirmed,
     method
   });
   const targetSkillEffect = targetSkillEffectPlan(targetSkillSystem, key, check, {
     actorUuid: targetSkillActorUuid,
     actorName: targetSkillActorName,
-    confirmed: targetSkillConfirmed,
     purpose: targetSkillPurpose
   });
   const disposition = dispositionSkillPlan(system, key, check, dispositionTarget);
@@ -778,10 +761,6 @@ export function resolveSkillCheck(system, key, check, input = {}) {
       blockedReasons.push(loc`Tense campaign quality: taking 10 on skill checks is unavailable (p.408).`);
     if (!safeToTake)
       blockedReasons.push(loc`Taking 10/20 requires being neither distracted nor endangered (pp.97–98).`);
-    if (/with permission/i.test(check.time) && gcTakingPermissionConfirmed !== true)
-      blockedReasons.push(
-        loc`This named check requires the GC’s permission to take 10/20; confirm that permission separately from safety.`
-      );
     if (
       !wellFundedBribe &&
       !(method === "take20" && tracking.take20IgnoresError) &&
@@ -1069,9 +1048,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     [730, synergy.value ? loc`Synergy +${synergy.value} (${synergy.skill}). ` : ""],
     [
       740,
-      taking && /with permission/i.test(check.time) && gcTakingPermissionConfirmed === true
-        ? loc`GC permission to take this fixed result confirmed. `
-        : ""
+      taking && /with permission/i.test(check.time) ? loc`Taking this fixed result with the GC’s permission. ` : ""
     ],
     [750, taking ? loc`Taking ${fixedDie}: ${timeMultiplier}× the listed time; no threat or action-die boost. ` : ""],
     [760, timing.timeReduction === "take10" ? loc`Taking 10 uses normal time. ` : ""],
@@ -1208,7 +1185,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     terrain: terrainPlan,
     senses,
     tracking: tracking.applicable || tracking.bonuses.length ? tracking : null,
-    gcTakingPermissionConfirmed: taking && /with permission/i.test(check.time) && gcTakingPermissionConfirmed === true,
+    gcTakingPermissionConfirmed: taking && /with permission/i.test(check.time),
     ambush: ambush.applicable ? { ...ambush, requiredPreparationSeconds } : null,
     ambientLight: light,
     normalSkillBonus,
@@ -1219,6 +1196,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     checkAdjustment,
     method,
     fixedDie,
+    listedTime,
     timeMultiplier,
     actionDiceCost,
     actionDiceBenefits: Number(hailMaryUntrained) + Number(hailMaryUncap) + Number(hailMaryActive),

@@ -4,6 +4,8 @@
  * its new copy does (the same action on the same row), else the same kind of control in that window, else the window.
  */
 
+import { settleChatScroll } from "./chat-follow.mjs";
+
 /** The last control focused outside any dialog, with what is needed to find its copy after a redraw. */
 let lastOutside = null;
 /** A control that moves the turn on: a stray Enter on it ends someone's turn, so a dialog it did not open never
@@ -49,6 +51,15 @@ export function describe(element) {
     "list",
     // A row of a list (a subplot, a contact) is told apart by its place: without it every row's Remove looks alike.
     "index",
+    // A console button for one weapon or one combatant among several with the same action.
+    "id",
+    "combatant",
+    // Toggles that share an action and a row (an objective's Done and Critical), and the console's view buttons.
+    "change",
+    "view",
+    // Buttons that share an action and differ by an amount (the clock's steps, the acting NPC's spends).
+    "kind",
+    "seconds",
     "type",
     "tab",
     "order"
@@ -132,7 +143,7 @@ export function restore(record, doc) {
       : null;
   if (record.element?.isConnected && usable(record.element) && (!record.messageId || app.contains(record.element))) {
     if (!record.element.matches("button, input, select, textarea, a[href], [tabindex]")) record.element.tabIndex = -1;
-    record.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    settleChatScroll(record.element, { block: "nearest", inline: "nearest" });
     return record.element.focus({ preventScroll: true });
   }
   // A pressed Remove took its row away: the copy now at that place belongs to the next row, and a second Enter there
@@ -176,16 +187,35 @@ export function restore(record, doc) {
     return safe.focus({ preventScroll: true });
   }
   // A copy that is now off (End turn once the turn has passed) cannot hold the focus: the next candidate takes it.
+  const inChecklist = !!record.element?.closest?.(".gc-checklist, .gc-checklist-next");
   const target =
     (record.summary &&
       usable([...app.querySelectorAll("summary")].find(summary => summary.textContent.trim() === record.summary))) ||
+    // A first-session step: its own copy while it still waits in the list (its dialog was closed with nothing done),
+    // else the step that took its place, so the list is walked with Enter alone. Both come before a same-named button
+    // elsewhere in the console.
+    (inChecklist
+      ? usable(
+          [...(record.exact ? app.querySelectorAll(record.exact) : [])].find(copy =>
+            copy.closest(".gc-checklist, .gc-checklist-next")
+          )
+        ) ||
+        usable(
+          app.querySelector('.gc-checklist li[aria-current="step"] button, .gc-checklist-next button:not([disabled])')
+        )
+      : null) ||
     (record.exact && usable(app.querySelector(record.exact))) ||
     (record.loose && usable(nearest(app, record))) ||
     app.querySelector(".window-content") ||
-    (record.messageId ? app : null);
+    // A card whose pressed step is gone: its next step, so Space presses that and does not fall through to the page.
+    (record.messageId
+      ? usable(app.querySelector("button[data-roll-control].sc2-primary-action")) ||
+        usable(app.querySelector(".sc2-result-guide .sc2-guide-title")) ||
+        app
+      : null);
   if (!target) return;
   if (!target.matches("button, input, select, textarea, a[href], [tabindex]")) target.tabIndex = -1;
-  target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  settleChatScroll(target, { block: "nearest", inline: "nearest" });
   target.focus({ preventScroll: true });
 }
 
@@ -248,6 +278,9 @@ export function installFocusReturn(doc = globalThis.document) {
       const control = event.target?.closest?.("button, [role='button'], a[data-action]");
       if (control && destructive(control)) pressedDestructive = { element: control, at: Date.now() };
       if (!control || inDialog(control)) return;
+      // A press made for the user by a key or by the GC Console ("Card: next step" clicks the card's button) is not
+      // where the user is: the focus goes back to what they pressed, and the sidebar stays on their tab.
+      if (event.isTrusted === false && control.closest?.("[data-message-id]")) return;
       const record = describe(control);
       if (record) {
         lastOutside = record;
@@ -268,6 +301,20 @@ export function installFocusReturn(doc = globalThis.document) {
   });
   Hooks.on("renderChatMessageHTML", afterRedraw);
   Hooks.on("updateCombat", afterRedraw);
+  // A sheet opened from a control (an item's name on a row, a setup step) hands the focus back to it when it closes.
+  const isDialog = app => !!app?.element?.matches?.(".dialog, dialog") || opened.has(app);
+  const openers = new WeakMap();
+  Hooks.on("renderApplicationV2", (app, element, context, options) => {
+    if (!options?.isFirstRender || isDialog(app) || openers.has(app)) return;
+    if (!pressed || Date.now() - pressed.at > 1500 || pressed.record.messageId) return;
+    openers.set(app, pressed.record);
+  });
+  Hooks.on("closeApplicationV2", app => {
+    const record = openers.get(app);
+    if (!record) return;
+    openers.delete(app);
+    laterUnlessMoved(doc, () => restore(record, doc), [16, 150]);
+  });
   Hooks.on("renderDialogV2", (app, element, context, options) => {
     // A dialog that opens a while after a turn control was last touched was opened by something else (a card, a
     // player's request): the focus does not go back to the turn control when it closes.
@@ -283,7 +330,56 @@ export function installFocusReturn(doc = globalThis.document) {
       app._sc2Opener = lastOutside.element;
     }
   });
+  // A roll dialog that posts a card hands the keyboard to that card's marked step: the next Space or Enter carries the
+  // roll on, and never presses an older card the focus had rested on. The card is often made before the dialog has
+  // closed, so the press that sends the dialog starts the wait; any other click or key is the user moving on.
+  let rollSentAt = 0,
+    followCard = null;
+  const sends = event => {
+    const dialog = event.target?.closest?.(".application.dialog, dialog");
+    if (!dialog?.querySelector?.(".spycraft2-roll-options")) return false;
+    return event.type === "keydown"
+      ? (event.key === "Enter" && !event.target.matches?.("textarea, button:not([data-action='ok'])")) ||
+          // Space on the dialog's own button sends it too.
+          (event.key === " " && !!event.target.matches?.('[data-action="ok"]'))
+      : !!event.target.closest?.('[data-action="ok"]');
+  };
+  const note = event => {
+    followCard = null;
+    rollSentAt = sends(event) ? Date.now() : 0;
+  };
+  doc.addEventListener("pointerdown", note, true);
+  doc.addEventListener("keydown", note, true);
+  Hooks.on("createChatMessage", (message, options, userId) => {
+    if (userId !== globalThis.game?.user?.id || Date.now() - rollSentAt > 3000) return;
+    rollSentAt = 0;
+    followCard = message.id;
+  });
+  Hooks.on("renderChatMessageHTML", message => {
+    if (!followCard || message.id !== followCard) return;
+    let looks = 0;
+    const look = () => {
+      if (followCard !== message.id) return;
+      // The dialog is still closing: the card waits for it, for a few seconds at most.
+      if (doc.querySelector(".application.dialog .spycraft2-roll-options") && ++looks < 20)
+        return void setTimeout(look, 150);
+      // One look only: a later redraw of the card never moves the focus.
+      followCard = null;
+      const card = [...doc.querySelectorAll(`[data-message-id="${CSS.escape(message.id)}"]`)].find(copy =>
+        copy.closest("#chat-log, .chat-log")
+      );
+      const step = card?.querySelector("button[data-roll-control].sc2-primary-action:not([disabled])");
+      // Only a step in view takes the focus: a closed or switched sidebar is left as it is.
+      if (!step || !(step.checkVisibility?.() ?? true) || inDialog(doc.activeElement)) return;
+      settleChatScroll(step, { block: "nearest", inline: "nearest" });
+      step.focus({ preventScroll: true });
+    };
+    setTimeout(look, 200);
+  });
   Hooks.on("closeDialogV2", app => {
+    // A roll that takes its time (dice shown first, a second question) still has its card followed: the wait runs
+    // on from the dialog's close.
+    if (rollSentAt && app?.element?.querySelector?.(".spycraft2-roll-options")) rollSentAt = Date.now();
     const record = opened.get(app);
     opened.delete(app);
     // After the dialog's own close work and any redraw it set off.

@@ -49,6 +49,7 @@ Keep rule changes small. A guide that changes every week is not a guide.
 
 Copy into the PR description for any UI change. The full checklist is in section 11.
 
+- [ ] Resolves through tokens, the map and chat cards where possible, rather than adding sheet, console or dialog controls (principle 5).
 - [ ] One primary action per region; every other button is secondary or quiet.
 - [ ] Terms from the glossary (4.2); no banned variants; strings are whole sentences with placeholders.
 - [ ] Colours, sizes and spacing come from `styles/tokens.css`; no new literals.
@@ -68,10 +69,11 @@ Ranked. When two conflict, the higher one wins.
 2. **The GC has the final say.** Automation proposes and the GC disposes. Every automatic result can be overridden or undone by the GC, on the surface where it appeared. Players may be blocked by hard resource rules; the GC is only warned.
 3. **Safe to click.** In play mode, a click either rolls, opens a dialog with Cancel, or does something the card can undo. Nothing silently spends a scarce resource or overwrites a stored number.
 4. **Show only what applies.** A control for something the character cannot do is not rendered. A control the character has but cannot use right now is shown disabled with the reason. Rare tools sit behind a named disclosure.
-5. **One way to do a thing.** One component per job, one name per concept, one place for each action. If two buttons do nearly the same thing, merge them.
-6. **Plain words, exact terms.** Use the game's own term for a game concept (Defense, vitality, threat range) and plain English for everything else. Never use developer vocabulary in player-facing text.
-7. **Numbers first, prose last.** Rollable figures and current state are values in tiles and tracks. Explanations live in tooltips, disclosures and docs.
-8. **Same thing, same look, same place.** A number that rolls looks like it rolls; one that does not, does not. Untrained, spent, over budget and GC-only each have one style everywhere.
+5. **Resolve on the map and in chat.** Where possible, resolve play through tokens on the scene (targeting, dragging, clicking highlighted squares) and through chat cards rather than adding buttons on the character sheet or the GC Console, or dialogs that ask for what the map already knows. Keep sheets for reading state and starting a character's own actions, and the GC Console for session, combat-order and table oversight.
+6. **One way to do a thing.** One component per job, one name per concept, one place for each action. If two buttons do nearly the same thing, merge them.
+7. **Plain words, exact terms.** Use the game's own term for a game concept (Defense, vitality, threat range) and plain English for everything else. Never use developer vocabulary in player-facing text.
+8. **Numbers first, prose last.** Rollable figures and current state are values in tiles and tracks. Explanations live in tooltips, disclosures and docs.
+9. **Same thing, same look, same place.** A number that rolls looks like it rolls; one that does not, does not. Untrained, spent, over budget and GC-only each have one style everywhere.
 
 ---
 
@@ -333,7 +335,7 @@ Every derived value has a breakdown tooltip that sums to the value. A button tha
 ### 6.3 Tabs and the rail
 
 - Tabs are captions with the active one filled `--sc2-bar` (`components.css:194-204`). Sentence case. The tablist is one Tab stop; arrow keys move between tabs; Tab moves into the panel.
-- The agent rail is visible on every tab and holds the glance tier (7.1). It never scrolls in Play at 1280×720.
+- The agent rail is visible on every tab and holds the glance tier (7.1). It never scrolls in Play at 1280×720 in its usual state. When a stress or subdual bar makes it taller than the sheet, the part above the action dice scrolls by itself (`.rail-scroll`), so the action dice block (with Boost Defense) keeps its place at the rail's foot and covers nothing.
 
 ### 6.4 Lists and rows
 
@@ -398,9 +400,9 @@ An empty list says what goes there and offers the one button that fills it: "No 
 1. Name, code name, active cover identity chip.
 2. Conditions as stamps.
 3. Vitality and wounds meters with band word; stress and subdual when non-zero.
-4. Defense with the flat-footed figure written out beneath it (`flatFootedDefense()`, `.rail-defense-note`) and DR; Initiative; Speed; the three saves. The Defense tile opens the incoming-attack check.
+4. Defense with the flat-footed figure written out beneath it (`flatFootedDefense()`, `.rail-defense-note`) and DR; Initiative; Speed; the three saves. The Defense tile opens the incoming-attack check. At the compact Play width the tiles stay three across (Defense, Initiative, Speed, then the three saves in one row) and the flat-footed and DR notes follow the saves.
 5. Action dice: count (read-only, with a pencil), die type, pips; the one common spend (Boost Defense, disabled with its reason or showing that it is active, from `defenseBoostState()`). Roll action die, Heal and Refresh sit under "More".
-6. A single "Setup: N left" chip if setup is unfinished (opens Edit). The checklist itself is Edit only.
+6. A single "Setup: N left" chip if setup is unfinished (opens Edit). The checklist itself is Edit only. In Play the chip scrolls with the upper rail, above the action dice.
 
 **Play tab (act tier, `templates/actor/play/dashboard.hbs`):** round tracker with half-action pips → a "Your turn" strip (Attack with the readied weapon, Skill…, Total Defense, End turn) → attributes → weapons → trained and pinned skills → abilities in play (6.5) → active effects (one chip per running effect, from `activeEffectLines()`; expiry and an End button where the effect has them) → combat tools (disclosures) → reference (closed) → "What the system does for you" (closed). The strip's Attack uses the first equipped weapon, or the only one carried.
 
@@ -454,8 +456,8 @@ This holds for attributes, saves, skills, attacks, damage, initiative and knowle
 6. "What the system does for you" disclosure, last and collapsed (`installResolutionGuide(root, kind, { append: true })` in `module/apps/resolution-guide.mjs`).
 7. Footer: one primary that names the result ("Roll attack: Beretta 92"), and Cancel. Enter submits; Esc cancels.
 
-- Dropdown options are names; mechanics for the selected option appear as one line under the select. Put the detail on the option as `data-detail`; `module/apps/skill-dialog-ux.mjs` shows it in `.sc2-check-detail`.
-- A box that would only say the GC agreed, or that the step is legal now, is not shown. Mark it `data-sc2-agreed` (`agreed: true` in a dialog-kit field): it stays in the form ticked, and when the action goes ahead its own chat card carries the agreement (flag `agreedAtTable`). A step shown on a card already in the chat (a Defense sent to an attack card, a critical activated on it) logs nothing more. Only an action with no card at all logs one line saying what was done, by whom and for which character (`module/apps/table-agreements.mjs`). The agreement wording is not shown on the card: the table settled it aloud. A box whose value changes the result stays a visible control.
+- Dropdown options are names; mechanics for the selected option appear as one line under the select. Put the detail on the option as `data-detail`; `wireSelectDetails` in `module/apps/dialog-theme.mjs` (and `module/apps/skill-dialog-ux.mjs` for skill checks) shows it in `.sc2-check-detail`.
+- A box that would only say the GC agreed, or that the step is legal now, does not exist: the rule trusts the table, and the action's own chat card is the record. A box whose value changes the result stays a visible control, marked `data-sc2-choice` (`choice: true` in the dialog kit) so a trusted table never ticks it for the player. A style lint fails on `data-sc2-agreed` or an `agreed:` dialog field (#232).
 - What the action cannot go ahead without is marked as such. A tick box it needs (rapid communication and a minute for a Request, the half action a stance takes) is marked `data-sc2-required` (`required: true` in a dialog-kit field, or a rule such as `"kind=request"` when one option needs it): it opens ticked and says "(required)". A text box, number or list it needs carries `required` (or `data-sc2-required-when="choice=on"` while an option needs it): it is outlined and its caption says "(required)" (`module/apps/required-fields.mjs`).
 - A dialog never closes on an entry it would refuse. A missing required entry, or a reason from the dialog's `validate`, holds it open with the reason above the buttons and the choices kept (`holdUntilValid` in `module/apps/hold-until-valid.mjs`).
 - Every dialog that asks for something has Cancel beside its main button, doing what the corner cross does. A dialog opened without one gets it from `addCancelButton` in `module/apps/dialog-theme.mjs`; a dialog that only tells keeps its single button.
@@ -528,7 +530,7 @@ A PR that pushes one of these over budget explains why.
 
 - **Prep | Play switch** at the top. Play hides mission editing and keeps one summary line (TL, Caliber, XP so far); Prep shows the mission, objectives, antagonists, complications and campaign qualities.
 - **Status strip** (`gc-now`): Scene, GC dice, Round, and "Pending N" (player requests + unresolved attack cards + open threats and errors), which jumps to the oldest. Add the team's action dice. Time already shows on the clock badge.
-- **During a combat, Combat comes first**, directly under the strip (`templates/apps/gc-console-combat.hbs`, rendered at the top while a combat exists and in its usual place otherwise; the views, the first-session note and the search follow it, and "What the system does for you" moves to the end). A running fight opens with the **turn bar** (Next turn, Previous turn, Spend GC dice), sticky at the top of the console, so Next turn never moves. Then the acting combatant: Defense, half actions left, health and conditions as one compact block, one button per weapon ("Attack +5 · 2d6", Shift-click semantics against the T-target), "Card: next step" (it reads "Card: apply damage to {target}" while that combatant's newest card is damage not yet applied), Delay and Ready, and the bookkeeping (Spend, Give back, Damage save) under "Turn actions". Alt+1 and Alt+2 press the first two weapon buttons on a standing NPC's turn. Every acting button carries `data-combatant` and does nothing, with a notice, once the turn has moved. The order is a name and Count list; a row press selects and pans to the token, a double press (or the acting name) opens the sheet, and hovering a row lights its token. Before the fight: the Initiative rolls first, then the list, then Begin combat on its own row, which says how many have not rolled; Add selected tokens and Combat references beside each other, and End combat in a closed "Fight tools". With no fight, Combat stays open in Play and offers "Start a fight with the selected tokens". During a fight, End combat sits under the order in danger style.
+- **During a combat, Combat comes first**, directly under the strip and the one-row view switch (`templates/apps/gc-console-combat.hbs`, rendered at the top while a combat exists and in its usual place otherwise; the view switch stays above it so Prep and Wrap-up are never below a long fight, the first-session note and the search follow it, and "What the system does for you" moves to the end). A running fight opens with the **turn bar** (Next turn, Previous turn, Spend GC dice), sticky at the top of the console, so Next turn never moves. Then the acting combatant: Defense, half actions left, health and conditions as one compact block, one button per weapon ("Attack +5 · 2d6", Shift-click semantics against the T-target), "Card: next step" (it reads "Card: apply damage to {target}" while that combatant's newest card is damage not yet applied), Delay and Ready, and the bookkeeping (Spend, Give back, Damage save) under "Turn actions". Alt+1 and Alt+2 press the first two weapon buttons on a standing NPC's turn. Every acting button carries `data-combatant` and does nothing, with a notice, once the turn has moved. The order is a name and Count list; a row press selects and pans to the token, a double press (or the acting name) opens the sheet, and hovering a row lights its token. Before the fight: the Initiative rolls first, then the list, then Begin combat on its own row, which says how many have not rolled; Add selected tokens and Combat references beside each other, and End combat in a closed "Fight tools". With no fight, Combat stays open in Play and offers "Start a fight with the selected tokens". During a fight, End combat sits under the order in danger style.
 - **One primary per view and state**, chosen by `primaryAction()` in `module/apps/gc/console-view.mjs`: the first-session step, else Start/Edit mission in Prep; before a fight Roll NPC Initiative while an NPC has no Count, else Begin combat (a disabled button is never the primary); Next turn during one; Begin session, else Spend dice, in Play; End mission, else XP report, in Wrap-up. Section "Add" buttons are secondary and name their object.
 - Alt+G opens the console as a window by default, so the chat log stays in the sidebar (client setting "GC Console in its own window"); the sidebar tab sits after Combat.
 - Rare tools (Recalculate TL, Clear record, exposure infractions) sit under "More mission tools".
@@ -570,7 +572,7 @@ When the system cannot work something out (range not measured, quality not autom
 A "The GC confirms…" checkbox is a click in the middle of play.
 
 - **Target:** replace each with a pre-filled control whose label is the effect ("Flanking +2"), a tooltip with the condition and page, inference from the canvas where possible, and a GC override on the card afterwards.
-- **Now:** a box that only says the GC agreed or that the step is legal is not shown. It stays in the form ticked (`data-sc2-agreed`), and the action's own chat card is the record. An action that posts no card logs one line when it goes ahead, so the session keeps a record of what was done (`module/apps/table-agreements.mjs`). A record from the GC's own tools, or for a secret check, is whispered to the GC.
+- **Now:** a box that only says the GC agreed or that the step is legal is gone, and the rule no longer asks for it (#232). The action's own chat card is the record. A box whose value changes the result (a purely mental check, the same grapple) is a visible choice.
 - **Player declarations** ("I spend one half action…") remain. When the user is the GC they arrive pre-ticked with one line saying so; _Trust the table_ does the same for players.
 - A confirmation is justified only when the step cannot be undone (spending another player's dice, ending a mission, deleting a record).
 
@@ -653,7 +655,7 @@ What stays in this section is what a contributor needs while working: what alrea
 - The `?` captions on vitality, wounds and action dice (`agent-rail.hbs`).
 - The attack dialog's quick/advanced split with a "N set" counter, `briefOption`, and remembered choices with Reset.
 - One-click Resolve with a hit/miss preview; NPC quick resolve against the T-target; the cover selector in Resolve (`damage-application.mjs:208`).
-- GC boost and Activate threat (GC dice) on NPC cards, paid from the GC dice.
+- GC boost and Activate threat… (GC dice) on NPC cards, paid from the GC dice.
 - Reach: block the player, ask the GC — the model for 8.3.
 - "Begin combat" warning with "Roll for NPCs and remind players" as the default (`module/apps/gc/combat.mjs:96-102`) — the model for 4.6 and 6.1.
 - _Trust the table_ marking what it ticked, and the same note for a GC (`trustConfirmations` in `dialog-theme.mjs`).
@@ -704,7 +706,7 @@ PR 63 fixed 82 items. The shared pieces it added, to reuse instead of rebuilding
 | A per-kind minimum sheet width                 | `MIN_WIDTHS` in `module/sheets/sheet-placement.mjs`                                         |
 | GC confirmations ticked for the GC             | `trustConfirmations()` in `module/apps/dialog-theme.mjs`                                    |
 | "What the system does for you" in a dialog     | `installResolutionGuide()` in `module/apps/resolution-guide.mjs`                            |
-| Detail line under a select                     | `data-detail` on the option; `.sc2-check-detail` in `module/apps/skill-dialog-ux.mjs`       |
+| Detail line under a select                     | `data-detail` on the option; `.sc2-check-detail` in `module/apps/dialog-theme.mjs`         |
 | A keyboard shortcut                            | the table in `module/apps/keybindings.mjs`                                                  |
 | Label and value pairs in the console           | `.gc-facts` in `styles/gc-console.css`                                                      |
 
@@ -721,6 +723,7 @@ Two constraints met along the way, for whoever continues:
 
 **Structure**
 
+- [ ] Resolves through tokens, the map and chat cards where possible instead of adding sheet, console or dialog buttons (principle 5).
 - [ ] Glance / act / look-up tiers respected; rare tools behind a named disclosure.
 - [ ] One primary per region; primary is the next step and names its object.
 - [ ] Controls the character lacks are not rendered; controls not legal now are disabled with a reason.
@@ -761,7 +764,7 @@ These do not need the rulebook, so they run in CI with `npm test`, in `tools/tes
 | Fragment keys            | No value starts with `)`, `·`, `—`, `,`, `/` or ends with `(`, `·`, `—`                                                                                                                                                    | L9           |
 | Internal vocabulary      | Values must not contain `receipt`, `recorded`, `actual`, `RAW`, `npm`, `flags must`                                                                                                                                        | L10, L13     |
 | First person             | Warn on values starting `I ` or containing `I am` unless the key is whitelisted as a player declaration                                                                                                                    | L11          |
-| Hint length              | Warn on any value over 160 characters whose key ends `Hint` or which feeds `data-tooltip`                                                                                                                                  | L12          |
+| String length | No user-facing string over 160 characters (hard since B-158) | L12          |
 | Ranges                   | No `\d+-\d+` between digits in templates or `loc` strings; use the en dash                                                                                                                                                 | A16, C2      |
 | Templates: anchors       | No `<a [^>]*data-action` in `templates/`                                                                                                                                                                                   | (keeps 0)    |
 | Templates: title         | No `title="` on elements in `templates/` (partial parameters excepted)                                                                                                                                                     | N12, G12     |

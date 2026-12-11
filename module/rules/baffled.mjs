@@ -1,6 +1,7 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Incoming Baffled events, distinct from reviewing the current condition (p.340). */
 export function baffledSourceSnapshot(actor) {
   const own = [...(actor.effects ?? [])],
@@ -30,7 +31,7 @@ export function getBaffledReview(actor) {
       ? stored
       : (local ?? stored ?? {});
 }
-export function baffledApplicationPlan(current, expected, { id, source, confirmed }, history = {}, at = 0) {
+export function baffledApplicationPlan(current, expected, { id, source }, history = {}, at = 0) {
   if (
     typeof id !== "string" ||
     !/^[A-Za-z0-9_-]{1,80}$/.test(id) ||
@@ -38,22 +39,22 @@ export function baffledApplicationPlan(current, expected, { id, source, confirme
     typeof source !== "string" ||
     !source.trim() ||
     source.length > 500 ||
-    confirmed !== true ||
     !Number.isFinite(at)
   )
-    throw new Error(loc`Confirm a new Baffled event with its unique reference and source.`);
+    throw new Refusal(loc`Enter a new Baffled event with its unique reference and source.`);
   const previous = Object.hasOwn(history, id) ? history[id] : null;
   if (previous) {
-    if (previous.source !== source.trim()) throw new Error(loc`This Baffled reference already records another source.`);
+    if (previous.source !== source.trim())
+      throw new Refusal(loc`This Baffled reference already records another source.`);
     return { duplicate: true, record: previous };
   }
   if (!same(current, expected))
-    throw new Error(loc`Baffled sources changed. Review the current state before applying a new event.`);
+    throw new Refusal(loc`Baffled sources changed. Review the current state before applying a new event.`);
   if (
     (current.baffled && !current.sources.some(s => s.statuses.includes("baffled"))) ||
     (current.incompetent && !current.sources.some(s => s.statuses.includes("incompetent")))
   )
-    throw new Error(loc`Review the missing condition source before applying Baffled.`);
+    throw new Refusal(loc`Review the missing condition source before applying Baffled.`);
   return {
     duplicate: false,
     record: {

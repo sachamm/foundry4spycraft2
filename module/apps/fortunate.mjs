@@ -17,7 +17,7 @@ export async function grantFortunate(actor, options = {}) {
         fields: [
           {
             note: raw(
-              loc`${foundry.utils.escapeHTML(characterName(actor))} takes 1 bonus d4 action die as a free action; it expires at the end of the scene if unspent. The GC also gains 1 d4 action die, or hands it to an opponent of their choosing (p.189).`
+              loc`${foundry.utils.escapeHTML(characterName(actor))} takes 1 bonus d4 action die as a free action, lost at the scene's end if unspent. The GC also gains 1 d4 die, or gives it to a foe of their choice (p.189).`
             )
           },
           raw(

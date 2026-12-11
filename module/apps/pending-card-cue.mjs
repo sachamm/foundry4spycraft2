@@ -68,6 +68,9 @@ export function pendingCardNotice(message, html, { user, shown = false, isFresh 
   const check = message.flags?.spycraft2;
   if (check?.checkKind === "damage" && appliedDamageEntries(check).length > 0) return null;
   const button = [...(html?.querySelectorAll?.(SELECTOR) ?? [])].find(candidate => !candidate.disabled);
+  // Closing a card whose work is done is housekeeping, not a step that waits on anyone.
+  const open = [...(html?.querySelectorAll?.("button[data-roll-control]") ?? [])].filter(other => !other.disabled);
+  if (button?.dataset?.rollControl === "finishControl" && !check?.damageSave && open.length === 1) return null;
   // A label that already ends in an ellipsis or a stop is not given a second one by the sentence around it.
   const label = stepLabel(button?.textContent);
   if (!label || announced.has(`${message.id}:${label}`)) return null;

@@ -2,6 +2,7 @@ import { combatStanceState } from "./combat-stance.mjs";
 import { weaponUnavailable } from "./gear.mjs";
 import { meleeFamilyProficiency } from "./readied-weapons.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /**
  * Knife Basics, p.179.
  *
@@ -46,7 +47,7 @@ export function knifeBasicsPlan(system, items = []) {
     knives,
     notes: active
       ? [
-          loc`Knife Basics: drawing a knife is a free action and any knife you carry counts as readied (p.179). This does not spend Quick Draw uses and does not place the knife in a hand; attacking still requires a free hand.`
+          loc`Knife Basics: drawing a knife is free and a carried knife counts as readied (p.179). No Quick Draw use and no knife put in hand; attacking needs a free hand.`
         ]
       : []
   };
@@ -67,9 +68,9 @@ export function circlingDefensePlan({
   if (!attackerSystem) return { active: false, dodgeReduction: 0 };
   // Shifting Stance (Kicking Basics, p.186): the same halving against the attacker's unarmed attacks.
   if (combatStanceState(attackerSystem)?.key === "shifting") {
-    if (ranged) throw Error(loc`Shifting Stance applies only to the attacker’s unarmed attacks.`);
+    if (ranged) throw new Refusal(loc`Shifting Stance applies only to the attacker’s unarmed attacks.`);
     if (!Number.isFinite(dodgeBonus))
-      throw Error(loc`Prepare the target’s dodge bonus to Defense before applying Shifting Stance.`);
+      throw new Refusal(loc`Prepare the target’s dodge bonus to Defense before applying Shifting Stance.`);
     const original = Math.max(0, dodgeBonus),
       retained = unarmedConfirmed === true ? Math.ceil(original / 2) : original;
     return {
@@ -84,14 +85,14 @@ export function circlingDefensePlan({
     };
   }
   if (typeof ranged !== "boolean" || typeof unoccupiedAdjacentConfirmed !== "boolean")
-    throw Error(
+    throw new Refusal(
       loc`Declare whether this is a ranged attack and whether a square adjacent to the Circling Stance attacker is unoccupied.`
     );
   if (combatStanceState(attackerSystem)?.key !== "circling")
-    throw Error(loc`The selected attacker is not in Circling Stance.`);
-  if (ranged) throw Error(loc`Circling Stance applies only to the attacker’s melee attacks.`);
+    throw new Refusal(loc`The selected attacker is not in Circling Stance.`);
+  if (ranged) throw new Refusal(loc`Circling Stance applies only to the attacker’s melee attacks.`);
   if (!Number.isFinite(dodgeBonus))
-    throw Error(loc`Prepare the target’s dodge bonus to Defense before applying Circling Stance.`);
+    throw new Refusal(loc`Prepare the target’s dodge bonus to Defense before applying Circling Stance.`);
   if (!unoccupiedAdjacentConfirmed || dodgeBonus <= 0)
     return {
       version: 1,

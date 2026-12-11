@@ -12,6 +12,7 @@
  */
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const HORDE_SUPREMACY_DAMAGE = 2;
 
@@ -34,10 +35,10 @@ rollPipeline.register({
         at: 48,
         html:
           (feats.includes("Horde Supremacy")
-            ? `<label><input type="checkbox" name="hordeSupremacy" /> ${loc`Horde Supremacy: attack within CQB Range with a GC-confirmed 2-to-1 advantage (+2 morale damage; an opponent in sight gains only half of any Initiative Count increase)`}</label>`
+            ? `<label><input type="checkbox" name="hordeSupremacy" /> ${loc`Horde Supremacy: attack in CQB Range with a GC-confirmed 2-to-1 edge (+2 morale damage; a foe in sight gains only half of any Initiative Count rise)`}</label>`
             : "") +
           (feats.includes("Tac-Squad Supremacy")
-            ? `<p>${loc`Tac-Squad Supremacy: with a 2-to-1 advantage, opponents within your CQB Range and sight count as flanked; tick the flanking declaration when that applies (p.175).`}</p>`
+            ? `<p>${loc`Tac-Squad Supremacy: with a 2-to-1 edge, foes in your CQB Range and sight count as flanked; tick the flanking box when it applies (p.175).`}</p>`
             : "")
       }
     ];
@@ -46,15 +47,12 @@ rollPipeline.register({
 });
 
 /** Fire-Team Supremacy, p.174: once per round, 1 final attack as a free action with a 2-to-1 advantage. */
-export function fireTeamSupremacyPlan(system, combat, { advantageConfirmed = false, confirmed = false } = {}) {
+export function fireTeamSupremacyPlan(system, combat) {
   if (!system?.activeFeatNames?.includes("Fire-Team Supremacy"))
-    throw new Error(loc`Fire-Team Supremacy has not been earned.`);
-  if (!combat?.started || typeof combat.id !== "string") throw new Error(loc`Use this in a started combat.`);
-  if (advantageConfirmed !== true)
-    throw new Error(loc`The GC must confirm your side has a 2-to-1 or greater advantage.`);
-  if (confirmed !== true) throw new Error(loc`Confirm this final attack is legal now.`);
+    throw new Refusal(loc`Fire-Team Supremacy has not been earned.`);
+  if (!combat?.started || typeof combat.id !== "string") throw new Refusal(loc`Use this in a started combat.`);
   if (system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
-    throw new Error(loc`This character cannot take the final attack.`);
+    throw new Refusal(loc`This character cannot take the final attack.`);
   return {
     source: "fireTeamSupremacy",
     combatId: combat.id,

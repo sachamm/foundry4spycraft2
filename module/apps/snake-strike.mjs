@@ -11,10 +11,13 @@ export async function declareSnakeStrike(actor, options = {}) {
     targets = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid),
     weapons = actor.items.filter(i => i.type === "weapon");
   let input = options;
-  if (!Object.hasOwn(input, "feintWonConfirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     input = await formDialog({
       title: loc`Snake Strike`,
-      intro: loc`Once per opponent per combat, as a free action: draw a weapon you have not used this combat and Feint. If the Feint succeeds, your next hit on that opponent with the drawn weapon this round adds 1 sneak attack die (p.183). Roll the Feint first, then record it here.`,
+      intro:
+        loc`Once per foe per combat, free: draw a weapon unused this combat and Feint. On success your next hit on that foe with it this round adds 1 sneak die (p.183).` +
+        " " +
+        loc`Roll the Feint first.`,
       fields: [
         {
           select: "targetUuid",
@@ -25,8 +28,7 @@ export async function declareSnakeStrike(actor, options = {}) {
           select: "weaponId",
           label: loc`Weapon drawn`,
           optionsHtml: raw(weapons.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join(""))
-        },
-        { check: "feintWonConfirmed", agreed: true, label: loc`The GC confirms the Feint succeeded` }
+        }
       ]
     });
     if (!input) return null;
@@ -40,7 +42,6 @@ export async function declareSnakeStrike(actor, options = {}) {
       targetUuid: target.uuid,
       weaponId: weapon.id,
       weaponUuid: weapon.uuid,
-      feintWonConfirmed: input.feintWonConfirmed === true,
       posted: [...(game.messages ?? [])].map(m => m.flags?.spycraft2).filter(Boolean)
     }),
     id: foundry.utils.randomID()

@@ -6,6 +6,7 @@ import { DISARM_SIZES } from "./disarm.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** p.354; user-confirmed ruling: borrow only Maneuver's skill/attribute, not its named-check benefits. */
 export const CONVEYANCE_BULL_RUSH_PROFILES = {
   acrobatics: {
@@ -78,10 +79,6 @@ export function conveyanceBullRushPlan(
     conveyanceBullRushTargetThreatening = false,
     conveyanceBullRushOtherThreatAdjacency = false,
     conveyanceBullRushPassesOtherThreat = false,
-    conveyanceBullRushControlConfirmed = false,
-    conveyanceBullRushStatsConfirmed = false,
-    conveyanceBullRushRouteConfirmed = false,
-    conveyanceBullRushContactConfirmed = false,
     conveyanceBullRushFullActionConfirmed = false,
     conveyanceBullRushCombat = null
   } = {}
@@ -102,13 +99,7 @@ export function conveyanceBullRushPlan(
   if (
     !named(conveyanceBullRushName) ||
     !named(conveyanceBullRushTargetName) ||
-    ![
-      conveyanceBullRushControlConfirmed,
-      conveyanceBullRushStatsConfirmed,
-      conveyanceBullRushRouteConfirmed,
-      conveyanceBullRushContactConfirmed,
-      conveyanceBullRushFullActionConfirmed
-    ].every(v => v === true) ||
+    conveyanceBullRushFullActionConfirmed !== true ||
     ![
       conveyanceBullRushTargetThreatening,
       conveyanceBullRushOtherThreatAdjacency,
@@ -116,9 +107,7 @@ export function conveyanceBullRushPlan(
       purelyMentalConfirmed
     ].every(v => typeof v === "boolean")
   )
-    return reject(
-      loc`The GC must confirm this conveyance/mount, appropriate controlling skill/focus, current Sizes/action allowance, direct legal route/contact and available full action.`
-    );
+    return reject(loc`Name the conveyance or mount and the target, and confirm the full action is available.`);
   if (conveyanceBullRushOtherThreatAdjacency || conveyanceBullRushPassesOtherThreat)
     return reject(
       loc`Other threatening opponents stop this Bull Rush; the chosen-target exception does not waive their movement restrictions.`
@@ -142,7 +131,7 @@ export function conveyanceBullRushPlan(
     conveyanceBullRushDistanceFeet > conveyanceBullRushAllowanceFeet
   )
     return reject(
-      loc`Enter the GC-confirmed current full-action conveyance movement allowance and a positive counted direct distance within it, in feet. Do not substitute the operator’s foot Speed.`
+      loc`Enter the conveyance's full-action movement allowance and a positive straight distance within it, in feet; not the operator's foot Speed.`
     );
   const blocked =
     restraintActionBlock(system) ||
@@ -185,8 +174,8 @@ export function conveyanceBullRushPlan(
     sizeBonus,
     notes: [
       loc`Bull Rush with ${evidence.conveyanceName}: ${key.toUpperCase()}(${profile.ability.toUpperCase()}), full action; ${evidence.distanceFeet}/${evidence.allowanceFeet} GC-confirmed counted ft.; rushing Size ${evidence.conveyanceSize}, target ${evidence.targetSize}, Size bonus +${sizeBonus} (p.354).`,
-      loc`Only the controlling skill and attribute are borrowed. Armor Check Penalty has no effect; Maneuver-only bonuses, synergies, tags, taking permissions and free-action benefits do not apply. Generic applicable skill/focus benefits still apply.`,
-      loc`The GC supplies current conveyance facts and resolves movement, opposed outcome, pushing, obstructions, damage and other consequences. This does not model vehicle statistics or move a token.`
+      loc`Only the controlling skill and attribute are borrowed: no Armor Check Penalty, Maneuver-only bonuses, synergies, tags or free actions. General benefits apply.`,
+      loc`The GC gives the conveyance's current facts and settles movement, the opposed result, pushes, obstacles and damage. Vehicles aren't modelled; tokens don't move.`
     ]
   };
 }
@@ -213,10 +202,6 @@ export function validateConveyanceBullRushProof(
       conveyanceBullRushTargetThreatening: proof.targetThreatening,
       conveyanceBullRushOtherThreatAdjacency: proof.otherThreatAdjacency,
       conveyanceBullRushPassesOtherThreat: proof.passesOtherThreat,
-      conveyanceBullRushControlConfirmed: proof.controlConfirmed,
-      conveyanceBullRushStatsConfirmed: proof.statsConfirmed,
-      conveyanceBullRushRouteConfirmed: proof.routeConfirmed,
-      conveyanceBullRushContactConfirmed: proof.contactConfirmed,
       conveyanceBullRushFullActionConfirmed: proof.fullActionConfirmed,
       conveyanceBullRushCombat: combat
     }
@@ -228,9 +213,9 @@ export function validateConveyanceBullRushProof(
       attributeSubstitution.ability === "int" &&
       (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : base))
-    throw Error(loc`The conveyance Bull Rush attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The conveyance Bull Rush attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The conveyance Bull Rush declaration, operator condition or Initiative Count changed before posting.`
     );
 }
@@ -276,10 +261,6 @@ rollPipeline.register({
       conveyanceBullRushTargetThreatening = false,
       conveyanceBullRushOtherThreatAdjacency = false,
       conveyanceBullRushPassesOtherThreat = false,
-      conveyanceBullRushControlConfirmed = false,
-      conveyanceBullRushStatsConfirmed = false,
-      conveyanceBullRushRouteConfirmed = false,
-      conveyanceBullRushContactConfirmed = false,
       conveyanceBullRushFullActionConfirmed = false,
       conveyanceBullRushCombat = null
     } = input;
@@ -296,10 +277,6 @@ rollPipeline.register({
       conveyanceBullRushTargetThreatening,
       conveyanceBullRushOtherThreatAdjacency,
       conveyanceBullRushPassesOtherThreat,
-      conveyanceBullRushControlConfirmed,
-      conveyanceBullRushStatsConfirmed,
-      conveyanceBullRushRouteConfirmed,
-      conveyanceBullRushContactConfirmed,
       conveyanceBullRushFullActionConfirmed,
       conveyanceBullRushCombat
     });

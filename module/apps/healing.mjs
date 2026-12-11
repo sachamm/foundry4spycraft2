@@ -307,7 +307,7 @@ export async function applyFirstAid(message, options = {}) {
     options.patient ??
     (await choosePatient(
       loc`First Aid: patient`,
-      loc`A special character regains 1d4+1 wounds, 1d4+1 subdual damage and vitality equal to career level. A standard character loses half the damage accumulated. Once per patient per scene.`
+      loc`A special character regains 1d4+1 wounds, 1d4+1 subdual and vitality equal to career level; a standard one loses half its damage. Once a patient a scene.`
     ));
   if (!patient) return null;
   if (!patient.isOwner) return relayHealing("firstAid", message, patient);

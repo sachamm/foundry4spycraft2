@@ -4,7 +4,7 @@ import { same } from "../rules/equal.mjs";
 import { countContextFor } from "../documents/actor/count-shifts.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { countNoun, loc } from "../i18n.mjs";
-import { esc } from "../html.mjs";
+import { markup } from "../html.mjs";
 import { shiftCount } from "./dueling.mjs";
 import { withUndo } from "./undo.mjs";
 
@@ -169,7 +169,19 @@ export async function applyElectricalOutcome(actor, message, { undo = true } = {
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
       ...visibility(message),
-      content: `<div class="spycraft2 chat-note"><p>${esc(loc`${characterName(actor)}: Nauseated for ${plan.nauseatedRounds} ${countNoun(plan.nauseatedRounds, loc`round`, loc`rounds`)}.`)} ${esc(plan.context && plan.countLoss ? loc`Initiative Count −${plan.countLoss} queued for the end of its round.` : loc`No tracked combat Count to change.`)}${plan.unconsciousMinutes !== null ? ` ${esc(plan.unconsciousMinutes > 0 ? loc`Electrical knockout: ${plan.unconsciousMinutes} ${countNoun(plan.unconsciousMinutes, loc`minute`, loc`minutes`)}.` : loc`Count reached 0: the GC sets the electrical knockout's duration.`)}` : ""}</p></div>`
+      content: markup`<div class="spycraft2 chat-note"><p>${[
+        loc`${characterName(actor)}: Nauseated for ${plan.nauseatedRounds} ${countNoun(plan.nauseatedRounds, loc`round`, loc`rounds`)}.`,
+        plan.context && plan.countLoss
+          ? loc`Initiative Count −${plan.countLoss} queued for the end of its round.`
+          : loc`No tracked combat Count to change.`,
+        plan.unconsciousMinutes === null
+          ? ""
+          : plan.unconsciousMinutes > 0
+            ? loc`Electrical knockout: ${plan.unconsciousMinutes} ${countNoun(plan.unconsciousMinutes, loc`minute`, loc`minutes`)}.`
+            : loc`Count reached 0: the GC sets the electrical knockout's duration.`
+      ]
+        .filter(Boolean)
+        .join(" ")}</p></div>`
     });
     plan = { ...plan, state: "complete" };
     await queueResources([actor], () => write(actor, id, plan));

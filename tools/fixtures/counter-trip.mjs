@@ -138,8 +138,6 @@ export async function fixture(kind = "success") {
       tripAttackOpponentName: d.name,
       tripAttackOpponentSize: "Medium",
       tripAttackAdjacent: true,
-      tripAttackParticipantsConfirmed: true,
-      tripAttackHalfActionConfirmed: true,
       tripAttackSizeDifference: 0,
       tripAttackCombat: a.mentalLeapCombatContext()
     }).evidence,
@@ -148,7 +146,6 @@ export async function fixture(kind = "success") {
       tripOpponentName: a.name,
       tripOpponentSize: "Medium",
       tripAdjacent: true,
-      tripIncomingConfirmed: true,
       tripSizeDifference: 0,
       tripDefenseCombat: d.mentalLeapCombatContext()
     }).evidence,
@@ -180,7 +177,6 @@ export const request = patch => ({
   immediateConfirmed: true,
   tripAttackSizeDifference: 0,
   tripAttackAdjacent: true,
-  tripAttackParticipantsConfirmed: true,
   ...patch
 });
 export async function finishPair(f, m, { won = true, critical = "" } = {}) {
@@ -193,7 +189,6 @@ export async function finishPair(f, m, { won = true, critical = "" } = {}) {
       tripOpponentName: f.d.name,
       tripOpponentSize: "Medium",
       tripAdjacent: true,
-      tripIncomingConfirmed: true,
       tripSizeDifference: 0,
       tripDefenseCombat: f.a.mentalLeapCombatContext()
     }).evidence,

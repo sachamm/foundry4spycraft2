@@ -24,7 +24,7 @@ import {
   strafeHits
 } from "../module/rules/combat-actions.mjs";
 
-test("opening grapples use recorded PC and NPC Sizes, including large origin labels, and require confirmed adjacency", () => {
+test("opening grapples use recorded PC and NPC Sizes, including large origin labels, and need a valid Size difference", () => {
   const confirmed = { grappleContextConfirmed: true, sizeDifference: 0 };
   assert.throws(
     () => grappleOpeningContext({ size: "Small" }, { size: "Large (1×1)" }, confirmed),
@@ -36,7 +36,6 @@ test("opening grapples use recorded PC and NPC Sizes, including large origin lab
   );
   assert.equal(grappleOpeningContext({ size: "Large (1×1)" }, { size: "Medium" }, confirmed).difference, 1);
   assert.equal(grappleOpeningContext({ size: "Small" }, { size: "Medium" }, confirmed).difference, -1);
-  assert.throws(() => grappleOpeningContext({ size: "Medium" }, { size: "Medium" }), /Confirm adjacency/);
   for (const difference of [undefined, NaN, -1.5, "0", 10])
     assert.throws(
       () => grappleOpeningContext({}, {}, { ...confirmed, sizeDifference: difference }),
@@ -174,7 +173,7 @@ test("Strafe: squares from the shots left, recoil counted twice, error +2, Defen
   const plan = fireActionPlan({ ...auto, attackAction: "other" }, { action: "strafe", squares: 3, shotsRemaining: 30 });
   assert.equal(plan.blocked, false);
   assert.equal(plan.extraRecoil, -3);
-  assert.match(plan.notes[0], /recoil penalty doubled \(-6 in all\)/);
+  assert.match(plan.notes[0], /recoil doubled \(-6 in all\)/);
   assert.equal(plan.error, 2);
   assert.equal(plan.shots, 9);
   assert.match(fireActionPlan(auto, { action: "strafe", squares: 4, shotsRemaining: 9 }).reason, /1 to 3 squares/);

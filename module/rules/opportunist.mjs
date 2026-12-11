@@ -10,25 +10,26 @@ import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const OPPORTUNIST = "Opportunist";
 
 export function opportunistPlan(
   system,
   combat,
-  { triggerConfirmed = false, sightConfirmed = false, immediateConfirmed = false, triggerDescription = "" } = {}
+  { sightConfirmed = false, immediateConfirmed = false, triggerDescription = "" } = {}
 ) {
-  if (!system.activeFeatNames?.includes(OPPORTUNIST)) throw Error(loc`Opportunist has not been earned.`);
-  if (!validOwnCountClock(combat)) throw Error(loc`Use Opportunist in this character’s started combat.`);
+  if (!system.activeFeatNames?.includes(OPPORTUNIST)) throw new Refusal(loc`Opportunist has not been earned.`);
+  if (!validOwnCountClock(combat)) throw new Refusal(loc`Use Opportunist in this character’s started combat.`);
   if (typeof triggerDescription !== "string" || triggerDescription.length > 300)
-    throw Error(loc`Keep the trigger description within 300 characters.`);
-  if ([triggerConfirmed, sightConfirmed, immediateConfirmed].some(v => v !== true))
-    throw Error(
-      loc`The GC must confirm that a second opponent just became stunned or fell below 0 wound points, that you and this opponent can both see them, and that this attack follows at once.`
+    throw new Refusal(loc`Keep the trigger description within 300 characters.`);
+  if ([sightConfirmed, immediateConfirmed].some(v => v !== true))
+    throw new Refusal(
+      loc`Confirm that you and this opponent can both see the stricken opponent and that this attack follows at once.`
     );
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
-    throw Error(block || loc`This character cannot take the final attack.`);
+    throw new Refusal(block || loc`This character cannot take the final attack.`);
   return {
     source: "opportunist",
     combatId: combat.id,
@@ -57,7 +58,7 @@ export function opportunistDamageSource(attack, { actorUuid, weaponUuid, message
     c.superseded ||
     c.weaponUuid !== weaponUuid
   )
-    throw Error(loc`Choose your own resolved Opportunist hit with this weapon.`);
+    throw new Refusal(loc`Choose your own resolved Opportunist hit with this weapon.`);
   const attackUuid = attack.uuid ?? attack.id;
   if (
     !rerollOf &&
@@ -65,7 +66,7 @@ export function opportunistDamageSource(attack, { actorUuid, weaponUuid, message
       m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.opportunistDamage?.attackUuid === attackUuid
     )
   )
-    throw Error(loc`This Opportunist hit already has its damage roll.`);
+    throw new Refusal(loc`This Opportunist hit already has its damage roll.`);
   return { version: 1, attackUuid, halved: true };
 }
 
@@ -74,5 +75,5 @@ export const halvedFormula = formula => `ceil((${formula}) / 2)`;
 
 export const opportunistNote = finalAttack =>
   finalAttack?.source === "opportunist"
-    ? loc`Opportunist: free final attack after another opponent was stunned or dropped below 0 wounds; a hit deals half damage, rounded up. Roll it from this card. One round use logged (p.175).`
+    ? loc`Opportunist: free final attack after another foe was stunned or fell below 0 wounds; a hit deals half damage, round up. Roll it from this card (p.175).`
     : "";

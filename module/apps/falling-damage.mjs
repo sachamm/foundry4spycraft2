@@ -11,7 +11,7 @@ import { setConditionStatus } from "../rules/condition-status.mjs";
 import { postedReceipt } from "../services/message-lookup.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
-import { esc } from "../html.mjs";
+import { esc, markup, markupFragment } from "../html.mjs";
 import { loc } from "../i18n.mjs";
 import { currentFall, fallClock, claimFallLanding, finishFallLanding } from "./falling-time.mjs";
 import { fallingTimeStatus } from "../rules/falling-time.mjs";
@@ -45,29 +45,22 @@ export async function recordUncontrolledFall(actor, options = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record a landing when no Acrobatics/Falling check was made. The character takes the ordinary impact and becomes Sprawled; qualified distance and per-die benefits still apply.`
+            note: loc`Record a landing with no Acrobatics/Falling check: the character takes the normal impact and is Sprawled; distance and per-die benefits still apply.`
           },
           { number: "distanceFeet", label: loc`Fall distance (feet)`, min: 0, step: "any", required: true },
           raw(
             `<label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label>`
           ),
-          { check: "softSurface", label: loc`The landing surface is soft or yielding` },
-          {
-            check: "confirmed",
-            label: loc`The GC confirms this landing and that no Acrobatics check was made`,
-            agreed: true
-          }
+          { check: "softSurface", label: loc`The landing surface is soft or yielding` }
         ]
       })
     });
     if (!input) return null;
     input.distanceFeet = String(input.distanceFeet ?? "").trim() ? Number(input.distanceFeet) : NaN;
   }
-  if (input.confirmed !== true || !["solid", "fluid"].includes(input.surface))
-    throw Error(loc`Confirm the landing surface and absence of an Acrobatics check.`);
+  if (!["solid", "fluid"].includes(input.surface)) throw Error(loc`Choose the landing surface.`);
   const proof = fallDistancePlan(actor.system, {
     fallDeclared: true,
-    fallConfirmed: true,
     fallDistanceFeet: input.distanceFeet,
     fallSoftSurface: input.softSurface === true
   });
@@ -100,7 +93,7 @@ export async function recordUncontrolledFall(actor, options = {}) {
     message = postedReceipt(actor, "fallingEvent", id);
     if (!message) throw error;
   }
-  return { message, result: await resolveFallingDamage(actor, message, { surface: input.surface, confirmed: true }) };
+  return { message, result: await resolveFallingDamage(actor, message, { surface: input.surface }) };
 }
 async function save(actor, message, record) {
   try {
@@ -162,15 +155,14 @@ export async function resolveFallingDamage(actor, message, options = {}) {
             `<label>${loc`Landing surface`} <select name="surface"><option value="solid">${loc`Solid: lethal damage`}</option><option value="fluid">${loc`Fluid: subdual damage`}</option></select></label>`
           ),
           { check: "diving", label: loc`This check is a dive into sufficiently deep water` },
-          { number: "waterDepthFeet", label: loc`Water depth (feet)`, min: 0, step: "any", value: 0 },
-          { check: "confirmed", label: loc`The GC confirms this surface and any diving conditions`, agreed: true }
+          { number: "waterDepthFeet", label: loc`Water depth (feet)`, min: 0, step: "any", value: 0 }
         ]
       })
     });
     if (!input) return null;
     input.waterDepthFeet = Number(input.waterDepthFeet);
   }
-  if (!previous && input.confirmed !== true) throw Error(loc`Confirm the landing surface and diving conditions.`);
+  if (!previous && !["solid", "fluid"].includes(input.surface)) throw Error(loc`Choose the landing surface.`);
   check = message.flags.spycraft2;
   if (original !== rollEvidence(check)) throw Error(loc`The Falling roll changed while its landing was reviewed.`);
   const context = previous?.context ?? {
@@ -271,7 +263,7 @@ export async function resolveFallingDamage(actor, message, options = {}) {
                 },
                 { text: "actualDice", label: loc`D6 results (comma separated)`, required: true },
                 { text: "note", label: loc`GC review note`, required: true },
-                { check: "confirmed", label: loc`I reviewed the result and these dice` }
+                { check: "confirmed", label: loc`Result and dice reviewed` }
               ]
             })
           });
@@ -308,7 +300,18 @@ export async function resolveFallingDamage(actor, message, options = {}) {
             card = await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
               ...(message.whisper?.length ? { whisper: [...message.whisper], blind: message.blind === true } : {}),
-              content: `<div class="spycraft2 chat-note"><p>${esc(component === "impact" ? loc`Falling impact: ${amount} ${result.kind} damage; AP ${result.armorPiercing}.` : loc`Falling stress: ${amount} damage.`)}</p><p>${esc(loc`Fall ${result.actualDistanceFeet} ft.; damage distance ${result.damageDistanceFeet} ft.; ${result.diceCount}d6. Dice: ${result.dice.join(", ") || "—"}; check reduction ${result.checkReduction}.`)}</p>${result.damageDivisor === 2 ? `<p>${esc(loc`Wire Fu: impact ×1/2; stress includes its ×1/2 multiplier. Combine stress multipliers additively before rounding down (pp.329,408).`)}</p>` : ""}${result.stressCampaignPolicy ? `<p>${esc(loc`Campaign stress multipliers included in this landing: ${result.stressCampaignPolicy.multipliers.join(", ")}; minimum ${result.stressCampaignPolicy.minimum}. Applying the stress card still checks resistance.`)}</p>` : ""}</div>`,
+              content: markup`<div class="spycraft2 chat-note">${[
+                component === "impact"
+                  ? loc`Falling impact: ${amount} ${result.kind} damage; AP ${result.armorPiercing}.`
+                  : loc`Falling stress: ${amount} damage.`,
+                loc`Fall ${result.actualDistanceFeet} ft.; damage distance ${result.damageDistanceFeet} ft.; ${result.diceCount}d6. Dice: ${result.dice.join(", ") || "—"}; check reduction ${result.checkReduction}.`,
+                result.damageDivisor === 2 &&
+                  loc`Wire Fu: impact ×1/2; stress includes its ×1/2 multiplier. Combine stress multipliers additively before rounding down (pp.329,408).`,
+                result.stressCampaignPolicy &&
+                  loc`Campaign stress multipliers included in this landing: ${result.stressCampaignPolicy.multipliers.join(", ")}; minimum ${result.stressCampaignPolicy.minimum}. Applying the stress card still checks resistance.`
+              ]
+                .filter(Boolean)
+                .map(line => markupFragment`<p>${line}</p>`)}</div>`,
               flags: {
                 spycraft2: {
                   actorUuid: actor.uuid,

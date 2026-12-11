@@ -32,8 +32,6 @@ const clock = () => ({ id: "combat", started: true, round: 1, turn: 1, combatant
     weaponId: "gun",
     moveDistanceFeet: 30,
     attackAtFeet: 15,
-    moveConfirmed: true,
-    routeConfirmed: true,
     distanceFeet: 5
   }),
   td = () => ({
@@ -53,8 +51,6 @@ test("Mobile Offense permits every point of the Standard Move, including endpoin
     { attackAtFeet: 31 },
     { moveDistanceFeet: 31 },
     { moveDistanceFeet: NaN },
-    { moveConfirmed: false },
-    { routeConfirmed: false },
     { movementKind: "run" },
     { movementKind: "withdraw" }
   ])

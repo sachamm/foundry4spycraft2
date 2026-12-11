@@ -39,14 +39,9 @@ test("Surge of Speed accepts one non-attack half action only; a mental action is
   assert.equal(plan(s, clock(), { ...input("surgeOfSpeed"), purelyMentalConfirmed: true }).purelyMentalConfirmed, true);
   assert.throws(() => plan(s, clock(), { ...input(), purelyMentalConfirmed: true }));
 });
-test("both feats require earned sources, a valid own Count, confirmed bounded descriptions, and an ability to act", () => {
+test("both feats require earned sources, a valid own Count, bounded descriptions, and an ability to act", () => {
   for (const source of ["quickDraw", "surgeOfSpeed"]) {
-    for (const patch of [
-      { confirmed: false },
-      { description: "" },
-      { description: "x".repeat(1001) },
-      { description: 4 }
-    ])
+    for (const patch of [{ description: "" }, { description: "x".repeat(1001) }, { description: 4 }])
       assert.throws(() => plan(sys(), clock(), { ...input(source), ...patch }));
     assert.throws(() => plan({ ...sys(), activeFeatNames: [] }, clock(), input(source)));
     for (const patch of [{ started: false }, { turn: 0 }, { round: 0 }, { combatantId: "" }])

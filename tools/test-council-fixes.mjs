@@ -1,6 +1,7 @@
 // Fixes from the second live UI/UX council review (2026-11-22).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { recordedAttackDistance } from "../module/rules/cqb.mjs";
 import { agentTokenDefaults, equipsAsFirstWeapon, npcTokenDefaults } from "../module/rules/creation-defaults.mjs";
 import { buildCreationTrack, buildSetupGuide } from "../module/sheets/agent-ux.mjs";
@@ -205,7 +206,7 @@ test("a skill's open checks are offered before secret, passive and gear-only one
   assert.equal(needsGear(checks[1]), false, "optional gear is not a requirement");
 });
 
-test("standing still needs no GC route confirmation; moving still does", () => {
+test("movement needs no GC route confirmation, standing still or moving", () => {
   const system = {
     activeFeatNames: [],
     speed: 30,
@@ -216,10 +217,7 @@ test("standing still needs no GC route confirmation; moving still does", () => {
   };
   const still = combatMovementPlan(system, { action: "totalDefense", distanceFeet: 0 });
   assert.equal(still.distanceFeet, 0);
-  assert.throws(
-    () => combatMovementPlan(system, { action: "totalDefense", distanceFeet: 10 }),
-    /agreeing it with the GC/
-  );
+  assert.equal(combatMovementPlan(system, { action: "totalDefense", distanceFeet: 10 }).distanceFeet, 10);
 });
 
 test("a quick attack rolls at once only with one target that is not the attacker", () => {
@@ -305,16 +303,18 @@ test("Begin combat names whoever has no Initiative and can roll for NPCs first",
   globalThis.game = { ...globalThis.game, user: { isGM: true } };
   globalThis.ChatMessage = { create: data => whispers.push(data) };
   let asked;
+  const asks = [];
   globalThis.foundry = {
     ...globalThis.foundry,
-    applications: { api: { DialogV2: { wait: async options => ((asked = options), "roll") } } }
+    applications: { api: { DialogV2: { wait: async options => (asks.push((asked = options)), "roll") } } }
   };
   globalThis.ui = { notifications: { info() {}, warn() {} } };
   assert.equal(await confirmInitiativeBeforeStart(combat), false, "players are reminded before it begins");
-  assert.match(asked.content, /Vector, Guard/);
+  assert.match(asks[0].content, /Vector, Guard/);
   assert.equal(npc.initiative, 12);
   assert.deepEqual(whispers[0].whisper, ["u1"]);
-  assert.equal(asked.buttons[0].label, "Roll 1 NPC");
+  assert.equal(asks[0].buttons[0].label, "Roll for Guard (no player)");
+  assert.equal(asks.length, 2, "with players still to roll the GC is asked again after the roll");
   assert.equal(await confirmInitiativeBeforeStart(combat), false);
   assert.equal(
     asked.buttons.some(button => button.action === "roll"),
@@ -805,4 +805,162 @@ test("placing an NPC and recording it for XP are two decisions: the record is of
   assert.match(asked.content, /Guard 1, Guard 2 placed/);
   assert.equal(await recordForXPAfterPlacing(actor, ["Guard"], answer(false)), false);
   assert.equal(await recordForXPAfterPlacing(actor, ["Guard"], answer(null)), false, "closing it records nothing");
+});
+
+test("a conveyance combat action is offered after the skill's ordinary checks", async () => {
+  const { orderSkillChecks } = await import("../module/rules/skill-check-order.mjs");
+  const ordered = orderSkillChecks([
+    { id: "conveyance-bull-rush", mode: "Active", tags: "", operatorKind: "vehicle" },
+    { id: "maneuver", mode: "Active", tags: "Gear Only" }
+  ]);
+  assert.deepEqual(
+    ordered.map(check => check.id),
+    ["maneuver", "conveyance-bull-rush"]
+  );
+});
+
+test("check order keeps its tiers whatever the mode: ordinary, conveyance action, then answers", () => {
+  const ordered = orderSkillChecks([
+    { id: "answer", mode: "Active", tags: "", role: "defender" },
+    { id: "ram", mode: "Active", tags: "", operatorKind: "vehicle" },
+    { id: "secret-geared", mode: "Secret", tags: "Gear Only" },
+    { id: "plain", mode: "Active", tags: "" }
+  ]);
+  assert.deepEqual(
+    ordered.map(check => check.id),
+    ["plain", "secret-geared", "ram", "answer"]
+  );
+});
+
+test("the XP offer after a fight lists hostile NPC types not yet recorded, once each", async () => {
+  const { unrecordedOpposition } = await import("../module/apps/gc/combat.mjs");
+  const npc = (uuid, disposition, extra = {}) => ({
+    actor: { type: "npc", uuid, ...extra },
+    token: { disposition }
+  });
+  const fight = {
+    combatants: [
+      npc("Actor.guard", -1),
+      npc("Actor.guard", -1),
+      npc("Actor.ally", 1),
+      npc("Actor.bystander", 0),
+      npc("Actor.mole", -2),
+      npc("Actor.listed", -1),
+      npc("Actor.skipped", -1),
+      { actor: { type: "agent", uuid: "Actor.agent" }, token: { disposition: 1 } }
+    ]
+  };
+  const options = {
+    mission: { active: true },
+    recorded: actor => actor.uuid === "Actor.listed",
+    skipped: new Set(["Actor.skipped"])
+  };
+  assert.deepEqual(
+    unrecordedOpposition(fight, options).map(actor => actor.uuid),
+    ["Actor.guard", "Actor.mole"]
+  );
+  assert.deepEqual(unrecordedOpposition(fight, { ...options, mission: { active: false } }), []);
+});
+
+test("a placed copy renamed on its sheet renames its token, and only then", async () => {
+  const { tokenActorRename } = await import("../module/apps/token-links.mjs");
+  const copy = { isToken: true, token: { name: "Police Officer" } };
+  assert.equal(tokenActorRename(copy, { name: "Sergeant Okoro" }), "Sergeant Okoro");
+  assert.equal(tokenActorRename(copy, { name: "Police Officer" }), null);
+  assert.equal(tokenActorRename({ isToken: false }, { name: "Sergeant Okoro" }), null);
+  assert.equal(tokenActorRename(copy, { system: {} }), null);
+});
+
+test("a named-focus skill fills in a sole owned focus and only lists several", async () => {
+  const { ownedFocusChoice } = await import("../module/rolls/dialogs/skill.mjs");
+  const before = globalThis.CONFIG;
+  globalThis.CONFIG = { ...(before ?? {}), SPYCRAFT: { ...(before?.SPYCRAFT ?? {}), focuses: { drive: ["A", "B"] } } };
+  try {
+    const actor = focuses => ({ system: { focuses: { drive: focuses } } });
+    const one = ownedFocusChoice(actor(["Standard Ground Vehicles"]), "drive");
+    assert.equal(one.focusDefault, "Standard Ground Vehicles");
+    const two = ownedFocusChoice(actor(["Standard Ground Vehicles", "Watercraft"]), "drive");
+    assert.equal(two.focusDefault, "");
+    assert.deepEqual(two.ownedFocuses, ["Standard Ground Vehicles", "Watercraft"]);
+    assert.ok(two.focusListId);
+    const other = ownedFocusChoice(actor(["x"]), "notice");
+    assert.equal(other.focusListId, "");
+  } finally {
+    globalThis.CONFIG = before;
+  }
+});
+
+test("the console window counts as moved only past two pixels, or when a size stops being a number", async () => {
+  const { placementMoved } = await import("../module/apps/gc/console-view.mjs");
+  const opened = { left: 214, top: 60, width: 480, height: 700 };
+  assert.equal(placementMoved(opened, { ...opened, left: 215 }), false);
+  assert.equal(placementMoved(opened, { ...opened, left: 300 }), true);
+  assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: "auto" }), false);
+  assert.equal(placementMoved({ ...opened, height: "auto" }, { ...opened, height: 640 }), true);
+});
+
+test("a skill with named focuses asks for the focus on the dialog's first view", async () => {
+  const template = await readFile(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
+  // The choice is a select outside the fold, and the fold holds the free field only for other skills.
+  const select = template.indexOf('<select name="focus"');
+  const fold = template.indexOf("SPYCRAFT.RollDialog.Skill.FocusSection");
+  assert.ok(select > 0 && select < fold);
+  assert.match(template, /\{\{#unless focusListId\}\}<label>[^\n]*<input name="focus"/);
+  // A sole focus is the only default, and it is always one of the options, so the list never falls to a first row.
+  const { ownedFocusChoice } = await import("../module/rolls/dialogs/skill.mjs");
+  CONFIG.SPYCRAFT ??= {};
+  const before = CONFIG.SPYCRAFT.focuses;
+  CONFIG.SPYCRAFT.focuses = { ...before, drive: ["A", "B"] };
+  try {
+    for (const owned of [["A"], ["A", "B"], []]) {
+      const choice = ownedFocusChoice({ system: { focusTotals: { drive: owned } } }, "drive");
+      assert.ok(!choice.focusDefault || choice.ownedFocuses.includes(choice.focusDefault));
+      assert.equal(!!choice.focusDefault, owned.length === 1);
+      // A focus the agent lacks can still be named, and is never listed twice.
+      assert.deepEqual(choice.otherFocuses, owned.length ? ["A", "B"].filter(f => !owned.includes(f)) : []);
+    }
+    // Profession focuses have no fixed list: the field stays typed, so any focus can be named.
+    const typed = ownedFocusChoice({ system: { focusTotals: { profession: ["Journalist"] } } }, "profession");
+    assert.equal(typed.focusTyped, true);
+    assert.equal(ownedFocusChoice({ system: { focusTotals: { drive: ["A"] } } }, "drive").focusTyped, false);
+  } finally {
+    CONFIG.SPYCRAFT.focuses = before;
+  }
+});
+
+test("a renamed token's combatant is prepared again before the tracker is redrawn", async () => {
+  const source = await readFile(new URL("../module/apps/token-links.mjs", import.meta.url), "utf8");
+  assert.ok(source.indexOf("token.combatant.reset?.()") < source.indexOf("ui.combat?.render()"));
+  assert.ok(source.indexOf("token.combatant.reset?.()") > 0);
+});
+
+test("a tool used from the console search keeps the focus", async () => {
+  const source = await readFile(new URL("../module/apps/tool-search.mjs", import.meta.url), "utf8");
+  assert.match(source, /used\.focus\?\.\(\{ preventScroll: true \}\)/);
+  assert.match(source, /active === root\.ownerDocument\.body/);
+});
+
+test("the console's view switch stays above a running fight", async () => {
+  const source = await readFile(new URL("../templates/apps/gc-console.hbs", import.meta.url), "utf8");
+  const views = source.indexOf('class="gc-views"'),
+    fight = source.indexOf('{{#if combat}}{{> "systems/spycraft2/templates/apps/gc-console-combat.hbs"}}{{/if}}');
+  assert.ok(views > 0 && fight > views);
+});
+
+test("a focus the agent lacks shows its cost on the option itself", async () => {
+  const source = await readFile(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
+  assert.match(
+    source,
+    /otherFocuses\}\}<option value="\{\{this\}\}">\{\{localize "SPYCRAFT\.RollDialog\.Skill\.FocusOtherOption"/
+  );
+  const strings = JSON.parse(await readFile(new URL("../lang/en.json", import.meta.url), "utf8"));
+  assert.match(JSON.stringify(strings), /"FocusOtherOption":"\{name\} \(half ranks\)"/);
+});
+
+test("a cover save reports whether it held, for the review to set the outcome", async () => {
+  const source = await readFile(new URL("../module/apps/cover-interception.mjs", import.meta.url), "utf8");
+  assert.match(source, /report\.passed = roll\.total >= dc/);
+  assert.match(source, /outcome\.value = report\.passed \? "held" : "penetrated"/);
+  // Everything owed is named in one refusal.
+  assert.match(source, /if \(owed\.length\) return owed\.join\(" "\)/);
 });

@@ -3,6 +3,7 @@ import { restraintActionBlock } from "./restraints.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Tumble and Table2.13 p.109; Equilibrium Mastery p.194. Plans one rolled half action. */
 export function tumblePathPlan(
   system,
@@ -13,8 +14,7 @@ export function tumblePathPlan(
     tumbleCircumstances = false,
     tumbleDistanceFeet = 0,
     tumbleAdjacentEnemySquares = 0,
-    tumbleOccupiedSquares = 0,
-    tumbleRouteConfirmed = false
+    tumbleOccupiedSquares = 0
   } = {}
 ) {
   const empty = { evidence: null, dc: null, errorIncrease: 0, blockedReason: "", notes: [] },
@@ -25,7 +25,6 @@ export function tumblePathPlan(
   if (method !== "roll")
     return reject(loc`Use a rolled Tumble check for this path; this entry does not grant taking 10/20 (p.109).`);
   if (
-    tumbleRouteConfirmed !== true ||
     typeof tumbleDistanceFeet !== "number" ||
     !Number.isFinite(tumbleDistanceFeet) ||
     tumbleDistanceFeet < 0 ||
@@ -33,7 +32,7 @@ export function tumblePathPlan(
     tumbleAdjacentEnemySquares + tumbleOccupiedSquares === 0
   )
     return reject(
-      loc`The GC must confirm counted movement, enemy-occupied squares adjacent to/in the path (including suppressive-fire squares) and an otherwise legal half action ending in an unoccupied square.`
+      loc`Enter the counted movement and the enemy-occupied squares adjacent to or in the path (suppressive-fire squares count as occupied).`
     );
   if (!Array.isArray(system?.activeFeatNames) || system.activeFeatNames.some(n => typeof n !== "string" || !n.trim()))
     return reject(loc`Review the current qualified Tumble feat sources.`);
@@ -90,7 +89,7 @@ export function tumblePathPlan(
     notes: [
       loc`Tumble: ${tumbleDistanceFeet}/${normalMaximumFeet} counted ft.; DC ${dc} (${baseDC} base +${adjacentDC} additional adjacent squares +${occupiedDC} additional occupied path squares); separate error +${errorIncrease} (Table 2.13, p.109).`,
       ...(sources.length ? [loc`Equilibrium Mastery permits full current Speed instead of Speed−10 (p.194).`] : []),
-      loc`Threat/critical movement: ${threatMaximumFeet}/${criticalMaximumFeet} ft., once resolved. Count each enemy-occupied square once; suppressive-fire squares count as occupied. The GC moves tokens and settles the outcome.`
+      loc`Threat/critical movement: ${threatMaximumFeet}/${criticalMaximumFeet} ft., once resolved. Count each foe-occupied square once; suppressive-fire squares count as occupied. The GC moves tokens.`
     ]
   };
 }
@@ -105,12 +104,11 @@ export function validateTumblePathProof(system, proof, { checkKind, skillKey, ch
       tumbleCircumstances: true,
       tumbleDistanceFeet: proof.distanceFeet,
       tumbleAdjacentEnemySquares: proof.adjacentEnemySquares,
-      tumbleOccupiedSquares: proof.occupiedSquares,
-      tumbleRouteConfirmed: proof.routeConfirmed
+      tumbleOccupiedSquares: proof.occupiedSquares
     }
   );
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Tumble path, current Speed, movement condition or qualified Equilibrium source changed before posting.`
     );
 }

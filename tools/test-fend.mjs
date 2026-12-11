@@ -53,7 +53,6 @@ const input = () => ({ ...opts(), meleeTrick: "fend", meleeTrickOnlyConfirmed: t
       sourceMessage: m.uuid,
       totalFeet: 5,
       immediateConfirmed: true,
-      routeConfirmed: true,
       movementCompleted: true,
       ...extra
     });
@@ -122,7 +121,6 @@ test("unconfirmed, wrong-size, delayed, unresolved, superseded, nonstandard or f
     { totalFeet: 10 },
     { totalFeet: NaN },
     { immediateConfirmed: false },
-    { routeConfirmed: false },
     { movementCompleted: false }
   ]) {
     const { a, m } = await finish();
@@ -416,7 +414,6 @@ test("Fend can be declared through a genuine earned Trip final-attack control, r
     sourceMessage: "ChatMessage.source",
     weaponId: "sword",
     immediateConfirmed: true,
-    attackLegalConfirmed: true,
     meleeTrick: "fend",
     meleeTrickOnlyConfirmed: true
   });

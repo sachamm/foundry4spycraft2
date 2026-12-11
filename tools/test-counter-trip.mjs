@@ -57,10 +57,9 @@ test("no parent source, copied private facts, wrong actor or fabricated free che
   });
   assert.ok(unearned.blockedReason);
 });
-test("ordinary Size/adjacency/free-action confirmations remain mandatory without granting an implicit Size exception", async () => {
+test("ordinary Size, adjacency and free-action rules remain mandatory without granting an implicit Size exception", async () => {
   for (const patch of [
     { tripAttackAdjacent: false },
-    { tripAttackParticipantsConfirmed: false },
     { immediateConfirmed: false },
     { tripAttackSizeDifference: -2 },
     { tripAttackSizeDifference: 1 }
@@ -160,8 +159,7 @@ test("the counter attacking critical final attack remains legal off own Count th
   const final = await takeTripFinalAttack(f.d, {
     sourceMessage: m.uuid,
     weaponId: "sword",
-    immediateConfirmed: true,
-    attackLegalConfirmed: true
+    immediateConfirmed: true
   });
   assert.equal(final.flags.spycraft2.finalAttack.activeCombatantId, "original");
   assert.equal(final.flags.spycraft2.finalAttack.penalty, 4);
@@ -260,8 +258,7 @@ test("counter final attack rejects a changed active parent even when the counter
     takeTripFinalAttack(f.d, {
       sourceMessage: m.uuid,
       weaponId: "sword",
-      immediateConfirmed: true,
-      attackLegalConfirmed: true
+      immediateConfirmed: true
     }),
     /original Initiative/
   );

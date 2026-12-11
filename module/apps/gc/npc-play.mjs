@@ -51,7 +51,8 @@ const ask = (title, content, ok, validate = null) => formDialog({ title, ok, val
 const options = (rows, selected) =>
   rows
     .map(
-      ([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`
+      ([value, label, detail]) =>
+        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
     )
     .join("");
 const say = (actor, content, { whisper = false } = {}) =>
@@ -185,13 +186,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           : []),
         raw(qualityCheckContent(actor.system.qualityEffects)),
         ...(actor.system.conditionContext?.paralyzed
-          ? [
-              {
-                check: "purelyMentalConfirmed",
-                agreed: true,
-                label: loc`The GC confirms this recovery is a purely mental action`
-              }
-            ]
+          ? [{ check: "purelyMentalConfirmed", choice: true, label: loc`This recovery is a purely mental action` }]
           : []),
         { check: "secret", label: loc`Secret (GC only)` }
       ]
@@ -287,7 +282,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
         },
         { check: "oneHanded", label: loc`This Hands-On check uses one hand` },
         { check: "noSharedLanguage", label: loc`No shared language or relevant local tongue` },
-        { check: "conveyingMessage", label: loc`I am transmitting Innuendo` },
+        { check: "conveyingMessage", label: loc`Transmitting Innuendo` },
         { check: "blinded", label: loc`Additionally blinded for this check` },
         { check: "deafened", label: loc`Additionally deafened for this check` },
         { check: "requiresEyesight", label: loc`This task requires eyesight or eye-hand coordination` },
@@ -301,9 +296,15 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
         raw(`</summary><fieldset><legend>`),
         raw(loc`Opposed Athletics (pp.347,357)`),
         raw(`</legend>`),
-        raw(
-          `<label>${loc`Applicable proficiency`} <select name="grappleProficient"><option value="">${loc`Confirm for this escape`}</option><option value="true">${loc`Proficient`}</option><option value="false">${loc`Not proficient: two full actions, error +2`}</option></select></label>`
-        ),
+        {
+          select: "grappleProficient",
+          label: loc`Applicable proficiency`,
+          options: [
+            ["", loc`Confirm for this escape`],
+            ["true", loc`Proficient`, loc`Standard escape action and error range.`],
+            ["false", loc`Not proficient`, loc`Requires two full actions and adds +2 to error range.`]
+          ]
+        },
         {
           number: "grappleSizeDifference",
           label: loc`My Size categories minus opponent Size categories`,
@@ -313,19 +314,15 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           value: 0
         },
         {
-          check: "grappleContextConfirmed",
-          label: loc`The GC confirms the participants, proficiency and Size difference`,
-          agreed: true
-        },
-        {
           check: "grappleAllSourcesConfirmed",
+          choice: true,
           label: loc`All current Held/Pinned sources belong to this same grapple; otherwise review them separately`
         },
         raw(`</fieldset></details>
       `),
         raw(
           actor.system.conditionContext?.paralyzed
-            ? `<label><input data-sc2-agreed name="purelyMentalConfirmed" type="checkbox" /> ${loc`The GC confirms this is a purely mental action`}</label>`
+            ? `<label><input name="purelyMentalConfirmed" type="checkbox" data-sc2-choice /> ${loc`This is a purely mental action`}</label>`
             : ""
         ),
         raw(`
@@ -747,12 +744,16 @@ export async function manageDisposition(actor) {
     <label>${loc`Toward`} <select name="target">${options(targets, "")}</select></label>
     <label>${loc`Action`} <select name="action">${options(
       [
-        ["shift", loc`Shift by grades`],
-        ["set", loc`Set a grade (GC ruling)`],
-        ["show", loc`Show check modifiers`],
-        ["loyalty", loc`Roll a Loyalty decision`],
-        ["combat", loc`Roll whether the NPC joins a fight`],
-        ["persuade", loc`A side tries to talk the NPC into the fight (once per combat)`]
+        [
+          "shift",
+          loc`Shift by grades`,
+          loc`Move disposition by a number of grades (max ${D.maxShiftPerMission} per mission).`
+        ],
+        ["set", loc`Set a grade`, loc`Set a specific disposition grade by GC ruling.`],
+        ["show", loc`Show check modifiers`, loc`Post this NPC's current disposition modifiers to chat.`],
+        ["loyalty", loc`Roll Loyalty decision`, loc`Check whether the NPC stays loyal.`],
+        ["combat", loc`Roll to join a fight`, loc`Check whether the NPC joins combat.`],
+        ["persuade", loc`Persuade into a fight`, loc`One side tries to talk the NPC into combat (once per combat).`]
       ],
       "shift"
     )}</select></label>

@@ -71,13 +71,7 @@ export function strikingRows(actor) {
       s.name !== "Striking Stance" ||
       !textId(s.id) ||
       !Number.isFinite(t.stanceEnteredAt) ||
-      [
-        t.entryConfirmed,
-        t.alreadyInStanceConfirmed,
-        t.immediateConfirmed,
-        t.roundMovementConfirmed,
-        t.attackLegalConfirmed
-      ].some(v => v !== true) ||
+      [t.alreadyInStanceConfirmed, t.immediateConfirmed, t.roundMovementConfirmed].some(v => v !== true) ||
       typeof t.entryDescription !== "string" ||
       t.entryDescription.length > 300 ||
       t.movementAtTrigger?.key !== t.combat.id + ":" + t.combat.round ||
@@ -261,7 +255,7 @@ export async function takeStrikingAttack(actor, input = {}) {
     if (posted) return posted.current;
     throw Error(loc`This Striking reaction is already reserved or needs GC review; do not attack again.`);
   }
-  if (!Object.hasOwn(input, "entryConfirmed")) {
+  if (!Object.hasOwn(input, "alreadyInStanceConfirmed")) {
     const esc = foundry.utils.escapeHTML,
       history = strikingRows(actor);
     if (!history.length && combatStanceState(actor.system)?.key !== "striking") {
@@ -296,7 +290,7 @@ export async function takeStrikingAttack(actor, input = {}) {
             note: loc`In Striking Stance, once a round, when an opponent moves next to you, make a melee final Standard Attack with any melee weapon. The GC confirms the move.`
           },
           {
-            note: loc`First record all earlier completed round movement. Striking Stance permits no more than 5 ft. during any round. This attack also uses the shared final-attack allowance, including Nauseated.`
+            note: loc`Log this round's earlier movement first: Striking Stance allows at most 5 ft. a round. This attack also uses the shared final-attack allowance (Nauseated too).`
           },
           raw(`<label>`),
           raw(loc`Opponent who just entered adjacency`),
@@ -315,13 +309,8 @@ export async function takeStrikingAttack(actor, input = {}) {
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
         fieldsMarkup([
           {
-            check: "entryConfirmed",
-            label: loc`The GC confirms this opponent just moved from nonadjacent into an adjacent square`,
-            agreed: true
-          },
-          {
             check: "alreadyInStanceConfirmed",
-            label: loc`I was already in this same Striking Stance when that entry occurred`
+            label: loc`Already in this Striking Stance on entry`
           },
           {
             check: "roundMovementConfirmed",
@@ -331,11 +320,6 @@ export async function takeStrikingAttack(actor, input = {}) {
             check: "immediateConfirmed",
             label: loc`This immediately follows that entry, with no intervening action`,
             required: true
-          },
-          {
-            check: "attackLegalConfirmed",
-            label: loc`The GC confirms this melee final Standard Attack is legal against that opponent now`,
-            agreed: true
           },
           raw(`</div>`)
         ])
@@ -445,7 +429,7 @@ export async function reviewStrikingAttack(actor, input = {}) {
       window: { title: loc`Review Striking final attack` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Recover any interrupted resource lock first. Reattach the exact posted Striking attack without another roll. Missing-result closure preserves its current round-use history and grants no new attack.`}</p><label>${loc`Original reaction`} <select name="reactionId">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish any interrupted step, then reattach the posted Striking attack without rerolling. Closing a missing result keeps the use and grants no attack.`}</p><label>${loc`Original reaction`} <select name="reactionId">` +
         rows
           .map(
             r =>

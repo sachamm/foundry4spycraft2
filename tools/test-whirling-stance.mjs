@@ -107,15 +107,15 @@ test("stance, target feat and participant level changes during RNG reject unpubl
   await assert.rejects(a.rollAttack(a.items[0], { ...opts(d.uuid), targetFlanked: true }), /changed/);
   assert.equal(game.messages.length, 0);
 });
-test("incoming preview accepts known attacker levels or explicit GC unrecorded level, rejects lost/replaced facts and leaves Defense unchanged", () => {
+test("incoming preview accepts known or entered attacker levels, rejects lost/replaced facts and leaves Defense unchanged", () => {
   const { a, d } = setup();
   const p = whirlingDefensePreview(d, { flanked: true, whirlingAttackerUuid: a.uuid });
   assert.equal(p.plan.prevented, true);
   validateWhirlingDefensePreview(d, { flanked: true, whirlingAttackerUuid: a.uuid }, p);
   a.system.level = 5;
   assert.throws(() => validateWhirlingDefensePreview(d, { flanked: true, whirlingAttackerUuid: a.uuid }, p), /changed/);
-  assert.throws(() => whirlingDefensePreview(d, { flanked: true }), /GC/);
-  const manual = whirlingDefensePreview(d, { flanked: true, whirlingAttackerLevel: "3", whirlingLevelConfirmed: true });
+  assert.throws(() => whirlingDefensePreview(d, { flanked: true }), /career level/);
+  const manual = whirlingDefensePreview(d, { flanked: true, whirlingAttackerLevel: "3" });
   assert.equal(manual.plan.prevented, true);
   const sys = { ...d.system, defense: { total: 12 }, abilities: { dex: { mod: 2 } } },
     r = incomingDefensePlan(sys, { flanked: true, whirlingAttackerLevel: 3 });
@@ -232,7 +232,7 @@ test("known cover or invisibility attackers cannot be replaced by a different Wh
     proof = whirlingDefensePreview(d, { flanked: true, whirlingAttackerUuid: a.uuid });
   validateWhirlingIncomingIdentity(proof, [a.uuid, null, a.uuid]);
   assert.throws(() => validateWhirlingIncomingIdentity(proof, ["Actor.other"]), /same/);
-  const manual = whirlingDefensePreview(d, { flanked: true, whirlingAttackerLevel: 1, whirlingLevelConfirmed: true });
+  const manual = whirlingDefensePreview(d, { flanked: true, whirlingAttackerLevel: 1 });
   assert.throws(() => validateWhirlingIncomingIdentity(manual, [a.uuid]), /same/);
   validateWhirlingIncomingIdentity({ plan: { stance: null, declared: true } }, ["Actor.other"]);
 });

@@ -8,6 +8,7 @@ import { readiedDisarmWeapons } from "./disarm-response.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Ordinary Feint p.357. Alternative skills, free actions and outcomes are separate. */
 /** Fan Service, p.203: Feint may use Impress (Cha) instead of Sleight of Hand. */
 export const feintActingSkill = (key, system) =>
@@ -39,15 +40,7 @@ export function feintCheckPlan(
   system,
   key,
   check,
-  {
-    method = "roll",
-    feintOpponentName = "",
-    feintOpponentUuid = "",
-    feintAdjacent = false,
-    feintTargetEligibleConfirmed = false,
-    feintLegalConfirmed = false,
-    feintCombat = null
-  } = {}
+  { method = "roll", feintOpponentName = "", feintOpponentUuid = "", feintAdjacent = false, feintCombat = null } = {}
 ) {
   const role =
       feintActingSkill(key, system) && check?.id === "feint"
@@ -68,11 +61,9 @@ export function feintCheckPlan(
     typeof feintOpponentName !== "string" ||
     !feintOpponentName.trim() ||
     feintOpponentName.trim().length > 200 ||
-    ![feintAdjacent, feintTargetEligibleConfirmed, feintLegalConfirmed].every(v => v === true)
+    feintAdjacent !== true
   )
-    return reject(
-      loc`Name the adjacent opponent and confirm the legal Feint and that its target has not already been targeted by a successful Feint this round (p.357).`
-    );
+    return reject(loc`Name the adjacent opponent of this Feint (p.357).`);
   let fencingBasics, flailBasics;
   try {
     fencingBasics = readiedFencingPlan(system);
@@ -84,7 +75,7 @@ export function feintCheckPlan(
         ready.blockedReason ||
         flailBasics.weapons.some(w => !ready.weapons.some(r => r.id === w.id && r.hands === w.hands))
       )
-        throw Error(ready?.blockedReason || loc`Review the held flail and legal grip.`);
+        throw new Refusal(ready?.blockedReason || loc`Review the held flail and legal grip.`);
     }
   } catch (error) {
     return reject(error.message);
@@ -124,7 +115,9 @@ export function feintCheckPlan(
             loc`Fencing Basics: +2 gear with this Feint skill check while holding a readied one-handed FIN sword; gear bonuses do not stack (p.178).`
           ]
         : []),
-      loc`Only one successful Feint per target a round. The loser is flat-footed. A critical (either side) gives the winner +2 on the next attack against the loser before the end of next round.`
+      loc`One successful Feint per target a round; the loser is flat-footed.` +
+        " " +
+        loc`On either side's critical, the winner gets +2 on its next attack on the loser until next round ends.`
     ]
   };
 }
@@ -155,8 +148,6 @@ export function validateFeintProof(
         feintOpponentName: proof.opponentName,
         feintOpponentUuid: proof.opponentUuid ?? "",
         feintAdjacent: proof.adjacent,
-        feintTargetEligibleConfirmed: proof.targetEligibleConfirmed,
-        feintLegalConfirmed: proof.legalConfirmed,
         feintCombat: combat
       }
     );
@@ -167,14 +158,14 @@ export function validateFeintProof(
       attributeSubstitution.ability === "int" &&
       (classFeatureLevels(actor.system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : base))
-    throw Error(loc`The Feint key attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Feint key attribute or substitution source changed before posting.`);
   const candidate = p.evidence ? structuredClone(p.evidence) : null;
   if (candidate && proof.version === 1) {
     candidate.version = 1;
     delete candidate.flailBasics;
   }
   if (checkKind !== "skill" || p.blockedReason || !candidate || stable(candidate) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The Feint participants, eligibility declaration, Initiative Count or readied Feint gear source changed before posting.`
     );
 }
@@ -207,21 +198,12 @@ rollPipeline.register({
   kinds: ["skill"],
   order: 9220,
   terms({ system, skillKey, check, method, input }) {
-    const {
-      feintOpponentName = "",
-      feintOpponentUuid = "",
-      feintAdjacent = false,
-      feintTargetEligibleConfirmed = false,
-      feintLegalConfirmed = false,
-      feintCombat = null
-    } = input;
+    const { feintOpponentName = "", feintOpponentUuid = "", feintAdjacent = false, feintCombat = null } = input;
     const plan = feintCheckPlan(system, skillKey, check, {
       method,
       feintOpponentName,
       feintOpponentUuid,
       feintAdjacent,
-      feintTargetEligibleConfirmed,
-      feintLegalConfirmed,
       feintCombat
     });
     return skillPlanTerm("feint", plan, { noteAt: 30, blockAt: 10, bonusAt: 20 });

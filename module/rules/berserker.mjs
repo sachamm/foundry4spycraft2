@@ -15,6 +15,7 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { drainedTimedBenefitSuppressed } from "./drained-benefit-policy.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const BERSERKER_TIERS = Object.freeze([
   { feat: "Berserker Supremacy", duration: "4d4+4", bonus: 5, enter: "free", end: "free", after: "fatigued" },
@@ -75,13 +76,14 @@ export const berserkerEndTier = system => berserkerTier(system) ?? BERSERKER_TIE
 /** Start a rage: the rolled duration, the tier's bonus and the round it began. */
 export function berserkerStartPlan(system, combat, { id, rolledRounds, actionConfirmed = false } = {}) {
   const tier = berserkerTier(system);
-  if (!tier) throw Error(loc`Berserker Basics has not been earned.`);
+  if (!tier) throw new Refusal(loc`Berserker Basics has not been earned.`);
   if (!combat?.started || typeof combat.id !== "string" || !Number.isSafeInteger(combat.round))
-    throw Error(loc`A berserker rage is counted in rounds: start it in a started combat.`);
-  if (berserkerRageState(system.berserkerRage, combat).active) throw Error(loc`This character is already raging.`);
-  if (tier.enter === "full" && actionConfirmed !== true) throw Error(loc`Entering a rage takes a full action.`);
-  if (!Number.isSafeInteger(rolledRounds) || rolledRounds < 1) throw Error(loc`Roll the rage’s duration.`);
-  if (typeof id !== "string" || !id) throw Error(loc`A new rage needs an identifier.`);
+    throw new Refusal(loc`A berserker rage is counted in rounds: start it in a started combat.`);
+  if (berserkerRageState(system.berserkerRage, combat).active)
+    throw new Refusal(loc`This character is already raging.`);
+  if (tier.enter === "full" && actionConfirmed !== true) throw new Refusal(loc`Entering a rage takes a full action.`);
+  if (!Number.isSafeInteger(rolledRounds) || rolledRounds < 1) throw new Refusal(loc`Roll the rage’s duration.`);
+  if (typeof id !== "string" || !id) throw new Refusal(loc`A new rage needs an identifier.`);
   return {
     version: 1,
     id,
@@ -97,9 +99,9 @@ export function berserkerStartPlan(system, combat, { id, rolledRounds, actionCon
 export function berserkerEndPlan(system, combat, { actionConfirmed = false } = {}) {
   const tier = berserkerEndTier(system),
     state = berserkerRageState(system.berserkerRage, combat);
-  if (!state.record) throw Error(loc`This character is not raging.`);
+  if (!state.record) throw new Refusal(loc`This character is not raging.`);
   if (state.active && tier?.end === "half" && actionConfirmed !== true)
-    throw Error(loc`Calming down early takes a half action.`);
+    throw new Refusal(loc`Calming down early takes a half action.`);
   const rounds = Math.max(1, state.active ? state.elapsed : state.record.rounds);
   return { after: tier?.after ?? "exhausted", minutes: rounds, rounds, early: state.active };
 }

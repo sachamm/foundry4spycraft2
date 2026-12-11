@@ -102,7 +102,6 @@ test("Requests enforce Calibers I–IV, mission ceiling, matching categories, co
     { caliber: 5 },
     { caliber: 3 },
     { category: "W" },
-    { categoryConfirmed: false },
     { rapidCommunication: false },
     { minuteAvailable: false },
     { notIntel: false },
@@ -603,14 +602,7 @@ test("free origin Resources need no reserves, ignore mission Caliber and bind th
       Object.values(p.record.picks).reduce((a, b) => a + b, 0),
       0
     );
-    for (const patch of [
-      { caliber: 1 },
-      { caliber: 3 },
-      { category: "W" },
-      { originResource: "dossier" },
-      { originResourceConfirmed: false },
-      { networkConfirmed: false }
-    ])
+    for (const patch of [{ caliber: 1 }, { caliber: 3 }, { category: "W" }, { originResource: "dossier" }])
       assert.throws(() => gearAcquisitionPlan(s, { ...input, ...patch }));
     s.missionReserves = p.record;
     assert.throws(() => gearAcquisitionPlan(s, request), /Allocate/);
@@ -688,7 +680,7 @@ test("Veteran waives only the cost; Geek requires Electronics; both retain norma
   s.usagePeriods.session = "session2";
   assert.equal(gearAcquisitionPlan(s, { ...request, requestAbility: "requestVeteran" }).cost, 0);
 });
-test("Executive Decision automatically Requests up to IV above mission Caliber, subject to network confirmation and ordinary reserve/category/communication limits", () => {
+test("Executive Decision automatically Requests up to IV above mission Caliber, subject to ordinary reserve/category/communication limits", () => {
   const s = withRequestBenefits();
   s.missionReserves.caliber = 1;
   const input = { ...request, caliber: 4, requestAbility: "requestExecutiveDecision", networkConfirmed: true };
@@ -698,13 +690,7 @@ test("Executive Decision automatically Requests up to IV above mission Caliber, 
   assert.equal(p.dc, 40);
   assert.equal(p.abilityRecord.epoch, "mission1");
   assert.equal(p.record.picks.R, 0);
-  for (const patch of [
-    { caliber: 5 },
-    { networkConfirmed: false },
-    { minuteAvailable: false },
-    { categoryConfirmed: false },
-    { pick: "E", category: "R" }
-  ])
+  for (const patch of [{ caliber: 5 }, { minuteAvailable: false }, { pick: "E", category: "R" }])
     assert.throws(() => gearAcquisitionPlan(s, { ...input, ...patch }));
   s.resourceUses.requestExecutiveDecision = { epoch: "mission1", used: 1 };
   s.usagePeriods.session = "another";
@@ -1101,7 +1087,6 @@ test("Behind the Scenes enforces city, hour, DC, normal mission Caliber, reserve
     { rapidCommunication: false },
     { minuteAvailable: false },
     { caliber: 3 },
-    { networkConfirmed: false },
     { kind: "common" }
   ])
     assert.throws(() => gearAcquisitionPlan(s, { ...behindInput, ...patch }));
@@ -1338,7 +1323,6 @@ test("Sources replaces Career Level with effective Sleuth level, allows one-hour
   const s = sourcesSystem();
   for (const patch of [
     { sourcesOption: "weapon" },
-    { sourcesOptionConfirmed: false },
     { hourAvailable: false },
     { category: "E", pick: "E" },
     { caliber: 3 },
@@ -2419,7 +2403,7 @@ test("Personal Stash waives only one Common Item check per session inside home, 
   assert.equal(p.abilityId, "personalStash");
   assert.equal(p.abilityRecord.used, 1);
   assert.equal(p.abilityRecord.epoch, "initial");
-  for (const patch of [{ atHome: false }, { atHome: "true" }, { commonConfirmed: false }, { usePersonalStash: "true" }])
+  for (const patch of [{ atHome: false }, { atHome: "true" }, { usePersonalStash: "true" }])
     assert.throws(() => gearAcquisitionPlan(s, { ...stashUse, ...patch }));
   assert.throws(() => gearAcquisitionPlan(s, { ...request, usePersonalStash: true }), /not a Request/);
   s.resourceUses.personalStash = p.abilityRecord;
@@ -2769,11 +2753,7 @@ test("Political Requests enforce their exact option and Power Rating; only Clout
   assert.equal(p.cost, 2);
   assert.equal(p.politicalOption, "legalImmunity");
   assert.equal(p.politicalPowerRating, 6);
-  for (const patch of [
-    { politicalOption: "extradition" },
-    { politicalPowerRating: 5 },
-    { politicalOptionConfirmed: false }
-  ])
+  for (const patch of [{ politicalOption: "extradition" }, { politicalPowerRating: 5 }])
     assert.throws(() => gearAcquisitionPlan(s, { ...input, ...patch }), /exact option/);
   assert.throws(() => gearAcquisitionPlan(s, { ...input, availableFunding: 0 }), /Not enough/);
   assert.equal(

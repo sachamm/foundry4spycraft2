@@ -77,7 +77,7 @@ export async function manageMeleeTradeoff(actor, input = {}) {
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Confirm and resolve the attack in chat first. An All-out Attack or Bullseye miss makes you flat-footed. Its hit supplies a damage bonus once through Gear; choose that same attack and target when rolling damage.`
+            note: loc`Resolve the attack in chat first; an All-out Attack or Bullseye miss leaves you flat-footed. A hit gives a one-time damage bonus via Gear, same target.`
           },
           {
             select: "operation",
@@ -86,7 +86,7 @@ export async function manageMeleeTradeoff(actor, input = {}) {
           },
           {
             check: "confirmed",
-            label: loc`I reviewed this outcome; for interrupted damage, no client is still executing it and I checked for a posted card`
+            label: loc`Outcome reviewed; nobody applying damage, card checked`
           }
         ]
       })

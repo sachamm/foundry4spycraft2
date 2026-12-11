@@ -4,6 +4,7 @@ import { stillStandingResistancePlan } from "./still-standing.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Ordinary target's on-foot Bull Rush response, p.354; action modifier+0, p.352. */
 export function bullRushDefenseSkillChecks(key, checks = []) {
   if (key !== "athletics") return checks;
@@ -28,14 +29,7 @@ export function bullRushDefensePlan(
   system,
   key,
   check,
-  {
-    method = "roll",
-    bullRushOpponentName = "",
-    bullRushSizeDifference = null,
-    bullRushIncomingConfirmed = false,
-    bullRushOnFootConfirmed = false,
-    bullRushContactConfirmed = false
-  } = {}
+  { method = "roll", bullRushOpponentName = "", bullRushSizeDifference = null, bullRushOnFootConfirmed = false } = {}
 ) {
   const empty = { evidence: null, bonuses: [], sizeBonus: 0, blockedReason: "", notes: [] },
     reject = blockedReason => ({ ...empty, blockedReason });
@@ -46,14 +40,12 @@ export function bullRushDefensePlan(
     typeof bullRushOpponentName !== "string" ||
     !bullRushOpponentName.trim() ||
     bullRushOpponentName.trim().length > 200 ||
-    bullRushIncomingConfirmed !== true ||
     bullRushOnFootConfirmed !== true ||
-    bullRushContactConfirmed !== true ||
     !Number.isSafeInteger(bullRushSizeDifference) ||
     Math.abs(bullRushSizeDifference) > 11
   )
     return reject(
-      loc`Name the rushing opponent and confirm a legal on-foot targeted Bull Rush, contact in your square and Size difference (your Size minus the attacker’s). Mounted/vehicle and intervening-character checks use separate rules.`
+      loc`Name the rushing foe; confirm both are on foot and give the Size difference (yours minus theirs). Mounted, vehicle, intervening: other rules.`
     );
   if (bullRushSizeDifference > 1)
     return reject(
@@ -87,13 +79,13 @@ export function bullRushDefensePlan(
     sizeBonus,
     bonuses: stillStanding.bonus ? [{ source: "Still Standing", type: "", value: stillStanding.bonus }] : [],
     notes: [
-      loc`Resist Bull Rush: opposed Athletics(STR), Armor Check Penalty, action error modifier +0; larger participant +4 per Size category. Your Size bonus +${sizeBonus} (pp.352,354).`,
+      loc`Resist Bull Rush: opposed Athletics (STR), Armor Check Penalty, error +0; the larger gets +4 per Size category. Your Size bonus +${sizeBonus} (pp.352,354).`,
       ...(stillStanding.source
         ? [
             loc`Still Standing: +4 unnamed bonus to this skill check resisting Bull Rush (p.66); this is not a dodge bonus.`
           ]
         : []),
-      loc`This is the ordinary targeted response with both characters on foot. The GC resolves the opposed result, pushed distance, obstructions, damage, sprawled/final attacks and other consequences separately.`
+      loc`The usual targeted response, both characters on foot. The GC settles the opposed result, push distance, obstacles, damage, sprawling and final attacks.`
     ]
   };
 }
@@ -111,9 +103,7 @@ export function validateBullRushDefenseProof(
       method: checkMethod,
       bullRushOpponentName: proof.opponentName,
       bullRushSizeDifference: proof.sizeDifference,
-      bullRushIncomingConfirmed: proof.incomingConfirmed,
-      bullRushOnFootConfirmed: proof.onFootConfirmed,
-      bullRushContactConfirmed: proof.contactConfirmed
+      bullRushOnFootConfirmed: proof.onFootConfirmed
     }
   );
   const substituted =
@@ -122,9 +112,9 @@ export function validateBullRushDefenseProof(
     attributeSubstitution.ability === "int" &&
     (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "str"))
-    throw Error(loc`The Bull Rush response attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Bull Rush response attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The Bull Rush response, Size or Still Standing source changed before posting.`);
+    throw new Refusal(loc`The Bull Rush response, Size or Still Standing source changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).
@@ -155,20 +145,12 @@ rollPipeline.register({
   kinds: ["skill"],
   order: 9260,
   terms({ system, skillKey, check, method, input }) {
-    const {
-      bullRushOpponentName = "",
-      bullRushSizeDifference = null,
-      bullRushIncomingConfirmed = false,
-      bullRushOnFootConfirmed = false,
-      bullRushContactConfirmed = false
-    } = input;
+    const { bullRushOpponentName = "", bullRushSizeDifference = null, bullRushOnFootConfirmed = false } = input;
     const plan = bullRushDefensePlan(system, skillKey, check, {
       method,
       bullRushOpponentName,
       bullRushSizeDifference,
-      bullRushIncomingConfirmed,
-      bullRushOnFootConfirmed,
-      bullRushContactConfirmed
+      bullRushOnFootConfirmed
     });
     return skillPlanTerm("bullRushDefense", plan, { noteAt: 70, blockAt: 50, bonusAt: 10 });
   }

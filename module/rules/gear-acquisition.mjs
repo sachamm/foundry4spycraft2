@@ -14,6 +14,7 @@ import { standingStatus } from "./standing.mjs";
 import { loc } from "../i18n.mjs";
 import { PERSONAL_LIEUTENANT } from "./companions.mjs";
 import { campaignAffiliationProblem } from "./campaign-affiliation.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Mission reserves and field acquisition, pp.219–220. */
 const ROMAN = ["I", "II", "III", "IV", "V"];
 export const PICK_CATEGORIES = ["R", "T", "V", "S", "G", "W", "E", "CHA"];
@@ -129,7 +130,9 @@ function validateProvisionalReserves(record) {
         )
     )
   )
-    throw new Error(loc`Review the provisional free-acquisition ledger before allocating or using mission resources.`);
+    throw new Refusal(
+      loc`Review the provisional free-acquisition ledger before allocating or using mission resources.`
+    );
 }
 export function reserveAllocations(system) {
   const record = currentReserves(system);
@@ -151,29 +154,30 @@ export function reserveInitialization(
   } = {}
 ) {
   const affiliationProblem = campaignAffiliationProblem(system, system.campaignEffects);
-  if (affiliationProblem) throw new Error(affiliationProblem);
+  if (affiliationProblem) throw new Refusal(affiliationProblem);
   const provisional = currentReserves(system);
   if (provisional && provisional.initialized !== false)
-    throw new Error(
+    throw new Refusal(
       loc`Reserves have already been set for this mission. Start a new mission before allocating them again.`
     );
   if (provisional) validateProvisionalReserves(provisional);
-  if (!intelComplete) throw new Error(loc`Choose reserves at the end of the Intel Phase.`);
+  if (!intelComplete) throw new Refusal(loc`Choose reserves at the end of the Intel Phase.`);
   if (standingStatus(system).burned)
-    throw new Error(loc`This agent is burned (negative standing, p.440): no mission reserves until it is above 0.`);
-  if (!Number.isSafeInteger(caliber) || caliber < 1 || caliber > 5) throw new Error(loc`Mission Caliber must be I–V.`);
+    throw new Refusal(loc`This agent is burned (negative standing, p.440): no mission reserves until it is above 0.`);
+  if (!Number.isSafeInteger(caliber) || caliber < 1 || caliber > 5)
+    throw new Refusal(loc`Mission Caliber must be I–V.`);
   // The GC sets the mission's Caliber (p.398); reserves take it from the mission record when there is one.
   if (Number.isSafeInteger(missionCaliber) && caliber !== missionCaliber)
-    throw new Error(
+    throw new Refusal(
       loc`The GC set this mission at Caliber ${ROMAN[missionCaliber - 1]}, so reserves use that Caliber.`
     );
   if (items.some(i => ["weapon", "armor", "gear"].includes(i.type) && i.system.reserve))
-    throw new Error(loc`Review legacy reserved-item checkboxes before allocating unassigned reserves.`);
+    throw new Refusal(loc`Review legacy reserved-item checkboxes before allocating unassigned reserves.`);
   const selected = {};
   for (const key of PICK_CATEGORIES) {
     const value = Number(picks[key] ?? 0);
     if (!Number.isSafeInteger(value) || value < 0 || value > (system.gearPicks?.[key]?.remaining ?? 0))
-      throw new Error(loc`Choose available whole-number ${key} picks.`);
+      throw new Refusal(loc`Choose available whole-number ${key} picks.`);
     selected[key] = value;
   }
   const allowed = system.affiliationType === "freelance" ? ["E", "S", "V", "W"] : ["G", "T", "V", "R"];
@@ -181,25 +185,25 @@ export function reserveInitialization(
   for (const key of PICK_CATEGORIES.filter(k => k !== "CHA")) {
     const value = Number(charismaPicks[key] ?? 0);
     if (!Number.isSafeInteger(value) || value < 0 || (value && !allowed.includes(key)))
-      throw new Error(loc`Assign Charisma reserves to categories allowed by the affiliation.`);
+      throw new Refusal(loc`Assign Charisma reserves to categories allowed by the affiliation.`);
     cha[key] = value;
   }
   if (Object.values(cha).reduce((a, b) => a + b, 0) !== selected.CHA)
-    throw new Error(loc`Assign every reserved Charisma pick to its category during the Intel Phase.`);
+    throw new Refusal(loc`Assign every reserved Charisma pick to its category during the Intel Phase.`);
   if (!Number.isSafeInteger(common) || common < 0)
-    throw new Error(loc`Choose a nonnegative whole number of Reserve Common Items.`);
+    throw new Refusal(loc`Choose a nonnegative whole number of Reserve Common Items.`);
   const used = items
     .filter(i => ["weapon", "armor", "gear"].includes(i.type) && i.system.common && !managedClassGearGrant(system, i))
     .reduce((n, i) => n + (i.system.quantity ?? 1), 0);
   const available = Math.max(0, (system.commonItems?.count ?? 0) + (system.commonItems?.perMission ?? 0) - used);
-  if (common > available) throw new Error(loc`Not enough unchosen Common Items remain.`);
+  if (common > available) throw new Refusal(loc`Not enough unchosen Common Items remain.`);
   if (procureAtIntel && !hasProcure(system))
-    throw new Error(loc`Only an earned Intruder Procure option grants extra city reserves.`);
+    throw new Refusal(loc`Only an earned Intruder Procure option grants extra city reserves.`);
   if (
     common + Object.values(selected).reduce((a, b) => a + b, 0) >
     (system.reserveCapacity ?? 0) + (procureAtIntel ? 2 : 0)
   )
-    throw new Error(loc`Combined reserves exceed the Wisdom-modifier limit.`);
+    throw new Refusal(loc`Combined reserves exceed the Wisdom-modifier limit.`);
   return {
     epoch: missionEpoch(system),
     initialized: true,
@@ -226,29 +230,23 @@ export function gearAcquisitionPlan(
     location = "largeCity",
     rapidCommunication = false,
     minuteAvailable = false,
-    commonConfirmed = false,
-    categoryConfirmed = false,
     notIntel = false,
     useProcure = false,
     availableFunding = system.actionDice?.value ?? 0,
     requestAbility = "",
     originResource = "",
-    originResourceConfirmed = false,
     politicalOption = "",
     politicalPowerRating = null,
-    politicalOptionConfirmed = false,
-    networkConfirmed = false,
     hourAvailable = false,
     homeTurf = false,
     sourcesOption = "",
-    sourcesOptionConfirmed = false,
     atHome = false,
     usePersonalStash = false,
     agencySite = null
   } = {}
 ) {
   if (system.companionOf?.feat === PERSONAL_LIEUTENANT)
-    throw new Error(
+    throw new Refusal(
       loc`Personal Lieutenant: request equipment through the owner's picks; the lieutenant has no mission gear allowance.`
     );
   const benefit =
@@ -259,38 +257,37 @@ export function gearAcquisitionPlan(
   const existing = currentReserves(system),
     waiver = (kind === "common" && usePersonalStash === true) || freePick;
   const affiliationProblem = campaignAffiliationProblem(system, system.campaignEffects);
-  if (affiliationProblem) throw new Error(affiliationProblem);
+  if (affiliationProblem) throw new Refusal(affiliationProblem);
   // A burned agent has no access to mission gear or resources (p.440); Personal Stash draws on the agent's own home.
   if (!(kind === "common" && usePersonalStash === true) && standingStatus(system).burned)
-    throw new Error(
+    throw new Refusal(
       loc`This agent is burned (negative standing, p.440): no Requests or Gear checks until it is above 0.`
     );
   if ((!existing || existing.initialized === false) && !waiver)
-    throw new Error(loc`Allocate reserves for the current mission first.`);
+    throw new Refusal(loc`Allocate reserves for the current mission first.`);
   const record = existing ?? provisionalReserves(system, freePick ? "originFreePick" : "personalStash");
   if (record.initialized === false) validateProvisionalReserves(record);
-  if (!notIntel) throw new Error(loc`Field acquisition takes place after the Intel Phase.`);
-  if (!String(name).trim()) throw new Error(loc`Name the exact item or option before rolling.`);
+  if (!notIntel) throw new Refusal(loc`Field acquisition takes place after the Intel Phase.`);
+  if (!String(name).trim()) throw new Refusal(loc`Name the exact item or option before rolling.`);
   if (["standard arrow", "explosive arrow"].includes(String(name).trim().toLowerCase()))
-    throw new Error(
+    throw new Refusal(
       loc`These are ammunition stockpiles, purchased with their listed upgrade/Common Item cost rather than one Reserve pick or one Reserve Common Item.`
     );
   if (kind === "common" && requestAbility)
-    throw new Error(loc`A Request benefit cannot apply to a Common Item Gear check.`);
+    throw new Refusal(loc`A Request benefit cannot apply to a Common Item Gear check.`);
   if (kind === "common") {
-    if (!commonConfirmed) throw new Error(loc`The GC must confirm the desired object is a Common Item.`);
     const gearCheckContext = gearCheckPlan(system, { atHome });
     if (typeof usePersonalStash !== "boolean")
-      throw new Error(loc`Choose whether to spend the Personal Stash allowance.`);
+      throw new Refusal(loc`Choose whether to spend the Personal Stash allowance.`);
     let abilityRecord = null;
     if (usePersonalStash) {
       if (!gearCheckContext.personalStash || atHome !== true)
-        throw new Error(loc`Personal Stash requires an active feat and a Gear check inside your home.`);
+        throw new Refusal(loc`Personal Stash requires an active feat and a Gear check inside your home.`);
       const spec = system.limitedUses?.find(s => s.id === "personalStash" && s.workflow === "personalStashGear"),
         use = resourceUsePlan(spec, system.resourceUses, system.usagePeriods, system.actionDice?.value ?? 0);
-      if (use.blocked) throw new Error(use.reason);
+      if (use.blocked) throw new Refusal(use.reason);
       abilityRecord = use.record;
-    } else if (record.common < 1) throw new Error(loc`No Reserve Common Items remain.`);
+    } else if (record.common < 1) throw new Refusal(loc`No Reserve Common Items remain.`);
     const commonCost = usePersonalStash ? 0 : 1;
     return {
       kind,
@@ -312,69 +309,65 @@ export function gearAcquisitionPlan(
       delivery: null
     };
   }
-  if (usePersonalStash) throw new Error(loc`Personal Stash waives a Common Item Gear check, not a Request.`);
-  if (kind !== "request") throw new Error(loc`Choose a Request or Gear check.`);
+  if (usePersonalStash) throw new Refusal(loc`Personal Stash waives a Common Item Gear check, not a Request.`);
+  if (kind !== "request") throw new Refusal(loc`Choose a Request or Gear check.`);
   // Historical (p.407): an item not yet introduced by the campaign year is Requested as a gadget one Caliber higher.
   const era = historicalCaliber({ caliber: ownCaliber, year: itemYear });
   if (!era.available)
-    throw new Error(
+    throw new Refusal(
       loc`${String(name).trim()} was not yet introduced in the campaign year, and as a gadget it would pass Caliber V, so it cannot be Requested under Historical (p.407).`
     );
   const caliber = era.gadget ? era.caliber : ownCaliber;
-  if (requestAbility && !benefit) throw new Error(loc`This Request benefit is not currently available.`);
+  if (requestAbility && !benefit) throw new Refusal(loc`This Request benefit is not currently available.`);
   if (
     freePick &&
     (!ORIGIN_RESOURCE_PICKS[benefit.id] ||
       originResource !== benefit.originResource ||
-      originResourceConfirmed !== true ||
       caliber !== benefit.fixedCaliber)
   )
-    throw Error(
-      loc`Confirm the origin's exact Caliber II Resource: legal immunity for Privileged, or medical assistance for Rescuer.`
+    throw new Refusal(
+      loc`Choose the origin's exact Caliber II Resource: legal immunity for Privileged, or medical assistance for Rescuer.`
     );
   if (benefit?.category && benefit.category !== category)
-    throw new Error(loc`This Request benefit requires its specified equipment category.`);
+    throw new Refusal(loc`This Request benefit requires its specified equipment category.`);
   if (
     benefit?.requestOption &&
     (politicalOption !== benefit.requestOption ||
-      politicalOptionConfirmed !== true ||
       (benefit.powerRating !== null && Number(politicalPowerRating) !== benefit.powerRating))
   )
-    throw Error(
-      loc`Confirm the Political feat's exact option: invitation, extradition or legal immunity. Resource benefits require Power Rating 6.`
+    throw new Refusal(
+      loc`Choose the Political feat's exact option: invitation, extradition or legal immunity. Resource benefits require Power Rating 6.`
     );
-  if (benefit?.automatic && !networkConfirmed)
-    throw new Error(loc`The GC must confirm the Faction or Freelance network can fulfill this Request.`);
   if (benefit?.city && location !== "largeCity")
-    throw new Error(loc`Behind the Scenes requires a city of at least 10,000 people with quick contact.`);
+    throw new Refusal(loc`Behind the Scenes requires a city of at least 10,000 people with quick contact.`);
   if (benefit?.hour && !hourAvailable)
-    throw new Error(loc`${benefit.name} requires one hour of preparation before the Request.`);
-  if (benefit?.consultSources && (!benefit.requestOptions.includes(sourcesOption) || sourcesOptionConfirmed !== true))
-    throw new Error(
-      loc`Confirm a source-listed dossier, skill-training or legal-immunity Request permitted by the earned Sources grade.`
+    throw new Refusal(loc`${benefit.name} requires one hour of preparation before the Request.`);
+  if (benefit?.consultSources && !benefit.requestOptions.includes(sourcesOption))
+    throw new Refusal(
+      loc`Choose a source-listed dossier, skill-training or legal-immunity Request permitted by the earned Sources grade.`
     );
   if (benefit?.maximumDC && 10 * caliber > benefit.maximumDC)
-    throw new Error(loc`This Behind the Scenes grade is limited to Request DC ${benefit.maximumDC}.`);
+    throw new Refusal(loc`This Behind the Scenes grade is limited to Request DC ${benefit.maximumDC}.`);
   const use = benefit
     ? resourceUsePlan(benefit, system.resourceUses, system.usagePeriods, system.actionDice?.value ?? 0)
     : null;
-  if (use?.blocked) throw new Error(use.reason);
+  if (use?.blocked) throw new Refusal(use.reason);
   const baseCost = benefit && !benefit.requestCost ? 0 : caliber,
     costPlan = shakenActionDieCost(system, { baseCost, payer: false });
-  if (costPlan.blocked) throw new Error(costPlan.reason);
+  if (costPlan.blocked) throw new Refusal(costPlan.reason);
   const cost = costPlan.cost,
     surcharge = costPlan.surcharge;
   if (!benefit?.consultSources && (!rapidCommunication || !minuteAvailable))
-    throw new Error(loc`A Request requires one full minute of rapid communication.`);
+    throw new Refusal(loc`A Request requires one full minute of rapid communication.`);
   if (useProcure && (!hasProcure(system) || location !== "largeCity"))
-    throw new Error(
+    throw new Refusal(
       loc`Procure requires the earned Intruder option, a city of at least 10,000 people and quick communication (pp.30,38).`
     );
   // Shoe-String Budget (p.408): picks pushed below Caliber I are lost, so an ordinary Request has nothing to draw on.
   // Procure's +1 and the campaign's shift both apply before the ceiling is clamped to Calibers I–V.
   const ceiling = campaignGearCaliber(record.caliber + (useProcure ? 1 : 0));
   if (!benefit?.ignoreMissionCaliber && ceiling.lost)
-    throw new Error(
+    throw new Refusal(
       loc`Shoe-String Budget takes this mission's Reserve picks below Caliber I, so they are lost (p.408).`
     );
   // Total Control (p.209): Requests may be for Caliber V gear.
@@ -385,31 +378,31 @@ export function gearAcquisitionPlan(
     caliber > maxCaliber ||
     (!benefit?.ignoreMissionCaliber && caliber > ceiling.caliber)
   )
-    throw new Error(
+    throw new Refusal(
       maxCaliber === 5
         ? loc`A Request must be Caliber I–V and cannot exceed the current mission Caliber.`
         : loc`A Request must be Caliber I–IV and cannot exceed the current mission Caliber.`
     );
   if (!freePick && (!PICK_CATEGORIES.includes(pick) || (record.picks?.[pick] ?? 0) < 1))
-    throw new Error(loc`Choose an available Reserve gear pick.`);
-  if (!PICK_CATEGORIES.includes(category) || category === "CHA" || (!categoryConfirmed && !benefit?.outsideFaction))
-    throw new Error(loc`Confirm the item’s equipment category and Faction availability.`);
+    throw new Refusal(loc`Choose an available Reserve gear pick.`);
+  if (!PICK_CATEGORIES.includes(category) || category === "CHA")
+    throw new Refusal(loc`Choose the item’s equipment category.`);
   const allowed = system.affiliationType === "freelance" ? ["E", "S", "V", "W"] : ["G", "T", "V", "R"];
   // The pick that pays: the item's own category, or a Gadget pick while Historical makes it a gadget (p.407).
   const payCategory = era.gadget ? "G" : category;
   if (!freePick && (pick === "CHA" ? !allowed.includes(payCategory) : pick !== payCategory))
-    throw new Error(
+    throw new Refusal(
       era.gadget
         ? loc`Not yet introduced in the campaign year, so this Request is paid for with a Gadget pick (Historical, p.407).`
         : loc`The Reserve pick must match the requested category and affiliation restrictions.`
     );
   if (!freePick && pick === "CHA" && (record.charismaPicks?.[payCategory] ?? 0) < 1)
-    throw new Error(
+    throw new Refusal(
       loc`No Charisma Reserve pick remains in this category; its category was fixed during the Intel Phase.`
     );
-  if (!DELIVERY[location]) throw new Error(loc`Choose a source-listed delivery location.`);
+  if (!DELIVERY[location]) throw new Refusal(loc`Choose a source-listed delivery location.`);
   if (!Number.isSafeInteger(availableFunding) || availableFunding < cost)
-    throw new Error(loc`Not enough action dice remain in the selected funding.`);
+    throw new Refusal(loc`Not enough action dice remain in the selected funding.`);
   // An Agency Site (p.394): +4 on Requests it serves, and they arrive in half the time.
   if (
     agencySite &&
@@ -417,7 +410,7 @@ export function gearAcquisitionPlan(
       .split("/")
       .includes(category)
   )
-    throw new Error(
+    throw new Refusal(
       loc`The ${agencySite.name} serves ${agencySite.request}, not category ${category} Requests. Choose another Site or none.`
     );
   const site = agencySite ? [{ name: loc`${agencySite.name} (Agency Site)`, value: agencySite.bonus ?? 4 }] : [];
@@ -481,7 +474,7 @@ export function acquisitionOutcome(attempt, total) {
       attempt.category !== "R" ||
       ORIGIN_RESOURCE_PICKS[attempt.requestAbility]?.resource !== attempt.originResource
     )
-      throw Error(loc`Review the saved automatic origin Resource benefit.`);
+      throw new Refusal(loc`Review the saved automatic origin Resource benefit.`);
     return { success: true, status: "succeeded" };
   }
   if (attempt.automatic === true) {
@@ -507,10 +500,10 @@ export function acquisitionOutcome(attempt, total) {
       attempt.caliber > 5 ||
       (source.maximumDC && 10 * attempt.caliber > source.maximumDC)
     )
-      throw Error(loc`Review the original automatic Request source before settling its delivery.`);
+      throw new Refusal(loc`Review the original automatic Request source before settling its delivery.`);
     return { success: true, status: "succeeded" };
   }
-  if (!Number.isFinite(total)) throw new Error(loc`A finite final check result is required.`);
+  if (!Number.isFinite(total)) throw new Refusal(loc`A finite final check result is required.`);
   return { success: total >= attempt.dc, status: total >= attempt.dc ? "succeeded" : "failed" };
 }
 

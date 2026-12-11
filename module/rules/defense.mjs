@@ -17,9 +17,10 @@ import { knownSneakAttackImmunity } from "./sneak-attack.mjs";
 import { attributeCollapsePlan, attributeDefensePlan } from "./attributes.mjs";
 import { loc } from "../i18n.mjs";
 import { specialistDefense, specialistDRIncrement } from "./weapon-specialist.mjs";
+import { Refusal } from "../error-notices.mjs";
 export function initiativeLossPlan(system, { loss, selfInflicted = false } = {}) {
   if (!Number.isSafeInteger(loss) || loss < 0 || typeof selfInflicted !== "boolean")
-    throw new Error(
+    throw new Refusal(
       loc`Enter a nonnegative whole Initiative Count loss and declare whether it comes from your own action.`
     );
   const uncanny = uncannyDodgePlan(system),
@@ -44,7 +45,7 @@ export function incomingDefensePlan(system, options = {}) {
     attackerLevel: options.whirlingAttackerLevel ?? null
   });
   const totalDefense = totalDefenseState(system);
-  if (totalDefense.needsReview) throw new Error(totalDefense.reason);
+  if (totalDefense.needsReview) throw new Refusal(totalDefense.reason);
   if (
     [
       flatFooted,
@@ -57,16 +58,16 @@ export function incomingDefensePlan(system, options = {}) {
       coupDeGraceException
     ].some(v => typeof v !== "boolean")
   )
-    throw new Error(loc`Declare each incoming-attack circumstance.`);
+    throw new Refusal(loc`Declare each incoming-attack circumstance.`);
   if (
     coupDeGraceException &&
     (typeof coupDeGraceExceptionSource !== "string" ||
       !coupDeGraceExceptionSource.trim() ||
       coupDeGraceExceptionSource.length > 500)
   )
-    throw new Error(loc`Name the character option permitting Coup de Grace without helplessness.`);
+    throw new Refusal(loc`Name the character option permitting Coup de Grace without helplessness.`);
   if (!Number.isFinite(system.defense?.total) || !Number.isFinite(system.abilities?.dex?.mod))
-    throw new Error(loc`Prepare the character Defense before checking an attack.`);
+    throw new Refusal(loc`Prepare the character Defense before checking an attack.`);
   const uncanny = uncannyDodgePlan(system),
     manual = system.conditionContext ?? {},
     collapse = system.attributeCollapse ?? attributeCollapsePlan(system);
@@ -224,7 +225,7 @@ export function incomingDefensePlan(system, options = {}) {
         : circling.stance
           ? [
               circling.active
-                ? loc`Circling Stance: this melee attacker has an unoccupied adjacent square, so your dodge bonus to Defense +${circling.originalDodgeBonus} becomes +${circling.retainedDodgeBonus}, rounded up, against this attack (p.179).`
+                ? loc`Circling Stance: this melee attacker has an empty square beside it, so your dodge bonus +${circling.originalDodgeBonus} becomes +${circling.retainedDodgeBonus}, rounded up, against this attack (p.179).`
                 : loc`Circling Stance: no reduction (${circling.unoccupiedAdjacentConfirmed ? loc`no positive dodge bonus applies to this attack` : loc`no unoccupied square adjacent to the attacker was confirmed`}) (p.179).`
             ]
           : []),
@@ -235,7 +236,7 @@ export function incomingDefensePlan(system, options = {}) {
         : []),
       ...(guard.bonus
         ? [
-            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; both readied weapons stack with appropriate proficiency (p.301). This is separate from gear and dodge bonuses.`
+            loc`Guard (GAR): +${guard.bonus} Defense against this melee/unarmed attack from ${guard.weapons.map(w => w.name + " (+" + w.bonus + ")").join(", ")}; two readied weapons stack with proficiency (p.301); not gear or dodge bonuses.`
           ]
         : []),
       ...(greatSword.source
@@ -249,7 +250,7 @@ export function incomingDefensePlan(system, options = {}) {
         : []),
       ...(state.helpless || coupDeGraceException
         ? [
-            loc`The helpless-target +4 applies only within Melee Range. Coup de Grace normally requires an adjacent helpless opponent and its normal full action/shot; other character options require their exceptions. This check does not resolve the attack.`
+            loc`The helpless-target +4 applies only in Melee Range. Coup de Grace normally needs an adjacent helpless foe and its full action or shot; this doesn't resolve it.`
           ]
         : []),
       ...(system.armorFeatRules?.coupDeGraceRequiresHelpless
@@ -268,27 +269,27 @@ export function incomingDefensePlan(system, options = {}) {
 
 /** A recorded save's damage adjustment; the GC identifies sources that normally allow a save for half. */
 export function savingThrowDamagePlan(check, options = {}) {
-  const { damage, normalSuccessDamage, succeeded = check.successConfirmed, confirmed, successHalves = false } = options;
+  const { damage, normalSuccessDamage, succeeded = check.successConfirmed, successHalves = false } = options;
   if (check.checkKind !== "save" || !["ref", "fort", "will"].includes(check.checkId) || check.superseded)
-    throw new Error(loc`Choose an original save.`);
-  if (confirmed !== true || typeof succeeded !== "boolean" || typeof successHalves !== "boolean")
-    throw new Error(loc`The GC must confirm the source damage, ordinary successful-save damage and outcome.`);
+    throw new Refusal(loc`Choose an original save.`);
+  if (typeof succeeded !== "boolean" || typeof successHalves !== "boolean")
+    throw new Refusal(loc`Choose the save outcome and whether the source halves damage on a success.`);
   if (typeof check.successConfirmed === "boolean" && succeeded !== check.successConfirmed)
-    throw new Error(loc`The save outcome changed; use its currently confirmed outcome.`);
+    throw new Refusal(loc`The save outcome changed; use its currently confirmed outcome.`);
   if (
     ![damage, normalSuccessDamage].every(Number.isSafeInteger) ||
     damage < 0 ||
     normalSuccessDamage < 0 ||
     normalSuccessDamage > damage
   )
-    throw new Error(
+    throw new Refusal(
       loc`Enter whole source damage and ordinary successful-save damage between zero and the source damage.`
     );
   if (successHalves && ![Math.floor(damage / 2), Math.ceil(damage / 2)].includes(normalSuccessDamage))
-    throw new Error(loc`A save for half must use the source rule's half-damage amount.`);
+    throw new Refusal(loc`A save for half must use the source rule's half-damage amount.`);
   const recorded = check.campaignSaveContext;
   if (recorded && (recorded.version !== 1 || typeof recorded.ignoreSuccessfulHalfSave !== "boolean"))
-    throw new Error(loc`Review the save's logged campaign policy.`);
+    throw new Refusal(loc`Review the save's logged campaign policy.`);
   const ordinary = succeeded ? normalSuccessDamage : damage;
   const evasion =
     check.checkId === "ref" && check.evasionContext

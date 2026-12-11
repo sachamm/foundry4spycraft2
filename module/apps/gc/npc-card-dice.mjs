@@ -6,7 +6,7 @@ import { characterName } from "../../rules/token-numbers.mjs";
  * NPCs have no action dice of their own; the GC spends from the session pool (pp.397–399, 452). On an NPC's open
  * attack, skill or save card the GC gets two buttons:
  *  - "GC boost (+1dN)" pays one die, rolls the NPC's die type and adds it to the card's total;
- *  - "Activate threat (GC dice)" pays for a confirmed threat and marks the card as a critical success, so the damage roll
+ *  - "Activate threat… (GC dice)" pays for a confirmed threat and marks the card as a critical success, so the damage roll
  *    and its application carry the critical hit on.
  * Both go through spendGCDice, which checks the pool, the NPC's qualities and posts the spend to the GC.
  */
@@ -241,7 +241,7 @@ export async function gcActivateThreat(message, actor, options = {}) {
               raw(`<label>${loc`GC-confirmed effect`} <textarea name="effect" required></textarea></label>`),
               { number: "baseCost", label: loc`Base cost in action dice`, min: 1, step: 1, value: 1, required: true }
             ])
-      }<p class="hint">${loc`The GC's action dice pay the final cost after applicable discounts and target-role adjustments. An attack Triumph includes a one-die critical; activate it before rolling damage.`}</p></div>`
+      }<p class="hint">${loc`The GC's action dice pay the final cost after discounts and role changes. An attack Triumph includes a one-die critical; activate it before rolling damage.`}</p></div>`
     });
     if (!input) return null;
   }
@@ -325,7 +325,7 @@ rollPipeline.register({
       // Damage already rolled has given the threat up: the press is not offered.
       if (!started)
         controls.unshift({
-          label: loc`Activate threat (GC dice)`,
+          label: loc`Activate threat… (GC dice)`,
           placement: "card",
           // Before its damage, an attack's threat is the card's next step, since rolling damage first gives it up.
           ...(!refusal && check.checkKind === "attack" ? { emphasis: "primary" } : {}),
@@ -466,9 +466,7 @@ export function playerCriticalControls({ actor, check, message, user }) {
   return [
     {
       label:
-        check.checkKind === "attack"
-          ? loc`Ask GC to activate critical hit…`
-          : loc`Ask GC to activate critical success…`,
+        check.checkKind === "attack" ? loc`Ask GC to activate critical hit` : loc`Ask GC to activate critical success`,
       placement: "card",
       key: "requestCritical",
       ...(!reason && check.checkKind === "attack" ? { emphasis: "primary" } : {}),

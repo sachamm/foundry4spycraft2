@@ -8,7 +8,7 @@ export function bullRushDefenseContent(key) {
     raw(loc`Resist Bull Rush (ordinary on-foot target)`),
     raw(`</summary>`),
     {
-      note: loc`Choose Resist Bull Rush above: Athletics/STR, Armor Check Penalty and action error+0. The larger character gains +4 per Size category; earned Still Standing adds +4 unnamed. This response is for the chosen target with both characters on foot.`
+      note: loc`Choose Resist Bull Rush above: Athletics/STR, Armor Check Penalty, error +0. The larger gets +4 per Size category; Still Standing adds +4. Both must be on foot.`
     },
     { text: "bullRushOpponentName", label: loc`Rushing opponent`, maxlength: 200 },
     {
@@ -21,17 +21,7 @@ export function bullRushDefenseContent(key) {
     },
     { check: "bullRushOnFootConfirmed", label: loc`Both characters are on foot; this is the chosen target’s response` },
     {
-      check: "bullRushContactConfirmed",
-      label: loc`The rushing character has legally entered my square`,
-      agreed: true
-    },
-    {
-      check: "bullRushIncomingConfirmed",
-      label: loc`The GC confirms this legal incoming Bull Rush, participants and Size difference`,
-      agreed: true
-    },
-    {
-      note: loc`Mounted/vehicle and intervening-character checks use separate rules. Resolve the opposed result, pushing, obstructions, damage, conditions and final attacks separately.`
+      note: loc`Mounted, vehicle and intervening-character checks use their own rules. Opposed result, pushes, obstacles, damage and final attacks are settled separately.`
     },
     raw(`</details>`)
   ]);

@@ -10,7 +10,7 @@ export function balanceSurfaceContent(key) {
     raw(loc`Balance surface and movement`),
     raw(`</summary>`),
     {
-      note: loc`For Acrobatics/Balance only. Choose the Table 2.10 row; the GC resolves the overlapping walkway rows at exactly 3 inches. Inclines above 60° require Climb. Equilibrium’s qualified current benefits apply automatically on the relevant surfaces.`
+      note: loc`Acrobatics/Balance only. Pick the Table 2.10 row; the GC settles walkways of exactly 3 inches; slopes over 60° need Climb. Equilibrium applies on its own.`
     },
     { check: "balanceCircumstances", label: loc`Use these GC-confirmed Balance circumstances` },
     {
@@ -32,12 +32,7 @@ export function balanceSurfaceContent(key) {
     { check: "balanceBuckled", label: loc`Buckled, rolling or sagging surface` },
     { check: "balanceSlippery", label: loc`Slippery surface or knee-deep water` },
     {
-      check: "balanceConfirmed",
-      label: loc`The GC confirms this row, cumulative conditions and otherwise legal movement/actions`,
-      agreed: true
-    },
-    {
-      note: loc`The card lists the DC and number of checks required. This rolls one check; resolve remaining checks, movement and outcomes separately. Other DC modifiers remain separate.`
+      note: loc`The card gives the DC and number of checks needed. This rolls one check; the rest, movement, outcomes and other DC modifiers are settled separately.`
     },
     raw(`</details>`)
   ]);

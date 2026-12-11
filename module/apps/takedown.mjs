@@ -126,8 +126,7 @@ export async function rollTakedown(actor, input = {}) {
         askContext: input.askContext !== false,
         takedown: proof,
         takedownLease: lease,
-        resistingTakedown: true,
-        takedownAttackConfirmed: true
+        resistingTakedown: true
       }),
       save = posted();
     if (result && !save) throw Error(loc`The takedown save posted no matching card.`);
@@ -152,8 +151,8 @@ export async function rollTakedown(actor, input = {}) {
     active.delete(key(actor, proof.eventId));
   }
 }
-export async function reviewTakedownSave(actor, { eventId, confirmed = false } = {}) {
-  if (!actor.isOwner || game.user.isGM !== true || confirmed !== true)
+export async function reviewTakedownSave(actor, { eventId } = {}) {
+  if (!actor.isOwner || game.user.isGM !== true)
     throw Error(
       loc`The owning GC must review the interrupted takedown save and check every client for a posted result.`
     );
@@ -272,13 +271,8 @@ async function settleTakedownWork(actor, message) {
     { messages: [message] }
   );
 }
-export async function reviewTakedownOutcome(actor, message, { confirmed = false, resolution } = {}) {
-  if (
-    !actor.isOwner ||
-    game.user.isGM !== true ||
-    confirmed !== true ||
-    !["alreadyApplied", "applyPending"].includes(resolution)
-  )
+export async function reviewTakedownOutcome(actor, message, { resolution } = {}) {
+  if (!actor.isOwner || game.user.isGM !== true || !["alreadyApplied", "applyPending"].includes(resolution))
     throw Error(
       loc`The owning GC must review the interrupted outcome and choose whether it was already applied or still needs its condition.`
     );
@@ -386,7 +380,7 @@ export async function manageTakedown(actor, input = {}) {
       window: { title: loc`Takedown saves and outcomes` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Finish the attack and damage results in chat first. Apply health damage separately, then confirm what this character actually suffered. Takedown uses pre-DR damage as its Fortitude DC, plus 10 if this attack lost at least one wound point. Failure causes sprawled.`}</p><label>${loc`Operation`} <select name="operation">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish attack and damage in chat, apply damage, then confirm what this character took. Takedown Fort DC: pre-DR damage (+10 if a wound was lost); fail: sprawl.`}</p><label>${loc`Operation`} <select name="operation">` +
         (attacks.length && damages.length
           ? `<option value="new">${loc`New save for a reviewed damage event`}</option>`
           : "") +
@@ -402,11 +396,6 @@ export async function manageTakedown(actor, input = {}) {
           { number: "preDRDamage", label: loc`Damage sustained before DR`, min: 1, step: 1 },
           { number: "netDamage", label: loc`Net damage actually suffered after defenses`, min: 1, step: 1 },
           { check: "woundsLost", label: loc`This attack lost at least one wound point (+10 DC)` },
-          {
-            check: "targetConfirmed",
-            label: loc`The GC confirms this character was the target and this damage belongs to the selected attack`,
-            agreed: true
-          },
           raw(`</details>`)
         ]) +
         (game.user.isGM
@@ -414,28 +403,21 @@ export async function manageTakedown(actor, input = {}) {
           : "") +
         fieldsMarkup([
           {
-            check: "confirmed",
-            label: loc`The GC reviewed the event and outcome; new-save amounts already include separately resolved modifiers and any wounds lost. For recovery, no client is still executing the save and posted results were checked.`,
-            agreed: true
-          },
-          {
-            note: loc`An existing save uses its chat result for eligible boosts and replacements. Finish and confirm that result before applying its outcome. This control does not apply damage or spend an action.`
+            note: loc`An existing save uses its chat result for boosts and replacements. Settle and confirm it before applying the outcome; this deals no damage and spends no action.`
           },
           raw(`</div>`)
         ])
     });
     if (!input) return null;
   }
-  if (typeof input.operation !== "string" || input.confirmed !== true)
-    throw Error(loc`Confirm the takedown event or interrupted outcome with the GC.`);
+  if (typeof input.operation !== "string") throw Error(loc`Choose a listed takedown operation.`);
   if (input.operation === "new")
     return rollTakedown(actor, { ...input, preDRDamage: whole(input.preDRDamage), netDamage: whole(input.netDamage) });
   const [kind, id] = input.operation.split("|");
   if (!id) throw Error(loc`Choose a listed takedown operation.`);
-  if (kind === "recover") return reviewTakedownSave(actor, { eventId: id, confirmed: true });
+  if (kind === "recover") return reviewTakedownSave(actor, { eventId: id });
   if (kind === "settle") return settleTakedown(actor, takedownMessage(id));
-  if (kind === "outcome")
-    return reviewTakedownOutcome(actor, takedownMessage(id), { confirmed: true, resolution: input.resolution });
+  if (kind === "outcome") return reviewTakedownOutcome(actor, takedownMessage(id), { resolution: input.resolution });
   if (kind === "existing") {
     const save = takedownMessage(id),
       r = takedownRows(actor).find(r => r.proof.eventId === save?.flags?.spycraft2?.takedown?.eventId);

@@ -14,7 +14,7 @@ import { rollEvidence } from "../module/rules/outcomes.mjs";
 import { queueResources } from "../module/services/transactions.mjs";
 let sequence = 0;
 const post = { mode: "normal", hook: async () => {} };
-const route = (outcome = "push", follow = false) => ({ outcome, follow, routeConfirmed: true, outcomeConfirmed: true });
+const route = (outcome = "push", follow = false) => ({ outcome, follow });
 function make() {
   const a = actor();
   a.system.activeFeatNames = ["Hammer Basics"];
@@ -62,7 +62,7 @@ test("earned Driving Stance requires legal own-turn half action and uses shared 
   assert.equal(combatStanceState(a.system).name, "Driving Stance");
   for (const key of ["prone", "sprawled", "helpless"])
     assert.equal(combatStanceState({ ...a.system, conditionContext: { [key]: true } }), null);
-  for (const r of [{ halfActionConfirmed: false }, { combat: { ...clock(), turn: 1 } }, { legalConfirmed: false }])
+  for (const r of [{ halfActionConfirmed: false }, { combat: { ...clock(), turn: 1 } }])
     assert.throws(() =>
       combatStanceDeclaration(a.system, "driving", {
         halfActionConfirmed: true,
@@ -165,16 +165,10 @@ test("foreign, unreadable and forged unregistered hit objects cannot acquire an 
     assert.equal(drivingRows(a).length, 0);
   }
 });
-test("route and outcome confirmations cannot be omitted; blocked damage cannot grant follow or select an invented route", async () => {
-  for (const patch of [
-    { outcomeConfirmed: false },
-    { routeConfirmed: false },
-    { outcome: "other" },
-    { follow: 5 },
-    { outcome: "blocked", follow: true }
-  ]) {
+test("blocked damage cannot grant follow or select an invented route", async () => {
+  for (const patch of [{ outcome: "other" }, { follow: 5 }, { outcome: "blocked", follow: true }]) {
     const { a, m } = await hit();
-    await assert.rejects(settle(a, m, { ...route(), ...patch }), /Confirm the/);
+    await assert.rejects(settle(a, m, { ...route(), ...patch }), /Choose a push/);
     assert.equal(drivingRows(a).length, 0);
   }
 });
@@ -284,7 +278,7 @@ test("two failed final blocked-damage stamps retain one rolled card and GC attac
   assert.equal(row.receiptUuid, null);
   assert.equal(draws, 1);
   a.fault.before = null;
-  const recovered = await reviewDrivingStance(a, { outcomeId: row.id, confirmed: true });
+  const recovered = await reviewDrivingStance(a, { outcomeId: row.id });
   assert.ok(recovered.receiptUuid);
   assert.equal(game.messages.length, n);
   assert.equal(draws, 1);
@@ -302,10 +296,10 @@ test("GC recovery requires explicit owning GC and rejects an active local job", 
   const p = settle(a, m, route("blocked"));
   await entered;
   const row = drivingRows(a)[0];
-  await assert.rejects(reviewDrivingStance(a, { outcomeId: row.id, confirmed: true }), /still recording/);
+  await assert.rejects(reviewDrivingStance(a, { outcomeId: row.id }), /still recording/);
   release();
   await p;
-  await assert.rejects(reviewDrivingStance(a, { outcomeId: row.id }), /owning GC/);
+  await assert.rejects(reviewDrivingStance({ ...a, isOwner: false }, { outcomeId: row.id }), /owning GC/);
 });
 test("both push and blocked cards inherit exact secret recipients, while Actor proof stores no raw die totals", async () => {
   for (const outcome of ["push", "blocked"]) {
@@ -430,7 +424,7 @@ test("GC explicitly releases an absent interrupted receipt but cannot replace it
   post.mode = "normal";
   a.fault.before = null;
   await assert.rejects(settle(a, m, route("blocked")), /different/);
-  const result = await reviewDrivingStance(a, { outcomeId: row.id, confirmed: true });
+  const result = await reviewDrivingStance(a, { outcomeId: row.id });
   assert.equal(result.released, true);
   assert.equal(drivingRows(a).length, 0);
   assert.ok(await settle(a, m));

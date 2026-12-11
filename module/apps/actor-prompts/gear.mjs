@@ -17,7 +17,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Once per session, set one opposed Intruder class-skill result to the opponent’s final result +1. Requires at least four ranks in that skill. No die is rolled, so no action-die boost applies. This result cannot be an error or threat.`
+            note: loc`Once a session, set an opposed Intruder class-skill result to the opponent's final +1 (needs 4+ ranks). No die is rolled: no boost, error or threat.`
           },
           {
             select: "skillKey",
@@ -29,10 +29,9 @@ registerActorPrompts({
           { text: "focus", label: loc`Focus / check, if applicable` },
           { number: "opponentResult", label: loc`Opponent’s final result`, step: 1, required: true },
           { check: "opposedConfirmed", label: loc`This is an opposed skill check`, required: true },
-          { check: "opponentFinalConfirmed", label: loc`The GC confirms this opponent’s final result`, agreed: true },
           {
             check: "declaredBeforeRolling",
-            label: loc`I declare Master Thief instead of rolling this check`,
+            label: loc`Declare Master Thief instead of rolling`,
             required: true
           },
           { check: "secret", label: loc`Secret result (resolved by the GC)` }
@@ -46,17 +45,12 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Use one Improvisation mission use to make a Common Item from materials at hand. No Gear check, Reserve Item or action die is spent. The full action is resolved at the table.`
+            note: loc`Use one Improvisation mission use to make a Common Item from what's at hand: no Gear check, Reserve Item or action die. The full action is played at the table.`
           },
           { text: "name", label: loc`Common Item`, required: true },
           { number: "weight", label: loc`Weight in pounds`, min: 0, step: "any", value: 0 },
           raw(`<label>${loc`Description`} <textarea name="description"></textarea></label>`),
-          {
-            check: "commonConfirmed",
-            label: loc`The GC confirms this object qualifies as a Common Item`,
-            agreed: true
-          },
-          { check: "fullActionConfirmed", label: loc`I spend the required full action`, required: true }
+          { check: "fullActionConfirmed", label: loc`Spend the required full action`, required: true }
         ]
       })
     }),
@@ -67,7 +61,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record mission Caliber in reserve setup first. Import the item and assign its ordinary paid mission pick. This ability permits one higher-Caliber pick; it does not grant an extra pick. Caliber V grants upgrades instead, with purchasing/effects adjudicated separately.`
+            note: loc`Set the mission Caliber in the reserve, then import the item with its paid mission pick. One pick may be a Caliber higher (not an extra one; upgrades at V).`
           },
           {
             select: "source",
@@ -98,7 +92,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Big Stick: mission weapon` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Set the mission Caliber in the reserve first, then give the weapon its Weapon pick. Big Stick lets one pick be one Caliber higher (at Caliber V, extra upgrades instead); it adds no pick.`}</p><label>${loc`Weapon`} <select name="itemId">${actor.items
+      content: `<div class="spycraft2-roll-options"><p>${loc`Set the mission Caliber in the reserve, then give the weapon its pick. Big Stick raises one pick a Caliber (extra upgrades at Caliber V); it adds no pick.`}</p><label>${loc`Weapon`} <select name="itemId">${actor.items
         .filter(i => i.type === "weapon")
         .map(item => `<option value="${item.id}">${loc`${esc(item.name)} (Caliber ${item.system.caliber})`}</option>`)
         .join(
@@ -112,7 +106,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Import the desired armor first, leaving its acquisition fields unassigned. Armor Use grants one piece within your earned grade, once per mission, without spending a mission pick. Existing selections cannot be replaced by deleting their item.`
+            note: loc`Import the armor first, acquisition fields blank. Armor Use grants one piece of your earned grade once a mission, without a pick; deleting an item frees none.`
           },
           {
             select: "itemId",
@@ -137,19 +131,25 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Spend one action die on a Gear check to turn up an improvised weapon no more than 4 squares away (pp.346–347). Improvised Weapon Basics adds +3. The GC describes the object and its exact location. Choose weapon statistics from your final result's Table 5.12 row or a lower row.`
+            note: loc`Spend an action die on a Gear check to find an improvised weapon within 4 squares (pp.346–347; Improvised Weapon Basics +3); use your Table 5.12 row or lower.`
           },
           { check: "nonBarrenConfirmed", label: loc`This location is not barren`, required: true },
           raw(
             actor.system.activeFeatNames?.includes("Personal Stash")
-              ? `<label><input name="atHome" type="checkbox" /> ${loc`I am inside my home (Personal Stash)`}</label>`
+              ? `<label><input name="atHome" type="checkbox" /> ${loc`Inside your home (Personal Stash)`}</label>`
               : ""
           ),
-          raw(
-            actor.system.activeFeatNames?.includes("Improvised Weapon Mastery")
-              ? `<p>${loc`Mastery: the object is adjacent and you choose the type of improvised weapon found. One search payment may be waived per combat; Shaken surcharges still apply.`}</p><label><input name="useMastery" type="checkbox" /> ${loc`Use Mastery's once-per-combat payment waiver (${actor.participatingCombat ? (actor.limitedUseStatus.find(s => s.id === improvisedMasterySpec(actor.system, actor.participatingCombat?.id)?.id)?.remaining ?? 0) : 0} remaining)`}</label>`
-              : ""
-          ),
+          ...(actor.system.activeFeatNames?.includes("Improvised Weapon Mastery")
+            ? [
+                {
+                  note: loc`Mastery: the object is adjacent and you choose the type of improvised weapon found. One search payment may be waived per combat; Shaken surcharges still apply.`
+                },
+                {
+                  check: "useMastery",
+                  label: loc`Use Mastery's once-per-combat payment waiver (${actor.participatingCombat ? (actor.limitedUseStatus.find(s => s.id === improvisedMasterySpec(actor.system, actor.participatingCombat?.id)?.id)?.remaining ?? 0) : 0} remaining)`
+                }
+              ]
+            : []),
           raw(actor.actionDiceFundingControl()),
           raw(actor.actionDiceSurchargeControl({ unrolled: true }))
         ]

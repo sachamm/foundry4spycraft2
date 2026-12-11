@@ -26,7 +26,7 @@ test("every personal/scenery combination grants ordinary Reflex-cover DR capped 
     }
   for (const patch of [{ started: false }, { turn: 0 }, { round: 0 }, { ownTurnIndex: -1 }, { combatantId: "" }])
     assert.throws(() => superiorCoverPlan(source(), { ...clock(), ...patch }, input()), /Initiative/);
-  for (const patch of [{ confirmed: false }, { note: "" }, { personalCover: 5 }, { sceneryCover: 0.5 }])
+  for (const patch of [{ note: "" }, { personalCover: 5 }, { sceneryCover: 0.5 }])
     assert.throws(() => superiorCoverPlan(source(), clock(), { ...input(), ...patch }));
   assert.throws(() => superiorCoverPlan({ ...source(), activeFeatNames: [] }, clock(), input()), /earned/);
 });
@@ -289,8 +289,7 @@ test("native-style nested merges do not confuse record key order and explicitly 
     sceneryCover: 1,
     homeTurfCover: true,
     homeTurfCoverSource: "scenery",
-    partialSubmersionCover: true,
-    terrainCoverConfirmed: true
+    partialSubmersionCover: true
   };
   await declareSuperiorCover(a, terrain);
   assert.equal(superiorCoverState(a.system).dr, 3);

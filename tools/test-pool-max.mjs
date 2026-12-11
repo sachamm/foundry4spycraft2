@@ -390,3 +390,61 @@ test("an unlinked token gets its own copy of the recorded maximums, once", async
     "already has its own"
   );
 });
+
+test("a stored record with a memory settles whatever order its keys were stored in", () => {
+  // A wounds maximum fell from 11 to 10 while wounds stood at 0: the fall is remembered.
+  const before = { vitality: 12, wounds: 11, actionDice: 3 },
+    system = pools([12, 12], [0, 10], [3, 3]),
+    first = poolMaxPlan(system, before);
+  assert.deepEqual(first["flags.spycraft2.poolMax"].kept, { wounds: { value: 0, max: 11, after: 0 } });
+  // A document update merges into the stored record, so keys already there keep their place and "kept" goes last.
+  const stored = { ...before, ...first["flags.spycraft2.poolMax"] };
+  assert.deepEqual(Object.keys(stored), ["vitality", "wounds", "actionDice", "kept"]);
+  assert.deepEqual(poolMaxPlan(system, stored), {}, "nothing more to write once the record is stored");
+  // The same for a spent memory, which is stored as null.
+  const spent = { vitality: 12, wounds: 10, actionDice: 3, kept: { wounds: null } };
+  assert.deepEqual(poolMaxPlan(system, spent), {});
+});
+
+test("a plan that a write leaves unchanged is written once, however often the actor is prepared again", async () => {
+  const a = new SpycraftActor();
+  // A recorded pool this actor no longer follows cannot be removed by a merging update, so the plan never empties.
+  a.flags.spycraft2 = { poolMax: { vitality: 6, wounds: 10, actionDice: 2, stale: 1 } };
+  a.system = pools([6, 6], [10, 10], [2, 2]);
+  const writes = [];
+  a.update = async patch => {
+    writes.push(patch);
+    return a;
+  };
+  const users = game.users,
+    locks = game.spycraft2,
+    warn = console.warn,
+    warnings = [];
+  let passes = 0;
+  game.spycraft2 = {
+    resourceLocks: {
+      run: async (_actors, work) => {
+        passes++;
+        return work();
+      }
+    }
+  };
+  console.warn = (...args) => warnings.push(args);
+  try {
+    await followPoolMax(a);
+    // Taking and releasing the lock prepare the actor, and each preparation asks for the next check.
+    for (let again = 0; again < 3; again++) assert.equal(followPoolMax(a), null);
+    assert.equal(writes.length, 1, "the unchanged plan is not written again");
+    assert.equal(passes, 1, "and no further transaction is started for it");
+    assert.equal(warnings.length, 1);
+    // A different plan (a maximum really moved) is followed again.
+    a.system.vitality.max = 9;
+    await followPoolMax(a);
+    assert.equal(writes.length, 2);
+    assert.equal(writes[1]["system.vitality.value"], 9);
+  } finally {
+    console.warn = warn;
+    game.users = users;
+    game.spycraft2 = locks;
+  }
+});

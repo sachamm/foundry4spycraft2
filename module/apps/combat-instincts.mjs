@@ -23,7 +23,7 @@ export async function takeCombatInstincts(actor, options = {}) {
   const combat = expertiseCombatContext(actor),
     clock = JSON.stringify(combat);
   let input = options;
-  if (!Object.hasOwn(input, "triggerConfirmed")) {
+  if (!Object.hasOwn(input, "weaponId")) {
     const esc = foundry.utils.escapeHTML,
       choices = [...(game.messages ?? [])]
         .filter(
@@ -51,7 +51,10 @@ export async function takeCombatInstincts(actor, options = {}) {
         .join("");
     input = await formDialog({
       title: loc`Combat Instincts immediate final attack`,
-      intro: loc`Once per round, immediately attack the adjacent opponent who just missed you by at least 5 while you were not flat-footed. First resolve that attack as a miss in chat. The GC confirms the victim, adjacency and timing; this does not infer token geometry.`,
+      intro:
+        loc`Once a round, attack the adjacent foe who just missed you by 5+ while you weren't flat-footed.` +
+        " " +
+        loc`Resolve the miss in chat first; the GC confirms the foe, adjacency and timing.`,
       fields: [
         {
           select: "messageId",
@@ -67,13 +70,8 @@ export async function takeCombatInstincts(actor, options = {}) {
         },
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
-        {
-          check: "triggerConfirmed",
-          agreed: true,
-          label: loc`The GC confirms the selected attack targeted this character`
-        },
         { check: "adjacentConfirmed", label: loc`That opponent is adjacent` },
-        { check: "notFlatFootedConfirmed", label: loc`I was not flat-footed when that attack missed` },
+        { check: "notFlatFootedConfirmed", label: loc`Not flat-footed when that attack missed` },
         {
           check: "immediateConfirmed",
           label: loc`This is the immediate reaction to that miss against that same opponent`
@@ -84,7 +82,7 @@ export async function takeCombatInstincts(actor, options = {}) {
             : ""
         ),
         {
-          note: loc`One free-action Standard Attack, including outside own Count; set Single-Shot mode first. No adjustments or other action combinations. Other class attack controls may be used with GC review of the feat counter.`
+          note: loc`One free Standard Attack, even outside your Count; set Single-Shot first. No adjustments or combinations; other class attacks need a GC feat-counter check.`
         }
       ]
     });

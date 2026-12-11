@@ -4,6 +4,7 @@ import { weaponGrip } from "./weapon-use.mjs";
 import { DISARM_SIZES, disarmWeaponSize } from "./disarm.mjs";
 import { axeDisarmPlan } from "./axe-disarm.mjs";
 import { readiedDisarmWeapons, readiedMeleeWeapons } from "./readied-weapons.mjs";
+import { Refusal } from "../error-notices.mjs";
 export { readiedDisarmWeapons };
 import { ownedWeaponTraining } from "./weapon-training.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
@@ -23,7 +24,6 @@ export function disarmResponsePlan(
   if (action !== "standard" || typeof trained !== "boolean" || typeof ranged !== "boolean")
     return reject(loc`Resist Disarm uses the opposed Standard Attack check.`);
   if (
-    context.confirmed !== true ||
     context.lineOfSightConfirmed !== true ||
     context.rangeConfirmed !== true ||
     typeof context.incomingRanged !== "boolean" ||
@@ -124,7 +124,7 @@ export function disarmResponsePlan(
       context.incomingRanged
         ? loc`Incoming ranged Disarm: neither participant receives a weapon-Size bonus.`
         : loc`Weapon Size includes an unarmed attacker’s Size minus two categories.`,
-      loc`The GC compares opposed results and resolves weapon landing/transfer, flat-footed, counter-Disarm and final attacks separately. This response does not initiate a Disarm or spend ammunition.`
+      loc`The GC compares results and settles where the weapon lands, flat-footed, counter-Disarm and final attacks. This starts no Disarm and uses no ammunition.`
     ]
   };
 }
@@ -147,7 +147,7 @@ export function validateDisarmResponseProof(actor, proof, context = {}) {
       action: context.attackContext?.attackAction
     });
   if (p.blocked || !p.active || stable(p) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`The targeted readied weapon, Sure Grip, Disarm response or current attack sources changed before posting.`
     );
 }

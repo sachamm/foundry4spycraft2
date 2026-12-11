@@ -50,7 +50,10 @@ export async function reviewFeintBenefits(actor, input = {}) {
     if (!entries.length && !errors.length) return decline(loc`No interrupted Feint benefit is awaiting review.`);
     input = await formDialog({
       title: loc`Review interrupted Feint benefit`,
-      intro: loc`Recover any interrupted resource lock first. Review the source and result cards. A posted attack or damage roll keeps its spent benefit; a confirmed missing result releases only its unused reservation. Leaving Side Stance still discards an unused die, and critical bonus deadlines remain unchanged.`,
+      intro:
+        loc`Finish any interrupted step, then check the source and result cards. A posted roll keeps its spent benefit; only a confirmed missing one frees its hold.` +
+        " " +
+        loc`Leaving Side Stance still drops an unused die.`,
       fields: [
         raw(errors.map(e => `<p>${esc(e)}</p>`).join("")),
         {

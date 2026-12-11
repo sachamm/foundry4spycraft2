@@ -221,7 +221,6 @@ test("the GC must finalize the current pressure result and cannot substitute a C
     { analysisTask: { ...receipt(t).analysisTask, pressureRevision: 1 } }
   ])
     assert.throws(() => taskPressureAttemptPlan(t, receipt(t, patch), options));
-  assert.throws(() => taskPressureAttemptPlan(t, receipt(t), { ...options, sourceEffectsResolved: false }));
   assert.throws(() => taskPressureAttemptPlan({ ...t, pressured: false }, receipt(t), options));
 });
 test("timed pressure checks must finish strictly before the task deadline even when adjudicated later", () => {

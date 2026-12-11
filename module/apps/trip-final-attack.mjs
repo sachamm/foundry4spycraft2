@@ -147,7 +147,10 @@ export async function takeTripFinalAttack(actor, input = {}) {
         fieldsMarkup([
           raw(`<div class="spycraft2-roll-options">`),
           {
-            note: loc`Use one earned winning Trip opportunity immediately against its original opponent. This final Standard Attack suffers−4 and uses the shared final-attack allowance, including Nauseated. Choose an owned readied weapon and confirm current range, line of sight and action legality.`
+            note:
+              loc`Use an earned Trip opportunity at once on its original foe.` +
+              " " +
+              loc`It's a final Standard Attack at −4 (shared allowance, Nauseated included) with your readied weapon in range and sight.`
           },
           raw(`<label>`),
           raw(loc`Settled critical Trip`),
@@ -172,12 +175,12 @@ export async function takeTripFinalAttack(actor, input = {}) {
         weapons.map(w => '<option value="' + esc(w.id) + '">' + esc(w.name) + "</option>").join("") +
         "</select></label>" +
         standardAttackContextContent(actor, { includeCharacterTarget: false }) +
-        `<label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label><label><input data-sc2-agreed name="attackLegalConfirmed" type="checkbox" /> ${loc`This Standard Attack against the original opponent is legal now`}</label></div>`
+        `<label><input data-sc2-required name="immediateConfirmed" type="checkbox" /> ${loc`This immediately follows that Trip with no intervening action`}</label></div>`
     });
     if (!input) return null;
   }
-  if (input.immediateConfirmed !== true || input.attackLegalConfirmed !== true)
-    throw Error(loc`Confirm the immediate legal final attack against the original Trip opponent.`);
+  if (input.immediateConfirmed !== true)
+    throw Error(loc`Confirm the final attack immediately follows the Trip against the original opponent.`);
   const row = tripFinalSource(actor, message(input.sourceMessage)),
     s = row.settlement,
     used = row.acting.flags.spycraft2.tripFinalUse;
@@ -299,7 +302,7 @@ export async function reviewTripFinalAttack(actor, input = {}) {
       window: { title: loc`Review interrupted Trip final attack` },
       rejectClose: false,
       content:
-        `<div class="spycraft2-roll-options"><p>${loc`Recover any interrupted resource lock first. A posted attack retains its spent opportunity and shared final-attack count. If no attack exists, closing the unused opportunity preserves its current resource history and authorizes no new roll.`}</p><label>${loc`Critical Trip`} <select name="sourceMessage">` +
+        `<div class="spycraft2-roll-options"><p>${loc`Finish any interrupted step first. A posted attack keeps its spent opportunity and count; with none, closing the opportunity allows no roll.`}</p><label>${loc`Critical Trip`} <select name="sourceMessage">` +
         ms
           .map(
             m =>

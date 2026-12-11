@@ -1,23 +1,26 @@
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 const validId = id =>
   typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id) && !["constructor", "prototype", "__proto__"].includes(id);
 export function vitalitySource(actor, index, { allowInvalidValue = false } = {}) {
   if (!Number.isSafeInteger(index) || index < 1 || index >= (actor.system.progression?.length ?? 0))
-    throw new Error(loc`Career Level 1 vitality is automatic maximum; choose an existing higher career level (p.60).`);
+    throw new Refusal(
+      loc`Career Level 1 vitality is automatic maximum; choose an existing higher career level (p.60).`
+    );
   const entry = actor.system.progression[index],
     cls = actor.items.find(i => i.type === "class" && (i.system.identifier || i.name) === entry.classId),
     die = cls?.system.vitalityDie;
   if (!cls || !Number.isSafeInteger(die) || die < 2)
-    throw new Error(loc`Review this career level and its class vitality die.`);
+    throw new Refusal(loc`Review this career level and its class vitality die.`);
   if (!allowInvalidValue && (!Number.isSafeInteger(entry.vitality) || entry.vitality < 0 || entry.vitality > die))
-    throw new Error(
+    throw new Refusal(
       loc`The saved vitality result is outside its class die. Use Review vitality to enter the confirmed result before rolling.`
     );
   const levelId = entry.vitalityRollId ?? "",
     reviewId = entry.vitalityReviewId ?? "",
     historyId = entry.vitalityHistoryId ?? "";
   if ((levelId && !validId(levelId)) || (reviewId && !validId(reviewId)) || (historyId && !validId(historyId)))
-    throw new Error(loc`Review this career level’s vitality references.`);
+    throw new Refusal(loc`Review this career level’s vitality references.`);
   return {
     index,
     careerLevel: index + 1,
@@ -77,7 +80,7 @@ export function vitalityRollRecord(actor, source, roll, at) {
     roll.formula !== `1d${source.die}` ||
     !Number.isFinite(at)
   )
-    throw new Error(loc`The raw vitality roll does not match its class die.`);
+    throw new Refusal(loc`The raw vitality roll does not match its class die.`);
   return {
     version: 1,
     id: source.levelId,
@@ -110,9 +113,8 @@ export function vitalityMessageTag(record) {
     actionDiceAllowed: false
   };
 }
-export function vitalityReviewRecord(actor, source, { value, note, confirmed } = {}, id, at) {
+export function vitalityReviewRecord(actor, source, { value, note } = {}, id, at) {
   if (
-    confirmed !== true ||
     !Number.isSafeInteger(value) ||
     value < 1 ||
     value > source.die ||
@@ -123,8 +125,8 @@ export function vitalityReviewRecord(actor, source, { value, note, confirmed } =
     !validId(source.levelId) ||
     !Number.isFinite(at)
   )
-    throw new Error(
-      loc`Confirm the raw die result (1–${source.die}) and a bounded source/review note; Constitution and other bonuses apply separately.`
+    throw new Refusal(
+      loc`Enter the raw die result (1–${source.die}) and a bounded source/review note; Constitution and other bonuses apply separately.`
     );
   return {
     version: 1,

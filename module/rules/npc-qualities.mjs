@@ -212,7 +212,7 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
       id: "captivating",
       name: loc`Captivating`,
       dc,
-      text: loc`Will DC ${dc} on first meeting each mission, or as a full action once per opponent per scene within CQB Range. Success: lose the next half action. Failure: fixated on the NPC.`,
+      text: loc`Will DC ${dc} on first meeting each mission, or a full action once per foe a scene in CQB Range. Success: lose the next half action. Failure: fixated on the NPC.`,
       page: 446
     });
   if (has("fearsome"))
@@ -252,14 +252,14 @@ export function npcQualityEffects(profile, { type = "standard", threatLevel = 1,
     note(
       "mastermind",
       loc`Mastermind`,
-      loc`GC action die ${role.actionDie}. Threat ranges against this NPC shrink by 2 and a critical against it costs 2 more action dice. Saved from death for 2 dice fewer. Applied to attacks that target it; by hand on skill checks.`,
+      loc`GC action die ${role.actionDie}. Threats on this NPC shrink by 2; a critical on it costs 2 more dice; saving it from death 2 fewer. Automatic on attacks, by hand on skills.`,
       448
     );
   if (roleId === "henchman")
     note(
       "henchman",
       loc`Henchman`,
-      loc`GC action die ${role.actionDie}. Threat ranges against this NPC shrink by 1 and a critical against it costs 1 more action die. Saved from death for 1 die fewer. Applied to attacks that target it; by hand on skill checks.`,
+      loc`GC action die ${role.actionDie}. Threats on this NPC shrink by 1; a critical on it costs 1 more die; saving it from death 1 fewer. Automatic on attacks, by hand on skills.`,
       447
     );
   if (roleId === "minion")

@@ -13,6 +13,7 @@ import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const DROP_FOLLOW_UPS = Object.freeze({
   cleaveBasics: Object.freeze({ feat: "Cleave Basics", name: "Cleave", ranged: false, page: 177 }),
@@ -45,35 +46,26 @@ export function dropFollowUpPlan(
   system,
   combat,
   check,
-  {
-    key,
-    actorUuid,
-    droppedConfirmed = false,
-    immediateConfirmed = false,
-    anotherOpponentConfirmed = false,
-    targetUuid = ""
-  } = {}
+  { key, actorUuid, immediateConfirmed = false, anotherOpponentConfirmed = false, targetUuid = "" } = {}
 ) {
   const d = Object.hasOwn(DROP_FOLLOW_UPS, key) ? DROP_FOLLOW_UPS[key] : null;
-  if (!d) throw Error(loc`Choose Cleave or Snap Shot.`);
-  if (!system.activeFeatNames?.includes(d.feat)) throw Error(loc`${d.feat} has not been earned.`);
-  if (!validOwnCountClock(combat)) throw Error(loc`Use ${d.name} in this character’s started combat.`);
+  if (!d) throw new Refusal(loc`Choose Cleave or Snap Shot.`);
+  if (!system.activeFeatNames?.includes(d.feat)) throw new Refusal(loc`${d.feat} has not been earned.`);
+  if (!validOwnCountClock(combat)) throw new Refusal(loc`Use ${d.name} in this character’s started combat.`);
   if (!dropTriggerEligible(check, { actorUuid, combat, ranged: d.ranged }))
-    throw Error(
+    throw new Refusal(
       d.ranged
         ? loc`Choose your own resolved ranged hit from this round.`
         : loc`Choose your own resolved melee hit from this round.`
     );
-  if ([droppedConfirmed, immediateConfirmed, anotherOpponentConfirmed].some(v => v !== true))
-    throw Error(
-      loc`The GC must confirm that hit left its opponent unconscious or dead, that this attack follows at once, and that it targets a different opponent.`
-    );
+  if ([immediateConfirmed, anotherOpponentConfirmed].some(v => v !== true))
+    throw new Refusal(loc`Confirm that this attack follows at once and targets a different opponent.`);
   const dropped = check.attackContext?.targetActorUuid || "";
   if (dropped && targetUuid && dropped === targetUuid)
-    throw Error(loc`${d.name} must target a different opponent from the one that dropped.`);
+    throw new Refusal(loc`${d.name} must target a different opponent from the one that dropped.`);
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
-    throw Error(block || loc`This character cannot take the attack.`);
+    throw new Refusal(block || loc`This character cannot take the attack.`);
   return {
     source: key,
     name: d.name,

@@ -104,7 +104,6 @@ function fixture() {
 const input = (patch = {}) => ({
   targetActorUuid: "Actor.target",
   conflictId: "seduction1",
-  victoryConfirmed: true,
   sourceAtVictoryConfirmed: true,
   ...patch
 });
@@ -121,11 +120,7 @@ test("actor lookup, GC/ownership, strict declarations and dialog cancellation pr
   let { source, target } = fixture();
   assert.equal(await settleSilverTongueVictory(source), null);
   assert.equal(source.updates, 0);
-  for (const patch of [
-    { victoryConfirmed: "true" },
-    { sourceAtVictoryConfirmed: false },
-    { targetActorUuid: "Actor.fake" }
-  ])
+  for (const patch of [{ sourceAtVictoryConfirmed: false }, { targetActorUuid: "Actor.fake" }])
     await assert.rejects(settleSilverTongueVictory(source, input(patch)));
   assert.equal(source.updates, 0);
   game.user.isGM = false;
@@ -309,7 +304,6 @@ test("mission-end recovery uses the current mission, heals temporary Silver Wisd
   await settleSilverTongueVictory(source, input());
   const raw = structuredClone(target.system.attributeDamage.events);
   assert.equal(target.system.abilities.wis.value, 6);
-  await assert.rejects(recoverSilverTongueAtMissionEnd(target, { confirmed: "true" }), /end/);
   const a = await recoverSilverTongueAtMissionEnd(target, { confirmed: true });
   assert.equal(a.recovery.kind, "missionEnd");
   assert.equal(target.system.abilities.wis.value, 7);

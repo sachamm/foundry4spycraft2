@@ -468,7 +468,6 @@ test("unconfirmed, malformed or impossible human-shield components cannot invent
   };
   for (const value of [-1, 5, 1.5, "2", null, Infinity])
     assert.throws(() => coverPlan({ ...base, humanShieldDefense: value }), /remaining human-shield/);
-  assert.throws(() => coverPlan({ ...base, humanShieldDefense: 2, humanShieldConfirmed: false }), /GC must confirm/);
   assert.throws(() => coverPlan({ ...base, humanShieldDefense: 2, personalCover: 0 }), /remaining human-shield/);
   assert.throws(
     () =>
@@ -508,7 +507,7 @@ test("preview uses the selected current Safe Attack source and records the GC co
   const lost = await checkIncomingDefense(target);
   assert.equal(lost.total, 19);
   assert.equal(lost.cover.safeAttackReduction, 0);
-  for (const patch of [{ humanShieldDefense: "5" }, { humanShieldDefense: "2.5" }, { humanShieldConfirmed: false }]) {
+  for (const patch of [{ humanShieldDefense: "5" }, { humanShieldDefense: "2.5" }]) {
     setup({ ...request, ...patch });
     attacker.system.classLevels = { counterterrorist: 4 };
     assert.equal(await checkIncomingDefense(target), false);

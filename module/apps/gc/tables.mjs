@@ -21,8 +21,8 @@ const ask = (title, content, ok) => formDialog({ title, ok, fields: [raw(content
 const options = (rows, selected) =>
   rows
     .map(
-      ([value, label]) =>
-        `<option value="${esc(value)}"${String(value) === String(selected) ? " selected" : ""}>${esc(label)}</option>`
+      ([value, label, detail]) =>
+        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${String(value) === String(selected) ? " selected" : ""}>${esc(label)}</option>`
     )
     .join("");
 const say = (content, whisper = true) =>
@@ -68,15 +68,16 @@ export async function securityDeviceDialog() {
     )
     .join("");
   const input = await ask(
-    loc`Security device — Table 7.9`,
+    loc`Look up a security device`,
     `
+    <p>${loc`Check a lock, sensor or trap at the chosen Power Rating (Table 7.9).`}</p>
     <label>${loc`Device`} <select name="id">${list}</select></label>
     <label>${loc`Power Rating`} <input type="number" name="pr" min="1" value="${Math.max(1, getMission().threatLevel ?? 1)}" /></label>
     <label>${loc`Action`} <select name="action">${options(
       [
-        ["show", loc`Show its statistics`],
-        ["sensor", loc`Sensor: roll Awareness against an intruder`],
-        ["trap", loc`Trap: attack or force a Reflex save`]
+        ["show", loc`Show statistics`, loc`Post the device's stats at this Power Rating.`],
+        ["sensor", loc`Roll sensor Awareness`, loc`Roll a sensor's Awareness check against an intruder.`],
+        ["trap", loc`Trigger trap`, loc`Roll a trap's attack or force a Reflex save.`]
       ],
       "show"
     )}</select></label>
@@ -138,9 +139,9 @@ export async function hazardLookupDialog() {
   const tables = { hazards: T.lookups.hazards, naturesFury: T.lookups.naturesFury };
   const names = key => [...new Set(tables[key].rows.map(row => row[0]))];
   const input = await ask(
-    loc`Hazards and nature’s fury — Tables 7.2 and 7.3`,
+    loc`Look up hazards and nature’s fury`,
     `
-    <p>${loc`These events cost 1–4 GC action dice (one less if a listed trigger has occurred); the effect depends on the dice spent.`}</p>
+    <p>${loc`These events cost 1–4 GC action dice (one less if a listed trigger has occurred); the effect depends on the dice spent (Tables 7.2 and 7.3).`}</p>
     <label>${loc`Hazard`} <select name="hazard"><option value="">—</option>${options(names("hazards").map(name => [name, name]))}</select></label>
     <label>${loc`Nature’s fury`} <select name="fury"><option value="">—</option>${options(names("naturesFury").map(name => [name, name]))}</select></label>
     <label>${loc`Action dice spent`} <input type="number" name="cost" min="1" max="8" value="1" /></label>`,
@@ -172,8 +173,9 @@ export async function hazardLookupDialog() {
 export async function eventReferenceDialog() {
   requireGC();
   const input = await ask(
-    loc`GC events — pp.399–404`,
-    `<label>${loc`Event`} <select name="id">${options(T.events.map(event => [event.id, event.name]))}</select></label>`,
+    loc`Look up a GC event`,
+    `<p>${loc`Show a GC event's cost, triggers and intensity options (pp.399–404).`}</p>
+    <label>${loc`Event`} <select name="id">${options(T.events.map(event => [event.id, event.name]))}</select></label>`,
     loc`Show event`
   );
   if (!input) return null;
@@ -187,8 +189,9 @@ export async function eventReferenceDialog() {
 export async function randomPossessionsDialog() {
   requireGC();
   const input = await ask(
-    loc`Random possessions — Table 7.16`,
-    `<label>${loc`NPC`} <select name="id">${options(T.rollTables.map(table => [table.id, table.name]))}</select></label><label>${loc`Rolls`} <input type="number" name="count" min="1" max="10" value="1" /></label>`,
+    loc`Roll random possessions`,
+    `<p>${loc`Roll on Table 7.16 for what a searched or captured NPC is carrying.`}</p>
+    <label>${loc`NPC`} <select name="id">${options(T.rollTables.map(table => [table.id, table.name]))}</select></label><label>${loc`Rolls`} <input type="number" name="count" min="1" max="10" value="1" /></label>`,
     loc`Roll`
   );
   if (!input) return null;
@@ -210,15 +213,15 @@ export async function npcKnowledgeDialog() {
   npcs.sort((a, b) => Number(onScene.has(b.id)) - Number(onScene.has(a.id)) || a.name.localeCompare(b.name));
   const enemies = Object.entries(getOrganizations()).filter(([, org]) => !org.agency);
   const roles = [
-    ["", loc`From the NPC's qualities`],
-    ["other", loc`Not one of the mission's villains`],
-    ["villain", loc`Villain (minion or other)`],
+    ["", loc`From the NPC's qualities`, loc`Read the role from the selected NPC.`],
+    ["other", loc`Non-villain`, loc`Not one of the mission's villains.`],
+    ["villain", loc`Villain`, loc`Minion or other villain.`],
     ["henchman", loc`Henchman`],
     ["mastermind", loc`Mastermind`]
   ];
   const input = await ask(
-    loc`NPC knowledge — Table 7.15`,
-    `<p>${loc`The team makes an Impress/Persuasion or Intimidate/Coercion check against the NPC's Competence or Sense Motive (p.458).`}</p>
+    loc`Determine NPC knowledge`,
+    `<p>${loc`The team makes an Impress/Persuasion or Intimidate/Coercion check against the NPC's Competence or Sense Motive (p.458, Table 7.15).`}</p>
     <label>${loc`NPC`} <select name="npc"><option value="">${loc`Not listed`}</option>${options(npcs.map(actor => [actor.id, actor.name]))}</select></label>
     <label>${loc`Role`} <select name="role">${options(roles, "")}</select></label>
     <label>${loc`Competence grade, if the NPC is not listed (1–10)`} <input type="number" name="competence" min="1" max="10" value="1" /></label>

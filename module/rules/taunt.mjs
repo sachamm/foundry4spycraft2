@@ -15,6 +15,7 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 
 export const TAUNT_PAGE = 361;
 
@@ -45,14 +46,7 @@ export function tauntCheckPlan(
   system,
   key,
   check,
-  {
-    method = "roll",
-    tauntOpponentUuid = "",
-    tauntOpponentName = "",
-    tauntInRangeConfirmed = false,
-    tauntIncomingLegalConfirmed = false,
-    tauntCombat = null
-  } = {}
+  { method = "roll", tauntOpponentUuid = "", tauntOpponentName = "", tauntCombat = null } = {}
 ) {
   const role =
       key === "manipulate" && check?.id === "taunt"
@@ -78,10 +72,6 @@ export function tauntCheckPlan(
         ? loc`Take the Taunt attack action during your Initiative Count in a started combat.`
         : loc`Resist a Taunt in a started combat.`
     );
-  if (role === "attacker" && tauntInRangeConfirmed !== true)
-    return reject(loc`Confirm with the GC that the opponent is within your CQB Range and can hear you.`);
-  if (role === "defender" && tauntIncomingLegalConfirmed !== true)
-    return reject(loc`The GC must confirm this answers a legal incoming Taunt.`);
   const evidence = {
     version: 1,
     source: "Taunt",
@@ -114,13 +104,11 @@ export function validateTauntProof(system, proof, { checkKind, skillKey, checkId
       method: checkMethod,
       tauntOpponentUuid: proof.opponentUuid,
       tauntOpponentName: proof.opponentName,
-      tauntInRangeConfirmed: proof.inRangeConfirmed === true,
-      tauntIncomingLegalConfirmed: proof.incomingLegalConfirmed === true,
       tauntCombat: combat
     }
   );
   if (checkKind !== "skill" || !p.evidence || JSON.stringify(p.evidence) !== JSON.stringify(proof))
-    throw new Error(p.blockedReason || loc`The Taunt participants or Initiative Count changed before posting.`);
+    throw new Refusal(p.blockedReason || loc`The Taunt participants or Initiative Count changed before posting.`);
 }
 
 /**
@@ -130,7 +118,7 @@ export function validateTauntProof(system, proof, { checkKind, skillKey, checkId
  */
 export function tauntOutcome(acting, defending = null, { declared = "", tieWinner = "" } = {}) {
   if (acting?.taunt?.role !== "attacker" || acting.resolved !== true || acting.superseded)
-    throw new Error(loc`Resolve the Taunt check in chat first.`);
+    throw new Refusal(loc`Resolve the Taunt check in chat first.`);
   let attackerWon, critical;
   if (defending) {
     const q = defending.taunt;
@@ -141,19 +129,19 @@ export function tauntOutcome(acting, defending = null, { declared = "", tieWinne
       defending.actorUuid !== acting.taunt.opponentUuid ||
       q.opponentUuid !== acting.actorUuid
     )
-      throw new Error(loc`Pair the Taunt with the opponent’s resolved Resist Taunt check.`);
+      throw new Refusal(loc`Pair the Taunt with the opponent’s resolved Resist Taunt check.`);
     const a = acting.effectiveTotal,
       d = defending.effectiveTotal;
-    if (!Number.isFinite(a) || !Number.isFinite(d)) throw new Error(loc`Both checks need a final result.`);
+    if (!Number.isFinite(a) || !Number.isFinite(d)) throw new Refusal(loc`Both checks need a final result.`);
     if (a === d && !["attacker", "defender"].includes(tieWinner))
-      throw new Error(loc`The results are tied: break the tie (p.91) and name the winner.`);
+      throw new Refusal(loc`The results are tied: break the tie (p.91) and name the winner.`);
     attackerWon = a > d || (a === d && tieWinner === "attacker");
     critical = attackerWon
       ? acting.criticalSuccess === true || defending.criticalFailure === true
       : defending.criticalSuccess === true || acting.criticalFailure === true;
   } else {
     if (!["won", "wonCritical", "lost", "lostCritical"].includes(declared))
-      throw new Error(loc`Choose how the opposed Taunt ended.`);
+      throw new Refusal(loc`Choose how the opposed Taunt ended.`);
     attackerWon = declared.startsWith("won");
     critical = declared.endsWith("Critical");
   }
@@ -254,8 +242,6 @@ rollPipeline.register({
       method,
       tauntOpponentUuid: input.tauntOpponentUuid ?? "",
       tauntOpponentName: input.tauntOpponentName ?? "",
-      tauntInRangeConfirmed: input.tauntInRangeConfirmed === true,
-      tauntIncomingLegalConfirmed: input.tauntIncomingLegalConfirmed === true,
       tauntCombat: input.tauntCombat ?? null
     });
     return skillPlanTerm("taunt", plan, { noteAt: 191, blockAt: 171 });

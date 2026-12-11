@@ -30,11 +30,11 @@ export async function useToolShed(actor, options = {}) {
           )
         },
         { text: "home", label: loc`Home / fixed kit location`, maxlength: 200 },
-        { check: "atHome", label: loc`I am inside my home` },
+        { check: "atHome", label: loc`Inside your home` },
         {
           check: "hourCompletedConfirmed",
           required: true,
-          label: loc`I have completed the one-hour action to find this one kit`
+          label: loc`Completed the one-hour action to find this kit`
         },
         {
           note: loc`The kit is found at home and initially left there. It is lost at the end of this mission. No gear pick, Reserve or action die is spent.`

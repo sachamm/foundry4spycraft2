@@ -50,10 +50,41 @@ export async function checkNumericalAdvantage(actor) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const candidates = numericalAdvantageCandidates(actor),
     esc = foundry.utils.escapeHTML;
+  const cell = (name, label, attrs = "") => `<td><input name="${name}" aria-label="${esc(label)}"${attrs} /></td>`;
+  const row = (side, c) =>
+    [
+      `<tr data-side="${side}" data-character="${esc(c.actorUuid)}">`,
+      `<td>${esc(c.name)}</td>`,
+      cell(
+        `${side}Count__${c.key}`,
+        loc`${c.name}: physical count`,
+        ` type="number" min="0" step="1" value="${side === "own" ? c.defaultOwn : c.defaultEnemy}"`
+      ),
+      cell(
+        `${side}Team__${c.key}`,
+        loc`${c.name}: teammate group`,
+        ` value="${side === "own" && c.defaultOwn ? esc(c.defaultTeam) : ""}"`
+      ),
+      cell(`${side}Base__${c.key}`, loc`${c.name}: already counts as`, ` type="number" min="1" step="1" value="1"`),
+      cell(`${side}Source__${c.key}`, loc`${c.name}: other counting ability`),
+      "</tr>"
+    ].join("");
+  const headings = [
+    loc`Character / group`,
+    loc`Physical count`,
+    loc`Teammate group`,
+    loc`Already counts as`,
+    loc`Other counting ability`
+  ];
   const table = (side, title) =>
-    `<fieldset><legend>${title}</legend><table class="sc2-numerical-roster"><thead><tr><th>${loc`Character / group`}</th><th>${loc`Physical count`}</th><th>${loc`Teammate group`}</th><th>${loc`Already counts as`}</th><th>${loc`Other counting ability`}</th></tr></thead><tbody>${candidates.map(c => `<tr data-side="${side}" data-character="${esc(c.actorUuid)}"><td>${esc(c.name)}</td><td><input name="${side}Count__${c.key}" aria-label="${esc(loc`${c.name}: physical count`)}" type="number" min="0" step="1" value="${side === "own" ? c.defaultOwn : c.defaultEnemy}" /></td><td><input name="${side}Team__${c.key}" aria-label="${esc(loc`${c.name}: teammate group`)}" value="${side === "own" && c.defaultOwn ? c.defaultTeam : ""}" /></td><td><input name="${side}Base__${c.key}" aria-label="${esc(loc`${c.name}: already counts as`)}" type="number" min="1" step="1" value="1" /></td><td><input name="${side}Source__${c.key}" aria-label="${esc(loc`${c.name}: other counting ability`)}" /></td></tr>`).join("")}</tbody></table></fieldset>`;
+    [
+      `<fieldset><legend>${title}</legend><table class="sc2-numerical-roster">`,
+      `<thead><tr>${headings.map(heading => `<th>${heading}</th>`).join("")}</tr></thead>`,
+      `<tbody>${candidates.map(c => row(side, c)).join("")}</tbody>`,
+      "</table></fieldset>"
+    ].join("");
   const combatNote = runningCombat()
-    ? loc`Counts come from the combat, by token disposition; neutral tokens start at zero. Check them and set teammate groups yourself. Players may not see hidden combatants, so the GC checks the full list.`
+    ? loc`Counts come from the combat by token disposition; neutral tokens start at 0. Check them and set teammate groups; the GC also checks hidden combatants.`
     : loc`No combat is running. Enter the roster manually.`;
   const input = await foundry.applications.api.DialogV2.input({
     window: { title: loc`Check numerical advantage` },
@@ -63,23 +94,16 @@ export async function checkNumericalAdvantage(actor) {
       fields: [
         raw(`<p>${esc(combatNote)}</p>`),
         {
-          note: loc`Enter the characters actually present; a group can share one Actor. Give teammates the same group label: allies in other groups don't share Tactical Advantage. A count of 0 with a label marks a remote helper.`
+          note: loc`Enter the characters present; a group may share one Actor. Teammates share a group label (other groups don't share Tactical Advantage); 0 is a remote helper.`
         },
         raw(table("own", loc`Your side`)),
-        raw(table("enemy", loc`Opposition`)),
-        {
-          check: "rosterConfirmed",
-          label: loc`The GC confirms physical counts, opposing sides, teammate relationships and other counting sources`,
-          agreed: true
-        }
+        raw(table("enemy", loc`Opposition`))
       ]
     })
   });
   if (!input) return null;
   if (!actor.isOwner) throw new Error(loc`You must own the character.`);
   try {
-    if (input.rosterConfirmed !== true)
-      throw new Error(loc`The GC must confirm the roster and counting circumstances.`);
     const lookup = new Map(candidates.map(c => [c.key, c])),
       side = async prefix => {
         const rows = [];
@@ -115,7 +139,7 @@ export async function checkNumericalAdvantage(actor) {
       };
     const own = await side("own"),
       opposition = await side("enemy"),
-      plan = numericalAdvantagePlan({ own, opposition, rosterConfirmed: true });
+      plan = numericalAdvantagePlan({ own, opposition });
     const details = (side, name) =>
       `<p><b>${loc`${name}: ${side.physical} physical / ${side.effective} counted characters.`}</b></p>${side.rows
         .filter(r => r.characters || (r.tacticalAdvantage && r.team))

@@ -221,6 +221,44 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
   );
   for (const value of await sidebar.locator(".sc2-meter-value").all())
     expect(await value.evaluate(el => getComputedStyle(el).whiteSpace)).toBe("nowrap");
+  // At the narrow Play width the rail's content is taller than the sheet: the part above the action dice scrolls by
+  // itself, and the dice block keeps its place in view without covering it.
+  await page
+    .locator(".application")
+    .first()
+    .evaluate(el => (el.style.width = "640px"));
+  const narrow = await sidebar.evaluate(el => {
+    const upper = el.querySelector(".rail-scroll"),
+      boost = el.querySelector('[data-action="boostDefense"]').getBoundingClientRect(),
+      dice = el.querySelector(".rail-block.action-dice").getBoundingClientRect();
+    return {
+      scrolls: upper.scrollHeight > upper.clientHeight,
+      boost: boost.bottom,
+      foot: el.getBoundingClientRect().bottom,
+      upperEnd: upper.getBoundingClientRect().bottom,
+      diceTop: dice.top
+    };
+  });
+  expect(narrow.scrolls).toBe(true);
+  expect(narrow.boost).toBeLessThanOrEqual(narrow.foot);
+  expect(narrow.upperEnd).toBeLessThanOrEqual(narrow.diceTop + 1);
+  // The three saves share one row there, and no caption is cut.
+  const saves = await sidebar.evaluate(el => ({
+    tops: [...el.querySelectorAll('[data-action="rollSave"]')].map(save =>
+      Math.round(save.getBoundingClientRect().top)
+    ),
+    cut: [...el.querySelectorAll(".rail-fields .sc2-caption")].filter(
+      caption => caption.scrollWidth > caption.clientWidth + 1
+    ).length
+  }));
+  expect(new Set(saves.tops).size).toBe(1);
+  // They are in view at rest even with a condition and both bars showing.
+  const lastSave = await sidebar.evaluate(el =>
+    Math.max(...[...el.querySelectorAll('[data-action="rollSave"]')].map(save => save.getBoundingClientRect().bottom))
+  );
+  expect(lastSave).toBeLessThanOrEqual(narrow.upperEnd + 1);
+  expect(saves.cut).toBe(0);
+  if (process.env.SC2_SHOT) await page.screenshot({ path: process.env.SC2_SHOT });
 });
 
 for (const theme of ["light", "dark"])
@@ -395,8 +433,9 @@ const inline = source =>
     .replaceAll('"./hold-until-valid.mjs"', JSON.stringify(uiModuleUrl("module/apps/hold-until-valid.mjs")))
     .replace('"./dialog-space.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-space.mjs")))
     .replace('"./dialog-kit.mjs"', JSON.stringify(uiModuleUrl("module/apps/dialog-kit.mjs")))
-    .replace('"./table-agreements.mjs"', JSON.stringify(uiModuleUrl("module/apps/table-agreements.mjs")))
     .replace('"./required-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/required-fields.mjs")))
+    .replace('"./conditional-fields.mjs"', JSON.stringify(uiModuleUrl("module/apps/conditional-fields.mjs")))
+    .replace('"./chat-follow.mjs"', JSON.stringify(uiModuleUrl("module/apps/chat-follow.mjs")))
     .replace('"../rules/condition-stamps.mjs"', JSON.stringify(uiModuleUrl("module/rules/condition-stamps.mjs")));
 
 async function load(page, source, name) {
@@ -631,31 +670,6 @@ for (const height of [600, 800])
     await expect(page.getByRole("button", { name: "Roll selected check" })).toBeInViewport();
     expect(await page.locator("form").evaluate(form => Object.fromEntries(new FormData(form)))).toEqual(before);
   });
-
-test("a box that only says the GC agreed is ticked and out of sight, and the form still hands it in", async ({
-  page
-}) => {
-  await page.setContent(`<style>${css}</style>
-  <dialog open class="application dialog" id="system-dialog"><header class="window-header"><h1 class="window-title">Fend movement</h1></header><div class="window-content"><form class="dialog-form standard-form"><div class="dialog-content"><div class="spycraft2-roll-options">
-  <label>Mode <select name="mode"><option value="a">A</option><option value="b">B</option></select></label>
-  <label data-when="mode=a"><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> The GC confirms this legal 5 ft route</label>
-  <label><input name="movementConfirmed" type="checkbox" /> This 5 ft move was completed once</label>
-  </div></div><footer class="form-footer"><button type="button" data-action="ok">Record movement</button></footer></form></div></dialog>`);
-  await load(page, dialogUX, "themeSystemDialog");
-  await page.evaluate(() => {
-    window.dialog = { element: document.querySelector("#system-dialog") };
-    window.themeSystemDialog(window.dialog);
-  });
-  const agreed = page.locator('[name="routeConfirmed"]');
-  await expect(agreed).toBeChecked();
-  await expect(agreed).toBeHidden();
-  // The player's own declaration is still asked for.
-  await expect(page.getByLabel("This 5 ft move was completed once")).toBeVisible();
-  await expect(page.getByLabel("This 5 ft move was completed once")).not.toBeChecked();
-  expect(await page.locator("form").evaluate(form => new FormData(form).get("routeConfirmed"))).toBe("on");
-  await page.getByRole("button", { name: "Record movement" }).click();
-  expect(await page.evaluate(() => !!window.dialog._sc2AgreementPending)).toBe(true);
-});
 
 test("the gear tab's own markup names its controls and keeps each item action on its row", async ({ page }) => {
   // The real template, so the names under test are the ones the sheet authors, not a copy of them.
@@ -1135,8 +1149,10 @@ test("agent sheet tabs preserve minimum click target height and readable text at
     );
     expect(tabs).toHaveLength(labels.length);
     for (const tab of tabs) {
-      expect(tab.height, `${width}px ${tab.text} height`).toBeGreaterThanOrEqual(32);
-      expect(tab.fontSize, `${width}px ${tab.text} fontSize`).toBeGreaterThanOrEqual(13);
+      // The compact floor (style guide 5.5): nothing interactive is under 28px tall (#249, B-089).
+      expect(tab.height, `${width}px ${tab.text} height`).toBeGreaterThanOrEqual(28);
+      expect(tab.height, `${width}px ${tab.text} height`).toBeLessThan(31);
+      expect(tab.fontSize, `${width}px ${tab.text} fontSize`).toBe(13);
     }
     expect(await page.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   }

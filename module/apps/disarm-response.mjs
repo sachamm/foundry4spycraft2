@@ -9,7 +9,7 @@ export function disarmResponseContent(actor, weaponId = "") {
   return optionsMarkup({
     fields: [
       {
-        note: loc`Roll the opposed Standard Attack response for the exact readied weapon targeted by an incoming Disarm. Sure Grip gives +3 gear on this defense. Weapon transfer, counter-actions and conditions are resolved after comparing both results.`
+        note: loc`Roll the opposed Standard Attack for the readied weapon an incoming Disarm targets; Sure Grip gives +3 gear. The GC settles the rest.`
       },
       raw(
         `<label>${loc`Weapon being disarmed`} <select name="weaponId"><option value="">${loc`Choose the targeted weapon`}</option>${state.weapons.map(w => `<option value="${esc(w.id)}"${w.id === weaponId ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>`
@@ -30,12 +30,7 @@ export function disarmResponseContent(actor, weaponId = "") {
         label: loc`The attacker possesses the appropriate weapon proficiency (otherwise the Proficiency tag adds +2 error to both participants’ checks)`
       },
       { check: "lineOfSightConfirmed", label: loc`The attacker has line of sight to me`, required: true },
-      { check: "rangeConfirmed", label: loc`I am within the attacker’s Reach (melee/unarmed) or CQB Range (ranged)` },
-      {
-        check: "confirmed",
-        label: loc`The GC confirms a legal incoming Disarm targeting exactly this held weapon, the Sizes and attack mode`,
-        agreed: true
-      }
+      { check: "rangeConfirmed", label: loc`Within attacker’s Reach or CQB Range` }
     ]
   });
 }
@@ -43,7 +38,7 @@ export async function rollDisarmResponse(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const clock = JSON.stringify(expertiseCombatContext(actor));
   let input = options;
-  if (!Object.hasOwn(input, "confirmed")) {
+  if (!Object.hasOwn(input, "opponentLabel")) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Resist Disarm: targeted weapon` },
       rejectClose: false,
@@ -64,8 +59,7 @@ export async function rollDisarmResponse(actor, options = {}) {
           "incomingRanged",
           "incomingProficient",
           "lineOfSightConfirmed",
-          "rangeConfirmed",
-          "confirmed"
+          "rangeConfirmed"
         ].map(k => [k, input[k]])
       )
     },

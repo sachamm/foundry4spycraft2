@@ -38,10 +38,9 @@ const trip = tripDefenseSkillChecks("acrobatics", [])[0],
     tripOpponentName: "Opponent",
     tripAdjacent: true,
     tripSizeDifference: 0,
-    tripIncomingConfirmed: true,
     ...patch
   }),
-  saveInput = { resistingTakedown: true, takedownAttackConfirmed: true };
+  saveInput = { resistingTakedown: true };
 test("earned Still Standing adds four to only the ordinary Trip response, stacks with Mastery and remains while vulnerable", () => {
   for (const conditionContext of [{}, { vulnerable: true }, { baffled: true }, { incompetent: true }]) {
     const s = state(["Equilibrium Mastery", "Equilibrium Basics", "Faceless"]);
@@ -145,7 +144,7 @@ test("Fortitude adds eight once only to a confirmed attack-takedown save; plain/
   assert.equal(c.checkId, "fort");
   for (const [key, opts, base] of [
     ["fort", {}, 6],
-    ["fort", { resistingTakedown: false, takedownAttackConfirmed: true }, 6],
+    ["fort", { resistingTakedown: false }, 6],
     ["will", {}, 4],
     ["ref", {}, 5]
   ]) {
@@ -156,8 +155,7 @@ test("Fortitude adds eight once only to a confirmed attack-takedown save; plain/
   for (const [key, patch] of [
     ["will", saveInput],
     ["ref", saveInput],
-    ["fort", { resistingTakedown: true, takedownAttackConfirmed: false }],
-    ["fort", { resistingTakedown: "true", takedownAttackConfirmed: true }]
+    ["fort", { resistingTakedown: "true" }]
   ]) {
     const n = posts.length;
     await a.rollSave(key, patch);
@@ -193,7 +191,7 @@ test("Fortitude source gain/loss, current slot/level or purpose drift during RNG
       if (change === "loss") a.system.classOptionSelections = [];
       if (change === "slot") a.system.classOptionSelections[0].level = 5;
       if (change === "level") a.system.classLevels.brawler = 4;
-      if (change === "purpose") request.takedownAttackConfirmed = false;
+      if (change === "purpose") request.resistingTakedown = false;
     };
     await assert.rejects(a.rollSave("fort", request), /changed|Ploy|GC/);
     assert.equal(posts.length, 0, change);

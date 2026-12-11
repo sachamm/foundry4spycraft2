@@ -1,4 +1,5 @@
 // Register every roll contributor first, as the system entry point does.
+import "../lib/setup-roll-dialogs.mjs";
 import "../../module/apps/roll-contributors.mjs";
 import { test, expect } from "@playwright/test";
 import { startDirectedCheck, directedBenefitContent } from "../../module/apps/directed-checks.mjs";
@@ -262,7 +263,7 @@ test("the advancement review separates original history from a GC grant and rema
     await page.getByRole("combobox", { name: "Review type", exact: true }).selectOption("grant");
     await page.getByLabel("Approved career level ceiling", { exact: true }).fill("7");
     await page.getByLabel("Source or ruling note", { exact: true }).fill("GC-approved starting level");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -272,7 +273,7 @@ test("the advancement review separates original history from a GC grant and rema
     globalThis.game = oldGame;
   }
 });
-test("extra-attack claim recovery shows readable choices and keeps its GC confirmation reachable at 720px", async ({
+test("extra-attack claim recovery shows readable choices and keeps its confirm button reachable at 720px", async ({
   page
 }) => {
   const prior = content,
@@ -296,7 +297,7 @@ test("extra-attack claim recovery shows readable choices and keeps its GC confir
     );
     await page.getByRole("combobox", { name: "Resolution", exact: true }).selectOption("unused");
     await page.getByLabel("Review note", { exact: true }).fill("No attack rolled; checked with the player");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -350,7 +351,7 @@ for (const stage of ["boost", "rolling", "reserved", "postHit"])
         if (["rolling", "postHit"].includes(stage))
           await page.getByLabel("Die results (comma separated)", { exact: true }).fill("4, 2");
         await page.getByLabel("GC review note", { exact: true }).fill("Source reviewed");
-        await page.locator('[name="confirmed"]').check();
+        await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
       }
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
@@ -414,7 +415,8 @@ for (const stage of ["review", "undo"])
         await page.getByRole("combobox", { name: "Recovery", exact: true }).selectOption("finish");
         await page.getByLabel("GC review note", { exact: true }).fill("Recipient grants reviewed");
       }
-      await page.locator('[name="confirmed"]').check();
+      if (stage === "review") await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
+      else await page.locator('[name="confirmed"]').check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
       expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -436,7 +438,7 @@ test("legacy GC refund review keeps its session choice and final control reachab
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByRole("combobox", { name: "Original payment", exact: true }).selectOption("current");
     await page.getByLabel("GC review note", { exact: true }).fill("Original payment and session checked");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -474,7 +476,7 @@ for (const stage of ["declare", "recover", "claim"])
         await page.getByLabel("Source DC before campaign modifiers", { exact: true }).fill("20");
       } else {
         await page.getByLabel("GC review note", { exact: true }).fill("Native result reviewed");
-        await page.locator('[name="confirmed"]').check();
+        await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
       }
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
@@ -573,7 +575,7 @@ test("purchase-time skill policy review keeps the historical choice and final co
       .getByRole("combobox", { name: "Rules at that level's skill purchase", exact: true })
       .selectOption("normal");
     await page.getByLabel("Source or review note", { exact: true }).fill("Original normal-cost season");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -610,7 +612,7 @@ test("scene disposition source and expiry controls remain reachable at720px", as
     await page.getByLabel("Source occurrence (check link or unique use)", { exact: true }).fill("ChatMessage.source");
     await page.getByLabel("Seconds remaining before the source ends (blank for scene end)", { exact: true }).fill("30");
     await expect(page.locator('option[value="end"]')).toBeDisabled();
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -650,7 +652,7 @@ test("disposition target selection and confirmation remain reachable at720px", a
     await page
       .getByRole("combobox", { name: "Disposition target", exact: true })
       .selectOption("Actor.disposition-target");
-    await page.locator('[name="dispositionTargetConfirmed"]').check();
+    await expect(page.locator('[name="dispositionTargetConfirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -696,7 +698,7 @@ test("Paranoid NPC skill circumstances and roll confirmation remain reachable at
     await page.locator('[name="surprise"]').uncheck();
     await page.locator('[name="persuadingAction"]').check();
     await page.locator('[name="dispositionTargetUuid"]').selectOption("Actor.npc-target");
-    await page.locator('[name="dispositionTargetConfirmed"]').check();
+    await expect(page.locator('[name="dispositionTargetConfirmed"]')).toHaveCount(0);
     await page.locator('select[name="key"]').selectOption("athletics/grapple");
     await expect(page.locator('[name="grappleHoldingTwo"]')).toBeVisible();
     await page.locator('[name="grappleHoldingTwo"]').check();
@@ -737,7 +739,7 @@ for (const theme of ["light", "dark"])
       await expect(page.locator('[name="key"]')).toHaveValue("athletics/restraint-escape");
       await page.locator('[name="grappleProficient"]').selectOption("false");
       await page.locator('[name="grappleSizeDifference"]').fill("1");
-      await page.locator('[name="grappleContextConfirmed"]').check();
+      await expect(page.locator('[name="grappleContextConfirmed"]')).toHaveCount(0);
       await page.locator('[name="grappleAllSourcesConfirmed"]').check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
@@ -883,7 +885,7 @@ test("new-level favored items keep the full selection and confirmation reachable
     await render(page, 720);
     await page.setViewportSize({ width: 1280, height: 720 });
     await expect(page.locator("body")).toContainText("Favored item 11");
-    await page.locator('[name="emptyStartConfirmed"]').check();
+    await expect(page.locator('[name="emptyStartConfirmed"]')).toHaveCount(0);
     await page.locator('[name="note"]').fill("Complete selection reviewed");
     await page.locator('[name="confirmed"]').check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -930,8 +932,7 @@ test("the Grapple settlement exposes opening Size context and keeps confirmation
     await page.locator('[name="otherGrapplers"]').fill("7");
     await page.locator('[name="heldOpponents"]').fill("1");
     await page.locator('[name="secondOpponentBenefit"]').check();
-    await page.locator('[name="grappleContextConfirmed"]').check();
-    await expect(page.locator("body")).toContainText("logged character Sizes take precedence");
+    await expect(page.locator('[name="grappleContextConfirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -994,7 +995,7 @@ for (const review of [false, true])
         await page.locator('[name="access_11"]').selectOption("available");
         await page.locator('[name="remaining_11"]').fill("1");
         await page.locator('[name="note"]').fill("Balances verified");
-        await page.locator('[name="confirmed"]').check();
+        await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
       } else await page.locator('[name="choice_11"]').selectOption("forfeit");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
@@ -1025,7 +1026,7 @@ test("combat persuasion side assignments remain reachable with a large cast at 7
     await render(page, 720);
     await page.locator('[name="action"]').selectOption("roll");
     await page.locator('[name="side_19"]').fill("Other side");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1087,7 +1088,7 @@ test("interrupted delivery recovery keeps the total and GC review reachable at 7
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.getByLabel("Delivery roll total", { exact: true }).fill("7");
     await page.getByLabel("GC review note", { exact: true }).fill("Original dice checked");
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1100,7 +1101,7 @@ test("interrupted delivery recovery keeps the total and GC review reachable at 7
   }
 });
 
-test("a fall without a check keeps distance, surface and confirmation reachable at 720px", async ({ page }) => {
+test("a fall without a check keeps distance and surface reachable at 720px", async ({ page }) => {
   const prior = content;
   try {
     await recordUncontrolledFall({ type: "agent", isOwner: true });
@@ -1109,7 +1110,7 @@ test("a fall without a check keeps distance, surface and confirmation reachable 
     await page.getByLabel("Fall distance (feet)", { exact: true }).fill("50");
     await page.getByRole("combobox", { name: "Landing surface" }).selectOption("fluid");
     await page.locator('[name="softSurface"]').check();
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1164,7 +1165,8 @@ for (const recovery of [false, true])
         await page.locator('[name="diving"]').check();
         await page.getByLabel("Water depth (feet)", { exact: true }).fill("10");
       }
-      await page.locator('[name="confirmed"]').check();
+      if (recovery) await page.locator('[name="confirmed"]').check();
+      else await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
       expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1382,7 +1384,7 @@ test("expert entry review remains reachable at720px", async ({ page }) => {
       .getByLabel("Original source or ruling", { exact: true })
       .fill("Original career record reviewed before the first expert level");
     await page.locator('[name="metAtEntry"]').check();
-    await page.locator('[name="confirmed"]').check();
+    await expect(page.locator('[name="confirmed"]')).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -1546,7 +1548,7 @@ test("Hard Core Influence fields remain usable with all skill options expanded",
     await page.locator("[name=hardCoreTarget]").fill("QA watch officer");
     await page.locator("[name=hardCoreDisposition]").selectOption("hostile");
     await page.locator("[name=influenceDuration]").selectOption("slow");
-    await page.locator("[name=hardCoreNPCConfirmed]").check();
+    await expect(page.locator("[name=hardCoreNPCConfirmed]")).toHaveCount(0);
     const options = page.locator(".spycraft2-roll-options");
     expect(await options.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -1576,7 +1578,7 @@ test("Charmer and Hard Core declarations use distinct controls and keep confirma
     await page.locator("[name=charmerTarget]").fill("QA merchant");
     await page.locator("[name=charmerDisposition]").selectOption("friendly");
     await page.locator("[name=charmerDuration]").selectOption("slow");
-    await page.locator("[name=charmerNPCConfirmed]").check();
+    await expect(page.locator("[name=charmerNPCConfirmed]")).toHaveCount(0);
     await expect(page.locator("[name=influenceDuration]")).toHaveCount(1);
     await expect(page.locator("[name=charmerDuration]")).toHaveCount(1);
     const options = page.locator(".spycraft2-roll-options");
@@ -1623,10 +1625,9 @@ test("free Maneuver and legal-action controls remain distinct, show the scene al
 }) => {
   await render(page, 800, wheelContent);
   await expect(page.locator("[name=wheelFreeManeuver]")).toHaveCount(1);
-  await expect(page.locator("[name=wheelFreeActionConfirmed]")).toHaveCount(1);
+  await expect(page.locator("[name=wheelFreeActionConfirmed]")).toHaveCount(0);
   await expect(page.locator("body")).toContainText("2 / 2 uses this scene");
   await page.locator("[name=wheelFreeManeuver]").check();
-  await page.locator("[name=wheelFreeActionConfirmed]").check();
   await page.locator("[name=oneHanded]").check();
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();
@@ -1673,15 +1674,13 @@ test("Complex Analysis Task controls keep creation, receipt settlement and confi
   await expect(page.locator("[name=baseChallenges]")).not.toHaveAttribute("max");
   await page.locator("[name=unpressuredConfirmed]").check();
   await page.locator("[name=timeLimitSeconds]").fill("3600");
-  await expect(page.locator("[name=deadlineElapsedConfirmed]")).toHaveCount(1);
+  await expect(page.locator("[name=deadlineElapsedConfirmed]")).toHaveCount(0);
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();
   expect(b.y).toBeGreaterThanOrEqual(0);
   expect(b.y + b.height).toBeLessThanOrEqual(800);
-  await expect(page.locator("[name=sourceEffectsResolved]")).toHaveCount(1);
-  await expect(page.locator("[name=errorActivationDeclinedConfirmed]")).toHaveCount(1);
-  await page.locator("[name=errorActivationDeclinedConfirmed]").check();
-  await expect(page.locator("[name=sourceEffectsResolved]")).not.toBeChecked();
+  await expect(page.locator("[name=sourceEffectsResolved]")).toHaveCount(0);
+  await expect(page.locator("[name=errorActivationDeclinedConfirmed]")).toHaveCount(0);
 });
 
 test("the real Resolve pressure dialog has a separate task section, Con check, DC and reachable confirmation", async ({
@@ -1691,7 +1690,7 @@ test("the real Resolve pressure dialog has a separate task section, Con check, D
   await page.locator("[name=check]").selectOption("task-pressure");
   await page.locator("[name=analysisTaskId]").selectOption("task_layout");
   await page.locator("[name=taskChallengeDC]").fill("12");
-  await page.locator("[name=taskChallengeDCConfirmed]").check();
+  await expect(page.locator("[name=taskChallengeDCConfirmed]")).toHaveCount(0);
   await expect(page.locator("summary").filter({ hasText: "Complex Analysis Task" })).toHaveCount(1);
   await page.locator("#confirm").scrollIntoViewIfNeeded();
   const b = await page.locator("#confirm").boundingBox();
@@ -1714,7 +1713,7 @@ test("frozen stress recovery displays the retained die and keeps the valid choic
   expect(b.y + b.height).toBeLessThanOrEqual(800);
 });
 
-test("Old School target qualification keeps its fields and confirmation reachable", async ({ page }) => {
+test("Old School target qualification keeps its fields and confirm button reachable", async ({ page }) => {
   const previous = content;
   try {
     const { oldSchoolContext } = await import("../../module/apps/old-school.mjs");
@@ -1726,7 +1725,7 @@ test("Old School target qualification keeps its fields and confirmation reachabl
     await page.locator("[name=missionThreatLevel]").fill("6");
     await page.locator("[name=sharedClassAbility]").fill("Accurate");
     await page.locator("[name=sharedFeats]").fill("Training\nCharmer\nCareer Agent");
-    await page.locator("[name=confirmed]").check();
+    await expect(page.locator("[name=confirmed]")).toHaveCount(0);
     const o = page.locator(".spycraft2-roll-options");
     expect(await o.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -1768,8 +1767,8 @@ test("Mark lists three independent skill choices and its GC disclosure keeps con
     for (const [i, k] of ["athletics", "drive", "resolve"].entries())
       await page.locator("[name=skill" + (i + 1) + "]").selectOption(k);
     await page.locator("[name=target]").fill("Veteran character");
-    await page.locator("[name=lineOfSightConfirmed]").check();
-    await page.locator("[name=freeActionConfirmed]").check();
+    for (const name of ["lineOfSightConfirmed", "freeActionConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await render(page, 800, disclosure);
     for (const k of record.skills) {
       await page.locator("[name=bonus_" + k + "]").fill("5");
@@ -1802,8 +1801,8 @@ test("fire-stress mode and the existing defense controls keep the full damage di
     await render(page, 800, content);
     await page.locator("[name=damageMode]").selectOption("fireStressBeforeDefenses");
     await page.locator("[name=newDamage]").fill("13");
-    await expect(page.locator("body")).toContainText("(not fire damage)");
-    await page.locator("[name=confirmed]").check();
+    await expect(page.locator("body")).toContainText("(not fire) damage");
+    await expect(page.locator("[name=confirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -1858,7 +1857,7 @@ test("Jinx activation choice, payer funding and final confirmation stay reachabl
     await page.locator("[name=payerId]").selectOption(b.id);
     await page.locator("[name=baseCost]").fill("1");
     await page.locator("[name=effect]").fill("GC-confirmed failure effect");
-    await page.locator("[name=effectConfirmed]").check();
+    await expect(page.locator("[name=effectConfirmed]")).toHaveCount(0);
     await page.locator("[name=opponent]").check();
     await page.locator("[name=lineOfSight]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -1944,7 +1943,7 @@ test("Superior Documentation cover-identity declaration remains usable with all 
     await render(page, 800, content);
     await page.locator("[name=usingCoverIdentity]").check();
     await page.locator("[name=coverIdentityName]").fill("Dr. Jane Carter");
-    await page.locator("[name=coverIdentityConfirmed]").check();
+    await expect(page.locator("[name=coverIdentityConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -1972,7 +1971,7 @@ test("both Bug Basics Stash Item declarations remain usable with expanded skill 
       await page.locator("[name=check]").selectOption("stash-item");
       await page.locator("[name=concealingBug]").check();
       await page.locator("[name=bugName]").fill("Button microphone");
-      await page.locator("[name=bugConcealmentConfirmed]").check();
+      await expect(page.locator("[name=bugConcealmentConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2010,13 +2009,13 @@ test("distinct Threaten action and response controls keep participants, range, r
       await page.locator("[name=check]").selectOption(id);
       await page.locator("[name=threatenOpponentName]").fill("Opposing guard");
       await page.locator("[name=threatenOpponentConfirmed]").check();
-      await page.locator("[name=threatenContextConfirmed]").check();
+      await expect(page.locator("[name=threatenContextConfirmed]")).toHaveCount(0);
       await page.locator("[name=threatenWeaponId]").selectOption("gun");
       if (key === "intimidate") {
         await page.locator("[name=threatenDistanceFeet]").fill("30");
         await page.locator("[name=threatenVitalityLoss]").fill("5");
-        await page.locator("[name=threatenInjuryFromYourAttacksConfirmed]").check();
-      } else await page.locator("[name=threatenIncomingLegalConfirmed]").check();
+      }
+      await expect(page.locator("[name=threatenIncomingLegalConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2052,7 +2051,7 @@ test("terrain cover controls remain usable in the Reflex, incoming Defense and S
       await page.locator("[name=sceneryCover]").selectOption("1");
       await page.locator("[name=homeTurfCover]").check();
       await page.locator("[name=partialSubmersionCover]").check();
-      await page.locator("[name=terrainCoverConfirmed]").check();
+      await expect(page.locator("[name=terrainCoverConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2101,7 +2100,7 @@ test("opposing character source controls keep target selection and confirmation 
       await a.rollSkill(key);
       await render(page, 800, content);
       await page.locator("[name=targetSkillActorUuid]").selectOption("Actor.target");
-      await page.locator("[name=targetSkillConfirmed]").check();
+      await expect(page.locator("[name=targetSkillConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2146,7 +2145,7 @@ test("Faceless target purpose and confirmation stay reachable on a general skill
     await render(page, 768, content);
     await page.locator("[name=targetSkillActorUuid]").selectOption("Actor.target");
     await page.locator("[name=targetSkillPurpose]").selectOption("past");
-    await page.locator("[name=targetSkillConfirmed]").check();
+    await expect(page.locator("[name=targetSkillConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2190,7 +2189,7 @@ test("Silver Tongue victory, correction and mission-end recovery dialogs keep th
     await render(page, 768, content);
     await page.locator("[name=targetActorUuid]").selectOption(target.uuid);
     await page.locator("[name=conflictId]").fill("mission1-seduction1");
-    await page.locator("[name=victoryConfirmed]").check();
+    await expect(page.locator("[name=victoryConfirmed]")).toHaveCount(0);
     await page.locator("[name=sourceAtVictoryConfirmed]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     let b = await page.locator("#confirm").boundingBox();
@@ -2201,19 +2200,19 @@ test("Silver Tongue victory, correction and mission-end recovery dialogs keep th
       targetActorUuid: target.uuid,
       targetName: target.name,
       conflictId: "seduction1",
-      victoryConfirmed: true,
       sourceAtVictoryConfirmed: true,
       confirmedBy: "GC",
       worldTime: 126
     });
     source.flags = { spycraft2: { silverTongueVictories: { [p.record.id]: p.record } } };
-    for (const open of [
-      () => correctSilverTongueVictory(source, p.record.id),
-      () => recoverSilverTongueAtMissionEnd(target)
+    for (const [open, box] of [
+      [() => correctSilverTongueVictory(source, p.record.id), 1],
+      [() => recoverSilverTongueAtMissionEnd(target), 0]
     ]) {
       await open();
       await render(page, 768, content);
-      await page.locator("[name=confirmed]").check();
+      await expect(page.locator("[name=confirmed]")).toHaveCount(box);
+      if (box) await page.locator("[name=confirmed]").check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2248,7 +2247,7 @@ test("Ghost Basics Hide target types and GC confirmation remain usable in the ex
     await page.locator("[name=check]").selectOption("hide");
     await page.locator("[name=ghostHideTargetKind]").selectOption("both");
     await page.locator("[name=ghostHideTargetName]").fill("Security camera and living guard");
-    await page.locator("[name=ghostHideConfirmed]").check();
+    await expect(page.locator("[name=ghostHideConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2281,8 +2280,8 @@ test("ordinary and Ghost Hide ground movement controls keep counted route and le
       await page.locator("[name=check]").selectOption("hide");
       await page.locator("[name=hideMovement]").check();
       await page.locator("[name=hideDistanceFeet]").fill(activeFeatNames.length ? "60" : "30");
-      await page.locator("[name=hideRouteConfirmed]").check();
-      await page.locator("[name=hideActionConfirmed]").check();
+      await expect(page.locator("[name=hideRouteConfirmed]")).toHaveCount(0);
+      await expect(page.locator("[name=hideActionConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2325,7 +2324,7 @@ test("both observer-distraction dialogs keep target, grade and GC confirmation r
       await page.locator("[name=check]").selectOption(key === "notice" ? "awareness" : "perception");
       await page.locator("[name=detectionDistraction]").selectOption("major");
       await page.locator("[name=detectionActorUuid]").selectOption("Actor.target");
-      await page.locator("[name=detectionConfirmed]").check();
+      await expect(page.locator("[name=detectionConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2373,8 +2372,8 @@ test("Ghost attacker cover stays distinct from defender cover and all incoming-D
     await page.locator("[name=ghostSceneryCover]").selectOption("2");
     await page.locator("[name=ghostVisibleMaterial]").fill("24.9");
     await page.locator("[name=ghostDisturbingMovement]").fill("5");
-    await page.locator("[name=ghostCoverConfirmed]").check();
-    await expect(page.locator("body")).toContainText("not personal cover");
+    await expect(page.locator("[name=ghostCoverConfirmed]")).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("(not personal)");
     await page.locator("[name=sceneryCover]").selectOption("1");
     await page.locator("[name=coupDeGraceExceptionSource]").fill("GC-confirmed ability");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -2416,8 +2415,8 @@ test("Hide crowd and hiding-place declarations keep confirmation reachable along
     await page.locator("[name=hideApparentPlace]").uncheck();
     await page.locator("[name=hideLocationKnown]").check();
     await page.locator("[name=hideDistractionOpportunity]").check();
-    await page.locator("[name=hideCircumstancesConfirmed]").check();
-    await expect(page.locator("body")).toContainText("Fewer than 10 people in a 30 ft. square area uses Dexterity");
+    await expect(page.locator("[name=hideCircumstancesConfirmed]")).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("Under 10 people in a 30 ft. square uses Dex");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2452,8 +2451,8 @@ test("Balance surface row, movement and cumulative modifiers remain reachable wi
     await page.locator("[name=balanceDistanceFeet]").fill("30");
     await page.locator("[name=balanceBuckled]").check();
     await page.locator("[name=balanceSlippery]").check();
-    await page.locator("[name=balanceConfirmed]").check();
-    await expect(page.locator("body")).toContainText("card lists the DC and number of checks");
+    await expect(page.locator("[name=balanceConfirmed]")).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("card gives the DC and number of checks");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2486,8 +2485,8 @@ test("Falling distance and soft-landing declarations remain reachable with expan
     await page.locator("[name=fallDeclared]").check();
     await page.locator("[name=fallDistanceFeet]").fill("50");
     await page.locator("[name=fallSoftSurface]").check();
-    await page.locator("[name=fallConfirmed]").check();
-    await expect(page.locator("body")).toContainText("post impact and stress cards");
+    await expect(page.locator("[name=fallConfirmed]")).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("posts impact and stress cards");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2497,7 +2496,7 @@ test("Falling distance and soft-landing declarations remain reachable with expan
   }
 });
 
-test("the distinct Resist Trip response keeps opponent, Size and legality confirmation reachable", async ({ page }) => {
+test("the distinct Resist Trip response keeps opponent, adjacency and Size controls reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2518,8 +2517,7 @@ test("the distinct Resist Trip response keeps opponent, Size and legality confir
     await page.locator("[name=tripOpponentName]").fill("Adjacent attacker");
     await page.locator("[name=tripAdjacent]").check();
     await page.locator("[name=tripSizeDifference]").fill("1");
-    await page.locator("[name=tripIncomingConfirmed]").check();
-    await expect(page.locator("body")).toContainText("adds its dodge bonus unless you are vulnerable");
+    await expect(page.locator("body")).toContainText("adds its dodge bonus unless vulnerable");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2553,8 +2551,8 @@ test("Tumble path counts, movement and route confirmation remain reachable with 
     await page.locator("[name=tumbleDistanceFeet]").fill("30");
     await page.locator("[name=tumbleAdjacentEnemySquares]").fill("2");
     await page.locator("[name=tumbleOccupiedSquares]").fill("3");
-    await page.locator("[name=tumbleRouteConfirmed]").check();
-    await expect(page.locator("body")).toContainText("enemy suppressive fire");
+    await expect(page.locator("[name=tumbleRouteConfirmed]")).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("foe-occupied or suppressed square");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2579,7 +2577,7 @@ test("earned Still Standing shows a Fortitude-only attack-takedown purpose and G
     await a.rollSave("fort", { askContext: true });
     await render(page, 768, content);
     await page.locator("[name=resistingTakedown]").check();
-    await page.locator("[name=takedownAttackConfirmed]").check();
+    await expect(page.locator("[name=takedownAttackConfirmed]")).toHaveCount(0);
     await expect(page.locator("body")).toContainText("takedown-quality attack");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
@@ -2591,9 +2589,7 @@ test("earned Still Standing shows a Fortitude-only attack-takedown purpose and G
   }
 });
 
-test("the on-foot Bull Rush response keeps named opponent, contact, Size and legality controls reachable", async ({
-  page
-}) => {
+test("the on-foot Bull Rush response keeps named opponent, on-foot and Size controls reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2614,9 +2610,9 @@ test("the on-foot Bull Rush response keeps named opponent, contact, Size and leg
     await page.locator("[name=bullRushOpponentName]").fill("Rushing opponent");
     await page.locator("[name=bullRushSizeDifference]").fill("1");
     await page.locator("[name=bullRushOnFootConfirmed]").check();
-    await page.locator("[name=bullRushContactConfirmed]").check();
-    await page.locator("[name=bullRushIncomingConfirmed]").check();
-    await expect(page.locator("body")).toContainText("chosen target with both characters on foot");
+    for (const name of ["bullRushContactConfirmed", "bullRushIncomingConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("Both must be on foot");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2626,9 +2622,7 @@ test("the on-foot Bull Rush response keeps named opponent, contact, Size and leg
   }
 });
 
-test("the reachable on-foot Bull Rush attack keeps route, full-action and contact confirmations reachable", async ({
-  page
-}) => {
+test("the reachable on-foot Bull Rush attack keeps its on-foot confirmation reachable", async ({ page }) => {
   const previous = content;
   try {
     const a = new SpycraftActor();
@@ -2649,14 +2643,14 @@ test("the reachable on-foot Bull Rush attack keeps route, full-action and contac
     await page.locator("[name=bullRushAttackOpponentName]").fill("Non-threatening target");
     await page.locator("[name=bullRushAttackSizeDifference]").fill("1");
     await page.locator("[name=bullRushAttackDistanceFeet]").fill("30");
+    await page.locator("[name=bullRushAttackOnFootConfirmed]").check();
     for (const name of [
-      "bullRushAttackOnFootConfirmed",
       "bullRushAttackRouteConfirmed",
       "bullRushAttackContactConfirmed",
       "bullRushAttackFullActionConfirmed"
     ])
-      await page.locator("[name=" + name + "]").check();
-    await expect(page.locator("body")).toContainText("chosen target’s threatening adjacency does not stop");
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
+    await expect(page.locator("body")).toContainText("its adjacency won't stop you");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const b = await page.locator("#confirm").boundingBox();
     expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2666,7 +2660,7 @@ test("the reachable on-foot Bull Rush attack keeps route, full-action and contac
   }
 });
 
-test("all four conveyance Bull Rush profiles keep current Size/allowance and control confirmations reachable", async ({
+test("all four conveyance Bull Rush profiles keep current Size, allowance and full-action controls reachable", async ({
   page
 }) => {
   const previous = content;
@@ -2695,9 +2689,10 @@ test("all four conveyance Bull Rush profiles keep current Size/allowance and con
       await page.locator("[name=conveyanceBullRushAllowanceFeet]").fill("50");
       await page.locator("[name=conveyanceBullRushDistanceFeet]").fill("50");
       await page.locator("[name=conveyanceBullRushTargetThreatening]").check();
-      for (const suffix of ["Control", "Stats", "Route", "Contact", "FullAction"])
-        await page.locator("[name=conveyanceBullRush" + suffix + "Confirmed]").check();
-      await expect(page.locator("body")).toContainText("Armor Check Penalty is ignored");
+      await page.locator("[name=conveyanceBullRushFullActionConfirmed]").check();
+      for (const suffix of ["Control", "Stats", "Route", "Contact"])
+        await expect(page.locator("[name=conveyanceBullRush" + suffix + "Confirmed]")).toHaveCount(0);
+      await expect(page.locator("body")).toContainText("with no Armor Check Penalty");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -2772,14 +2767,14 @@ test("targeted Resist Disarm keeps source, incoming proficiency, Size and confir
     "incomingRanged",
     "incomingProficient",
     "lineOfSightConfirmed",
-    "rangeConfirmed",
-    "confirmed"
+    "rangeConfirmed"
   ])
     await expect(page.locator("[name=" + name + "]")).toHaveCount(1);
+  await expect(page.locator("[name=confirmed]")).toHaveCount(0);
   await page.locator("[name=opponentLabel]").fill("Adjacent attacker");
   await page.locator("[name=opponentWeaponSize]").selectOption("Unarmed");
   await page.locator("[name=opponentCharacterSize]").selectOption("Medium");
-  for (const name of ["incomingProficient", "lineOfSightConfirmed", "rangeConfirmed", "confirmed"])
+  for (const name of ["incomingProficient", "lineOfSightConfirmed", "rangeConfirmed"])
     await page.locator("[name=" + name + "]").check();
   expect(await page.locator(".spycraft2-roll-options").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -2809,10 +2804,12 @@ test("ordinary Feint and response dialogs keep eligibility, hand controls and co
       await source.rollSkill(key);
       await render(page, 768);
       await page.locator("[name=check]").selectOption(key === "notice" ? "resist-feint" : "feint");
-      for (const name of ["feintOpponentName", "feintAdjacent", "feintTargetEligibleConfirmed", "feintLegalConfirmed"])
+      for (const name of ["feintOpponentName", "feintAdjacent"])
         await expect(page.locator(`[name=${name}]`)).toHaveCount(1);
+      for (const name of ["feintTargetEligibleConfirmed", "feintLegalConfirmed"])
+        await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
       await page.locator("[name=feintOpponentName]").fill("Adjacent QA opponent");
-      for (const name of ["feintAdjacent", "feintTargetEligibleConfirmed", "feintLegalConfirmed"]) {
+      for (const name of ["feintAdjacent"]) {
         await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
         await page.locator(`[name=${name}]`).check();
       }
@@ -2857,10 +2854,9 @@ test("Cheap Shot attack and outcome controls keep target, weakness and confirmat
     await render(page, 768);
     await page.locator("[name=cheapShotTargetUuid]").selectOption("Actor.target");
     await page.locator("[name=cheapShotChoice]").selectOption("speed");
-    for (const name of ["eligibleConfirmed", "confirmed"]) {
-      await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
-      await page.locator(`[name=${name}]`).check();
-    }
+    await page.locator("[name=eligibleConfirmed]").scrollIntoViewIfNeeded();
+    await page.locator("[name=eligibleConfirmed]").check();
+    await expect(page.locator("[name=confirmed]")).toHaveCount(0);
     await expect(page.locator("[name=cheapShotChoice] option")).toHaveCount(7);
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -2877,7 +2873,7 @@ test("Cheap Shot attack and outcome controls keep target, weakness and confirmat
   }
 });
 
-test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and timing confirmations reachable at768px", async ({
+test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and timing controls reachable at 768px", async ({
   page
 }) => {
   const previous = content,
@@ -2909,10 +2905,10 @@ test("miss-triggered Double Twirl/Remiss control keeps source, same opponent and
     await render(page, 768);
     await page.locator("[name=trick]").selectOption("remiss");
     await page.locator("[name=opponentUuid]").selectOption("Actor.target");
-    for (const name of ["sameTargetConfirmed", "immediateConfirmed", "attackLegalConfirmed", "legacySourceConfirmed"]) {
-      await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
-      await page.locator(`[name=${name}]`).check();
-    }
+    await page.locator("[name=immediateConfirmed]").scrollIntoViewIfNeeded();
+    await page.locator("[name=immediateConfirmed]").check();
+    for (const name of ["sameTargetConfirmed", "attackLegalConfirmed", "legacySourceConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await expect(page.locator("[name=trick] option")).toHaveCount(2);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
@@ -2987,7 +2983,7 @@ test("combat stance and fixed Punishing damage dialogs keep confirmation reachab
     await declareCombatStance(source);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("punishing");
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) await page.locator(`[name=${name}]`).check();
+    for (const name of ["halfActionConfirmed"]) await page.locator(`[name=${name}]`).check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     let rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3017,7 +3013,7 @@ test("combat stance and fixed Punishing damage dialogs keep confirmation reachab
     };
     await managePunishingDamage(source);
     await render(page, 768);
-    await page.locator("[name=damageConfirmed]").check();
+    await expect(page.locator("[name=damageConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3027,7 +3023,7 @@ test("combat stance and fixed Punishing damage dialogs keep confirmation reachab
   }
 });
 
-test("paired Feint outcome control keeps both receipts and opposed/tie confirmations reachable at768px", async ({
+test("paired Feint outcome control keeps both receipts and the opposed confirmation reachable at 768px", async ({
   page
 }) => {
   const previous = content,
@@ -3039,10 +3035,9 @@ test("paired Feint outcome control keeps both receipts and opposed/tie confirmat
     await render(page, 768);
     for (const name of ["actingMessage", "defendingMessage"])
       await expect(page.locator(`[name=${name}]`)).toHaveCount(1);
-    for (const name of ["opposedConfirmed", "tieResolvedConfirmed"]) {
-      await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
-      await page.locator(`[name=${name}]`).check();
-    }
+    await page.locator("[name=opposedConfirmed]").scrollIntoViewIfNeeded();
+    await page.locator("[name=opposedConfirmed]").check();
+    await expect(page.locator("[name=tieResolvedConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3122,7 +3117,7 @@ test("Side Stance entry, round-total review and capped route controls remain rea
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("side");
     await page.locator("[name=roundMovementFeet]").fill("5");
-    for (const name of ["roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -3134,7 +3129,6 @@ test("Side Stance entry, round-total review and capped route controls remain rea
     await reviewStanceMovement(source);
     await render(page, 768);
     await page.locator("[name=roundMovementFeet]").fill("15");
-    await page.locator("[name=roundMovementConfirmed]").check();
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3142,7 +3136,7 @@ test("Side Stance entry, round-total review and capped route controls remain rea
     await render(page, 768);
     await page.locator("[name=distanceFeet]").fill("20");
     await page.locator("[name=stanceDistanceFeet]").fill("10");
-    await page.locator("[name=routeConfirmed]").check();
+    await expect(page.locator("[name=routeConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     rect = await page.locator("#confirm").boundingBox();
     expect(rect.y + rect.height).toBeLessThanOrEqual(768);
@@ -3331,7 +3325,7 @@ test("Stalking Stance exposes its combat bonus and reviewed cap controls at768px
     await page.locator("[name=stance]").selectOption("stalking");
     await expect(page.locator("body")).toContainText("+3 to Sneak checks made while participating in started combat");
     await page.locator("[name=roundMovementFeet]").fill("15");
-    for (const name of ["roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -3359,9 +3353,9 @@ test("Gripping Stance entry and its ranged-exit explanation remain reachable at7
     await declareCombatStance(source);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("gripping");
-    await expect(page.locator("body")).toContainText("use a two-handed weapon in one hand, with −2 on attack checks");
+    await expect(page.locator("body")).toContainText("wield a two-handed weapon in one hand at −2 to attack");
     await expect(page.locator("[name=roundMovementFeet]")).toHaveCount(0);
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) {
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator(`[name=${name}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${name}]`).check();
     }
@@ -3605,8 +3599,7 @@ test("Bullseye quick ranged declaration keeps its exact one-shot confirmation an
     await page.locator("[name=attackAction]").selectOption("standard");
     await page.locator("[name=bullseyePenalty]").fill("3");
     expect(await page.locator("[name=bullseyePenalty]").getAttribute("max")).toBe("4");
-    await page.locator("[name=bullseyeSingleShotConfirmed]").scrollIntoViewIfNeeded();
-    await page.locator("[name=bullseyeSingleShotConfirmed]").check();
+    await expect(page.locator("[name=bullseyeSingleShotConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -3747,7 +3740,7 @@ test("Hack full-action quick melee declaration keeps its feat-trick and named-ta
     await render(page, 768);
     await page.locator("[name=attackAction]").selectOption("standard");
     await page.locator("[name=meleeTrick]").selectOption("hack");
-    for (const key of ["meleeTrickFullActionConfirmed", "meleeTrickOnlyConfirmed", "meleeTrickTargetConfirmed"]) {
+    for (const key of ["meleeTrickOnlyConfirmed"]) {
       await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${key}]`).check();
     }
@@ -3865,7 +3858,7 @@ test("Crush quick melee declaration offers the earned hammer trick and keeps con
     await page.locator("[name=meleeTrick]").selectOption("crush");
     await expect(page.locator("[name=meleeTrick] option[value=hack]")).toHaveCount(0);
     await expect(page.locator("[name=meleeTrick]")).toContainText("Crush! — hammer, +2 attack, +5 damage");
-    for (const key of ["meleeTrickFullActionConfirmed", "meleeTrickOnlyConfirmed"]) {
+    for (const key of ["meleeTrickOnlyConfirmed"]) {
       await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${key}]`).check();
     }
@@ -3895,7 +3888,7 @@ test("Chop quick melee declaration offers the earned hammer trick and keeps conf
     await page.locator("[name=meleeTrick]").selectOption("chop");
     await expect(page.locator("[name=meleeTrick] option[value=hack]")).toHaveCount(0);
     await expect(page.locator("[name=meleeTrick]")).toContainText("Chop! — axe, +3 attack, +3 damage, takedown");
-    for (const key of ["meleeTrickFullActionConfirmed", "meleeTrickOnlyConfirmed"]) {
+    for (const key of ["meleeTrickOnlyConfirmed"]) {
       await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
       await page.locator(`[name=${key}]`).check();
     }
@@ -3952,11 +3945,12 @@ test("Takedown declaration keeps applied-damage, wound-loss and GC target contro
     await page.locator("[name=attackUuid]").selectOption(attack.uuid);
     await page.locator("[name=damageUuid]").selectOption(damage.uuid);
     for (const key of ["preDRDamage", "netDamage"]) await page.locator("[name=" + key + "]").fill("6");
-    for (const key of ["woundsLost", "targetConfirmed", "confirmed"]) {
+    for (const key of ["targetConfirmed", "confirmed"]) await expect(page.locator("[name=" + key + "]")).toHaveCount(0);
+    for (const key of ["woundsLost"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
-    await expect(page.locator("body")).toContainText("plus 10");
+    await expect(page.locator("body")).toContainText("+10 if a wound was lost");
     await expect(page.locator("[name=attackUuid]")).not.toContainText(attack.uuid);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
@@ -3967,7 +3961,7 @@ test("Takedown declaration keeps applied-damage, wound-loss and GC target contro
   }
 });
 
-test("Takedown interrupted save and outcome reviews use readable labels with confirmation reachable at768px", async ({
+test("Takedown interrupted save and outcome reviews use readable labels with the confirm button reachable at768px", async ({
   page
 }) => {
   const previous = content,
@@ -4023,8 +4017,7 @@ test("Takedown interrupted save and outcome reviews use readable labels with con
     await expect(page.locator("[name=operation]")).not.toContainText("event1");
     await page.locator("[name=operation]").selectOption("outcome|" + save.uuid);
     await page.locator("[name=resolution]").selectOption("alreadyApplied");
-    await page.locator("[name=confirmed]").scrollIntoViewIfNeeded();
-    await page.locator("[name=confirmed]").check();
+    await expect(page.locator("[name=confirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4093,9 +4086,9 @@ test("earned Menacing stance entry exposes its fixed stress rule with reachable 
     await declareCombatStance(a);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("menacing");
-    await expect(page.locator("body")).toContainText("additional 2 stress");
+    await expect(page.locator("body")).toContainText("adds 2 stress damage");
     await expect(page.locator("[name=roundMovementFeet]")).toHaveCount(0);
-    for (const key of ["halfActionConfirmed", "legalConfirmed"]) {
+    for (const key of ["halfActionConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
@@ -4164,7 +4157,7 @@ test("Menacing fixed component and GC recovery labels remain readable with confi
     await expect(page.locator("[name=operation]")).toContainText("GC review interrupted Menacing Stance component");
     await expect(page.locator("body")).not.toContainText("privateNonce");
     await page.locator("[name=operation]").selectOption("review|privateNonce");
-    await page.locator("[name=damageConfirmed]").check();
+    await expect(page.locator("[name=damageConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4190,8 +4183,8 @@ test("earned Driving stance exposes push, blocked damage and follow rules with o
     await declareCombatStance(a);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("driving");
-    await expect(page.locator("body")).toContainText("occupied or blocked destination causes 1d4 subdual");
-    for (const name of ["halfActionConfirmed", "legalConfirmed"]) {
+    await expect(page.locator("body")).toContainText("1d4 subdual if blocked");
+    for (const name of ["halfActionConfirmed"]) {
       await page.locator("[name=" + name + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + name + "]").check();
     }
@@ -4241,10 +4234,8 @@ test("Driving push and blocked outcome control names its opponent and keeps rout
     await expect(page.locator("[name=operation]")).toContainText("Driving opponent · round 4");
     await page.locator("[name=outcome]").selectOption("blocked");
     await expect(page.locator("body")).toContainText("1d4 subdual");
-    for (const name of ["routeConfirmed", "outcomeConfirmed"]) {
-      await page.locator("[name=" + name + "]").scrollIntoViewIfNeeded();
-      await page.locator("[name=" + name + "]").check();
-    }
+    for (const name of ["routeConfirmed", "outcomeConfirmed"])
+      await expect(page.locator("[name=" + name + "]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4293,7 +4284,7 @@ test("Driving interrupted GC review uses human labels and keeps recovery confirm
     await render(page, 768);
     await expect(page.locator("[name=operation]")).toContainText("GC review interrupted blocked damage");
     await expect(page.locator("body")).not.toContainText("privateDriving");
-    await page.locator("[name=outcomeConfirmed]").check();
+    await expect(page.locator("[name=outcomeConfirmed]")).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4322,10 +4313,10 @@ test("Power entry exposes ten-foot round cap and explicit first legacy Count inc
     await declareCombatStance(a);
     await render(page, 768);
     await page.locator("[name=stance]").selectOption("power");
-    await expect(page.locator("body")).toContainText("at most 10 ft. movement");
-    await expect(page.locator("[name=powerCountConfirmed]")).toHaveCount(1);
+    await expect(page.locator("body")).toContainText("10 ft. of movement a round at most");
+    await expect(page.locator("[name=powerCountConfirmed]")).toHaveCount(0);
     await page.locator("[name=roundMovementFeet]").fill("10");
-    for (const key of ["powerCountConfirmed", "roundMovementConfirmed", "halfActionConfirmed", "legalConfirmed"]) {
+    for (const key of ["halfActionConfirmed"]) {
       await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
       await page.locator("[name=" + key + "]").check();
     }
@@ -4382,7 +4373,7 @@ test("Power Count GC inclusion review explains historical Strength and keeps num
     await reviewPowerStanceInitiative(a, combat.id, c.id);
     await render(page, 768);
     await expect(page.locator("body")).toContainText("current Count 34");
-    await expect(page.locator("body")).toContainText("earlier Strength score");
+    await expect(page.locator("body")).toContainText("earlier Strength");
     await page.locator("[name=includedBonus]").fill("14");
     await page.locator("[name=resolution]").fill("Verified original Power bonus already included");
     await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -4477,11 +4468,9 @@ for (const height of [768, 1000])
         await page.locator("[name=tripAttackSizeDifference]").fill("-1");
         await expect(page.locator("[name=check] option[value=trip]")).toHaveCount(1);
         await expect(page.locator("[name=check] option[value=resist-trip]")).toHaveCount(1);
-        for (const key of ["tripAttackAdjacent", "tripAttackParticipantsConfirmed", "tripAttackHalfActionConfirmed"]) {
-          await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-          await page.locator("[name=" + key + "]").check();
-        }
-        await expect(page.locator("body")).toContainText("with armor check penalty and error range +1");
+        await page.locator("[name=tripAttackAdjacent]").scrollIntoViewIfNeeded();
+        await page.locator("[name=tripAttackAdjacent]").check();
+        await expect(page.locator("body")).toContainText("armor check penalty, error +1");
         await page.locator("#confirm").scrollIntoViewIfNeeded();
         const r = await page.locator("#confirm").boundingBox();
         expect(r.y).toBeGreaterThanOrEqual(0);
@@ -4493,7 +4482,7 @@ for (const height of [768, 1000])
     }
   );
 
-test("incoming Trip response retains independent defender confirmations alongside expanded attacking Trip controls", async ({
+test("incoming Trip response keeps the defender controls alongside expanded attacking Trip controls", async ({
   page
 }) => {
   const previous = content,
@@ -4516,11 +4505,10 @@ test("incoming Trip response retains independent defender confirmations alongsid
     await expect(page.locator("[name=tripAttackSizeDifference]")).toHaveCount(1);
     await page.locator("[name=tripOpponentName]").fill("Incoming Trip opponent");
     await page.locator("[name=tripSizeDifference]").fill("0");
-    for (const key of ["tripAdjacent", "tripIncomingConfirmed"]) {
-      await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-      await page.locator("[name=" + key + "]").check();
-    }
-    await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).not.toBeChecked();
+    await page.locator("[name=tripAdjacent]").scrollIntoViewIfNeeded();
+    await page.locator("[name=tripAdjacent]").check();
+    for (const name of ["tripAttackHalfActionConfirmed", "tripAttackParticipantsConfirmed", "tripIncomingConfirmed"])
+      await expect(page.locator(`[name=${name}]`)).toHaveCount(0);
     await page.locator("#confirm").scrollIntoViewIfNeeded();
     const r = await page.locator("#confirm").boundingBox();
     expect(r.y + r.height).toBeLessThanOrEqual(768);
@@ -4559,11 +4547,11 @@ for (const height of [768, 1000])
       await page.locator("[name=tripOpponentUuid]").selectOption(target.uuid);
       await expect(page.locator("[name=tripOpponentUuid] option:checked")).toContainText("Size Large");
       await page.locator("[name=tripSizeDifference]").fill("-1");
-      for (const key of ["tripAdjacent", "tripIncomingConfirmed"]) {
+      for (const key of ["tripAdjacent"]) {
         await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
         await page.locator("[name=" + key + "]").check();
       }
-      await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).not.toBeChecked();
+      await expect(page.locator("[name=tripAttackHalfActionConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
@@ -4663,10 +4651,9 @@ for (const height of [768, 1000])
         await expect(page.locator("[name=sourceMessage] option")).toHaveCount(1);
         if (kind === "attack") {
           await page.locator("[name=weaponId]").selectOption("weapon");
-          for (const key of ["immediateConfirmed", "attackLegalConfirmed"]) {
-            await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-            await page.locator("[name=" + key + "]").check();
-          }
+          await page.locator("[name=immediateConfirmed]").scrollIntoViewIfNeeded();
+          await page.locator("[name=immediateConfirmed]").check();
+          await expect(page.locator("[name=attackLegalConfirmed]")).toHaveCount(0);
         } else {
           await page.locator("[name=confirmed]").check();
           await page.locator("[name=closeUnused]").check();
@@ -4723,7 +4710,7 @@ for (const height of [768, 1000])
           await expect(page.locator("[name=sourceMessage] option")).toHaveCount(1);
           if (kind === "counter") {
             await page.locator("[name=tripAttackSizeDifference]").fill("-1");
-            for (const key of ["tripAttackAdjacent", "tripAttackParticipantsConfirmed", "immediateConfirmed"]) {
+            for (const key of ["tripAttackAdjacent", "immediateConfirmed"]) {
               await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
               await page.locator("[name=" + key + "]").check();
             }
@@ -4768,12 +4755,7 @@ for (const height of [768, 1000])
         await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
         await page.locator(`[name=${key}]`).fill(value);
       }
-      for (const key of [
-        "meleeTrickFullActionConfirmed",
-        "meleeTrickOnlyConfirmed",
-        "spearChargeRouteConfirmed",
-        "spearChargeMovementCompleted"
-      ]) {
+      for (const key of ["meleeTrickOnlyConfirmed", "spearChargeMovementCompleted"]) {
         await page.locator(`[name=${key}]`).scrollIntoViewIfNeeded();
         await page.locator(`[name=${key}]`).check();
       }
@@ -4821,8 +4803,8 @@ for (const height of [768, 1000])
       await page.locator("[name=whirlingAttackerUuid]").scrollIntoViewIfNeeded();
       await page.locator("[name=whirlingAttackerUuid]").selectOption(enemy.uuid);
       await page.locator("[name=whirlingAttackerLevel]").fill("3");
-      await page.locator("[name=whirlingLevelConfirmed]").check();
-      await expect(page.locator("body")).toContainText("not its Tier-adjusted statistics");
+      await expect(page.locator("[name=whirlingLevelConfirmed]")).toHaveCount(0);
+      await expect(page.locator("body")).toContainText("not Tier-adjusted");
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const r = await page.locator("#confirm").boundingBox();
       expect(r.y).toBeGreaterThanOrEqual(0);
@@ -4850,7 +4832,7 @@ for (const height of [768, 1000])
       await page.locator("[name=attackAction]").selectOption("standard");
       await page.locator("[name=meleeTrick]").selectOption("fend");
       await expect(page.locator("[name=meleeTrick]")).toContainText("optional 5 ft move after hit or miss");
-      await expect(page.locator("[name=meleeTrickFullActionConfirmed]")).not.toBeChecked();
+      await expect(page.locator("[name=meleeTrickFullActionConfirmed]")).toHaveCount(0);
       await page.locator("[name=meleeTrickOnlyConfirmed]").scrollIntoViewIfNeeded();
       await page.locator("[name=meleeTrickOnlyConfirmed]").check();
       await page.locator("#confirm").scrollIntoViewIfNeeded();
@@ -4915,7 +4897,8 @@ for (const height of [768, 1000])
       await render(page, height);
       await page.locator("[name=sourceMessage]").selectOption(m.uuid);
       await page.locator("[name=totalFeet]").fill("5");
-      for (const key of ["routeConfirmed", "movementCompleted", "immediateConfirmed"]) {
+      await expect(page.locator("[name=routeConfirmed]")).toHaveCount(0);
+      for (const key of ["movementCompleted", "immediateConfirmed"]) {
         await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
         await page.locator("[name=" + key + "]").check();
       }
@@ -4964,13 +4947,7 @@ for (const height of [768, 1000])
       await page.locator("[name=weaponId]").selectOption("polearm");
       await page.locator("[name=meleeTrick]").selectOption("fend");
       await page.locator("[name=meleeTrickOnlyConfirmed]").check();
-      for (const key of [
-        "entryConfirmed",
-        "alreadyInStanceConfirmed",
-        "roundMovementConfirmed",
-        "immediateConfirmed",
-        "attackLegalConfirmed"
-      ]) {
+      for (const key of ["alreadyInStanceConfirmed", "roundMovementConfirmed", "immediateConfirmed"]) {
         await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
         await page.locator("[name=" + key + "]").check();
       }
@@ -5008,7 +4985,7 @@ for (const height of [768, 1000])
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
       expect(b.y + b.height).toBeLessThanOrEqual(height);
-      await expect(page.locator("body")).toContainText("grants no new attack");
+      await expect(page.locator("body")).toContainText("grants no attack");
     } finally {
       globalThis.game = oldGame;
       content = oldContent;
@@ -5016,19 +4993,19 @@ for (const height of [768, 1000])
   });
 
 for (const height of [768, 1000])
-  test(`Reach geometry keeps explicit adjacency and GC confirmation accessible at ${height}px`, async ({ page }) => {
+  test(`Reach geometry keeps explicit adjacency accessible at ${height}px`, async ({ page }) => {
     const previous = content;
     try {
       const { reachContextContent } = await import("../../module/apps/reach.mjs");
       content = '<div class="spycraft2-roll-options">' + reachContextContent() + "</div>";
       await render(page, height);
       await page.locator("[name=reachAdjacency]").selectOption("adjacent");
-      await page.locator("[name=reachGeometryConfirmed]").check();
+      await expect(page.locator("[name=reachGeometryConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
       expect(b.y + b.height).toBeLessThanOrEqual(height);
-      await expect(page.locator("body")).toContainText("no token measurement");
+      await expect(page.locator("body")).toContainText("measured or moved");
     } finally {
       content = previous;
     }
@@ -5103,15 +5080,13 @@ for (const height of [768, 1000])
       await expect(page.locator("body")).toContainText("take the Standard Move");
       await page.locator("[name=operation]").selectOption("movedBeyond");
       await page.locator("[name=separationFeet]").fill("10");
-      for (const key of ["holderMovedConfirmed", "confirmed"]) {
-        await page.locator("[name=" + key + "]").scrollIntoViewIfNeeded();
-        await page.locator("[name=" + key + "]").check();
-      }
+      for (const key of ["holderMovedConfirmed", "confirmed"])
+        await expect(page.locator("[name=" + key + "]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const b = await page.locator("#confirm").boundingBox();
       expect(b.y).toBeGreaterThanOrEqual(0);
       expect(b.y + b.height).toBeLessThanOrEqual(height);
-      await expect(page.locator("body")).toContainText("preserves independent holds");
+      await expect(page.locator("body")).toContainText("releasing removes only it");
     } finally {
       content = previous;
       globalThis.game = oldGame;
@@ -5187,10 +5162,10 @@ for (const height of [720, 768])
       await render(page, height);
       await page.locator("[name=requestAbility]").selectOption("requestPrivileged");
       await page.locator("[name=originResource]").selectOption("legalImmunity");
-      await page.locator("[name=originResourceConfirmed]").check();
+      await expect(page.locator("[name=originResourceConfirmed]")).toHaveCount(0);
       await page.locator("[name=pick]").selectOption("");
       await page.locator("[name=caliber]").fill("2");
-      await page.locator("[name=networkConfirmed]").check();
+      await expect(page.locator("[name=networkConfirmed]")).toHaveCount(0);
       await page.locator("#confirm").scrollIntoViewIfNeeded();
       const rect = await page.locator("#confirm").boundingBox();
       expect(rect.y + rect.height).toBeLessThanOrEqual(height);

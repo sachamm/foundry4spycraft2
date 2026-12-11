@@ -65,7 +65,7 @@ test("the distraction component is confined to Awareness and Perception across e
       assert.equal(p.penalty, eligible ? -6 : 0);
     }
 });
-test("named target, supported grade, rolled method and strict GC confirmation are mandatory", () => {
+test("named target, supported grade, and rolled method are mandatory", () => {
   for (const patch of [
     { actorUuid: "" },
     { actorUuid: "Item.target" },
@@ -75,8 +75,6 @@ test("named target, supported grade, rolled method and strict GC confirmation ar
     { severity: "unknown" },
     { severity: null },
     { severity: true },
-    { confirmed: false },
-    { confirmed: "true" },
     { method: "take10" },
     { method: "take20" },
     { method: "other" }

@@ -102,7 +102,10 @@ export async function applyRestraintEscape(actor, message, options = {}) {
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`The successful opposed check grants one benefit, or two with a critical success/opponent critical failure. Breaking a pin leaves the character Held. Escaping a hold requires an immediate Standard Move of at least 5 ft., up to Speed (p.357).`
+          note:
+            loc`An opposed win grants one benefit, two on your critical success or the foe's critical failure.` +
+            " " +
+            loc`Breaking a pin leaves you Held; escaping a hold needs a 5 ft.+ Standard Move at once (p.357).`
         },
         {
           select: "benefit",
@@ -116,8 +119,7 @@ export async function applyRestraintEscape(actor, message, options = {}) {
         {
           check: "opponentCriticalFailureConfirmed",
           label: loc`The GC confirms the opponent suffered a critical failure in this opposed check`
-        },
-        { check: "confirmed", label: loc`The GC confirms the final opposed result and selected benefit`, agreed: true }
+        }
       ])
     });
     if (!input) return null;
@@ -222,14 +224,14 @@ export async function reviewRestraintRelease(actor, message, options = {}) {
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Current Held: ${expected.held ? "yes" : "no"}; Pinned: ${expected.pinned ? "yes" : "no"}. Correct condition sources with Main's state controls first. Then record whether this benefit stands; this review does not change effects or move a token.`
+          note: loc`Held: ${expected.held ? "yes" : "no"}; Pinned: ${expected.pinned ? "yes" : "no"}. Fix condition sources with Main's state controls first, then record whether this benefit stands. Effects and tokens don't change.`
         },
         raw(
           `<label>${loc`Disposition`} <select name="disposition"><option value="keep">${loc`Keep the reviewed benefit`}</option><option value="cancel">${loc`Cancel the benefit`}</option></select></label>`
         ),
         { text: "resolution", label: loc`GC explanation` },
-        { check: "movementResolvedConfirmed", label: loc`I separately resolved any required Escape Hold movement` },
-        { check: "confirmed", label: loc`I confirm the sources and disposition` }
+        { check: "movementResolvedConfirmed", label: loc`Required Escape Hold movement resolved separately` },
+        { check: "confirmed", label: loc`Confirm sources and disposition` }
       ])
     });
     if (!input) return null;
@@ -298,19 +300,14 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
       rejectClose: false,
       content: fieldsMarkup([
         {
-          note: loc`Escape Hold requires an immediate Standard Move of 5 ft. or more, up to Speed. Confirm the move after resolving its path and hazards with the GC. This control does not move a token.`
+          note: loc`Escape Hold needs an immediate Standard Move of 5 ft. or more, up to Speed. Record the move once its path is settled; this moves no token.`
         },
         { number: "distance", label: loc`Distance (ft.)`, min: 5, value: 5 },
         raw(
           record.movement.maximum === null
             ? `<label>${loc`GC-reviewed maximum distance (ft.)`} <input name="approvedMaximum" type="number" min="5" /></label><label>${loc`Capacity review explanation`} <input name="resolution" /></label>`
             : `<p>${loc`Logged maximum ${record.movement.maximum} ft.`}</p>`
-        ),
-        {
-          check: "confirmed",
-          label: loc`The GC confirms the immediate Standard Move actually occurred within the allowed distance`,
-          agreed: true
-        }
+        )
       ])
     });
     if (!input) return null;
@@ -320,7 +317,6 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
   }
   const maximum = record.movement.maximum === null ? input.approvedMaximum : record.movement.maximum;
   if (
-    input.confirmed !== true ||
     !Number.isFinite(input.distance) ||
     input.distance < 5 ||
     !Number.isFinite(maximum) ||

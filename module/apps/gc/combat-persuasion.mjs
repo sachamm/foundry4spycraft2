@@ -34,11 +34,11 @@ async function write(npc, combat, next) {
 }
 export async function reserveCombatPersuasion(
   npc,
-  { combat = game.combat, actor, assignments, targetId = actor?.id, confirmed } = {}
+  { combat = game.combat, actor, assignments, targetId = actor?.id } = {}
 ) {
   context(npc, combat);
-  if (confirmed !== true || !actor?.isOwner || actor.uuid === npc.uuid)
-    throw Error(loc`The GC must confirm the acting character, side and disposition target.`);
+  if (!actor?.isOwner || actor.uuid === npc.uuid)
+    throw Error(loc`Choose an acting character you own, other than this NPC.`);
   return queueResources([npc], async () => {
     context(npc, combat);
     const next = combatPersuasionAttempt(recordOf(npc, combat), {
@@ -170,9 +170,19 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
           note: loc`Each side has one attempt. The first success closes further attempts. Confirm the sides and disposition target before rolling.`
         },
         raw(record?.winner ? `<p>${esc(loc`Already persuaded to join ${record.winner}.`)}</p>` : ""),
-        raw(
-          `<label>${loc`Action`} <select name="action"><option value="settle"${messages.length ? " selected" : ""}>${loc`Resolve a logged check`}</option><option value="roll"${messages.length ? "" : " selected"}>${loc`Reserve or continue this side's check`}</option></select></label>`
-        ),
+        {
+          select: "action",
+          label: loc`Action`,
+          selected: messages.length ? "settle" : "roll",
+          options: [
+            [
+              "settle",
+              loc`Resolve a logged check`,
+              loc`Apply an existing Impress/Persuasion check to decide whether the NPC joins.`
+            ],
+            ["roll", loc`Start or continue a check`, loc`Reserve or continue this side's Impress/Persuasion attempt.`]
+          ]
+        },
         raw(`<label data-when="action=roll">`),
         raw(loc`Acting character`),
         raw(` <select name="actorUuid">`),
@@ -196,17 +206,11 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
             )
             .join("")
         ),
-        raw(`</select></label>`),
-        {
-          check: "confirmed",
-          label: loc`The GC confirms the combat sides, acting character and disposition target`,
-          agreed: true
-        }
+        raw(`</select></label>`)
       ]
     })
   });
   if (!input) return null;
-  if (input.confirmed !== true) throw Error(loc`The GC must confirm this combat persuasion action.`);
   if (input.action === "settle") {
     const message = messages.find(m => m.uuid === input.messageUuid);
     if (!message) throw Error(loc`Choose a logged persuasion check.`);
@@ -224,7 +228,6 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
       combat,
       actor,
       targetId: targetId || actor.id,
-      confirmed: true,
       assignments: participants(combat).map(a => ({
         actorUuid: a.uuid,
         side: a.uuid === npc.uuid ? "Uncommitted NPC" : input[`side_${actors.findIndex(row => row.uuid === a.uuid)}`]

@@ -21,7 +21,7 @@ import { criticalPlan } from "../../rules/criticals.mjs";
 import { currentCampaignRules } from "../../rules/gc/campaign.mjs";
 import { applyCriticalChoice } from "../../rules/critical-effects.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
-import { criticalPresetContent, criticalOnlyPreset } from "../../documents/actor/outcomes.mjs";
+import { criticalPresetContent } from "../../documents/actor/outcomes.mjs";
 
 registerActorPrompts({
   "outcomes.boostCheck": (actor, { input, check, pools, currentShaken, message, esc }) =>
@@ -47,24 +47,38 @@ registerActorPrompts({
         fields: [
           raw(`
           `),
-          raw(
-            `<label>${loc`Funding`} <select name="bonusPoolId"><option value="" ${!input.bonusPoolId ? "selected" : ""} ${check.actionDiceAllowed === false ? "disabled" : ""}>${loc`Ordinary action dice`}</option>${pools.map(pool => `<option value="${pool.id}" ${input.bonusPoolId === pool.id ? "selected" : ""}>${esc(pool.label)}: ${pool.remaining} d${pool.die}, ${esc(pool.restrictionLabel ?? (pool.unrestricted ? loc`until scene end` : loc`this check only`))}</option>`).join("")}</select></label>`
-          ),
-          raw(`
-          `),
-          raw(
-            currentShaken.extraDice
-              ? `<p>${loc`Shaken surcharge: ${Math.max(0, currentShaken.extraDice - paidBoostSurcharge(actor, message))} extra action dice for this check. Surcharge dice do not add to the result; later boosts of this check pay only any remaining surcharge.`}</p><label>${loc`Surcharge funding`} <select name="surchargeBonusPoolId"><option value="same">${loc`Boost source if unrestricted, otherwise ordinary dice`}</option><option value="">${loc`Ordinary action dice`}</option>${unrestrictedBonusPools(
-                  actor.actionDiceFundingSystem,
-                  actor.usagePeriods
-                )
-                  .filter(p => p.available)
-                  .map(p => `<option value="${esc(p.id)}">${esc(p.label)}: ${p.available} d${p.die}</option>`)
-                  .join(
-                    ""
-                  )}</select></label>${currentShaken.extraDice > paidBoostSurcharge(actor, message) ? splitSurchargeFundingControl(actor) : ""}`
-              : ""
-          ),
+          {
+            select: "bonusPoolId",
+            label: loc`Funding`,
+            optionsHtml: raw(
+              `<option value="" ${!input.bonusPoolId ? "selected" : ""} ${check.actionDiceAllowed === false ? "disabled" : ""}>${loc`Ordinary action dice`}</option>` +
+                pools
+                  .map(
+                    pool =>
+                      `<option value="${pool.id}" ${input.bonusPoolId === pool.id ? "selected" : ""}>${esc(pool.label)}: ${pool.remaining} d${pool.die}, ${esc(pool.restrictionLabel ?? (pool.unrestricted ? loc`until scene end` : loc`this check only`))}</option>`
+                  )
+                  .join("")
+            )
+          },
+          ...(currentShaken.extraDice
+            ? [
+                {
+                  note: loc`Shaken surcharge: ${Math.max(0, currentShaken.extraDice - paidBoostSurcharge(actor, message))} extra action dice for this check. Surcharge dice do not add to the result; later boosts of this check pay only any remaining surcharge.`
+                },
+                {
+                  select: "surchargeBonusPoolId",
+                  label: loc`Surcharge funding`,
+                  options: [
+                    ["same", loc`Boost source if unrestricted, otherwise ordinary dice`],
+                    ["", loc`Ordinary action dice`],
+                    ...unrestrictedBonusPools(actor.actionDiceFundingSystem, actor.usagePeriods)
+                      .filter(p => p.available)
+                      .map(p => [p.id, `${p.label}: ${p.available} d${p.die}`])
+                  ]
+                },
+                currentShaken.extraDice > paidBoostSurcharge(actor, message) && raw(splitSurchargeFundingControl(actor))
+              ]
+            : []),
           raw(`
           <p class="hint">`),
           raw(
@@ -131,7 +145,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Cunning Plan` },
       rejectClose: false,
-      content: `<p>${loc`Reduce this check’s error range by your Intelligence modifier (minimum zero). Its rolled result is retained; a negative result still operates like an error.`}</p><label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`I spend the required free action before this check is resolved or a critical is activated`}</label>`
+      content: `<p>${loc`Reduce error range by your Intelligence modifier (minimum zero) before resolution or critical activation. A negative result still acts like an error.`}</p><label><input data-sc2-required type="checkbox" name="freeActionConfirmed" /> ${loc`Spend the required free action`}</label>`
     }),
   "outcomes.confirmCheckOutcome": (actor, { message, savePreset }) =>
     systemDialog.input({
@@ -237,26 +251,17 @@ registerActorPrompts({
             ? "opponent"
             : applied.kind === "failure" && !applied.lineOfSight
               ? "lineOfSight"
-              : !applied.effectConfirmed
-                ? "effectConfirmed"
-                : !String(applied.effect ?? "").trim()
-                  ? "effect"
-                  : applied.kind === "success" && check.checkKind === "attack" && !applied.beforeDamage
-                    ? "beforeDamage"
-                    : null;
+              : !String(applied.effect ?? "").trim()
+                ? "effect"
+                : applied.kind === "success" && check.checkKind === "attack" && !applied.beforeDamage
+                  ? "beforeDamage"
+                  : null;
         return field ? { reason: plan.reason, field } : plan.reason;
       },
       render: (event, dialog) => {
         critical.form = (dialog?.element ?? event?.target)?.querySelector?.("form") ?? null;
-        // When the GC picks a ready-made effect, its set cost goes with the GC's agreement. A player's box is the
-        // player's own word that the GC agreed, so it is never ticked for them.
         const form = dialog?.element ?? event?.target;
-        const preset = form?.querySelector?.('[name="preset"]'),
-          agreed = form?.querySelector?.('[name="effectConfirmed"]');
-        if (game.user?.isGM)
-          preset?.addEventListener("change", () => {
-            if (agreed && preset.value) agreed.checked = true;
-          });
+        const preset = form?.querySelector?.('[name="preset"]');
         // The base cost shown is the chosen effect's own, so the cost the dialog checks is the one on screen.
         const cost = form?.querySelector?.('[name="baseCost"]');
         const typed = { value: cost?.value ?? "" };
@@ -345,9 +350,33 @@ registerActorPrompts({
           ),
           raw(`</p>
         `),
-          raw(
-            `<label>${loc`Result`} <select name="kind">${check.threatConfirmed ? `<option value="success">${check.checkKind === "attack" ? loc`Critical hit (${esc(characterName(actor))} pays)` : loc`Critical success (${esc(characterName(actor))} pays)`}</option>` : ""}${check.errorConfirmed ? `<option value="failure"${errorOnly ? " selected" : ""}>${check.checkKind === "attack" ? loc`Critical miss (an opponent pays)` : loc`Critical failure (an opponent pays)`}</option>` : ""}</select></label>`
-          ),
+          {
+            select: "kind",
+            label: loc`Result`,
+            selected: errorOnly ? "failure" : undefined,
+            options: [
+              ...(check.threatConfirmed
+                ? [
+                    [
+                      "success",
+                      check.checkKind === "attack"
+                        ? loc`Critical hit (${characterName(actor)} pays)`
+                        : loc`Critical success (${characterName(actor)} pays)`
+                    ]
+                  ]
+                : []),
+              ...(check.errorConfirmed
+                ? [
+                    [
+                      "failure",
+                      check.checkKind === "attack"
+                        ? loc`Critical miss (an opponent pays)`
+                        : loc`Critical failure (an opponent pays)`
+                    ]
+                  ]
+                : [])
+            ]
+          },
           raw(`
         `),
           raw(
@@ -384,11 +413,6 @@ registerActorPrompts({
           raw(`
         `),
           raw(
-            `<label><input data-sc2-agreed type="checkbox" name="effectConfirmed"${criticalOnlyPreset(check) ? " checked" : ""} /> ${game.user?.isGM ? loc`The GC confirms this effect is possible and its base cost is correct before the automatic modifiers below` : loc`The GC has agreed this effect is possible and its base cost is correct before the automatic modifiers below`}</label>`
-          ),
-          raw(`
-        `),
-          raw(
             message.flags.spycraft2.checkKind === "attack" && check.threatConfirmed
               ? `<label><input type="checkbox" name="beforeDamage"${damageRolled ? "" : " checked"} /> ${loc`Critical hit: damage has not been rolled`}</label>`
               : ""
@@ -397,12 +421,32 @@ registerActorPrompts({
         `),
           raw(
             check.errorConfirmed
-              ? `<details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>
-        <label>${loc`Opponent paying for a failure`} <select name="payerId"><option value="">${loc`Choose opponent…`}</option>${game.user?.isGM && !(errorOnly && actor.type === "npc") ? `<option value="gc"${defaultGC ? " selected" : ""}>${loc`GC action dice`}</option>` : ""}${payers.map(a => `<option value="${a.id}"${a.uuid === preferredPayerUuid ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
-        <label><input type="checkbox" name="opponent"${errorOnly ? " checked" : ""} /> ${loc`Failure payer is an opponent`}</label>
-        <label><input type="checkbox" name="lineOfSight"${errorOnly ? " checked" : ""} /> ${loc`Failure payer has line of sight to the acting character`}</label>
-        <label><input type="checkbox" name="jinx" /> ${loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`}</label>
-        </details>`
+              ? `<details${errorOnly ? " open" : ""}><summary>${check.checkKind === "attack" ? loc`Who pays for a critical miss` : loc`Who pays for a critical failure`}</summary>${fieldsMarkup(
+                  [
+                    {
+                      select: "payerId",
+                      label: loc`Opponent paying for a failure`,
+                      blank: loc`Choose opponent…`,
+                      selected: defaultGC ? "gc" : payers.find(a => a.uuid === preferredPayerUuid)?.id,
+                      options: [
+                        ...(game.user?.isGM && !(errorOnly && actor.type === "npc")
+                          ? [["gc", loc`GC action dice`]]
+                          : []),
+                        ...payers.map(a => [a.id, a.name])
+                      ]
+                    },
+                    { check: "opponent", checked: errorOnly, label: loc`Failure payer is an opponent` },
+                    {
+                      check: "lineOfSight",
+                      checked: errorOnly,
+                      label: loc`Failure payer has line of sight to the acting character`
+                    },
+                    {
+                      check: "jinx",
+                      label: loc`Use the paying opponent’s earned Jinx (−1 cost, minimum 0; one Chance-based session use)`
+                    }
+                  ]
+                )}</details>`
               : ""
           ),
           raw(`
@@ -421,7 +465,7 @@ registerActorPrompts({
           raw(`
         `),
           {
-            note: loc`If any contribution is entered, these fields replace both source selectors. Total the final cost after automatic reductions and the payer's Shaken surcharge; only the selected payer may contribute.`
+            note: loc`A contribution entered here replaces both source selectors. Total the cost after reductions and the payer's Shaken surcharge; only that payer adds to it.`
           },
           raw(
             fundingActors
@@ -446,7 +490,7 @@ registerActorPrompts({
           raw(loc`How the cost is worked out`),
           raw(`</summary>`),
           {
-            note: loc`Your feats and abilities that change a critical's cost apply automatically. Jinx makes the opponent pay 1 less (minimum 0). A Shaken payer adds the surcharge after that. The GC can pay from any character or the GC dice.`
+            note: loc`Cost-changing feats apply on their own: Jinx makes the foe pay 1 less (min 0), then a Shaken payer adds the surcharge. Anyone, or the GC dice, may pay.`
           },
           raw(`</details>`)
         ]
@@ -467,7 +511,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`The old combined pool records ${status.legacyUsed} uses this session. Confirm which class supplied each use; the allocated total must match. This preserves past use and grants no dice.`
+            note: loc`The old shared pool logs ${status.legacyUsed} uses this session. Confirm which class supplied each use; the total must match. Past use stays and no dice are granted.`
           },
           raw(
             status.sources
@@ -487,11 +531,10 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Use after a failed eligible check, before any critical failure is activated. One half action reverses a retryable failure within effective class level +20, at the lowest positive grade. No action die is spent; one session use is consumed.`
+            note: loc`After a failed eligible check, before a critical failure: a half action makes a retryable failure within class level +20 a bare success. 1 session use, no die.`
           },
           { number: "difficultyClass", label: loc`GC-confirmed DC`, step: 1, required: true },
           { text: "device", label: loc`Target device`, required: true },
-          { check: "retryConfirmed", label: loc`The GC confirms this check may be retried`, agreed: true },
           { check: "halfActionConfirmed", label: loc`Spend one half action`, required: true },
           { check: "whackConfirmed", label: loc`Give the target device a whack`, required: true }
         ]
@@ -504,7 +547,7 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`Record one request after the GC provides or refuses the hint. No action die is charged and the GC gains no die. A refusal grants the source’s bonus dice, without award XP.`
+            note: loc`Record one request once the GC gives or refuses the hint. No action die is charged and the GC gains none; a refusal grants the source's bonus dice, no XP.`
           },
           {
             select: "source",

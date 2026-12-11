@@ -10,6 +10,7 @@ import { restraintActionBlock } from "./restraints.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const MISS_TRICKS = {
   doubleTwirl: { name: "Double Twirl", feat: "Flail Basics", family: "flail" },
   remiss: { name: "Remiss", feat: "Fencing Basics", family: "oneHandedSword" }
@@ -100,31 +101,24 @@ export function validateMissTrickSources(
     });
   const candidate = sourceVersion(proof, fresh);
   if (stable(proof) !== stable(candidate))
-    throw Error(loc`The readied miss-trick weapon, feat, FIN source, grip or Initiative Count changed before posting.`);
+    throw new Refusal(
+      loc`The readied miss-trick weapon, feat, FIN source, grip or Initiative Count changed before posting.`
+    );
 }
 export function missTrickPlan(
   system,
   combat,
   check,
   current,
-  {
-    trick,
-    opponentUuid,
-    immediateConfirmed = false,
-    sameTargetConfirmed = false,
-    attackLegalConfirmed = false,
-    legacySourceConfirmed = false
-  } = {}
+  { trick, opponentUuid, immediateConfirmed = false } = {}
 ) {
   const original = check?.attackContext?.missTrickSources,
     standard =
       check?.attackContext?.attackAction === "standard" ||
-      (!original &&
-        legacySourceConfirmed === true &&
-        [undefined, "other"].includes(check?.attackContext?.attackAction));
+      (!original && [undefined, "other"].includes(check?.attackContext?.attackAction));
   const definition = MISS_TRICKS[trick];
   if (!definition || !system.activeFeatNames?.includes(definition.feat) || !current?.sources?.includes(trick))
-    throw Error(loc`Choose a qualified miss trick with its readied weapon.`);
+    throw new Refusal(loc`Choose a qualified miss trick with its readied weapon.`);
   if (
     !validOwnCountClock(combat) ||
     !check ||
@@ -149,45 +143,37 @@ export function missTrickPlan(
     check.rollCombat?.id !== combat.id ||
     check.rollCombat?.round !== combat.round
   )
-    throw Error(loc`Choose this combat round’s resolved Standard Attack miss without an error.`);
-  if (
-    typeof opponentUuid !== "string" ||
-    !opponentUuid ||
-    immediateConfirmed !== true ||
-    sameTargetConfirmed !== true ||
-    attackLegalConfirmed !== true
-  )
-    throw Error(loc`Confirm the same opponent and immediate reaction to this miss.`);
+    throw new Refusal(loc`Choose this combat round’s resolved Standard Attack miss without an error.`);
+  if (typeof opponentUuid !== "string" || !opponentUuid || immediateConfirmed !== true)
+    throw new Refusal(loc`Choose the same opponent and confirm the immediate reaction to this miss.`);
   const knownTarget =
     check.attackContext?.targetActorUuid ||
     check.attackContext?.cheapShot?.targetUuid ||
     check.attackContext?.characterTarget?.actorUuid ||
     check.finalAttack?.opponentUuid ||
     check.finalAttack?.targetUuid;
-  if (knownTarget && knownTarget !== opponentUuid) throw Error(loc`This trick must attack the original opponent.`);
+  if (knownTarget && knownTarget !== opponentUuid)
+    throw new Refusal(loc`This trick must attack the original opponent.`);
   if (check.attackContext?.meleeFeatTrick && check.attackContext?.meleeFeatTrick !== trick)
-    throw Error(loc`Only one Melee/Unarmed Combat feat trick may apply to this action (p.177).`);
+    throw new Refusal(loc`Only one Melee/Unarmed Combat feat trick may apply to this action (p.177).`);
   if (original) {
     if (
       !original.sources.includes(trick) ||
       stable(original) !== stable(sourceVersion(original, current)) ||
       stable(original.combat) !== stable(combat)
     )
-      throw Error(
+      throw new Refusal(
         loc`The weapon/feat did not qualify at the miss, or its source or immediate Initiative context changed.`
       );
-  } else if (legacySourceConfirmed !== true)
-    throw Error(
-      loc`This older card needs GC confirmation of the qualified/readied weapon and feat at the original miss.`
-    );
+  }
   if (
     system.refreshAction?.state === "waiting" &&
     system.refreshAction.combatId === combat.id &&
     system.refreshAction.startRound === combat.round
   )
-    throw Error(loc`Refresh forfeited this round’s chance to act.`);
+    throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
-  if (block || system.wounds?.value < 0) throw Error(block || loc`This character cannot take the final attack.`);
+  if (block || system.wounds?.value < 0) throw new Refusal(block || loc`This character cannot take the final attack.`);
   return {
     version: 1,
     source: "missTrick",

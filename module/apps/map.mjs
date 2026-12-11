@@ -457,7 +457,9 @@ export function measureInto(actor, reach = {}) {
       if (!doc) return;
       const note = doc.createElement("p");
       note.className = "spycraft2-map-measure hint";
-      note.textContent = loc`Map distance and Reach are unavailable. Choose a target with a token, or confirm the distance with the GC.`;
+      note.textContent = game.user?.isGM
+        ? loc`Map distance and Reach are unavailable. Choose a target with a token to measure from the map, or enter the distance.`
+        : loc`Map distance and Reach are unavailable. Choose a target with a token, or confirm the distance with the GC.`;
       (element.querySelector(".spycraft2-roll-options") ?? element).prepend(note);
     };
     try {
@@ -590,7 +592,7 @@ export async function blastOnMap(message) {
             `<li>${row.ring === 0 ? loc`${esc(row.name)} — Ground Zero: ${row.damage}` : loc`${esc(row.name)} — ${row.ring} ${countNoun(row.ring, loc`increment`, loc`increments`)} out: ${row.damage}`}${row.behindWall ? ` <i>${loc`(behind a wall)`}</i>` : ""}</li>`
         )
         .join("")}</ul>`,
-      loc`The map marks intervening walls. Confirm the shape, straight paths and all character or scenery cover when applying damage. A path through cover needs that cover's failed Damage save (p.343).`
+      loc`The map marks walls in the way. Confirm the shape, straight paths and all cover when applying damage; a path through cover needs its failed Damage save (p.343).`
     ]
       .map(line => (line.startsWith("<ul>") ? line : `<p>${line}</p>`))
       .join("")

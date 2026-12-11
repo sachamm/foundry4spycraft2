@@ -37,12 +37,11 @@ export function disarmAttackPlan(
   const reject = reason => ({ active: true, blocked: true, reason, attackBonus: 0, errorIncrease: 0, notes: [] });
   if (action !== "standard") return reject(loc`Disarm uses an opposed Standard Attack check.`);
   if (
-    context.confirmed !== true ||
     context.lineOfSightConfirmed !== true ||
     context.rangeConfirmed !== true ||
     context.opponentArmedConfirmed !== true
   )
-    return reject(loc`The GC must confirm the armed opponent, line of sight, and Reach/CQB range for this Disarm.`);
+    return reject(loc`Confirm the armed opponent, line of sight, and Reach/CQB range for this Disarm.`);
   const opponentSize = DISARM_SIZES.indexOf(context.opponentWeaponSize),
     ownSize = disarmWeaponSize(system, weapon);
   if (opponentSize < 0 || ownSize === null)
@@ -95,7 +94,7 @@ export function disarmAttackPlan(
         : loc`Untrained Proficiency: 1 full action, time cannot be reduced; error increase includes the additional +2 (p.352).`,
       ...(expert
         ? [
-            loc`Expert Disarm: losing this check does not make you flat-footed or grant the opponent a bonus Disarm. A loss with critical success/failure may still grant the opponent a final attack.`
+            loc`Expert Disarm: losing this check doesn't leave you flat-footed or give the foe a bonus Disarm. A loss with a critical may still give the foe a final attack.`
           ]
         : []),
       loc`GC resolves the opposed check, landing/deviation, critical effects, weapon transfer and any final attack at the table.`

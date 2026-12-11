@@ -62,9 +62,6 @@ export async function checkCombatMovement(actor, input = {}) {
       withdrawClearsFirstSquare: entered.withdrawClearsFirstSquare === true,
       withdrawBetweenOpponents: entered.withdrawBetweenOpponents === true,
       passesThreateningAdjacency: entered.passesThreateningAdjacency === true,
-      // A player's check is arithmetic only: the GC agrees the route at the table, so the player ticks nothing for
-      // the GC and the result says it still needs that agreement.
-      routeConfirmed: entered.routeConfirmed === true || !globalThis.game?.user?.isGM,
       wireFu,
       routeDirection: entered.routeDirection ?? "ground",
       endsOnStableSurface: wireFu ? entered.endsOnStableSurface !== false : true
@@ -102,11 +99,21 @@ export async function checkCombatMovement(actor, input = {}) {
             step: "any",
             value: 0
           },
-          raw(
-            stance.cappedActive
-              ? `<label>${loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`} <input name="stanceDistanceFeet" type="number" min="0" max="${stance.remainingFeet}" step="any" required /></label><p>${loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`}</p>`
-              : ""
-          ),
+          ...(stance.cappedActive
+            ? [
+                {
+                  number: "stanceDistanceFeet",
+                  label: loc`Distance this route adds toward ${stance.stanceName}’s round limit (ft.)`,
+                  min: 0,
+                  max: stance.remainingFeet,
+                  step: "any",
+                  required: true
+                },
+                {
+                  note: loc`Already moved ${stance.feet} /${stance.limitFeet} ft. this round; ${stance.remainingFeet} ft. remains. Enter distance toward the stance limit separately from terrain/diagonal movement costs above.`
+                }
+              ]
+            : []),
           { text: "turnDegrees", label: loc`Run turns in degrees, comma separated`, placeholder: "90, 45" },
           raw(
             `<label><input name="adjacentThreateningOpponent" type="checkbox"${besideOpponent(actor) ? " checked" : ""} /> ${loc`Starting adjacent to a threatening opponent`}</label>`
@@ -120,11 +127,6 @@ export async function checkCombatMovement(actor, input = {}) {
             check: "passesThreateningAdjacency",
             label: loc`The route continues after entering adjacency with a threatening opponent`
           },
-          raw(
-            globalThis.game?.user?.isGM
-              ? `<label><input data-sc2-agreed name="routeConfirmed" type="checkbox" /> ${loc`The GC confirms the route, counted distance, terrain and threatening opponents`}</label>`
-              : ""
-          ),
           {
             note: loc`Current Standard Move ${rules.standardMoveFeet ?? "unresolved"} ft.; Total Defense movement ${rules.totalDefenseMoveFeet ?? "unresolved"} ft.; Run ${rules.runFeet ?? "unresolved"} ft.; Withdraw ${rules.withdrawFeet ?? "unresolved"} ft. Run turns: ${rules.maximumRunTurns}, at most ${rules.maximumRunTurnDegrees}° each.`
           }

@@ -6,6 +6,7 @@ import { responseOwnSize, tripSizeIndex } from "./trip.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 export { TRIP_SIZES } from "./trip.mjs";
 /** Ordinary half-action Trip p.361. Weapon qualities, free actions and settlement are separate. */
 export function tripAttackSkillChecks(key, checks = []) {
@@ -46,8 +47,6 @@ export function tripAttackPlan(
     tripAttackOpponentSize = null,
     tripAttackAdjacent = false,
     tripAttackSizeDifference = null,
-    tripAttackParticipantsConfirmed = false,
-    tripAttackHalfActionConfirmed = false,
     tripAttackCombat = null,
     tripCounter = null
   } = {}
@@ -82,16 +81,14 @@ export function tripAttackPlan(
     tripAttackOpponentName.trim().length > 200 ||
     typeof tripAttackOpponentUuid !== "string" ||
     tripAttackOpponentUuid.length > 500 ||
-    ![tripAttackAdjacent, tripAttackParticipantsConfirmed, ...(counter ? [] : [tripAttackHalfActionConfirmed])].every(
-      v => v === true
-    ) ||
+    tripAttackAdjacent !== true ||
     !Number.isSafeInteger(tripAttackSizeDifference) ||
     Math.abs(tripAttackSizeDifference) > 11
   )
     return reject(
       counter
-        ? loc`Confirm the adjacent original attacker, both Sizes and a legal earned free reaction.`
-        : loc`Name the adjacent opposing character and confirm the participants, Size difference and available half action.`
+        ? loc`Confirm the original attacker is still adjacent and give both Sizes.`
+        : loc`Name the adjacent opposing character and give the Size difference.`
     );
   if (tripAttackSizeDifference < -1)
     return reject(loc`An ordinary Trip cannot target an opponent more than one Size category larger than you (p.361).`);
@@ -135,8 +132,8 @@ export function tripAttackPlan(
     evidence,
     sizeBonus,
     notes: [
-      loc`${counter ? loc`Earned free counter-Trip` : loc`Trip`} against ${tripAttackOpponentName.trim()}: ${counter ? loc`one earned free action` : loc`one half action`}, opposed Acrobatics(DEX), Armor Check Penalty, base error 1 plus action error+1; only the larger participant gains +4 per Size category. Your Size bonus +${sizeBonus} (pp.352,361).`,
-      loc`Finish both checks in chat, then use Main’s Trip outcomes and any earned final attack at −4. A critical defensive win earns a Counter-Trip. A second Trip never grants a third.`
+      loc`${counter ? loc`Earned free counter-Trip` : loc`Trip`} against ${tripAttackOpponentName.trim()}: ${counter ? loc`one earned free action` : loc`one half action`}, opposed Acrobatics (DEX), Armor Check Penalty, error 1 +1; the larger one gets +4 per Size category. Your Size bonus +${sizeBonus} (pp.352,361).`,
+      loc`Finish both checks in chat, then use Main's Trip outcomes and any final attack at −4. A critical defense earns a Counter-Trip; never a third Trip.`
     ]
   };
 }
@@ -157,8 +154,6 @@ export function validateTripAttackProof(
         tripAttackOpponentSize: proof.opponentSize,
         tripAttackAdjacent: proof.adjacent,
         tripAttackSizeDifference: proof.sizeDifference,
-        tripAttackParticipantsConfirmed: proof.participantsConfirmed,
-        tripAttackHalfActionConfirmed: proof.halfActionConfirmed,
         tripAttackCombat: combat,
         ...(proof.version === 2 ? { tripCounter: proof.counterTrip } : {})
       }
@@ -169,9 +164,11 @@ export function validateTripAttackProof(
       attributeSubstitution.ability === "int" &&
       (classFeatureLevels(system)?.schemer ?? 0) >= 4;
   if (ability !== undefined && ability !== (substituted ? "int" : "dex"))
-    throw Error(loc`The Trip attacker attribute or substitution source changed before posting.`);
+    throw new Refusal(loc`The Trip attacker attribute or substitution source changed before posting.`);
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The Trip attacker, opponent, adjacency, Size or legal Trip action context changed before posting.`);
+    throw new Refusal(
+      loc`The Trip attacker, opponent, adjacency, Size or legal Trip action context changed before posting.`
+    );
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).
@@ -216,8 +213,6 @@ rollPipeline.register({
       tripAttackOpponentSize = null,
       tripAttackAdjacent = false,
       tripAttackSizeDifference = null,
-      tripAttackParticipantsConfirmed = false,
-      tripAttackHalfActionConfirmed = false,
       tripAttackCombat = null,
       tripCounter = null
     } = input;
@@ -228,8 +223,6 @@ rollPipeline.register({
       tripAttackOpponentSize,
       tripAttackAdjacent,
       tripAttackSizeDifference,
-      tripAttackParticipantsConfirmed,
-      tripAttackHalfActionConfirmed,
       tripAttackCombat,
       tripCounter
     });

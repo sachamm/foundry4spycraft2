@@ -42,8 +42,6 @@ test("Hard Core requires a current feat, exactly one named GC-confirmed NPC, an 
   for (const input of [
     { hardCoreTarget: "" },
     { hardCoreTarget: "x".repeat(201) },
-    { hardCoreNPCConfirmed: false },
-    { hardCoreNPCConfirmed: "true" },
     { hardCoreDisposition: "friendly" },
     { hardCoreDisposition: "neutral" },
     { hardCoreDisposition: "helpful" },
@@ -131,7 +129,7 @@ globalThis.foundry = {
       DialogV2: {
         input: async options => {
           assert.match(options.content, /name="hardCore"/);
-          assert.match(options.content, /name="hardCoreNPCConfirmed"/);
+          assert.doesNotMatch(options.content, /name="hardCoreNPCConfirmed"/);
           return null;
         }
       }
@@ -154,10 +152,7 @@ test("Actor entry records timing, rejects absent facts before rolling, and pre/p
   const p = await a.rollSkill("impress", "cha", { check: "influence", ...facts });
   assert.equal(p.hardCore.requiredSeconds, 6);
   const before = rolls;
-  assert.equal(
-    await a.rollSkill("impress", "cha", { check: "influence", ...facts, hardCoreNPCConfirmed: false }),
-    false
-  );
+  assert.equal(await a.rollSkill("impress", "cha", { check: "influence", ...facts, hardCoreTarget: "" }), false);
   assert.equal(rolls, before);
   a.system.activeFeatNames = [];
   assert.throws(() => captured.validateSkillContext(), /changed/);

@@ -3,6 +3,7 @@ import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { stanceMovementState, stanceMovementReviewPlan } from "./stance-movement.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export const stableFend = v =>
   JSON.stringify(v, (_k, x) =>
     x && typeof x === "object" && !Array.isArray(x)
@@ -31,7 +32,7 @@ export function fendTiming(actor) {
       activeCombatantId,
       worldTime: combat ? null : (globalThis.game?.time?.worldTime ?? actor.system.worldTime)
     };
-  if (!validFendTiming(p)) throw Error(loc`Review the active participant or world time before declaring Fend.`);
+  if (!validFendTiming(p)) throw new Refusal(loc`Review the active participant or world time before declaring Fend.`);
   return p;
 }
 export function sameFendTiming(original, current) {
@@ -47,25 +48,13 @@ export function sameFendTiming(original, current) {
     original.activeCombatantId === current.activeCombatantId
   );
 }
-/** Record a GC-confirmed completed 5 ft move once; do not move tokens or invent a Standard Move action. */
+/** Record a completed 5 ft move once; do not move tokens or invent a Standard Move action. */
 export function fendMovementPlan(
   system,
-  {
-    timing,
-    originalTiming,
-    totalFeet,
-    immediateConfirmed = false,
-    routeConfirmed = false,
-    movementCompleted = false
-  } = {}
+  { timing, originalTiming, totalFeet, immediateConfirmed = false, movementCompleted = false } = {}
 ) {
-  if (
-    immediateConfirmed !== true ||
-    routeConfirmed !== true ||
-    movementCompleted !== true ||
-    !sameFendTiming(originalTiming, timing)
-  )
-    throw Error(
+  if (immediateConfirmed !== true || movementCompleted !== true || !sameFendTiming(originalTiming, timing))
+    throw new Refusal(
       loc`Confirm Fend’s legal 5 ft move completed immediately after this Standard Attack, during the same active participant’s Count.`
     );
   const block = attributeActionBlock(system, { purelyMental: false }) || restraintActionBlock(system);
@@ -76,15 +65,15 @@ export function fendMovementPlan(
     system.postureMovement?.bonusStep === false ||
     system.wounds?.value < 0
   )
-    throw Error(block || loc`The current posture, condition or immobility prevents Fend movement.`);
+    throw new Refusal(block || loc`The current posture, condition or immobility prevents Fend movement.`);
   const state = stanceMovementState({ ...system, worldTime: timing.worldTime }, timing.combat);
   if (!Number.isFinite(totalFeet) || totalFeet !== state.feet + 5)
-    throw Error(
+    throw new Refusal(
       loc`The new completed round total must add exactly 5 ft to its current logged total; do not repeat the move.`
     );
   const record = stanceMovementReviewPlan(
     { ...system, worldTime: timing.worldTime },
-    { combat: timing.combat, totalFeet, confirmed: true }
+    { combat: timing.combat, totalFeet }
   );
   return {
     version: 1,

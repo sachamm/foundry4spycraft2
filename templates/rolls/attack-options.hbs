@@ -1,0 +1,24 @@
+{{!-- The attack roll dialog (module/rolls/dialogs/attack.mjs). Rule and app modules add their own fields through
+     rollPipeline (Reach geometry at 20, the target at 30, the attack action at 50); sc2slot places them. --}}
+{{sc2slot 0 10}}
+<div class="spycraft2-roll-options">
+  {{sc2slot 10 40}}
+  <label><input name="targetFlanked" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Attack.Flanking"}}</label>
+  <p class="hint sc2-option-hint">{{localize "SPYCRAFT.RollDialog.Attack.FlankingHint"}}</p>
+  <label><input name="targetPinnedAdjacent" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Attack.PinnedAdjacent"}}</label>
+  {{#if gameHunter}}<label><input name="targetAnimal" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Attack.Animal"}}</label>{{/if}}
+  {{sc2slot 40 60}}
+  {{#if needsCQB}}
+    <label>{{localize "SPYCRAFT.RollDialog.Attack.CqbDistance"}} <input name="distanceFeet" type="number" min="0" step="any" required value="{{distanceFeet}}" /></label>
+    <label><input name="targetOpponentConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Attack.CqbOpponent"}}</label>
+  {{else if ranged}}
+    <label>{{localize "SPYCRAFT.RollDialog.Attack.Distance"}} <input name="distanceFeet" type="number" min="0" step="any" value="{{distanceFeet}}" /></label>
+  {{/if}}
+  {{sc2slot 60 66}}
+  <label>{{localize "SPYCRAFT.RollDialog.Attack.Modifier"}} <input name="situationalModifier" type="number" step="1" value="{{situationalModifier}}" /></label>
+  {{sc2slot 66 68}}
+  {{{measuredShot}}}
+  {{sc2slot 68 70}}
+</div>
+{{!-- Pieces from 70 on (the feat reminders) follow the options wrapper, as before. --}}
+{{sc2slot 70}}

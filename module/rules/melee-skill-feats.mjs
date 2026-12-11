@@ -2,6 +2,7 @@ import { readiedMeleeFeatSource } from "./readied-weapons.mjs";
 import { rollPipeline, skillPlanTerm } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Readied melee feat skill benefits, pp.176,179–180. Other benefits remain separate. */
 const definitions = [
   { name: "Axe Basics", family: "axe", scopes: ["trip"], bonus: 1 },
@@ -55,7 +56,7 @@ export function validateMeleeSkillFeatProof(system, proof, { checkKind, skillKey
   if (!proof) return;
   const p = meleeSkillFeatPlan(system, skillKey, { id: checkId });
   if (checkKind !== "skill" || p.blockedReason || !p.evidence || stable(p.evidence) !== stable(proof))
-    throw Error(loc`The readied melee weapon, qualified feat or named skill use changed before posting.`);
+    throw new Refusal(loc`The readied melee weapon, qualified feat or named skill use changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

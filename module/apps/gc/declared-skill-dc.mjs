@@ -256,20 +256,19 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
   const initial = recordOf(message);
   if (!actor?.isOwner || initial?.actorUuid !== actor.uuid || initial.state === "cancelled")
     throw Error(loc`Choose the character and interrupted DC declaration.`);
-  if (input.confirmed !== true) {
+  if (input.note === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Recover declared DC dice` },
       rejectClose: false,
       ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete logged DC` },
       content: fieldsMarkup([
         {
-          note: loc`Enter natural results, one d12 and all its explosions per line, with commas between naturals. Keep every saved result in order. No die is rolled and no new payment is made. An unrolled reservation can be released instead.`
+          note: loc`Enter natural results, one d12 and its explosions per line, commas between, in order. No die is rolled and nothing is paid; an unrolled hold can be released.`
         },
         raw(
           `<label>${loc`Dice`} <textarea name="dice">${esc((initial.dice ?? []).map(row => row.join(", ")).join("\n"))}</textarea></label>`
         ),
-        { text: "note", label: loc`GC review note`, required: true },
-        { check: "confirmed", label: loc`The GC confirms the results and original payment`, agreed: true }
+        { text: "note", label: loc`GC review note`, required: true }
       ])
     });
   }
@@ -280,7 +279,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
       const r = recordOf(message),
         pool = gcDiceStatus(),
         payment = pool.settlementReview;
-      if (!sameValues(initial, r) || input.confirmed !== true || !String(input.note ?? "").trim())
+      if (!sameValues(initial, r) || !String(input.note ?? "").trim())
         throw Error(loc`Review the unchanged declaration, dice and recovery note.`);
       if (r.state === "ready" && !payment?.needsReview) {
         await receipt(actor, message);
@@ -294,7 +293,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         throw Error(loc`Review the original session and held payment before recovering this DC.`);
       if (r.state === "reserved") {
         if (payment?.needsReview && payment.messageUuid === message.uuid)
-          await reviewGCDiceSettlement({ value: payment.before, resolution: input.note, confirmed: true });
+          await reviewGCDiceSettlement({ value: payment.before, resolution: input.note });
         await writeRecord(
           message,
           { ...r, state: "cancelled", recovery: { note: input.note, reviewerId: game.user.id } },
@@ -315,7 +314,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         if (!Array.isArray(dice[index]) || saved.some((value, at) => dice[index][at] !== value))
           throw Error(loc`Recovery must retain every saved DC die result in its original order.`);
       const result = await ready(actor, message, dice, String(input.note).trim());
-      await reviewGCDiceSettlement({ value: pool.value, resolution: input.note, confirmed: true });
+      await reviewGCDiceSettlement({ value: pool.value, resolution: input.note });
       await receipt(actor, message);
       return result;
     },
@@ -437,20 +436,29 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
     initial = structuredClone(markers(actor)[r?.id]);
   if (!actor?.isOwner || r?.actorUuid !== actor.uuid || !["claimed", "needsReview"].includes(initial?.state))
     throw Error(loc`Choose this character's interrupted declared-DC check.`);
-  if (input.confirmed !== true) {
+  if (input.note === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Review declared-DC check` },
       rejectClose: false,
       ok: { label: loc`Record GC review` },
       content: fieldsMarkup([
         {
-          note: loc`Stop the original client's action and check its roll before continuing. A posted check is retained. Release the declaration only if no check was rolled; otherwise consume it without allowing a reroll.`
+          note: loc`Stop the original player's action and check its roll first. A posted check stays. Release this only if nothing was rolled; otherwise use it up, no reroll.`
         },
-        raw(
-          `<label>${loc`Review result`} <select name="outcome"><option value="posted">${loc`Reconcile an existing posted check`}</option><option value="unrolled">${loc`No check was rolled; release the declaration`}</option><option value="consumed">${loc`A check rolled but could not be posted; retain consumption`}</option></select></label>`
-        ),
-        { text: "note", label: loc`GC review note`, required: true },
-        { check: "confirmed", label: loc`The original action has stopped and the GC reviewed the result`, agreed: true }
+        {
+          select: "outcome",
+          label: loc`Review result`,
+          options: [
+            ["posted", loc`Reconcile posted check`, loc`Keep the existing posted check and settle its declared DC.`],
+            ["unrolled", loc`Release declaration`, loc`No check was rolled; release the declared DC and dice.`],
+            [
+              "consumed",
+              loc`Retain consumption`,
+              loc`A check rolled but could not be posted; keep the dice spent without a reroll.`
+            ]
+          ]
+        },
+        { text: "note", label: loc`GC review note`, required: true }
       ])
     });
   }
@@ -462,7 +470,6 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
         posted = postedClaim(actor, marker?.claimId);
       if (
         !sameValues(marker, initial) ||
-        input.confirmed !== true ||
         !String(input.note ?? "").trim() ||
         !["posted", "unrolled", "consumed"].includes(input.outcome)
       )

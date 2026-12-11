@@ -42,7 +42,6 @@ test("RAW pp.62,329: only a confirmed threat can be activated, by its own charac
   for (const patch of [
     { samePayer: false },
     { beforeDamage: false },
-    { effectConfirmed: false },
     { effect: "" },
     { baseCost: 0 },
     { baseCost: 5 },

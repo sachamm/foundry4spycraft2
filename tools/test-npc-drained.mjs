@@ -94,8 +94,6 @@ test("manual NPC restoration requires the GC to restore the latest loss and keep
   const s = source();
   s.npcProfile.enabled = false;
   const plan = apply(s, [], null, {
-    manualStatsHandled: true,
-    manualQualityHandled: true,
     note: "Manual quality",
     forfeit: { kind: "manual" }
   });
@@ -109,7 +107,6 @@ test("manual NPC restoration requires the GC to restore the latest loss and keep
     message = recoveryMessage(record);
   assert.throws(() => settleDrainedRecovery(s, [], record, "mission", message, 3), /manual statistics/);
   const review = {
-      restorationConfirmed: true,
       restorationNote: "GC restored original manual grades and quality",
       reviewer: "gc"
     },
@@ -121,7 +118,6 @@ test("manual NPC restoration requires the GC to restore the latest loss and keep
     () =>
       reviewDrainedRecoveryPlan(s, [], record, "mission", {
         mode: "success",
-        actualOutcomeConfirmed: true,
         reviewer: "gc",
         at: 3,
         note: "Verified original check"
@@ -231,18 +227,16 @@ test("forfeited NPC feats and their dependent feats suspend together while origi
   assert.equal(npcDrainedProjection(s, items, { ...plan.record, levels: 0, stack: [] }).items.length, 3);
 });
 
-test("construct immunity and manual/class benefit review are checked before any original data changes", () => {
+test("construct immunity is checked before any original data changes; manual and class-option NPCs record their loss", () => {
   const s = source();
   s.npcProfile.qualities.push({ id: "construct", units: 1 });
   assert.throws(() => apply(s), /Constructs/);
   const manual = source("special");
   manual.npcProfile.enabled = false;
-  assert.throws(() => apply(manual), /manual NPC/);
-  assert.equal(apply(manual, [], null, { manualStatsHandled: true }).applied, 1);
+  assert.equal(apply(manual).applied, 1);
   const cls = source();
   cls.npcProfile.qualities.push({ id: "classAbility", details: "Cold Read", level: 1 });
-  assert.throws(() => apply(cls), /class-supplied/);
-  assert.equal(apply(cls, [], null, { classOptionsReviewed: true }).applied, 1);
+  assert.equal(apply(cls).applied, 1);
 });
 
 test("removed source qualities need restoration review and malformed reference histories cannot silently pick another quality", () => {

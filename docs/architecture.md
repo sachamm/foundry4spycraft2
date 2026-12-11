@@ -92,19 +92,19 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   validation via `CONFIG.debug.spycraft2Records = true`. Any future tightening of an individual record into a strict
   `SchemaField` must be paired with `migrateData` and tested one record at a time against an isolated played-world
   snapshot.
-- **Keep `renderOpenSheet` after a usage-period reset** (W16, `#247`).
-  Advancing a scene, mission or round updates only the `spycraft2.usagePeriods` world setting; no `actor.update()` runs
-  on actors. In Foundry VTT, `actor.reset()` re-runs `prepareData()` in memory without redrawing open sheets, so
-  `refreshUsagePeriodActors()` (`module/services/periods.mjs`) must call `renderOpenSheet(actor)` to refresh displayed
-  counters on open sheets. `renderOpenSheet` (`module/services/refresh.mjs`) already skips closed sheets without lazily
-  constructing `_sheet`.
-- **Keep `rollPipeline` contributor-assembled roll dialogs rather than monolithic `.hbs` templates** (HBS-05 part 3, `#248`).
-  The roll dialogs in `module/rolls/dialogs/` (`attack`, `damage`, `follow-ups`, `knowledge`, `rangedAttack`, `save`,
-  `skill`) are ordered `rollPipeline` contributor lists (`[position, render(context)]`) so independent rule modules can
-  plug in conditional fields at numeric anchors without editing a shared template. Moving those dialogs to static
-  `.hbs` templates would either centralize dozens of unrelated rule modules into one template or still inject
-  JS-built HTML fragments. Improving the readability of individual field builders stays with `dialog-kit.mjs` under
-  B-202 (`#239`).
+- **No sheet redraws itself after a usage-period or damage-track reset** (W16, `#247`).
+  Advancing a scene, mission or round writes only the `spycraft2.usagePeriods` world setting. Its `onChange`
+  (`refreshUsagePeriodActors()` in `module/services/periods.mjs`) runs on every client, resets each actor's derived
+  data and redraws the sheets already open through `renderOpenSheet` (`module/services/refresh.mjs`), which skips
+  closed sheets without building one. The sheet's own Reset buttons therefore leave the redraw to that change, and
+  resetting an NPC's damage track leaves it to the actor update. `tools/test-refresh.mjs` checks both.
+- **Roll dialogs are drawn from `.hbs` templates, with rule modules' pieces placed in slots** (HBS-05 part 3, `#248`).
+  Sacha chose on 2026-12-09 to move the roll dialogs to templates. A dialog's own fields live in
+  `templates/rolls/<dialog>-options.hbs`, compiled once at init (`module/rolls/dialog-templates.mjs`), and its base
+  contributor registers a `layout` that renders the template. Rule modules still add pieces through `rollPipeline`
+  `dialog` contributors with an `at` position; the template prints them with `{{sc2slot from to}}`, so no rule module
+  edits a shared template. Node tests compile the same files (`tools/lib/setup-roll-dialogs.mjs`, loaded by
+  `npm test`). Every roll dialog is templated: save, Knowledge, damage, follow-up, attack, ranged attack and skill.
 - **Keep explicit theme selectors and unlayered CSS rather than `light-dark()` or `@layer`** (C5, C7, `#245`).
   `styles/tokens.css` defines light tokens on the system roots and dark overrides via explicit `.theme-dark` /
   `.theme-light` selectors so mixed-theme Foundry setups (such as a dark UI hosting a light popped-out chat log, or
@@ -127,12 +127,9 @@ to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-e
   signed in across multiple browsers or active-GM authority changes mid-action. Per-actor item locks persist on the
   character document, work without an active GM, avoid separate client lock tables, and are covered by
   `registerLockRecovery`.
-- **Keep the current agent sheet tab sizing rather than shrinking tabs further** (CSS-14 half, `#249`).
-  `SpycraftAgentSheet.TABS.primary` (`module/sheets/actor-sheet.mjs`) renders five top-level tabs (Play, Skills, Gear,
-  Abilities, Dossier). Although shared `.spycraft2.application .sheet-tabs a` rules (`styles/components.css`) set
-  `min-height: 40px` and `padding: 6px 10px`, the more specific `.spycraft2.sheet.agent .sheet-tabs a` rules in
-  `styles/retro.css` already override agent tabs to `min-height: 32px` and `padding: 3px 8px` at `14px` text. That is
-  already below the 36px `--sc2-control` standard height in `docs/ui-style-guide.md` §5.5 and leaves only 4px above the
-  28px interactive floor. Shrinking the agent tabs further would violate the B-089 target-size constraint or the 13px
-  minimum text size (`--sc2-text-s`); leave any future tab-height harmonization or duplicate-selector cleanup to B-089
-  (`#231`) and B-165 (`#233`) with live Foundry visual verification.
+- **Agent sheet tabs sit at the 28px compact floor** (CSS-14 half, `#249`).
+  The five top-level agent tabs (Play, Skills, Gear, Abilities, Dossier) use `--sc2-control-compact` (28px) with 13px
+  (`--sc2-text-s`) text, and the tab bar has no padding of its own (`styles/sheet-agent.css`), so the bar returns about
+  10px to the tab body. 28px is the style guide's floor for in-row controls (5.5) and above the 24px WCAG 2.2 AA
+  minimum, so the B-089 target sizes hold. Other sheets keep the shared 40px tabs in `styles/components.css`.
+  `tools/tests/agent-ux.spec.mjs` checks the height stays from 28px to under 31px and the text at 13px.

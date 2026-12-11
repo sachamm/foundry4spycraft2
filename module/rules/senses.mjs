@@ -1,5 +1,6 @@
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Ambient light, pp.350–351, Table 5.14. Blank means circumstances were not supplied. */
 export const AMBIENT_LIGHT = {
   none: {
@@ -54,7 +55,7 @@ export function lowLightVisionSources(system) {
 export function ambientLightPlan(system, { ambientLight = "", visionCheck = false } = {}) {
   if (!ambientLight) return { specified: false, skillModifier: 0, targetDefenseBonus: 0, notes: [] };
   const row = Object.hasOwn(AMBIENT_LIGHT, ambientLight) ? AMBIENT_LIGHT[ambientLight] : null;
-  if (!row) throw new Error(loc`Choose a listed ambient-light condition.`);
+  if (!row) throw new Refusal(loc`Choose a listed ambient-light condition.`);
   const sources = lowLightVisionSources(system),
     ignored = sources.length > 0 && ["faint", "dim"].includes(ambientLight);
   const nightTraining =
@@ -74,7 +75,7 @@ export function ambientLightPlan(system, { ambientLight = "", visionCheck = fals
     blinded,
     nightTraining,
     notes: [
-      loc`Ambient light: ${row.label}.${ignored ? loc` ${sources.join(" / ")} ignores low ambient-light penalties.` : ""}${nightTraining ? loc` Night Training halves the visual-range penalty; tagged-skill and target Defense modifiers remain.` : ""}${visionCheck ? loc` Vision-tag check ${skillModifier >= 0 ? "+" : ""}${skillModifier}.` : ""}${blinded ? loc` No visual range: do not attempt a check requiring eyesight or eye-hand coordination without a specific exception. A Vision tag alone does not establish that eyesight is required.` : ""} Target Defense ${targetDefenseBonus >= 0 ? "+" : ""}${targetDefenseBonus} from this illumination (pp.350–351); apply when resolving the target’s Defense. Other sensory conditions and equipment remain separate.`
+      loc`Ambient light: ${row.label}.${ignored ? loc` ${sources.join(" / ")} ignores low ambient-light penalties.` : ""}${nightTraining ? loc` Night Training halves the visual-range penalty; tagged-skill and target Defense modifiers remain.` : ""}${visionCheck ? loc` Vision-tag check ${skillModifier >= 0 ? "+" : ""}${skillModifier}.` : ""}${blinded ? loc` No visual range: no check needing eyesight or eye-hand coordination without a specific exception. A Vision tag alone doesn't mean eyesight is needed.` : ""} Target Defense ${targetDefenseBonus >= 0 ? "+" : ""}${targetDefenseBonus} from this light (pp.350–351), on the target's Defense. Other senses and gear count separately.`
     ]
   };
 }
@@ -217,7 +218,7 @@ export function fogSmokePlan(system, { obscurant = "", obscurantDensity = "", vi
   if (!obscurant && !obscurantDensity)
     return { specified: false, skillModifier: 0, targetDefenseBonus: 0, visualDelta: 0, notes: [] };
   if (!["fog", "smoke"].includes(obscurant) || !Object.hasOwn(FOG_SMOKE, obscurantDensity))
-    throw new Error(loc`Choose fog or smoke and its listed density together.`);
+    throw new Refusal(loc`Choose fog or smoke and its listed density together.`);
   const row = FOG_SMOKE[obscurantDensity],
     firefighter = obscurant === "smoke" && system.activeFeatNames?.includes("Firefighter Training") === true,
     visualDelta = firefighter ? -Math.floor(Math.abs(row.visual) / 2) : row.visual,
@@ -231,7 +232,9 @@ export function fogSmokePlan(system, { obscurant = "", obscurantDensity = "", vi
     skillModifier,
     targetDefenseBonus: row.defense,
     notes: [
-      loc`${row.label} ${obscurant}: visual increment ${visualDelta} ft.${firefighter ? loc` (Firefighter Training halves the smoke range penalty)` : ""}${visionCheck ? loc`; Vision-tag skill ${skillModifier}` : ""}; target Defense +${row.defense}. Apply that Defense modifier when adjudicating the target, separately from the attack bonus. Firefighter Training does not reduce the tagged-skill or Defense modifiers (pp.206,351).`
+      loc`${row.label} ${obscurant}: visual increment ${visualDelta} ft.${firefighter ? loc` (Firefighter Training halves the smoke range penalty)` : ""}${visionCheck ? loc`; Vision-tag skill ${skillModifier}` : ""}; target Defense +${row.defense}, applied to the target separately from the attack.` +
+        " " +
+        loc`Firefighter Training doesn't cut the tagged-skill or Defense modifiers (pp.206,351).`
     ]
   };
 }

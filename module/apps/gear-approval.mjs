@@ -65,6 +65,8 @@ export function requestPossessionApproval(actor) {
         proofs: Object.fromEntries(items.map(item => [item.id, signature(item)]))
       };
       await actor.update(Object.fromEntries([replacementEntry("flags.spycraft2.gearApprovalRequest", request)]));
+      // The GC's answer can take a while: the player is told at once that the request went out.
+      ui.notifications.info(loc`Sent to the GC for approval. You will be told when they answer.`);
       try {
         const count = await askGC("approvePossessions", { actorUuid: actor.uuid, requestId: request.id });
         const text =
@@ -137,14 +139,11 @@ registerRelay("approvePossessions", {
           fields: [
             raw(possessionAllowanceContent(actor)),
             { note: loc`Check each item's source and allowance before approving it for play.` },
-            raw(
-              items
-                .map(
-                  item =>
-                    `<label><input type="checkbox" name="approve_${item.id}" checked /> ${esc(item.name)} · ${esc(sourceLabels[item.system.possessionSource] ?? loc`Possession`)} · ${esc(loc`Caliber ${["—", "I", "II", "III", "IV", "V"][item.system.caliber] ?? "—"}, quantity ${item.system.quantity ?? 1}`)}${item.system.possessionSource === "wealth" ? ` · ${esc(loc`Possessions picks: ${item.system.pickCount ?? 1}`)}` : ""}</label>`
-                )
-                .join("")
-            )
+            ...items.map(item => ({
+              check: `approve_${item.id}`,
+              checked: true,
+              label: `${item.name} · ${sourceLabels[item.system.possessionSource] ?? loc`Possession`} · ${loc`Caliber ${["—", "I", "II", "III", "IV", "V"][item.system.caliber] ?? "—"}, quantity ${item.system.quantity ?? 1}`}${item.system.possessionSource === "wealth" ? ` · ${loc`Possessions picks: ${item.system.pickCount ?? 1}`}` : ""}`
+            }))
           ]
         })
       });

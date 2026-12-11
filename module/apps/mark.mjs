@@ -17,7 +17,7 @@ export async function useMark(actor, options = {}) {
       .join("");
     input = await formDialog({
       title: loc`Mark — name three skills`,
-      intro: loc`One character in line of sight; three different skills. A free action, usable once per active Style feat per session (p.203). The GC discloses the target’s total bonuses after the declaration.`,
+      intro: loc`One character in sight, three different skills. Free action, once per active Style feat a session (p.203). The GC then shows the target's total bonuses.`,
       fields: [
         { text: "target", label: loc`Target character`, maxlength: 200 },
         raw(
@@ -27,13 +27,7 @@ export async function useMark(actor, options = {}) {
                 `<label>${loc`Skill ${n}`}<select name="skill${n}"><option value="">${loc`Choose a skill`}</option>${choices}</select></label>`
             )
             .join("")
-        ),
-        {
-          check: "lineOfSightConfirmed",
-          agreed: true,
-          label: loc`The GC confirms this one character is within my line of sight`
-        },
-        { check: "freeActionConfirmed", agreed: true, label: loc`This is a legal free action now` }
+        )
       ]
     });
     if (!input) return null;
@@ -115,7 +109,7 @@ export async function discloseMark(actor, id, options = {}) {
         fields: [
           {
             note: raw(
-              loc`${esc(original.target)}: disclose the total bonuses for the three named skills. Include the relevant attribute/focus or other context where needed; this does not roll checks or disclose the rest of the target’s sheet.`
+              loc`${esc(original.target)}: show the total bonuses of the three named skills, with attribute or focus where it matters. No check is rolled and the rest of the sheet stays hidden.`
             )
           },
           raw(
@@ -126,7 +120,7 @@ export async function discloseMark(actor, id, options = {}) {
               )
               .join("")
           ),
-          { check: "confirmed", label: loc`I confirm these are this target’s total skill bonuses when observed` }
+          { check: "confirmed", label: loc`Confirm target’s observed total skill bonuses` }
         ]
       })
     });
@@ -173,7 +167,7 @@ export async function correctMark(actor, id, options = {}) {
       intro: loc`Archive an erroneous observation. This does not refund its spent session use; ordinary counter review remains separate.`,
       fields: [
         { text: "reason", label: loc`Reason`, maxlength: 1000 },
-        { check: "confirmed", label: loc`I confirm this observation is erroneous` }
+        { check: "confirmed", label: loc`Confirm this observation is erroneous` }
       ]
     });
     if (!input) return null;

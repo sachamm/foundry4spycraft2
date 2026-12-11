@@ -4,6 +4,7 @@ import { improvedVisionRangePlan } from "./senses.mjs";
 import { sniperWeapon, eagleEyeState } from "./sniper.mjs";
 import { loc } from "../i18n.mjs";
 import { campaignCQBRange } from "./campaign-combat.mjs";
+import { Refusal } from "../error-notices.mjs";
 /** Weapon Basics Table 4.77, p.299; recoil table key, p.225. */
 export const FIRE_MODES = { single: "Single-Shot", burst: "Burst", auto: "Full Auto" };
 export const FIREARM_CATEGORIES = {
@@ -325,7 +326,7 @@ export function weaponRangeEffects(system, weapon, { firearm = false, loadPenalt
     factors.push(2);
     errorReduction++;
     notes.push(
-      loc`Bombard: range increment doubled; error –1, minimum 1. The DC to reduce this attack’s damage is 2 higher, and on a miss roll deviation twice and keep the better (p.180).`
+      loc`Bombard: range increment doubled; error –1 (min 1). The DC to reduce this attack's damage is 2 higher; on a miss, roll deviation twice, keep the better (p.180).`
     );
   }
   if (weapon.proficiency === "guided" && feats.has("Guided Weapon Basics")) {
@@ -338,7 +339,7 @@ export function weaponRangeEffects(system, weapon, { firearm = false, loadPenalt
   const multiplier = factors.length ? 1 + factors.reduce((n, f) => n + f - 1, 0) : 1;
   const campaign = (system.campaignEffects ?? campaignRules()).rangeIncrementMultiplier ?? 1;
   if (!Number.isFinite(campaign) || campaign < 1)
-    throw new Error(loc`Review the campaign's range-increment multiplier.`);
+    throw new Refusal(loc`Review the campaign's range-increment multiplier.`);
   const combinedMultiplier = multiplier + campaign - 1;
   let increment = ((Number(weapon.range) || 0) + flat) * combinedMultiplier;
   if (campaign !== 1)
@@ -402,7 +403,7 @@ export function aimBraceContext(
     );
   if (braced)
     notes.push(
-      loc`Brace remains valid: attacker has not moved and target is in the chosen 90-degree cone; recoil Strength +2; attack +${braceBonus}; Reflex ${bracedReflexPenalty(system)}; Initiative Count +1 when Brace was taken.`
+      loc`Brace holds: attacker hasn't moved and target is in the chosen 90° cone; recoil Strength +2; attack +${braceBonus}; Reflex ${bracedReflexPenalty(system)}; Initiative Count +1 when Brace was taken.`
     );
   if (braced && system.conditionContext?.prone === true)
     notes.push(loc`Prone: Brace may be taken as a free action (p.342).`);

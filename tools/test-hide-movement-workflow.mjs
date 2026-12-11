@@ -238,12 +238,7 @@ test("replacement validation checks the same current source/Speed before rolling
   a.system.activeFeatNames = [];
   await assert.rejects(a.rollCheck("1d20", {}, { ...context, hideMovement: proof }), /exceeds|changed/);
   assert.equal(rolls, 0);
-  for (const patch of [
-    { hideDistanceFeet: "" },
-    { hideMovementMode: "swim" },
-    { hideRouteConfirmed: "true" },
-    { hideActionConfirmed: false }
-  ]) {
+  for (const patch of [{ hideDistanceFeet: "" }, { hideMovementMode: "swim" }]) {
     const n = posts.length;
     await a.rollSkill("sneak", null, { check: "hide", ...input(5, patch) });
     assert.equal(posts.length, n);

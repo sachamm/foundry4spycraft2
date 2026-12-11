@@ -6,14 +6,12 @@ const sys = (names = ["Home Turf", "Aquatic Training"]) => ({ activeFeatNames: n
     personalCover,
     sceneryCover,
     homeTurfCover: true,
-    homeTurfCoverSource,
-    terrainCoverConfirmed: true
+    homeTurfCoverSource
   }),
   aquatic = (personalCover, sceneryCover) => ({
     personalCover,
     sceneryCover,
-    partialSubmersionCover: true,
-    terrainCoverConfirmed: true
+    partialSubmersionCover: true
   });
 test("Home Turf improves either cover source by one quarter only while total cover is partial", () => {
   for (const personal of [0, 1, 2, 3, 4])
@@ -81,8 +79,6 @@ test("unselected sources leave ordinary cover alone; unearned sources, unknown s
   for (const patch of [
     { homeTurfCover: "true" },
     { partialSubmersionCover: "true" },
-    { terrainCoverConfirmed: "true" },
-    { terrainCoverConfirmed: false },
     { homeTurfCoverSource: "all" },
     { homeTurfCoverSource: "__proto__" }
   ])

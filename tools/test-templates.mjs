@@ -28,6 +28,7 @@ const known = new Set([
   "sc2options",
   "sc2eq",
   "sc2lt",
+  "sc2slot",
   "sc2tip",
   "sc2ruletip"
 ]);

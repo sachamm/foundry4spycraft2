@@ -1,21 +1,22 @@
 import { COMBAT_STANCES, combatStanceState } from "./combat-stance.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
+import { Refusal } from "../error-notices.mjs";
 export function stanceMovementRoundKey(system, combat = null) {
   if (combat !== null) {
     if (!validOwnCountClock(combat))
-      throw Error(loc`Review the current combat round before recording stance movement.`);
+      throw new Refusal(loc`Review the current combat round before recording stance movement.`);
     return combat.id + ":" + combat.round;
   }
   if (!Number.isFinite(system.worldTime))
-    throw Error(loc`Review the current world time before recording out-of-combat movement.`);
+    throw new Refusal(loc`Review the current world time before recording out-of-combat movement.`);
   return "world:" + Math.floor(system.worldTime / 6);
 }
 export function stanceMovementState(system, combat = null) {
   const key = stanceMovementRoundKey(system, combat),
     r = system.stanceRoundMovement;
   if (r != null && (r.version !== 1 || typeof r.key !== "string" || !r.key || !Number.isFinite(r.feet) || r.feet < 0))
-    throw Error(loc`Review the round movement total.`);
+    throw new Refusal(loc`Review the round movement total.`);
   const feet = r?.key === key ? r.feet : 0,
     stance = combatStanceState(system),
     limitFeet = COMBAT_STANCES[stance?.key]?.movementLimitFeet ?? 20;
@@ -33,17 +34,16 @@ export function stanceMovementState(system, combat = null) {
 /** The GC reviews the TOTAL already moved, making repeat saves idempotent. */
 export function stanceMovementReviewPlan(
   system,
-  { combat = null, totalFeet, confirmed = false, enteringSide = false, enteringStance = null } = {}
+  { combat = null, totalFeet, enteringSide = false, enteringStance = null } = {}
 ) {
-  if (confirmed !== true) throw Error(loc`The GC must confirm the total distance already moved this round.`);
   const current = stanceMovementState(system, combat);
   if (!Number.isFinite(totalFeet) || totalFeet < current.feet)
-    throw Error(loc`Enter a finite round total at least as large as the movement; it cannot go backwards.`);
+    throw new Refusal(loc`Enter a finite round total at least as large as the movement; it cannot go backwards.`);
   const limit =
     COMBAT_STANCES[enteringStance]?.movementLimitFeet ??
     (enteringSide ? 20 : current.cappedActive ? current.limitFeet : null);
   if (limit !== null && totalFeet > limit)
-    throw Error(
+    throw new Refusal(
       (COMBAT_STANCES[enteringStance]?.name ?? (enteringSide ? loc`Side Stance` : current.stanceName)) +
         loc` permits no more than ` +
         limit +
@@ -56,9 +56,9 @@ export function stanceMovementRoutePlan(system, { combat = null, distanceFeet } 
   if (!COMBAT_STANCES[stance?.key]?.movementLimitFeet) return null;
   const current = stanceMovementState(system, combat);
   if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
-    throw Error(loc`Enter the distance this route adds toward the stance’s round limit.`);
+    throw new Refusal(loc`Enter the distance this route adds toward the stance’s round limit.`);
   if (current.feet + distanceFeet > current.limitFeet)
-    throw Error(
+    throw new Refusal(
       loc`This route would exceed ` +
         stance.name +
         "’s " +

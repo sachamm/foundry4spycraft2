@@ -168,7 +168,7 @@ export async function boostNpcDefense(actor, input = {}) {
       ok: { label: loc`Spend 1 GC die` },
       content: fieldsMarkup([
         {
-          note: loc`One GC die grants +2 Defense; its result sets the duration in rounds. Declare this free action at the start of a combat round. An existing action-die boost cannot stack with it.`
+          note: loc`One GC die grants +2 Defense for as many rounds as its result. Declare this free action at a round's start; it can't stack with an action-die boost.`
         },
         {
           select: "combatId",
@@ -317,22 +317,18 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
   if (!initial || initial.actorUuid !== actor.uuid || initial.state === "cancelled")
     throw Error(loc`Choose this NPC's interrupted Defense delivery.`);
   const recoveryHelp =
-      initial.kind === "postHit"
-        ? loc`Use the natural results from this die, including explosions, in their original order. Recovery changes only the saved attack's Defense. It rolls no die and makes no new payment. Review the corresponding GC payment as spent.`
-        : loc`Use the natural results from this one die, including explosions. Saved results must stay in order. No die is rolled and no new payment is made. The boost keeps its original combat round; review the corresponding GC payment as spent.`,
-    recoveryConfirmation =
-      initial.kind === "postHit"
-        ? loc`The GC confirms the die, saved attack and paid pool`
-        : loc`The GC confirms the die, original round and paid pool`;
-  if (input.confirmed !== true) {
+    initial.kind === "postHit"
+      ? loc`Use this die's natural results, explosions included, in order. Recovery changes only the saved attack's Defense: no roll, no new payment, the GC payment spent.`
+      : loc`Use the natural results of this one die, explosions included, in order. No die is rolled or paid; the boost keeps its round and the GC payment counts as spent.`;
+  if (input.note === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Recover NPC Defense boost` },
       rejectClose: false,
       ok: { label: initial.state === "reserved" ? loc`Release unrolled reservation` : loc`Complete logged boost` },
       content:
         initial.state === "reserved"
-          ? `<p>${loc`This reservation never reached the die roll. Release it and return its held payment to the same session's pool, if any. No die is rolled.`}</p><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${loc`The GC confirms this reservation is unrolled`}</label>`
-          : `<p>${recoveryHelp}</p><label>${loc`Die results (comma separated)`} <input name="results" value="${esc((initial.rolls ?? []).join(", "))}" /></label><label>${loc`GC review note`} <input name="note" required /></label><label><input data-sc2-agreed type="checkbox" name="confirmed" /> ${recoveryConfirmation}</label>`
+          ? `<p>${loc`This reservation never reached the die roll. Release it and return its held payment to the same session's pool, if any. No die is rolled.`}</p><label>${loc`GC review note`} <input name="note" required /></label>`
+          : `<p>${recoveryHelp}</p><label>${loc`Die results (comma separated)`} <input name="results" value="${esc((initial.rolls ?? []).join(", "))}" /></label><label>${loc`GC review note`} <input name="note" required /></label>`
     });
   }
   if (!input) return null;
@@ -343,7 +339,7 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
       if (recordOf(message)?.state === "reserved") {
         const pool = gcDiceStatus(),
           paid = pool.settlementReview;
-        if (input.confirmed !== true || !String(input.note ?? "").trim() || !sameValues(initial, recordOf(message)))
+        if (!String(input.note ?? "").trim() || !sameValues(initial, recordOf(message)))
           throw Error(loc`Confirm the unchanged, unrolled reservation before releasing it.`);
         if (paid?.needsReview) {
           if (
@@ -353,7 +349,7 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
             pool.value !== paid.before - 1
           )
             throw Error(loc`Review the other held GC payment before releasing this reservation.`);
-          await reviewGCDiceSettlement({ value: paid.before, resolution: input.note, confirmed: true });
+          await reviewGCDiceSettlement({ value: paid.before, resolution: input.note });
         }
         await writeDelivery(message, {
           ...initial,
@@ -368,7 +364,6 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
           .map(v => Number(v.trim()));
       if (
         !sameValues(record, initial) ||
-        input.confirmed !== true ||
         !String(input.note ?? "").trim() ||
         !["rolling", "rolled", "complete"].includes(record.state) ||
         (record.rolls ?? []).some((value, idx) => value !== rolls[idx])
@@ -393,8 +388,7 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
         recovering: true,
         note: String(input.note).trim()
       });
-      if (payment?.needsReview)
-        await reviewGCDiceSettlement({ value: pool.value, resolution: input.note, confirmed: true });
+      if (payment?.needsReview) await reviewGCDiceSettlement({ value: pool.value, resolution: input.note });
       await (handlers.receipt ?? receipt)(actor, message);
       return result;
     },

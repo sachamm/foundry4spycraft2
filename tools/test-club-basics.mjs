@@ -84,11 +84,10 @@ test("Out of the Park is a full-action club trick: +2 attack, +2 logged-hit dama
   assert.ok(validRecordedMeleeTrick(c.attackContext.meleeTrick, c.attackContext));
 });
 
-test("Out of the Park needs the earned feat, a readied club and a full action", () => {
+test("Out of the Park needs the earned feat and a readied club", () => {
   const blocked = (a, extra = {}) => a.weaponAttack(a.items[0], { ...trick(), ...extra });
   assert.ok(blocked(make([])).blocked);
   assert.ok(blocked(make(["Club Basics"], { meleeFamily: "hammer" })).blocked);
-  assert.ok(blocked(make(), { meleeTrickFullActionConfirmed: false }).blocked);
   assert.ok(blocked(make(), { meleeTrickOnlyConfirmed: false }).blocked);
   assert.ok(blocked(make(["Club Basics"], { equipped: false })).blocked);
   assert.equal(blocked(make()).blocked, false);
