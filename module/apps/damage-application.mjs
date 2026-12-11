@@ -693,8 +693,12 @@ async function resolveAttackOnce(message, options = {}) {
         message.flags?.spycraft2?.coverRequest?.id === request.id &&
         message.flags.spycraft2.coverRequest.state === "waiting"
       )
-        // A lowered cover the GC did not allow leaves the card ready to resolve again, with the map's cover.
-        await message.update({ "flags.spycraft2.coverRequest.state": lowered ? "cancelled" : "failed" });
+        // A lowered cover the GC did not allow leaves the card ready to resolve again, with the map's cover. Any
+        // other request that came back unanswered keeps why, so the card can say the GC declined it.
+        await message.update({
+          "flags.spycraft2.coverRequest.state": lowered ? "cancelled" : "failed",
+          ...(lowered ? {} : { "flags.spycraft2.coverRequest.reason": String(error?.message ?? "") })
+        });
       if (lowered) return refuse(loc`${error.message} Resolve again with the cover the map shows, or ask once more.`);
       throw error;
     } finally {
@@ -1121,10 +1125,20 @@ rollPipeline.register({
             ? check.coverRequest.kind === "lowered"
               ? loc`GC: rule on the chosen cover`
               : loc`GC: review the waiting cover contact`
-            : loc`Cover review saved for the GC`,
+            : check.coverRequest.state === "failed"
+              ? loc`Ask the GC again`
+              : loc`Cover review saved for the GC`,
           key: "resolveQueuedCover",
           placement: "card",
           gcStep: user.isGM,
+          // A request the GC declined or did not answer says so, rather than reading as still saved for them.
+          ...(!user.isGM && check.coverRequest.state === "failed"
+            ? {
+                hint: check.coverRequest.reason
+                  ? loc`The GC did not carry out the cover review: ${check.coverRequest.reason}`
+                  : loc`The GC declined the cover review.`
+              }
+            : {}),
           ...(user.isGM
             ? { emphasis: "primary" }
             : !gcAvailable()

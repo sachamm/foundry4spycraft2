@@ -1080,6 +1080,15 @@ test("a player who chooses less cover than the map shows sends the choice to the
       rollPipeline
         .chatControls({ check: source.flags.spycraft2, actor: shooter, message: source, user, checkKind: "attack" })
         .find(button => button.key === "resolveQueuedCover");
+    assert.match(saved(game.user).label, /saved for the GC/);
+    // A request the GC declined says so on the card and offers to ask again (XP10-02).
+    source.flags.spycraft2.coverRequest.state = "failed";
+    source.flags.spycraft2.coverRequest.reason = "The GC declined.";
+    assert.equal(saved(game.user).label, "Ask the GC again");
+    assert.match(saved(game.user).hint, /did not carry out the cover review: The GC declined\./);
+    delete source.flags.spycraft2.coverRequest.reason;
+    assert.equal(saved(game.user).hint, "The GC declined the cover review.");
+    source.flags.spycraft2.coverRequest.state = "queued";
     // The player pressing the saved request again asks again: it never settles on the player's client.
     game.users = Object.assign([], { activeGM: null });
     await saved(game.user).run?.();
