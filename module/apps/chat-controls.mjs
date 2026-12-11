@@ -850,6 +850,16 @@ export function renderCheckControls(message, html) {
       (html.querySelector(".message-content") ?? html).append(note);
     }
   }
+  // A card that closed by itself says why, so nobody wonders where its buttons went.
+  if (check.resolved && check.narrated && check.closedBy && !html.querySelector(".sc2-closed-by")) {
+    const note = document.createElement("p");
+    note.className = "spycraft2 sc2-closed-by";
+    note.textContent =
+      check.closedBy === "turn"
+        ? loc`Closed when the character's turn ended. The GC can reopen it.`
+        : loc`Closed when the character rolled again. The GC can reopen it.`;
+    (html.querySelector(".message-content") ?? html).append(note);
+  }
   // A player's spend that is still waiting (an error decision open, or no GC client yet).
   const waiting = game.user.isGM ? secretBoostRequests(check) : [];
   if (waiting.length && !html.querySelector(".sc2-secret-boost")) {
