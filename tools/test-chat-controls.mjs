@@ -1143,11 +1143,24 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   // The GC narrates; once the roller is done, narrating leads the row.
   assert.equal(labels(message({}), gc).at(-1), "card:Narrate");
   const ready = done({});
-  const narrate = rollPipeline
-    .chatControls({ message: ready, check: ready.flags.spycraft2, actor, user: gc })
-    .find(c => c.id === "finishControl");
+  const { cardStepControls } = await import("../module/apps/chat-controls.mjs");
+  const step = msg =>
+    cardStepControls(
+      rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user: gc }),
+      msg.flags.spycraft2
+    );
+  const narrate = step(ready).find(c => c.id === "finishControl");
   assert.equal(narrate.label, "Narrate");
   assert.equal(narrate.emphasis, "primary");
+  // One primary step per row: while another step leads (rolling a hit's damage), Narrate waits its turn.
+  const row = cardStepControls([
+    { id: "attackResolutionControl", label: "Roll damage", emphasis: "primary" },
+    { ...narrate, emphasis: "quiet", leadsWhenFree: true }
+  ]);
+  assert.deepEqual(
+    row.map(c => c.emphasis),
+    ["primary", "quiet"]
+  );
   // A narrated roll: the GC can open it again, the roller cannot.
   const narrated = { resolved: true, narrated: true };
   assert.deepEqual(labels(message(narrated), gc), ["card:Reopen"]);

@@ -516,8 +516,9 @@ core("finishControl", 9180, ctx => {
         ...control,
         label: loc`Narrate`,
         labelKey: "SPYCRAFT.RollControl.narrate",
-        // Once the roller is done, narrating is the card's next step.
-        ...(markedHappy(ctx.check) ? { emphasis: "primary" } : {}),
+        // Once the roller is done, narrating is the card's next step, unless another step still leads the row (rolling
+        // damage, activating a critical): see `cardStepControls`.
+        ...(markedHappy(ctx.check) ? { leadsWhenFree: true } : {}),
         hint: markedHappy(ctx.check)
           ? loc`The roller is done: describe the outcome and close the card; no more action dice can be spent on it`
           : loc`Describe the outcome and close the card; no more action dice can be spent on it`
@@ -632,6 +633,10 @@ export function cardStepControls(controls, check = {}) {
   );
   if (result.length === 1 && result[0].id === "finishControl" && !result[0].disabled)
     return [{ ...result[0], emphasis: "primary" }];
+  // A step that leads only when nothing else does (Narrate, once the roller is done): one primary per row.
+  const free = result.findIndex(control => control.leadsWhenFree && !control.disabled);
+  if (free >= 0 && !result.some(control => control.emphasis === "primary" && !control.disabled && !declined(control)))
+    result[free] = { ...result[free], emphasis: "primary" };
   if (
     !result.some(control => control.emphasis === "primary" && !control.disabled && !declined(control)) &&
     Object.keys(check.gcDeclinedSteps ?? {}).length
