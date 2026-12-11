@@ -4,7 +4,7 @@ import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Attacks and damage. */
 import { targetRoleCriticalRules, threatAgainstRole, targetRoleNote } from "../../rules/npc-qualities.mjs";
-import { refuse, refuseStep } from "../../error-notices.mjs";
+import { refuse, refuseStep, Refusal } from "../../error-notices.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actorUnableToAct, actorConditionContext } from "../../rules/condition-context.mjs";
 import { actingCombatantFor } from "../../rules/action-budget.mjs";
@@ -179,12 +179,12 @@ export const ActorAttackRolls = Base =>
           options.finalAttack?.targetUuid
       });
       if (options.freeFinalAttack && options.disarm)
-        throw new Error(loc`A final attack cannot combine with a Disarm action.`);
+        throw new Refusal(loc`A final attack cannot combine with a Disarm action.`);
       if (
         options.freeFinalAttack &&
         (!(options.twoWeaponFinalAttack || options.finalAttack) || typeof options.validateFinalAttack !== "function")
       )
-        throw new Error(loc`Use the final-attack control to reserve this opportunity.`);
+        throw new Refusal(loc`Use the final-attack control to reserve this opportunity.`);
       if (options.freeFinalAttack) {
         const reservation = this._finalAttackReservation,
           sourceValidator = options.validateFinalAttack;
@@ -339,7 +339,7 @@ export const ActorAttackRolls = Base =>
         if (!input) return null;
         options = { ...options, ...actorWorkflow("reachContextInput", input) };
         if (typeof options.reachAdjacent !== "boolean")
-          throw Error(loc`Choose whether the Reach target is adjacent before this attack.`);
+          throw new Refusal(loc`Choose whether the Reach target is adjacent before this attack.`);
       }
       const completedTarget = await actorWorkflow("completeCharacterTarget", this, item.system, options, {
         prompt: !options.freeFinalAttack
@@ -356,7 +356,7 @@ export const ActorAttackRolls = Base =>
             (options.characterTarget ||
               !actorWorkflow("observedAttackTargetChoices", this).some(a => a.uuid === declaredTargetUuid)))
         )
-          throw Error(loc`The explicitly selected attack target changed or is no longer an observed character.`);
+          throw new Refusal(loc`The explicitly selected attack target changed or is no longer an observed character.`);
       };
       validateDeclaredTarget();
       const calledArmor = options.calledShot ? calledShotArmorForTarget(declaredTargetUuid ?? "") : null;
@@ -389,10 +389,10 @@ export const ActorAttackRolls = Base =>
           unarmedTrick: atk.unarmedTrick.key
         });
         if (limitedTrickUse.kind === "vitalize" && limitedTrickUse.targetActorUuid === this.uuid)
-          throw Error(loc`Vitalize targets a teammate rather than yourself.`);
+          throw new Refusal(loc`Vitalize targets a teammate rather than yourself.`);
         if (limitedTrickUse.kind === "hurricaneKick") {
           if (!this.participatingCombat?.started)
-            throw Error(loc`Start this character's combat before declaring Hurricane Kick.`);
+            throw new Refusal(loc`Start this character's combat before declaring Hurricane Kick.`);
           if (
             limitedTrickUse.first &&
             !game.user?.isGM &&
@@ -484,24 +484,26 @@ export const ActorAttackRolls = Base =>
             options.targetActorUuid
           )
         )
-          throw Error(loc`Aim changed during this attack. Check the target and roll again.`);
+          throw new Refusal(loc`Aim changed during this attack. Check the target and roll again.`);
         if (
           options.calledShot &&
           JSON.stringify(calledShotArmorForTarget(declaredTargetUuid ?? "")) !== JSON.stringify(calledArmor)
         )
-          throw Error(loc`The target’s worn armor changed during this attack. Review the Called Shot and roll again.`);
+          throw new Refusal(
+            loc`The target’s worn armor changed during this attack. Review the Called Shot and roll again.`
+          );
         await actorWorkflow("validateCharacterTarget", options.characterTarget);
         await options.validateAttackContext?.();
         await actorWorkflow("validateCharacterTarget", options.characterTarget);
         const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-        if (!current) throw new Error(loc`The attack weapon no longer exists.`);
+        if (!current) throw new Refusal(loc`The attack weapon no longer exists.`);
         const preview = this.weaponAttack(current, feintContext());
         if (JSON.stringify(preview.campaignAttackPolicy) !== JSON.stringify(atk.campaignAttackPolicy))
-          throw new Error(
+          throw new Refusal(
             loc`The campaign attack modifiers changed during this attack. Review the active qualities and roll again.`
           );
         if (meleeSnapshot && JSON.stringify(preview.meleeFire) !== meleeSnapshot)
-          throw new Error(loc`The ranged melee-fire circumstances or CQB waiver source changed during the attack.`);
+          throw new Refusal(loc`The ranged melee-fire circumstances or CQB waiver source changed during the attack.`);
         if (
           JSON.stringify({
             reach: preview.reach,
@@ -529,7 +531,7 @@ export const ActorAttackRolls = Base =>
             massive: preview.massive
           }) !== finesseSnapshot
         )
-          throw new Error(
+          throw new Refusal(
             loc`The attack weapon, proficiency or Finesse threat source changed during the attack (including conditional weapon qualities and Cleave threat).`
           );
       };
@@ -538,7 +540,7 @@ export const ActorAttackRolls = Base =>
         ? () => {
             const current = item.id && this.items?.get ? this.items.get(item.id) : item;
             if (!current || JSON.stringify(this.weaponAttack(current, feintContext()).cqbRange) !== cqbSnapshot)
-              throw new Error(loc`CQB source, weapon or range changed during this attack.`);
+              throw new Refusal(loc`CQB source, weapon or range changed during this attack.`);
           }
         : null;
       const millionDollar = !!options.millionDollarSkill;
@@ -551,7 +553,7 @@ export const ActorAttackRolls = Base =>
             "millionDollarSkill",
             () => {
               const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-              if (!current) throw new Error(loc`The chosen weapon was removed.`);
+              if (!current) throw new Refusal(loc`The chosen weapon was removed.`);
               const eligible = millionDollarSkillPlan(this.system, current.system, options),
                 preview = this.weaponAttack(current, feintContext());
               if (
@@ -765,7 +767,7 @@ export const ActorAttackRolls = Base =>
       if (input.kind === "fort") return this.rollSave("fort", { oneInAMillion: true });
       const weapon = this.items.get(input.weaponId);
       if (input.kind !== "attack" || !weapon || weapon.type !== "weapon")
-        throw new Error(loc`Choose an owned weapon or Fortitude save.`);
+        throw new Refusal(loc`Choose an owned weapon or Fortitude save.`);
       return this.rollAttack(weapon, { oneInAMillion: true });
     }
 
@@ -801,7 +803,7 @@ export const ActorAttackRolls = Base =>
 
     async resolveUnnerving(message, options = {}) {
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid || (message.blind && !game.user.isGM))
-        throw new Error(loc`Use an owned visible damage record.`);
+        throw new Refusal(loc`Use an owned visible damage record.`);
       if (!unnervingEligible(this.system, message.flags.spycraft2))
         return refuse(loc`Unnerving is not available for this damage record.`);
       let input = options;
@@ -814,7 +816,7 @@ export const ActorAttackRolls = Base =>
         [this],
         async () => {
           if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid)
-            throw new Error(loc`Ownership or the acting character changed.`);
+            throw new Refusal(loc`Ownership or the acting character changed.`);
           const check = message.flags.spycraft2,
             plan = unnervingPlan(this.system, check, input),
             before = structuredClone(check.unnerving);
@@ -1043,7 +1045,7 @@ export const ActorAttackRolls = Base =>
       const validateFinesseDamage = async () => {
         await options.validateAttackContext?.();
         const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-        if (!current) throw new Error(loc`The finesse damage weapon was removed.`);
+        if (!current) throw new Refusal(loc`The finesse damage weapon was removed.`);
         const next = weaponDamage(this.system, damageWeaponSource(current), damageWeaponContext(current), this.type);
         if (
           JSON.stringify({
@@ -1056,13 +1058,13 @@ export const ActorAttackRolls = Base =>
             grip: next?.grip
           }) !== JSON.stringify(finesseDamage)
         )
-          throw new Error(loc`The finesse damage source or modifier changed during the roll.`);
+          throw new Refusal(loc`The finesse damage source or modifier changed during the roll.`);
       };
       const cqbDamageSnapshot = damage?.cqbRange?.active ? JSON.stringify(damage.cqbRange) : null,
         validateCQBRange = cqbDamageSnapshot
           ? () => {
               const current = item.id && this.items?.get ? this.items.get(item.id) : item;
-              if (!current) throw new Error(loc`The CQB damage weapon was removed.`);
+              if (!current) throw new Refusal(loc`The CQB damage weapon was removed.`);
               const next = weaponDamage(
                 this.system,
                 damageWeaponSource(current),
@@ -1070,7 +1072,7 @@ export const ActorAttackRolls = Base =>
                 this.type
               );
               if (JSON.stringify(next?.cqbRange) !== cqbDamageSnapshot)
-                throw new Error(loc`CQB source, weapon or range changed during this damage roll.`);
+                throw new Refusal(loc`CQB source, weapon or range changed during this damage roll.`);
             }
           : null;
       const sideStanceDamage =
@@ -1081,7 +1083,7 @@ export const ActorAttackRolls = Base =>
           : null;
       if (sideStanceDamage) {
         if (attackDamageBenefit && attackDamageBenefit.attackUuid !== sideStanceDamage.attackUuid)
-          throw Error(loc`Choose the same logged attack for its damage bonus and Side Stance die.`);
+          throw new Refusal(loc`Choose the same logged attack for its damage bonus and Side Stance die.`);
         options = { ...options, targetActorUuid: sideStanceDamage.targetUuid };
       }
       if (attackDamageBenefit)
@@ -1105,7 +1107,7 @@ export const ActorAttackRolls = Base =>
             })
           : null;
       if (options.snakeStrike === true && options.includeSneakAttack === true && !snakeStrike)
-        throw new Error(
+        throw new Refusal(
           loc`No open Snake Strike for this weapon and target this round. Record it from the Main tab after the Feint.`
         );
       const sneak = sneakAttackDamagePlan(

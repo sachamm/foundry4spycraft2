@@ -3,7 +3,7 @@ import { actorWorkflow } from "./workflows.mjs";
 import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Checks a character rolls: the shared roll itself, attribute checks, saves and action dice. */
 import { actionDieTerm } from "../../rules/action-die-formula.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, Refusal } from "../../error-notices.mjs";
 import { messageModeOption, npcRollMode } from "../../rolls/message-mode.mjs";
 import { blackCatRollEffect } from "../../rules/black-cat.mjs";
 import { allOrNothingEligible, allOrNothingRanges } from "../../rules/all-or-nothing.mjs";
@@ -123,7 +123,7 @@ export const ActorRolls = Base =>
           options.tenSecondSolution ||
           !/^1d20\b/.test(formula)
         )
-          throw new Error(
+          throw new Refusal(
             loc`Only Evasion III may take 10 on a Reflex save, without roll-choice or forced-20 abilities.`
           );
         formula = formula.replace(/^1d20\b/, "10");
@@ -137,7 +137,7 @@ export const ActorRolls = Base =>
         (classFeatureLevels(this.system)?.fieldAnalyst ?? 0) >= 8
       ) {
         if (rollMode === "blindroll" && !game.user?.isGM)
-          throw new Error(loc`The GC resolves Eye for Detail for a secret or passive Search check.`);
+          throw new Refusal(loc`The GC resolves Eye for Detail for a secret or passive Search check.`);
         chooseTwice = true;
         choiceSource = "Eye for Detail";
       }
@@ -148,7 +148,7 @@ export const ActorRolls = Base =>
       const allOrNothing = options.allOrNothing === true;
       if (allOrNothing) {
         if (!allOrNothingEligible(this.system, { checkKind, checkMethod, formula }))
-          throw new Error(loc`All or Nothing applies to a rolled skill check, Knowledge check or attack.`);
+          throw new Refusal(loc`All or Nothing applies to a rolled skill check, Knowledge check or attack.`);
         if (!options.allOrNothingCommitted) {
           const extras = [...(options.additionalUses ?? []), { id: "allOrNothing", workflow: "allOrNothing" }];
           if (million || solution || (options.cunningPlan === true && !options.cunningPlanCommitted))
@@ -207,19 +207,19 @@ export const ActorRolls = Base =>
         error = cunning.error;
       }
 
-      if (million && solution) throw new Error(loc`Choose one declared natural-20 ability.`);
+      if (million && solution) throw new Refusal(loc`Choose one declared natural-20 ability.`);
       if (solution && !options.solutionCommitted) {
         if (!tenSecondSolutionEligible(this.system, { ...options, chooseTwice }) || !/^1d20\b/.test(formula))
-          throw new Error(
+          throw new Refusal(
             loc`10-Second Solution requires Scientist 14 and a standalone rolled Intelligence skill or Knowledge check, without another roll-choice ability.`
           );
         if (rollMode === "blindroll" && !game.user?.isGM)
-          throw new Error(loc`The GC resolves 10-Second Solution for a secret check.`);
+          throw new Refusal(loc`The GC resolves 10-Second Solution for a secret check.`);
         return this.useLimitedAbility(
           "tenSecondSolution",
           (status, payment) => {
             if (!tenSecondSolutionEligible(this.system, { ...options, chooseTwice }))
-              throw new Error(loc`10-Second Solution no longer qualifies for this check.`);
+              throw new Refusal(loc`10-Second Solution no longer qualifies for this check.`);
             if (options.refreshPaidSkill)
               return options.refreshPaidSkill(payment, {
                 solutionCommitted: true,
@@ -244,16 +244,16 @@ export const ActorRolls = Base =>
       }
       if (million && !options.millionCommitted) {
         if (!oneInAMillionEligible(this.system, { ...options, chooseTwice }) || !/^1d20\b/.test(formula))
-          throw new Error(
+          throw new Refusal(
             loc`One in a Million requires Soldier 14 and a rolled attack, Fortitude save or Strength/Constitution skill check. It cannot combine with Bright Idea.`
           );
         if (rollMode === "blindroll" && !game.user?.isGM)
-          throw new Error(loc`The GC resolves One in a Million for a secret check.`);
+          throw new Refusal(loc`The GC resolves One in a Million for a secret check.`);
         return this.useLimitedAbility(
           "oneInAMillion",
           (status, payment) => {
             if (!oneInAMillionEligible(this.system, { ...options, chooseTwice }))
-              throw new Error(loc`This check no longer qualifies for One in a Million.`);
+              throw new Refusal(loc`This check no longer qualifies for One in a Million.`);
             if (options.refreshPaidSkill)
               return options.refreshPaidSkill(payment, {
                 millionCommitted: true,
@@ -313,7 +313,7 @@ export const ActorRolls = Base =>
           payment?.shakenSignature &&
           payment.shakenSignature !== JSON.stringify(shakenRules(this.actionDiceFundingSystem))
         )
-          throw new Error(loc`The Shaken condition changed before this paid check.`);
+          throw new Refusal(loc`The Shaken condition changed before this paid check.`);
       await rollPipeline.validate(rollContext);
       // Contributor modifiers apply to the dice only; the recorded formula stays as declared so a reroll adds them once.
       const pipelineModifiers = rollPipeline.modifiers(rollContext),
@@ -340,7 +340,7 @@ export const ActorRolls = Base =>
           payment?.shakenSignature &&
           payment.shakenSignature !== JSON.stringify(shakenRules(this.actionDiceFundingSystem))
         )
-          throw new Error(loc`The Shaken condition changed while resolving this paid check.`);
+          throw new Refusal(loc`The Shaken condition changed while resolving this paid check.`);
       rollContext.phase = "after";
       await rollPipeline.validate(rollContext);
       const die = twenty ? 20 : checkMethod === "roll" && checkKind !== "damage" ? (roll.dice[0]?.total ?? null) : null;
@@ -356,7 +356,7 @@ export const ActorRolls = Base =>
         shaken.needsReview &&
         ["skill", "knowledge", "attack", "ability", "save", "initiative"].includes(options.checkKind)
       )
-        throw new Error(loc`Review the current Shaken sources before rolling.`);
+        throw new Refusal(loc`Review the current Shaken sources before rolling.`);
       const shakenContext = Object.hasOwn(options, "shakenContext")
         ? options.shakenContext
         : shaken.grade && ["skill", "knowledge", "attack", "ability", "save", "initiative"].includes(options.checkKind)
@@ -668,7 +668,7 @@ export const ActorRolls = Base =>
           validateSaveContext: terms.list.some(term => term.guarded)
             ? () => {
                 if (guards.some((term, index) => term.facts() !== planned[index]))
-                  throw new Error(
+                  throw new Refusal(
                     loc`The conditional save feat, Still Standing source or confirmed save purpose changed before posting.`
                   );
               }
@@ -701,7 +701,7 @@ export const ActorRolls = Base =>
               `${actionDieTerm(ad.die, ad.explodeAt, ad)}${ad.bonus ? ` + ${ad.bonus}` : ""}`
             ).evaluate();
           if (JSON.stringify(shakenRules(this.actionDiceFundingSystem)) !== expectedShaken)
-            throw new Error(loc`The Shaken condition changed while rolling this action die.`);
+            throw new Refusal(loc`The Shaken condition changed while rolling this action die.`);
           const actionDieReceiptId =
             globalThis.foundry?.utils?.randomID?.() ??
             "actionDie-" + (this._actionDieReceiptSequence = (this._actionDieReceiptSequence ?? 0) + 1);

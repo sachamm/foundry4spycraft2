@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "../rules/equal.mjs";
@@ -6,7 +7,7 @@ import { npcDrainedBuildSignature } from "../rules/npc-drained.mjs";
 export function validateDrainedRoll(context) {
   const { actor, options = {}, phase, checkKind, skillKey, ability, checkId, checkMethod } = context;
   if (actor?.system?.drainedState?.needsReview)
-    throw Error(loc`The GC must review the changed Drained build before rolling.`);
+    throw new Refusal(loc`The GC must review the changed Drained build before rolling.`);
   if (actor && phase) {
     const policy = stable({
       state: actor.system.drainedState ?? null,
@@ -16,7 +17,7 @@ export function validateDrainedRoll(context) {
     });
     if (phase === "before") context.drainedPolicy = policy;
     else if (context.drainedPolicy !== policy)
-      throw Error(loc`Drained benefits changed during this roll. Keep the dice for GC review.`);
+      throw new Refusal(loc`Drained benefits changed during this roll. Keep the dice for GC review.`);
   }
   if (options.drainedRecovery) {
     const source = options.drainedRecovery,
@@ -34,7 +35,7 @@ export function validateDrainedRoll(context) {
       recovery.levels !== source.levels ||
       !["rolling", "posted"].includes(recovery.state)
     )
-      throw Error(loc`Use the original reserved Resolve (Wis) recovery check.`);
+      throw new Refusal(loc`Use the original reserved Resolve (Wis) recovery check.`);
   }
 }
 rollPipeline.register({

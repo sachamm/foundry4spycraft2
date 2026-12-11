@@ -2,7 +2,7 @@ import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** Conditions and their recovery: restraint, Shaken, Baffled, sleep, drunkenness, fatigue and combat outcomes that apply them. */
-import { refuse } from "../../error-notices.mjs";
+import { refuse, Refusal } from "../../error-notices.mjs";
 import { getShakenApplicationReview, shakenSourceEntries } from "../../rules/shaken.mjs";
 import {
   drunkRepositionPlan,
@@ -42,7 +42,7 @@ export const ActorConditions = Base =>
       const review = this.system.restraintReleaseReview;
       if (!review?.needsReview) return null;
       const message = await fromUuid(review.messageUuid);
-      if (!message) throw new Error(loc`The original grapple message is unavailable.`);
+      if (!message) throw new Refusal(loc`The original grapple message is unavailable.`);
       return actorWorkflow("reviewRestraintRelease", this, message, options);
     }
 
@@ -56,9 +56,9 @@ export const ActorConditions = Base =>
 
     async editShakenSource(uuid) {
       const effect = await fromUuid(uuid);
-      if (!effect || !effect.isOwner) throw new Error(loc`Choose an editable Shaken source effect.`);
+      if (!effect || !effect.isOwner) throw new Refusal(loc`Choose an editable Shaken source effect.`);
       if (![...this.appliedEffects, ...this.effects].some(e => e.uuid === effect.uuid))
-        throw new Error(loc`This effect no longer supplies this character.`);
+        throw new Refusal(loc`This effect no longer supplies this character.`);
       return effect.sheet.render({ force: true });
     }
 
@@ -169,7 +169,7 @@ export const ActorConditions = Base =>
     }
 
     async settleSleepWake(event, { cause, check = null } = {}) {
-      if (this.type !== "agent" || !this.isOwner) throw new Error(loc`Choose an owned character to resolve waking.`);
+      if (this.type !== "agent" || !this.isOwner) throw new Refusal(loc`Choose an owned character to resolve waking.`);
       const plan = sleepWakePlan(sleepingSourceSnapshot(this), event, { cause, check });
       if (plan.blocked) throw new Error(plan.reason);
       if (!plan.changed) return { state: "awake", changed: false, cause };
@@ -212,14 +212,14 @@ export const ActorConditions = Base =>
           own = [...(combat?.combatants ?? [])].filter(c => c.actor?.uuid === this.uuid),
           c = own.find(c => c.id === input.combatantId) ?? (own.length === 1 && !input.combatantId ? own[0] : null);
         if (!combat?.started || !c || !Number.isFinite(c.initiative))
-          throw new Error(
+          throw new Refusal(
             loc`Select this character’s combatant with a numeric Initiative Count in the current started combat.`
           );
         const plan = initiativeLossPlan(this.system, input),
           before = c.initiative,
           after = before - plan.loss,
           initiativeLossReceiptId = foundry.utils.randomID();
-        if (!Number.isFinite(after)) throw new Error(loc`The resulting Initiative Count is invalid.`);
+        if (!Number.isFinite(after)) throw new Refusal(loc`The resulting Initiative Count is invalid.`);
         if (plan.loss) await actorWorkflow("changeInitiativeCountPreservingShaken", c, after);
         try {
           await ChatMessage.create({
@@ -285,7 +285,7 @@ export const ActorConditions = Base =>
       return queueResources([this], async () => {
         const current = this.participatingCombat;
         if (current?.id + ":" + current?.round !== (input.expectedRound ?? expected))
-          throw new Error(loc`The combat round changed while confirming the reposition.`);
+          throw new Refusal(loc`The combat round changed while confirming the reposition.`);
         const system = () => ({ ...this.system, ...this.attributeRuleContext }),
           plan = drunkRepositionPlan(system(), current, input);
         let record = plan.record;
@@ -368,15 +368,17 @@ export const ActorConditions = Base =>
       return queueResources([this], async () => {
         let record = this.system.drunkRepositions?.find(r => r.id === input.id);
         if (signature(record) !== expected)
-          throw new Error(loc`The frozen direction changed during movement confirmation.`);
+          throw new Refusal(loc`The frozen direction changed during movement confirmation.`);
         if (record?.state === "applied") return record;
         const token = this.drunkMovementTokens.find(t => t.uuid === input.tokenUuid);
-        if (!token) throw new Error(loc`Choose an owned token for this character.`);
+        if (!token) throw new Refusal(loc`Choose an owned token for this character.`);
         if (
           record?.state !== "moving" &&
           JSON.stringify(this.drunkTokenSnapshot(token)) !== (input.expectedTokenSnapshot ?? positions.get(token.uuid))
         )
-          throw new Error(loc`The token position or scene grid changed during confirmation. Review its new position.`);
+          throw new Refusal(
+            loc`The token position or scene grid changed during confirmation. Review its new position.`
+          );
         const plan = drunkTokenMovementPlan(
           { ...this.system, ...this.attributeRuleContext, actorUuid: this.uuid },
           this.participatingCombat,
@@ -397,7 +399,7 @@ export const ActorConditions = Base =>
           }
         }
         if (token.x !== destination.x || token.y !== destination.y)
-          throw new Error(
+          throw new Refusal(
             loc`The token position changed during movement. Preserve it and review the pending reposition.`
           );
         const completed = { ...record, state: "applied", movementConfirmed: true, appliedAt: game.time.worldTime };
@@ -425,7 +427,7 @@ export const ActorConditions = Base =>
       }
       return queueResources([this], async () => {
         if (signature(this.system.drunkRepositions?.find(r => r.id === input.id)) !== expected)
-          throw new Error(loc`The direction changed during movement confirmation. Review the frozen roll.`);
+          throw new Refusal(loc`The direction changed during movement confirmation. Review the frozen roll.`);
         const plan = drunkRepositionCompletion({ ...this.system, ...this.attributeRuleContext }, input);
         if (!plan.reused)
           await this.update({
@@ -447,10 +449,10 @@ export const ActorConditions = Base =>
 
     ordinaryFatigueSources(condition) {
       if (!["fatigued", "exhausted", "drunk"].includes(condition))
-        throw new Error(loc`Choose ordinary Fatigued, Exhausted or Drunk recovery.`);
+        throw new Refusal(loc`Choose ordinary Fatigued, Exhausted or Drunk recovery.`);
       const own = [...this.effects];
       if ((this.appliedEffects ?? []).some(e => e.statuses.has(condition) && !own.includes(e)))
-        throw new Error(
+        throw new Refusal(
           loc`This condition is still supplied by an item or another source. Review that source before ordinary recovery.`
         );
       return own
@@ -495,10 +497,10 @@ export const ActorConditions = Base =>
       try {
         return await queueResources([this], async () => {
           const condition = input.condition ?? available[0];
-          if (!available.includes(condition)) throw new Error(loc`Choose a condition in this recovery family.`);
+          if (!available.includes(condition)) throw new Refusal(loc`Choose a condition in this recovery family.`);
           const ids = this.ordinaryFatigueSources(condition);
           if (JSON.stringify(ids) !== JSON.stringify(input.expectedSourceIds ?? expectedSources[condition]))
-            throw new Error(
+            throw new Refusal(
               loc`The condition sources changed while recovery was being started. Review the current condition.`
             );
           const plan = fatigueRestRecord(
@@ -528,7 +530,9 @@ export const ActorConditions = Base =>
       try {
         return await queueResources([this], async () => {
           if (JSON.stringify(this.system[restKey] ?? null) !== (input.expectedRest ?? expectedRest))
-            throw new Error(loc`The rest record changed while recovery was being confirmed. Review the current rest.`);
+            throw new Refusal(
+              loc`The rest record changed while recovery was being confirmed. Review the current rest.`
+            );
           const before = foundry.utils.deepClone(this.system[restKey] ?? null),
             ids = before ? this.ordinaryFatigueSources(before.condition) : [],
             plan = fatigueRestCompletionPlan(
@@ -800,7 +804,7 @@ export const ActorConditions = Base =>
       return queueResources([this], async () => {
         const current = JSON.stringify((this.system.mentalLeapState.unconsciousCauses ?? []).map(c => c.key).sort());
         if (current !== (input.expectedCauses ?? expected))
-          throw new Error(
+          throw new Refusal(
             loc`Unconsciousness causes changed while sleep was being confirmed. Review the current causes.`
           );
         const before = foundry.utils.deepClone(this.system.mentalLeapSleep ?? null),
@@ -822,9 +826,9 @@ export const ActorConditions = Base =>
           rollHoursByCause[cause.key] = roll.total;
         }
         if (JSON.stringify((this.system.mentalLeapState.unconsciousCauses ?? []).map(c => c.key).sort()) !== current)
-          throw new Error(loc`Unconsciousness causes changed during the rolls. Review them before tracking sleep.`);
+          throw new Refusal(loc`Unconsciousness causes changed during the rolls. Review them before tracking sleep.`);
         plan = unconsciousSleepPlan({ ...this.system, ...this.attributeRuleContext }, { ...request, rollHoursByCause });
-        if (!plan.record) throw new Error(loc`All new applicable causes need their sleep rolls.`);
+        if (!plan.record) throw new Refusal(loc`All new applicable causes need their sleep rolls.`);
         try {
           await this.update({ "system.mentalLeapSleep": plan.record });
           const text = loc`Sleep requirements retained: ${plan.record.requirements.map(r => r.requiredHours + " full hours").join("; ")}. Confirm sleep for every retained requirement after its deadline.`,

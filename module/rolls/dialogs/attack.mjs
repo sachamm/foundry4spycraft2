@@ -4,6 +4,7 @@
  * Reach geometry (20), the target (30) and the attack action (50) are registered by the app modules that own them;
  * the template's own fields sit at 40 (circumstances), 60 (distance), 66 (modifier) and 68 (measured shot).
  */
+import { Refusal } from "../../error-notices.mjs";
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { renderRollDialog } from "../dialog-templates.mjs";
 import { loc } from "../../i18n.mjs";
@@ -107,7 +108,7 @@ rollPipeline.register({
     if (value === undefined || value === null || (typeof value === "string" && !value.trim())) return null;
     const distanceFeet = Number(value);
     if (!Number.isFinite(distanceFeet) || distanceFeet < 0)
-      throw new Error(loc`Enter a nonnegative target distance, or leave it empty.`);
+      throw new Refusal(loc`Enter a nonnegative target distance, or leave it empty.`);
     return { distanceFeet };
   }
 });

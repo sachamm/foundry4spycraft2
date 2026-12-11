@@ -1,3 +1,4 @@
+import { Refusal } from "../../error-notices.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { recordReplacementPatch } from "../../rules/record-patch.mjs";
 import { grappleDamageAward } from "../../rules/grapple-damage.mjs";
@@ -11,7 +12,7 @@ const card = claimId => [...(game.messages ?? [])].find(m => m.flags?.spycraft2?
 function claim(actor, proof) {
   const row = book(actor)[proof?.key];
   if (!row || !sameValues(row.proof, proof) || proof.actorUuid !== actor.uuid || row.state === "cancelled")
-    throw Error(loc`Use the original earned grapple benefit and its saved damage.`);
+    throw new Refusal(loc`Use the original earned grapple benefit and its saved damage.`);
   return row;
 }
 
@@ -23,16 +24,16 @@ export async function reserveGrappleDamage(
   selection,
   { resources = [], prepare = null, validate = null } = {}
 ) {
-  if (!actor?.isOwner) throw Error(loc`The grapple winner's owner or GC rolls its benefit damage.`);
+  if (!actor?.isOwner) throw new Refusal(loc`The grapple winner's owner or GC rolls its benefit damage.`);
   const award = grappleDamageAward(source, index, actor.uuid),
     key = `${source.id}-${index}`;
   return queueResources([actor, ...resources], async () => {
     await validate?.();
     if (!sameValues(award, grappleDamageAward(source, index, actor.uuid)))
-      throw Error(loc`The earned grapple benefit changed before its damage was reserved.`);
+      throw new Refusal(loc`The earned grapple benefit changed before its damage was reserved.`);
     const old = book(actor)[key];
     if (old && old.state !== "cancelled")
-      throw Error(loc`This benefit already has original damage or needs GC review. Do not roll it again.`);
+      throw new Refusal(loc`This benefit already has original damage or needs GC review. Do not roll it again.`);
     const proof = { ...award, key, claimId: foundry.utils.randomID() };
     await save(actor, key, {
       version: 1,
@@ -62,7 +63,7 @@ export async function validateGrappleDamage(actor, proof, plan) {
       !sameValues(plan, row.plan) ||
       !["reserved", "started", "rolled"].includes(row.state)
     )
-      throw Error(loc`The winner, weapon or earned benefit changed. Preserve any damage for GC review.`);
+      throw new Refusal(loc`The winner, weapon or earned benefit changed. Preserve any damage for GC review.`);
     if (row.state === "reserved") await save(actor, proof.key, { ...row, state: "started" });
   });
 }
@@ -70,7 +71,7 @@ export async function validateGrappleDamage(actor, proof, plan) {
 export async function recordGrappleDamageDice(actor, proof, result) {
   return queueResources([actor], async () => {
     const row = claim(actor, proof);
-    if (row.state !== "started") throw Error(loc`The original grapple damage roll is not waiting for its dice.`);
+    if (row.state !== "started") throw new Refusal(loc`The original grapple damage roll is not waiting for its dice.`);
     await save(actor, proof.key, {
       ...row,
       state: "rolled",
@@ -98,7 +99,7 @@ export async function rememberGrappleDamage(actor, message, check) {
   if (!check.grappleDamage?.claimId) return;
   const row = claim(actor, check.grappleDamage);
   if (!row.actualCheck || !row.actualRolls)
-    throw Error(loc`Review this benefit's original damage dice before changing its card.`);
+    throw new Refusal(loc`Review this benefit's original damage dice before changing its card.`);
   await save(actor, check.grappleDamage.key, {
     ...row,
     actualCheck: structuredClone(check),
@@ -107,18 +108,18 @@ export async function rememberGrappleDamage(actor, message, check) {
 }
 
 export async function reviewGrappleDamage(actor, key, { decision = "restore", note = "" } = {}) {
-  if (!game.user?.isGM || !actor?.isOwner) throw Error(loc`The GC reviews interrupted grapple damage.`);
+  if (!game.user?.isGM || !actor?.isOwner) throw new Refusal(loc`The GC reviews interrupted grapple damage.`);
   return queueResources([actor], async () => {
     const row = structuredClone(book(actor)[key]);
-    if (!row?.proof) throw Error(loc`Choose the original grapple damage benefit.`);
+    if (!row?.proof) throw new Refusal(loc`Choose the original grapple damage benefit.`);
     if (decision === "keep") {
       if (typeof note !== "string" || !note.trim())
-        throw Error(loc`Record what actually happened before keeping this benefit consumed.`);
+        throw new Refusal(loc`Record what actually happened before keeping this benefit consumed.`);
       await save(actor, key, { ...row, state: "consumed", review: { note: note.trim(), userId: game.user.id } });
       return null;
     }
     if (decision !== "restore" || !row.actualRolls?.length || !row.actualCheck)
-      throw Error(loc`This benefit has no saved dice to restore. Keep unknown dice consumed after GC review.`);
+      throw new Refusal(loc`This benefit has no saved dice to restore. Keep unknown dice consumed after GC review.`);
     let message = card(row.proof.claimId);
     if (!message)
       message = await ChatMessage.create({
@@ -145,6 +146,6 @@ export async function validateGrappleDamageDelivery(message, targetUuid) {
     targetUuid !== proof.targetUuid ||
     !sameValues(row.plan.profile, check.damageProfile)
   )
-    throw Error(loc`Apply the original earned grapple damage only to its opponent, with its damage type.`);
+    throw new Refusal(loc`Apply the original earned grapple damage only to its opponent, with its damage type.`);
   return row.plan;
 }

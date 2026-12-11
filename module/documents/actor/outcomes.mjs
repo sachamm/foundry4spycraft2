@@ -437,7 +437,9 @@ export const ActorOutcomes = Base =>
           JSON.stringify(shakenRules(this.actionDiceFundingSystem)) !== expectedShaken ||
           paidBoostSurcharge(this, message) !== expectedPaid
         )
-          throw new Error(loc`The teammate’s condition or previously paid surcharge changed. Confirm Generous again.`);
+          throw new Refusal(
+            loc`The teammate’s condition or previously paid surcharge changed. Confirm Generous again.`
+          );
         let surcharge;
         try {
           surcharge = generousSurchargeQuote(this, message, {
@@ -471,11 +473,11 @@ export const ActorOutcomes = Base =>
                     actionDicePoolFingerprint(this.system.bonusActionDice?.[p.bonusPoolId]) !== p.poolFingerprint
                 )
               )
-                throw new Error(
+                throw new Refusal(
                   loc`The receiving teammate’s condition or surcharge source changed during the donor roll.`
                 );
               if (rollEvidence(message.flags.spycraft2) !== expected)
-                throw new Error(loc`The target result changed during the donor roll. Review it before retrying.`);
+                throw new Refusal(loc`The target result changed during the donor roll. Review it before retrying.`);
               let currentFunding = {
                 ...donor.actionDiceFundingSystem,
                 actionDice: { ...donor.system.actionDice, value: 1 }
@@ -483,7 +485,7 @@ export const ActorOutcomes = Base =>
               if (bonusPoolId) {
                 const pool = donor.system.bonusActionDice?.[bonusPoolId];
                 if (actionDicePoolFingerprint(pool) !== payment.poolFingerprint)
-                  throw new Error(loc`The donor bonus grant changed during its roll.`);
+                  throw new Refusal(loc`The donor bonus grant changed during its roll.`);
                 const fresh = actionDiceFundingContext(
                   {
                     ...donor.actionDiceFundingSystem,
@@ -562,7 +564,7 @@ export const ActorOutcomes = Base =>
             },
             { bonusPoolId }
           );
-          if (!donorCallbackStarted) throw new Error(loc`The donor payment changed before Generous.`);
+          if (!donorCallbackStarted) throw new Refusal(loc`The donor payment changed before Generous.`);
           return donated;
         };
         if (!surcharge.surcharge) return donate();
@@ -612,7 +614,7 @@ export const ActorOutcomes = Base =>
         weapon = check.weaponUuid ? globalThis.fromUuidSync?.(check.weaponUuid) : null;
       if (!weapon && !activated && !check.improvised) return null;
       if (!weapon || weapon.type !== "weapon" || weapon.parent?.uuid !== this.uuid || weapon.uuid !== check.weaponUuid)
-        throw new Error(
+        throw new Refusal(
           loc`The original weapon is no longer on this character. Restore it before changing this attack.`
         );
       const currentError = () => ({
@@ -621,7 +623,7 @@ export const ActorOutcomes = Base =>
         }),
         previousError = currentError();
       if (activated && previousError.state && previousError.source !== messageId)
-        throw new Error(
+        throw new Refusal(
           loc`This weapon already needs recovery from another attack. Resolve that before changing its state.`
         );
       const nextError = activated
@@ -727,7 +729,7 @@ export const ActorOutcomes = Base =>
         async () => {
           const check = message.flags.spycraft2;
           if (rollEvidence(check) !== expected)
-            throw new Error(loc`This roll changed before Cunning Plan. Review its current result.`);
+            throw new Refusal(loc`This roll changed before Cunning Plan. Review its current result.`);
           const next = cunningPlanCheck(this.system, check);
           if (typeof check.successConfirmed === "boolean")
             Object.assign(next, adjudicateCheck(next, check.successConfirmed));
@@ -900,7 +902,7 @@ export const ActorOutcomes = Base =>
       const record = async () => {
         const fresh = message.flags.spycraft2;
         if (!bloodbathPending(this.system, fresh, effects))
-          throw new Error(loc`This result changed before the critical hit was declined.`);
+          throw new Refusal(loc`This result changed before the critical hit was declined.`);
         const next = { ...fresh, criticalDeclined: { cost: 1, payer: useGC ? "gc" : this.uuid } };
         await message.update({ "flags.spycraft2.criticalDeclined": next.criticalDeclined, flavor: checkFlavor(next) });
         return next;
@@ -1120,7 +1122,7 @@ export const ActorOutcomes = Base =>
             jinxOptions
           );
           if (JSON.stringify(fresh) !== JSON.stringify(plan))
-            throw new Error(loc`The critical effect cost or Jinx source changed before activation.`);
+            throw new Refusal(loc`The critical effect cost or Jinx source changed before activation.`);
         };
         if (plan.cost && !allocations?.length) {
           const funding = useGC
@@ -1149,7 +1151,7 @@ export const ActorOutcomes = Base =>
           !quotedPayment.blocked &&
           quotedPayment.cost > plan.maximumCost
         )
-          throw new Error(
+          throw new Refusal(
             loc`The complete payment exceeds the campaign's ${plan.maximumCost}-die limit for this skill error.`
           );
         let paymentQuote = null;
@@ -1199,7 +1201,7 @@ export const ActorOutcomes = Base =>
               }
             : plan;
           if (Number.isSafeInteger(plan.maximumCost) && paidPlan.cost > plan.maximumCost)
-            throw new Error(
+            throw new Refusal(
               loc`The complete payment exceeds the campaign's ${plan.maximumCost}-die limit for this skill error.`
             );
           const gain =
@@ -1379,7 +1381,7 @@ export const ActorOutcomes = Base =>
           if (!useGC && Number.isSafeInteger(plan.maximumCost)) {
             const quote = shakenActionDieCost(payer.actionDiceFundingSystem, { baseCost: plan.cost });
             if (!quote.blocked && quote.cost > plan.maximumCost)
-              throw new Error(
+              throw new Refusal(
                 loc`The complete payment exceeds the campaign's ${plan.maximumCost}-die limit for this skill error.`
               );
           }
@@ -1661,11 +1663,11 @@ export const ActorOutcomes = Base =>
       if (!status.pending) return null;
       let allocations = options.allocations;
       if (allocations !== undefined && !game.user?.isGM)
-        throw new Error(loc`The GC reviews allocations of past combined Bright Idea uses.`);
+        throw new Refusal(loc`The GC reviews allocations of past combined Bright Idea uses.`);
       if (allocations === undefined && !status.automatic) {
-        if (!game.user?.isGM) throw new Error(loc`Ask the GC to allocate past combined Bright Idea uses.`);
+        if (!game.user?.isGM) throw new Refusal(loc`Ask the GC to allocate past combined Bright Idea uses.`);
         if (status.legacyUsed === null)
-          throw new Error(loc`Review the malformed old Bright Idea counter before allocation.`);
+          throw new Refusal(loc`Review the malformed old Bright Idea counter before allocation.`);
         const esc = foundry.utils.escapeHTML,
           input = await actorPrompt("outcomes.migrateBrightIdeaUses", this, { status, esc });
         if (!input) return null;
@@ -1675,7 +1677,7 @@ export const ActorOutcomes = Base =>
       }
       return queueResources([this], async () => {
         if (allocations !== undefined && !game.user?.isGM)
-          throw new Error(loc`Only the GC may allocate the old combined uses.`);
+          throw new Refusal(loc`Only the GC may allocate the old combined uses.`);
         const plan = brightIdeaMigrationPlan(this.system, this.usagePeriods, allocations, {
           at: Date.now(),
           reviewedBy: game.user?.id ?? "automatic single source"
@@ -1735,7 +1737,7 @@ export const ActorOutcomes = Base =>
     async useManualAdjustment(message, options = {}) {
       if (this.type !== "agent" || !this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM)
-        throw new Error(loc`The GC resolves Manual Adjustment for a secret check.`);
+        throw new Refusal(loc`The GC resolves Manual Adjustment for a secret check.`);
       const expected = rollEvidence(message.flags.spycraft2);
       let input = options;
       if (!Object.keys(input).length) {
@@ -1748,7 +1750,7 @@ export const ActorOutcomes = Base =>
         async () => {
           const check = message.flags.spycraft2;
           if (rollEvidence(check) !== expected)
-            throw new Error(
+            throw new Refusal(
               loc`This result changed while Manual Adjustment was being declared. Review the current check.`
             );
           const plan = manualAdjustmentPlan(this.system, check, input),
@@ -1775,7 +1777,7 @@ export const ActorOutcomes = Base =>
 
     async recordHintResponse(options = {}) {
       if (this.type !== "agent" || !this.isOwner || !game.user?.isGM)
-        throw new Error(loc`The GC records the hint response for an owned agent.`);
+        throw new Refusal(loc`The GC records the hint response for an owned agent.`);
       let input = options;
       if (!input.outcome) {
         const esc = foundry.utils.escapeHTML,
@@ -1792,9 +1794,9 @@ export const ActorOutcomes = Base =>
       return this.useLimitedAbility(
         input.source,
         async () => {
-          if (!game.user?.isGM) throw new Error(loc`Only the GC may record a hint response.`);
+          if (!game.user?.isGM) throw new Refusal(loc`Only the GC may record a hint response.`);
           if (getActionDieSettlementReview(this).needsReview)
-            throw new Error(loc`Review the interrupted action-die settlement before recording another hint.`);
+            throw new Refusal(loc`Review the interrupted action-die settlement before recording another hint.`);
           const current = plan(),
             esc = foundry.utils.escapeHTML,
             id =
@@ -1919,10 +1921,10 @@ export const ActorOutcomes = Base =>
           const check = message.flags?.spycraft2,
             spec = this.system.limitedUses.find(entry => entry.id === input.resource);
           if (rollEvidence(check) !== expected)
-            throw new Error(loc`This roll changed while the reroll was being prepared. Review the current result.`);
+            throw new Refusal(loc`This roll changed while the reroll was being prepared. Review the current result.`);
           validateAttributeDamageProof(this.system, check.attributeDamage ?? null, { checkKind: check.checkKind });
           if (!rerollEligibility(spec, check, input))
-            throw new Error(loc`This ability cannot reroll the selected check in its current state.`);
+            throw new Refusal(loc`This ability cannot reroll the selected check in its current state.`);
           const {
               epoch: sourceEpoch,
               used: reservedUsed,
@@ -1949,7 +1951,7 @@ export const ActorOutcomes = Base =>
               rollEvidence(message.flags?.spycraft2) !== expected ||
               !rerollEligibility(live, message.flags?.spycraft2, input)
             )
-              throw new Error(
+              throw new Refusal(
                 loc`The reroll source, period or original check changed before the replacement was posted.`
               );
           };
@@ -2004,7 +2006,9 @@ export const ActorOutcomes = Base =>
           let transferred = false;
           try {
             if (rollEvidence(message.flags.spycraft2) !== expected)
-              throw new Error(loc`The original result changed during the replacement roll. Review it before retrying.`);
+              throw new Refusal(
+                loc`The original result changed during the replacement roll. Review it before retrying.`
+              );
             if (pending) {
               await this.update({
                 [`system.bonusActionDice.${pending.id}.messageUuid`]: replacement.uuid ?? replacement.id
