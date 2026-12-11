@@ -898,9 +898,11 @@ export function renderCheckControls(message, html) {
     const note = document.createElement("p");
     note.className = "spycraft2 sc2-closed-by";
     note.textContent =
-      check.closedBy === "turn"
-        ? loc`Closed when the character's turn ended. The GC can reopen it.`
-        : loc`Closed when the character rolled again. The GC can reopen it.`;
+      check.closedBy === "damage"
+        ? loc`Closed when its damage was rolled.`
+        : check.closedBy === "turn"
+          ? loc`Closed when the character's turn ended. The GC can reopen it.`
+          : loc`Closed when the character rolled again. The GC can reopen it.`;
     (html.querySelector(".message-content") ?? html).append(note);
   }
   // The roller's request to reopen, for the GC to answer.
