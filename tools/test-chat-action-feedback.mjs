@@ -198,3 +198,50 @@ test("a retry finishes clearing its old decline marker before the new action tak
     globalThis.game = previous;
   }
 });
+
+test("a keyboard press that waits on the GC parks the focus on the waiting line, then hands it on", async () => {
+  const previous = { Hooks: globalThis.Hooks, game: globalThis.game, setTimeout: globalThis.setTimeout };
+  const listeners = new Map();
+  globalThis.Hooks = {
+    on(event, fn) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(fn);
+      return fn;
+    },
+    off(event, fn) {
+      listeners.get(event)?.delete(fn);
+    },
+    callAll(event, ...args) {
+      for (const fn of listeners.get(event) ?? []) fn(...args);
+    }
+  };
+  globalThis.game = { messages: new Map() };
+  // The later looks are not part of this test.
+  globalThis.setTimeout = undefined;
+  const button = card(),
+    doc = button.ownerDocument;
+  button.dataset = {};
+  button.classList = { remove() {} };
+  button.closest = selector => (selector === "[data-message-id]" ? { dataset: { messageId: "m1" } } : null);
+  button.focus = () => (doc.activeElement = button);
+  doc.activeElement = button;
+  let waitingFocus = null;
+  try {
+    await runChatAction(button, async () => {
+      // Spent while it runs: the browser lets go of a disabled button.
+      doc.activeElement = doc.body;
+      button.status.focus = () => (doc.activeElement = button.status);
+      Hooks.callAll("spycraft2.relaySent", "resolve", {});
+      waitingFocus = doc.activeElement;
+      Hooks.callAll("spycraft2.relayAnswered", "resolve", false, "No", {});
+      return false;
+    });
+    assert.equal(waitingFocus, button.status, "focus waits on the line, not the page");
+    assert.equal(button.status.tabIndex, -1);
+    // Declined: the button is pressable again and takes the focus back from the line.
+    assert.equal(button.disabled, false);
+    assert.equal(doc.activeElement, button);
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+});

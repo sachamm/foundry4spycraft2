@@ -65,7 +65,15 @@ export async function runChatAction(button, run) {
       identified = true;
     } else if (!alone()) return;
     sentToGC = true;
-    if (status?.isConnected) status.textContent = loc`Waiting for the GC…`;
+    if (status?.isConnected) {
+      status.textContent = loc`Waiting for the GC…`;
+      // The pressed button is spent while the GC answers: a keyboard user waits on this line, not on the page.
+      const active = doc?.activeElement;
+      if (focused && (!active || active === doc.body || active === button)) {
+        status.tabIndex = -1;
+        status.focus?.({ preventScroll: true });
+      }
+    }
   };
   let gcReason = "";
   const answered = (action, ok, reason = "", request) => {
@@ -207,7 +215,10 @@ export async function runChatAction(button, run) {
     const recover = () => {
       const active = doc?.activeElement;
       // Lost: on the page, or parked on a card's frame (where Space would still pause the game).
-      const parked = active?.matches?.("[data-message-id]") && active.dataset.messageId === messageId;
+      const parked =
+        (active?.matches?.("[data-message-id]") && active.dataset.messageId === messageId) ||
+        // The waiting line held the focus while the GC answered: the card's next step takes it now.
+        (!!status && active === status);
       const onOldCard = !!followId && active?.closest?.("[data-message-id]")?.dataset.messageId === messageId;
       if (!focused || (active !== doc.body && !parked && !onOldCard)) return;
       const next = followId ? nextOn(copyOf(followId)) : null;
