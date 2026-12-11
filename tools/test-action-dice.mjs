@@ -662,6 +662,16 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       assert.ok(!answer?.requested);
       assert.equal(activated.flags.spycraft2.secretBoostRequests, undefined);
       game.user = gc;
+      // The roller can take back a waiting spend, and only their own: nothing is then made.
+      const second = message({ naturalDie: 1, error: 1, boostSpent: 0, rawTotal: 5, effectiveTotal: 5 });
+      Object.assign(second, { isAuthor: true, id: "second", author: { id: "player" }, update: msg.update });
+      game.user = player;
+      assert.ok((await actor.boostCheck(second, { count: 1 })).requested);
+      second.flags.spycraft2.secretBoostRequests.other = { input: { count: 1 }, userId: "someone", at: 9 };
+      assert.equal(await actor.withdrawWaitingBoosts(second), true);
+      assert.deepEqual(Object.keys(second.flags.spycraft2.secretBoostRequests), ["other"]);
+      assert.equal(await actor.withdrawWaitingBoosts(second), false);
+      game.user = gc;
       // Held, not dropped, while an NPC's defense is still open.
       const defended = crafted({});
       defended.flags.spycraft2.npcDefensePending = true;

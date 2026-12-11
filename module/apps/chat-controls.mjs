@@ -487,6 +487,25 @@ function happyControl(ctx) {
   ];
 }
 
+// The roller can take back their own spends still waiting on the card: nothing has been paid for them yet. Not on a
+// secret roll: how long a spend waits there depends on the hidden result, so a button that stayed would show it.
+core("withdrawBoostControl", 9141, ctx => {
+  const { message, actor, check } = ctx;
+  const user = ctx.user ?? globalThis.game?.user;
+  if (!message?.isAuthor || message.blind || user?.isGM || check.resolved || check.superseded) return null;
+  const mine = secretBoostRequests(check).filter(request => request.userId === user?.id);
+  if (!mine.length) return null;
+  return [
+    {
+      label: loc`Take back waiting spend`,
+      placement: "card",
+      emphasis: "quiet",
+      hint: loc`Cancel the action dice you asked to spend here; nothing has been paid for them yet`,
+      run: () => actor.withdrawWaitingBoosts(message)
+    }
+  ];
+});
+
 core("finishControl", 9180, ctx => {
   if (secretView(ctx)) return secretOpen(ctx) && narratedCard(ctx.check) ? happyControl(ctx) : null;
   // A damage card waiting on the cover review is not closed from here: closing it would skip that step.
