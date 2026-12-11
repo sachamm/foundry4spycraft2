@@ -1445,6 +1445,12 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     assert.ok(labels(card).includes("card:Take back spend order"));
     game.user = { id: "gc", isGM: true };
     assert.ok(labels(card).includes("card:Apply spend order (up to 3 dice)…"));
+    // A Take 10 or otherwise unboostable roll carries no order: nothing is offered and nothing holds the card.
+    const { spendOrderLimit, spendOrderOpen: openNow } = await import("../module/rules/action-dice.mjs");
+    assert.equal(spendOrderLimit({ spendUpTo: 2, checkMethod: "take10" }), 0);
+    assert.equal(spendOrderLimit({ spendUpTo: 2, actionDiceAllowed: false }), 0);
+    assert.equal(openNow({ spendUpTo: 2, checkMethod: "take20" }), false);
+    assert.equal(spendOrderLimit({ spendUpTo: 2 }), 2);
     // Marked done, the card still waits for the order.
     card.flags.spycraft2.happy = happyMark(card.flags.spycraft2);
     assert.equal(narrateReady({ ...card.flags.spycraft2, checkMethod: "roll" }, actor), false);

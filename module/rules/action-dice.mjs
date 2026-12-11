@@ -359,6 +359,8 @@ rollPipeline.register({ id: "actionDiceRecord", order: 9605, record: ["hailMary"
  * for the dice left to close. Nothing is spent when the roll is made, so the order never holds anyone up.
  */
 export const spendOrderLimit = check => {
+  // A roll no action die can boost (Take 10, Take 20, a passive check) carries no order, whatever the dialog sent.
+  if (check?.actionDiceAllowed === false || (check?.checkMethod ?? "roll") !== "roll") return 0;
   const n = Math.floor(Number(check?.spendUpTo) || 0);
   return n > 0 ? n : 0;
 };
