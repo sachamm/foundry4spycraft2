@@ -1,4 +1,5 @@
 import { classFeatureLevels } from "./class-features.mjs";
+import { weaponRanges } from "./weapon-ranges.mjs";
 import { kickDamageBonus, unarmedWeapon } from "./kick.mjs";
 import { campaignPickCaliber } from "./campaign-gear.mjs";
 import { inClosedStance, CLOSED_STANCE_DAMAGE, doubleJabFormula } from "./boxing.mjs";
@@ -55,6 +56,8 @@ import { countNoun, loc } from "../i18n.mjs";
 import { breakdownRows } from "./bonus-breakdown.mjs";
 import { possessionUnavailable, weaponGrip, weaponUnavailable } from "./weapon-use.mjs";
 import { Refusal } from "../error-notices.mjs";
+
+export { weaponRanges };
 export { possessionUnavailable, weaponGrip, weaponUnavailable };
 /** Actual equipment category, separate from the pick used to acquire it. Legacy typed items have known categories. */
 export function equipmentCategory(item) {
@@ -191,26 +194,6 @@ export function loadTotals(items, carry) {
     throwRange: [0, -5, -10, -20, 0][index],
     immobile: index === 4,
     condition: index === 4 ? "Helpless" : index === 3 ? "Vulnerable" : ""
-  };
-}
-export function weaponRanges(weapon, unarmed = { threat: 20 }) {
-  const parts = String(weapon.errorThreat ?? "")
-    .replace(/[–−]/g, "-")
-    .split("/");
-  if (parts.length !== 2) return { error: weapon.error ?? 1, threat: weapon.threat ?? 20 };
-  const range = (text, fallback, lower = false) => {
-    const s = text.trim();
-    if (!s || /^[-—]+$/.test(s)) return 0;
-    if (/^[+]\d+$/.test(s)) return fallback + Number(s);
-    const nums = s.match(/\d+/g);
-    return nums ? Number(lower ? nums[0] : nums.at(-1)) : 0;
-  };
-  return {
-    error: range(parts[0], 1),
-    threat:
-      /^\s*[+]\d+/.test(parts[0]) && /^\s*[—-]+\s*$/.test(parts[1])
-        ? (unarmed.threat ?? 20)
-        : range(parts[1], unarmed.threat ?? 20, true)
   };
 }
 /** Arrows and bolts share statistics but are not interchangeable (pp.274–275,319). */

@@ -56,7 +56,7 @@
     <div class="col">
       <h3>{{localize "SPYCRAFT.Proficiencies"}} <span class="points {{#if (sc2lt system.proficiencyPicks.remaining 0)}}bad{{/if}}">{{system.proficiencyPicks.used}} / {{system.proficiencyPicks.available}}</span></h3>
       <table class="profs">
-        <thead><tr><th></th><th>{{localize "SPYCRAFT.Proficient"}}</th><th>{{localize "SPYCRAFT.Forte"}}</th></tr></thead>
+        <thead><tr><th></th><th data-tooltip="{{localize 'SPYCRAFT.ProficientHint'}}">{{localize "SPYCRAFT.Proficient"}}</th><th data-tooltip="{{localize 'SPYCRAFT.ForteHint'}}">{{localize "SPYCRAFT.Forte"}}</th></tr></thead>
         <tbody>
         {{#each proficiencies}}
           <tr><th>{{label}}{{#if hint}} <span class="tag" data-tooltip="{{localize 'SPYCRAFT.ProficiencyHint'}}">{{localize "SPYCRAFT.ProficiencyGranted"}}</span>{{/if}}{{#if unpaid}} <span class="sc2-uses track-over" data-tooltip="{{unpaidTip}}">{{unpaidLabel}}</span>{{/if}}</th>
