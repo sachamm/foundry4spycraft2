@@ -1102,7 +1102,12 @@ export const ActorOutcomes = Base =>
         if (
           quotedPayment?.cost > 0 &&
           game.user?.isGM &&
-          !input.opponentPaymentConfirmed &&
+          // A confirmation given in a dialog covers only the payment it showed: a changed one is asked about again.
+          !(
+            input.opponentPaymentConfirmed &&
+            (activationOptions.confirmedPayment === undefined ||
+              activationOptions.confirmedPayment === JSON.stringify(quotedPayment))
+          ) &&
           !paymentReviewed &&
           (payer.uuid !== this.uuid || spendsLastDie)
         ) {
@@ -1356,6 +1361,7 @@ export const ActorOutcomes = Base =>
       return this.activateCritical(message, {
         ...activationOptions,
         opponentPaymentConfirmed: true,
+        confirmedPayment: JSON.stringify(confirm.quotedPayment),
         preferredPayerUuid
       });
     }

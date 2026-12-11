@@ -770,6 +770,37 @@ test("declining another character's critical payment keeps its dice and the card
   }
 });
 
+test("a confirmed critical payment is asked once, with nothing locked, and then paid", async () => {
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  b.uuid = "Actor.opponent";
+  const dialog = foundry.applications.api.DialogV2,
+    oldConfirm = dialog.confirm;
+  let confirmations = 0;
+  dialog.confirm = async () => {
+    confirmations++;
+    return true;
+  };
+  try {
+    assert.ok(
+      await a.activateCritical(m, {
+        ...criticalOptions,
+        kind: "failure",
+        payer: b,
+        opponent: true,
+        lineOfSight: true,
+        opponentPaymentConfirmed: false
+      })
+    );
+    assert.equal(confirmations, 1);
+    assert.equal(b.system.bonusActionDice.mp.remaining, 3);
+    assert.equal(m.flags.spycraft2.criticalFailure, true);
+  } finally {
+    dialog.confirm = oldConfirm;
+  }
+});
+
 test("opponent payment names its payer on the card and tells the participating owners", async () => {
   const a = actor(),
     b = new SpycraftActor(),

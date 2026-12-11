@@ -140,6 +140,7 @@ const HOLDER_TIMEOUT_MS = 3000;
  * - it is bookkeeping that started long ago (see `abandonedBackgroundLock`);
  * - the user who took it is no longer connected (closed the browser, lost the connection);
  * - that user is connected but their client no longer holds it (it reloaded mid-step);
+ * - it is this user's own, this page did not take it, and it is older than BACKGROUND_LOCK_STALE_MS;
  * - that client does not answer and the lock is older than BACKGROUND_LOCK_STALE_MS.
  * No choice is made while a lock is held (dialogs come first), so a live lock lasts moments and its client answers.
  */
@@ -150,7 +151,10 @@ export async function abandonedLock(item, actor, scope = RESOURCE_LOCK_ID, now =
   const game = globalThis.game,
     user = game?.users?.get?.(lock.userId);
   if (!user?.active) return true;
-  if (user.isSelf || user.id === game?.user?.id) return true;
+  // The same account can be signed in from another browser, whose locks this one cannot see: a lock of our own user
+  // that this page did not take is treated as left behind only once it is old (a reload mid-step, most often).
+  if (user.isSelf || user.id === game?.user?.id)
+    return Number.isFinite(lock.started) && now - lock.started >= BACKGROUND_LOCK_STALE_MS;
   if (typeof user.query !== "function") return false;
   try {
     const answer = await user.query(

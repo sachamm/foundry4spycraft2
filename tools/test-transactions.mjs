@@ -257,6 +257,17 @@ test("an action's lock clears itself once its client is gone or no longer holds 
     stored.flags.spycraft2.resourceLock.started = Date.now() - BACKGROUND_LOCK_STALE_MS - 1;
     quiet.updateSource(records.get(quiet.uuid));
     assert.equal(await runNativeResourceTransaction([quiet], async () => "paid"), "paid");
+    // A lock of this user's own that this page did not take may be another browser's: kept until it is old.
+    users.owner = { id: "owner", active: true, isSelf: true };
+    const twin = new NativeActor("twin");
+    leave(twin, "owner");
+    await assert.rejects(
+      runNativeResourceTransaction([twin], async () => true),
+      ResourceBusyError
+    );
+    records.get(twin.uuid).items[0].flags.spycraft2.resourceLock.started = Date.now() - BACKGROUND_LOCK_STALE_MS - 1;
+    twin.updateSource(records.get(twin.uuid));
+    assert.equal(await runNativeResourceTransaction([twin], async () => "paid"), "paid");
     // While its holder is being asked, it finishes and takes a new lock: the new one is not removed.
     const turnover = new NativeActor("turnover");
     leave(turnover, "reloaded");
