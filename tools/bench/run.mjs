@@ -9,7 +9,7 @@ import { constants as perfConstants, PerformanceObserver } from "node:perf_hooks
 import { fileURLToPath, pathToFileURL } from "node:url";
 import v8 from "node:v8";
 
-import { buildCiBudgets, evaluateCiGate, loadCiBudgets, saveCiBudgets } from "./lib/ci.mjs";
+import { buildCiBudgets, CI_CASE_IDS, evaluateCiGate, loadCiBudgets, saveCiBudgets } from "./lib/ci.mjs";
 import { createCompareWorktree } from "./lib/compare.mjs";
 import { withEngineCallCounter } from "./lib/engine-counter-hook.mjs";
 import { buildEnvelope, checkEnvCompatibility, compareCaseMetrics, summarizeSamples } from "./lib/stats.mjs";
@@ -20,14 +20,6 @@ const THIS_FILE = fileURLToPath(import.meta.url);
 const REPO_ROOT = join(dirname(THIS_FILE), "..", "..");
 const COUNTER_PRELOAD = fileURLToPath(new URL("./lib/register-engine-counter.mjs", import.meta.url));
 const ALL_SUITES = ["engine", "data-models", "sheets-and-templates", "rolls", "cascades"];
-const CI_CASE_IDS = new Set(
-  (
-    "engine/agent-l1 engine/agent-l10 engine/agent-l20-stress sheets/agent-prepare-context-l20 " +
-    "sheets/npc-prepare-context-special cascades/combat-turn-advance cascades/document-mutations " +
-    "cascades/transactions-lock-items cascades/transactions-lock-gm cascades/setting-gc-action-dice " +
-    "cascades/setting-usage-periods cascades/setting-gc-state-reset"
-  ).split(" ")
-);
 const JS_OBJECT_SPACES = new Set("new_space old_space new_large_object_space large_object_space map_space".split(" "));
 const WORKER_MARKER = "__SC2_WORKER_JSON__:";
 const SUITE_LOADERS = {
@@ -310,7 +302,7 @@ async function measureTotalAllocWithProfiler(benchCase, rounds = 3) {
   });
 }
 
-async function runAllocWorker(benchCase, opts) {
+export async function runAllocWorker(benchCase, opts = {}) {
   if (typeof global.gc !== "function") throw new Error("Allocation worker requires --expose-gc.");
   await benchCase.prepareOnce?.();
   const { medianMs: medianWarmMs } = await runWarmup(benchCase, {
@@ -369,16 +361,17 @@ async function runAllocWorker(benchCase, opts) {
       }
     }
 
-    let kbPerOp = 0;
+    let kbPerOp = null;
     let method = "heap-space-0gc";
-    if (overflowed && benchCase.regime !== "cascade") {
+    if (overflowed) {
       try {
         const profiled = await measureTotalAllocWithProfiler(benchCase, rounds);
         kbPerOp = profiled.kbPerOp;
         sink = (sink + profiled.sink) | 0;
         method = "heap-profiler-total";
       } catch {
-        kbPerOp = medianOf(kbSamples);
+        kbPerOp = null;
+        method = "unavailable-gc-overflow";
       }
     } else kbPerOp = medianOf(kbSamples);
 
@@ -763,11 +756,16 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.worker) return runWorkerMain(opts);
   if (opts.compare) return runCompareMode(opts);
+  if (opts.ciUpdate && (opts.caseFilter || opts.noAlloc || ALL_SUITES.some(s => !opts.suites.includes(s)))) {
+    throw new Error(
+      "--ci-update requires unfiltered suites and allocations enabled (omit --case, partial --suite, and --no-alloc)."
+    );
+  }
 
   const report = await runSingleSuiteReport(opts);
   const ciBudgetPath = join(REPO_ROOT, "tools", "bench", "ci-budgets.json");
   if (opts.ciUpdate) {
-    const budgets = buildCiBudgets(report, { headroomPct: 10 });
+    const budgets = buildCiBudgets(report, { headroomPct: 10, requiredCaseIds: CI_CASE_IDS });
     saveCiBudgets(ciBudgetPath, budgets);
     console.log(
       `Updated ${ciBudgetPath} (${Object.keys(budgets.cases).length} cases, Node ${budgets.nodeMajor} / V8 ${budgets.v8Major}).`

@@ -15,7 +15,29 @@ export function nodeMajorVersion(nodeVersion = process.versions.node) {
   return Number(String(nodeVersion ?? "0").split(".")[0]);
 }
 
-export function buildCiBudgets(report, { headroomPct = 10 } = {}) {
+export const CI_CASE_IDS = new Set(
+  (
+    "engine/agent-l1 engine/agent-l10 engine/agent-l20-stress sheets/agent-prepare-context-l20 " +
+    "sheets/npc-prepare-context-special cascades/combat-turn-advance cascades/document-mutations " +
+    "cascades/transactions-lock-items cascades/transactions-lock-gm cascades/setting-gc-action-dice " +
+    "cascades/setting-usage-periods cascades/setting-gc-state-reset"
+  ).split(" ")
+);
+
+export function buildCiBudgets(report, { headroomPct = 10, requiredCaseIds = null } = {}) {
+  if (requiredCaseIds) {
+    for (const id of requiredCaseIds) {
+      const entry = report.cases?.[id];
+      if (!entry) throw new Error(`Incomplete benchmark report: missing CI case '${id}'.`);
+      if (!entry.checksum) throw new Error(`Incomplete benchmark report: missing checksum for '${id}'.`);
+      if (!id.startsWith("cascades/") && entry.regime !== "cold" && !Number.isFinite(entry.alloc?.kbPerOp)) {
+        throw new Error(`Incomplete benchmark report: missing alloc.kbPerOp for '${id}'.`);
+      }
+      if (id.startsWith("cascades/") && (!entry.bounds || !entry.counters)) {
+        throw new Error(`Incomplete benchmark report: missing bounds/counters for '${id}'.`);
+      }
+    }
+  }
   const factor = 1 + headroomPct / 100;
   const cases = {};
 

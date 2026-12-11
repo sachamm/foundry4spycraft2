@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 
 import { buildFixtureBundle, loadFixtureBundle, REPO_ROOT, writeFixtureBundle } from "./bench/fixtures.mjs";
-import { buildCiBudgets, evaluateCiGate } from "./bench/lib/ci.mjs";
+import { buildCiBudgets, CI_CASE_IDS, evaluateCiGate } from "./bench/lib/ci.mjs";
 import { pruneStaleCompareWorktrees, sha256File, unlinkJunctionSafe } from "./bench/lib/compare.mjs";
 import {
   buildEnvelope,
@@ -31,9 +31,9 @@ const mkCase = (rawByFork, checksum) => ({
   samples: { rawByFork },
   ...(checksum ? { checksum } : {})
 });
-const evalProbe = (code, env = {}) =>
+const evalProbe = (code, env = {}, flags = []) =>
   JSON.parse(
-    execFileSync(process.execPath, ["--input-type=module", "-e", code], {
+    execFileSync(process.execPath, [...flags, "--input-type=module", "-e", code], {
       cwd: REPO_ROOT,
       env: { ...process.env, ...env },
       encoding: "utf8"
@@ -219,7 +219,12 @@ test("ci.evaluateCiGate enforces deterministic bounds/checksums and downgrades K
   const sampleReport = {
     env: { node: "26.14.0", v8: "14.6.202.34-node.58" },
     cases: {
-      "engine/agent-l1": { checksum: "abc", alloc: { kbPerOp: 100 }, counters: { passes: 2, computeAgentCalls: 6 } },
+      "engine/agent-l1": {
+        regime: "warm",
+        checksum: "abc",
+        alloc: { kbPerOp: 100 },
+        counters: { passes: 2, computeAgentCalls: 6 }
+      },
       "cascades/combat-turn-advance": {
         checksum: "def",
         counters: { computeAgent: 139, sheetRender: 2 },
@@ -272,6 +277,23 @@ test("ci.evaluateCiGate enforces deterministic bounds/checksums and downgrades K
   overMem.cases["cascades/combat-turn-advance"].counters.computeAgent = 250;
   const boundFail = evaluateCiGate(overMem, budgets);
   assert.ok(!boundFail.ok && boundFail.failures.some(m => m.includes("computeAgent=250 > max 200")));
+
+  // Partial or alloc-disabled reports must never overwrite the full CI budget catalog.
+  assert.throws(() => buildCiBudgets(sampleReport, { requiredCaseIds: CI_CASE_IDS }), /missing CI case/);
+  const noAllocReport = structuredClone(sampleReport);
+  delete noAllocReport.cases["engine/agent-l1"].alloc;
+  assert.throws(
+    () => buildCiBudgets(noAllocReport, { requiredCaseIds: ["engine/agent-l1"] }),
+    /missing alloc\.kbPerOp/
+  );
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, ["tools/bench/run.mjs", "--ci-update", "--case=engine/agent-l1"], {
+        cwd: REPO_ROOT,
+        stdio: "pipe"
+      }),
+    /requires unfiltered suites/
+  );
 });
 
 test("compare utilities safely unlink junctions and prune only dead owned temp worktrees", () => {
@@ -389,6 +411,14 @@ test("cascades prepare world setup outside the measured run() window", () => {
       parsed.ms < 250 &&
       !parsed.stateChecksum.includes("computeAgent")
   );
+});
+
+test("cascades alloc worker uses GC-inclusive HeapProfiler fallback when allocations trigger GC", () => {
+  const probe =
+    'import { runAllocWorker } from "./tools/bench/run.mjs"; const c = { id: "c/gc", suite: "cascades", regime: "cascade", preparePool: n => Array.from({ length: n }, () => ({})), run: () => { let s = 0; for (let i = 0; i < 1200; i++) { const a = new Array(8000); a[0] = i; s += a.length; } return s; }, fingerprint: n => n | 0, checksum: String }; const res = await runAllocWorker(c, {}); console.log(JSON.stringify(res.alloc));';
+  const parsed = evalProbe(probe, {}, ["--expose-gc", "--max-semi-space-size=64"]);
+  assert.equal(parsed.method, "heap-profiler-total");
+  assert.ok(parsed.kbPerOp > 40000, `Expected GC-inclusive KB/op > 40000, got ${parsed.kbPerOp}`);
 });
 
 test("run.parseArgs parses Track A CLI flags cleanly", () => {
