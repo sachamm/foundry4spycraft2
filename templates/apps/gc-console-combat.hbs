@@ -28,7 +28,10 @@
         {{#if defense}}<div><dt>{{localize "SPYCRAFT.Console.Defense"}}</dt><dd>{{defense}}</dd></div>{{/if}}
         <div><dt>{{localize "SPYCRAFT.Console.TurnLeft"}}</dt><dd>{{halfActions}}</dd></div>
         <div class="gc-wide"><dt>{{localize "SPYCRAFT.Console.Health"}}</dt><dd>{{health}}</dd></div>
-        {{#if conditions}}<div class="gc-wide"><dt>{{localize "SPYCRAFT.Console.Conditions"}}</dt><dd>{{conditions}}</dd></div>{{/if}}
+        {{!-- Each condition is a tag that takes it off, with the rounds left on a timed one (XG1-08). --}}
+        {{#if conditionTags.length}}<div class="gc-wide"><dt>{{localize "SPYCRAFT.Console.Conditions"}}</dt><dd class="gc-condition-tags">{{#each conditionTags}}<button
+          type="button" class="sc2-stamp gc-condition" data-action="actingClearCondition" data-condition="{{id}}" data-combatant="{{../id}}"
+          aria-label="{{remove}}" data-tooltip="{{remove}}">{{name}}{{#if left}} · {{left}}{{/if}}</button>{{/each}}</dd></div>{{/if}}
       </dl>
       {{#if pendingCoverFire}}<p class="gc-note" role="status">{{pendingCoverFire}}</p>{{/if}}
       {{#if pendingStep}}<p class="gc-note" role="status">{{pendingStep}}</p>{{/if}}
