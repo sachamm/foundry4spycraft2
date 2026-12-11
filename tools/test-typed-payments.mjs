@@ -801,6 +801,39 @@ test("a confirmed critical payment is asked once, with nothing locked, and then 
   }
 });
 
+test("a critical chosen in the activation dialog is paid in one pass, with no second confirmation", async () => {
+  const { registerActorPrompts, registeredActorPrompt } = await import("../module/documents/actor/prompts.mjs");
+  const chooser = registeredActorPrompt("outcomes.activateCritical");
+  const a = actor(),
+    b = new SpycraftActor(),
+    m = criticalMessage(a, { failure: true });
+  b.uuid = "Actor.opponent";
+  const dialog = foundry.applications.api.DialogV2,
+    oldConfirm = dialog.confirm;
+  let confirmations = 0,
+    chosen = 0;
+  dialog.confirm = async () => {
+    confirmations++;
+    return true;
+  };
+  registerActorPrompts({
+    "outcomes.activateCritical": async () => {
+      chosen++;
+      return { ...criticalOptions, kind: "failure", payer: b, opponent: true, lineOfSight: true };
+    }
+  });
+  try {
+    assert.ok(await a.activateCritical(m));
+    // The dialog the GC answered is the review of the payment: it is neither asked again nor confirmed separately.
+    assert.equal(chosen, 1);
+    assert.equal(confirmations, 0);
+    assert.equal(b.system.bonusActionDice.mp.remaining, 3);
+    assert.equal(m.flags.spycraft2.criticalFailure, true);
+  } finally {
+    dialog.confirm = oldConfirm;
+    registerActorPrompts({ "outcomes.activateCritical": chooser });
+  }
+});
 test("a result that changes while the GC confirms a critical payment is refused and nothing is paid", async () => {
   const a = actor(),
     b = new SpycraftActor(),

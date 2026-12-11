@@ -92,6 +92,8 @@ export function criticalOnlyPreset(check) {
 
 /** What a locked step returns when the GC must confirm a payment first; the step runs again after the answer. */
 const CONFIRM_PAYMENT = Symbol("confirmPayment");
+/** Carried into the run after the GC confirms a critical payment: what they agreed to and the result they saw. */
+const CONFIRMED_PAYMENT = Symbol("confirmedPayment");
 /** What the GC agreed to pay for a critical: who pays, and the dice the payment takes. */
 const criticalPaymentFingerprint = (payer, quote) =>
   JSON.stringify([payer?.uuid ?? null, quote?.baseCost, quote?.surcharge, quote?.cost, quote?.grade]);
@@ -889,8 +891,8 @@ export const ActorOutcomes = Base =>
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
       // After the GC confirms a payment, the activation runs again against the result the GC saw, not a newer one.
-      const { preferredPayerUuid, confirmedEvidence, ...activationOptions } = options;
-      const expected = confirmedEvidence ?? rollEvidence(message.flags.spycraft2);
+      const { preferredPayerUuid, [CONFIRMED_PAYMENT]: confirmed, ...activationOptions } = options;
+      const expected = confirmed?.evidence ?? rollEvidence(message.flags.spycraft2);
       let input = activationOptions;
       let paymentReviewed = false;
       if (!Object.keys(input).length) {
@@ -1129,13 +1131,14 @@ export const ActorOutcomes = Base =>
           // A confirmation given in a dialog covers only the payment it showed: a changed one is asked about again.
           !(
             input.opponentPaymentConfirmed &&
-            (activationOptions.confirmedPayment === undefined ||
-              activationOptions.confirmedPayment === criticalPaymentFingerprint(payer, quotedPayment))
+            (!confirmed || confirmed.payment === criticalPaymentFingerprint(payer, quotedPayment))
           ) &&
           !paymentReviewed &&
           (payer.uuid !== this.uuid || spendsLastDie)
         ) {
-          // The GC confirms with nothing locked: the activation runs again once they agree.
+          // The GC confirms with nothing locked: the activation runs again once they agree. Only a call that brought
+          // its own choices gets here (an answered activation dialog already counts as the review), so running again
+          // with the same options repeats the same choices. Nothing above has written anything yet.
           return { [CONFIRM_PAYMENT]: { quotedPayment, plan, payer } };
         }
         const paymentReceiptId =
@@ -1385,8 +1388,10 @@ export const ActorOutcomes = Base =>
       return this.activateCritical(message, {
         ...activationOptions,
         opponentPaymentConfirmed: true,
-        confirmedPayment: criticalPaymentFingerprint(confirm.payer, confirm.quotedPayment),
-        confirmedEvidence: expected,
+        [CONFIRMED_PAYMENT]: {
+          payment: criticalPaymentFingerprint(confirm.payer, confirm.quotedPayment),
+          evidence: expected
+        },
         preferredPayerUuid
       });
     }
