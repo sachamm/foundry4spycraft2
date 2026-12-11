@@ -256,11 +256,11 @@ const damageStarted = message =>
     m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
   ) || message?.flags?.spycraft2?.damageApplicationStarted === true;
 
-// A player's spend on their secret roll waits while the opponents may still activate its error (p.62). The GC, who
-// sees the roll, says they decline it here; the waiting spend is then made, with no other payment needed.
+// A player's spend waits while the opponents may still activate the roll's error (p.62). The GC says they decline it
+// here; the waiting spend is then made, with no other payment needed.
 core("secretErrorDeclineControl", 9129, ctx => {
   const { message, check } = ctx;
-  if (!message?.blind || !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
+  if (!(ctx.user ?? globalThis.game?.user)?.isGM) return null;
   if (check.resolved || check.superseded || !secretBoostRequests(check).length || !errorDecisionPending(check))
     return null;
   return [
@@ -380,13 +380,14 @@ core("boostControl", 9140, ctx => {
   if (open(ctx) && actor?.type === "agent" && boostEnded(ctx))
     return [{ label: loc`Spend action dice…`, placement: "card", disabled: hiddenMissBoostReason(), run: () => null }];
   if (!open(ctx) || !spendsActionDice(ctx)) return null;
+  // While the opponents decide on the error the spend is chosen now and made once they have (p.62).
   if (errorDecisionPending(ctx.check) && !(ctx.user ?? globalThis.game?.user)?.isGM)
     return [
       {
         label: loc`Spend action dice…`,
         placement: "card",
-        disabled: loc`The GC must finish the opponents' error decision before this result can be boosted.`,
-        run: () => null
+        hint: loc`The opponents first decide on this error; your spend is made as soon as they have`,
+        run: () => actor.boostCheck(message)
       }
     ];
   // With a one-click spend beside it, the full dialog is that button's "more" half; alone, it is the spend button.
@@ -759,6 +760,21 @@ export function renderCheckControls(message, html) {
   const response = targetResponseControls({ message, check, user: game.user });
   renderCheckGuidance(message, check, html, game.user, { closedTarget: closedDamageTarget(check) });
   // A player's spend on their secret roll that is still waiting (an error decision open, or no GC client yet).
+  // The roller sees their own spends that are still waiting on the error decision.
+  if (!game.user.isGM && message.isAuthor) {
+    const mine = secretBoostRequests(check).filter(request => request.userId === game.user.id);
+    if (mine.length && !html.querySelector(".sc2-queued-boost")) {
+      const note = document.createElement("p");
+      note.className = "spycraft2 sc2-queued-boost";
+      const dice = mine.reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
+      note.textContent = countNoun(
+        dice,
+        loc`Your spend of 1 action die waits for the opponents' error decision.`,
+        loc`Your spend of ${dice} action dice waits for the opponents' error decision.`
+      );
+      (html.querySelector(".message-content") ?? html).append(note);
+    }
+  }
   const waiting = game.user.isGM ? secretBoostRequests(check) : [];
   if (waiting.length && !html.querySelector(".sc2-secret-boost")) {
     const note = document.createElement("p");
@@ -766,8 +782,8 @@ export function renderCheckControls(message, html) {
     const dice = waiting.reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
     note.textContent = countNoun(
       dice,
-      loc`The roller asked to spend 1 action die on this secret roll. It is made once no error decision is open.`,
-      loc`The roller asked to spend ${dice} action dice on this secret roll. It is made once no error decision is open.`
+      loc`The roller asked to spend 1 action die on this roll. It is made once no error decision is open.`,
+      loc`The roller asked to spend ${dice} action dice on this roll. It is made once no error decision is open.`
     );
     (html.querySelector(".message-content") ?? html).append(note);
   }

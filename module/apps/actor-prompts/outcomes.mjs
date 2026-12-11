@@ -11,6 +11,7 @@ import { unrestrictedBonusPools, checkBonusBoostPlan, availableThreatBonusPools 
 import { splitSurchargeFundingControl } from "../action-die-benefits.mjs";
 import { openingRound } from "../chat-controls.mjs";
 import { errorDecisionPending } from "../../rules/outcomes.mjs";
+import { secretBoostRequests } from "../../rules/narration.mjs";
 import { actionDieBoostPlan } from "../../rules/action-dice.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { automaticSkillSuccessSources } from "../../rules/class-checks.mjs";
@@ -31,11 +32,16 @@ registerActorPrompts({
       // A boost the roll would refuse (an undecided error, too many dice) is said in the dialog, choices kept. On a
       // secret roll that reason could name the hidden result, so the GC's client judges the spend instead.
       validate: values => {
-        // Only what the roller can see is judged here: the dice they hold.
-        if (secret)
-          return !values.bonusPoolId && Number(values.count ?? 1) > (actor.system.actionDice?.value ?? 0)
-            ? loc`Not enough action dice.`
+        // Only what the roller can see is judged here: the dice they hold, less those their spends still waiting on
+        // this card will take.
+        if (secret) {
+          const waiting = secretBoostRequests(message.flags?.spycraft2)
+            .filter(request => request.userId === game.user?.id && !request.input?.bonusPoolId)
+            .reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
+          return !values.bonusPoolId && Number(values.count ?? 1) + waiting > (actor.system.actionDice?.value ?? 0)
+            ? loc`Not enough action dice, counting any spend still waiting on this roll.`
             : null;
+        }
         const now = message.flags?.spycraft2 ?? check,
           count = Number(values.count ?? 1),
           plan = values.bonusPoolId

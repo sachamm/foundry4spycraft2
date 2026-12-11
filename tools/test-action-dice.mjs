@@ -563,7 +563,6 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       return card;
     };
     for (const card of [
-      crafted({ blind: false }),
       crafted({}, { userId: "stranger" }),
       crafted({ author: { id: "stranger" } }, { userId: "stranger" }),
       // A pool is looked up on the card's own character only: one it does not have funds nothing.
@@ -624,6 +623,39 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     }
     assert.deepEqual(whispers.at(-1).whisper, ["player"]);
     assert.doesNotMatch(whispers.at(-1).content, /No action dice were spent/);
+
+    // On an open card a player's boost pressed during the opponents' error decision (p.62) waits there too, and is
+    // made once the GC settles it.
+    {
+      const open = message({ naturalDie: 1, error: 1, boostSpent: 0, rawTotal: 5, effectiveTotal: 5 });
+      Object.assign(open, { isAuthor: true, id: "open-error", author: { id: "player" }, update: msg.update });
+      game.user = player;
+      const was = actor.system.actionDice.value;
+      assert.ok((await actor.boostCheck(open, { count: 1 })).requested);
+      game.user = gc;
+      assert.equal(await applySecretBoosts(open), 0);
+      assert.equal(actor.system.actionDice.value, was);
+      open.flags.spycraft2.errorActivationDeclined = true;
+      assert.equal(await applySecretBoosts(open), 1);
+      assert.equal(actor.system.actionDice.value, was - 1);
+      // Held, not dropped, while an NPC's defense is still open.
+      const defended = crafted({});
+      defended.flags.spycraft2.npcDefensePending = true;
+      assert.equal(await applySecretBoosts(defended), 0);
+      assert.equal(Object.keys(defended.flags.spycraft2.secretBoostRequests).length, 1);
+    }
+    // Only an agent's spend is made this way: a request on another kind of character funds nothing.
+    {
+      const type = actor.type;
+      actor.type = "npc";
+      try {
+        const npcCard = crafted({});
+        assert.equal(await applySecretBoosts(npcCard), 0);
+        assert.deepEqual(npcCard.flags.spycraft2.secretBoostRequests, {});
+      } finally {
+        actor.type = type;
+      }
+    }
 
     // Only the lead GC's client makes spends.
     game.user = player;
