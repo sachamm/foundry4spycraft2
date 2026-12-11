@@ -1,3 +1,4 @@
+import { Refusal } from "./error-notices.mjs";
 import { readSetting } from "./settings.mjs";
 import { loc } from "./i18n.mjs";
 
@@ -64,7 +65,8 @@ export function approvalUpdate(document, changed, user, { creating = false } = {
   if (item) {
     for (const field of ITEM_APPROVALS) {
       const value = supplied(changed, `system.-=${field}`) ? false : at(changed, `system.${field}`);
-      if (value !== undefined && typeof value !== "boolean") throw Error(loc`Approval boxes require a boolean value.`);
+      if (value !== undefined && typeof value !== "boolean")
+        throw new Refusal(loc`Approval boxes require a boolean value.`);
       if (value !== undefined && value !== before[field] && (value === true || before[field] === true))
         changes.push({ key: field, value: value === true });
     }
@@ -79,7 +81,8 @@ export function approvalUpdate(document, changed, user, { creating = false } = {
       const row = before.contacts?.[index] ?? {};
       const path = `system.contacts.${index}.networkingFeatConfirmed`,
         value = at(changed, path);
-      if (value !== undefined && typeof value !== "boolean") throw Error(loc`Approval boxes require a boolean value.`);
+      if (value !== undefined && typeof value !== "boolean")
+        throw new Refusal(loc`Approval boxes require a boolean value.`);
       if (
         value !== undefined &&
         value !== row.networkingFeatConfirmed &&
@@ -89,7 +92,7 @@ export function approvalUpdate(document, changed, user, { creating = false } = {
     }
   }
   if (changes.length && !canApprove(document, user))
-    throw Error(loc`Only the GC can change these approvals unless owner approvals are enabled for your PC.`);
+    throw new Refusal(loc`Only the GC can change these approvals unless owner approvals are enabled for your PC.`);
   const auditPath = "flags.spycraft2.approvalAudit";
   if (
     !user?.isGM &&
@@ -99,7 +102,7 @@ export function approvalUpdate(document, changed, user, { creating = false } = {
         (supplied(changed, "flags.-=spycraft2") || supplied(changed, "-=flags"))) ||
       Object.keys(changed).some(key => key.startsWith(`${auditPath}.`)))
   )
-    throw Error(loc`Approval records are written by the approval control.`);
+    throw new Refusal(loc`Approval records are written by the approval control.`);
   for (const entry of changes) {
     const key = encodeURIComponent(entry.key).replaceAll(".", "%2E");
     changed[`${auditPath}.${key}`] = {

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import {
   queueResourceScope,
   GC_RESOURCE_LOCK_ID,
@@ -20,7 +21,7 @@ const serialize = work => {
   return next;
 };
 const requireGC = () => {
-  if (!game.user?.isGM) throw new Error(loc`Only the GC can manage this action-die pool.`);
+  if (!game.user?.isGM) throw new Refusal(loc`Only the GC can manage this action-die pool.`);
 };
 const epoch = () => String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial");
 export function gcDiceStatus() {
@@ -44,9 +45,9 @@ export function startingGCDice(playersPresent, caliber) {
     caliber < 1 ||
     caliber > 5
   )
-    throw new Error(loc`Enter the number of player characters present and a mission Caliber from I to V.`);
+    throw new Refusal(loc`Enter the number of player characters present and a mission Caliber from I to V.`);
   const value = playersPresent + 2 * caliber;
-  if (!Number.isSafeInteger(value)) throw new Error(loc`The GC starting balance exceeds a safe whole number.`);
+  if (!Number.isSafeInteger(value)) throw new Refusal(loc`The GC starting balance exceeds a safe whole number.`);
   return value;
 }
 const pendingSettlement = () => {
@@ -55,17 +56,17 @@ const pendingSettlement = () => {
 };
 const requireSettledGC = () => {
   if (pendingSettlement()?.needsReview)
-    throw new Error(loc`Review the interrupted GC payment before changing the pool.`);
+    throw new Refusal(loc`Review the interrupted GC payment before changing the pool.`);
 };
 const requireValidBalance = (pool, { allowAwardReview = false } = {}) => {
   requireSettledGC();
   const periodReview = game.settings.get("spycraft2", "usagePeriodReview");
   if (periodReview?.needsReview || game.spycraft2?.pendingUsagePeriodReview?.needsReview)
-    throw new Error(loc`Review the interrupted start before changing the GC action dice.`);
+    throw new Refusal(loc`Review the interrupted start before changing the GC action dice.`);
   if (!allowAwardReview && [...(game.actors ?? [])].some(a => a.flags?.spycraft2?.actionDieAwardReview?.needsReview))
-    throw new Error(loc`Review the interrupted player award before changing the GC action dice.`);
+    throw new Refusal(loc`Review the interrupted player award before changing the GC action dice.`);
   if (pool.counterReview)
-    throw new Error(
+    throw new Refusal(
       loc`Review the saved GC action-die balance before spending, awarding or adjusting it. Explicit pool replacement can correct it.`
     );
 };
@@ -95,12 +96,12 @@ export async function refreshGCDiceTransaction(controller, { allowRebind = false
   await refreshWorldSetting("spycraft2", "gcActionDice");
   const id = gcDiceStatus().controllerId;
   if (!allowRebind && id && controller && id !== controller.id)
-    throw new Error(loc`GC resource bookkeeping changed; retry using the current controller.`);
+    throw new Refusal(loc`GC resource bookkeeping changed; retry using the current controller.`);
 }
 async function guarded(work) {
   requireGC();
   if (game.ready && !nativeResourceTransactionsEnabled())
-    throw new Error(loc`The GC resource transaction service is unavailable. Reload the world before spending.`);
+    throw new Refusal(loc`The GC resource transaction service is unavailable. Reload the world before spending.`);
   if (!nativeResourceTransactionsEnabled()) return serialize(() => work(null));
   const controller = gcDiceController();
   return queueResourceScope(controller, GC_RESOURCE_LOCK_ID, async () => {
@@ -123,7 +124,7 @@ export function withGCDicePool(work, { allowAwardReview = false } = {}) {
   return guarded(async controller => {
     const pool = withController(gcDiceStatus(), controller);
     requireValidBalance(pool, { allowAwardReview });
-    if (!pool.current) throw new Error(loc`Set up the GC action dice for this session before awarding dice.`);
+    if (!pool.current) throw new Refusal(loc`Set up the GC action dice for this session before awarding dice.`);
     delete pool.current;
     return work(pool, controller);
   });
@@ -134,10 +135,10 @@ export function initializeGCDice({ playersPresent, caliber, replaceExisting = fa
     requireSettledGC();
     const periodReview = game.settings.get("spycraft2", "usagePeriodReview");
     if (periodReview?.needsReview || game.spycraft2?.pendingUsagePeriodReview?.needsReview)
-      throw new Error(loc`Review the interrupted start before changing the GC action dice.`);
+      throw new Refusal(loc`Review the interrupted start before changing the GC action dice.`);
     const before = gcDiceStatus();
     if (before.current && !replaceExisting)
-      throw new Error(
+      throw new Refusal(
         loc`This session’s pool is already initialized. Explicitly replace it to correct the starting pool.`
       );
     const value = startingGCDice(playersPresent, caliber),
@@ -161,11 +162,12 @@ export function adjustGCDice(amount, reason) {
   return guarded(async controller => {
     const before = gcDiceStatus();
     requireValidBalance(before);
-    if (!before.current) throw new Error(loc`Set up the GC action dice for this session first.`);
+    if (!before.current) throw new Refusal(loc`Set up the GC action dice for this session first.`);
     if (!Number.isSafeInteger(amount) || !amount || !String(reason ?? "").trim())
-      throw new Error(loc`Enter a whole-number adjustment and its rules reason.`);
-    if (before.value + amount < 0) throw new Error(loc`Not enough GC action dice remain.`);
-    if (!Number.isSafeInteger(before.value + amount)) throw new Error(loc`The GC balance exceeds a safe whole number.`);
+      throw new Refusal(loc`Enter a whole-number adjustment and its rules reason.`);
+    if (before.value + amount < 0) throw new Refusal(loc`Not enough GC action dice remain.`);
+    if (!Number.isSafeInteger(before.value + amount))
+      throw new Refusal(loc`The GC balance exceeds a safe whole number.`);
     const pool = withController(
       { ...before, value: before.value + amount, lastReason: String(reason).trim() },
       controller
@@ -187,22 +189,22 @@ export function reviewUndoGCDice({ sourceUuid, count, session, credit, note }) {
       typeof credit !== "boolean" ||
       !String(note ?? "").trim()
     )
-      throw Error(loc`Confirm the original Undo card, session, amount and GC review note.`);
+      throw new Refusal(loc`Confirm the original Undo card, session, amount and GC review note.`);
     const before = gcDiceStatus();
     requireValidBalance(before);
     if (!before.current)
-      throw Error(loc`Initialize the GC's action dice for this session before reviewing this refund.`);
+      throw new Refusal(loc`Initialize the GC's action dice for this session before reviewing this refund.`);
     if (session !== before.session) return { sourceUuid, count, session, credit: false, outcome: "earlierSession" };
     const receipts = before.undoRefunds ?? [];
-    if (!Array.isArray(receipts)) throw Error(loc`Review the saved GC refund cards before changing this pool.`);
+    if (!Array.isArray(receipts)) throw new Refusal(loc`Review the saved GC refund cards before changing this pool.`);
     const old = receipts.find(r => r.sourceUuid === sourceUuid);
     if (old) {
       if (old.count !== count || old.session !== session || old.credit !== credit)
-        throw Error(loc`This Undo refund already has a different GC decision. Review the pool.`);
+        throw new Refusal(loc`This Undo refund already has a different GC decision. Review the pool.`);
       return old;
     }
     const value = before.value + (credit ? count : 0);
-    if (!Number.isSafeInteger(value)) throw Error(loc`The GC balance exceeds a safe whole number.`);
+    if (!Number.isSafeInteger(value)) throw new Refusal(loc`The GC balance exceeds a safe whole number.`);
     const receipt = {
       sourceUuid,
       count,
@@ -241,9 +243,9 @@ export function spendGCDice(count, perform, { purpose = "Critical activation", m
   return guarded(async controller => {
     const before = gcDiceStatus();
     requireValidBalance(before);
-    if (!before.current) throw new Error(loc`Set up the GC action dice for this session first.`);
+    if (!before.current) throw new Refusal(loc`Set up the GC action dice for this session first.`);
     if (!Number.isSafeInteger(count) || count < 1 || count > before.value)
-      throw new Error(loc`Choose an available positive whole number of GC action dice.`);
+      throw new Refusal(loc`Choose an available positive whole number of GC action dice.`);
     const original = structuredClone(rawPool());
     const id = globalThis.foundry?.utils?.randomID?.() ?? "gc-" + Date.now() + "-" + Math.random();
     const review = {
@@ -306,7 +308,7 @@ export function spendGCDice(count, perform, { purpose = "Critical activation", m
       current.settlementReview?.id !== id
     ) {
       await holdPayment(review, loc`Effect completed but payment evidence changed.`);
-      throw new Error(loc`The effect completed; review its GC payment before further activity.`);
+      throw new Refusal(loc`The effect completed; review its GC payment before further activity.`);
     }
     const settled = { ...current, settlementReview: { ...review, needsReview: false, outcome: "spent" } };
     delete settled.current;
@@ -332,9 +334,9 @@ export async function recordGCHint(options = {}) {
     if (!input) return null;
   }
   const text = String(input.text ?? "").trim();
-  if (!text) throw new Error(loc`Enter the hint.`);
+  if (!text) throw new Refusal(loc`Enter the hint.`);
   return withGCDicePool(async pool => {
-    if (!Number.isSafeInteger(pool.value + 1)) throw new Error(loc`The GC balance exceeds a safe whole number.`);
+    if (!Number.isSafeInteger(pool.value + 1)) throw new Refusal(loc`The GC balance exceeds a safe whole number.`);
     const original = structuredClone(rawPool()),
       id = foundry.utils.randomID?.() ?? "hint-" + Date.now() + "-" + Math.random();
     const receipt = {
@@ -405,7 +407,7 @@ export async function recordGCHint(options = {}) {
         { ...receipt, messageUuid: message.uuid ?? message.id },
         loc`Hint was posted but its credit evidence changed.`
       );
-      throw new Error(loc`The hint was posted; review its GC credit.`);
+      throw new Refusal(loc`The hint was posted; review its GC credit.`);
     }
     const settled = {
       ...current,
@@ -427,7 +429,7 @@ export async function recordGCHint(options = {}) {
 export function reviewGCDiceSettlement(options = {}) {
   return guarded(async () => {
     const review = structuredClone(pendingSettlement());
-    if (!review?.needsReview) throw new Error(loc`There is no interrupted GC payment to review.`);
+    if (!review?.needsReview) throw new Refusal(loc`There is no interrupted GC payment to review.`);
     const before = structuredClone(rawPool()),
       session = epoch(),
       message = () =>
@@ -467,7 +469,7 @@ export function reviewGCDiceSettlement(options = {}) {
       !same(message(), messageBefore) ||
       epoch() !== session
     )
-      throw new Error(loc`GC payment evidence changed; reopen the review.`);
+      throw new Refusal(loc`GC payment evidence changed; reopen the review.`);
     const value =
       typeof input.value === "number"
         ? input.value
@@ -475,7 +477,7 @@ export function reviewGCDiceSettlement(options = {}) {
           ? Number(input.value)
           : NaN;
     if (!Number.isSafeInteger(value) || value < 0 || !String(input.resolution ?? "").trim())
-      throw new Error(loc`Confirm the reviewed whole-die balance and resolution.`);
+      throw new Refusal(loc`Confirm the reviewed whole-die balance and resolution.`);
     const pool = {
       ...before,
       value,
@@ -496,10 +498,10 @@ export function reviewGCDiceSettlement(options = {}) {
 }
 export async function recoverGCBookkeeping({ confirmed = false } = {}) {
   requireGC();
-  if (!confirmed) throw new Error(loc`Confirm that all GC resource actions have stopped before recovery.`);
+  if (!confirmed) throw new Refusal(loc`Confirm that all GC resource actions have stopped before recovery.`);
   const previous = gcDiceController({ required: false }),
     controller = oldestActor();
-  if (!controller) throw new Error(loc`Create a character before recovering GC bookkeeping.`);
+  if (!controller) throw new Refusal(loc`Create a character before recovering GC bookkeeping.`);
   if (previous?.items.has(GC_RESOURCE_LOCK_ID))
     await recoverResourceTransaction(previous, { confirmed: true, scope: GC_RESOURCE_LOCK_ID });
   return queueResourceScope(controller, GC_RESOURCE_LOCK_ID, async () => {

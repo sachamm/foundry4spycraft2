@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { triggerClaimKey, triggerClaimUsed } from "../rules/triggered-attacks.mjs";
 import { postedReceipt } from "./message-lookup.mjs";
 import { sameValues as same } from "../rules/equal.mjs";
@@ -17,7 +18,7 @@ async function save(actor, key, value) {
     if (!same(actor.flags?.spycraft2?.triggeredAttacks?.[key], value)) throw error;
   }
   if (!same(actor.flags?.spycraft2?.triggeredAttacks?.[key], value))
-    throw new Error(loc`The extra-attack claim was not saved. Review it before retrying.`);
+    throw new Refusal(loc`The extra-attack claim was not saved. Review it before retrying.`);
 }
 
 /** Called inside the caller's actor resource lock. A posted result keeps its claim even if final bookkeeping fails. */
@@ -31,11 +32,11 @@ export async function withAttackTriggerClaim(actor, receipt, perform, validate) 
     !receipt.source ||
     !receipt.id
   )
-    throw new Error(loc`Review the extra attack's triggering result and source.`);
+    throw new Refusal(loc`Review the extra attack's triggering result and source.`);
   const key = triggerClaimKey(receipt.source, trigger);
   const current = () => actor.flags?.spycraft2?.triggeredAttacks?.[key];
   if (triggerClaimUsed(actor.flags?.spycraft2?.triggeredAttacks, receipt.source, trigger, null, actor.uuid))
-    throw new Error(loc`This trigger already supplied this extra attack or needs GC review.`);
+    throw new Refusal(loc`This trigger already supplied this extra attack or needs GC review.`);
   await validate();
   const reserved = {
     version: 1,
@@ -51,7 +52,7 @@ export async function withAttackTriggerClaim(actor, receipt, perform, validate) 
   };
   await save(actor, key, reserved);
   const check = async () => {
-    if (!same(current(), reserved)) throw new Error(loc`The extra-attack claim changed. Ask the GC to review it.`);
+    if (!same(current(), reserved)) throw new Refusal(loc`The extra-attack claim changed. Ask the GC to review it.`);
     await validate();
   };
   let message;
@@ -61,7 +62,7 @@ export async function withAttackTriggerClaim(actor, receipt, perform, validate) 
     message = postedReceipt(actor, "finalAttack", receipt.id);
     if (!message) {
       if (!same(current(), reserved))
-        throw new Error(loc`The interrupted extra-attack claim needs GC review.`, { cause: error });
+        throw new Refusal(loc`The interrupted extra-attack claim needs GC review.`, { cause: error });
       try {
         await save(actor, key, { ...reserved, state: "void", reason: "No attack result posted" });
       } catch (cleanup) {
@@ -73,7 +74,7 @@ export async function withAttackTriggerClaim(actor, receipt, perform, validate) 
     }
   }
   try {
-    if (!same(current(), reserved)) throw new Error(loc`The extra-attack claim changed after the result posted.`);
+    if (!same(current(), reserved)) throw new Refusal(loc`The extra-attack claim changed after the result posted.`);
     await save(actor, key, { ...reserved, state: "committed", messageUuid: message.uuid });
   } catch {
     globalThis.ui?.notifications?.warn(

@@ -1,3 +1,4 @@
+import { Refusal } from "./error-notices.mjs";
 import { isLeadGM } from "./writers.mjs";
 import { loc } from "./i18n.mjs";
 const SYSTEM = "spycraft2";
@@ -28,12 +29,12 @@ export async function setupSampleScenes() {
       await game.settings.set(SYSTEM, SETTING, state);
     }
     const pack = game.packs.get(PACK);
-    if (!pack) throw new Error(loc`Sample Scenes compendium is unavailable.`);
+    if (!pack) throw new Refusal(loc`Sample Scenes compendium is unavailable.`);
     const documents = await pack.getDocuments();
-    if (documents.length !== 3) throw new Error(loc`Sample Scenes compendium is incomplete.`);
+    if (documents.length !== 3) throw new Refusal(loc`Sample Scenes compendium is incomplete.`);
     for (const document of documents) {
       const slug = document.getFlag(SYSTEM, "sampleScene");
-      if (!slug) throw new Error(loc`Sample scene identifier is missing.`);
+      if (!slug) throw new Refusal(loc`Sample scene identifier is missing.`);
       if (game.scenes.some(scene => scene.getFlag(SYSTEM, "sampleScene") === slug)) continue;
       const data = document.toObject();
       delete data._id;

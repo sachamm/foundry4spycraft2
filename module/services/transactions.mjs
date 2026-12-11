@@ -49,7 +49,7 @@ export function queueResources(actors, work, { messages = [], allowPeriodReview 
         requireSettledPeriod(allowPeriodReview);
         const backend = globalThis.game?.spycraft2?.resourceLocks;
         if (globalThis.game?.ready && !backend)
-          throw new Error(loc`The resource transaction service is unavailable. Reload the world before spending.`);
+          throw new Refusal(loc`The resource transaction service is unavailable. Reload the world before spending.`);
         return backend ? backend.run(unique, work, { messages, allowPeriodReview, background }) : work();
       };
       if (!background) return attempt();
@@ -97,7 +97,7 @@ export async function confirmLockHeld(actor, scope = RESOURCE_LOCK_ID) {
 }
 /** Call only inside queueResources with the paying actor included in its participants. */
 export async function payLockedActionDice(actor, count, perform) {
-  if (!actor.isOwner) throw new Error(loc`You must own the paying character.`);
+  if (!actor.isOwner) throw new Refusal(loc`You must own the paying character.`);
   await confirmLockHeld(actor);
   const shaken = shakenRules(actor.system);
   if (shaken.needsReview || shaken.spendingForbidden)
@@ -107,7 +107,7 @@ export async function payLockedActionDice(actor, count, perform) {
         : loc`Shaken IV: no action dice may be spent at all (p.342).`
     );
   if (!Number.isSafeInteger(count) || count < 1 || count > (actor.system.actionDice?.value ?? 0))
-    throw new Error(loc`Not enough action dice remain.`);
+    throw new Refusal(loc`Not enough action dice remain.`);
   await actor.update({ "system.actionDice.value": actor.system.actionDice.value - count });
   try {
     return await perform();
@@ -128,7 +128,7 @@ export async function payLockedActionDice(actor, count, perform) {
 
 async function readDocument(doc) {
   const result = await doc.constructor.database.get(doc.constructor, { query: { _id: doc.id } });
-  if (result.length !== 1) throw new Error(loc`Cannot refresh ${doc.documentName} before its resource transaction.`);
+  if (result.length !== 1) throw new Refusal(loc`Cannot refresh ${doc.documentName} before its resource transaction.`);
   return result[0];
 }
 async function readActor(actor) {
@@ -137,13 +137,13 @@ async function readActor(actor) {
   const token = actor.token,
     scene = await readDocument(token.parent),
     fresh = scene.tokens.get(token.id)?.actor;
-  if (!fresh) throw new Error(loc`The token was removed before its resource transaction.`);
+  if (!fresh) throw new Refusal(loc`The token was removed before its resource transaction.`);
   return fresh;
 }
 async function refreshActor(actor) {
   const fresh = await readActor(actor);
   actor.updateSource(fresh.toObject(), { recursive: false });
-  if (!actor.isOwner) throw new Error(loc`Ownership changed while starting this resource transaction.`);
+  if (!actor.isOwner) throw new Refusal(loc`Ownership changed while starting this resource transaction.`);
   return actor;
 }
 /** Lock tokens this client is creating right now: held already, though the server has not confirmed them yet. */
@@ -389,7 +389,7 @@ async function lockCleared(actor, scope) {
   return false;
 }
 async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } = {}) {
-  if (!actor.isOwner) throw new Error(loc`You must own each character whose resources are being used.`);
+  if (!actor.isOwner) throw new Refusal(loc`You must own each character whose resources are being used.`);
   let existing = actor.items.get(scope);
   // Once the clearing client confirms the removal, go on to create the lock: the server still admits only one.
   if (existing && isResourceLock(existing) && (await abandonedLock(existing, actor, scope)))
@@ -406,7 +406,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
       throw new ResourceLockedError(
         loc`${characterName(actor)}: a resource transaction is in progress. Try again in a moment.`
       );
-    throw new Error(loc`${characterName(actor)}: the reserved resource-document ID is already used by another item.`);
+    throw new Refusal(loc`${characterName(actor)}: the reserved resource-document ID is already used by another item.`);
   }
   // When the world asks the GC's client to arbitrate, the lock lives in that client's memory and nothing is written
   // to the character (module/rules/gm-locks.mjs). An unreachable GC falls back to the document lock below.
@@ -460,7 +460,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
       }
     const lock = docs[0];
     if (docs.length !== 1 || lock.id !== scope || lock.flags.spycraft2.resourceLock.token !== token)
-      throw new Error(loc`The server did not create the expected resource transaction lock.`);
+      throw new Refusal(loc`The server did not create the expected resource transaction lock.`);
     held.set(lockKey(actor, scope), token);
     startBeat(actor, scope, token, sent);
   } finally {
@@ -524,9 +524,9 @@ export async function runNativeResourceTransaction(
         const originalActor = message.flags?.spycraft2?.actorUuid,
           fresh = await readDocument(message);
         if (fresh.flags?.spycraft2?.actorUuid !== originalActor)
-          throw new Error(loc`The roll’s acting character changed before this transaction.`);
+          throw new Refusal(loc`The roll’s acting character changed before this transaction.`);
         message.updateSource(fresh.toObject(), { recursive: false });
-        if (message.blind && !game.user.isGM) throw new Error(loc`The GC resolves secret results.`);
+        if (message.blind && !game.user.isGM) throw new Refusal(loc`The GC resolves secret results.`);
       })
     ];
     // Wait for every read to end before reporting a failure, so no refresh is still landing after the locks go.
@@ -553,8 +553,9 @@ export async function runNativeResourceTransaction(
   return result;
 }
 export async function recoverResourceTransaction(actor, { confirmed = false, scope = RESOURCE_LOCK_ID } = {}) {
-  if (!game.user.isGM) throw new Error(loc`Only the GC can recover an interrupted resource transaction.`);
-  if (held.has(lockKey(actor, scope))) throw new Error(loc`This client is still executing that resource transaction.`);
+  if (!game.user.isGM) throw new Refusal(loc`Only the GC can recover an interrupted resource transaction.`);
+  if (held.has(lockKey(actor, scope)))
+    throw new Refusal(loc`This client is still executing that resource transaction.`);
   // A lock arbitrated by this GC's client is simply dropped; there is no document to remove.
   const arbitrated = lockTable.holder(lockKey(actor, scope));
   if (arbitrated) {
@@ -586,7 +587,7 @@ export async function recoverResourceTransaction(actor, { confirmed = false, sco
   // Re-read after the declaration so a replacement transaction is never cleared accidentally.
   const current = await readActor(actor);
   if (current.items.get(scope)?.flags?.spycraft2?.resourceLock?.token !== lock.flags.spycraft2.resourceLock.token)
-    throw new Error(loc`The resource transaction changed; it was not cleared.`);
+    throw new Refusal(loc`The resource transaction changed; it was not cleared.`);
   if (scope === RESOURCE_LOCK_ID) actor.updateSource(current.toObject(), { recursive: false });
   else if (!actor.items.has(scope)) actor.updateSource({ items: current.toObject().items }, { recursive: false });
   return actor.deleteEmbeddedDocuments("Item", [scope], { render: false, [LOCK_WRITE]: true });
@@ -603,7 +604,7 @@ export async function refreshWorldSetting(namespace, key) {
   const doc = globalThis.game?.settings?.get?.(namespace, key, { document: true });
   if (!doc?.constructor?.database) return null;
   const matches = await doc.constructor.database.get(doc.constructor, { query: { key: `${namespace}.${key}` } });
-  if (matches.length > 1) throw new Error(loc`Ambiguous world setting ${namespace}.${key}.`);
+  if (matches.length > 1) throw new Refusal(loc`Ambiguous world setting ${namespace}.${key}.`);
   if (!matches.length) return null;
   const fresh = matches[0];
   if (doc.id === fresh.id) doc.updateSource(fresh.toObject(), { recursive: false });
@@ -672,19 +673,19 @@ export function queueResourceScope(actor, scope, work) {
 /** Refresh a rule-scope participant only while its native rule lock is held. */
 export async function refreshResourceActor(actor) {
   if (!held.has(lockKey(actor, RULE_RESOURCE_LOCK_ID)))
-    throw Error(loc`Acquire the rule-state lock before refreshing this actor.`);
+    throw new Refusal(loc`Acquire the rule-state lock before refreshing this actor.`);
   return refreshActor(actor);
 }
 
 /** Read an actual source card from the server under the participant’s independent rule mutex. */
 export async function refreshRuleStateMessage(actor, message) {
   if (!held.has(lockKey(actor, RULE_RESOURCE_LOCK_ID)))
-    throw Error(loc`Acquire the rule-state lock before refreshing its source message.`);
+    throw new Refusal(loc`Acquire the rule-state lock before refreshing its source message.`);
   const originalActor = message.flags?.spycraft2?.actorUuid,
     fresh = await readDocument(message);
   if (fresh.flags?.spycraft2?.actorUuid !== originalActor)
-    throw Error(loc`The roll’s acting character changed before this rule-state transaction.`);
+    throw new Refusal(loc`The roll’s acting character changed before this rule-state transaction.`);
   message.updateSource(fresh.toObject(), { recursive: false });
-  if (message.blind && !game.user.isGM) throw Error(loc`The GC resolves secret results.`);
+  if (message.blind && !game.user.isGM) throw new Refusal(loc`The GC resolves secret results.`);
   return message;
 }
