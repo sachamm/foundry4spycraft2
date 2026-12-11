@@ -125,7 +125,7 @@ test("every roll bonus on a sample agent's sheet has a tooltip whose rows add up
     for (const key of Object.keys(SPYCRAFT.abilities)) {
       const { base, score, value } = abilityBreakdown(system, key);
       assert.equal(base + sum(score), value, `${name} ${key} score`);
-      assert.match(abilityTip(system, key, "Name").at(-1)[0], new RegExp(`^Score ${value}: modifier [+-]\\d+$`));
+      assert.match(abilityTip(system, key, "Name").at(-1)[0], new RegExp(`^Score ${value}: modifier [+\u2212]\\d+$`));
     }
     for (const weapon of items.filter(item => item.type === "weapon")) {
       const attack = weaponAttack(
@@ -191,11 +191,11 @@ test("tooltip lines: signed parts, plain figures, and a bold total", () => {
   const lines = tipLines([["Strength"], ["Base", 12, "plain"], ["A <b>", -2], ["Total", 3, "total"], null, []]);
   assert.deepEqual(
     lines.map(line => line.text),
-    ["Strength", "Base 12", "A <b> -2", "Total +3"]
+    ["Strength", "Base 12", "A <b> \u22122", "Total +3"]
   );
   assert.equal(
     tipHtml(lines, text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;")),
-    "Strength<br>Base 12<br>A &lt;b&gt; -2<br><strong>Total +3</strong>"
+    "Strength<br>Base 12<br>A &lt;b&gt; \u22122<br><strong>Total +3</strong>"
   );
   assert.deepEqual(tipLines(undefined), []);
 });

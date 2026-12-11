@@ -623,3 +623,33 @@ test("an agent's item offers a feat's Possession source only with that feat, or 
   assert.ok("favoredGear" in possessionSourceOptions(item(agent([]), "favoredGear"), all));
   assert.deepEqual(possessionSourceOptions(item(null), all), all);
 });
+
+test("Escape closes a sheet from its own buttons, but not from a field, a dialog or a menu (XP1-27)", async () => {
+  const { escapeCloses, installEscapeClose } = await import("../module/sheets/escape-close.mjs");
+  const target = (tagName, extra = {}) => ({ tagName, closest: () => null, ...extra });
+  const press = (node, extra = {}) => ({ key: "Escape", target: node, ...extra });
+  assert.equal(escapeCloses(press(target("BUTTON"))), true);
+  assert.equal(escapeCloses(press(target("A"))), true);
+  assert.equal(escapeCloses(press(target("INPUT", { type: "checkbox" }))), true);
+  assert.equal(escapeCloses(press(target("INPUT", { type: "text" }))), false);
+  assert.equal(escapeCloses(press(target("INPUT", { type: "number" }))), false);
+  assert.equal(escapeCloses(press(target("TEXTAREA"))), false);
+  assert.equal(escapeCloses(press(target("SELECT"))), false);
+  assert.equal(escapeCloses(press(target("DIV", { isContentEditable: true }))), false);
+  assert.equal(escapeCloses(press(target("BUTTON", { closest: () => ({}) }))), false, "inside a dialog or menu");
+  assert.equal(escapeCloses(press(target("BUTTON"), { defaultPrevented: true })), false);
+  assert.equal(escapeCloses({ key: "Enter", target: target("BUTTON") }), false);
+  // One listener per sheet element, however often the sheet redraws.
+  const listeners = [];
+  let closed = 0;
+  const app = {
+    element: { dataset: {}, addEventListener: (type, fn) => listeners.push([type, fn]) },
+    close: () => closed++
+  };
+  installEscapeClose(app);
+  installEscapeClose(app);
+  assert.equal(listeners.length, 1);
+  const event = { ...press(target("BUTTON")), preventDefault() {}, stopPropagation() {} };
+  listeners[0][1](event);
+  assert.equal(closed, 1);
+});
