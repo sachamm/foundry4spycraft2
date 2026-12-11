@@ -4571,3 +4571,20 @@ test("the Console's focus keeper skips disabled checklist copies and keeps the p
   assert.equal(checklistCopy([plain, off, first], 1), first, "a disabled copy is passed over");
   assert.equal(checklistCopy([plain, off], 0), null, "no usable copy in the list");
 });
+
+test("an antagonist row recorded from a placed copy follows its new name, with the type after it (XG6-02)", async () => {
+  const { antagonistLabel } = await import("../module/apps/gc/console.mjs");
+  const row = { name: "Commando", actorName: "Commando" };
+  assert.equal(antagonistLabel(row, { name: "Captain Orlov" }), "Captain Orlov (Commando)");
+  assert.equal(antagonistLabel(row, { name: "Commando" }), "Commando");
+  assert.equal(antagonistLabel(row, null), "Commando");
+  assert.equal(antagonistLabel({ name: "", actorName: "Commando" }, { name: "Orlov" }), "Orlov");
+  // A name the GC typed for the row is not a rename of the actor.
+  const typed = { name: "Captain Orlov", actorName: "Commando" };
+  assert.equal(antagonistLabel(typed, { name: "Commando" }), "Captain Orlov");
+  assert.equal(antagonistLabel(typed, { name: "Major Orlov" }), "Major Orlov (Captain Orlov)");
+  // A placed copy goes by its token's name.
+  assert.equal(antagonistLabel(row, { name: "Commando", token: { name: "Orlov" } }), "Orlov (Commando)");
+  // A row recorded before the actor's name was kept shows its own name.
+  assert.equal(antagonistLabel({ name: "Captain Orlov" }, { name: "Commando" }), "Captain Orlov");
+});
