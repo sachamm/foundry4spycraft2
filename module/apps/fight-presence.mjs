@@ -42,12 +42,17 @@ export function endTurnState({ canEndTurn, ownTurn, readyNow, turnUnable, action
 
 /**
  * The weapon whose attack is the Play tab's one main button (UX1-10): the first ready weapon in the list (equipped,
- * carried, its attack not refused), unless End turn is the main step. Its id, or "" when no attack leads.
+ * carried, its attack neither refused nor stopped by a weapon error), unless End turn is the main step. Its id, or ""
+ * when no attack leads.
  */
 export function primaryAttackId(rows, { endTurnPrimary = false } = {}) {
   if (endTurnPrimary) return "";
   const row = (rows ?? []).find(
-    row => row.item?.system?.equipped === true && row.item.system.carried !== false && !row.attackUnavailable
+    row =>
+      row.item?.system?.equipped === true &&
+      row.item.system.carried !== false &&
+      !row.attackUnavailable &&
+      !row.errorState
   );
   return row?.item?.id ?? "";
 }

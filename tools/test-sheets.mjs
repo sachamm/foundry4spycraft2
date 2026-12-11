@@ -636,7 +636,23 @@ test("Escape closes a sheet from its own buttons, but not from a field, a dialog
   assert.equal(escapeCloses(press(target("TEXTAREA"))), false);
   assert.equal(escapeCloses(press(target("SELECT"))), false);
   assert.equal(escapeCloses(press(target("DIV", { isContentEditable: true }))), false);
-  assert.equal(escapeCloses(press(target("BUTTON", { closest: () => ({}) }))), false, "inside a dialog or menu");
+  // Inside a dialog or a menu: the selector names each kind.
+  for (const kind of ["dialog", "[role='dialog']", "[role='menu']", "[role='listbox']"])
+    assert.equal(
+      escapeCloses(press(target("BUTTON", { closest: selector => (selector.split(", ").includes(kind) ? {} : null) }))),
+      false,
+      kind
+    );
+  // A context menu or locked tooltip open in the document closes first.
+  for (const open of ["#context-menu", ".locked-tooltip"])
+    assert.equal(
+      escapeCloses(
+        press(target("BUTTON", { ownerDocument: { querySelector: selector => (selector.includes(open) ? {} : null) } }))
+      ),
+      false,
+      open
+    );
+  assert.equal(escapeCloses(press(target("BUTTON", { ownerDocument: { querySelector: () => null } }))), true);
   assert.equal(escapeCloses(press(target("BUTTON"), { defaultPrevented: true })), false);
   assert.equal(escapeCloses({ key: "Enter", target: target("BUTTON") }), false);
   // One listener per sheet element, however often the sheet redraws.
