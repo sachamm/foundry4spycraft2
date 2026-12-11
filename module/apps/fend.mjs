@@ -170,7 +170,7 @@ async function recordReceipt(actor, row) {
       if (!m) throw e;
     }
   if (!m || posted(actor, row)?.uuid !== m.uuid)
-    throw new Refusal(loc`The completed Fend movement needs its original card reviewed.`);
+    throw new Error(loc`The completed Fend movement needs its original card reviewed.`);
   if (row.receiptUuid !== m.uuid) {
     const rows = fendRows(actor);
     await actor.update({

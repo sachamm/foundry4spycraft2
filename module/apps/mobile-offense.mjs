@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { completeCharacterTarget } from "./character-target.mjs";
 import { mobileOffensePlan } from "../rules/mobile-offense.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
@@ -75,8 +76,8 @@ export async function takeMobileOffense(actor, options = {}) {
     item = actor.items.get(input.weaponId);
   if (!opts) return null;
   if (JSON.stringify(expertiseCombatContext(actor)) !== clock)
-    throw new Error(loc`The Initiative Count changed. Review the move and attack point again.`);
-  if (!finalWeaponReady(item)) throw new Error(loc`Choose an owned readied weapon.`);
+    throw new Refusal(loc`The Initiative Count changed. Review the move and attack point again.`);
+  if (!finalWeaponReady(item)) throw new Refusal(loc`Choose an owned readied weapon.`);
   const preview = actor.weaponAttack(item, opts);
   if (
     (preview.ranged && !Number.isFinite(opts.distanceFeet)) ||
@@ -94,7 +95,7 @@ export async function takeMobileOffense(actor, options = {}) {
     receipt,
     check() {
       if (!actor.isOwner || JSON.stringify(expertiseCombatContext(actor)) !== clock)
-        throw new Error(loc`The move’s Count or ownership changed.`);
+        throw new Refusal(loc`The move’s Count or ownership changed.`);
     },
     changed() {
       const fresh = mobileOffensePlan(actor.system, expertiseCombatContext(actor), movement),

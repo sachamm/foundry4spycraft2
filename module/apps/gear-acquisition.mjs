@@ -1248,7 +1248,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       }
     }
     if (docs.length !== 1 || !docs[0]?.id)
-      throw new Refusal(loc`The acquired item was not uniquely introduced. Review its current inventory.`);
+      throw new Error(loc`The acquired item was not uniquely introduced. Review its current inventory.`);
     try {
       await actor.update({ [loc`system.missionReserves.attempts.${attempt.id}.claimedItemId`]: docs[0].id });
     } catch (error) {

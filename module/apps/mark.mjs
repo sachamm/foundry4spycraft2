@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { markSource, markPlan, markRecordValid, markDisclosurePlan } from "../rules/mark.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -43,7 +44,7 @@ export async function useMark(actor, options = {}) {
           !same(markSource(state(actor)), source) ||
           !same(markPlan(state(actor), CONFIG.SPYCRAFT, actor.mentalLeapCombatContext(), input), expected)
         )
-          throw new Error(loc`The Mark source, session, target or free-action timing changed before posting.`);
+          throw new Refusal(loc`The Mark source, session, target or free-action timing changed before posting.`);
       };
       guard();
       const records = actor.flags.spycraft2?.markObservations ?? {},
@@ -53,15 +54,15 @@ export async function useMark(actor, options = {}) {
         !Array.isArray(corrections) ||
         corrections.some(r => !r || typeof r.session !== "string")
       )
-        throw new Error(loc`The GC must review the saved Mark history before another observation.`);
+        throw new Refusal(loc`The GC must review the saved Mark history before another observation.`);
       if ([...Object.values(records), ...corrections].filter(r => r.session === source.session).length >= source.limit)
-        throw new Error(loc`This session’s Mark observations have all been used.`);
+        throw new Refusal(loc`This session’s Mark observations have all been used.`);
       const id = "mark_" + foundry.utils.randomID(),
         use = structuredClone(actor.system.resourceUses.mark),
         record = { id, ...expected, use, at: game.time?.worldTime ?? 0, disclosure: null },
         path = "flags.spycraft2.markObservations." + id;
       if (!markRecordValid(record, CONFIG.SPYCRAFT) || records[id])
-        throw new Error(loc`The Mark declaration needs its reserved session use.`);
+        throw new Refusal(loc`The Mark declaration needs its reserved session use.`);
       try {
         await actor.update({ [path]: record });
         guard();
@@ -95,10 +96,11 @@ export async function useMark(actor, options = {}) {
   );
 }
 export async function discloseMark(actor, id, options = {}) {
-  if (!game.user?.isGM || !actor.isOwner) throw new Error(loc`Only the owning GC can disclose Mark’s target bonuses.`);
+  if (!game.user?.isGM || !actor.isOwner)
+    throw new Refusal(loc`Only the owning GC can disclose Mark’s target bonuses.`);
   const original = structuredClone(actor.flags.spycraft2?.markObservations?.[id]);
   if (!markRecordValid(original, CONFIG.SPYCRAFT) || original.id !== id || original.disclosure)
-    throw new Error(loc`Choose a valid pending Mark observation.`);
+    throw new Refusal(loc`Choose a valid pending Mark observation.`);
   let input = options;
   if (!Object.keys(input).length) {
     const esc = foundry.utils.escapeHTML;
@@ -140,7 +142,7 @@ export async function discloseMark(actor, id, options = {}) {
   };
   return queueResources([actor], async () => {
     if (!game.user?.isGM || !actor.isOwner || !same(actor.flags.spycraft2?.markObservations?.[id], original))
-      throw new Error(loc`The Mark observation or GC ownership changed during disclosure.`);
+      throw new Refusal(loc`The Mark observation or GC ownership changed during disclosure.`);
     try {
       await actor.update({ ["flags.spycraft2.markObservations." + id + ".disclosure"]: disclosure });
     } catch (error) {
@@ -157,7 +159,7 @@ export async function correctMark(actor, id, options = {}) {
     !/^mark_[A-Za-z0-9_-]+$/.test(id) ||
     !Object.hasOwn(actor.flags.spycraft2?.markObservations ?? {}, id)
   )
-    throw new Error(loc`Only the owning GC can correct this Mark observation.`);
+    throw new Refusal(loc`Only the owning GC can correct this Mark observation.`);
   const original = structuredClone(actor.flags.spycraft2.markObservations[id]),
     history = structuredClone(actor.flags.spycraft2.markCorrections ?? []);
   let input = options;
@@ -179,7 +181,7 @@ export async function correctMark(actor, id, options = {}) {
     input.reason.length > 1000 ||
     !Array.isArray(history)
   )
-    throw new Error(loc`Confirm the erroneous observation and explain its correction.`);
+    throw new Refusal(loc`Confirm the erroneous observation and explain its correction.`);
   return queueResources([actor], async () => {
     if (
       !game.user?.isGM ||
@@ -187,7 +189,7 @@ export async function correctMark(actor, id, options = {}) {
       !same(actor.flags.spycraft2.markObservations[id], original) ||
       !same(actor.flags.spycraft2.markCorrections ?? [], history)
     )
-      throw new Error(loc`The Mark history changed during correction.`);
+      throw new Refusal(loc`The Mark history changed during correction.`);
     const entry = {
       id,
       record: original,

@@ -53,7 +53,7 @@ async function commit(actor, key, next, old) {
 async function closeCard(message) {
   await markCard(message, "hazardSave.resolved", true, { quiet: true });
   if (message.flags?.spycraft2?.hazardSave?.resolved !== true)
-    throw new Refusal(
+    throw new Error(
       loc`Hazard effects are logged. Apply this result again to repair its card without repeating effects.`
     );
 }
@@ -117,7 +117,7 @@ export async function beginHazardResolution(actor, message) {
     },
     { messages: [message] }
   );
-  if (!lease) throw new Refusal(loc`The hazard could not reserve its resolution. No effects were applied.`);
+  if (!lease) throw new Error(loc`The hazard could not reserve its resolution. No effects were applied.`);
   return lease;
 }
 
@@ -135,7 +135,7 @@ export async function finishHazardResolution(actor, message, lease) {
     { messages: [message] }
   );
   if (records(actor)[lease.key]?.state !== "complete" || message.flags?.spycraft2?.hazardSave?.resolved !== true)
-    throw new Refusal(loc`The hazard card is still pending. Review its effects before applying anything again.`);
+    throw new Error(loc`The hazard card is still pending. Review its effects before applying anything again.`);
   return lease.row.evidence.succeeded;
 }
 

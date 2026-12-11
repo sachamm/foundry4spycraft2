@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import {
@@ -83,19 +84,19 @@ function priorReceipt(actor, message) {
     receipt.actorUuid !== actor.uuid ||
     !rollEvidenceMatches(receipt.evidence, message.flags.spycraft2)
   )
-    throw new Error(loc`The grapple benefit or its roll changed. Ask the GC to review it.`);
+    throw new Refusal(loc`The grapple benefit or its roll changed. Ask the GC to review it.`);
   return receipt;
 }
 export async function applyRestraintEscape(actor, message, options = {}) {
   if (!actor.isOwner || message.flags?.spycraft2?.actorUuid !== actor.uuid) return null;
-  if (message.blind && !game.user.isGM) throw new Error(loc`The GC resolves secret grapple results.`);
+  if (message.blind && !game.user.isGM) throw new Refusal(loc`The GC resolves secret grapple results.`);
   const previous = priorReceipt(actor, message);
   if (previous) return previous;
   const expected = rollEvidence(message.flags.spycraft2),
     check = message.flags.spycraft2;
   let input = options;
   if (check.resolved !== true || check.successConfirmed !== true || check.superseded || check.criticalFailure)
-    throw new Error(loc`Confirm the successful opposed result and finish the check first.`);
+    throw new Refusal(loc`Confirm the successful opposed result and finish the check first.`);
   if (!Object.keys(input).length) {
     input = await systemDialog.input({
       window: { title: loc`Apply grapple escape benefit` },
@@ -127,15 +128,15 @@ export async function applyRestraintEscape(actor, message, options = {}) {
   return queueResources(
     [actor],
     async () => {
-      if (!actor.isOwner || (message.blind && !game.user.isGM)) throw new Error(loc`The grapple authority changed.`);
+      if (!actor.isOwner || (message.blind && !game.user.isGM)) throw new Refusal(loc`The grapple authority changed.`);
       const previous = priorReceipt(actor, message);
       if (previous) return previous;
       if (getRestraintReleaseReview(actor).needsReview)
-        throw new Error(loc`The GC must review the interrupted grapple release first.`);
+        throw new Refusal(loc`The GC must review the interrupted grapple release first.`);
       if (getPendingRestraintMoves(actor).length)
-        throw new Error(loc`Complete the required movement from the previous Escape Hold first.`);
+        throw new Refusal(loc`Complete the required movement from the previous Escape Hold first.`);
       if (rollEvidence(message.flags.spycraft2) !== expected)
-        throw new Error(loc`The opposed result changed while choosing its benefit.`);
+        throw new Refusal(loc`The opposed result changed while choosing its benefit.`);
       const plan = restraintReleasePlan(actor, message, input),
         rows = plan.updates.map(row => ({
           ...row,
@@ -153,9 +154,9 @@ export async function applyRestraintEscape(actor, message, options = {}) {
           if (!rows.every(row => same(statuses(effectById(actor, row.id)), row.after))) throw error;
         }
         if (!same({ held: actor.statuses.has("held"), pinned: actor.statuses.has("pinned") }, plan.after))
-          throw new Error(loc`The current restraint sources changed during release.`);
+          throw new Refusal(loc`The current restraint sources changed during release.`);
         if (plan.requiredMove && Number.isFinite(actor.system.speed) && actor.system.speed < 5)
-          throw new Error(
+          throw new Refusal(
             loc`Escape Hold requires a legal Standard Move of at least 5 ft.; resolve the current immobility first.`
           );
         for (const row of rows) row.afterData = clone(effectById(actor, row.id).toObject());
@@ -211,11 +212,12 @@ export async function applyRestraintEscape(actor, message, options = {}) {
   );
 }
 export async function reviewRestraintRelease(actor, message, options = {}) {
-  if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only the GC can review the interrupted grapple release.`);
+  if (!game.user.isGM || !actor.isOwner)
+    throw new Refusal(loc`Only the GC can review the interrupted grapple release.`);
   const review = clone(getRestraintReleaseReview(actor));
   if (!review.needsReview) return null;
   if (message.id !== review.id || message.flags?.spycraft2?.actorUuid !== actor.uuid)
-    throw new Error(loc`Choose the original grapple message.`);
+    throw new Refusal(loc`Choose the original grapple message.`);
   const expected = restraintSourceSnapshot(actor);
   let input = options;
   if (!Object.keys(input).length) {
@@ -243,7 +245,7 @@ export async function reviewRestraintRelease(actor, message, options = {}) {
     !input.resolution.trim() ||
     (input.disposition === "keep" && review.plan.requiredMove && input.movementResolvedConfirmed !== true)
   )
-    throw new Error(loc`Confirm the reviewed sources, movement and GC explanation.`);
+    throw new Refusal(loc`Confirm the reviewed sources, movement and GC explanation.`);
   return queueResources(
     [actor],
     async () => {
@@ -254,7 +256,7 @@ export async function reviewRestraintRelease(actor, message, options = {}) {
         !same(restraintSourceSnapshot(actor), expected) ||
         !rollEvidenceMatches(review.evidence, message.flags.spycraft2)
       )
-        throw new Error(loc`The grapple review or its sources changed. Open it again.`);
+        throw new Refusal(loc`The grapple review or its sources changed. Open it again.`);
       const record = {
           id: message.id,
           actorUuid: actor.uuid,
@@ -290,7 +292,7 @@ export async function reviewRestraintRelease(actor, message, options = {}) {
 }
 export async function confirmRestraintEscapeMove(actor, message, options = {}) {
   if (!actor.isOwner || message.flags?.spycraft2?.actorUuid !== actor.uuid || (message.blind && !game.user.isGM))
-    throw new Error(loc`Choose an owned grapple movement record; the GC handles secret results.`);
+    throw new Refusal(loc`Choose an owned grapple movement record; the GC handles secret results.`);
   const record = clone(priorReceipt(actor, message));
   if (record?.movement?.state !== "required") return record;
   let input = options;
@@ -325,7 +327,7 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
     (record.movement.maximum === null &&
       (!game.user.isGM || typeof input.resolution !== "string" || !input.resolution.trim()))
   )
-    throw new Error(
+    throw new Refusal(
       loc`Confirm the 5-ft.-or-longer move within the allowed Speed; unresolved capacity requires a GC explanation.`
     );
   return queueResources(
@@ -340,7 +342,7 @@ export async function confirmRestraintEscapeMove(actor, message, options = {}) {
         getRestraintReleaseReview(actor).needsReview ||
         (record.movement.maximum === null && !game.user.isGM)
       )
-        throw new Error(loc`The grapple movement record or authority changed.`);
+        throw new Refusal(loc`The grapple movement record or authority changed.`);
       const next = {
         ...record,
         movement: {

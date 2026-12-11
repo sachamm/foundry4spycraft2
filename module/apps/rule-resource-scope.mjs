@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import {
   queueResourceScope,
   RULE_RESOURCE_LOCK_ID,
@@ -19,7 +20,7 @@ export function queueRuleState(actor, work, { messages = [] } = {}) {
     pending = previous
       .catch(() => {})
       .then(() => {
-        if (!actor.isOwner) throw Error(loc`Only an owner may change this character’s rule state.`);
+        if (!actor.isOwner) throw new Refusal(loc`Only an owner may change this character’s rule state.`);
         return work();
       });
   queues.set(
