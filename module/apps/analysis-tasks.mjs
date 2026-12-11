@@ -58,7 +58,7 @@ async function writeTask(a, id, value) {
   } catch (e) {
     if (!same(current(a, id), value)) throw e;
   }
-  if (!same(current(a, id), value)) throw new Refusal(loc`The saved task does not match the intended progress.`);
+  if (!same(current(a, id), value)) throw new Error(loc`The saved task does not match the intended progress.`);
 }
 async function writeCheck(m, value) {
   try {
@@ -217,7 +217,7 @@ export async function reviewAnalysisTaskSettlement(a, { keep, reason = "", confi
         "flags.spycraft2.analysisTaskReviews": history,
         ...Object.fromEntries([deletionEntry("flags.spycraft2.analysisTaskReview")])
       });
-      if (a.flags?.spycraft2?.analysisTaskReview) throw new Refusal(loc`The review could not be cleared.`);
+      if (a.flags?.spycraft2?.analysisTaskReview) throw new Error(loc`The review could not be cleared.`);
       delete game.spycraft2?.pendingAnalysisTasks?.[a.uuid];
       return { reviewed: true, kept: keep };
     } catch (error) {
@@ -372,7 +372,7 @@ export async function manageAnalysisTasks(a, options = {}) {
   if (input.action === "settle") return settleAnalysisTask(a, input.taskId, await fromUuid(input.messageUuid), input);
   if (["reviewKeep", "reviewUndo"].includes(input.action))
     return reviewAnalysisTaskSettlement(a, { ...input, keep: input.action === "reviewKeep" });
-  throw new Refusal(loc`Choose a supported task action.`);
+  throw new Error(loc`Choose a supported task action.`);
 }
 
 export async function expireAnalysisTask(a, id) {

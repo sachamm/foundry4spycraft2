@@ -37,7 +37,7 @@ export async function useWellFunded(actor, options = {}) {
         await actor.update({ ["system.wellFundedGrants." + id]: record });
         guard();
         if (JSON.stringify(actor.system.wellFundedGrants?.[id]) !== JSON.stringify(record))
-          throw new Refusal(loc`The saved cash grant needs review.`);
+          throw new Error(loc`The saved cash grant needs review.`);
         return await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
           content: loc`Well-Funded: received $${record.amount} ($200 × total Wealth ${record.wealth}) at ${esc(record.home)}. One mission use spent; no action die or Reserve spent.`,

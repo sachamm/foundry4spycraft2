@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
@@ -31,7 +32,7 @@ const source = actor => ({
 
 export async function recordFavoredGearLevelChoices(actor, options = {}) {
   if (actor?.type !== "agent" || !actor.isOwner || !game.user?.isGM)
-    throw Error(loc`The owning GC records favored-item choices after applying a new career level.`);
+    throw new Refusal(loc`The owning GC records favored-item choices after applying a new career level.`);
   const initial = source(actor),
     missionCaliber = options.missionCaliber ?? getMission().caliber;
   const rows = favoredGearSessionItems(initial, [...actor.items], missionCaliber);
@@ -80,7 +81,9 @@ export async function recordFavoredGearLevelChoices(actor, options = {}) {
       !sameValues(before, fingerprint(source(actor))) ||
       !sameValues(rows, favoredGearSessionItems(source(actor), [...actor.items], missionCaliber))
     )
-      throw Error(loc`The level, favored items or session resources changed. Review the current level choices again.`);
+      throw new Refusal(
+        loc`The level, favored items or session resources changed. Review the current level choices again.`
+      );
     const plan = favoredGearLevelChoicePlan(source(actor), [...actor.items], {
       ...input,
       missionCaliber,
@@ -121,14 +124,14 @@ function retained(actor) {
     !["pending", "complete"].includes(saved.state) ||
     !saved.id
   )
-    throw Error(loc`This session's Favored Gear record needs GC review. Do not grant or discard its dice again.`);
+    throw new Refusal(loc`This session's Favored Gear record needs GC review. Do not grant or discard its dice again.`);
   return saved.state === "complete" ? saved : null;
 }
 
 /** Reconcile manual or interrupted history with actual balances; preserve the earlier evidence and provide Undo. */
 export async function reviewFavoredGearSession(actor, options = {}) {
   if (!game.user?.isGM || actor?.type !== "agent" || !actor.isOwner)
-    throw Error(loc`The owning GC reviews Favored Gear history.`);
+    throw new Refusal(loc`The owning GC reviews Favored Gear history.`);
   const expectedSession = session(actor),
     expectedContextRecord = structuredClone(record(actor) ?? null);
   if (options.missionCaliber === undefined && !options.rows) {
@@ -157,7 +160,7 @@ export async function reviewFavoredGearSession(actor, options = {}) {
     };
   }
   if (session(actor) !== expectedSession || !sameValues(record(actor) ?? null, expectedContextRecord))
-    throw Error(loc`The session changed while its history was being selected. Review the current session.`);
+    throw new Refusal(loc`The session changed while its history was being selected. Review the current session.`);
   const initial = source(actor),
     missionCaliber = options.missionCaliber ?? record(actor)?.missionCaliber ?? getMission().caliber;
   const items = favoredGearReviewItems(initial, [...actor.items], missionCaliber);
@@ -241,7 +244,7 @@ export async function reviewFavoredGearSession(actor, options = {}) {
   const careerLevel = numeric(input.careerLevel),
     careerDie = CONFIG.SPYCRAFT.tables.levels[careerLevel]?.actionDie;
   if (!Number.isSafeInteger(careerLevel) || careerLevel < 1 || careerLevel > 20)
-    throw Error(loc`Record the session-start Career Level from 1 to 20.`);
+    throw new Refusal(loc`Record the session-start Career Level from 1 to 20.`);
   return queueResources([actor], async () => {
     const now = source(actor),
       currentSnapshot = {
@@ -257,7 +260,7 @@ export async function reviewFavoredGearSession(actor, options = {}) {
       !sameValues(currentSnapshot, snapshot) ||
       !sameValues(favoredGearReviewItems(now, [...actor.items], missionCaliber), items)
     )
-      throw Error(loc`The balances, session or favored items changed during review. Review them again.`);
+      throw new Refusal(loc`The balances, session or favored items changed during review. Review them again.`);
     const id = foundry.utils.randomID(),
       plan = favoredGearReviewPlan(now, [...actor.items], {
         id,
@@ -318,7 +321,8 @@ export async function reviewFavoredGearSession(actor, options = {}) {
 export async function settleFavoredGearSession(actor, options = {}) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
   if (retained(actor)) return retained(actor);
-  if (!game.user?.isGM) throw Error(loc`The GC settles Favored Gear at session start or reviews unknown history.`);
+  if (!game.user?.isGM)
+    throw new Refusal(loc`The GC settles Favored Gear at session start or reviews unknown history.`);
   const reset = actor.flags?.spycraft2?.sessionDiceReset;
   if (
     reset?.session === session(actor) &&
@@ -327,7 +331,7 @@ export async function settleFavoredGearSession(actor, options = {}) {
     reset.level < actor.system.level &&
     reset.favoredGearPending !== true
   )
-    throw Error(
+    throw new Refusal(
       loc`Record the new-level favored items instead of replaying session-start dice for a feat acquired after the session began.`
     );
   const missionCaliber = options.missionCaliber ?? getMission().caliber;
@@ -345,7 +349,7 @@ export async function settleFavoredGearSession(actor, options = {}) {
         previous.careerDie !== careerDie ||
         !sameValues(previous.items, rows)
       )
-        throw Error(
+        throw new Refusal(
           loc`The unresolved Favored Gear choices changed. The GC must review the original session and item history.`
         );
       return structuredClone(previous);
@@ -413,7 +417,7 @@ export async function settleFavoredGearSession(actor, options = {}) {
     });
     if (!input) return null;
     if (options.fresh !== true && !game.user?.isGM)
-      throw Error(loc`The GC must review unknown Favored Gear history before adding or discarding dice.`);
+      throw new Refusal(loc`The GC must review unknown Favored Gear history before adding or discarding dice.`);
     input.choices = Object.fromEntries(rows.map((row, i) => [row.itemUuid, input[`choice_${i}`]]));
   }
   return queueResources([actor], async () => {
@@ -426,7 +430,7 @@ export async function settleFavoredGearSession(actor, options = {}) {
       !sameValues(favoredGearSessionItems(source(actor), [...actor.items], missionCaliber), rows) ||
       source(actor).usagePeriods?.mission !== before.usagePeriods?.mission
     )
-      throw Error(loc`The session, favored items or dice changed. Review the current choices again.`);
+      throw new Refusal(loc`The session, favored items or dice changed. Review the current choices again.`);
     const planning = { ...source(actor), favoredGearSessions: { ...source(actor).favoredGearSessions } };
     delete planning.favoredGearSessions[favoredPeriodKey(pending.session)];
     const plan = favoredGearSessionPlan(planning, [...actor.items], {

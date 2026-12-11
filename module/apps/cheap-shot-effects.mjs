@@ -212,7 +212,7 @@ export async function manageCheapShots(actor) {
   if (kind === "save") return rollCheapShotRecovery(actor, id);
   if (kind === "settle") return settleCheapShotRecovery(actor, await fromUuid(id));
   if (kind === "review") return reviewCheapShotRecovery(actor, id);
-  throw new Refusal(loc`Choose a listed Cheap Shot operation.`);
+  throw new Error(loc`Choose a listed Cheap Shot operation.`);
 }
 export async function reviewCheapShotRecovery(actor, sourceMessage, options = {}) {
   if (!actor.isOwner || game.user.isGM !== true)

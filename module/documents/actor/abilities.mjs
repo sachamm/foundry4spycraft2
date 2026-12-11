@@ -1932,7 +1932,7 @@ export const ActorAbilities = Base =>
           let created;
           try {
             [created] = await this.createEmbeddedDocuments("Item", [data]);
-            if (!created) throw new Refusal(loc`The temporary feat was not created.`);
+            if (!created) throw new Error(loc`The temporary feat was not created.`);
             await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor: this }),
               content: loc`Renaissance Man: free action; gained ${foundry.utils.escapeHTML(created.name)} until the end of this mission.`,

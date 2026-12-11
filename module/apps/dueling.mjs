@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /**
@@ -69,7 +70,7 @@ async function queueCountRequest(message, actor, amount, flag, label) {
     !amount ||
     !message.flags?.spycraft2?.countContext?.triggerId
   )
-    throw Error(loc`Use the original owned character’s Count-changing card.`);
+    throw new Refusal(loc`Use the original owned character’s Count-changing card.`);
   const expired = expiredCountTrigger(message);
   if (expired) throw Error(expired);
   const key = pendingKey(message, flag);
@@ -289,7 +290,7 @@ registerRelay("recordCountShift", {
       !Number.isSafeInteger(data.amount) ||
       !data.amount
     )
-      throw Error(loc`Only the triggering character's player may request this reviewed Count modifier.`);
+      throw new Refusal(loc`Only the triggering character's player may request this reviewed Count modifier.`);
     // The player's own Aim card: posted by the requester, about their character.
     if (aimsOwnCount(data) && (message.author?.id ?? message.user?.id) === user.id) return null;
     return loc`${esc(user.name)} requests ${esc(data.label)}: Count ${Number(data.amount)}. Verify this trigger and record it for the end of its round?`;
@@ -297,7 +298,7 @@ registerRelay("recordCountShift", {
   async run(data) {
     const source = game.messages.get(data.messageId),
       actor = await fromUuid(data.actorUuid);
-    if (!source || !actor) throw Error(loc`The original Count trigger or target is unavailable.`);
+    if (!source || !actor) throw new Refusal(loc`The original Count trigger or target is unavailable.`);
     await shiftCount(source, actor, data.amount, data.flag, data.label);
     return true;
   }
@@ -401,9 +402,9 @@ const countRowsFor = message => {
 };
 
 export async function reviewCountDialog(message) {
-  if (!game.user?.isGM) throw Error(loc`The GC reviews Count history.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC reviews Count history.`);
   const rows = countRowsFor(message);
-  if (!rows.length) throw Error(loc`This source has no logged Count modifier to review.`);
+  if (!rows.length) throw new Refusal(loc`This source has no logged Count modifier to review.`);
   const reviewOnly = rows.every(({ row }) => row.state === "reviewRequired");
   const input = await systemDialog.input({
     window: { title: loc`Review Count modifier` },
@@ -447,14 +448,14 @@ export async function reviewCountDialog(message) {
   });
   if (!input) return null;
   const selected = rows[Number(input.event)];
-  if (!selected) throw Error(loc`Choose the original modifier and record its history.`);
+  if (!selected) throw new Refusal(loc`Choose the original modifier and record its history.`);
   if (input.decision === "finish") {
-    if (!selected.row.reviewIntent) throw Error(loc`This modifier has no logged GC correction to finish.`);
+    if (!selected.row.reviewIntent) throw new Refusal(loc`This modifier has no logged GC correction to finish.`);
     return reviewCountShift(selected.actor, selected.key, selected.row.reviewIntent.decision);
   }
-  if (!input.note?.trim()) throw Error(loc`Choose the original modifier and record its history.`);
+  if (!input.note?.trim()) throw new Refusal(loc`Choose the original modifier and record its history.`);
   if (input.decision === "withdraw") {
-    if (input.correct) throw Error(loc`Choose history review when correcting the current Count.`);
+    if (input.correct) throw new Refusal(loc`Choose history review when correcting the current Count.`);
     return undoCountShift(selected.actor, selected.key);
   }
   return reviewCountShift(selected.actor, selected.key, {

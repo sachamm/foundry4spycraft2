@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { damageLedgerSnapshot } from "../rules/accumulated-damage.mjs";
 import { pendingDamageSave, currentDamageSaveMessage, plainSource } from "../rules/damage-saves.mjs";
 import { damageSettlementPlan, validateDamageSettlement } from "../rules/damage-settlement.mjs";
@@ -17,7 +18,7 @@ async function write(actor, patch, proof) {
   } catch (error) {
     if (!proof()) throw error;
   }
-  if (!proof()) throw new Error(loc`Review the damage-settlement card before retrying.`);
+  if (!proof()) throw new Refusal(loc`Review the damage-settlement card before retrying.`);
 }
 export async function settlePendingDamageSave(actor, options = {}) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
@@ -32,10 +33,10 @@ export async function settlePendingDamageSave(actor, options = {}) {
   const record = pendingDamageSave(actor, options.eventId, { allowSettling: true });
   if (!record) return null;
   const message = currentDamageSaveMessage(actor, record, game.messages ?? []);
-  if (!message) throw new Error(loc`Roll the pending save, confirm its outcome and finish it in chat first.`);
+  if (!message) throw new Refusal(loc`Roll the pending save, confirm its outcome and finish it in chat first.`);
   if (options.messageId && options.messageId !== message.id)
-    throw new Error(loc`Use the current save card to apply this result.`);
-  if (message.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret result.`);
+    throw new Refusal(loc`Use the current save card to apply this result.`);
+  if (message.blind && !game.user.isGM) throw new Refusal(loc`The GC resolves this secret result.`);
   const expected = damageLedgerSnapshot(actor);
   let input = options;
   if (input.confirmed !== true) {
@@ -87,7 +88,9 @@ export async function settlePendingDamageSave(actor, options = {}) {
             actual?.id !== message.id ||
             rollEvidence(actual?.flags?.spycraft2 ?? {}) !== evidence
           )
-            throw Error(loc`The original stress save or ledger changed during Drained review. Reopen settlement.`);
+            throw new Refusal(
+              loc`The original stress save or ledger changed during Drained review. Reopen settlement.`
+            );
         }
       });
       if (!applied) return null;
@@ -97,19 +100,19 @@ export async function settlePendingDamageSave(actor, options = {}) {
   const result = await queueResources(
     [actor],
     async () => {
-      if (!actor.isOwner) throw new Error(loc`Ownership changed before damage settlement.`);
+      if (!actor.isOwner) throw new Refusal(loc`Ownership changed before damage settlement.`);
       let current = actor.flags?.spycraft2?.damageEvents?.[record.id];
       if (current?.state === "settled") return current;
       if (!same(damageLedgerSnapshot(actor), expected))
-        throw new Error(loc`The damage ledger changed before settlement. Review it again.`);
+        throw new Refusal(loc`The damage ledger changed before settlement. Review it again.`);
       pendingDamageSave(actor, record.id, { allowSettling: true });
       const actual = currentDamageSaveMessage(actor, current, game.messages ?? []);
-      if (actual?.id !== message.id) throw new Error(loc`The current damage-save result changed.`);
+      if (actual?.id !== message.id) throw new Refusal(loc`The current damage-save result changed.`);
       let plan;
       if (current.state === "settling") {
         plan = validateDamageSettlement(current, actual, current.settlement);
         if (plan.grade && input.selfInflicted !== undefined && input.selfInflicted !== plan.selfInflicted)
-          throw new Error(
+          throw new Refusal(
             loc`Resume the original settlement source details, or have the GC review them before changing them.`
           );
       } else {
@@ -122,7 +125,7 @@ export async function settlePendingDamageSave(actor, options = {}) {
       }
       validateDamageSettlement(current, actual, plan);
       if (plan.drainedApplied && !actor.flags?.spycraft2?.drained?.applications?.["damage-" + record.id])
-        throw Error(loc`Review the missing Drained application before completing this stress save.`);
+        throw new Refusal(loc`Review the missing Drained application before completing this stress save.`);
       if (plan.grade)
         await applyShakenLocked(actor, shakenApplicationSnapshot(actor), {
           id: plan.applicationId,
@@ -140,7 +143,7 @@ export async function settlePendingDamageSave(actor, options = {}) {
       validateDamageSettlement(actor.flags.spycraft2.damageEvents[record.id], actual, plan);
       const ledger = actor.system.accumulatedDamage;
       if (ledger.pending[0] !== record.id || !Number.isSafeInteger(ledger.revision + 1))
-        throw new Error(loc`Review the damage ledger before completing settlement.`);
+        throw new Refusal(loc`Review the damage ledger before completing settlement.`);
       const completed = {
           ...current,
           state: "settled",
