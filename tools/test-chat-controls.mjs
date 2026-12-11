@@ -1174,7 +1174,9 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
     { successConfirmed: true },
     { criticalSuccess: true },
     { betterLuckRefunded: true },
-    { checkKind: "attack", damageApplicationStarted: true }
+    { checkKind: "attack", damageApplicationStarted: true },
+    { feintSettlement: { id: "f" } },
+    { tripSettlement: { id: "t" } }
   ])
     assert.deepEqual(labels(message({ ...narrated, ...settled }), gc), [], JSON.stringify(settled));
   // A result no die can change keeps the roller's Finish, and is not reopened.

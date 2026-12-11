@@ -404,6 +404,9 @@ test("a roller marks a result done without closing it; only the GC narrates and 
     msg.flags.spycraft2.betterLuckRefunded = true;
     assert.equal(await actor.reopenCheck(msg), false);
     delete msg.flags.spycraft2.betterLuckRefunded;
+    msg.flags.spycraft2.damageApplicationStarted = true;
+    assert.equal(await actor.reopenCheck(msg), false);
+    delete msg.flags.spycraft2.damageApplicationStarted;
     assert.equal(await actor.reopenCheck(msg), true);
     assert.equal(msg.flags.spycraft2.resolved, false);
     assert.equal(msg.flags.spycraft2.narrated, false);

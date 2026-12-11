@@ -22,11 +22,15 @@ export const narratedCard = check =>
 export const happyMark = check => rollEvidence(check);
 export const markedHappy = check => typeof check?.happy === "string" && check.happy === rollEvidence(check);
 
+/** Flags a rule writes on a check once it has settled something from its result (a Feint, a trip, a takedown...). */
+const SETTLED_FLAG = /(Settlement|Settled|Outcome|Outcomes|Applied|AppliedBy)$/;
+
 /**
  * Why the GC cannot open a narrated card again, or null. Only a card the GC closed with Narrate qualifies, and only
  * while nothing has been settled from its result: a hit or miss, an opposed comparison, a confirmed threat or error,
- * an activated critical, a Better Luck refund, or damage. Opening such a card would let a boost change a result that
- * something already depends on.
+ * an activated critical, a Better Luck refund, damage, or any rule's own settlement. Opening such a card would let a
+ * boost change a result that something already depends on. An attack records its hit or miss before it is narrated,
+ * so in practice only attacks with no single Defense to resolve (a strafe) can be reopened.
  */
 export function reopenBlocked(check) {
   if (!check?.resolved || !check.narrated || check.superseded || !narratedCard(check))
@@ -39,7 +43,8 @@ export function reopenBlocked(check) {
     check.criticalFailure ||
     check.betterLuckRefunded ||
     check.damageApplicationStarted ||
-    check.coverDamageFrozen
+    check.coverDamageFrozen ||
+    Object.entries(check).some(([key, value]) => SETTLED_FLAG.test(key) && value != null && value !== false)
   )
     return loc`Something has already been settled from this result, so it stays narrated.`;
   return null;

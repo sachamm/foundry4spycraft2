@@ -1441,7 +1441,7 @@ export const ActorOutcomes = Base =>
           const result = await message.update({
             "flags.spycraft2.resolved": true,
             // Closed by the GC's Narrate: only such a card can be reopened.
-            ...(narratedCard(current) ? { "flags.spycraft2.narrated": true } : {}),
+            ...(narratedCard(current) && game.user?.isGM ? { "flags.spycraft2.narrated": true } : {}),
             ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {}),
             flavor: checkFlavor({ ...current, resolved: true })
           });
