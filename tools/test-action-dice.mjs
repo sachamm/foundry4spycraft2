@@ -170,6 +170,62 @@ test("failed message update refunds the action die; queued double-clicks cannot 
   assert.equal(results.filter(Boolean).length, 1);
 });
 
+test("the boost dialog holds nothing: another spend on the character goes ahead while it is open", async () => {
+  const { registerActorPrompts } = await import("../module/documents/actor/prompts.mjs");
+  const { queueResources } = await import("../module/services/transactions.mjs");
+  const boostDialog = (await import("../module/documents/actor/prompts.mjs")).registeredActorPrompt(
+    "outcomes.boostCheck"
+  );
+  const priorFoundry = globalThis.foundry;
+  globalThis.foundry ??= { utils: { escapeHTML: text => text } };
+  const actor = new SpycraftActor(),
+    msg = message();
+  let other = null;
+  registerActorPrompts({
+    "outcomes.boostCheck": async () => {
+      // Under the old order the character's queue was held here, so this spend waited for the dialog to close.
+      other = await Promise.race([
+        queueResources([actor], async () => "other spend"),
+        new Promise(resolve => setTimeout(() => resolve("blocked"), 200))
+      ]);
+      return { count: 1 };
+    }
+  });
+  try {
+    const result = await actor.boostCheck(msg);
+    assert.equal(other, "other spend");
+    assert.equal(result.effectiveTotal, 45);
+  } finally {
+    globalThis.foundry = priorFoundry;
+    // Put the real dialog back for the tests after this one.
+    registerActorPrompts({ "outcomes.boostCheck": boostDialog });
+  }
+});
+
+test("a Shaken grade that changes while the boost dialog is open stops the boost before anything is paid", async () => {
+  const { registerActorPrompts, registeredActorPrompt } = await import("../module/documents/actor/prompts.mjs");
+  const boostDialog = registeredActorPrompt("outcomes.boostCheck"),
+    priorFoundry = globalThis.foundry;
+  globalThis.foundry ??= { utils: { escapeHTML: text => text } };
+  const actor = new SpycraftActor(),
+    msg = message();
+  registerActorPrompts({
+    "outcomes.boostCheck": async () => {
+      // The dialog was drawn with no surcharge; the character becomes Shaken II before it is sent.
+      actor.system.shakenState = { sourceKind: "effects", grade: 2 };
+      return { count: 1 };
+    }
+  });
+  try {
+    await assert.rejects(actor.boostCheck(msg), /Shaken grade changed/);
+    assert.equal(actor.system.actionDice.value, 5);
+    assert.equal(msg.flags.spycraft2.boostTotal, undefined);
+  } finally {
+    globalThis.foundry = priorFoundry;
+    registerActorPrompts({ "outcomes.boostCheck": boostDialog });
+  }
+});
+
 test("RAW p.62: opponents decide error activation before boosting; activated critical failures cannot be boosted", () => {
   const error = { ...check, naturalDie: 1, error: 1 };
   assert.equal(actionDieBoostPlan(system(), error).blocked, true);
