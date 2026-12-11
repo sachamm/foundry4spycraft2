@@ -76,7 +76,7 @@ export async function getEngineCases({ fixtures, targetRoot, shim }) {
     };
   };
 
-  const listCase = (id, entries) => ({
+  const listCase = (id, entries, { useDrained = false } = {}) => ({
     id,
     suite: "engine",
     regime: "warm",
@@ -84,19 +84,30 @@ export async function getEngineCases({ fixtures, targetRoot, shim }) {
       return Array.from({ length: count }, () =>
         entries.map(entry => ({
           sys: structuredClone(entry.system),
-          items: structuredClone(entry.items)
+          items: structuredClone(entry.items),
+          opts:
+            useDrained && entry.flags?.spycraft2?.drained
+              ? { drained: structuredClone(entry.flags.spycraft2.drained) }
+              : {}
         }))
       );
     },
     run(batch) {
-      let last = null;
-      for (const entry of batch) {
-        last = computeAgent(entry.sys, entry.items, cfg);
+      const results = new Array(batch.length);
+      for (let i = 0; i < batch.length; i++) {
+        const entry = batch[i];
+        results[i] = computeAgent(entry.sys, entry.items, cfg, entry.opts);
       }
-      return last;
+      return results;
     },
-    fingerprint: res => fingerprintAgent(res ?? {}),
-    checksum: res => checksumAgent(res ?? {})
+    fingerprint(results) {
+      let acc = 0;
+      for (const res of results) {
+        acc = (Math.imul(acc, 31) + fingerprintAgent(res ?? {})) | 0;
+      }
+      return acc;
+    },
+    checksum: results => `[${results.map(res => checksumAgent(res ?? {})).join(",")}]`
   });
 
   const cases = [
@@ -105,38 +116,17 @@ export async function getEngineCases({ fixtures, targetRoot, shim }) {
     singleCase("engine/agent-l20-stress", "agent-l20-stress", { useDrained: true }),
     listCase("engine/pack-sample-agents", fixtures["pack-sample-agents"]),
     listCase("engine/engine-fixtures", fixtures["engine-fixtures"]),
-    {
-      id: "engine/mixed-party-polymorphic",
-      suite: "engine",
-      regime: "warm",
-      preparePool(count) {
-        const l1 = fixtures["agent-l1"];
-        const l10 = fixtures["agent-l10"];
-        const l20 = fixtures["agent-l20-stress"];
-        const sample0 = fixtures["pack-sample-agents"][0];
-        const fx0 = fixtures["engine-fixtures"][0];
-        const templates = [
-          { sys: l1.system, items: l1.items, opts: {} },
-          { sys: l10.system, items: l10.items, opts: {} },
-          { sys: l20.system, items: l20.items, opts: { drained: l20.flags?.spycraft2?.drained } },
-          { sys: sample0.system, items: sample0.items, opts: {} },
-          { sys: fx0.system, items: fx0.items, opts: {} }
-        ];
-        return Array.from({ length: count }, (_, idx) => {
-          const tpl = templates[idx % templates.length];
-          return {
-            sys: structuredClone(tpl.sys),
-            items: structuredClone(tpl.items),
-            opts: structuredClone(tpl.opts)
-          };
-        });
-      },
-      run(input) {
-        return computeAgent(input.sys, input.items, cfg, input.opts);
-      },
-      fingerprint: res => fingerprintAgent(res),
-      checksum: res => checksumAgent(res)
-    }
+    listCase(
+      "engine/mixed-party-polymorphic",
+      [
+        fixtures["agent-l1"],
+        fixtures["agent-l10"],
+        fixtures["agent-l20-stress"],
+        fixtures["pack-sample-agents"][0],
+        fixtures["engine-fixtures"][0]
+      ],
+      { useDrained: true }
+    )
   ];
 
   if (shim?.foundryMode === "real") {

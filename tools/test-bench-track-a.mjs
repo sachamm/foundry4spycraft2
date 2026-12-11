@@ -3,12 +3,12 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
-import { buildFixtureBundle, loadFixtureBundle, writeFixtureBundle } from "./bench/fixtures.mjs";
+import { buildFixtureBundle, loadFixtureBundle, REPO_ROOT, writeFixtureBundle } from "./bench/fixtures.mjs";
 import { buildCiBudgets, evaluateCiGate } from "./bench/lib/ci.mjs";
 import { pruneStaleCompareWorktrees, sha256File, unlinkJunctionSafe } from "./bench/lib/compare.mjs";
 import {
@@ -23,7 +23,7 @@ import {
 } from "./bench/lib/stats.mjs";
 import { parseArgs } from "./bench/run.mjs";
 import { discoverFoundryAppPath, FoundryCollection, installSheetShim } from "./bench/sheet-shim.mjs";
-import { attributeEngineBreakdown, ENGINE_STEP_NAMES } from "./bench/suites/engine.mjs";
+import { attributeEngineBreakdown, ENGINE_STEP_NAMES, getEngineCases } from "./bench/suites/engine.mjs";
 
 test("stats.summarizeSamples enforces percentile sample-size gating", () => {
   const mkSeq = n => Array.from({ length: n }, (_, i) => i + 1);
@@ -121,6 +121,17 @@ test("stats.forkClusterBootstrapRatio and compareCaseMetrics enforce statistical
   assert.equal(cmpMicro.statPass, true);
   assert.equal(cmpMicro.practicalPass, false);
   assert.equal(cmpMicro.verdict, "unchanged");
+
+  // Faster timing with a mismatched output checksum must be rejected rather than reported as an improvement.
+  const fastB = sameA.map(row => row.map(v => Number((v * 0.5).toFixed(3))));
+  const cmpBadSum = compareCaseMetrics(
+    { ...baseCase, checksum: '{"ok":true}' },
+    { timing: summarizeSamples(fastB.flat()), samples: { rawByFork: fastB }, checksum: '{"ok":false}' },
+    { mode: "compare", resamples: 500, seed: 7 }
+  );
+  assert.equal(cmpBadSum.checksumMismatch, true);
+  assert.equal(cmpBadSum.significant, false);
+  assert.equal(cmpBadSum.verdict, "invalid-checksum");
 });
 
 test("stats.checkEnvCompatibility rejects foundryMode mismatch unless forced", () => {
@@ -340,26 +351,60 @@ test("compare utilities safely unlink junctions and prune stale temp worktrees",
     mkdirSync(regularDir);
     assert.throws(() => unlinkJunctionSafe(regularDir), /Refusing to unlink non-symlink/);
 
-    // Prepare stale and fresh sc2-bench-compare-* folders.
-    const staleDir = join(tmpDir, "sc2-bench-compare-old");
-    const freshDir = join(tmpDir, "sc2-bench-compare-new");
-    const otherDir = join(tmpDir, "unrelated-dir");
-    mkdirSync(staleDir);
-    mkdirSync(freshDir);
-    mkdirSync(otherDir);
-    const oldTime = new Date(Date.now() - 60 * 60 * 1000);
-    utimesSync(staleDir, oldTime, oldTime);
+    // Prepare stale dead, stale alive, stale foreign-repo, and fresh dead sc2-bench-compare-* folders.
+    const repoRootDir = join(tmpDir, "this-repo");
+    const foreignRepoDir = join(tmpDir, "other-repo");
+    mkdirSync(repoRootDir);
+    mkdirSync(foreignRepoDir);
 
-    const removed = pruneStaleCompareWorktrees(os.tmpdir(), {
+    const staleDead = join(tmpDir, "sc2-bench-compare-100-999991");
+    const staleAlive = join(tmpDir, "sc2-bench-compare-100-999992");
+    const staleForeign = join(tmpDir, "sc2-bench-compare-100-999993");
+    const freshDead = join(tmpDir, "sc2-bench-compare-100-999994");
+    mkdirSync(staleDead);
+    mkdirSync(staleAlive);
+    mkdirSync(staleForeign);
+    mkdirSync(freshDead);
+
+    writeFileSync(`${staleDead}.lock`, JSON.stringify({ pid: 999991, repoRoot: resolve(repoRootDir) }), "utf8");
+    writeFileSync(`${staleAlive}.lock`, JSON.stringify({ pid: 999992, repoRoot: resolve(repoRootDir) }), "utf8");
+    writeFileSync(`${staleForeign}.lock`, JSON.stringify({ pid: 999993, repoRoot: resolve(foreignRepoDir) }), "utf8");
+    writeFileSync(`${freshDead}.lock`, JSON.stringify({ pid: 999994, repoRoot: resolve(repoRootDir) }), "utf8");
+
+    const oldTime = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(staleDead, oldTime, oldTime);
+    utimesSync(staleAlive, oldTime, oldTime);
+    utimesSync(staleForeign, oldTime, oldTime);
+
+    const removed = pruneStaleCompareWorktrees(repoRootDir, {
       tmpBase: tmpDir,
       maxAgeMs: 15 * 60 * 1000,
-      nowMs: Date.now()
+      nowMs: Date.now(),
+      isPidAlive: pid => pid === 999992
     });
     assert.equal(removed, 1);
+    assert.equal(existsSync(staleDead), false);
+    assert.equal(existsSync(`${staleDead}.lock`), false);
+    assert.equal(existsSync(staleAlive), true);
+    assert.equal(existsSync(staleForeign), true);
+    assert.equal(existsSync(freshDead), true);
     assert.equal(sha256File(sentinel) !== null, true);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("engine/mixed-party-polymorphic executes the entire 5-actor party even when count = 1", async () => {
+  const fixtures = buildFixtureBundle(REPO_ROOT);
+  const cases = await getEngineCases({ fixtures, targetRoot: REPO_ROOT, shim: { foundryMode: "fake" } });
+  const mixed = cases.find(c => c.id === "engine/mixed-party-polymorphic");
+  const pool = mixed.preparePool(1);
+  assert.equal(pool.length, 1);
+  assert.equal(pool[0].length, 5);
+  const results = mixed.run(pool[0]);
+  assert.equal(results.length, 5);
+  assert.equal(results[2].drainedState?.effectiveLevel, 19);
+  assert.equal(JSON.parse(mixed.checksum(results)).length, 5);
 });
 
 test("run.parseArgs parses Track A CLI flags cleanly", () => {

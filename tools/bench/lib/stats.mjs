@@ -192,9 +192,19 @@ export function compareCaseMetrics(baseCase, headCase, { mode = "compare", resam
       ? forkClusterBootstrapRatio(baseRaw, headRaw, { resamples, seed })
       : null;
 
+  const baseChecksum = baseCase?.checksum ?? null;
+  const headChecksum = headCase?.checksum ?? null;
+  const checksumMismatch = baseChecksum || headChecksum ? baseChecksum !== headChecksum : false;
+
   const statPass = bootstrap ? bootstrap.excludesOne : false;
-  const significant = statPass && practicalPass;
-  const verdict = significant ? (pctDelta > 0 ? "regression" : "improvement") : "unchanged";
+  const significant = !checksumMismatch && statPass && practicalPass;
+  const verdict = checksumMismatch
+    ? "invalid-checksum"
+    : significant
+      ? pctDelta > 0
+        ? "regression"
+        : "improvement"
+      : "unchanged";
 
   const kbA = baseCase?.alloc?.kbPerOp ?? null;
   const kbB = headCase?.alloc?.kbPerOp ?? null;
@@ -213,6 +223,7 @@ export function compareCaseMetrics(baseCase, headCase, { mode = "compare", resam
     practicalPass,
     statPass,
     significant,
+    checksumMismatch,
     verdict,
     bootstrap,
     allocDelta

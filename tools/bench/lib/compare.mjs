@@ -12,10 +12,11 @@ import {
   rmSync,
   rmdirSync,
   symlinkSync,
-  unlinkSync
+  unlinkSync,
+  writeFileSync
 } from "node:fs";
 import os from "node:os";
-import { join } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const WORKTREE_PREFIX = "sc2-bench-compare-";
 
@@ -52,14 +53,81 @@ export function unlinkJunctionSafe(linkPath, fsOps = { existsSync, lstatSync, un
   }
 }
 
+function normalizeFsPath(p) {
+  const resolved = resolve(p).replace(/\\/g, "/");
+  return process.platform === "win32" ? resolved.toLowerCase() : resolved;
+}
+
+function defaultIsPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+function resolveGitCommonDir(repoRoot) {
+  try {
+    const raw = execFileSync("git", ["rev-parse", "--git-common-dir"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim();
+    return raw ? normalizeFsPath(resolve(repoRoot, raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readCompareOwner(worktreeDir) {
+  const lockPath = `${worktreeDir}.lock`;
+  if (existsSync(lockPath)) {
+    try {
+      const data = JSON.parse(readFileSync(lockPath, "utf8"));
+      if (data && typeof data.repoRoot === "string") {
+        return {
+          repoRoot: normalizeFsPath(data.repoRoot),
+          gitCommonDir: typeof data.gitCommonDir === "string" ? normalizeFsPath(data.gitCommonDir) : null,
+          pid: Number.isInteger(data.pid) ? data.pid : null,
+          lockPath
+        };
+      }
+    } catch {}
+  }
+
+  // Fallback for crash windows or pre-lock checkouts: inspect .git's gitdir pointer.
+  const dotGit = join(worktreeDir, ".git");
+  let inferredCommonDir = null;
+  if (existsSync(dotGit)) {
+    try {
+      const txt = readFileSync(dotGit, "utf8");
+      const match = /^gitdir:\s*(.+)$/m.exec(txt);
+      if (match) {
+        const gitDir = normalizeFsPath(resolve(worktreeDir, match[1].trim()));
+        const marker = "/worktrees/";
+        const idx = gitDir.lastIndexOf(marker);
+        if (idx > 0) inferredCommonDir = gitDir.slice(0, idx);
+      }
+    } catch {}
+  }
+
+  const nameMatch = /^sc2-bench-compare-\d+-(\d+)$/.exec(basename(worktreeDir));
+  const pid = nameMatch ? Number(nameMatch[1]) : null;
+  return inferredCommonDir ? { repoRoot: null, gitCommonDir: inferredCommonDir, pid, lockPath } : null;
+}
+
 /**
  * Sweep orphaned bench compare worktrees from os.tmpdir() and prune git's worktree list.
- * Only touches directories matching `sc2-bench-compare-*` older than `maxAgeMs`.
+ * Verifies BOTH repository ownership and dead owning PID before deleting anything.
  */
 export function pruneStaleCompareWorktrees(
   repoRoot,
-  { tmpBase = os.tmpdir(), maxAgeMs = 15 * 60 * 1000, nowMs = Date.now() } = {}
+  { tmpBase = os.tmpdir(), maxAgeMs = 15 * 60 * 1000, nowMs = Date.now(), isPidAlive = defaultIsPidAlive } = {}
 ) {
+  const expectedRepo = normalizeFsPath(repoRoot);
+  const expectedCommonDir = resolveGitCommonDir(repoRoot) ?? `${expectedRepo}/.git`;
   try {
     execFileSync("git", ["worktree", "prune"], { cwd: repoRoot, stdio: "ignore" });
   } catch {}
@@ -74,6 +142,13 @@ export function pruneStaleCompareWorktrees(
     if (!entry.isDirectory() || !entry.name.startsWith(WORKTREE_PREFIX)) continue;
     const full = join(tmpBase, entry.name);
     try {
+      const owner = readCompareOwner(full);
+      if (!owner) continue;
+      const ownedByRepo =
+        owner.repoRoot === expectedRepo || (owner.gitCommonDir !== null && owner.gitCommonDir === expectedCommonDir);
+      if (!ownedByRepo) continue;
+      if (owner.pid && isPidAlive(owner.pid)) continue;
+
       const stat = lstatSync(full);
       if (nowMs - stat.mtimeMs < maxAgeMs) continue;
       const nm = join(full, "node_modules");
@@ -86,6 +161,7 @@ export function pruneStaleCompareWorktrees(
         execFileSync("git", ["worktree", "remove", "--force", full], { cwd: repoRoot, stdio: "ignore" });
       } catch {}
       if (existsSync(full)) rmSync(full, { recursive: true, force: true });
+      if (existsSync(owner.lockPath)) rmSync(owner.lockPath, { force: true });
       removed += 1;
     } catch {}
   }
@@ -106,6 +182,17 @@ export function createCompareWorktree(repoRoot, ref, { tmpBase = os.tmpdir() } =
 
   const suffix = `${Date.now()}-${process.pid}`;
   const worktreeDir = join(tmpBase, `${WORKTREE_PREFIX}${suffix}`);
+  const lockPath = `${worktreeDir}.lock`;
+  writeFileSync(
+    lockPath,
+    JSON.stringify({
+      pid: process.pid,
+      repoRoot: normalizeFsPath(repoRoot),
+      gitCommonDir: resolveGitCommonDir(repoRoot) ?? `${normalizeFsPath(repoRoot)}/.git`,
+      createdAt: Date.now()
+    }),
+    "utf8"
+  );
   mkdirSync(worktreeDir, { recursive: true });
   // git worktree add requires a nonexistent or empty target; remove the placeholder or pass fresh subdir.
   rmSync(worktreeDir, { recursive: true, force: true });
@@ -149,6 +236,9 @@ export function createCompareWorktree(repoRoot, ref, { tmpBase = os.tmpdir() } =
     } catch {}
     try {
       if (existsSync(worktreeDir)) rmSync(worktreeDir, { recursive: true, force: true });
+    } catch {}
+    try {
+      if (existsSync(lockPath)) rmSync(lockPath, { force: true });
     } catch {}
   };
 

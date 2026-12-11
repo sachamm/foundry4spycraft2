@@ -1005,10 +1005,11 @@ async function runCompareMode(opts) {
 
     const comparisons = {};
     let regressions = 0;
+    let invalidChecksums = 0;
 
     console.log(`\nInterleaved A/B Compare: A=${ref}@${worktree.sha.slice(0, 12)} vs B=HEAD (forks=${forks})`);
     console.log(
-      `${"Case".padEnd(36)} ${"A (ms)".padStart(8)} ${"B (ms)".padStart(8)} ${"Delta%".padStart(8)} ${"99% CI".padStart(17)} ${"Floor%".padStart(7)} ${"Verdict".padStart(12)}`
+      `${"Case".padEnd(36)} ${"A (ms)".padStart(8)} ${"B (ms)".padStart(8)} ${"Delta%".padStart(8)} ${"99% CI".padStart(17)} ${"Floor%".padStart(7)} ${"Verdict".padStart(16)}`
     );
 
     for (const [id, row] of acc.entries()) {
@@ -1029,11 +1030,15 @@ async function runCompareMode(opts) {
       const cmp = compareCaseMetrics(caseA, caseB, { mode: "compare" });
       comparisons[id] = { base: caseA, head: caseB, comparison: cmp };
       if (cmp.verdict === "regression") regressions += 1;
+      if (cmp.verdict === "invalid-checksum") invalidChecksums += 1;
 
       const ciText = cmp.bootstrap ? `[${cmp.bootstrap.ciLow.toFixed(3)},${cmp.bootstrap.ciHigh.toFixed(3)}]` : "n/a";
       console.log(
-        `${id.padEnd(36)} ${cmp.medianA.toFixed(3).padStart(8)} ${cmp.medianB.toFixed(3).padStart(8)} ${`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`.padStart(8)} ${ciText.padStart(17)} ${`${cmp.practicalFloorPct.toFixed(1)}%`.padStart(7)} ${cmp.verdict.padStart(12)}`
+        `${id.padEnd(36)} ${cmp.medianA.toFixed(3).padStart(8)} ${cmp.medianB.toFixed(3).padStart(8)} ${`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`.padStart(8)} ${ciText.padStart(17)} ${`${cmp.practicalFloorPct.toFixed(1)}%`.padStart(7)} ${cmp.verdict.padStart(16)}`
       );
+      if (cmp.checksumMismatch) {
+        console.error(`CHECKSUM MISMATCH ${id}: A=${caseA.checksum} vs B=${caseB.checksum}`);
+      }
     }
 
     const outPath = opts.out ?? join(REPO_ROOT, ".bench-results", "compare-latest.json");
@@ -1044,6 +1049,10 @@ async function runCompareMode(opts) {
       "utf8"
     );
 
+    if (invalidChecksums > 0) {
+      console.error(`\nFAILED: ${invalidChecksums} case(s) had mismatched output checksums between base and head.`);
+      process.exitCode = 1;
+    }
     if (regressions > 0) {
       console.error(`\nFAILED: ${regressions} regression(s) exceeded both 99% CI and practical effect floor.`);
       process.exitCode = 1;
@@ -1107,16 +1116,20 @@ async function main() {
       return;
     }
     let regressions = 0;
+    let invalidChecksums = 0;
     for (const [id, headCase] of Object.entries(report.cases)) {
       const baseCase = baseReport.cases?.[id];
       if (!baseCase) continue;
       const cmp = compareCaseMetrics(baseCase, headCase, { mode: "baseline" });
-      if (cmp.verdict === "regression") {
+      if (cmp.verdict === "invalid-checksum") {
+        invalidChecksums += 1;
+        console.error(`BASELINE CHECKSUM MISMATCH ${id}: base=${baseCase.checksum} vs head=${headCase.checksum}`);
+      } else if (cmp.verdict === "regression") {
         regressions += 1;
         console.error(`BASELINE REGRESSION ${id}: +${cmp.pctDelta.toFixed(1)}% (${cmp.absDelta.toFixed(3)} ms)`);
       }
     }
-    if (regressions > 0) process.exitCode = 1;
+    if (regressions > 0 || invalidChecksums > 0) process.exitCode = 1;
   }
 
   const outPath = opts.out ?? join(REPO_ROOT, ".bench-results", opts.quick ? "quick.json" : "latest.json");
