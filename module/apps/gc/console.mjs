@@ -804,6 +804,18 @@ function nextRow(root, focus) {
   return rows[focus.row] ?? rows[focus.row - 1] ?? null;
 }
 
+/**
+ * The pressed step's own button in the first-session list after a redraw: an enabled copy inside the list, the one
+ * in the same place among the copies when there are several (B-506).
+ */
+export function checklistCopy(same, nth = 0) {
+  const usable = same.filter(copy => !copy.disabled);
+  const inList = usable.filter(copy => copy.closest?.(".gc-checklist, .gc-checklist-next"));
+  if (!inList.length) return null;
+  const placed = same[nth];
+  return inList.includes(placed) ? placed : inList[0];
+}
+
 /** Put the kept state back onto a freshly drawn console. */
 export function restoreConsoleState(root, kept) {
   if (!root?.querySelector || !kept) return;
@@ -821,11 +833,11 @@ export function restoreConsoleState(root, kept) {
       : kept.focus.quick
         ? root.querySelector("input[name='quickObjective']")
         : kept.focus.step
-          ? (same.find(copy => copy.closest(".gc-checklist, .gc-checklist-next")) ??
+          ? (checklistCopy(same, kept.focus.nth) ??
             root.querySelector(
-              '.gc-checklist li[aria-current="step"] button, .gc-checklist-next button:not([disabled])'
+              '.gc-checklist li[aria-current="step"] button:not([disabled]), .gc-checklist-next button:not([disabled])'
             ) ??
-            same[0] ??
+            same.find(copy => !copy.disabled) ??
             heading)
           : kept.focus.action
             ? (same[kept.focus.nth ?? 0] ?? same[0] ?? nextRow(root, kept.focus) ?? heading)
