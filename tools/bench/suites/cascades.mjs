@@ -384,12 +384,15 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     return runtime;
   }
 
-  const runCascadeScenario = async (fn, assertions = {}) => {
+  const prepareCascadeContext = async () => {
     const rt = await ensureSystemBooted();
     const worldState = rt.setupCascadeWorld();
     await drainMacroAndMicrotasks();
     rt.resetBag();
+    return { rt, worldState };
+  };
 
+  const runPreparedScenario = async ({ rt, worldState }, fn, assertions = {}) => {
     let calls = 0;
     const prev = globalThis.__sc2TrackComputeAgent;
     globalThis.__sc2TrackComputeAgent = (_opts, phase = "enter") => {
@@ -425,11 +428,14 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     async prepareOnce() {
       await ensureSystemBooted();
     },
-    preparePool(count) {
-      return Array.from({ length: count }, () => ({}));
+    async preparePool(count) {
+      const n = Math.max(1, count | 0);
+      const slot = await prepareCascadeContext();
+      return Array.from({ length: n }, () => slot);
     },
-    async run() {
-      return runCascadeScenario(execFn, bounds);
+    async run(prepared) {
+      const ctx = prepared?.rt ? prepared : await prepareCascadeContext();
+      return runPreparedScenario(ctx, execFn, bounds);
     },
     fingerprint: bag =>
       (bag.computeAgent * 131 +

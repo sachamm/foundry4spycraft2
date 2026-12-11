@@ -15,12 +15,11 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import inspector from "node:inspector";
 import os from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { constants as perfConstants, PerformanceObserver } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import v8 from "node:v8";
 
-import { buildFixtureBundle, loadFixtureBundle, REPO_ROOT, writeFixtureBundle } from "./fixtures.mjs";
 import { buildCiBudgets, evaluateCiGate, loadCiBudgets, saveCiBudgets } from "./lib/ci.mjs";
 import { createCompareWorktree } from "./lib/compare.mjs";
 import { withEngineCallCounter } from "./lib/engine-counter-hook.mjs";
@@ -29,6 +28,11 @@ import { installSheetShim } from "./sheet-shim.mjs";
 import { attributeEngineBreakdown } from "./suites/engine.mjs";
 
 const THIS_FILE = fileURLToPath(import.meta.url);
+const REPO_ROOT = join(dirname(THIS_FILE), "..", "..");
+
+function loadFixtureJson(filePath) {
+  return JSON.parse(readFileSync(filePath, "utf8"));
+}
 const COUNTER_PRELOAD = fileURLToPath(new URL("./lib/register-engine-counter.mjs", import.meta.url));
 const ALL_SUITES = ["engine", "data-models", "sheets-and-templates", "rolls", "cascades"];
 const CI_CASE_IDS = new Set([
@@ -187,7 +191,7 @@ async function runWarmWorker(benchCase, opts) {
   const warmStart = process.hrtime.bigint();
 
   while (!skipWarmup) {
-    const pool = benchCase.preparePool(1);
+    const pool = await benchCase.preparePool(1);
     const res = await execCaseOp(benchCase, pool[0]);
     sink = (sink + benchCase.fingerprint(res)) | 0;
     if (warmupIters === 0) {
@@ -204,7 +208,7 @@ async function runWarmWorker(benchCase, opts) {
   let singleOpMs = 0;
   if (!isCascade) {
     while (batchSize < 512) {
-      const pool = benchCase.preparePool(batchSize);
+      const pool = await benchCase.preparePool(batchSize);
       const t0 = process.hrtime.bigint();
       if (benchCase.async) {
         for (let i = 0; i < batchSize; i++) {
@@ -242,7 +246,7 @@ async function runWarmWorker(benchCase, opts) {
   const samples = [];
 
   for (let b = 0; b < perFork; b++) {
-    const pool = benchCase.preparePool(batchSize);
+    const pool = await benchCase.preparePool(batchSize);
     const t0 = process.hrtime.bigint();
     if (benchCase.async) {
       for (let i = 0; i < batchSize; i++) {
@@ -287,7 +291,7 @@ async function runCountersWorker(benchCase) {
       bounds: benchCase.bounds ?? null
     };
   }
-  const pool = benchCase.preparePool(1);
+  const pool = await benchCase.preparePool(1);
   if (benchCase.suite === "engine") {
     const { result, counters } = withEngineCallCounter(() => benchCase.run(pool[0]));
     return {
@@ -321,7 +325,7 @@ async function measureTotalAllocWithProfiler(benchCase, rounds = 3) {
     const samples = [];
     let sink = 0;
     for (let r = 0; r < rounds; r++) {
-      const pool = benchCase.preparePool(1);
+      const pool = await benchCase.preparePool(1);
       global.gc();
       global.gc();
       await flushEvents();
@@ -352,7 +356,7 @@ async function runAllocWorker(benchCase, opts) {
   const warmStart = process.hrtime.bigint();
   const warmTimes = [];
   while (true) {
-    const pool = benchCase.preparePool(1);
+    const pool = await benchCase.preparePool(1);
     const t0 = process.hrtime.bigint();
     await execCaseOp(benchCase, pool[0]);
     warmTimes.push(Number(process.hrtime.bigint() - t0) / 1e6);
@@ -405,7 +409,7 @@ async function runAllocWorker(benchCase, opts) {
         const emptyDelta = Math.max(0, emptyAfter - emptyBefore);
 
         // Prepare clone pool BEFORE global.gc() so structuredClone neither runs in the window nor pollutes nursery.
-        const pool = benchCase.preparePool(k);
+        const pool = await benchCase.preparePool(k);
         global.gc();
         global.gc();
         await flushEvents();
@@ -474,7 +478,7 @@ async function runAllocWorker(benchCase, opts) {
       let totalGcMs = 0;
 
       while (totalOpMs < targetMs) {
-        const pool = benchCase.preparePool(segSize);
+        const pool = await benchCase.preparePool(segSize);
         await flushEvents();
         gcEvents.length = 0;
         recordingGc = true;
@@ -543,7 +547,7 @@ async function runBreakdownWorker(benchCase) {
   let sink = 0;
   let lastOpMs;
   while (true) {
-    const pool = benchCase.preparePool(1);
+    const pool = await benchCase.preparePool(1);
     const t0 = process.hrtime.bigint();
     const res = await execCaseOp(benchCase, pool[0]);
     lastOpMs = Number(process.hrtime.bigint() - t0) / 1e6;
@@ -568,7 +572,7 @@ async function runBreakdownWorker(benchCase) {
     const wallStart = process.hrtime.bigint();
 
     while (nonIdleSamples < 10000 && Number(process.hrtime.bigint() - wallStart) / 1e6 < 5000) {
-      const pool = benchCase.preparePool(segPoolSize);
+      const pool = await benchCase.preparePool(segPoolSize);
       await inspectorPost(session, "Profiler.start");
       for (let i = 0; i < segPoolSize; i++) {
         const res = await execCaseOp(benchCase, pool[i]);
@@ -615,7 +619,7 @@ async function runProfileWorker(benchCase, opts) {
   let iters = 0;
   let sink = 0;
   while (true) {
-    const pool = benchCase.preparePool(1);
+    const pool = await benchCase.preparePool(1);
     const res = await execCaseOp(benchCase, pool[0]);
     sink = (sink + benchCase.fingerprint(res)) | 0;
     iters += 1;
@@ -623,8 +627,8 @@ async function runProfileWorker(benchCase, opts) {
     if ((iters >= 50 && elapsedMs >= 300) || elapsedMs >= 1500) break;
   }
 
-  const count = benchCase.regime === "cascade" ? 3 : 60;
-  const pool = benchCase.preparePool(count);
+  const count = benchCase.regime === "cascade" ? 1 : 60;
+  const pool = await benchCase.preparePool(count);
 
   const session = new inspector.Session();
   session.connect();
@@ -657,7 +661,7 @@ async function runProfileWorker(benchCase, opts) {
 async function runWorkerMain(opts) {
   const isCounterMode = opts.workerMode === "counters" || opts.suites.includes("cascades");
   const shim = await installSheetShim({ targetRoot: opts.targetRoot });
-  const fixtures = loadFixtureBundle(opts.fixturesFile);
+  const fixtures = loadFixtureJson(opts.fixturesFile);
   const cases = await loadSuiteCases(opts.suites, {
     fixtures,
     targetRoot: opts.targetRoot,
@@ -744,7 +748,7 @@ function spawnWorker({
 
 async function discoverCasesForRun(opts, fixturesFile) {
   const shim = await installSheetShim({ targetRoot: opts.targetRoot });
-  const fixtures = loadFixtureBundle(fixturesFile);
+  const fixtures = loadFixtureJson(fixturesFile);
   let cases = await loadSuiteCases(opts.suites, {
     fixtures,
     targetRoot: opts.targetRoot,
@@ -795,6 +799,7 @@ async function runSingleSuiteReport(opts) {
   const fixturesFile = opts.fixturesFile ?? join(tmpDir, "fixtures.json");
   const createdTempFixtures = !opts.fixturesFile;
   if (createdTempFixtures) {
+    const { buildFixtureBundle, writeFixtureBundle } = await import("./fixtures.mjs");
     writeFixtureBundle(fixturesFile, buildFixtureBundle());
   }
 
@@ -921,6 +926,7 @@ async function runCompareMode(opts) {
   const tmpFxDir = join(os.tmpdir(), `sc2-bench-cmp-fx-${process.pid}`);
   const fixturesFile = join(tmpFxDir, "fixtures.json");
   mkdirSync(tmpFxDir, { recursive: true });
+  const { buildFixtureBundle, writeFixtureBundle } = await import("./fixtures.mjs");
   writeFixtureBundle(fixturesFile, buildFixtureBundle());
 
   const worktree = createCompareWorktree(REPO_ROOT, ref);

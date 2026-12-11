@@ -36,39 +36,50 @@ function buildPreparedActor(raw, { SpycraftActor, models, CollectionCtor }) {
 }
 
 export async function getRollCases({ fixtures, targetRoot, shim }) {
-  const { rollPipeline } = await import(pathToFileURL(join(targetRoot, "module", "rules", "roll-pipeline.mjs")).href);
-  const { breakdownTipRows } = await import(
-    pathToFileURL(join(targetRoot, "module", "rolls", "chat-breakdown.mjs")).href
-  );
-  const models = await import(pathToFileURL(join(targetRoot, "module", "data", "_module.mjs")).href);
-  const { SpycraftActor } = await import(pathToFileURL(join(targetRoot, "module", "documents", "actor.mjs")).href);
-
   const CollectionCtor = shim.FoundryCollection;
   const l20Raw = fixtures["agent-l20-stress"];
   const chatLog = fixtures["chat-log-200"];
 
-  const ensureContributors = async () => {
+  let rollPipelineRef = null;
+  let breakdownTipRowsRef = null;
+  let warmPrepared = false;
+
+  // Defer contributor-bearing imports out of case discovery so startup-contributors runs truly cold.
+  const prepareWorld = async () => {
+    if (!rollPipelineRef) {
+      ({ rollPipeline: rollPipelineRef } = await import(
+        pathToFileURL(join(targetRoot, "module", "rules", "roll-pipeline.mjs")).href
+      ));
+    }
+    if (!breakdownTipRowsRef) {
+      ({ breakdownTipRows: breakdownTipRowsRef } = await import(
+        pathToFileURL(join(targetRoot, "module", "rolls", "chat-breakdown.mjs")).href
+      ));
+    }
+    const models = await import(pathToFileURL(join(targetRoot, "module", "data", "_module.mjs")).href);
+    const { SpycraftActor } = await import(pathToFileURL(join(targetRoot, "module", "documents", "actor.mjs")).href);
     await import(pathToFileURL(join(targetRoot, "module", "apps", "actor-prompts", "index.mjs")).href);
     await import(pathToFileURL(join(targetRoot, "module", "apps", "actor-workflows.mjs")).href);
     await import(pathToFileURL(join(targetRoot, "module", "apps", "roll-contributors.mjs")).href);
-  };
 
-  const prepareWorld = async () => {
-    await ensureContributors();
-    globalThis.game.actors.clear();
-    const l20 = buildPreparedActor(l20Raw, { SpycraftActor, models, CollectionCtor });
-    globalThis.game.actors.set(l20.id, l20);
-    for (const raw of fixtures["combat-actors"]) {
-      if (raw.id === l20.id) continue;
-      const a = buildPreparedActor(raw, { SpycraftActor, models, CollectionCtor });
-      globalThis.game.actors.set(a.id, a);
+    if (!warmPrepared) {
+      globalThis.game.actors.clear();
+      const l20 = buildPreparedActor(l20Raw, { SpycraftActor, models, CollectionCtor });
+      globalThis.game.actors.set(l20.id, l20);
+      for (const raw of fixtures["combat-actors"]) {
+        if (raw.id === l20.id) continue;
+        const a = buildPreparedActor(raw, { SpycraftActor, models, CollectionCtor });
+        globalThis.game.actors.set(a.id, a);
+      }
+      globalThis.game.messages.clear();
+      for (const msg of chatLog) {
+        globalThis.game.messages.set(msg.id, structuredClone(msg));
+      }
+      warmPrepared = true;
     }
-    globalThis.game.messages.clear();
-    for (const msg of chatLog) {
-      globalThis.game.messages.set(msg.id, structuredClone(msg));
-    }
+    const l20 = globalThis.game.actors.get(l20Raw.id);
     const weapon = l20.items.find(i => i.type === "weapon");
-    return { l20, weapon };
+    return { l20, weapon, rollPipeline: rollPipelineRef, breakdownTipRows: breakdownTipRowsRef };
   };
 
   return [
@@ -78,6 +89,9 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
       regime: "cold",
       async: true,
       async run() {
+        const { rollPipeline } = await import(
+          pathToFileURL(join(targetRoot, "module", "rules", "roll-pipeline.mjs")).href
+        );
         await import(pathToFileURL(join(targetRoot, "module", "apps", "roll-contributors.mjs")).href);
         return { count: rollPipeline.ids.length };
       },
@@ -90,9 +104,10 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
       suite: "rolls",
       regime: "warm",
       async prepareOnce() {
-        const { l20, weapon } = await prepareWorld();
+        const { l20, weapon, rollPipeline } = await prepareWorld();
         this.l20 = l20;
         this.weapon = weapon;
+        this.rollPipeline = rollPipeline;
         this.feats = new Set(l20.system.activeFeatNames ?? []);
         this.skillCheck = globalThis.CONFIG.SPYCRAFT.skills.sneak?.checks?.[0] ?? {
           id: "hide",
@@ -126,8 +141,8 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
         }));
       },
       run(ctxPair) {
-        const a = rollPipeline.dialog(ctxPair.skillCtx);
-        const b = rollPipeline.dialog(ctxPair.attackCtx);
+        const a = this.rollPipeline.dialog(ctxPair.skillCtx);
+        const b = this.rollPipeline.dialog(ctxPair.attackCtx);
         return a.length + b.length;
       },
       fingerprint: n => n | 0,
@@ -138,9 +153,10 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
       suite: "rolls",
       regime: "warm",
       async prepareOnce() {
-        const { l20, weapon } = await prepareWorld();
+        const { l20, weapon, rollPipeline } = await prepareWorld();
         this.l20 = l20;
         this.weapon = weapon;
+        this.rollPipeline = rollPipeline;
       },
       preparePool(count) {
         return Array.from({ length: count }, () => ({
@@ -165,8 +181,8 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
         }));
       },
       run(pair) {
-        const p = rollPipeline.modifiers(pair.planCtx);
-        const r = rollPipeline.modifiers(pair.rollCtx);
+        const p = this.rollPipeline.modifiers(pair.planCtx);
+        const r = this.rollPipeline.modifiers(pair.rollCtx);
         return p.rows.length + r.rows.length + p.total + r.total;
       },
       fingerprint: n => n | 0,
@@ -177,8 +193,9 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
       suite: "rolls",
       regime: "warm",
       async prepareOnce() {
-        const { l20 } = await prepareWorld();
+        const { l20, rollPipeline } = await prepareWorld();
         this.l20 = l20;
+        this.rollPipeline = rollPipeline;
         this.entries = chatLog.map(msg => ({
           message: msg,
           check: msg.flags.spycraft2,
@@ -193,7 +210,7 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
       run(entries) {
         let total = 0;
         for (const ctx of entries) {
-          total += rollPipeline.chatControls(ctx).length;
+          total += this.rollPipeline.chatControls(ctx).length;
         }
         return total;
       },
@@ -205,7 +222,8 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
       suite: "rolls",
       regime: "warm",
       async prepareOnce() {
-        await prepareWorld();
+        const { breakdownTipRows } = await prepareWorld();
+        this.breakdownTipRows = breakdownTipRows;
         this.checks = chatLog.map(msg => msg.flags.spycraft2);
       },
       preparePool(count) {
@@ -214,7 +232,7 @@ export async function getRollCases({ fixtures, targetRoot, shim }) {
       run(checks) {
         let rows = 0;
         for (const check of checks) {
-          rows += breakdownTipRows(check)?.length ?? 0;
+          rows += this.breakdownTipRows(check)?.length ?? 0;
         }
         return rows;
       },

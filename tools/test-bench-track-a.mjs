@@ -3,6 +3,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import { join, resolve } from "node:path";
@@ -405,6 +406,68 @@ test("engine/mixed-party-polymorphic executes the entire 5-actor party even when
   assert.equal(results.length, 5);
   assert.equal(results[2].drainedState?.effectiveLevel, 19);
   assert.equal(JSON.parse(mixed.checksum(results)).length, 5);
+});
+
+test("rolls/startup-contributors defers contributor imports until cold run()", () => {
+  const tmpDir = mkdtempSync(join(os.tmpdir(), "sc2-bench-rolls-cold-"));
+  const fxFile = join(tmpDir, "fixtures.json");
+  try {
+    writeFixtureBundle(fxFile, buildFixtureBundle(REPO_ROOT));
+    // Read serialized fixtures via JSON.parse (just like run.mjs --worker) so fixtures.mjs is never loaded in cold mode.
+    const coldProbe = `
+      import { readFileSync } from "node:fs";
+      import { installSheetShim } from "./tools/bench/sheet-shim.mjs";
+      import { getRollCases } from "./tools/bench/suites/rolls.mjs";
+      const shim = await installSheetShim({ foundryAppPath: null });
+      const fixtures = JSON.parse(readFileSync(process.env.SC2_FX, "utf8"));
+      const cases = await getRollCases({ fixtures, targetRoot: process.cwd(), shim });
+      const cold = cases.find(c => c.id === "rolls/startup-contributors");
+      const { rollPipeline } = await import("./module/rules/roll-pipeline.mjs");
+      const before = rollPipeline.ids.length;
+      const res = await cold.run();
+      console.log(JSON.stringify({ before, after: res.count }));
+    `;
+    const raw = execFileSync(process.execPath, ["--input-type=module", "-e", coldProbe], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, SC2_FX: fxFile },
+      encoding: "utf8"
+    }).trim();
+    const parsed = JSON.parse(raw);
+    assert.equal(parsed.before, 0);
+    assert.ok(parsed.after > 300);
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("cascades prepare world setup outside the measured run() window", async () => {
+  const probe = `
+    import { installSheetShim } from "./tools/bench/sheet-shim.mjs";
+    import { buildFixtureBundle } from "./tools/bench/fixtures.mjs";
+    import { getCascadeCases } from "./tools/bench/suites/cascades.mjs";
+    const shim = await installSheetShim({ foundryAppPath: null });
+    const fixtures = buildFixtureBundle();
+    const cases = await getCascadeCases({ fixtures, targetRoot: process.cwd(), shim });
+    const gmLock = cases.find(c => c.id === "cascades/transactions-lock-gm");
+    await gmLock.prepareOnce();
+    const pool = await gmLock.preparePool(1);
+    const t0 = process.hrtime.bigint();
+    const res = await gmLock.run(pool[0]);
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    console.log(JSON.stringify({ ms, computeAgent: res.computeAgent, prepareData: res.prepareData }));
+    process.exit(0);
+  `;
+  const raw = execFileSync(process.execPath, ["--input-type=module", "-e", probe], {
+    cwd: REPO_ROOT,
+    encoding: "utf8"
+  })
+    .trim()
+    .split(/\r?\n/)
+    .pop();
+  const parsed = JSON.parse(raw);
+  assert.equal(parsed.computeAgent, 0);
+  assert.ok(parsed.prepareData <= 1);
+  assert.ok(parsed.ms < 250, `Expected scenario-only transactions-lock-gm < 250ms, got ${parsed.ms}ms`);
 });
 
 test("run.parseArgs parses Track A CLI flags cleanly", () => {
