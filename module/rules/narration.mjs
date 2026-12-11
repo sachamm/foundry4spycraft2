@@ -16,11 +16,85 @@ export const narratedCard = check =>
   !check.restraintEscape;
 
 /**
+ * A secret roll's roller may spend action dice on it (p.61) and mark it done, and sees nothing else. Their spend goes
+ * to the GC's client as a request (applySecretBoosts), so no button, refusal or wait on their side depends on the
+ * hidden result: an opponents' error decision, a hidden miss or a cap is met there, not shown to them.
+ */
+export const SECRET_ROLL_CONTROLS = new Set(["boostControl", "finishControl"]);
+
+/**
+ * The card as its roller may see it: the settled outcome taken away (a critical failure, a confirmation, a hit or
+ * miss), so a dialog built from it (funding choices, say) shows the same whatever the GC has decided.
+ */
+// What the GC decides from a result after it is rolled; a secret roll's roller never sees any of it.
+const HIDDEN_DECISIONS = Object.freeze({
+  criticalFailure: false,
+  criticalSuccess: false,
+  successConfirmed: null,
+  errorConfirmed: false,
+  threatConfirmed: false,
+  attackResolution: null,
+  opposed: null
+});
+
+export function secretPlayerView(message) {
+  const check = message?.flags?.spycraft2 ?? {};
+  return {
+    uuid: message?.uuid,
+    id: message?.id,
+    blind: true,
+    flags: {
+      spycraft2: {
+        ...check,
+        ...HIDDEN_DECISIONS
+      }
+    }
+  };
+}
+
+/** Why the roller cannot ask for a spend on this secret card, judged only on what they can see, or null. */
+export function secretBoostRefusal(actor, message) {
+  const check = message?.flags?.spycraft2;
+  if (!actor?.isOwner || actor.type !== "agent") return loc`You must own the agent spending action dice.`;
+  if (!check || check.actorUuid !== actor.uuid || !message.isAuthor) return loc`Choose a logged roll you made.`;
+  if (check.resolved || check.superseded) return loc`This result is already narrated or replaced.`;
+  if (check.actionDiceAllowed === false) return loc`No action dice can be spent on this roll.`;
+  return null;
+}
+
+/**
+ * The choices a secret spend request may carry: what the boost dialog offers, nothing else. The GC's client makes the
+ * spend, so anything more written on the card by hand is dropped rather than run with the GC's authority.
+ */
+const SECRET_INPUT_KEYS = ["count", "bonusPoolId", "surchargeBonusPoolId", "openingRound", "calculating"];
+export function secretBoostInput(input = {}) {
+  const kept = {};
+  for (const key of SECRET_INPUT_KEYS) {
+    const value = input[key];
+    if (key === "count") kept.count = Math.max(1, Math.floor(Number(value) || 1));
+    else if (typeof value === "string" || typeof value === "boolean") kept[key] = value;
+  }
+  for (const [key, value] of Object.entries(input))
+    if (key.startsWith("surchargePart__") && ["string", "number"].includes(typeof value)) kept[key] = value;
+  return kept;
+}
+
+/** The spends a roller left on their secret card for the GC's client to make, oldest first. */
+export const secretBoostRequests = check =>
+  Object.entries(check?.secretBoostRequests ?? {})
+    .filter(([, request]) => request && typeof request === "object")
+    .map(([id, request]) => ({ id, ...request }))
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+
+/**
  * The roller's done mark records the result it was given for, so a boost or reroll afterwards takes it away by
  * itself: the GC never sees "done" on a result the roller has not looked at.
  */
-export const happyMark = check => rollEvidence(check);
-export const markedHappy = check => typeof check?.happy === "string" && check.happy === rollEvidence(check);
+// The mark is bound to the roll as the roller has it (dice, boosts, total), not to what the GC decides from it: a
+// confirmation or a critical the GC records neither takes the mark away nor, on a secret roll, shows through it.
+const rollerEvidence = check => rollEvidence({ ...check, ...HIDDEN_DECISIONS });
+export const happyMark = check => rollerEvidence(check);
+export const markedHappy = check => typeof check?.happy === "string" && check.happy === rollerEvidence(check);
 
 /**
  * The fields a check had when it was posted (rolls.mjs records them as `postedKeys`). Anything a rule writes on the
@@ -56,6 +130,7 @@ const CARD_STATE_KEYS = new Set([
   "automaticSkillSuccess",
   // The card's own state.
   "postedKeys",
+  "secretBoostRequests",
   "resourceLock",
   "happy",
   "resolved",
