@@ -32,6 +32,23 @@ export function secretBoostRefusal(actor, message) {
   return null;
 }
 
+/**
+ * The choices a secret spend request may carry: what the boost dialog offers, nothing else. The GC's client makes the
+ * spend, so anything more written on the card by hand is dropped rather than run with the GC's authority.
+ */
+const SECRET_INPUT_KEYS = ["count", "bonusPoolId", "surchargeBonusPoolId", "openingRound", "calculating"];
+export function secretBoostInput(input = {}) {
+  const kept = {};
+  for (const key of SECRET_INPUT_KEYS) {
+    const value = input[key];
+    if (key === "count") kept.count = Math.max(1, Math.floor(Number(value) || 1));
+    else if (typeof value === "string" || typeof value === "boolean") kept[key] = value;
+  }
+  for (const [key, value] of Object.entries(input))
+    if (key.startsWith("surchargePart__") && ["string", "number"].includes(typeof value)) kept[key] = value;
+  return kept;
+}
+
 /** The spends a roller left on their secret card for the GC's client to make, oldest first. */
 export const secretBoostRequests = check =>
   Object.entries(check?.secretBoostRequests ?? {})

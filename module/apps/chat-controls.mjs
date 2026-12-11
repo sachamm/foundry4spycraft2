@@ -27,7 +27,7 @@ import {
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { criticalFundingReason } from "../rules/critical-effects.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
 
@@ -741,7 +741,11 @@ export function renderCheckControls(message, html) {
     const note = document.createElement("p");
     note.className = "spycraft2 sc2-secret-boost";
     const dice = waiting.reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
-    note.textContent = loc`The roller asked to spend ${dice} action ${dice === 1 ? "die" : "dice"} on this secret roll. It is made once no error decision is open.`;
+    note.textContent = countNoun(
+      dice,
+      loc`The roller asked to spend 1 action die on this secret roll. It is made once no error decision is open.`,
+      loc`The roller asked to spend ${dice} action dice on this secret roll. It is made once no error decision is open.`
+    );
     (html.querySelector(".message-content") ?? html).append(note);
   }
   const own = actor?.isOwner

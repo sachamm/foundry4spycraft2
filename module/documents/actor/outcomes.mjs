@@ -51,7 +51,13 @@ import {
   checkFlavor,
   rollEvidence
 } from "../../rules/outcomes.mjs";
-import { happyMark, narratedCard, reopenBlocked, secretBoostRefusal } from "../../rules/narration.mjs";
+import {
+  happyMark,
+  narratedCard,
+  reopenBlocked,
+  secretBoostInput,
+  secretBoostRefusal
+} from "../../rules/narration.mjs";
 import { rerollEligibility } from "../../rules/limited-uses.mjs";
 import { betterLuckSettlement, betterLuckNote } from "../../rules/better-luck.mjs";
 import { actionDieBoostPlan, actionDieBoostResult, generousBoostPlan } from "../../rules/action-dice.mjs";
@@ -1482,10 +1488,6 @@ export const ActorOutcomes = Base =>
     }
 
     /**
-     * The roller tells the GC they are happy with this result. The card stays open: action dice can still be spent on
-     * it until the GC narrates the outcome (p.61). Pressed again, it takes the mark back.
-     */
-    /**
      * Leave a spend on the roller's own secret card for the GC's client to make (applySecretBoosts). Nothing is paid
      * here; the dice are spent when it is applied, and a request that cannot be applied costs nothing.
      */
@@ -1496,7 +1498,7 @@ export const ActorOutcomes = Base =>
       if (!Number.isInteger(count) || count < 1) return refuse(loc`Choose at least one action die.`);
       const id = globalThis.foundry?.utils?.randomID?.() ?? `secret-${Date.now()}`,
         request = {
-          input: JSON.parse(JSON.stringify({ ...input, count })),
+          input: secretBoostInput({ ...input, count }),
           userId: game.user?.id ?? "",
           at: Date.now()
         };
@@ -1507,6 +1509,10 @@ export const ActorOutcomes = Base =>
       return { requested: id };
     }
 
+    /**
+     * The roller tells the GC they are happy with this result. The card stays open: action dice can still be spent on
+     * it until the GC narrates the outcome (p.61). Pressed again, it takes the mark back.
+     */
     async markCheckHappy(message, happy = true) {
       const check = message.flags?.spycraft2;
       if (!check || check.actorUuid !== this.uuid || !(message.isAuthor || game.user?.isGM))

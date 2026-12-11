@@ -31,7 +31,11 @@ registerActorPrompts({
       // A boost the roll would refuse (an undecided error, too many dice) is said in the dialog, choices kept. On a
       // secret roll that reason could name the hidden result, so the GC's client judges the spend instead.
       validate: values => {
-        if (secret) return null;
+        // Only what the roller can see is judged here: the dice they hold.
+        if (secret)
+          return !values.bonusPoolId && Number(values.count ?? 1) > (actor.system.actionDice?.value ?? 0)
+            ? loc`Not enough action dice.`
+            : null;
         const now = message.flags?.spycraft2 ?? check,
           count = Number(values.count ?? 1),
           plan = values.bonusPoolId

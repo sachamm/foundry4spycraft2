@@ -6,7 +6,8 @@
  */
 import { isLeadGM } from "../writers.mjs";
 import { errorDecisionPending } from "../rules/outcomes.mjs";
-import { secretBoostRequests } from "../rules/narration.mjs";
+import { secretBoostInput, secretBoostRequests } from "../rules/narration.mjs";
+import { hiddenMissSettled } from "../rules/damage-application.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { loc } from "../i18n.mjs";
 
@@ -29,16 +30,27 @@ export async function applySecretBoosts(message, game = globalThis.game) {
   if (!requests.length) return 0;
   const closed = check.resolved || check.superseded;
   if (!closed && errorDecisionPending(check)) return 0;
-  const actor = globalThis.fromUuidSync?.(check.actorUuid);
+  const actor = globalThis.fromUuidSync?.(check.actorUuid),
+    author = message.author?.id ?? message.user?.id ?? message.author ?? null;
   let made = 0;
   for (const request of requests) {
     running.add(request.id);
     try {
       await message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.secretBoostRequests.${request.id}`)]));
+      // The spend runs with the GC's authority: only the card's own roller, owning its character, on a secret card,
+      // with the dialog's own choices, and under the limits a player's own boost meets (a settled hidden miss, p.61).
+      const user = game.users?.get?.(request.userId),
+        mine =
+          message.blind === true &&
+          !!request.userId &&
+          request.userId === author &&
+          !!user &&
+          actor?.testUserPermission?.(user, "OWNER") === true;
+      if (!mine) continue;
       const current = message.flags?.spycraft2 ?? {};
       const result =
-        actor && !current.resolved && !current.superseded
-          ? await actor.boostCheck(message, { ...request.input, count: Number(request.input?.count) || 1 })
+        !current.resolved && !current.superseded && !hiddenMissSettled(current)
+          ? await actor.boostCheck(message, secretBoostInput(request.input))
           : null;
       if (result) made++;
       else await tellRoller(request.userId, loc`Your secret boost was not made. No action dice were spent.`);
