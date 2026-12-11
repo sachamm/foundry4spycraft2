@@ -154,6 +154,7 @@ const CARD_STATE_KEYS = new Set([
   "happy",
   "closedBy",
   "keptOpen",
+  "reopenRequest",
   "resolved",
   "narrated"
 ]);
@@ -226,6 +227,10 @@ export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisi
  * needed: a card whose actor is gone cannot be narrated in bulk. `marked: false` asks the same of a card whose roller
  * has not marked it (a card closing by itself, module/apps/auto-close.mjs).
  */
+/** The roller asked the GC to open this narrated card again, and the GC has not answered yet. */
+export const reopenAsked = check =>
+  !!check?.reopenRequest && !!check.resolved && !!check.narrated && !check.superseded && !reopenBlocked(check);
+
 export function narrateReady(check, actor, { marked = true } = {}) {
   if (!check || !actor || !narratedCard(check) || check.checkKind !== "skill") return false;
   if (check.resolved || check.superseded) return false;
@@ -280,7 +285,9 @@ export function openRolls(
   for (let index = all.length - 1; index >= 0; index--) {
     const message = all[index];
     const check = message?.flags?.spycraft2;
-    if (!check?.actorUuid || !narratedCard(check) || check.resolved || check.superseded) continue;
+    // A narrated card comes back into the list while its roller's request to reopen it waits.
+    const reopen = reopenAsked(check);
+    if (!check?.actorUuid || !narratedCard(check) || check.superseded || (check.resolved && !reopen)) continue;
     rows.push({
       id: message.id,
       name: message.speaker?.alias ?? message.alias ?? "",
@@ -289,6 +296,7 @@ export function openRolls(
       happy: markedHappy(check),
       waiting: secretBoostRequests(check).length > 0 || spendOrderWaiting(check),
       critical: criticalAsked(check),
+      reopen,
       ready: narrateReady(check, actorOf(check.actorUuid))
     });
     if (rows.length >= limit) break;
