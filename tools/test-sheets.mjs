@@ -32,7 +32,7 @@ globalThis.foundry = {
 };
 Math.clamp ??= (n, low, high) => Math.max(low, Math.min(high, n));
 const { SpycraftAgentSheet } = await import("../module/sheets/actor-sheet.mjs");
-const { SpycraftItemSheet } = await import("../module/sheets/item-sheet.mjs");
+const { SpycraftItemSheet, possessionSourceOptions } = await import("../module/sheets/item-sheet.mjs");
 const { SpycraftBrowser } = await import("../module/apps/browser.mjs");
 
 test("a new proficiency tick cannot displace an earlier pick, including two unsaved ticks", () => {
@@ -607,4 +607,19 @@ test("a triggered readied attack stays bright only during its unspent interrupte
   } finally {
     globalThis.game = before;
   }
+});
+
+test("an agent's item offers a feat's Possession source only with that feat, or when already chosen (NP1-03)", () => {
+  const all = { "": "none", wealth: "w", gcGrant: "g", favoredGear: "f", bugBasics: "b", superiorDocumentation: "s" };
+  const agent = feats => ({ type: "agent", system: { activeFeatNames: feats } });
+  const item = (actor, possessionSource = "") => ({ actor, system: { possessionSource } });
+  assert.deepEqual(Object.keys(possessionSourceOptions(item(agent([])), all)), ["", "wealth", "gcGrant"]);
+  assert.deepEqual(Object.keys(possessionSourceOptions(item(agent(["Bug Basics"])), all)), [
+    "",
+    "wealth",
+    "gcGrant",
+    "bugBasics"
+  ]);
+  assert.ok("favoredGear" in possessionSourceOptions(item(agent([]), "favoredGear"), all));
+  assert.deepEqual(possessionSourceOptions(item(null), all), all);
 });
