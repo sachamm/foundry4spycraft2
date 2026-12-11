@@ -17,6 +17,7 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { automaticSkillSuccessSources, cunningPlanCheck, manualAdjustmentSource } from "../rules/class-checks.mjs";
 import { rerollEligibility } from "../rules/limited-uses.mjs";
 import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
+import { markedHappy, narratedCard, reopenBlocked } from "../rules/narration.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { criticalFundingReason } from "../rules/critical-effects.mjs";
@@ -443,6 +444,21 @@ core("finishControl", 9180, ctx => {
     coverReviewOpen(ctx.check)
   )
     return null;
+  if (narratedCard(ctx.check) && !ctx.user?.isGM) {
+    const happy = markedHappy(ctx.check);
+    return [
+      {
+        label: happy ? loc`Not done yet` : loc`Done with this roll`,
+        labelKey: happy ? "SPYCRAFT.RollControl.notHappy" : "SPYCRAFT.RollControl.happy",
+        run: () => ctx.actor.markCheckHappy(ctx.message, !happy),
+        placement: "card",
+        emphasis: "quiet",
+        hint: happy
+          ? loc`Take back the mark: the GC sees this roll as still in play`
+          : loc`Tell the GC this result can be narrated; you can still spend action dice until they do`
+      }
+    ];
+  }
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
   // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.
@@ -469,7 +485,10 @@ core("finishControl", 9180, ctx => {
       if (unapplied && !settledDamage(ctx.check)) {
         if (!(await confirmUnappliedFinish())) return null;
       }
-      const finished = await ctx.actor.finishCheck(ctx.message);
+      // Only the GC's Narrate marks the card narrated (and so reopenable); other closing paths leave it unmarked.
+      const finished = await ctx.actor.finishCheck(ctx.message, {
+        narrate: narratedCard(ctx.check) && !!ctx.user?.isGM
+      });
       // The damage step was given up on purpose: once the card is closed it no longer offers it. A refused Finish
       // leaves the step where it was.
       if (hitWaiting && finished)
@@ -494,7 +513,42 @@ core("finishControl", 9180, ctx => {
         hint: loc`Confirm whether the save passed, then close this card`
       }
     ];
+  if (narratedCard(ctx.check))
+    return [
+      {
+        ...control,
+        label: loc`Narrate`,
+        labelKey: "SPYCRAFT.RollControl.narrate",
+        // Once the roller is done, narrating is the card's next step, unless another step still leads the row (rolling
+        // damage, activating a critical): see `cardStepControls`.
+        ...(markedHappy(ctx.check) ? { leadsWhenFree: true } : {}),
+        hint: markedHappy(ctx.check)
+          ? loc`The roller is done: describe the outcome and close the card; no more action dice can be spent on it`
+          : loc`Describe the outcome and close the card; no more action dice can be spent on it`
+      }
+    ];
   return [{ ...control, hint: loc`Close this card: its result stands and no further step is offered` }];
+});
+
+// The GC opens a narrated roll again, so dice can still be spent on it, while nothing has been settled from it.
+// Other cards that refer to this one are searched only when Reopen is pressed (`reopenCheck`), not on every render.
+core("reopenControl", 9190, ctx => {
+  if (!ctx.user?.isGM || !resolved(ctx) || reopenBlocked(ctx.check)) return null;
+  if (
+    ctx.check.checkKind === "attack" &&
+    Math.max(damageHitCount(ctx.actor, ctx.message) ?? 0, damageCardsOf(ctx.message)) > 0
+  )
+    return null;
+  return [
+    {
+      label: loc`Reopen`,
+      labelKey: "SPYCRAFT.RollControl.reopenControl",
+      run: () => ctx.actor.reopenCheck(ctx.message),
+      placement: "card",
+      emphasis: "quiet",
+      hint: loc`Open this roll again so action dice can be spent on it`
+    }
+  ];
 });
 
 /* ---- The chat hook ---- */
@@ -586,6 +640,10 @@ export function cardStepControls(controls, check = {}) {
   );
   if (result.length === 1 && result[0].id === "finishControl" && !result[0].disabled)
     return [{ ...result[0], emphasis: "primary" }];
+  // A step that leads only when nothing else does (Narrate, once the roller is done): one primary per row.
+  const free = result.findIndex(control => control.leadsWhenFree && !control.disabled);
+  if (free >= 0 && !result.some(control => control.emphasis === "primary" && !control.disabled && !declined(control)))
+    result[free] = { ...result[free], emphasis: "primary" };
   if (
     !result.some(control => control.emphasis === "primary" && !control.disabled && !declined(control)) &&
     Object.keys(check.gcDeclinedSteps ?? {}).length
