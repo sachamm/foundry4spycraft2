@@ -3164,6 +3164,67 @@ test("rest wears off a special NPC's stress and subdual damage", async () => {
   assert.match(posted.at(-1).content, /subdual damage 14 → 0/);
 });
 
+test("a player resolves against a seen target whose Defense is hidden in one press, with no dialog", async () => {
+  reset();
+  const before = { user: game.user, settings: game.settings };
+  const attacker = character("Shooter", { activeFeatNames: [] });
+  const guard = character("HiddenGuard", { defense: { total: 15 } }, { type: "npc", isOwner: false, visible: true });
+  const attack = card("hidden-defense", {
+    actorUuid: attacker.uuid,
+    checkKind: "attack",
+    rawTotal: 18,
+    effectiveTotal: 18,
+    attackContext: { targetActorUuid: guard.uuid }
+  });
+  game.user = { id: "player", isGM: false, targets: [] };
+  game.settings = { get: (_scope, key) => (key === "showDefenseToPlayers" ? false : true) };
+  try {
+    const resolve = rollPipeline
+      .chatControls({
+        message: attack,
+        check: attack.flags.spycraft2,
+        actor: attacker,
+        user: game.user,
+        checkKind: "attack"
+      })
+      .filter(c => c.id === "attackResolutionControl");
+    assert.deepEqual(
+      resolve.map(c => [c.label, c.emphasis]),
+      [
+        ["Resolve against HiddenGuard", "primary"],
+        ["Cover, other target or Defense…", undefined]
+      ]
+    );
+    await resolve[0].run();
+    const settled = attack.flags.spycraft2.attackResolution;
+    assert.equal(settled.targetUuid, guard.uuid);
+    assert.equal(settled.hit, true);
+    assert.equal(settled.defenseHidden, true, "the figure stays off the public card");
+    // Another player's agent answers with its own Defense check first: no one-press Resolve against it.
+    const ally = character("HiddenAlly", { defense: { total: 14 } }, { isOwner: false, visible: true });
+    const onAlly = card("hidden-agent", {
+      actorUuid: attacker.uuid,
+      checkKind: "attack",
+      rawTotal: 18,
+      effectiveTotal: 18,
+      attackContext: { targetActorUuid: ally.uuid }
+    });
+    const allyLabels = rollPipeline
+      .chatControls({
+        message: onAlly,
+        check: onAlly.flags.spycraft2,
+        actor: attacker,
+        user: game.user,
+        checkKind: "attack"
+      })
+      .filter(c => c.id === "attackResolutionControl")
+      .map(c => c.label);
+    assert.ok(!allyLabels.includes("Resolve against HiddenAlly"));
+  } finally {
+    Object.assign(game, before);
+  }
+});
+
 test("a recorded target gives one-click Resolve and Apply buttons, and several targets take the damage together", async () => {
   reset();
   const { distinctLabels } = await import("../module/apps/damage-application.mjs");
@@ -3410,6 +3471,52 @@ test("resolving never targets the attacker, uses the one targeted token without 
   assert.match(save[1], /save, DC 12/);
 });
 
+test("an attack waiting for this agent's Defense stays listed for the sheet until it is answered (NP2-06)", async () => {
+  reset();
+  const { waitingDefenseChecks } = await import("../module/apps/target-response.mjs");
+  const guard = character("Waiting Guard", { activeFeatNames: [] }, { type: "npc", isOwner: false });
+  const mine = character("Waiting Latch", { defense: { total: 12 } });
+  const player = { isGM: false };
+  const attack = card("wait1", {
+    actorUuid: guard.uuid,
+    checkKind: "attack",
+    rawTotal: 19,
+    effectiveTotal: 19,
+    attackContext: { targetActorUuid: mine.uuid }
+  });
+  attack.speaker = { alias: "Security Guard" };
+  attack.timestamp = Date.now();
+  const other = card("wait2", { checkKind: "skill", actorUuid: guard.uuid });
+  const list = () => waitingDefenseChecks(mine, { user: player, messages: [other, attack] });
+  assert.deepEqual(
+    list().map(({ messageId, attacker }) => [messageId, attacker]),
+    [["wait1", "Security Guard"]]
+  );
+  assert.equal(typeof list()[0].run, "function");
+  assert.deepEqual(waitingDefenseChecks(mine, { user: { isGM: true }, messages: [attack] }), [], "not for the GC");
+  attack.flags.spycraft2.incomingDefense = { targetUuid: mine.uuid, total: 14 };
+  assert.deepEqual(list(), [], "gone once the Defense is sent");
+  delete attack.flags.spycraft2.incomingDefense;
+  // However much chat follows, an open attack stays listed.
+  const chatter = Array.from({ length: 40 }, (_, i) =>
+    Object.assign(card(`chat${i}`, { checkKind: "skill" }), { timestamp: Date.now() })
+  );
+  assert.equal(waitingDefenseChecks(mine, { user: player, messages: [attack, ...chatter] }).length, 1);
+  // A blind attack, or one whispered to others, stays secret.
+  attack.blind = true;
+  assert.deepEqual(list(), [], "a blind attack is not shown");
+  attack.blind = false;
+  attack.whisper = ["gc"];
+  assert.deepEqual(list(), [], "a whispered attack is not shown");
+  attack.whisper = [];
+  // Outside a fight, an attack from over an hour ago no longer counts as waiting.
+  attack.timestamp = Date.now() - 2 * 60 * 60 * 1000;
+  assert.deepEqual(list(), [], "an old unanswered attack is not shown");
+  attack.timestamp = Date.now();
+  attack.flags.spycraft2.attackResolution = { hit: true };
+  assert.deepEqual(list(), [], "gone once the attack is settled");
+});
+
 test("the player whose agent is attacked gets Defense buttons on the attack card and Apply on its damage card", async () => {
   reset();
   const { targetResponseControls } = await import("../module/apps/target-response.mjs");
@@ -3496,6 +3603,33 @@ test("a Defense report without a GC is spoken publicly by the defender", async (
     assert.match(posted.at(-1).content, /Defense 17/);
   } finally {
     Object.assign(game, before);
+  }
+});
+
+test("a Defense sent from the card opens no result window: the card line and a notice give the figure", async () => {
+  reset();
+  const { reportIncomingDefense } = await import("../module/apps/target-response.mjs");
+  const before = { user: game.user, users: game.users, info: ui.notifications.info };
+  const notices = [],
+    sent = [];
+  ui.notifications.info = text => (notices.push(text), null);
+  game.user = { id: "player", isGM: false, can: () => true };
+  game.users = Object.assign([], {
+    activeGM: { query: async (_name, payload) => (sent.push(payload), { value: true }) }
+  });
+  try {
+    const defender = character("Defender", {});
+    const plan = await reportIncomingDefense(card("sent-defense", {}), defender, {
+      total: 16,
+      verdict: " · attack 5: miss",
+      cover: { grade: 0 }
+    });
+    assert.equal(sent[0].data.key, "incomingDefense");
+    assert.equal(plan.cardStatus, "Defense 16 sent to this card · attack 5: miss.");
+    assert.equal(notices.at(-1), "Defense 16 sent to the attack card · attack 5: miss.");
+  } finally {
+    Object.assign(game, { user: before.user, users: before.users });
+    ui.notifications.info = before.info;
   }
 });
 

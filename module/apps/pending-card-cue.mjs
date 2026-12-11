@@ -103,11 +103,17 @@ export function installPendingCardCue({ primaryStep } = {}) {
   Hooks.on("createChatMessage", message => fresh.add(message.id));
   Hooks.on("updateChatMessage", message => fresh.add(message.id));
   // A damage save's card and its sheet tile tell one story: the open sheet is redrawn when the card changes.
+  // So does an attack card and its target's standing "Check Defense" line on the Play tab.
   const redrawSaveSheet = message => {
     const check = message?.flags?.spycraft2;
-    if (!check?.damageSave || !check.actorUuid) return;
+    const uuid = check?.damageSave
+      ? check.actorUuid
+      : check?.checkKind === "attack"
+        ? check.attackContext?.targetActorUuid
+        : null;
+    if (!uuid) return;
     try {
-      const sheet = globalThis.fromUuidSync?.(check.actorUuid)?.sheet;
+      const sheet = globalThis.fromUuidSync?.(uuid)?.sheet;
       if (sheet?.rendered) sheet.render();
     } catch {
       // A character that is gone has no sheet to redraw.
@@ -115,6 +121,7 @@ export function installPendingCardCue({ primaryStep } = {}) {
   };
   Hooks.on("createChatMessage", redrawSaveSheet);
   Hooks.on("updateChatMessage", redrawSaveSheet);
+  Hooks.on("deleteChatMessage", redrawSaveSheet);
   // After the system's own hooks have added the card's buttons.
   Hooks.on("renderChatMessageHTML", (message, html) =>
     setTimeout(() => {
