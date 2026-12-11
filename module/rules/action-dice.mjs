@@ -364,8 +364,22 @@ export const spendOrderLimit = check => {
 };
 
 /** The order is still to be applied: set on an open roll, and neither applied nor taken back. */
-export const spendOrderOpen = check =>
-  spendOrderLimit(check) > 0 && !check.spendOrderState && !check.resolved && !check.superseded;
+export const spendOrderOpen = (check, now = Date.now()) =>
+  spendOrderLimit(check) > 0 &&
+  (!check.spendOrderState || spendOrderStale(check.spendOrderState, now)) &&
+  !check.resolved &&
+  !check.superseded;
+
+/**
+ * A GC's client claims the order while it applies it. A claim left behind (that client closed part way) lapses after
+ * two minutes, so the order is never stuck: it can then be applied again or taken back.
+ */
+export const SPEND_ORDER_CLAIM_MS = 120000;
+const spendOrderStale = (state, now) => !!state?.applying && !(Number(state.at) > now - SPEND_ORDER_CLAIM_MS);
+
+/** The order is being applied right now by a GC's client. */
+export const spendOrderApplying = (check, now = Date.now()) =>
+  !!check?.spendOrderState?.applying && !spendOrderStale(check.spendOrderState, now);
 
 /**
  * The next step of an order against `dc`: "spend" one more die, or "stop" with why. The order stops when the total

@@ -4,7 +4,7 @@
  * boost, so every die rolls, explodes and is paid exactly as a pressed boost would be. Nothing is held while the order
  * waits, and the roller can take it back until it is applied.
  */
-import { spendOrderLimit, spendOrderOpen, spendOrderStep } from "../rules/action-dice.mjs";
+import { spendOrderApplying, spendOrderLimit, spendOrderOpen, spendOrderStep } from "../rules/action-dice.mjs";
 import { errorDecisionOpen } from "../rules/narration.mjs";
 import { refuse } from "../error-notices.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -114,7 +114,9 @@ const applying = new Set();
 /** The roller takes their order back before the GC applies it. */
 export async function withdrawSpendOrder(message) {
   const check = message?.flags?.spycraft2;
-  if (!message?.isAuthor || !spendOrderOpen(check)) return refuse(loc`This roll has no spend order of yours waiting.`);
+  // Also while the GC is applying it: the dice already rolled stand, and no more are spent.
+  if (!message?.isAuthor || !(spendOrderOpen(check) || spendOrderApplying(check)))
+    return refuse(loc`This roll has no spend order of yours waiting.`);
   await message.update({ "flags.spycraft2.spendOrderState": { cancelled: true, at: Date.now() } });
   return true;
 }

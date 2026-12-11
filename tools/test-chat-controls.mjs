@@ -1524,6 +1524,15 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     const first = applySpendOrder(slowCard, slow, { dc: 8 });
     await new Promise(resolve => setTimeout(resolve, 0));
     assert.equal(await applySpendOrder(slowCard, slow, { dc: 8 }), false);
+    // The roller can still take it back while it is applied: the die already rolling stands, no more are spent.
+    game.user = { id: "player", isGM: false };
+    assert.ok(labels(slowCard).includes("card:Take back spend order"));
+    game.user = { id: "gc", isGM: true };
+    assert.ok(!labels(slowCard).some(label => /Apply spend order/.test(label)));
+    // A claim left behind by a client that closed lapses, so the order is never stuck.
+    const { spendOrderOpen, SPEND_ORDER_CLAIM_MS } = await import("../module/rules/action-dice.mjs");
+    assert.equal(spendOrderOpen(slowCard.flags.spycraft2), false);
+    assert.equal(spendOrderOpen(slowCard.flags.spycraft2, Date.now() + SPEND_ORDER_CLAIM_MS + 1), true);
     release();
     assert.deepEqual(await first, { spent: 1, reason: "reached" });
     // A player cannot apply one, and takes back only an order still waiting.

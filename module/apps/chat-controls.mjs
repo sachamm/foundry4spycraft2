@@ -26,7 +26,7 @@ import {
   errorDecisionOpen
 } from "../rules/narration.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
-import { actionDieBoostPlan, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
+import { actionDieBoostPlan, spendOrderApplying, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
 import { applySpendOrder, withdrawSpendOrder } from "./spend-order.mjs";
 import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { countNoun, loc } from "../i18n.mjs";
@@ -281,7 +281,10 @@ core("secretErrorDeclineControl", 9129, ctx => {
 core("spendOrderControl", 9132, ctx => {
   const { message, check, actor } = ctx;
   const user = ctx.user ?? globalThis.game?.user;
-  if (check.checkKind !== "skill" || !spendOrderOpen(check) || actor?.type !== "agent") return null;
+  if (check.checkKind !== "skill" || actor?.type !== "agent") return null;
+  const open = spendOrderOpen(check);
+  // While the GC applies it the roller can still take it back; the GC's own button waits for that run to end.
+  if (!open && !(spendOrderApplying(check) && !user?.isGM && !check.resolved && !check.superseded)) return null;
   const limit = spendOrderLimit(check);
   if (user?.isGM)
     return [

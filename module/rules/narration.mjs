@@ -1,10 +1,10 @@
 import { checkCandidates, errorDecisionPending, rollEvidence } from "./outcomes.mjs";
 import { loc } from "../i18n.mjs";
 import { automaticSkillSuccessSources } from "./class-checks.mjs";
-import { spendOrderOpen } from "./action-dice.mjs";
+import { spendOrderApplying, spendOrderOpen } from "./action-dice.mjs";
 
 /** A standing spend order not yet settled: still waiting for the DC, or being applied by the GC now. */
-const spendOrderWaiting = check => spendOrderOpen(check) || !!check?.spendOrderState?.applying;
+const spendOrderWaiting = check => spendOrderOpen(check) || spendOrderApplying(check);
 
 /**
  * A plain skill check or attack stays open until the GC narrates its outcome (p.61: action dice can be spent on it
