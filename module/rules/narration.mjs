@@ -79,7 +79,9 @@ export const usedElsewhere = (message, messages = globalThis.game?.messages ?? [
   for (const other of list) {
     if (other === message || (other.id && other.id === message.id)) continue;
     const flags = other.flags?.spycraft2;
-    if (!flags) continue;
+    // A card this one replaced names it only as its replacement (superseded, bonusTransferredTo): nothing depends on
+    // that, and a replaced card settles nothing further.
+    if (!flags || flags.superseded) continue;
     const text = JSON.stringify(flags);
     if (ids.some(id => text.includes(id))) return true;
   }

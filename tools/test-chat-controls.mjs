@@ -1206,6 +1206,14 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   ]);
   assert.equal(usedElsewhere({ id: "msg", uuid: "ChatMessage.msg" }, others), true);
   assert.equal(usedElsewhere({ id: "lone", uuid: "ChatMessage.lone" }, others), false);
+  // The card a reroll replaced names its replacement; that is no use of the replacement's result.
+  const replaced = new Map([
+    [
+      "old",
+      { id: "old", flags: { spycraft2: { superseded: "ChatMessage.new", bonusTransferredTo: "ChatMessage.new" } } }
+    ]
+  ]);
+  assert.equal(usedElsewhere({ id: "new", uuid: "ChatMessage.new" }, replaced), false);
   // A result no die can change keeps the roller's Finish, and is not reopened.
   assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
   assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
