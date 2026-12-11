@@ -241,6 +241,17 @@ export function declaredTarget(check) {
   return target;
 }
 
+/** The attack's declared non-agent target when this viewer can see it but not read its Defense, otherwise null. */
+function hiddenDeclaredTarget(check) {
+  const uuid = check.attackContext?.targetActorUuid;
+  const actor = uuid && uuid !== check.actorUuid ? fromUuidSync(uuid) : null;
+  // An agent target answers with its own Defense check first (and may report it), so only an NPC or a thing is settled
+  // this way.
+  return actor && actor.type !== "agent" && TARGET_TYPES.includes(actor.type) && canSee(actor) && !readableTarget(actor)
+    ? actor
+    : null;
+}
+
 /** { actor, defense } for a target whose Defense this viewer may read from its sheet, otherwise null. */
 function readableTarget(actor) {
   if (!actor || !TARGET_TYPES.includes(actor.type) || !canSee(actor)) return null;
@@ -1286,6 +1297,7 @@ rollPipeline.register({
     else if (!check.resolved && !check.gcPostHitDefense && check.attackContext?.fireAction?.action !== "strafe") {
       // A target recorded with the attack: one click settles it against that target's listed Defense.
       const known = !check.attackResolution ? declaredTarget(check) : null;
+      const hidden = !check.attackResolution && !known ? hiddenDeclaredTarget(check) : null;
       const reported = check.incomingDefense;
       if (known && reported?.targetUuid === known.actor.uuid && Number.isSafeInteger(reported.total)) {
         // The target's player checked Defense against this attack, cover included: that is what it is resolved against.
@@ -1352,6 +1364,16 @@ rollPipeline.register({
           playerFirstActor: known.actor.type === "agent" ? known.actor.uuid : null,
           run: () => resolveAttack(message, { targetUuid: known.actor.uuid, defense: "" })
         });
+      } else if (hidden) {
+        // A target this player sees but whose Defense the GC keeps hidden: one press settles it against that Defense
+        // and the cover the map shows, without a dialog that only repeats them (council XP1-23).
+        controls.push({
+          label: loc`Resolve against ${tokenName(hidden)}`,
+          hint: loc`Resolve this attack against ${tokenName(hidden)}'s Defense and the cover the map shows`,
+          placement: "card",
+          emphasis: "primary",
+          run: () => resolveAttack(message, { targetUuid: hidden.uuid, defense: "" })
+        });
       }
       // An action die (or another boost) has lifted a recorded miss past the same Defense: that is now a hit, and
       // settling it again is the card's next step rather than a quiet correction.
@@ -1393,19 +1415,19 @@ rollPipeline.register({
         controls.push({
           label: check.attackResolution
             ? loc`Correct the result…`
-            : known
+            : known || hidden
               ? loc`Cover, other target or Defense…`
               : loc`Resolve against Defense`,
           ...(check.attackResolution
             ? { hint: loc`Settle this attack again, with other cover, another target or a Defense you enter` }
-            : known
+            : known || hidden
               ? { hint: loc`Resolve this attack with cover, against another target, or against a Defense you enter` }
               : { hint: loc`Spend action dice on the attack before you resolve: after a miss no more can be added.` }),
           placement: "card",
           // Resolving again is a correction, not the next step: it stays available but quiet.
-          ...(check.attackResolution ? { emphasis: "quiet" } : known ? {} : { emphasis: "primary" }),
+          ...(check.attackResolution ? { emphasis: "quiet" } : known || hidden ? {} : { emphasis: "primary" }),
           // With no target on the card, the first press settles against the one targeted token, if there is one.
-          run: () => resolveAttack(message, check.attackResolution || known ? { ask: true } : {})
+          run: () => resolveAttack(message, check.attackResolution || known || hidden ? { ask: true } : {})
         });
     }
     const resolution = check.attackResolution,

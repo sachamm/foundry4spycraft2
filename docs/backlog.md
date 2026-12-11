@@ -52,9 +52,6 @@ servers, fixed in PRs 366 to 376 under [#365](https://github.com/sachamm/foundry
 Round means: 9.0, 9.2, 9.3, 9.2, 9.3, 9.2, 9.2, 9.3, 9.3, 9.3. Round 10 by seat: 9.0, 9.5, 9.3, 9.4, 9.3.
 Each seat's round 10 report lists every earlier finding with its status; the reports are in the project
 files under `reviews/council-10-2026-12-10/round-N/`. The round 10 fixes (PR 376) have not been seen live.
-The rows below group what is still open, most valuable first. Source ids are the seats' own. Row B-494 (three
-owner rulings) is done: Sacha ruled on 2026-12-10 and the three choices were built.
+Row B-494 (three owner rulings) is done: Sacha ruled on 2026-12-10 and the three choices were built.
 
-| ID | Item | Notes |
-| --- | --- | --- |
-| B-496 | Resolve in fewer presses | Resolve in one press when target and cover are known, and drop the separate Defense result window (XP1-23, XP1-24, UX2-02, UX2-07, XG2-05, XG3-11); a GC toast when a Defense comes back; a standing "Check Defense" line for the player until answered (NP2-06). |
+All rows are done (the last, B-496 to B-503, in December 2026 PRs referencing #365; XG3-07 was dropped because an attack's error needs a miss, p.329). Nothing from this council is open.
