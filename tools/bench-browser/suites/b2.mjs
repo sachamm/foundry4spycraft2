@@ -1,0 +1,909 @@
+/**
+ * Mode B2 (Automated Local Foundry v14) Benchmark Suite — Scenarios 1–5.
+ * Uses headless Chromium with core.noCanvas = true, Socket.IO v4 packet inspection,
+ * lastPaintedTs - startTs settle barriers, and local-only spycraft2-bench-probe telemetry.
+ */
+import { createHash } from "node:crypto";
+import { chromium } from "@playwright/test";
+
+import { summarizeSamples } from "../../bench/lib/stats.mjs";
+import {
+  createFoundryClientContext,
+  DEFAULT_WORLD_ID,
+  ensureFoundryLicense,
+  joinWorldAsUser,
+  launchChromiumForFoundry,
+  restoreWorldSnapshot,
+  stageBenchProbe,
+  stageSystem,
+  startFoundryServer
+} from "../foundry-harness.mjs";
+import {
+  afterPaintInPage,
+  diffCdpMetrics,
+  parseTraceResults,
+  resolveBoxCenter,
+  runWithTrace,
+  TRACE_CATEGORIES_B1,
+  trustedClick,
+  trustedType
+} from "../metrics.mjs";
+import { attachSocketInspector, waitForSettle } from "../socket-inspector.mjs";
+
+const hashText = text => createHash("sha256").update(String(text)).digest("hex").slice(0, 24);
+const medianOf = values => (values.length ? summarizeSamples(values).median : 0);
+
+function summarizeTimingList(values) {
+  return summarizeSamples(values.length ? values : [0]);
+}
+
+async function readProbeSnapshot(page) {
+  return page.evaluate(() => globalThis.__SC2_BENCH__?.getStats?.() ?? null);
+}
+
+async function resetProbeCounters(page) {
+  await page.evaluate(() => globalThis.__SC2_BENCH__?.resetStats?.());
+}
+
+async function browserNow(page) {
+  return page.evaluate(() => performance.now());
+}
+
+/**
+ * Scenario 1: World Load & ChatLog Hydration (cold context, cache disabled, 2x2 matrix:
+ * dev vs bundle x 0ms vs 80ms HTTP RTT + scroll-up renderBatch).
+ */
+export async function runWorldLoadScenario({
+  repoRoot,
+  foundryAppPath,
+  dataDir,
+  worldId = DEFAULT_WORLD_ID,
+  bundleFilter = null,
+  latencyFilter = null,
+  throttle = 1,
+  trace = false
+}) {
+  const modes = bundleFilter ? [bundleFilter] : ["dev", "bundle"];
+  const latencies = latencyFilter !== null ? [latencyFilter] : [0, 80];
+
+  const matrix = {};
+  const allLoadTimes = [];
+  const allScrollTimes = [];
+  let representativeTrace = null;
+  let chromiumVersion = null;
+
+  for (const mode of modes) {
+    await stageSystem({ repoRoot, dataDir, mode });
+    await stageBenchProbe({ repoRoot, dataDir });
+
+    for (const latencyMs of latencies) {
+      await restoreWorldSnapshot(dataDir, worldId);
+      const server = await startFoundryServer({ foundryAppPath, dataDir, worldId });
+      const browser = await launchChromiumForFoundry(chromium, { headed: false, gpu: false });
+      chromiumVersion ??= browser.version();
+      const key = `${mode}-${latencyMs}ms`;
+
+      try {
+        const { context, page, cdp } = await createFoundryClientContext(browser, {
+          baseUrl: server.url,
+          noCanvas: true,
+          disableCache: true,
+          latencyMs
+        });
+        await cdp.setCpuThrottling(throttle);
+        const inspector = await attachSocketInspector(cdp.cdp, page);
+
+        // Track HTTP resource load counts & bytes strictly for /game navigation.
+        const httpMetrics = { requests: 0, encodedBytes: 0 };
+        cdp.cdp.on("Network.loadingFinished", ev => {
+          httpMetrics.requests += 1;
+          httpMetrics.encodedBytes += ev.encodedDataLength ?? 0;
+        });
+
+        await cdp.collectGarbage();
+        const beforeCdp = await cdp.snapshotMetrics({ gc: false });
+
+        if (trace && !representativeTrace && mode === modes[0] && latencyMs === latencies[0]) {
+          representativeTrace = parseTraceResults(
+            await runWithTrace(cdp, TRACE_CATEGORIES_B1, async () => {
+              await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
+            })
+          );
+        } else {
+          await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
+        }
+
+        const settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 30000 });
+        const afterCdp = await cdp.snapshotMetrics({ gc: true });
+        const probe = await readProbeSnapshot(page);
+
+        const navTiming = await page.evaluate(() => {
+          const nav = performance.getEntriesByType("navigation")[0];
+          const chatItems = document.querySelectorAll("#chat-log li.chat-message, .chat-log li.chat-message").length;
+          return {
+            domContentLoadedMs: nav?.domContentLoadedEventEnd ?? 0,
+            loadEventEndMs: nav?.loadEventEnd ?? 0,
+            renderedChatCards: chatItems,
+            totalChatMessages: globalThis.game?.messages?.size ?? 0
+          };
+        });
+
+        // ChatLog scroll-up renderBatch measurement for older persisted cards.
+        inspector.reset();
+        await resetProbeCounters(page);
+        const scrollStartTs = await browserNow(page);
+        await page.evaluate(async () => {
+          const chatLog = globalThis.ui?.chat;
+          const ol = document.querySelector("#chat-log, .chat-log");
+          if (ol) {
+            ol.scrollTop = 0;
+            ol.dispatchEvent(new Event("scroll", { bubbles: true }));
+          }
+          if (typeof chatLog?.renderBatch === "function") {
+            await chatLog.renderBatch(50);
+          }
+          await globalThis.__sc2Bench?.afterPaint?.();
+        });
+        const scrollSettled = await waitForSettle(page, inspector, { startTs: scrollStartTs, quietMs: 100 });
+        const renderedAfterScroll = await page.evaluate(
+          () => document.querySelectorAll("#chat-log li.chat-message, .chat-log li.chat-message").length
+        );
+
+        const loadMs = settled.elapsedMs;
+        allLoadTimes.push(loadMs);
+        allScrollTimes.push(scrollSettled.elapsedMs);
+
+        matrix[key] = {
+          mode,
+          latencyMs,
+          settleMs: Number(loadMs.toFixed(2)),
+          scrollRenderBatchMs: Number(scrollSettled.elapsedMs.toFixed(2)),
+          httpRequests: httpMetrics.requests,
+          httpEncodedBytes: httpMetrics.encodedBytes,
+          navTiming,
+          renderedAfterScroll,
+          lifecycleMs: probe?.lifecycleMs ?? {},
+          hooks: probe?.hooks ?? {},
+          probe: {
+            prepareDataCount: probe?.prepareDataCount ?? 0,
+            prepareDataMs: Number((probe?.prepareDataMs ?? 0).toFixed(2)),
+            enrichCalls: probe?.enrichCalls ?? 0,
+            enrichMs: Number((probe?.enrichMs ?? 0).toFixed(2))
+          },
+          cdp: diffCdpMetrics(beforeCdp, afterCdp),
+          socket: inspector.snapshot()
+        };
+
+        await context.close();
+      } finally {
+        await browser.close().catch(() => {});
+        await server.stop().catch(() => {});
+      }
+    }
+  }
+
+  // Leave system staged as dev cleanly for Scenarios 2-5.
+  if (modes.includes("dev") && modes.at(-1) !== "dev") {
+    await stageSystem({ repoRoot, dataDir, mode: "dev" });
+    await stageBenchProbe({ repoRoot, dataDir });
+  }
+
+  const repCell = Object.values(matrix)[0] ?? null;
+
+  return {
+    chromium: chromiumVersion,
+    regime: "cold",
+    samples: { forks: 1, perFork: allLoadTimes.length, batchSize: 1, unit: "ms", rawByFork: [allLoadTimes] },
+    timing: summarizeTimingList(allLoadTimes),
+    ...(repCell?.cdp ? { dom: { nodes: repCell.cdp.nodes }, cdp: repCell.cdp } : {}),
+    ...(repCell?.socket ? { socket: repCell.socket } : {}),
+    ...(repCell?.probe ? { probe: repCell.probe } : {}),
+    scrollRenderBatchTiming: summarizeTimingList(allScrollTimes),
+    matrix,
+    ...(representativeTrace ? { trace: representativeTrace } : {}),
+    checksum: hashText(
+      JSON.stringify(
+        Object.entries(matrix).map(([k, v]) => [
+          k,
+          v.navTiming.totalChatMessages,
+          v.renderedAfterScroll >= v.navTiming.renderedChatCards
+        ])
+      )
+    )
+  };
+}
+
+/** Scenario 2: Heavy Agent Sheet Lifecycle (cold open, warm open, tabs, field edit, Play/Edit toggle, partial render). */
+export async function runAgentSheetScenario(page, cdp, inspector, { iters = 5, trace = false } = {}) {
+  await resetProbeCounters(page);
+  inspector.reset();
+  const coldStart = await browserNow(page);
+  await page.evaluate(async () => {
+    const actor = globalThis.game.actors.find(a => a.type === "agent");
+    if (!actor) throw new Error("No agent actor found for b2/agent-sheet");
+    globalThis.__b2SheetActor = actor;
+    await actor.sheet.render({ force: true });
+    await globalThis.__sc2Bench?.afterPaint?.();
+  });
+  const coldSettle = await waitForSettle(page, inspector, { startTs: coldStart });
+  const coldProbe = await readProbeSnapshot(page);
+
+  // Warm reopen iterations
+  const warmTimes = [];
+  const partialDiffs = [];
+  let traceSummary = null;
+
+  for (let i = 0; i < iters; i++) {
+    await page.evaluate(async () => {
+      if (globalThis.__b2SheetActor.sheet.rendered) await globalThis.__b2SheetActor.sheet.close();
+      await globalThis.__sc2Bench?.afterPaint?.();
+    });
+    await cdp.collectGarbage();
+    await resetProbeCounters(page);
+    inspector.reset();
+
+    const startTs = await browserNow(page);
+    await page.evaluate(async () => {
+      globalThis.__sc2Bench.markStart("sc2:start");
+      await globalThis.__b2SheetActor.sheet.render({ force: true });
+      await globalThis.__sc2Bench?.afterPaint?.();
+      globalThis.__sc2Bench.markEnd("sc2:end");
+    });
+    const reopen = await waitForSettle(page, inspector, { startTs });
+    warmTimes.push(reopen.elapsedMs);
+
+    // Switch through all visible tabs.
+    const tabSelectors = await page.evaluate(() =>
+      [...document.querySelectorAll(".window-app nav.tabs [data-tab], .application nav.tabs [data-tab]")]
+        .filter(el => el.offsetParent !== null)
+        .map(el => el.getAttribute("data-tab"))
+    );
+    for (const tab of tabSelectors) {
+      const loc = page
+        .locator(`.application nav.tabs [data-tab="${tab}"], .window-app nav.tabs [data-tab="${tab}"]`)
+        .first();
+      const box = await resolveBoxCenter(loc).catch(() => null);
+      if (box) {
+        await trustedClick(page, box);
+        await afterPaintInPage(page);
+      }
+    }
+
+    // Play <-> Edit toggle + single field DB edit roundtrip on first iteration.
+    if (i === 0) {
+      const modeBtn = page.locator('button[data-action="toggleEditMode"]').first();
+      const modeCoords = await resolveBoxCenter(modeBtn).catch(() => null);
+      if (modeCoords) {
+        await trustedClick(page, modeCoords);
+        await afterPaintInPage(page);
+      }
+
+      const xpInput = page.locator('.application input[name="system.xp"], .window-app input[name="system.xp"]').first();
+      if ((await xpInput.count()) > 0) {
+        await xpInput.fill(String(200000 + i + 1));
+        inspector.reset();
+        await resetProbeCounters(page);
+        const editStart = await browserNow(page);
+        await xpInput.press("Tab");
+        const editSettle = await waitForSettle(page, inspector, { startTs: editStart });
+        const editProbe = await readProbeSnapshot(page);
+        partialDiffs.push({
+          singleFieldEditMs: Number(editSettle.elapsedMs.toFixed(2)),
+          prepareDataCalls: editProbe?.prepareDataCount ?? 0,
+          enrichCalls: editProbe?.enrichCalls ?? 0,
+          socketBytes: inspector.snapshot().totalBytes
+        });
+      }
+
+      // Direct probe: full render(false) vs partial render({ parts: ["play"] }).
+      await resetProbeCounters(page);
+      const tFull = await page.evaluate(async () => {
+        const t0 = performance.now();
+        await globalThis.__b2SheetActor.sheet.render(false);
+        await globalThis.__sc2Bench?.afterPaint?.();
+        return performance.now() - t0;
+      });
+      const fullRenderProbe = await readProbeSnapshot(page);
+
+      await resetProbeCounters(page);
+      const tPart = await page.evaluate(async () => {
+        const t0 = performance.now();
+        await globalThis.__b2SheetActor.sheet.render({ parts: ["play"] });
+        await globalThis.__sc2Bench?.afterPaint?.();
+        return performance.now() - t0;
+      });
+      const partRenderProbe = await readProbeSnapshot(page);
+      partialDiffs.push({
+        fullRenderMs: Number(tFull.toFixed(2)),
+        partialPlayRenderMs: Number(tPart.toFixed(2)),
+        fullRenderCalls: fullRenderProbe?.appPhases?._renderHTML?.calls ?? 0,
+        partialRenderCalls: partRenderProbe?.appPhases?._renderHTML?.calls ?? 0
+      });
+    }
+  }
+
+  if (trace) {
+    traceSummary = parseTraceResults(
+      await runWithTrace(cdp, TRACE_CATEGORIES_B1, async () => {
+        await page.evaluate(async () => {
+          if (globalThis.__b2SheetActor.sheet.rendered) await globalThis.__b2SheetActor.sheet.close();
+          globalThis.__sc2Bench.markStart("sc2:start");
+          await globalThis.__b2SheetActor.sheet.render({ force: true });
+          await globalThis.__sc2Bench?.afterPaint?.();
+          globalThis.__sc2Bench.markEnd("sc2:end");
+        });
+      })
+    );
+  }
+
+  await page.evaluate(async () => {
+    if (globalThis.__b2SheetActor?.sheet?.rendered) await globalThis.__b2SheetActor.sheet.close();
+  });
+
+  return {
+    regime: "warm",
+    coldOpenMs: Number(coldSettle.elapsedMs.toFixed(2)),
+    coldCalls: {
+      appRenderCalls: coldProbe?.appRenderCalls ?? 0,
+      prepareDataCount: coldProbe?.prepareDataCount ?? 0,
+      enrichCalls: coldProbe?.enrichCalls ?? 0
+    },
+    samples: { forks: 1, perFork: warmTimes.length, batchSize: 1, unit: "ms", rawByFork: [warmTimes] },
+    timing: summarizeTimingList(warmTimes),
+    probes: partialDiffs,
+    ...(traceSummary ? { trace: traceSummary } : {}),
+    checksum: hashText(JSON.stringify({ tabs: true, hasPartials: partialDiffs.length > 0 }))
+  };
+}
+
+/** Scenario 3: End-to-End Roll & Damage Workflow (items vs gm lockMode, deterministic RNG). */
+export async function runRollAndDamageScenario({ gcClient, playerClient, iters = 3 }) {
+  const resultsByLockMode = {};
+
+  await gcClient.page.evaluate(async () => {
+    const npc = globalThis.game.actors.find(a => a.type === "npc");
+    if (npc && (npc.ownership?.default ?? 0) < 2) {
+      await npc.update({ "ownership.default": 2 });
+    }
+  });
+
+  for (const lockMode of ["items", "gm"]) {
+    await gcClient.page.evaluate(async mode => {
+      await globalThis.game.settings.set("spycraft2", "lockMode", mode);
+    }, lockMode);
+    await waitForSettle(gcClient.page, gcClient.inspector, { startTs: await browserNow(gcClient.page), quietMs: 100 });
+    await waitForSettle(playerClient.page, playerClient.inspector, {
+      startTs: await browserNow(playerClient.page),
+      quietMs: 100
+    });
+
+    const runTimes = [];
+    const perIterSocket = [];
+
+    for (let i = 0; i < iters; i++) {
+      await gcClient.cdp.collectGarbage();
+      await playerClient.cdp.collectGarbage();
+
+      // Ensure Player1's agent is active turn with fresh half actions in combat.
+      await gcClient.page.evaluate(async () => {
+        const combat = globalThis.game.combat ?? globalThis.game.combats?.contents?.[0];
+        if (!combat) return;
+        if (!combat.active && typeof combat.activate === "function") await combat.activate();
+        const playerActor =
+          globalThis.game.actors.find(a => a.name === "Bench Agent 1") ??
+          globalThis.game.actors.find(a => a.type === "agent");
+        const targetTurn = combat.turns?.findIndex(t => t.actor?.id === playerActor?.id);
+        if (targetTurn >= 0) {
+          await combat.update({ turn: targetTurn });
+          const comb = combat.turns[targetTurn];
+          await comb.update({ "flags.spycraft2.actions": { round: combat.round, used: 0, sources: [] } });
+        }
+      });
+      await waitForSettle(playerClient.page, playerClient.inspector, {
+        startTs: await browserNow(playerClient.page),
+        quietMs: 80
+      });
+
+      // Fix deterministic die roll (0.5 -> d20=11, mid-range hit, non-threat, non-error) on both clients.
+      await playerClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(0.5));
+      await gcClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(0.5));
+      await resetProbeCounters(playerClient.page);
+      await resetProbeCounters(gcClient.page);
+      playerClient.inspector.reset();
+      gcClient.inspector.reset();
+
+      // Open Player1's owned agent sheet and locate attack button outside timed window.
+      await playerClient.page.evaluate(async () => {
+        const actor =
+          globalThis.game.user.character ?? globalThis.game.actors.find(a => a.isOwner && a.type === "agent");
+        globalThis.__b2RollActor = actor;
+        if (!actor.sheet.rendered) await actor.sheet.render({ force: true });
+        await globalThis.__sc2Bench?.afterPaint?.();
+      });
+
+      let atkBtn = playerClient.page.locator('button[data-action="rollAttack"]:not([aria-disabled="true"])').first();
+      if (!(await atkBtn.isVisible().catch(() => false))) {
+        const gearTab = playerClient.page
+          .locator('.application nav.tabs [data-tab="gear"], .window-app nav.tabs [data-tab="gear"]')
+          .first();
+        if ((await gearTab.count()) > 0) {
+          await gearTab.click();
+          await afterPaintInPage(playerClient.page);
+        }
+        atkBtn = playerClient.page.locator('button[data-action="rollAttack"]:not([aria-disabled="true"])').first();
+      }
+      if (!(await atkBtn.isVisible().catch(() => false))) {
+        const diag = await playerClient.page.evaluate(() => {
+          const comb = globalThis.__b2RollActor?.participatingCombat;
+          return {
+            user: globalThis.game?.user?.name,
+            actorName: globalThis.__b2RollActor?.name,
+            isOwner: globalThis.__b2RollActor?.isOwner,
+            sheetRendered: globalThis.__b2RollActor?.sheet?.rendered,
+            editMode: globalThis.__b2RollActor?.sheet?._editMode,
+            tab: globalThis.__b2RollActor?.sheet?.tabGroups?.primary,
+            combats: [...(globalThis.game?.combats ?? [])].length,
+            combatRound: comb?.round,
+            combatTurn: comb?.turn,
+            combatantActor: comb?.combatant?.actor?.name,
+            combatantActions: comb?.combatant?.flags?.spycraft2?.actions,
+            buttons: [...document.querySelectorAll('button[data-action="rollAttack"]')].slice(0, 5).map(b => ({
+              text: b.textContent.trim(),
+              ariaDisabled: b.getAttribute("aria-disabled"),
+              tip: b.getAttribute("data-tooltip"),
+              visible: b.offsetParent !== null
+            }))
+          };
+        });
+        throw new Error(`No enabled rollAttack button visible on Player1 sheet: ${JSON.stringify(diag)}`);
+      }
+      await atkBtn.scrollIntoViewIfNeeded();
+      await afterPaintInPage(playerClient.page);
+
+      const atkCoords = await resolveBoxCenter(atkBtn);
+      const playerStartTs = await browserNow(playerClient.page);
+      const gcStartTs = await browserNow(gcClient.page);
+      await trustedClick(playerClient.page, atkCoords);
+
+      // Wait for Attack Roll dialog & select an unlinked ActorDelta NPC target explicitly (since noCanvas=true).
+      await playerClient.page.waitForSelector(".sc2-dialog, dialog.application, dialog, .dialog", {
+        state: "visible",
+        timeout: 10000
+      });
+      await playerClient.page.evaluate(() => {
+        const selects = [
+          ...document.querySelectorAll(
+            '.sc2-dialog select[name*="target"], dialog select[name*="target"], .application.dialog select[name*="target"], .dialog select'
+          )
+        ];
+        for (const sel of selects) {
+          const npcOpt = [...sel.options].find(o => /Guard|NPC/i.test(o.textContent) && o.value);
+          if (npcOpt) {
+            sel.value = npcOpt.value;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        }
+      });
+
+      const submitBtn = playerClient.page
+        .locator(
+          '.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"], .dialog button.default'
+        )
+        .first();
+      await submitBtn.scrollIntoViewIfNeeded();
+      const submitCoords = await resolveBoxCenter(submitBtn);
+      await trustedClick(playerClient.page, submitCoords);
+
+      const playerAtkSettle = await waitForSettle(playerClient.page, playerClient.inspector, {
+        startTs: playerStartTs,
+        quietMs: 100
+      });
+      const gcAtkSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
+        startTs: gcStartTs,
+        quietMs: 100
+      });
+
+      // Progress follow-up Confirm / Roll damage / Apply damage card steps cleanly on GC client.
+      for (let step = 0; step < 3; step++) {
+        const clicked = await gcClient.page.evaluate(() => {
+          const msgs = [...document.querySelectorAll("#chat-log li.chat-message")];
+          for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
+            const btn = [...msgs[m].querySelectorAll(".spycraft2.roll-controls button")].find(
+              b => !b.disabled && /Resolve|Confirm|Roll damage|Apply damage/i.test(b.textContent)
+            );
+            if (btn) {
+              btn.click();
+              return true;
+            }
+          }
+          return false;
+        });
+        if (!clicked) break;
+        const followDlgBtn = gcClient.page
+          .locator('.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"]')
+          .first();
+        if (
+          await followDlgBtn.waitFor({ state: "visible", timeout: 1500 }).then(
+            () => true,
+            () => false
+          )
+        ) {
+          await followDlgBtn.click().catch(() => {});
+        }
+        await waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcStartTs, quietMs: 100 });
+      }
+
+      const gcFinalSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
+        startTs: gcStartTs,
+        quietMs: 100
+      });
+      const playerProbe = await readProbeSnapshot(playerClient.page);
+      const gcProbe = await readProbeSnapshot(gcClient.page);
+
+      runTimes.push(Math.max(playerAtkSettle.elapsedMs, gcAtkSettle.elapsedMs, gcFinalSettle.elapsedMs));
+      perIterSocket.push({
+        playerSocket: playerClient.inspector.snapshot(),
+        gcSocket: gcClient.inspector.snapshot(),
+        playerPrepareData: playerProbe?.prepareDataCount ?? 0,
+        gcPrepareData: gcProbe?.prepareDataCount ?? 0
+      });
+    }
+
+    await playerClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(null));
+    await gcClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(null));
+
+    resultsByLockMode[lockMode] = {
+      timing: summarizeTimingList(runTimes),
+      medianSocketSentFrames: Math.round(medianOf(perIterSocket.map(s => s.playerSocket.sentFrames))),
+      medianSocketTotalBytes: Math.round(medianOf(perIterSocket.map(s => s.playerSocket.totalBytes))),
+      medianPlayerPrepareDataCalls: Math.round(medianOf(perIterSocket.map(s => s.playerPrepareData))),
+      medianGcPrepareDataCalls: Math.round(medianOf(perIterSocket.map(s => s.gcPrepareData))),
+      socketBreakdownSample: perIterSocket.at(-1) ?? null
+    };
+  }
+
+  return {
+    regime: "warm",
+    samples: {
+      forks: 1,
+      perFork: iters * 2,
+      batchSize: 1,
+      unit: "ms",
+      rawByFork: [Object.values(resultsByLockMode).map(v => v.timing.median)]
+    },
+    timing: summarizeTimingList(Object.values(resultsByLockMode).map(v => v.timing.median)),
+    byLockMode: resultsByLockMode,
+    checksum: hashText(JSON.stringify(Object.keys(resultsByLockMode)))
+  };
+}
+
+/** Scenario 4: Combat Round, 2-Client Broadcast & GC World Reset. */
+export async function runCombatAndGcResetScenario({ gcClient, playerClient }) {
+  // Ensure 2 sheets + GC Console open on GC, 1 sheet open on Player1.
+  await gcClient.page.evaluate(async () => {
+    const agents = globalThis.game.actors.filter(a => a.type === "agent").slice(0, 2);
+    for (const a of agents) await a.sheet.render({ force: true });
+    await globalThis.game.spycraft2?.gc?.open?.({ window: true });
+    await globalThis.__sc2Bench?.afterPaint?.();
+  });
+  await playerClient.page.evaluate(async () => {
+    const actor = globalThis.game.user.character ?? globalThis.game.actors.find(a => a.isOwner && a.type === "agent");
+    await actor?.sheet?.render({ force: true });
+    await globalThis.__sc2Bench?.afterPaint?.();
+  });
+
+  // Sub-A: Advance 12 combat turns (full round + rollover).
+  await resetProbeCounters(gcClient.page);
+  await resetProbeCounters(playerClient.page);
+  gcClient.inspector.reset();
+  playerClient.inspector.reset();
+
+  const gcRoundStart = await browserNow(gcClient.page);
+  const playerRoundStart = await browserNow(playerClient.page);
+  const roundInfo = await gcClient.page.evaluate(async () => {
+    const combat = globalThis.game.combat ?? globalThis.game.combats?.contents?.[0];
+    if (!combat) throw new Error("No active combat seeded for b2/combat-gc");
+    if (!combat.active && typeof combat.activate === "function") await combat.activate();
+    const count = Math.max(12, combat.combatants.size);
+    const startRound = combat.round;
+    for (let t = 0; t < count; t++) {
+      await combat.nextTurn();
+    }
+    return { turns: count, startRound, endRound: combat.round };
+  });
+  const [gcRoundSettle, playerRoundSettle] = await Promise.all([
+    waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcRoundStart }),
+    waitForSettle(playerClient.page, playerClient.inspector, { startTs: playerRoundStart })
+  ]);
+  const gcRoundSocket = gcClient.inspector.snapshot();
+  const playerRoundSocket = playerClient.inspector.snapshot();
+
+  // Sub-B: Spend 1 GC Action Die (gcActionDice onChange chat card refresh storm across 100+ cards).
+  await resetProbeCounters(gcClient.page);
+  await resetProbeCounters(playerClient.page);
+  gcClient.inspector.reset();
+  playerClient.inspector.reset();
+
+  const gcDieStart = await browserNow(gcClient.page);
+  const playerDieStart = await browserNow(playerClient.page);
+  await gcClient.page.evaluate(async () => {
+    await globalThis.game.spycraft2.gcDice.adjust(-1, "Benchmark GC action die spend");
+  });
+  const [gcDieSettle, playerDieSettle] = await Promise.all([
+    waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcDieStart }),
+    waitForSettle(playerClient.page, playerClient.inspector, { startTs: playerDieStart })
+  ]);
+  const gcDieSocket = gcClient.inspector.snapshot();
+  const playerDieSocket = playerClient.inspector.snapshot();
+
+  // Sub-C: Tick a GC Console mission objective (triggers world-wide actor + unlinked-token reset).
+  await resetProbeCounters(gcClient.page);
+  await resetProbeCounters(playerClient.page);
+  gcClient.inspector.reset();
+  playerClient.inspector.reset();
+
+  const gcMissionStart = await browserNow(gcClient.page);
+  const playerMissionStart = await browserNow(playerClient.page);
+  const objectiveResult = await gcClient.page.evaluate(async () => {
+    const mission = globalThis.game.spycraft2?.gc?.mission?.get?.();
+    const firstObj = mission?.objectives?.[0];
+    if (!firstObj) return { ticked: false };
+    await globalThis.game.spycraft2.gc.mission.changeEntry("objectives", firstObj.id, "complete");
+    return { ticked: true, objectiveId: firstObj.id };
+  });
+  const [gcMissionSettle, playerMissionSettle] = await Promise.all([
+    waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcMissionStart }),
+    waitForSettle(playerClient.page, playerClient.inspector, { startTs: playerMissionStart })
+  ]);
+  const gcMissionSocket = gcClient.inspector.snapshot();
+  const playerMissionSocket = playerClient.inspector.snapshot();
+
+  const totalSamples = [
+    Math.max(gcRoundSettle.elapsedMs, playerRoundSettle.elapsedMs),
+    Math.max(gcDieSettle.elapsedMs, playerDieSettle.elapsedMs),
+    Math.max(gcMissionSettle.elapsedMs, playerMissionSettle.elapsedMs)
+  ];
+
+  return {
+    regime: "warm",
+    samples: { forks: 1, perFork: 3, batchSize: 1, unit: "ms", rawByFork: [totalSamples] },
+    timing: summarizeTimingList(totalSamples),
+    subCases: {
+      combatRound12Turns: {
+        ...roundInfo,
+        gc: { settleMs: Number(gcRoundSettle.elapsedMs.toFixed(2)), socket: gcRoundSocket },
+        player: { settleMs: Number(playerRoundSettle.elapsedMs.toFixed(2)), socket: playerRoundSocket }
+      },
+      gcActionDieChatStorm: {
+        gc: { settleMs: Number(gcDieSettle.elapsedMs.toFixed(2)), socket: gcDieSocket },
+        player: { settleMs: Number(playerDieSettle.elapsedMs.toFixed(2)), socket: playerDieSocket }
+      },
+      missionObjectiveWorldReset: {
+        ...objectiveResult,
+        gc: { settleMs: Number(gcMissionSettle.elapsedMs.toFixed(2)), socket: gcMissionSocket },
+        player: {
+          settleMs: Number(playerMissionSettle.elapsedMs.toFixed(2)),
+          socket: playerMissionSocket
+        }
+      }
+    },
+    checksum: hashText(JSON.stringify({ round: roundInfo.endRound, objectiveTicked: objectiveResult.ticked }))
+  };
+}
+
+/** Scenario 5: Compendium Browser (cold vs warm LevelDB getIndex I/O, 5-char filter, 5 previews). */
+export async function runCompendiumBrowserScenario(page, cdp) {
+  await cdp.collectGarbage();
+  await resetProbeCounters(page);
+
+  const coldStart = performance.now();
+  await page.evaluate(async () => {
+    const Browser = globalThis.game.spycraft2.SpycraftBrowser;
+    const actor = globalThis.game.actors.find(a => a.type === "agent");
+    globalThis.__b2Browser = new Browser({ actor, itemType: "gear" });
+    await globalThis.__b2Browser.render({ force: true });
+    await globalThis.__sc2Bench?.afterPaint?.();
+  });
+  const coldMs = performance.now() - coldStart;
+  const coldProbe = await readProbeSnapshot(page);
+
+  await page.evaluate(async () => {
+    await globalThis.__b2Browser.close();
+  });
+  await resetProbeCounters(page);
+
+  const warmStart = performance.now();
+  await page.evaluate(async () => {
+    await globalThis.__b2Browser.render({ force: true });
+    await globalThis.__sc2Bench?.afterPaint?.();
+  });
+  const warmMs = performance.now() - warmStart;
+  const warmProbe = await readProbeSnapshot(page);
+
+  // 5-char search typing via trusted keyboard events.
+  await resetProbeCounters(page);
+  const searchInput = page.locator('.application input[name="search"], .window-app input[name="search"]').first();
+  const searchCoords = await resolveBoxCenter(searchInput);
+  await trustedClick(page, searchCoords);
+  const filterStart = performance.now();
+  const win = await page.evaluate(() => {
+    globalThis.__b2SearchWin = globalThis.__sc2Bench.beginWindow({ trackRaf: true });
+    return true;
+  });
+  await trustedType(page, "radio");
+  await afterPaintInPage(page);
+  await new Promise(r => setTimeout(r, 250));
+  await afterPaintInPage(page);
+  const filterMs = performance.now() - filterStart;
+  const filterWin = win ? await page.evaluate(() => globalThis.__sc2Bench.endWindow(globalThis.__b2SearchWin)) : null;
+  const filterProbe = await readProbeSnapshot(page);
+
+  // Clear filter so 5 representative preview rows are always available to measure getDocument + enrichHTML.
+  await searchInput.fill("");
+  await new Promise(r => setTimeout(r, 250));
+  await afterPaintInPage(page);
+
+  // Click 5 rows to exercise real LevelDB getDocument + enrichHTML preview, awaiting each async preview render.
+  await page.evaluate(() => {
+    const app = globalThis.__b2Browser;
+    app._b2PreviewSeq = 0;
+    const orig = app.renderPreview.bind(app);
+    app.renderPreview = async (...args) => {
+      try {
+        return await orig(...args);
+      } finally {
+        app._b2PreviewSeq += 1;
+      }
+    };
+  });
+  await resetProbeCounters(page);
+  const previewStart = performance.now();
+  const rowCount = Math.min(5, await page.locator(".browser-list [data-uuid]").count());
+  const order = Array.from({ length: rowCount }, (_, i) => (i + 1) % rowCount);
+  let step = 0;
+  for (const idx of order) {
+    step += 1;
+    const rowLoc = page.locator(".browser-list [data-uuid]").nth(idx);
+    const targetUuid = await rowLoc.getAttribute("data-uuid");
+    const rowCoords = await resolveBoxCenter(rowLoc);
+    await trustedClick(page, rowCoords);
+    await page.waitForFunction(
+      ({ uuid, expectedSeq }) => {
+        const preview = document.querySelector(".browser-preview");
+        const app = globalThis.__b2Browser;
+        return preview?.dataset?.uuid === uuid && (app?._b2PreviewSeq ?? 0) >= expectedSeq;
+      },
+      { uuid: targetUuid, expectedSeq: step },
+      { timeout: 10000 }
+    );
+    await afterPaintInPage(page);
+  }
+  const previewMs = performance.now() - previewStart;
+  const previewProbe = await readProbeSnapshot(page);
+
+  await page.evaluate(async () => {
+    if (globalThis.__b2Browser?.rendered) await globalThis.__b2Browser.close();
+  });
+
+  const times = [coldMs, warmMs, filterMs, previewMs];
+  return {
+    regime: "mixed",
+    samples: { forks: 1, perFork: 4, batchSize: 1, unit: "ms", rawByFork: [times] },
+    timing: summarizeTimingList(times),
+    coldOpenMs: Number(coldMs.toFixed(2)),
+    warmOpenMs: Number(warmMs.toFixed(2)),
+    filterSearchMs: Number(filterMs.toFixed(2)),
+    fiveRowPreviewMs: Number(previewMs.toFixed(2)),
+    getIndexCallsCold: coldProbe?.getIndexCalls ?? 0,
+    getIndexCallsWarm: warmProbe?.getIndexCalls ?? 0,
+    getIndexCallsFilter: filterProbe?.getIndexCalls ?? 0,
+    enrichCallsPreview: previewProbe?.enrichCalls ?? 0,
+    eventTiming: filterWin ?? null,
+    checksum: hashText(JSON.stringify({ rowCount, hasFilter: Boolean(filterWin) }))
+  };
+}
+
+/** Run full Mode B2 suite against disposable Foundry v14 instance with clean snapshot restores. */
+export async function runB2Suite({
+  repoRoot,
+  foundryAppPath,
+  dataDir,
+  worldId = DEFAULT_WORLD_ID,
+  licenseSourcePath = null,
+  foundryUrl = null,
+  caseFilter = null,
+  bundleMode = null,
+  latency = null,
+  throttle = 1,
+  trace = false
+}) {
+  if (!foundryUrl) ensureFoundryLicense({ dataDir, licenseSourcePath });
+
+  const wants = id => !caseFilter || caseFilter.includes(id);
+  const cases = {};
+  let chromiumVersion = null;
+
+  if (wants("b2/world-load")) {
+    if (foundryUrl) {
+      throw new Error("--foundry-url cannot be combined with b2/world-load snapshot/bundle matrix.");
+    }
+    const worldLoadRes = await runWorldLoadScenario({
+      repoRoot,
+      foundryAppPath,
+      dataDir,
+      worldId,
+      bundleFilter: bundleMode,
+      latencyFilter: latency,
+      throttle,
+      trace
+    });
+    chromiumVersion ??= worldLoadRes.chromium ?? null;
+    delete worldLoadRes.chromium;
+    cases["b2/world-load"] = worldLoadRes;
+  }
+
+  const needsInteractiveCases =
+    wants("b2/agent-sheet") || wants("b2/roll-damage") || wants("b2/combat-gc") || wants("b2/compendium-browser");
+
+  if (needsInteractiveCases) {
+    let server = null;
+    let baseUrl = foundryUrl;
+    if (!baseUrl) {
+      await stageSystem({ repoRoot, dataDir, mode: bundleMode ?? "dev" });
+      await stageBenchProbe({ repoRoot, dataDir });
+      await restoreWorldSnapshot(dataDir, worldId);
+      server = await startFoundryServer({ foundryAppPath, dataDir, worldId });
+      baseUrl = server.url;
+    }
+
+    const browser = await launchChromiumForFoundry(chromium, { headed: false, gpu: false });
+    chromiumVersion ??= browser.version();
+
+    try {
+      const gcRaw = await createFoundryClientContext(browser, { baseUrl, noCanvas: true });
+      await gcRaw.cdp.setCpuThrottling(throttle);
+      const gcInspector = await attachSocketInspector(gcRaw.cdp.cdp, gcRaw.page);
+      await joinWorldAsUser(gcRaw.page, { baseUrl, username: "GC" });
+
+      const playerRaw = await createFoundryClientContext(browser, { baseUrl, noCanvas: true });
+      await playerRaw.cdp.setCpuThrottling(throttle);
+      const playerInspector = await attachSocketInspector(playerRaw.cdp.cdp, playerRaw.page);
+      await joinWorldAsUser(playerRaw.page, { baseUrl, username: "Player1" });
+
+      const gcClient = { ...gcRaw, inspector: gcInspector };
+      const playerClient = { ...playerRaw, inspector: playerInspector };
+
+      // Let startup world reconcilers finish settling before measuring Scenarios 2-5.
+      await Promise.all([
+        waitForSettle(gcClient.page, gcClient.inspector, { startTs: 0, quietMs: 150 }),
+        waitForSettle(playerClient.page, playerClient.inspector, { startTs: 0, quietMs: 150 })
+      ]);
+
+      if (wants("b2/agent-sheet")) {
+        cases["b2/agent-sheet"] = await runAgentSheetScenario(gcClient.page, gcClient.cdp, gcClient.inspector, {
+          trace
+        });
+      }
+      if (wants("b2/roll-damage")) {
+        cases["b2/roll-damage"] = await runRollAndDamageScenario({ gcClient, playerClient });
+      }
+      if (wants("b2/combat-gc")) {
+        cases["b2/combat-gc"] = await runCombatAndGcResetScenario({ gcClient, playerClient });
+      }
+      if (wants("b2/compendium-browser")) {
+        cases["b2/compendium-browser"] = await runCompendiumBrowserScenario(gcClient.page, gcClient.cdp);
+      }
+
+      await playerClient.context.close();
+      await gcClient.context.close();
+    } finally {
+      await browser.close().catch(() => {});
+      if (server) await server.stop().catch(() => {});
+    }
+  }
+
+  return {
+    chromium: chromiumVersion,
+    cases
+  };
+}

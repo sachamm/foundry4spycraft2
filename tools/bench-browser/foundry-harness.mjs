@@ -1,0 +1,514 @@
+/**
+ * Disposable Foundry v14 Server & Client Harness for Mode B2 and GPU Benchmarks.
+ * Uses an isolated --dataPath (<repo>/.bench-foundry-data) and live-API snapshot
+ * restore (stop -> replace world dir -> start) so user Data/ and worlds are never touched.
+ */
+import { spawn } from "node:child_process";
+import { createServer } from "node:net";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { bundle } from "../bundle.mjs";
+import {
+  CHROMIUM_LAUNCH_ARGS,
+  DEFAULT_VIEWPORT,
+  createCdpSession,
+  installSc2BenchInPage,
+  launchBenchChromium
+} from "./metrics.mjs";
+
+export const DEFAULT_WORLD_ID = "spycraft2-bench";
+export const BENCH_PROBE_MODULE_ID = "spycraft2-bench-probe";
+
+const SOFTWARE_WEBGL_RE = /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render driver|microsoft basic render/i;
+
+/** Return true if a WebGL UNMASKED_RENDERER string indicates CPU/software emulation. */
+export function isSoftwareWebGLRenderer(renderer) {
+  if (!renderer || typeof renderer !== "string") return true;
+  return SOFTWARE_WEBGL_RE.test(renderer);
+}
+
+/** Locate Foundry VTT resources/app directory from env or standard install paths. */
+export function discoverFoundryAppPath(explicit, { allowAutoDiscover = true } = {}) {
+  const envPath = process.env.FOUNDRY_APP_PATH || null;
+  const preferred = explicit ?? envPath;
+  const candidates = allowAutoDiscover
+    ? [
+        preferred,
+        "C:/Program Files/Foundry Virtual Tabletop/resources/app",
+        "C:/Program Files (x86)/Foundry Virtual Tabletop/resources/app",
+        "/opt/foundryvtt/resources/app",
+        "/usr/share/foundryvtt/resources/app",
+        "/Applications/Foundry Virtual Tabletop.app/Contents/Resources/app"
+      ].filter(Boolean)
+    : [preferred].filter(Boolean);
+
+  for (const candidate of candidates) {
+    const abs = resolve(candidate);
+    if (existsSync(join(abs, "main.mjs"))) return abs;
+  }
+  return null;
+}
+
+/** Locate Foundry VTT user data directory from env or standard OS locations. */
+export function discoverFoundryDataPath(explicit = process.env.FOUNDRY_DATA_PATH) {
+  const home = homedir();
+  const candidates = [
+    explicit,
+    process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "FoundryVTT") : null,
+    join(home, "AppData", "Local", "FoundryVTT"),
+    join(home, ".local", "share", "FoundryVTT"),
+    join(home, "Library", "Application Support", "FoundryVTT")
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    const abs = resolve(candidate);
+    if (existsSync(join(abs, "Config", "license.json"))) return abs;
+  }
+  return null;
+}
+
+/** Read Foundry release metadata (version, generation) from Foundry app package.json. */
+export function readFoundryVersion(foundryAppPath) {
+  try {
+    const pkg = JSON.parse(readFileSync(join(foundryAppPath, "package.json"), "utf8"));
+    return {
+      version: String(pkg.version ?? "14.371"),
+      generation: Number(pkg.generation ?? 14)
+    };
+  } catch {
+    return { version: "14.371", generation: 14 };
+  }
+}
+
+/** Format CLI flags for Foundry v14 main.mjs (always uses --flag=value syntax). */
+export function formatFoundryCliArgs({ dataPath, port, worldId, extra = [] }) {
+  const args = [`--dataPath=${resolve(dataPath)}`, `--port=${port}`, "--noupnp", "--noipdiscovery", "--noupdate"];
+  if (worldId) args.push(`--world=${worldId}`);
+  return [...args, ...extra];
+}
+
+/** Ensure Config/license.json exists inside the isolated .bench-foundry-data folder. */
+export function ensureFoundryLicense({ dataDir, licenseSourcePath = null }) {
+  const configDir = join(dataDir, "Config");
+  const targetLicense = join(configDir, "license.json");
+  mkdirSync(configDir, { recursive: true });
+  if (existsSync(targetLicense)) return targetLicense;
+
+  if (process.env.FOUNDRY_LICENSE_JSON) {
+    writeFileSync(targetLicense, process.env.FOUNDRY_LICENSE_JSON, "utf8");
+    return targetLicense;
+  }
+
+  const srcDataDir = discoverFoundryDataPath(licenseSourcePath);
+  if (srcDataDir) {
+    const srcLicense = join(srcDataDir, "Config", "license.json");
+    if (existsSync(srcLicense)) {
+      cpSync(srcLicense, targetLicense);
+      return targetLicense;
+    }
+  }
+
+  throw new Error(
+    "Foundry license.json not found for isolated --dataPath. Set FOUNDRY_DATA_PATH or FOUNDRY_LICENSE_JSON."
+  );
+}
+
+/** Remove a directory with brief retries for transient Windows file/LevelDB handle releases. */
+export async function removeDirWithRetry(dirPath, { attempts = 8, delayMs = 200 } = {}) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      rmSync(dirPath, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (i === attempts - 1) throw err;
+      await new Promise(r => setTimeout(r, delayMs));
+    }
+  }
+}
+
+/** Stage spycraft2 system into .bench-foundry-data/Data/systems/spycraft2/ in dev or bundle mode. */
+export async function stageSystem({ repoRoot, dataDir, mode = "dev" }) {
+  if (mode !== "dev" && mode !== "bundle") {
+    throw new Error(`Invalid system staging mode "${mode}". Expected "dev" or "bundle".`);
+  }
+  const sysDir = join(dataDir, "Data", "systems", "spycraft2");
+  await removeDirWithRetry(sysDir);
+  mkdirSync(sysDir, { recursive: true });
+
+  const staticFiles = ["system.json", "template.json"];
+  for (const file of staticFiles) {
+    const src = join(repoRoot, file);
+    if (existsSync(src)) cpSync(src, join(sysDir, file));
+  }
+
+  const staticDirs = ["lang", "assets", "templates", "styles", "packs"];
+  for (const dir of staticDirs) {
+    const src = join(repoRoot, dir);
+    if (!existsSync(src)) continue;
+    cpSync(src, join(sysDir, dir), { recursive: true });
+  }
+
+  if (!existsSync(join(sysDir, "packs")) || !existsSync(join(repoRoot, "packs"))) {
+    throw new Error('Compendium packs are missing. Run "npm run build" before Mode B2.');
+  }
+
+  if (mode === "dev") {
+    cpSync(join(repoRoot, "spycraft2.mjs"), join(sysDir, "spycraft2.mjs"));
+    cpSync(join(repoRoot, "module"), join(sysDir, "module"), { recursive: true });
+  } else {
+    await bundle({ write: true, outfile: join(sysDir, "spycraft2.mjs") });
+  }
+  return sysDir;
+}
+
+/** Stage the local-only spycraft2-bench-probe module into .bench-foundry-data/Data/modules/. */
+export async function stageBenchProbe({ repoRoot, dataDir }) {
+  const probeSrc = join(repoRoot, "tools", "bench-browser", "bench-probe");
+  const probeDst = join(dataDir, "Data", "modules", BENCH_PROBE_MODULE_ID);
+  await removeDirWithRetry(probeDst);
+  mkdirSync(probeDst, { recursive: true });
+  cpSync(probeSrc, probeDst, { recursive: true });
+  return probeDst;
+}
+
+/** Ensure worlds/<worldId>/world.json exists and matches the installed Foundry version. */
+export function ensureWorldManifest({
+  repoRoot,
+  dataDir,
+  foundryAppPath,
+  worldId = DEFAULT_WORLD_ID,
+  title = "Spycraft 2.0 Benchmark World"
+}) {
+  const worldDir = join(dataDir, "Data", "worlds", worldId);
+  mkdirSync(worldDir, { recursive: true });
+  const manifestPath = join(worldDir, "world.json");
+  const { version: coreVersion, generation } = readFoundryVersion(foundryAppPath);
+  const sysPkg = JSON.parse(readFileSync(join(repoRoot, "system.json"), "utf8"));
+
+  const manifest = {
+    id: worldId,
+    title,
+    description: "Disposable benchmark world managed by tools/bench-browser.",
+    system: sysPkg.id ?? "spycraft2",
+    coreVersion,
+    compatibility: {
+      minimum: String(generation),
+      verified: String(generation)
+    },
+    systemVersion: String(sysPkg.version ?? "0.9.0"),
+    resetKeys: false,
+    safeMode: false
+  };
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
+  return worldDir;
+}
+
+/** Return clean snapshot storage path outside Data/worlds/ so Foundry ignores it during world discovery. */
+export function worldSnapshotDir(dataDir, worldId = DEFAULT_WORLD_ID) {
+  return join(dataDir, "Data", "snapshots", worldId);
+}
+
+/** Snapshot a clean, stopped world directory outside Data/worlds/. */
+export async function saveWorldSnapshot(dataDir, worldId = DEFAULT_WORLD_ID) {
+  const src = join(dataDir, "Data", "worlds", worldId);
+  const dst = worldSnapshotDir(dataDir, worldId);
+  if (!existsSync(src)) throw new Error(`World directory missing for snapshot: ${src}`);
+  await removeDirWithRetry(join(dataDir, "Data", "worlds", `${worldId}.snapshot`));
+  mkdirSync(join(dataDir, "Data", "snapshots"), { recursive: true });
+  await removeDirWithRetry(dst);
+  cpSync(src, dst, { recursive: true });
+  return dst;
+}
+
+/** Replace worlds/<worldId> cleanly from its snapshot (call ONLY while Foundry is stopped). */
+export async function restoreWorldSnapshot(dataDir, worldId = DEFAULT_WORLD_ID) {
+  const dst = join(dataDir, "Data", "worlds", worldId);
+  const src = worldSnapshotDir(dataDir, worldId);
+  if (!existsSync(src)) {
+    throw new Error(`World snapshot missing at ${src}. Run seedBenchmarkWorld() before benchmark scenarios.`);
+  }
+  await removeDirWithRetry(join(dataDir, "Data", "worlds", `${worldId}.snapshot`));
+  await removeDirWithRetry(dst);
+  cpSync(src, dst, { recursive: true });
+  return dst;
+}
+
+/** Pick an unused local TCP port for Foundry. */
+export function allocateEphemeralPort() {
+  return new Promise((resolvePort, rejectPort) => {
+    const srv = createServer();
+    srv.unref();
+    srv.on("error", rejectPort);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      const port = typeof addr === "object" && addr ? addr.port : 0;
+      srv.close(err => (err ? rejectPort(err) : resolvePort(port)));
+    });
+  });
+}
+
+/** Launch a disposable Foundry v14 server against dataDir and wait until HTTP /join is ready. */
+export async function startFoundryServer({
+  foundryAppPath,
+  dataDir,
+  worldId = DEFAULT_WORLD_ID,
+  port = 0,
+  startupTimeoutMs = 90000
+}) {
+  if (!foundryAppPath || !existsSync(join(foundryAppPath, "main.mjs"))) {
+    throw new Error("Foundry app path not found. Install Foundry VTT v14 or set FOUNDRY_APP_PATH.");
+  }
+  const chosenPort = port > 0 ? port : await allocateEphemeralPort();
+  mkdirSync(dataDir, { recursive: true });
+  const cliArgs = formatFoundryCliArgs({ dataPath: dataDir, port: chosenPort, worldId });
+  const proc = spawn(process.execPath, [join(foundryAppPath, "main.mjs"), ...cliArgs], {
+    cwd: foundryAppPath,
+    stdio: ["ignore", "pipe", "pipe"],
+    windowsHide: true,
+    env: { ...process.env }
+  });
+
+  const logs = [];
+  const appendLog = chunk => {
+    const lines = String(chunk).split(/\r?\n/);
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      logs.push(line);
+      if (logs.length > 200) logs.shift();
+    }
+  };
+
+  let listenPort = chosenPort;
+  let stopped = false;
+
+  async function stop() {
+    if (stopped || proc.exitCode !== null) {
+      stopped = true;
+      await removeDirWithRetry(join(dataDir, "Config", "options.json.lock"));
+      return;
+    }
+    await new Promise(resolveStop => {
+      const forceTimer = setTimeout(() => {
+        try {
+          if (process.platform === "win32") {
+            spawn("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+          } else {
+            proc.kill("SIGKILL");
+          }
+        } catch {
+          // ignore if process already ended
+        }
+      }, 4000);
+
+      proc.once("exit", () => {
+        clearTimeout(forceTimer);
+        stopped = true;
+        resolveStop();
+      });
+
+      try {
+        proc.kill("SIGTERM");
+      } catch {
+        clearTimeout(forceTimer);
+        stopped = true;
+        resolveStop();
+      }
+    });
+    // Windows TerminateProcess skips proper-lockfile's exit cleanup handler; clear lock after confirmed exit.
+    await removeDirWithRetry(join(dataDir, "Config", "options.json.lock"));
+  }
+
+  const waitReady = new Promise((resolveReady, rejectReady) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      rejectReady(
+        new Error(
+          `Foundry server did not start within ${startupTimeoutMs}ms.\nLast logs:\n${logs.slice(-25).join("\n")}`
+        )
+      );
+    }, startupTimeoutMs);
+
+    const onOutput = chunk => {
+      appendLog(chunk);
+      const text = String(chunk);
+      const m = text.match(/Server started and listening on port (\d+)/i);
+      if (m && !settled) {
+        listenPort = Number(m[1]);
+        settled = true;
+        clearTimeout(timer);
+        resolveReady();
+      }
+    };
+
+    proc.stdout.on("data", onOutput);
+    proc.stderr.on("data", appendLog);
+    proc.once("exit", (code, signal) => {
+      stopped = true;
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        rejectReady(
+          new Error(`Foundry exited early (code=${code}, signal=${signal}).\nLast logs:\n${logs.slice(-25).join("\n")}`)
+        );
+      }
+    });
+  });
+
+  let baseUrl;
+  try {
+    await waitReady;
+    baseUrl = `http://127.0.0.1:${listenPort}`;
+
+    const deadline = Date.now() + 15000;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(`${baseUrl}/join`);
+        if (res.ok || res.status === 302) break;
+      } catch {
+        // retry until HTTP listener accepts connections
+      }
+      await new Promise(r => setTimeout(r, 150));
+    }
+  } catch (err) {
+    await stop().catch(() => {});
+    throw err;
+  }
+
+  return { port: listenPort, url: baseUrl, proc, logs, stop };
+}
+
+/** Build Playwright storageState seeding Foundry client-scoped localStorage settings. */
+export function buildFoundryStorageState(origin, { noCanvas = true, maxFPS = 60, performanceMode = 0 } = {}) {
+  return {
+    cookies: [],
+    origins: [
+      {
+        origin,
+        localStorage: [
+          { name: "core.noCanvas", value: JSON.stringify(Boolean(noCanvas)) },
+          { name: "core.maxFPS", value: JSON.stringify(Number(maxFPS)) },
+          { name: "core.performanceMode", value: JSON.stringify(Number(performanceMode)) },
+          { name: "core.tourProgress", value: JSON.stringify({}) }
+        ]
+      }
+    ]
+  };
+}
+
+/** Launch Playwright Chromium tailored for B2 headless or GPU headed mode. */
+export async function launchChromiumForFoundry(chromium, { headed = false, gpu = false } = {}) {
+  const args = gpu
+    ? [
+        "--disable-background-timer-throttling",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding",
+        "--window-size=1366,768",
+        "--window-position=40,40",
+        "--enable-gpu-rasterization",
+        "--ignore-gpu-blocklist"
+      ]
+    : [...CHROMIUM_LAUNCH_ARGS];
+
+  return launchBenchChromium(chromium, {
+    headless: !headed && !gpu,
+    args
+  });
+}
+
+/** Join an active Foundry world from /join by selecting username (option text or userId). */
+export async function joinWorldAsUser(page, { baseUrl, username, timeoutMs = 45000 }) {
+  await page.goto(`${baseUrl}/join`, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+
+  const select = page.locator('select[name="userId"], select[name="userid"], #join-username').first();
+  await select.waitFor({ state: "visible", timeout: 15000 });
+
+  const value = await select.evaluate((el, target) => {
+    const opts = [...el.options];
+    const match = opts.find(o => o.textContent.trim() === target || o.value === target);
+    if (match) return match.value;
+    const firstNonEmpty = opts.find(o => o.value);
+    return firstNonEmpty ? firstNonEmpty.value : null;
+  }, username);
+
+  if (!value) throw new Error(`User "${username}" not found on /join select menu.`);
+  await select.selectOption(value);
+
+  const joinBtn = page.locator('button[name="join"], button[type="submit"]').first();
+  await Promise.all([page.waitForURL(url => url.pathname === "/game", { timeout: timeoutMs }), joinBtn.click()]);
+
+  await page.waitForFunction(() => Boolean(globalThis.game?.ready && globalThis.Hooks), null, { timeout: timeoutMs });
+  await page.evaluate(
+    () =>
+      new Promise(resolveReady => {
+        if (globalThis.__SC2_BENCH__?.getStats?.()?.lifecycleMs?.["spycraft2.ready"]) return resolveReady();
+        if (globalThis.game?.spycraft2 && !globalThis.game?.world?.needsMigration) {
+          // Wait one turn for spycraft2.ready if still firing; fall back safely if already emitted.
+          const timer = setTimeout(resolveReady, 5000);
+          globalThis.Hooks.once("spycraft2.ready", () => {
+            clearTimeout(timer);
+            resolveReady();
+          });
+          return;
+        }
+        globalThis.Hooks.once("spycraft2.ready", () => resolveReady());
+      })
+  );
+}
+
+/** Create a clean Chromium context configured for Foundry with client settings and bench probe helpers. */
+export async function createFoundryClientContext(
+  browser,
+  {
+    baseUrl,
+    noCanvas = true,
+    maxFPS = 60,
+    performanceMode = 0,
+    viewport = DEFAULT_VIEWPORT,
+    disableCache = false,
+    latencyMs = 0
+  }
+) {
+  const origin = new URL(baseUrl).origin;
+  const storageState = buildFoundryStorageState(origin, { noCanvas, maxFPS, performanceMode });
+  const context = await browser.newContext({
+    viewport,
+    deviceScaleFactor: 1,
+    storageState
+  });
+  const page = await context.newPage();
+  const cdpSession = await createCdpSession(page);
+
+  await cdpSession.cdp.send("Page.enable");
+  await cdpSession.cdp.send("Network.enable");
+  if (disableCache) await cdpSession.setCacheDisabled(true);
+  if (latencyMs > 0) await cdpSession.setNetworkConditions({ latency: latencyMs });
+
+  await page.addInitScript(installSc2BenchInPage);
+
+  // Ensure initial localStorage mirrors desired settings without clobbering explicit runtime toggles.
+  await page.addInitScript(
+    settings => {
+      try {
+        for (const [k, v] of Object.entries(settings)) {
+          if (window.localStorage.getItem(k) === null) {
+            window.localStorage.setItem(k, JSON.stringify(v));
+          }
+        }
+      } catch {
+        // Ignore non-origin pages
+      }
+    },
+    {
+      "core.noCanvas": Boolean(noCanvas),
+      "core.maxFPS": Number(maxFPS),
+      "core.performanceMode": Number(performanceMode),
+      "core.tourProgress": {}
+    }
+  );
+
+  return { context, page, cdp: cdpSession };
+}

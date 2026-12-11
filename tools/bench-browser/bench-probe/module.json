@@ -1,0 +1,11 @@
+{
+  "id": "spycraft2-bench-probe",
+  "title": "Spycraft 2.0 Local Benchmark Probe",
+  "description": "Local-only instrumentation module for automated Playwright Foundry v14 benchmarks. Never shipped in releases.",
+  "version": "1.0.0",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "esmodules": ["probe.mjs"]
+}

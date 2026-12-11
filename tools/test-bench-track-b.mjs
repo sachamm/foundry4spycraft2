@@ -14,6 +14,13 @@ import { evaluateCiGate } from "./bench/lib/ci.mjs";
 import { compareCaseMetrics } from "./bench/lib/stats.mjs";
 import { createB1Server } from "./bench-browser/b1-server.mjs";
 import {
+  buildFoundryStorageState,
+  discoverFoundryAppPath,
+  formatFoundryCliArgs,
+  isSoftwareWebGLRenderer,
+  startFoundryServer
+} from "./bench-browser/foundry-harness.mjs";
+import {
   BROWSER_CI_CASE_IDS,
   buildBrowserCiBudgets,
   evaluateBrowserCiGate,
@@ -23,6 +30,11 @@ import {
 import { aggregateForkCase } from "./bench-browser/lib/compare.mjs";
 import { diffCdpMetrics, installSc2BenchInPage, isRepoModuleUrl, parseTraceResults } from "./bench-browser/metrics.mjs";
 import { parseArgs } from "./bench-browser/run.mjs";
+import {
+  createSocketInspectorState,
+  parseSocketIoPacket,
+  splitPollingFrames
+} from "./bench-browser/socket-inspector.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -40,12 +52,28 @@ test("parseArgs validates modes, numeric bounds, and defaults cleanly", () => {
   assert.equal(ci.warmup, 1);
   assert.equal(ci.iters, 1);
 
+  const b2 = parseArgs(["--mode=b2", "--bundle=bundle", "--latency=80ms", "--throttle=4", "--case=b2/world-load"]);
+  assert.equal(b2.mode, "b2");
+  assert.equal(b2.bundle, "bundle");
+  assert.equal(b2.latency, 80);
+  assert.equal(b2.throttle, 4);
+  assert.deepEqual(b2.cases, ["b2/world-load"]);
+
+  const gpu = parseArgs(["--mode=gpu", "--idle-ms=5000", "--allow-software-webgl", "--trace"]);
+  assert.equal(gpu.mode, "gpu");
+  assert.equal(gpu.idleMs, 5000);
+  assert.equal(gpu.allowSoftwareWebGL, true);
+  assert.equal(gpu.trace, true);
+
   assert.throws(() => parseArgs(["--mode=nope"]), /Invalid --mode/);
   assert.throws(() => parseArgs(["--iters=0"]), /Invalid value for --iters/);
   assert.throws(() => parseArgs(["--iters=abc"]), /Invalid value for --iters/);
   assert.throws(() => parseArgs(["--warmup=-1"]), /Invalid value for --warmup/);
   assert.throws(() => parseArgs(["--throttle=0.5"]), /Invalid value for --throttle/);
   assert.throws(() => parseArgs(["--unknown-flag"]), /Unknown CLI argument/);
+  assert.throws(() => parseArgs(["--mode=b2", "--ci"]), /only supported in Mode B1/);
+  assert.throws(() => parseArgs(["--mode=gpu", "--compare=HEAD"]), /only supported in Mode B1/);
+  assert.throws(() => parseArgs(["--mode=gpu", "--throttle=4"]), /not supported in --mode=gpu/);
 });
 
 test("parseTraceResults slices strictly between sc2:start and sc2:end and filters FSL to module/", () => {
@@ -386,4 +414,87 @@ test("installSc2BenchInPage filters late pre-window observer entries and drains 
     if (prevSc2 === undefined) delete globalThis.__sc2Bench;
     else globalThis.__sc2Bench = prevSc2;
   }
+});
+
+test("Socket.IO v4 parser splits polling batches, drops Engine.IO pings, and tracks ackIds", () => {
+  const frames = splitPollingFrames(
+    '4217["modifyDocument",{"type":"Actor","operation":{"action":"update"}}]\x1e2\x1e3'
+  );
+  assert.equal(frames.length, 3);
+
+  assert.equal(parseSocketIoPacket("2"), null);
+  assert.equal(parseSocketIoPacket("3"), null);
+
+  const state = createSocketInspectorState();
+  state.recordPacket("sent", '4217["modifyDocument",{"type":"Actor"}]');
+  assert.equal(state.inFlightCount, 1);
+  assert.equal(state.snapshot().sentFrames, 1);
+  assert.equal(state.snapshot().byEvent["modifyDocument:Actor"].count, 1);
+
+  state.recordPacket("sent", "2");
+  assert.equal(state.snapshot().sentFrames, 1);
+
+  state.recordPacket("received", '4317[{"result":{}}]');
+  assert.equal(state.inFlightCount, 0);
+  assert.equal(state.snapshot().receivedFrames, 1);
+  assert.equal(state.snapshot().byEvent.ack.count, 1);
+});
+
+test("foundry-harness helpers classify WebGL renderers, honor FOUNDRY_APP_PATH, and stop child on startup timeout", async () => {
+  assert.equal(isSoftwareWebGLRenderer("Google SwiftShader"), true);
+  assert.equal(isSoftwareWebGLRenderer("llvmpipe (LLVM 15.0.7, 256 bits)"), true);
+  assert.equal(isSoftwareWebGLRenderer("Microsoft Basic Render Driver"), true);
+  assert.equal(isSoftwareWebGLRenderer(""), true);
+  assert.equal(isSoftwareWebGLRenderer("ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0)"), false);
+
+  const cli = formatFoundryCliArgs({
+    dataPath: join(REPO_ROOT, ".bench-foundry-data"),
+    port: 31234,
+    worldId: "spycraft2-bench"
+  });
+  assert.ok(cli.some(a => a.startsWith("--dataPath=")));
+  assert.ok(cli.includes("--port=31234"));
+  assert.ok(cli.includes("--world=spycraft2-bench"));
+  assert.ok(cli.includes("--noupnp"));
+
+  const state = buildFoundryStorageState("http://127.0.0.1:31234", { noCanvas: true, maxFPS: 60, performanceMode: 0 });
+  const kv = Object.fromEntries(state.origins[0].localStorage.map(e => [e.name, e.value]));
+  assert.equal(kv["core.noCanvas"], "true");
+  assert.equal(kv["core.maxFPS"], "60");
+  assert.equal(kv["core.performanceMode"], "0");
+
+  const tempDir = mkdtempSync(join(tmpdir(), "sc2-fake-foundry-"));
+  const fakeApp = join(tempDir, "app");
+  const fakeData = join(tempDir, "data");
+  mkdirSync(fakeApp, { recursive: true });
+  writeFileSync(join(fakeApp, "main.mjs"), "setInterval(() => {}, 1000);\n", "utf8");
+
+  const prevEnv = process.env.FOUNDRY_APP_PATH;
+  process.env.FOUNDRY_APP_PATH = fakeApp;
+  try {
+    assert.equal(discoverFoundryAppPath(null, { allowAutoDiscover: false }), resolve(fakeApp));
+    await assert.rejects(
+      () => startFoundryServer({ foundryAppPath: fakeApp, dataDir: fakeData, port: 49123, startupTimeoutMs: 200 }),
+      /did not start within 200ms/
+    );
+  } finally {
+    if (prevEnv === undefined) delete process.env.FOUNDRY_APP_PATH;
+    else process.env.FOUNDRY_APP_PATH = prevEnv;
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("bench-probe lives strictly under tools/ and uses v14 TextEditor.implementation without bare globals", () => {
+  const probePath = join(REPO_ROOT, "tools", "bench-browser", "bench-probe", "probe.mjs");
+  const manifestPath = join(REPO_ROOT, "tools", "bench-browser", "bench-probe", "module.json");
+  const probeSrc = readFileSync(probePath, "utf8");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+
+  assert.equal(manifest.id, "spycraft2-bench-probe");
+  assert.match(probeSrc, /foundry\??\.applications\??\.ux\??\.TextEditor\??\.implementation/);
+  assert.ok(probeSrc.includes("new WeakSet()"));
+  assert.equal(
+    /\bTextEditor\b/.test(probeSrc.replace(/foundry\??\.applications\??\.ux\??\.TextEditor\??\.implementation/g, "")),
+    false
+  );
 });

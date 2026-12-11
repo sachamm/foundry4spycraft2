@@ -13,6 +13,7 @@ import { chromium } from "@playwright/test";
 
 import { buildEnvelope, checkEnvCompatibility, compareCaseMetrics } from "../bench/lib/stats.mjs";
 import { createB1Server } from "./b1-server.mjs";
+import { discoverFoundryAppPath, worldSnapshotDir } from "./foundry-harness.mjs";
 import { buildBrowserCiBudgets, evaluateBrowserCiGate, loadBrowserCiBudgets, saveBrowserCiBudgets } from "./lib/ci.mjs";
 import { formatBrowserSummaryTable, padRow, runBrowserCompare } from "./lib/compare.mjs";
 import {
@@ -22,34 +23,17 @@ import {
   installSc2BenchInPage,
   launchBenchChromium
 } from "./metrics.mjs";
+import { seedBenchmarkWorld } from "./seed-world.mjs";
 import { B1_SCENARIOS, prepareB1Fixtures, runB1Scenario } from "./suites/b1.mjs";
+import { runB2Suite } from "./suites/b2.mjs";
+import { runGpuSuite } from "./suites/gpu.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, "..", "..");
 const DEFAULT_CI_BUDGETS_PATH = resolve(REPO_ROOT, "tools", "bench", "ci-budgets.json");
 
-const VALID_MODES = new Set(["b1"]);
+const VALID_MODES = new Set(["b1", "b2", "gpu"]);
 const VALID_BUNDLE_MODES = new Set(["dev", "bundle"]);
-
-function discoverFoundryAppPath(explicit, { allowAutoDiscover = true } = {}) {
-  const envPath = process.env.FOUNDRY_APP_PATH || null;
-  const preferred = explicit ?? envPath;
-  const candidates = allowAutoDiscover
-    ? [
-        preferred,
-        "C:/Program Files/Foundry Virtual Tabletop/resources/app",
-        "C:/Program Files (x86)/Foundry Virtual Tabletop/resources/app",
-        "/opt/foundryvtt/resources/app",
-        "/usr/share/foundryvtt/resources/app",
-        "/Applications/Foundry Virtual Tabletop.app/Contents/Resources/app"
-      ].filter(Boolean)
-    : [preferred].filter(Boolean);
-  for (const candidate of candidates) {
-    const abs = resolve(candidate);
-    if (existsSync(join(abs, "main.mjs"))) return abs;
-  }
-  return null;
-}
 
 function parsePositiveInt(raw, flagName, { min = 0 } = {}) {
   if (raw === undefined || raw === "" || !/^-?\d+$/.test(String(raw))) {
@@ -147,7 +131,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
 
   if (!VALID_MODES.has(opts.mode)) {
-    throw new Error(`Invalid --mode "${opts.mode}". Valid options: b1.`);
+    throw new Error(`Invalid --mode "${opts.mode}". Valid options: b1, b2, gpu.`);
   }
   if (opts.ciUpdate) opts.ci = true;
   if (opts.trace === null) opts.trace = opts.ci;
@@ -158,6 +142,9 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
   if (opts.compare && opts.mode !== "b1") {
     throw new Error("--compare=<git-ref> is only supported in Mode B1.");
+  }
+  if (opts.mode === "gpu" && opts.throttle > 1) {
+    throw new Error("--throttle is not supported in --mode=gpu.");
   }
   return opts;
 }
@@ -312,7 +299,7 @@ async function main() {
     console.log(
       [
         "Usage: node tools/bench-browser/run.mjs [options]",
-        "  --mode=b1                Benchmark mode (b1; Mode B2 & GPU arrive in Slice 4)",
+        "  --mode=<b1|b2|gpu>       Benchmark mode (default: b1)",
         "  --case=<id>              Run specific scenario ID(s), repeatable or comma-separated",
         "  --warmup=<n>             Warmup iterations for B1 (default: 3, or 1 with --ci)",
         "  --iters=<n>              Measured iterations for B1 (default: 15, or 1 with --ci)",
@@ -323,7 +310,14 @@ async function main() {
         "  --compare=<git-ref>      Interleaved A/B compare vs <git-ref> (Mode B1)",
         "  --baseline=<path>        Compare against saved JSON report",
         "  --forks=<n>              Fork clusters for --compare (default: 5)",
-        "  --foundry-app=<path>     Explicit Foundry resources/app directory for foundry2.css (also FOUNDRY_APP_PATH)",
+        "  --seed                   Force rebuild of .bench-foundry-data world snapshot",
+        "  --bundle=<dev|bundle>    System staging mode in Mode B2",
+        "  --latency=<ms>           HTTP RTT latency (ms) in B2 Scenario 1",
+        "  --foundry-app=<path>     Foundry resources/app directory override (also FOUNDRY_APP_PATH)",
+        "  --foundry-data=<path>    Isolated data directory override (default: .bench-foundry-data)",
+        "  --foundry-url=<url>      Attach interactive B2 scenarios to an already-running Foundry",
+        "  --idle-ms=<n>            Idle measurement window in gpu mode (default: 10000)",
+        "  --allow-software-webgl   Allow gpu suite under SwiftShader/software WebGL",
         "  --headed                 Run browser headed",
         "  --json                   Emit schemaVersion: 1 JSON report on stdout",
         "  --out=<path>             Write JSON report to file"
@@ -377,6 +371,74 @@ async function main() {
       foundryApp: opts.foundryApp,
       allowAutoDiscover: !(opts.ci || opts.ciUpdate)
     });
+  } else {
+    const foundryAppPath = discoverFoundryAppPath(opts.foundryApp);
+    if (!foundryAppPath && !opts.foundryUrl) {
+      throw new Error("Foundry v14 installation not found. Install Foundry VTT or pass --foundry-app=<path>.");
+    }
+    const dataDir = opts.foundryData ?? join(REPO_ROOT, ".bench-foundry-data");
+    const snapshotDir = worldSnapshotDir(dataDir);
+
+    if (!opts.foundryUrl && (opts.seed || !existsSync(snapshotDir))) {
+      await seedBenchmarkWorld({
+        repoRoot: REPO_ROOT,
+        foundryAppPath,
+        dataDir,
+        headless: !opts.headed && opts.mode !== "gpu"
+      });
+    }
+
+    const git = readGitState(REPO_ROOT);
+
+    if (opts.mode === "b2") {
+      const b2Out = await runB2Suite({
+        repoRoot: REPO_ROOT,
+        foundryAppPath,
+        dataDir,
+        foundryUrl: opts.foundryUrl,
+        caseFilter: opts.cases.length ? opts.cases : null,
+        bundleMode: opts.bundle,
+        latency: opts.latency,
+        throttle: opts.throttle,
+        trace: opts.trace
+      });
+      report = buildEnvelope({
+        env: {
+          mode: "b2",
+          chromium: b2Out.chromium ?? null,
+          foundryMode: "local-foundry-v14",
+          bundleMode: opts.bundle ?? "dev",
+          throttle: opts.throttle,
+          latencyMs: opts.latency ?? 0,
+          gitSha: git.gitSha,
+          dirty: git.dirty
+        },
+        cases: b2Out.cases
+      });
+    } else {
+      const gpuOut = await runGpuSuite({
+        repoRoot: REPO_ROOT,
+        foundryAppPath,
+        dataDir,
+        allowSoftwareWebGL: opts.allowSoftwareWebGL,
+        idleMs: opts.idleMs,
+        trace: opts.trace
+      });
+      report = buildEnvelope({
+        env: {
+          mode: "gpu",
+          chromium: gpuOut.chromium ?? null,
+          webglRenderer: gpuOut.webgl?.renderer ?? null,
+          foundryMode: "local-foundry-v14-gpu",
+          bundleMode: "dev",
+          throttle: 1,
+          latencyMs: 0,
+          gitSha: git.gitSha,
+          dirty: git.dirty
+        },
+        cases: gpuOut.cases
+      });
+    }
   }
 
   if (opts.out) writeOut(opts.out, report);
