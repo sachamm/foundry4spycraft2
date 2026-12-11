@@ -46,29 +46,30 @@ async function drain(message, game) {
     tried.add(request.id);
     const actor = globalThis.fromUuidSync?.(check.actorUuid),
       author = message.author?.id ?? message.user?.id ?? message.author ?? null;
+    // Taken off the card first; if that fails it stays for a later try, and nobody is told anything yet.
     try {
       await message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.secretBoostRequests.${request.id}`)]));
-      // The spend runs with the GC's authority: only the card's own roller, owning its character, on a secret card,
-      // with the dialog's own choices, and under the limits a player's own boost meets (a settled hidden miss, p.61).
-      const user = game.users?.get?.(request.userId),
-        mine =
-          message.blind === true &&
-          !!request.userId &&
-          request.userId === author &&
-          !!user &&
-          actor?.testUserPermission?.(user, "OWNER") === true;
-      if (!mine) continue;
-      const current = message.flags?.spycraft2 ?? {};
-      const result =
-        !current.resolved && !current.superseded && !hiddenMissSettled(current)
-          ? await actor.boostCheck(message, secretBoostInput(request.input))
-          : null;
-      if (result) made++;
-      else await tellRoller(request.userId, loc`Your secret boost was not made. No action dice were spent.`);
     } catch {
-      if (request.userId === author)
-        await tellRoller(request.userId, loc`Your secret boost was not made. No action dice were spent.`);
+      return made;
     }
+    // The spend runs with the GC's authority: only the card's own roller, owning its character, on a secret card,
+    // with the dialog's own choices (pools are looked up on that character alone), and under the limits a player's
+    // own boost meets (a settled hidden miss, p.61). boostCheck itself refuses damage that has started and damage
+    // no die may boost.
+    const user = game.users?.get?.(request.userId),
+      roller = !!request.userId && request.userId === author,
+      mine = message.blind === true && roller && !!user && actor?.testUserPermission?.(user, "OWNER") === true;
+    let result = null;
+    try {
+      const current = message.flags?.spycraft2 ?? {};
+      if (mine && !current.resolved && !current.superseded && !hiddenMissSettled(current))
+        result = await actor.boostCheck(message, secretBoostInput(request.input));
+    } catch {
+      result = null;
+    }
+    if (result) made++;
+    // Only the card's own roller hears back, and never why: the reason could name the hidden result.
+    else if (roller) await tellRoller(request.userId, loc`Your secret boost was not made. No action dice were spent.`);
   }
 }
 
