@@ -1,5 +1,5 @@
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
-import { refuseOrThrow } from "../error-notices.mjs";
+import { refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { unrestrictedBonusPools } from "../rules/bonus-pools.mjs";
 import { actionDieBenefitQuote } from "../rules/benefit-payments.mjs";
@@ -45,9 +45,9 @@ export async function payActionDieBenefitLocked(
     surchargeAllocations
   } = {}
 ) {
-  if (!actor.isOwner) throw new Error(loc`You must own the character spending action dice.`);
+  if (!actor.isOwner) throw new Refusal(loc`You must own the character spending action dice.`);
   if (expectedShaken !== null && JSON.stringify(shakenRules(actor.actionDiceFundingSystem)) !== expectedShaken)
-    throw new Error(loc`The Shaken condition changed. Confirm this activation and its current cost again.`);
+    throw new Refusal(loc`The Shaken condition changed. Confirm this activation and its current cost again.`);
   const shakenSignature = JSON.stringify(shakenRules(actor.actionDiceFundingSystem));
   let quote;
   try {

@@ -18,7 +18,7 @@ async function save(actor, key, value) {
     if (!same(actor.flags?.spycraft2?.triggeredAttacks?.[key], value)) throw error;
   }
   if (!same(actor.flags?.spycraft2?.triggeredAttacks?.[key], value))
-    throw new Refusal(loc`The extra-attack claim was not saved. Review it before retrying.`);
+    throw new Error(loc`The extra-attack claim was not saved. Review it before retrying.`);
 }
 
 /** Called inside the caller's actor resource lock. A posted result keeps its claim even if final bookkeeping fails. */

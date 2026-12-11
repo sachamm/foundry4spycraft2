@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { combatExpertisePlan } from "../rules/combat-expertise.mjs";
 import { attributeActionBlock } from "../rules/attributes.mjs";
 import { restraintActionBlock } from "../rules/restraints.mjs";
@@ -41,10 +42,10 @@ export async function activateCombatExpertise(actor, options = {}) {
     if (!input) return null;
   }
   return queueResources([actor], async () => {
-    if (!actor.isOwner) throw new Error(loc`You must own the character.`);
+    if (!actor.isOwner) throw new Refusal(loc`You must own the character.`);
     const combat = expertiseCombatContext(actor);
     if (JSON.stringify(combat) !== snapshot)
-      throw new Error(loc`The Initiative Count changed. Declare Combat Expertise again.`);
+      throw new Refusal(loc`The Initiative Count changed. Declare Combat Expertise again.`);
     const block =
       restraintActionBlock(actor.system, { free: true }) || attributeActionBlock(actor.system, { kind: "attack" });
     if (
@@ -56,7 +57,7 @@ export async function activateCombatExpertise(actor, options = {}) {
       throw new Error(block || loc`This character cannot take the Combat Expertise free action.`);
     const refresh = actor.system.refreshAction;
     if (refresh?.state === "waiting" && refresh.combatId === combat?.id && refresh.startRound === combat?.round)
-      throw new Error(loc`Refresh forfeited this round’s chance to act.`);
+      throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
     const penalty = typeof input.penalty === "string" && input.penalty.trim() ? Number(input.penalty) : input.penalty;
     const record = {
       ...combatExpertisePlan(actor.system, combat, { penalty, confirmed: input.confirmed }),
