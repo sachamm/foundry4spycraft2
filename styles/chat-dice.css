@@ -118,3 +118,16 @@
 .sc2-chat-dice-count:empty {
   display: none;
 }
+/* Short windows (UX1-18): the dice row folds behind the Dice button, so the chat log keeps its height. A roll being
+ * built keeps the row open (refreshBar sets sc2-chat-dice-building while dice are picked). */
+.sc2-chat-dice .sc2-chat-dice-more {
+  display: none;
+}
+@media (max-height: 800px) {
+  .sc2-chat-dice .sc2-chat-dice-more {
+    display: flex;
+  }
+  .sc2-chat-dice:not(.sc2-chat-dice-open, .sc2-chat-dice-building) .sc2-chat-dice-dice {
+    display: none;
+  }
+}

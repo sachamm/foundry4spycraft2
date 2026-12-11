@@ -11,7 +11,8 @@ const css = ["tokens.css", "chat-dice.css"]
 const moduleUrl = uiModuleUrl("module/apps/chat-dice.mjs");
 
 // A stand-in for Foundry's sidebar chat form, its hooks and the chat box's ProseMirror view.
-async function mount(page, width, theme = "light") {
+async function mount(page, width, theme = "light", height = 900) {
+  await page.setViewportSize({ width: 1280, height });
   await page.setContent(
     `<style>${css} button { box-sizing: border-box; border: 1px solid #777; }</style>
      <section id="chat" class="themed theme-${theme}" style="width:${width}px;display:flex;flex-direction:column">
@@ -115,7 +116,9 @@ for (const width of [240, 300])
         overflow: bar.scrollWidth - bar.clientWidth,
         right: Math.max(...[...bar.querySelectorAll("button, output")].map(node => node.getBoundingClientRect().right)),
         barRight: bar.getBoundingClientRect().right,
-        heights: [...bar.querySelectorAll("button")].map(node => node.getBoundingClientRect().height)
+        heights: [...bar.querySelectorAll("button")]
+          .filter(node => node.getClientRects().length)
+          .map(node => node.getBoundingClientRect().height)
       };
     });
     expect(sizes.overflow).toBeLessThanOrEqual(0);
@@ -278,4 +281,40 @@ test("Shift-click rolls with advantage and Alt-click with disadvantage", async (
   await bar.getByRole("button", { name: "Roll the dice in the chat box" }).click({ modifiers: ["Alt"] });
   expect(await page.evaluate(() => window.sent)).toEqual(["/r 2d20kh", "/r 2d20kl", "/r 4d6kh2", "/r 2d20kl+1"]);
   expect(await page.evaluate(() => window.chatView.text)).toBe("");
+});
+
+test("in a window under 800px high the dice row folds behind Dice (UX1-18)", async ({ page }) => {
+  await mount(page, 240, "light", 768);
+  const state = () =>
+    page.evaluate(() => {
+      const bar = document.querySelector(".sc2-chat-dice");
+      const more = bar.querySelector(".sc2-chat-dice-more");
+      return {
+        height: bar.getBoundingClientRect().height,
+        dice: bar.querySelector(".sc2-chat-dice-dice").getBoundingClientRect().height,
+        expanded: more.getAttribute("aria-expanded"),
+        overflow: bar.scrollWidth - bar.clientWidth,
+        moreHeight: more.getBoundingClientRect().height
+      };
+    });
+  const closed = await state();
+  expect(closed.dice).toBe(0);
+  expect(closed.expanded).toBe("false");
+  expect(closed.overflow).toBeLessThanOrEqual(0);
+  expect(closed.moreHeight).toBeGreaterThanOrEqual(28);
+  await page.click(".sc2-chat-dice-more");
+  const open = await state();
+  expect(open.dice).toBeGreaterThanOrEqual(28);
+  expect(open.expanded).toBe("true");
+  expect(open.height - closed.height).toBeGreaterThanOrEqual(28);
+});
+
+test("in a tall window the Dice button is not shown and the dice row stays", async ({ page }) => {
+  await mount(page, 300);
+  const sizes = await page.evaluate(() => ({
+    more: getComputedStyle(document.querySelector(".sc2-chat-dice-more")).display,
+    dice: document.querySelector(".sc2-chat-dice-dice").getBoundingClientRect().height
+  }));
+  expect(sizes.more).toBe("none");
+  expect(sizes.dice).toBeGreaterThanOrEqual(28);
 });
