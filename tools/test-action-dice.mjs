@@ -746,8 +746,24 @@ test("open skill checks close by themselves when the character rolls again or th
     assert.equal(plain.flags.spycraft2.closedBy, "newRoll");
     // A waiting order or spend, another character's card and the new roll itself stay open.
     for (const open of [ordered, asked, other, fresh]) assert.notEqual(open.flags.spycraft2.resolved, true);
-    // The GC can open it again, and the reason goes with it.
+    // Its roller can ask for it back; the GC may leave it closed, which takes the request off.
+    plain.isAuthor = true;
+    game.user = { id: "player", isGM: false };
+    assert.equal(await actor.askReopen(plain), true);
+    assert.equal(plain.flags.spycraft2.reopenRequest.userId, "player");
+    assert.equal(await actor.askReopen(plain), false);
+    assert.equal(await actor.declineReopen(plain), false);
+    assert.equal(await actor.askReopen({ ...ordered, isAuthor: true }), false, "an open card has nothing to reopen");
+    game.user = gc;
+    assert.equal(await actor.declineReopen(plain), true);
+    assert.equal(plain.flags.spycraft2.reopenRequest, null);
+    assert.equal(plain.flags.spycraft2.resolved, true);
+    game.user = { id: "player", isGM: false };
+    assert.equal(await actor.askReopen(plain), true);
+    game.user = gc;
+    // The GC can open it again, and the reason and the request go with it.
     assert.equal(await actor.reopenCheck(plain), true);
+    assert.equal(plain.flags.spycraft2.reopenRequest, null);
     assert.equal(plain.flags.spycraft2.resolved, false);
     assert.equal(plain.flags.spycraft2.closedBy, null);
     // A roll posted while a close is still waiting its turn is not swept up by it.

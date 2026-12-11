@@ -20,7 +20,8 @@
       data-tooltip="{{localize 'SPYCRAFT.Console.ShowRollHint'}}">{{name}}: {{what}}</button><span class="gc-row-tags">{{#if blind}}<span
       class="gc-tag-muted">{{localize "SPYCRAFT.Console.RollSecret"}}</span>{{/if}}{{#if waiting}} <span
       class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollSpendWaiting"}}</span>{{/if}}{{#if critical}} <span
-      class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollCriticalAsked"}}</span>{{/if}}{{#if happy}} <span>{{localize "SPYCRAFT.Console.RollDone"}}</span>{{/if}}</span></li>{{/each}}
+      class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollCriticalAsked"}}</span>{{/if}}{{#if reopen}} <span
+      class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollReopenAsked"}}</span>{{else}}{{#if happy}} <span>{{localize "SPYCRAFT.Console.RollDone"}}</span>{{/if}}{{/if}}</span></li>{{/each}}
   </ul>
   {{#if openRolls.ready}}<p class="controls"><button type="button" data-action="narrateDoneRolls"
     data-tooltip="{{localize 'SPYCRAFT.Console.NarrateDoneHint'}}">{{localize "SPYCRAFT.Console.NarrateDone" count=openRolls.ready}}</button></p>{{/if}}
