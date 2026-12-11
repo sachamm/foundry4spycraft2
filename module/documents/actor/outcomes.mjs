@@ -1559,6 +1559,33 @@ export const ActorOutcomes = Base =>
     }
 
     /**
+     * The roller asks the GC to open their narrated card again (it closed before they were done with it). Nothing
+     * changes on the roll: the GC reopens it or leaves it closed.
+     */
+    async askReopen(message) {
+      const check = message.flags?.spycraft2;
+      if (!check || check.actorUuid !== this.uuid || !message.isAuthor)
+        return refuse(loc`Only the roller can ask to reopen this result.`);
+      const blocked = reopenBlocked(check);
+      if (blocked) return refuse(blocked);
+      if (check.reopenRequest) return refuse(loc`The GC already has your request.`);
+      await message.update({
+        "flags.spycraft2.reopenRequest": { userId: game.user?.id ?? "", at: Date.now() }
+      });
+      ui.notifications?.info?.(loc`Sent to the GC: the roll opens again if the GC agrees.`);
+      return true;
+    }
+
+    /** The GC leaves a narrated card closed: the roller's request to reopen it is taken off. */
+    async declineReopen(message) {
+      if (!game.user?.isGM) return refuse(loc`Only the GC can answer a request to reopen.`);
+      const check = message.flags?.spycraft2;
+      if (!check?.reopenRequest || check.actorUuid !== this.uuid) return refuse(loc`No request to reopen is waiting.`);
+      await message.update({ "flags.spycraft2.reopenRequest": null });
+      return true;
+    }
+
+    /**
      * The GC opens a narrated card again, so action dice can be spent on it once more, while nothing has been settled
      * from its result (see `reopenBlocked`). A class bonus die forfeited at narration stays forfeited.
      */
@@ -1582,6 +1609,7 @@ export const ActorOutcomes = Base =>
             "flags.spycraft2.narrated": false,
             "flags.spycraft2.happy": null,
             "flags.spycraft2.closedBy": null,
+            "flags.spycraft2.reopenRequest": null,
             // Opened again on purpose: it no longer closes by itself.
             "flags.spycraft2.keptOpen": true,
             flavor: checkFlavor({ ...current, resolved: false })

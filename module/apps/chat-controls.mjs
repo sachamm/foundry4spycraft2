@@ -20,6 +20,7 @@ import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/ou
 import {
   markedHappy,
   narratedCard,
+  reopenAsked,
   reopenBlocked,
   SECRET_ROLL_CONTROLS,
   secretBoostRequests,
@@ -634,21 +635,63 @@ core("finishControl", 9180, ctx => {
 
 // The GC opens a narrated roll again, so dice can still be spent on it, while nothing has been settled from it.
 // Other cards that refer to this one are searched only when Reopen is pressed (`reopenCheck`), not on every render.
-core("reopenControl", 9190, ctx => {
-  if (!ctx.user?.isGM || !resolved(ctx) || reopenBlocked(ctx.check)) return null;
-  if (
+const reopenable = ctx =>
+  resolved(ctx) &&
+  !reopenBlocked(ctx.check) &&
+  !(
     ctx.check.checkKind === "attack" &&
     Math.max(damageHitCount(ctx.actor, ctx.message) ?? 0, damageCardsOf(ctx.message)) > 0
-  )
-    return null;
+  );
+core("reopenControl", 9190, ctx => {
+  if (!ctx.user?.isGM || !reopenable(ctx)) return null;
+  const asked = reopenAsked(ctx.check);
   return [
     {
       label: loc`Reopen`,
       labelKey: "SPYCRAFT.RollControl.reopenControl",
       run: () => ctx.actor.reopenCheck(ctx.message),
       placement: "card",
+      // The roller asked: answering is this card's next step.
+      emphasis: asked ? "primary" : "quiet",
+      hint: asked
+        ? loc`The roller asks for this: open the roll again so action dice can be spent on it`
+        : loc`Open this roll again so action dice can be spent on it`
+    },
+    ...(asked
+      ? [
+          {
+            labelKey: "SPYCRAFT.RollControl.reopenDecline",
+            label: loc`Leave closed`,
+            run: () => ctx.actor.declineReopen(ctx.message),
+            placement: "card",
+            emphasis: "quiet",
+            hint: loc`Keep this roll narrated and take the roller's request off the card`
+          }
+        ]
+      : [])
+  ];
+});
+
+// The roller's side of it: a card that closed before they were done can be asked back. Only the GC opens it.
+core("reopenAskControl", 9191, ctx => {
+  if (ctx.user?.isGM || !ctx.message?.isAuthor || ctx.message.blind || !reopenable(ctx)) return null;
+  if (ctx.check.reopenRequest)
+    return [
+      {
+        label: loc`Reopen asked`,
+        placement: "card",
+        emphasis: "quiet",
+        disabled: loc`The GC has your request to reopen this roll`,
+        run: () => null
+      }
+    ];
+  return [
+    {
+      label: loc`Ask GC to reopen`,
+      run: () => ctx.actor.askReopen(ctx.message),
+      placement: "card",
       emphasis: "quiet",
-      hint: loc`Open this roll again so action dice can be spent on it`
+      hint: loc`Ask the GC to open this roll again so you can spend action dice on it`
     }
   ];
 });
@@ -858,6 +901,13 @@ export function renderCheckControls(message, html) {
       check.closedBy === "turn"
         ? loc`Closed when the character's turn ended. The GC can reopen it.`
         : loc`Closed when the character rolled again. The GC can reopen it.`;
+    (html.querySelector(".message-content") ?? html).append(note);
+  }
+  // The roller's request to reopen, for the GC to answer.
+  if (game.user.isGM && reopenAsked(check) && !html.querySelector(".sc2-reopen-asked")) {
+    const note = document.createElement("p");
+    note.className = "spycraft2 sc2-reopen-asked";
+    note.textContent = loc`The roller asks to reopen this roll.`;
     (html.querySelector(".message-content") ?? html).append(note);
   }
   // A player's spend that is still waiting (an error decision open, or no GC client yet).

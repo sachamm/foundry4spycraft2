@@ -49,6 +49,8 @@ const makeActor = (overrides = {}) => ({
       "markCheckHappy",
       "withdrawWaitingBoosts",
       "reopenCheck",
+      "askReopen",
+      "declineReopen",
       "rerollCheck",
       "confirmCheckOutcome",
       "activateCritical",
@@ -1188,7 +1190,27 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
     happy: "x"
   };
   assert.deepEqual(labels(message(boosted), gc), ["card:Reopen"]);
-  assert.deepEqual(labels(message(narrated)), []);
+  // The roller can only ask for it; once asked, the GC answers with Reopen (now the row's lead) or leaves it closed.
+  assert.deepEqual(labels(message(narrated)), ["card:Ask GC to reopen"]);
+  assert.deepEqual(labels(message(narrated, { blind: true })), []);
+  assert.deepEqual(labels(message(narrated, { isAuthor: false })), []);
+  const asked = { ...narrated, reopenRequest: { userId: "player", at: 1 } };
+  assert.deepEqual(labels(message(asked)), ["card:Reopen asked"]);
+  assert.deepEqual(labels(message(asked), gc), ["card:Reopen", "card:Leave closed"]);
+  assert.equal(step(message(asked))[0].emphasis, "primary");
+  // A request to reopen brings the narrated card back into the GC's Open rolls list.
+  const { openRolls: listed, reopenAsked } = await import("../module/rules/narration.mjs");
+  const askedCheck = message(asked).flags.spycraft2;
+  assert.equal(reopenAsked(askedCheck), true);
+  assert.equal(reopenAsked({ ...askedCheck, successConfirmed: true }), false);
+  assert.deepEqual(
+    listed([message(narrated, { id: "n" }), message(asked, { id: "a" })], { actorOf: () => actor }).map(row => [
+      row.id,
+      row.reopen,
+      row.ready
+    ]),
+    [["a", true, false]]
+  );
   // Only a card closed with Narrate, and only while nothing was settled from its result.
   assert.deepEqual(labels(message({ resolved: true }), gc), []);
   for (const settled of [
