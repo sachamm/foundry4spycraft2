@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { targetSkillEffectApplicable, targetSkillEffectPlan } from "../rules/target-skill-effects.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -72,13 +73,13 @@ export function dispositionSkillContext(input, key, acting) {
     !readable(target) ||
     (target.isToken && !readableScene(target.token?.parent))
   )
-    throw Error(loc`The disposition target is unavailable or private. Ask the GC to resolve this check.`);
+    throw new Refusal(loc`The disposition target is unavailable or private. Ask the GC to resolve this check.`);
   const sceneEffects = usesSceneDisposition(target.type, target.system);
   if (target.type === "agent" && !sceneEffects)
-    throw Error(loc`Agent-built companions require their NPC disposition rules.`);
-  if (binding && sceneEffects) throw Error(loc`PCs and villains do not use combat disposition decisions.`);
+    throw new Refusal(loc`Agent-built companions require their NPC disposition rules.`);
+  if (binding && sceneEffects) throw new Refusal(loc`PCs and villains do not use combat disposition decisions.`);
   if (input.targetSkillActorUuid && input.targetSkillActorUuid !== uuid)
-    throw Error(loc`Choose the same target for disposition and target feat effects.`);
+    throw new Refusal(loc`Choose the same target for disposition and target feat effects.`);
   let disposition = target.system.disposition,
     frozen = null;
   if (binding) {
@@ -97,7 +98,7 @@ export function dispositionSkillContext(input, key, acting) {
       !documents(combat.combatants).some(c => c.actor?.uuid === acting?.uuid) ||
       !["rolling", "complete"].includes(claim.state)
     )
-      throw Error(loc`Review the reserved combat-persuasion target and acting side before rolling.`);
+      throw new Refusal(loc`Review the reserved combat-persuasion target and acting side before rolling.`);
     disposition = { base: claim.grade, toward: {} };
     frozen = {
       id: claim.id,
@@ -181,12 +182,12 @@ export function targetSkillContext(input, key) {
       targetSkillActorName: "",
       targetSkillPurpose: ""
     };
-  if (typeof id !== "string") throw new Error(loc`Choose a listed target character.`);
+  if (typeof id !== "string") throw new Refusal(loc`Choose a listed target character.`);
   const a = actors().find(a => a.uuid === id);
   if (!a || !["agent", "npc"].includes(a.type) || !readable(a))
-    throw new Error(loc`The selected target is unavailable or cannot be read. Ask the GC to resolve this check.`);
+    throw new Refusal(loc`The selected target is unavailable or cannot be read. Ask the GC to resolve this check.`);
   if (!targetSkillEffectApplicable(a.system, key))
-    throw new Error(loc`The selected target no longer has an applicable source for this skill.`);
+    throw new Refusal(loc`The selected target no longer has an applicable source for this skill.`);
   return {
     targetSkillSystem: a.system,
     targetSkillActorUuid: a.uuid,

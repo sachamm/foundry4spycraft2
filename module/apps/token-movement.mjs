@@ -6,7 +6,7 @@ import { actorOutOfFight } from "../rules/condition-context.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { halfActionsLeft } from "./gc/combat.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { interceptMovement } from "./movement-interceptors.mjs";
 
@@ -68,24 +68,26 @@ export function preTokenMovement(token, movement) {
     const state = tokenMovementState(token),
       ready = !c.onTurn && readyAvailable(c, state);
     if (!globalThis.game?.users?.activeGM && !c.own.isOwner)
-      throw Error(loc`No GC is online to record this movement. Reconnect a GC, then move again.`);
+      throw new Refusal(loc`No GC is online to record this movement. Reconnect a GC, then move again.`);
     if (!c.onTurn && !ready)
-      throw Error(
+      throw new Refusal(
         loc`Move on your own turn, or wait for the GC to trigger a readied action. Choose Free / forced for movement that spends no action.`
       );
     if (actorOutOfFight(c.actor) || c.own.isDefeated)
-      throw Error(loc`This character cannot take a movement action. Choose Free / forced for a forced reposition.`);
-    if (!positive(state.speed)) throw Error(loc`Resolve the character’s current Speed before moving.`);
+      throw new Refusal(
+        loc`This character cannot take a movement action. Choose Free / forced for a forced reposition.`
+      );
+    if (!positive(state.speed)) throw new Refusal(loc`Resolve the character’s current Speed before moving.`);
     combatMovementPlan(c.actor.system, {
       distanceFeet: Math.min(feet, state.speed),
       stanceDistanceFeet: movement.passed?.distance ?? feet,
       stanceCombat: stanceClock(c)
     });
     if (ready && state.feet + feet > state.speed + EPSILON)
-      throw Error(loc`This movement exceeds the triggered readied action’s remaining Speed allowance.`);
+      throw new Refusal(loc`This movement exceeds the triggered readied action’s remaining Speed allowance.`);
     const needed = moves((state.feet + feet) / state.speed) - moves(state.feet / state.speed);
     if (c.onTurn && needed > halfActionsLeft(c.own))
-      throw Error(
+      throw new Refusal(
         loc`This route needs ${needed} ${countNoun(needed, loc`more half action`, loc`more half actions`)}, but ${halfActionsLeft(c.own)} remain. Shorten the route or ask the GC to review the turn.`
       );
     movement.showRuler = true;
@@ -107,7 +109,7 @@ export async function recordTokenMovement(token, movement) {
     async () => {
       const now = context(token);
       if (!now || now.key !== key || now.own.id !== c.own.id)
-        throw Error(
+        throw new Refusal(
           loc`The turn changed before movement could be logged. Review the completed movement and action marks with the GC.`
         );
       const state = tokenMovementState(token),
@@ -115,7 +117,7 @@ export async function recordTokenMovement(token, movement) {
       const added = Math.max(0, feet - prior);
       if (!positive(added)) return null;
       if (!positive(state.speed))
-        throw Error(loc`Movement completed, but Speed is unresolved. The GC must record its action cost.`);
+        throw new Refusal(loc`Movement completed, but Speed is unresolved. The GC must record its action cost.`);
       const ready = !c.onTurn && readyAvailable(c, state);
       if (!c.onTurn && !ready) {
         globalThis.ui?.notifications?.warn(
