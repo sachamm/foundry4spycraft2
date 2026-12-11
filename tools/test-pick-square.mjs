@@ -49,7 +49,8 @@ test("Escape keeps the old placement around the centre of the view", async () =>
   const answer = pickPoint({ board, root, toCanvas });
   // Escape in a text field belongs to that field and does not place the NPC.
   send("keydown", { key: "Escape", target: { closest: selector => (selector.includes("input") ? {} : null) } });
-  assert.deepEqual(seen, ["keydown"]);
+  send("keydown", { key: "Escape", target: { isContentEditable: true } });
+  assert.deepEqual(seen, ["keydown", "keydown"]);
   seen.length = 0;
   send("keydown", { key: "Escape" });
   assert.equal(await answer, null);
