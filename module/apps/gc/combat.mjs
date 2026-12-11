@@ -114,14 +114,18 @@ export const unrolledCombatants = combat =>
 export async function confirmInitiativeBeforeStart(combat) {
   let missing = unrolledCombatants(combat);
   if (!missing.length || !game.user?.isGM) return true;
-  const npcs = missing.filter(c => !c.hasPlayerOwner);
+  // The GC rolls for whoever has no player here: no owning player at all, or none of them connected.
+  const absent = c => !c.hasPlayerOwner || !(c.players ?? []).some(user => user.active);
+  const npcs = missing.filter(absent);
   const names = missing.map(c => esc(c.name)).join(", ");
-  // Those rolled here have no player: a named agent among them is not an "NPC" to the GC reading the button.
-  const rollLabel =
-    npcs.length === 1 ? loc`Roll for ${esc(npcs[0]?.name)} (no player)` : loc`Roll for ${npcs.length} with no player`;
+  // The button stays short; who counts as having no player here is said in the body.
+  const rollLabel = npcs.length === 1 ? loc`Roll for ${esc(npcs[0]?.name)}` : loc`Roll for ${npcs.length}`;
+  const noPlayer = npcs.length
+    ? `<p>${loc`No player here to roll for: ${npcs.map(c => esc(c.name)).join(", ")}.`}</p>`
+    : "";
   const choice = await systemDialog.wait({
     window: { title: loc`Begin combat` },
-    content: `<p>${loc`No Initiative yet: ${names}.`}</p><p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,
+    content: `<p>${loc`No Initiative yet: ${names}.`}</p>${noPlayer}<p>${loc`Anyone who rolls after the fight begins on a Count already passed takes the next turn, then the order carries on.`}</p>`,
     rejectClose: false,
     buttons: [
       ...(npcs.length
@@ -144,7 +148,7 @@ export async function confirmInitiativeBeforeStart(combat) {
     // Players still to roll: ask again, now between reminding them and beginning, rather than reminding unasked.
     return unrolledCombatants(combat).length ? confirmInitiativeBeforeStart(combat) : true;
   }
-  missing = unrolledCombatants(combat).filter(c => c.hasPlayerOwner);
+  missing = unrolledCombatants(combat).filter(c => !absent(c));
   if (missing.length) {
     for (const entry of missing) {
       const owners = entry.players?.map(user => user.id) ?? [];
