@@ -825,6 +825,15 @@ const sessionStarted = () => {
   }
 };
 
+/** A long sample cut at a word for its list label, with an ellipsis; the whole text shows under the list once chosen. */
+export const wordCut = (text, max = 60) => {
+  const whole = String(text ?? "");
+  if (whole.length <= max) return whole;
+  const cut = whole.slice(0, max - 1),
+    space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:]+$/, "")}…`;
+};
+
 /** Edit one objective in place: the same dialog as Add, filled in, replacing the row by its id. */
 export const editObjective = id => addObjective({ edit: getMission().objectives.find(entry => entry.id === id) });
 
@@ -834,15 +843,15 @@ export async function addObjective({ another = false, edit = null } = {}) {
   const samples = categories
     .map(
       category =>
-        `<optgroup label="${esc(category)}">${options(T.objectives.filter(objective => objective.category === category).map(objective => [`${objective.category} — ${objective.name}|${objective.grade}`, `${objective.grade}: ${objective.name}`.slice(0, 110)]))}</optgroup>`
+        `<optgroup label="${esc(category)}">${options(T.objectives.filter(objective => objective.category === category).map(objective => [`${objective.category} — ${objective.name}|${objective.grade}`, `${objective.grade}: ${wordCut(objective.name)}`, objective.name]))}</optgroup>`
     )
     .join("");
   const input = await ask(
     edit ? loc`Edit ${edit.name}` : loc`Add an objective`,
     `
     <p>${loc`Each objective is worth grade × 25 XP (p.431).`}</p>
-    <label>${loc`Sample (Table 7.6)`} <select name="sample"><option value="">${loc`Custom`}</option>${samples}</select></label>
-    <label>${loc`Name (state exactly how it is completed)`} <input name="name" value="${esc(edit?.name ?? "")}" /></label>
+    <label>${loc`Name (state exactly how it is completed)`} <input name="name" value="${esc(edit?.name ?? "")}" autofocus /></label>
+    <label>${loc`Or a sample (Table 7.6)`} <select name="sample"><option value="">${loc`Custom`}</option>${samples}</select></label>
     <label>${loc`Grade for a custom objective`} <input type="number" name="grade" min="1" max="5" value="${edit?.grade ?? 1}" /></label>
     <label><input type="checkbox" name="critical"${edit?.critical ? " checked" : ""} /> ${loc`Critical objective (failing it causes exposure)`}</label>
     <p class="hint">${loc`A mission with no critical objective is worth 50 XP less, so mark at least one.`}</p>

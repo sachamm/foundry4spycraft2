@@ -87,7 +87,8 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
         : count
           ? loc`${count} sections shown`
           : (away?.[1] ?? loc`No matching tools`);
-    clear.disabled = !search.value;
+    // Nothing to clear: the button stays out of the way beside an empty field.
+    clear.hidden = !search.value;
   };
   search.addEventListener("input", filter);
   // A found tool that is used ends the search: the word is not left to hide the other sections later.
@@ -119,6 +120,15 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
     });
   });
   search.addEventListener("keydown", event => {
+    // Enter moves to the first tool found, so a second Enter presses it; nothing is pressed from the field itself.
+    if (event.key === "Enter" && !event.isComposing && search.value.trim()) {
+      const first = [...root.querySelectorAll(".sc2-search-hit")].find(hit => !hit.closest("[hidden]"));
+      if (first) {
+        event.preventDefault();
+        first.focus?.();
+      }
+      return;
+    }
     if (event.key !== "Escape" || !search.value) return;
     event.preventDefault();
     event.stopPropagation();
