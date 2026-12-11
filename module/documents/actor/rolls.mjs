@@ -32,6 +32,7 @@ import { validateAnalysisTaskRoll } from "../../rules/analysis-tasks.mjs";
 import { oneInAMillionEligible, tenSecondSolutionEligible, cunningPlanEffect } from "../../rules/class-checks.mjs";
 import { unrestrictedBonusPools } from "../../rules/bonus-pools.mjs";
 import { checkFlavor, rollEvidence } from "../../rules/outcomes.mjs";
+import { postedKeys } from "../../rules/narration.mjs";
 import { weaponAttack } from "../../rules/gear.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 import { skillCapsLifted, takeTenRefusal, triumphResult } from "../../rules/campaign-rules.mjs";
@@ -481,6 +482,8 @@ export const ActorRolls = Base =>
         triumphed: false
       };
       await options.recordRolledResult?.({ check, roll, alternativeRolls });
+      // What the card held when posted: anything a rule writes later counts as settled from it (narration.mjs).
+      check.postedKeys = postedKeys(check);
       try {
         if (check.drivingStance)
           return await ChatMessage.create({

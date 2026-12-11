@@ -143,13 +143,20 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     for (const section of sections) {
       const rule = Object.entries(CHECK_SECTIONS).find(([name]) => section.querySelector(`[name="${name}"]`));
       const relevant =
-        rule?.[1].includes("*") ||
-        rule?.[1].includes(check.value) ||
+        rule?.[1]?.includes("*") ||
+        rule?.[1]?.includes(check.value) ||
         (section.querySelector('[name="dispositionTargetUuid"]') && /Disposition/.test(selected?.tags ?? "")) ||
         (section.querySelector('[name="gearStatus"]') && /Gear/.test(selected?.tags ?? ""));
       section.hidden = !!rule && !relevant;
       section.dataset.optionExcluded = String(!!rule && !relevant);
-      if (relevant) root.insertBefore(section, advanced);
+      // A fold that applies to every check of the skill (holding two opponents) leads only for the checks it is
+      // about, or once it is ticked; for the others it waits under Advanced options, still there to tick.
+      const everyCheck = rule?.[1]?.includes("*"),
+        leads =
+          !everyCheck ||
+          ["grapple", "restraint-escape"].includes(check.value) ||
+          !!section.querySelector('[name="grappleHoldingTwo"]:checked');
+      if (relevant && leads) root.insertBefore(section, advanced);
       else advanced.append(section);
       // Do not silently submit circumstances from a different named check.
       for (const control of section.querySelectorAll("input, select, textarea")) {
@@ -180,7 +187,11 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   // Only a press of Roll (or Enter) is an attempt: the refusal line is also rewritten while other fields are edited.
   let attemptedAt = 0;
   const attempt = event => {
-    if (event.type === "keydown" ? event.key === "Enter" : !!event.target?.closest?.('[data-action="ok"]'))
+    if (
+      event.type === "keydown"
+        ? event.key === "Enter"
+        : !!event.target?.closest?.('.form-footer button[data-action="ok"], .form-footer button[type="submit"]')
+    )
       attemptedAt = Date.now();
   };
   for (const type of ["click", "keydown"]) dialog.element.addEventListener(type, attempt, { capture: true });

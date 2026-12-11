@@ -85,16 +85,15 @@ export function queueResources(actors, work, { messages = [], allowPeriodReview 
  * (no lock service, or the GC's client arbitrates).
  */
 export async function confirmLockHeld(actor, scope = RESOURCE_LOCK_ID) {
-  const key = lockKey(actor, scope),
-    token = held.get(key);
+  const token = held.get(lockKey(actor, scope));
   if (!token || String(token).startsWith(GM_TOKEN_PREFIX)) return;
-  const asked = lockClock.now(),
-    stored = (await readActor(actor)).items.get(scope)?.flags?.spycraft2?.resourceLock?.token;
+  // A read does not restart other clients' quiet time (only a mark does), so it shows the lock is still ours now
+  // but does not make it fresh: until the next mark lands, every write reads again.
+  const stored = (await readActor(actor)).items.get(scope)?.flags?.spycraft2?.resourceLock?.token;
   if (stored !== token)
     throw new ResourceLockedError(
       loc`${characterName(actor)}: this step waited too long and another took its turn. Nothing was spent; check the card and try again.`
     );
-  noteOwnLock(key, token, asked);
 }
 /** Call only inside queueResources with the paying actor included in its participants. */
 export async function payLockedActionDice(actor, count, perform) {
@@ -194,7 +193,7 @@ export function noteLock(item, now = lockClock.now()) {
 export const LOCK_WRITE = "spycraft2LockWrite";
 /**
  * Each document lock this client holds, with when it was last known to be this client's own (by this client's clock,
- * taken when the confirming write or read was sent). Another client gives a lock up only after LOCK_QUIET_MS without a
+ * taken when the confirming mark was sent). Another client gives a lock up only after LOCK_QUIET_MS without a
  * mark, counted from when it saw that mark, which cannot be before it was sent. So a lock confirmed less than
  * LOCK_FRESH_MS ago is still this client's, and only an older one has to be checked with the server.
  */
@@ -238,7 +237,9 @@ function stopBeat(actor, scope) {
  * Before this client writes anything while it holds a lock it has not confirmed for LOCK_FRESH_MS (it was suspended,
  * cut off, or its marks failed), check with the server that the lock is still its own. If another client has given it
  * up in the meantime, the write is refused, so a client coming back never spends or records anything on top of
- * whoever went next. In the usual case every lock is fresh and this costs nothing.
+ * whoever went next. That includes a refund in a failed step's clean-up: with the lock gone, the character may
+ * already have moved on, so the card is left for the table to review rather than written over. In the usual case
+ * every lock is fresh and this costs nothing.
  */
 export async function fenceHeldLocks(now = lockClock.now()) {
   for (const { actor, scope, token, at } of [...ownLocks.values()])

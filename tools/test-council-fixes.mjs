@@ -6,7 +6,7 @@ import { recordedAttackDistance } from "../module/rules/cqb.mjs";
 import { agentTokenDefaults, equipsAsFirstWeapon, npcTokenDefaults } from "../module/rules/creation-defaults.mjs";
 import { buildCreationTrack, buildSetupGuide } from "../module/sheets/agent-ux.mjs";
 import { prerequisitesUseSkills } from "../module/rules/prerequisites.mjs";
-import { orderSkillChecks, needsGear } from "../module/rules/skill-check-order.mjs";
+import { orderSkillChecks, needsGear, gearMark } from "../module/rules/skill-check-order.mjs";
 import { combatMovementPlan } from "../module/rules/combat-movement.mjs";
 import { quickAttackHasTarget } from "../module/apps/remembered-choices.mjs";
 import { attackResolutionNote } from "../module/rules/damage-application.mjs";
@@ -204,6 +204,11 @@ test("a skill's open checks are offered before secret, passive and gear-only one
   );
   assert.equal(needsGear(checks[0]), true);
   assert.equal(needsGear(checks[1]), false, "optional gear is not a requirement");
+  // Every check that asks the gear question is marked in the list, with its kit (UX3-05, XP9-05).
+  assert.deepEqual(gearMark(checks[0]), { only: true, kit: "Bindings" });
+  assert.deepEqual(gearMark(checks[1]), { only: false, kit: "Climbing Kit" });
+  assert.deepEqual(gearMark({ tags: "Gear Only (Per Sport)" }), { only: true, kit: "" });
+  assert.equal(gearMark(checks[2]), null);
 });
 
 test("movement needs no GC route confirmation, standing still or moving", () => {

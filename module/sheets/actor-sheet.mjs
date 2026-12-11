@@ -224,6 +224,7 @@ import {
   npcIsSpecial,
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
+import { endTurnState, outsideFightLine } from "../apps/fight-presence.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
@@ -2554,6 +2555,32 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         : [];
     const pipCount = this._roundActionLimit();
     context.roundActionsLeft = Math.max(0, pipCount - halfSpent);
+    // Before End turn becomes the strip's main step, its tooltip says what would go unused.
+    const { actionsOpen, endTurnPrimary } = endTurnState({
+      canEndTurn: context.canEndTurn,
+      ownTurn: context.ownTurn,
+      readyNow,
+      turnUnable: context.turnUnable,
+      actionsLeft: context.roundActionsLeft
+    });
+    context.endTurnPrimary = endTurnPrimary;
+    if (actionsOpen) {
+      const unused =
+        context.roundActionsLeft === 1
+          ? loc`1 half action is still unused.`
+          : loc`${context.roundActionsLeft} half actions are still unused.`;
+      const tip = String(context.endTurnTip ?? "").replace(/\.$/, "");
+      context.endTurnTip = tip ? `${tip}. ${unused}` : unused;
+    }
+    context.outsideFightLine = outsideFightLine(actor);
+    // How to move is said where the turn is played, not only in a tooltip: drag the token.
+    context.moveLine =
+      actionsOpen &&
+      Number(sys.speed) > 0 &&
+      // Prone or sprawled: no Standard Move until the agent stands, so the line is not offered then.
+      sys.postureMovement?.standardMove !== false
+        ? loc`To move, drag your token: up to ${Number(sys.speed)} ft. for each half action.`
+        : "";
     context.roundActions = Array.from({ length: pipCount }, (_, index) => ({
       index,
       spent: index < halfSpent,
