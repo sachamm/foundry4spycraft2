@@ -558,6 +558,24 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     assert.equal(actor.system.actionDice.value, before);
     assert.deepEqual(whispers.at(-1).whisper, ["player"]);
 
+    // Several requests are made once each, even though each one taken off the card fires the update hooks again.
+    const queued = crafted({});
+    queued.flags.spycraft2.secretBoostRequests = {
+      a: { input: { count: 1 }, userId: "player", at: 1 },
+      b: { input: { count: 1 }, userId: "player", at: 2 }
+    };
+    const plain = queued.update;
+    queued.update = async function (data) {
+      await plain.call(this, data);
+      void applySecretBoosts(this);
+    };
+    const start = actor.system.actionDice.value;
+    await applySecretBoosts(queued);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await applySecretBoosts(queued);
+    assert.equal(actor.system.actionDice.value, start - 2);
+    assert.deepEqual(queued.flags.spycraft2.secretBoostRequests, {});
+
     // Only the lead GC's client makes spends.
     game.user = player;
     const other = message();
