@@ -1,0 +1,146 @@
+/**
+ * Deterministic CI Node Gate evaluator and ci-budgets.json updater.
+ * Enforces exact cascade min/max bounds, engine fixed-point passes, enrichHTML counts,
+ * and KB/op ceilings (+10% headroom, auto-downgraded to advisory when nodeMajor/v8Major differs).
+ */
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+export function v8MajorMinor(v8Version = process.versions.v8) {
+  const parts = String(v8Version ?? "").split(".");
+  return parts.length >= 2 ? `${parts[0]}.${parts[1]}` : String(v8Version ?? "");
+}
+
+export function nodeMajorVersion(nodeVersion = process.versions.node) {
+  return Number(String(nodeVersion ?? "0").split(".")[0]);
+}
+
+export function buildCiBudgets(report, { headroomPct = 10 } = {}) {
+  const factor = 1 + headroomPct / 100;
+  const cases = {};
+
+  for (const [id, entry] of Object.entries(report.cases ?? {})) {
+    const budget = {};
+    if (entry.checksum) budget.checksum = entry.checksum;
+
+    if (Number.isFinite(entry.alloc?.kbPerOp)) {
+      const kb = Number(entry.alloc.kbPerOp.toFixed(2));
+      budget.kbPerOp = kb;
+      budget.maxKbPerOp = Number((kb * factor + 32).toFixed(2));
+    }
+
+    if (entry.counters && typeof entry.counters === "object") {
+      if (id.startsWith("cascades/") && entry.bounds) {
+        budget.counters = structuredClone(entry.bounds);
+      } else {
+        budget.counters = {};
+        for (const [k, v] of Object.entries(entry.counters)) {
+          if (Number.isFinite(v)) {
+            budget.counters[k] = { min: v, max: v };
+          }
+        }
+      }
+    }
+
+    if (Object.keys(budget).length > 0) {
+      cases[id] = budget;
+    }
+  }
+
+  return {
+    schemaVersion: 1,
+    nodeMajor: nodeMajorVersion(report.env?.node),
+    v8Major: v8MajorMinor(report.env?.v8),
+    headroomPct,
+    updatedAt: new Date().toISOString(),
+    cases
+  };
+}
+
+export function loadCiBudgets(filePath) {
+  if (!existsSync(filePath)) {
+    throw new Error(`CI budgets file not found: ${filePath}. Run npm run bench:ci:update to create it.`);
+  }
+  return JSON.parse(readFileSync(filePath, "utf8"));
+}
+
+export function saveCiBudgets(filePath, budgets) {
+  mkdirSync(dirname(filePath), { recursive: true });
+  writeFileSync(filePath, JSON.stringify(budgets, null, 2) + "\n", "utf8");
+}
+
+/**
+ * Evaluate a Track A benchmark report against `tools/bench/ci-budgets.json`.
+ * Returns `{ ok, failures, advisories, checksPassed }`.
+ */
+export function evaluateCiGate(report, budgets, currentEnv = report.env ?? {}) {
+  const curNodeMajor = nodeMajorVersion(currentEnv.node ?? process.versions.node);
+  const curV8Major = v8MajorMinor(currentEnv.v8 ?? process.versions.v8);
+  const sameRuntime = curNodeMajor === budgets.nodeMajor && curV8Major === budgets.v8Major;
+
+  const failures = [];
+  const advisories = [];
+  let checksPassed = 0;
+
+  if (!sameRuntime) {
+    advisories.push(
+      `Runtime mismatch (budget Node ${budgets.nodeMajor} / V8 ${budgets.v8Major}, current Node ${curNodeMajor} / V8 ${curV8Major}): KB/op ceiling breaches are downgraded to advisory warnings.`
+    );
+  }
+
+  for (const [id, budget] of Object.entries(budgets.cases ?? {})) {
+    const actual = report.cases?.[id];
+    if (!actual) {
+      failures.push(`${id}: missing from benchmark output.`);
+      continue;
+    }
+
+    if (budget.checksum && actual.checksum && actual.checksum !== budget.checksum) {
+      failures.push(`${id}: checksum mismatch (expected ${budget.checksum}, got ${actual.checksum}).`);
+    } else if (budget.checksum) {
+      checksPassed += 1;
+    }
+
+    if (budget.counters) {
+      for (const [metric, range] of Object.entries(budget.counters)) {
+        const val = actual.counters?.[metric];
+        if (!Number.isFinite(val)) {
+          failures.push(`${id}: missing counter ${metric}.`);
+          continue;
+        }
+        if (range.min !== undefined && val < range.min) {
+          failures.push(`${id}: counter ${metric}=${val} < min ${range.min}.`);
+          continue;
+        }
+        if (range.max !== undefined && val > range.max) {
+          failures.push(`${id}: counter ${metric}=${val} > max ${range.max}.`);
+          continue;
+        }
+        checksPassed += 1;
+      }
+    }
+
+    if (Number.isFinite(budget.maxKbPerOp)) {
+      const kb = actual.alloc?.kbPerOp;
+      if (!Number.isFinite(kb)) {
+        const msg = `${id}: missing alloc.kbPerOp measurement.`;
+        if (sameRuntime) failures.push(msg);
+        else advisories.push(msg);
+      } else if (kb > budget.maxKbPerOp) {
+        const msg = `${id}: alloc.kbPerOp=${kb.toFixed(2)} KB/op exceeds budget ceiling ${budget.maxKbPerOp.toFixed(2)} KB/op.`;
+        if (sameRuntime) failures.push(msg);
+        else advisories.push(msg);
+      } else {
+        checksPassed += 1;
+      }
+    }
+  }
+
+  return {
+    ok: failures.length === 0,
+    sameRuntime,
+    failures,
+    advisories,
+    checksPassed
+  };
+}
