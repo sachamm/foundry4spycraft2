@@ -1137,6 +1137,12 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   const changed = done({});
   changed.flags.spycraft2.effectiveTotal = 19;
   assert.equal(labels(changed).at(-1), "card:Done with this roll");
+  // What the GC decides from the result does not: on a secret roll the mark must not show that anything happened.
+  for (const decision of [{ successConfirmed: true }, { criticalFailure: true }, { attackResolution: { hit: true } }]) {
+    const decided = done({});
+    Object.assign(decided.flags.spycraft2, decision);
+    assert.equal(labels(decided).at(-1), "card:Not done yet", JSON.stringify(decision));
+  }
   // The GC narrates; once the roller is done, narrating leads the row.
   assert.equal(labels(message({}), gc).at(-1), "card:Narrate");
   const ready = done({});

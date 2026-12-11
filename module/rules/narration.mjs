@@ -26,6 +26,17 @@ export const SECRET_ROLL_CONTROLS = new Set(["boostControl", "finishControl"]);
  * The card as its roller may see it: the settled outcome taken away (a critical failure, a confirmation, a hit or
  * miss), so a dialog built from it (funding choices, say) shows the same whatever the GC has decided.
  */
+// What the GC decides from a result after it is rolled; a secret roll's roller never sees any of it.
+const HIDDEN_DECISIONS = Object.freeze({
+  criticalFailure: false,
+  criticalSuccess: false,
+  successConfirmed: null,
+  errorConfirmed: false,
+  threatConfirmed: false,
+  attackResolution: null,
+  opposed: null
+});
+
 export function secretPlayerView(message) {
   const check = message?.flags?.spycraft2 ?? {};
   return {
@@ -35,13 +46,7 @@ export function secretPlayerView(message) {
     flags: {
       spycraft2: {
         ...check,
-        criticalFailure: false,
-        criticalSuccess: false,
-        successConfirmed: null,
-        errorConfirmed: false,
-        threatConfirmed: false,
-        attackResolution: null,
-        opposed: null
+        ...HIDDEN_DECISIONS
       }
     }
   };
@@ -85,8 +90,11 @@ export const secretBoostRequests = check =>
  * The roller's done mark records the result it was given for, so a boost or reroll afterwards takes it away by
  * itself: the GC never sees "done" on a result the roller has not looked at.
  */
-export const happyMark = check => rollEvidence(check);
-export const markedHappy = check => typeof check?.happy === "string" && check.happy === rollEvidence(check);
+// The mark is bound to the roll as the roller has it (dice, boosts, total), not to what the GC decides from it: a
+// confirmation or a critical the GC records neither takes the mark away nor, on a secret roll, shows through it.
+const rollerEvidence = check => rollEvidence({ ...check, ...HIDDEN_DECISIONS });
+export const happyMark = check => rollerEvidence(check);
+export const markedHappy = check => typeof check?.happy === "string" && check.happy === rollerEvidence(check);
 
 /**
  * The fields a check had when it was posted (rolls.mjs records them as `postedKeys`). Anything a rule writes on the
