@@ -13,7 +13,7 @@ import { chromium } from "@playwright/test";
 
 import { buildEnvelope, checkEnvCompatibility, compareCaseMetrics } from "../bench/lib/stats.mjs";
 import { createB1Server } from "./b1-server.mjs";
-import { discoverFoundryAppPath, isSnapshotCurrent } from "./foundry-harness.mjs";
+import { discoverFoundryAppPath, discoverFoundryDataPath, isSnapshotCurrent } from "./foundry-harness.mjs";
 import { buildBrowserCiBudgets, evaluateBrowserCiGate, loadBrowserCiBudgets, saveBrowserCiBudgets } from "./lib/ci.mjs";
 import { formatBrowserSummaryTable, padRow, runBrowserCompare } from "./lib/compare.mjs";
 import {
@@ -150,6 +150,9 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
   if (opts.mode === "gpu" && opts.foundryUrl) {
     throw new Error("--foundry-url is only supported in --mode=b2.");
+  }
+  if (opts.seed && opts.foundryUrl) {
+    throw new Error("--seed cannot be combined with --foundry-url.");
   }
   return opts;
 }
@@ -383,6 +386,10 @@ async function main() {
       throw new Error("Foundry v14 installation not found. Install Foundry VTT or pass --foundry-app=<path>.");
     }
     const dataDir = opts.foundryData ?? join(REPO_ROOT, ".bench-foundry-data");
+    const liveDataDir = discoverFoundryDataPath();
+    if (!opts.foundryUrl && liveDataDir && resolve(dataDir) === resolve(liveDataDir)) {
+      throw new Error(`Refusing to overwrite live Foundry user data directory via --foundry-data: ${dataDir}`);
+    }
     const needsSeed = opts.seed || !isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath, dataDir });
 
     if (!opts.foundryUrl && needsSeed) {

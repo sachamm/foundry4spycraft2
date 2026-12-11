@@ -20,7 +20,6 @@ import {
 } from "../foundry-harness.mjs";
 import {
   afterPaintInPage,
-  diffCdpMetrics,
   parseTraceResults,
   resolveBoxCenter,
   runWithTrace,
@@ -43,6 +42,20 @@ async function readProbeSnapshot(page) {
 
 async function resetProbeCounters(page) {
   await page.evaluate(() => globalThis.__SC2_BENCH__?.resetStats?.());
+}
+
+/** Verify an attached --foundry-url instance targets the seeded disposable world unless mutated explicitly. */
+export function assertSeededTargetWorld(
+  targetInfo,
+  { expectedWorldId = DEFAULT_WORLD_ID, allowMutation = false } = {}
+) {
+  const worldId = targetInfo?.worldId ?? null;
+  if (!targetInfo?.seeded && !allowMutation) {
+    throw new Error(
+      `Refusing destructive B2 mutations against world "${worldId}" via --foundry-url (expected seeded "${expectedWorldId}" benchmark world). Pass --allow-mutation to override.`
+    );
+  }
+  return targetInfo;
 }
 
 async function browserNow(page) {
@@ -120,7 +133,6 @@ export async function runWorldLoadScenario({
         cdp.cdp.on("Network.loadingFinished", onFinishedForHttp);
 
         await cdp.collectGarbage();
-        const beforeCdp = await cdp.snapshotMetrics({ gc: false });
 
         if (trace && !representativeTrace && mode === modes[0] && latencyMs === latencies[0]) {
           representativeTrace = parseTraceResults(
@@ -194,7 +206,7 @@ export async function runWorldLoadScenario({
             enrichCalls: probe?.enrichCalls ?? 0,
             enrichMs: Number((probe?.enrichMs ?? 0).toFixed(2))
           },
-          cdp: diffCdpMetrics(beforeCdp, afterCdp),
+          cdp: afterCdp,
           socket: loadSocket,
           scrollSocket: inspector.snapshot()
         };
@@ -218,6 +230,7 @@ export async function runWorldLoadScenario({
   return {
     chromium: chromiumVersion,
     regime: "cold",
+    matrixAggregate: modes.length * latencies.length > 1,
     samples: { forks: 1, perFork: allLoadTimes.length, batchSize: 1, unit: "ms", rawByFork: [allLoadTimes] },
     timing: summarizeTimingList(allLoadTimes),
     ...(repCell?.cdp ? { dom: { nodes: repCell.cdp.nodes }, cdp: repCell.cdp } : {}),
@@ -387,6 +400,9 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
   const resultsByLockMode = {};
   const allSamples = [];
 
+  const origLockMode = await gcClient.page.evaluate(
+    () => globalThis.game?.settings?.get?.("spycraft2", "lockMode") ?? "items"
+  );
   await gcClient.page.evaluate(async () => {
     const npc = globalThis.game.actors.find(a => a.type === "npc");
     if (npc && (npc.ownership?.default ?? 0) < 2) {
@@ -492,19 +508,21 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
         await afterPaintInPage(playerClient.page);
 
         const atkCoords = await resolveBoxCenter(atkBtn);
-        const playerStartTs = await browserNow(playerClient.page);
-        const gcStartTs = await browserNow(gcClient.page);
+        const dlgOpenStartTs = await browserNow(playerClient.page);
         await trustedClick(playerClient.page, atkCoords);
 
-        // Wait for Attack Roll dialog & select an unlinked ActorDelta NPC target explicitly (since noCanvas=true).
+        // Wait for Attack Roll dialog & record pure dialog-open duration, then configure Guard target outside timing.
         await playerClient.page.waitForSelector(".sc2-dialog, dialog.application, dialog, .dialog", {
           state: "visible",
           timeout: 10000
         });
+        await afterPaintInPage(playerClient.page);
+        const dlgOpenMs = Math.max(0, (await browserNow(playerClient.page)) - dlgOpenStartTs);
+
         await playerClient.page.evaluate(() => {
           const selects = [
             ...document.querySelectorAll(
-              '.sc2-dialog select[name*="target"], dialog select[name*="target"], .application.dialog select[name*="target"], .dialog select'
+              '.sc2-dialog select[name*="target"], dialog select[name*="target"], .application.dialog select[name*="target"], .dialog select[name*="target"]'
             )
           ];
           for (const sel of selects) {
@@ -523,22 +541,41 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
           .first();
         await submitBtn.scrollIntoViewIfNeeded();
         const submitCoords = await resolveBoxCenter(submitBtn);
+        const atkSubmitPlayerTs = await browserNow(playerClient.page);
+        const atkSubmitGcTs = await browserNow(gcClient.page);
         await trustedClick(playerClient.page, submitCoords);
 
-        const playerAtkSettle = await waitForSettle(playerClient.page, playerClient.inspector, {
-          startTs: playerStartTs,
-          quietMs: 100,
-          timeoutMs: 90000
-        });
-        const gcAtkSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
-          startTs: gcStartTs,
-          quietMs: 100,
-          timeoutMs: 90000
-        });
+        const [playerAtkSettle, gcAtkSettle] = await Promise.all([
+          waitForSettle(playerClient.page, playerClient.inspector, {
+            startTs: atkSubmitPlayerTs,
+            quietMs: 100,
+            timeoutMs: 90000
+          }),
+          waitForSettle(gcClient.page, gcClient.inspector, {
+            startTs: atkSubmitGcTs,
+            quietMs: 100,
+            timeoutMs: 90000
+          })
+        ]);
 
-        // Progress follow-up Confirm / Roll damage / Apply damage card steps cleanly on GC client.
+        // Progress follow-up Confirm / Roll damage / Apply damage card steps cleanly, timing each active step separately.
+        let followUpMs = 0;
         for (let step = 0; step < 3; step++) {
-          const clicked = await gcClient.page.evaluate(() => {
+          const hasFollowUp = await gcClient.page.evaluate(() => {
+            const msgs = [...document.querySelectorAll("#chat-log li.chat-message")];
+            for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
+              const btn = [...msgs[m].querySelectorAll(".spycraft2.roll-controls button")].find(
+                b => !b.disabled && /Resolve|Confirm|Roll damage|Apply damage/i.test(b.textContent)
+              );
+              if (btn) return true;
+            }
+            return false;
+          });
+          if (!hasFollowUp) break;
+
+          const stepBtnGcTs = await browserNow(gcClient.page);
+          const stepBtnPlTs = await browserNow(playerClient.page);
+          await gcClient.page.evaluate(() => {
             const msgs = [...document.querySelectorAll("#chat-log li.chat-message")];
             for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
               const btn = [...msgs[m].querySelectorAll(".spycraft2.roll-controls button")].find(
@@ -551,42 +588,63 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
             }
             return false;
           });
-          if (!clicked) break;
-          const followDlgBtn = gcClient.page
-            .locator('.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"]')
-            .first();
-          if (
-            await followDlgBtn.waitFor({ state: "visible", timeout: 1500 }).then(
+
+          const dialogOpened = await gcClient.page
+            .waitForFunction(
+              () => Boolean(document.querySelector(".sc2-dialog, dialog.application[open], dialog[open], .dialog")),
+              null,
+              { timeout: 600 }
+            )
+            .then(
               () => true,
               () => false
-            )
-          ) {
+            );
+
+          if (dialogOpened) {
+            await afterPaintInPage(gcClient.page);
+            const followDlgOpenMs = Math.max(0, (await browserNow(gcClient.page)) - stepBtnGcTs);
+            const followDlgBtn = gcClient.page
+              .locator(
+                '.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"]'
+              )
+              .first();
+            const dlgSubmitGcTs = await browserNow(gcClient.page);
+            const dlgSubmitPlTs = await browserNow(playerClient.page);
             await followDlgBtn.click().catch(() => {});
+            const [gcStepSettle, playerStepSettle] = await Promise.all([
+              waitForSettle(gcClient.page, gcClient.inspector, {
+                startTs: dlgSubmitGcTs,
+                quietMs: 100,
+                timeoutMs: 90000
+              }),
+              waitForSettle(playerClient.page, playerClient.inspector, {
+                startTs: dlgSubmitPlTs,
+                quietMs: 100,
+                timeoutMs: 90000
+              })
+            ]);
+            followUpMs += followDlgOpenMs + Math.max(gcStepSettle.elapsedMs, playerStepSettle.elapsedMs);
+          } else {
+            const [gcStepSettle, playerStepSettle] = await Promise.all([
+              waitForSettle(gcClient.page, gcClient.inspector, {
+                startTs: stepBtnGcTs,
+                quietMs: 100,
+                timeoutMs: 90000
+              }),
+              waitForSettle(playerClient.page, playerClient.inspector, {
+                startTs: stepBtnPlTs,
+                quietMs: 100,
+                timeoutMs: 90000
+              })
+            ]);
+            followUpMs += Math.max(gcStepSettle.elapsedMs, playerStepSettle.elapsedMs);
           }
-          await waitForSettle(gcClient.page, gcClient.inspector, {
-            startTs: gcStartTs,
-            quietMs: 100,
-            timeoutMs: 90000
-          });
         }
 
-        const [gcFinalSettle, playerFinalSettle] = await Promise.all([
-          waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcStartTs, quietMs: 100, timeoutMs: 90000 }),
-          waitForSettle(playerClient.page, playerClient.inspector, {
-            startTs: playerStartTs,
-            quietMs: 100,
-            timeoutMs: 90000
-          })
-        ]);
         const playerProbe = await readProbeSnapshot(playerClient.page);
         const gcProbe = await readProbeSnapshot(gcClient.page);
 
-        const iterMs = Math.max(
-          playerAtkSettle.elapsedMs,
-          gcAtkSettle.elapsedMs,
-          gcFinalSettle.elapsedMs,
-          playerFinalSettle.elapsedMs
-        );
+        const iterMs = dlgOpenMs + Math.max(playerAtkSettle.elapsedMs, gcAtkSettle.elapsedMs) + followUpMs;
         runTimes.push(iterMs);
         allSamples.push(iterMs);
         perIterSocket.push({
@@ -610,7 +668,7 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
     await playerClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(null)).catch(() => {});
     await gcClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(null)).catch(() => {});
     await gcClient.page
-      .evaluate(() => globalThis.game?.settings?.set?.("spycraft2", "lockMode", "items"))
+      .evaluate(mode => globalThis.game?.settings?.set?.("spycraft2", "lockMode", mode), origLockMode)
       .catch(() => {});
   }
 
@@ -664,8 +722,8 @@ export async function runCombatAndGcResetScenario({ gcClient, playerClient }) {
     return { turns: count, startRound, endRound: combat.round };
   });
   const [gcRoundSettle, playerRoundSettle] = await Promise.all([
-    waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcRoundStart }),
-    waitForSettle(playerClient.page, playerClient.inspector, { startTs: playerRoundStart })
+    waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcRoundStart, timeoutMs: 90000 }),
+    waitForSettle(playerClient.page, playerClient.inspector, { startTs: playerRoundStart, timeoutMs: 90000 })
   ]);
   const gcRoundSocket = gcClient.inspector.snapshot();
   const playerRoundSocket = playerClient.inspector.snapshot();
@@ -704,8 +762,8 @@ export async function runCombatAndGcResetScenario({ gcClient, playerClient }) {
     return { ticked: true, objectiveId: firstObj.id };
   });
   const [gcMissionSettle, playerMissionSettle] = await Promise.all([
-    waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcMissionStart }),
-    waitForSettle(playerClient.page, playerClient.inspector, { startTs: playerMissionStart })
+    waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcMissionStart, timeoutMs: 90000 }),
+    waitForSettle(playerClient.page, playerClient.inspector, { startTs: playerMissionStart, timeoutMs: 90000 })
   ]);
   const gcMissionSocket = gcClient.inspector.snapshot();
   const playerMissionSocket = playerClient.inspector.snapshot();
@@ -974,11 +1032,7 @@ export async function runB2Suite({
             seeded: g?.world?.id === expectedWorldId && hasBenchScene && hasBenchActor
           };
         }, worldId);
-        if (!targetCheck.seeded && !allowMutation) {
-          throw new Error(
-            `Refusing destructive B2 mutations against world "${targetCheck.worldId}" via --foundry-url (expected seeded "${worldId}" benchmark world). Pass --allow-mutation to override.`
-          );
-        }
+        assertSeededTargetWorld(targetCheck, { expectedWorldId: worldId, allowMutation });
       }
       const gcClient = { ...gcRaw, inspector: gcInspector };
 

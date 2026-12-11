@@ -176,8 +176,8 @@ export async function seedBenchmarkWorld({
           await import("/systems/spycraft2/module/rules/drained.mjs");
         for (const agent of createdAgents) {
           const createdItems = [...agent.items];
-          const classCount = createdItems.filter(i => i.type === "class").length || 20;
-          const retained = drainedChoiceRows(agent.system, createdItems, Math.max(1, classCount - 1))
+          const selectionLevel = Math.max(1, (agent.system?.progression?.length ?? 20) - 1);
+          const retained = drainedChoiceRows(agent.system, createdItems, selectionLevel)
             .filter(r => !r.later)
             .map(r => r.id);
           const drainedFlag = drainedApplicationPlan(agent.system, createdItems, null, {
@@ -191,7 +191,11 @@ export async function seedBenchmarkWorld({
             wealth: { lifestyle: 0, possessions: 0, spendingCash: 0 }
           });
           await agent.update({ "flags.spycraft2.drained": drainedFlag });
-          if (agent.system?.drainedState?.levels !== 1 || agent.system?.drainedState?.needsReview) {
+          if (
+            agent.system?.drainedState?.levels !== 1 ||
+            agent.system?.drainedState?.needsReview ||
+            (agent.system?.drainedState?.selection?.retained?.length ?? 0) < 20
+          ) {
             throw new Error(
               `Failed to seed active Drained state on ${agent.name}: ${JSON.stringify(agent.system?.drainedState)}`
             );

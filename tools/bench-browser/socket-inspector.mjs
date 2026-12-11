@@ -71,11 +71,13 @@ export function createSocketInspectorState({ onAck = null } = {}) {
       bucket.bytes += pkt.bytes;
       if (pkt.ackId && direction === "sent") inFlightAcks.set(pkt.ackId, pkt.key);
     } else if (pkt.type === "ack") {
-      if (pkt.ackId) inFlightAcks.delete(pkt.ackId);
       const bucket = (stats.byEvent.ack ??= { count: 0, bytes: 0 });
       bucket.count += 1;
       bucket.bytes += pkt.bytes;
-      onAck?.(pkt);
+      if (direction === "received") {
+        if (pkt.ackId) inFlightAcks.delete(pkt.ackId);
+        onAck?.(pkt);
+      }
     }
     return pkt;
   };

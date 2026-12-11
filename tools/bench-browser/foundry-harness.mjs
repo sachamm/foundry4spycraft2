@@ -211,21 +211,27 @@ export function worldSnapshotDir(dataDir, worldId = DEFAULT_WORLD_ID) {
   return join(dataDir, "Data", "snapshots", worldId);
 }
 
-/** Compute SHA-256 hash of schema, fixture, and seeder inputs so edits invalidate stale snapshots. */
+function collectMjsFiles(dirAbs, relPrefix, out) {
+  if (!existsSync(dirAbs)) return;
+  for (const entry of readdirSync(dirAbs, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const rel = `${relPrefix}/${entry.name}`;
+    const full = join(dirAbs, entry.name);
+    if (entry.isDirectory()) collectMjsFiles(full, rel, out);
+    else if (entry.isFile() && entry.name.endsWith(".mjs")) out.push(rel);
+  }
+}
+
+/** Compute SHA-256 hash of system manifests, module code, fixtures, and seeder inputs so edits invalidate stale snapshots. */
 export function computeSnapshotInputsHash(repoRoot) {
   const hash = createHash("sha256");
   const candidates = [
     "system.json",
     "template.json",
+    "spycraft2.mjs",
     join("tools", "bench-browser", "seed-world.mjs"),
     join("tools", "bench", "fixtures.mjs")
   ];
-  const dataDir = join(repoRoot, "module", "data");
-  if (existsSync(dataDir)) {
-    for (const name of readdirSync(dataDir).sort()) {
-      if (name.endsWith(".mjs")) candidates.push(join("module", "data", name));
-    }
-  }
+  collectMjsFiles(join(repoRoot, "module"), "module", candidates);
   for (const rel of candidates) {
     const abs = join(repoRoot, rel);
     if (!existsSync(abs)) continue;
@@ -357,6 +363,15 @@ export async function startFoundryServer({
       return;
     }
     await new Promise(resolveStop => {
+      let done = false;
+      const finishStop = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(forceTimer);
+        clearTimeout(outerTimer);
+        stopped = true;
+        resolveStop();
+      };
       const forceTimer = setTimeout(() => {
         try {
           if (process.platform === "win32") {
@@ -368,19 +383,14 @@ export async function startFoundryServer({
           // ignore if process already ended
         }
       }, 4000);
+      const outerTimer = setTimeout(finishStop, 8000);
 
-      proc.once("exit", () => {
-        clearTimeout(forceTimer);
-        stopped = true;
-        resolveStop();
-      });
+      proc.once("exit", finishStop);
 
       try {
         proc.kill("SIGTERM");
       } catch {
-        clearTimeout(forceTimer);
-        stopped = true;
-        resolveStop();
+        finishStop();
       }
     });
     // Windows TerminateProcess skips proper-lockfile's exit cleanup handler; clear lock after confirmed exit.

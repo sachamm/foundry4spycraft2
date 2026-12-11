@@ -43,6 +43,7 @@ import {
   splitPollingFrames,
   waitForSettle
 } from "./bench-browser/socket-inspector.mjs";
+import { assertSeededTargetWorld } from "./bench-browser/suites/b2.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 
@@ -52,6 +53,10 @@ test("parseArgs validates modes, numeric bounds, and defaults cleanly", () => {
   assert.equal(def.allowMutation, false);
   const mut = parseArgs(["--mode=b2", "--allow-mutation"]);
   assert.equal(mut.allowMutation, true);
+  assert.throws(
+    () => parseArgs(["--mode=b2", "--seed", "--foundry-url=http://127.0.0.1:30000"]),
+    /--seed cannot be combined with --foundry-url/
+  );
   assert.equal(def.warmup, 3);
   assert.equal(def.iters, 15);
   assert.equal(def.throttle, 1);
@@ -564,6 +569,10 @@ test("socket-inspector clears stale ACKs on drain timeout or navigation and wait
     cdp.emit("Network.webSocketFrameSent", { response: { payloadData: '4299["modifyDocument",{"type":"Actor"}]' } });
     assert.equal(inspector.inFlightCount, 1);
 
+    // Outbound client ACK replying to a server request with the same numeric ID must not clear client's pending request.
+    cdp.emit("Network.webSocketFrameSent", { response: { payloadData: '4399[{"ok":true}]' } });
+    assert.equal(inspector.inFlightCount, 1);
+
     await assert.rejects(
       () => waitForSettle(fakePage, inspector, { timeoutMs: 25 }),
       /waitForSettle timed out after 25ms \(inFlightAcks=1 pending=\[99:modifyDocument:Actor\]\)/
@@ -620,4 +629,21 @@ test("wrapAppClassPrototype prevents super-call double counting and tracks rejec
   assert.equal(stats.byClass.SubSheet._prepareContext.calls, 1);
   assert.equal(stats.byClass.SubSheet._renderHTML.calls, 1);
   assert.equal(stats.byClass.BaseSheet, undefined);
+});
+
+test("assertSeededTargetWorld rejects arbitrary worlds on --foundry-url unless --allow-mutation is set", () => {
+  assert.throws(
+    () => assertSeededTargetWorld({ worldId: "campaign-live", seeded: false }, { allowMutation: false }),
+    /Refusing destructive B2 mutations against world "campaign-live"/
+  );
+  assert.throws(
+    () => assertSeededTargetWorld({ worldId: "spycraft2-bench", seeded: false }, { allowMutation: false }),
+    /Pass --allow-mutation to override/
+  );
+  assert.doesNotThrow(() =>
+    assertSeededTargetWorld({ worldId: "campaign-live", seeded: false }, { allowMutation: true })
+  );
+  assert.doesNotThrow(() =>
+    assertSeededTargetWorld({ worldId: "spycraft2-bench", seeded: true }, { allowMutation: false })
+  );
 });
