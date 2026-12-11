@@ -4283,3 +4283,33 @@ test("a Manage crash can be undone by the GC, reopening the pair and any chained
   await conflicts.manageConflict(front);
   await conflicts.manageConflict(rear);
 });
+
+test("End combat finds this fight's damage cards that nobody applied", async () => {
+  const { waitingDamageInFight } = await import("../module/apps/gc/console-turn.mjs");
+  const previous = { messages: game.messages, fromUuidSync: globalThis.fromUuidSync };
+  const target = { uuid: "Actor.guard", name: "Guard" };
+  globalThis.fromUuidSync = uuid => (uuid === target.uuid ? target : null);
+  const card = flags => ({ speaker: { token: "t1" }, flags: { spycraft2: { checkKind: "damage", ...flags } } });
+  try {
+    game.messages = [
+      card({ rollCombat: { id: "f1", round: 1 }, effectiveTotal: 7, sourceAttack: { targetUuid: target.uuid } }),
+      card({
+        rollCombat: { id: "f1", round: 2 },
+        effectiveTotal: 5,
+        sourceAttack: { targetUuid: target.uuid },
+        damageAppliedBy: { x: { targetUuid: target.uuid } }
+      }),
+      card({ rollCombat: { id: "other", round: 1 }, effectiveTotal: 9, sourceAttack: { targetUuid: target.uuid } }),
+      card({ effectiveTotal: 3, sourceAttack: { targetUuid: target.uuid } })
+    ];
+    const waiting = waitingDamageInFight({ id: "f1" });
+    assert.deepEqual(
+      waiting.map(entry => [entry.amount, entry.target]),
+      [[7, "Guard"]]
+    );
+    assert.deepEqual(waitingDamageInFight(null), []);
+  } finally {
+    game.messages = previous.messages;
+    globalThis.fromUuidSync = previous.fromUuidSync;
+  }
+});

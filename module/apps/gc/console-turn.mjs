@@ -525,6 +525,30 @@ function cardsForTurn(combatant, { untouchedLegacy = true } = {}) {
   });
 }
 
+/**
+ * Damage cards rolled in this fight that still wait to be applied, oldest first, each with who it would hurt: what
+ * End combat warns about. Cards from before rolls recorded their fight are left out.
+ */
+export function waitingDamageInFight(fight) {
+  if (!fight?.id) return [];
+  const waiting = [];
+  for (const message of globalThis.game?.messages?.values?.() ?? globalThis.game?.messages ?? []) {
+    const check = message.flags?.spycraft2;
+    if (check?.checkKind !== "damage") continue;
+    let source = null;
+    try {
+      source = check.sourceAttack?.uuid ? globalThis.fromUuidSync?.(check.sourceAttack.uuid)?.flags?.spycraft2 : null;
+    } catch {
+      /* The damage card's own record stands in. */
+    }
+    const recorded = (source && Object.hasOwn(source, "rollCombat") ? source : check).rollCombat;
+    if (recorded?.id !== fight.id) continue;
+    const target = pendingOn(message);
+    if (target) waiting.push({ card: message, target, amount: Math.max(0, Math.trunc(check.effectiveTotal ?? 0)) });
+  }
+  return waiting;
+}
+
 function sinceOthersActed(newestFirst, about, combatant) {
   const fight = combatant?.parent ?? combatant?.combat,
     others = [...(fight?.combatants ?? [])].filter(entry => entry.id !== combatant?.id),

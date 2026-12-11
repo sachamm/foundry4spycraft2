@@ -2208,9 +2208,10 @@ const lingeringConditions = actor => {
 
 /**
  * End the fight the console runs. The question uses the system's own verbs and says what stays behind: conditions on
- * the combatants are not cleared by ending a fight, so the GC is told which remain.
+ * the combatants are not cleared by ending a fight, so the GC is told which remain. `waitingDamage` lists the fight's
+ * damage cards nobody applied (the Console passes its own reader, which depends on this module).
  */
-export async function endFight(fight = game.combat) {
+export async function endFight(fight = game.combat, { waitingDamage = () => [] } = {}) {
   if (!fight) return refuse(loc`No fight is running.`);
   const lingering = [...(fight.combatants ?? [])]
     .filter(combatant => !combatant.isDefeated)
@@ -2221,10 +2222,22 @@ export async function endFight(fight = game.combat) {
         .map(entry => `${esc(entry.name)} (${esc(entry.conditions.join(", "))})`)
         .join("; ")}.</p>`
     : "";
+  // Damage rolled and not yet applied is easy to lose with the tracker: name it before the fight closes.
+  let waiting = [];
+  try {
+    waiting = waitingDamage(fight) ?? [];
+  } catch (error) {
+    console.warn("Field Agent's Handbook | Waiting damage could not be read for End combat.", error);
+  }
+  const unapplied = waiting.length
+    ? `<p><strong>${loc`Damage still waiting to be applied:`}</strong> ${waiting
+        .map(entry => loc`${entry.amount} to ${esc(entry.target)}`)
+        .join("; ")}. ${loc`Apply it from its card first if it should count.`}</p>`
+    : "";
   const rounds = Math.max(0, Number(fight.round) || 0);
   const ok = await systemDialog.confirm({
     window: { title: loc`End combat` },
-    content: `<p>${loc`The tracker is cleared and turn order ends. Damage already applied stays.`}</p>${stays}`,
+    content: `<p>${loc`The tracker is cleared and turn order ends. Damage already applied stays.`}</p>${unapplied}${stays}`,
     yes: { label: loc`End combat` },
     no: { label: loc`Keep fighting` },
     rejectClose: false

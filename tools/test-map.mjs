@@ -340,3 +340,38 @@ test("characters between an attacker and a target stand in the line of fire", as
   assert.equal(lineCrossesBox({ x: 0, y: 6 }, { x: 30, y: 6 }, box(10, 5)), true);
   assert.deepEqual(inLineOfFire(attacker, target, undefined), []);
 });
+
+test("an attack with no target marked suggests the adjacent opponent, else the one clearly nearest", async () => {
+  const before = { canvas: globalThis.canvas };
+  globalThis.canvas = { grid: { size: 100, distance: 5 } };
+  const row = (id, column, row, disposition, extra = {}) => ({
+    actor: { uuid: `Actor.${id}`, statuses: new Set(extra.statuses ?? []) },
+    token: { x: column * 100, y: row * 100, width: 1, height: 1, elevation: 0, disposition },
+    defeated: false,
+    hidden: false
+  });
+  const fight = rows => ({ started: true, combatants: rows });
+  try {
+    const { soleOpponent } = await import("../module/apps/map.mjs");
+    const hero = row("hero", 0, 0, 1);
+    // One adjacent opponent wins over a nearer-looking crowd elsewhere.
+    assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 1, 0, -1), row("b", 4, 0, -1)])), "Actor.a");
+    // Nobody adjacent: the one clearly nearest is suggested (B-504).
+    assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 3, 0, -1), row("b", 6, 2, -1)])), "Actor.a");
+    // Two equally near: no guess.
+    assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 3, 0, -1), row("b", 0, 3, -1)])), null);
+    // Two adjacent: no guess.
+    assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 1, 0, -1), row("b", 0, 1, -1)])), null);
+    // Allies and the fallen are not suggested.
+    assert.equal(
+      soleOpponent(
+        hero.actor,
+        fight([hero, row("ally", 2, 0, 1), row("down", 2, 1, -1, { statuses: ["unconscious"] }), row("c", 5, 0, -1)])
+      ),
+      "Actor.c"
+    );
+    assert.equal(soleOpponent(hero.actor, { started: false, combatants: [hero] }), null);
+  } finally {
+    Object.assign(globalThis, before);
+  }
+});
