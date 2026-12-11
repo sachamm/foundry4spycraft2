@@ -53,6 +53,8 @@ export async function runChatAction(button, run) {
   let identified = false;
   // A step that posts a card of its own: the keyboard goes on there.
   let followId = null;
+  // An optional GC step whose dialog was closed with nothing chosen (an unpaid threat): the card's Roll damage is next.
+  let passedOver = false;
   const requests = new Set();
   const alone = () => {
     if (inFlight > 1) shared = true;
@@ -144,7 +146,14 @@ export async function runChatAction(button, run) {
         }
       );
     } else if (result === false) say(loc`Not done.`, { notice: true });
-    else if (result === null) status?.remove();
+    else if (result === null) {
+      status?.remove();
+      if (button.dataset?.gcOptional === "true") {
+        passedOver = true;
+        // The key passes over it as well, so a press of Alt+Enter and a press of Space agree on the next step.
+        globalThis.Hooks?.callAll?.("spycraft2.gcStepLeft", button);
+      }
+    }
     // A step that says how it ended (a Defense sent or not sent) has its own words on the card.
     else if (typeof result?.cardStatus === "string" && result.cardStatus)
       say(result.cardStatus, { notice: result.cardStatusBad === true });
@@ -220,8 +229,19 @@ export async function runChatAction(button, run) {
         // The waiting line held the focus while the GC answered: the card's next step takes it now.
         (!!status && active === status);
       const onOldCard = !!followId && active?.closest?.("[data-message-id]")?.dataset.messageId === messageId;
-      if (!focused || (active !== doc.body && !parked && !onOldCard)) return;
-      const next = followId ? nextOn(copyOf(followId)) : null;
+      // The closed dialog handed the focus back to the step it came from: it moves on to Roll damage instead.
+      const rollDamage = passedOver
+        ? copyOf(messageId)?.querySelector?.('button[data-roll-key="rollDamage"]:not([disabled])')
+        : null;
+      const leftStep =
+        !!rollDamage &&
+        (active === button ||
+          (active?.dataset?.rollControl === button.dataset?.rollControl &&
+            active?.closest?.("[data-message-id]")?.dataset.messageId === messageId));
+      // Moved once only: a GC who goes back to the step afterwards keeps it.
+      if (leftStep) passedOver = false;
+      if (!focused || (active !== doc.body && !parked && !onOldCard && !leftStep)) return;
+      const next = followId ? nextOn(copyOf(followId)) : (rollDamage ?? null);
       const destination =
         next ??
         (button.isConnected && !button.disabled && !button.closest("[hidden]") ? button : nextOn(copyOf(messageId)));
