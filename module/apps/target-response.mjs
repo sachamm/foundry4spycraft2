@@ -99,6 +99,9 @@ export async function reportIncomingDefense(
   return plan;
 }
 
+/** Outside a fight, how far back an unanswered attack still counts as waiting. */
+const WAITING_DEFENSE_WINDOW_MS = 60 * 60 * 1000;
+
 /**
  * Attacks on this character still waiting for its player's Defense check, newest first, for the sheet's standing line
  * (council NP2-06): the chat notice fades, the line stays until the Defense is sent or the attack is settled.
@@ -110,9 +113,10 @@ export function waitingDefenseChecks(
 ) {
   if (!actor?.uuid || actor.type !== "agent" || !actor.isOwner || user?.isGM) return [];
   const waiting = [];
-  // Every open attack counts, however much chat came after it; in a running fight, only that fight's attacks do.
+  // Every open attack counts, however much chat came after it: in a running fight, that fight's attacks; outside one,
+  // the last hour's, so an attack the GC settled at the table does not linger across sessions.
   const combat = globalThis.game?.combat;
-  const fightStart = combat?.started ? Number(combat._stats?.createdTime) || 0 : 0;
+  const fightStart = combat?.started ? Number(combat._stats?.createdTime) || 0 : Date.now() - WAITING_DEFENSE_WINDOW_MS;
   for (const message of [...(messages ?? [])].reverse()) {
     const check = message?.flags?.spycraft2;
     if (check?.checkKind !== "attack" || check.attackContext?.targetActorUuid !== actor.uuid) continue;

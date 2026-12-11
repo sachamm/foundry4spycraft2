@@ -121,6 +121,7 @@ export function installPendingCardCue({ primaryStep } = {}) {
   };
   Hooks.on("createChatMessage", redrawSaveSheet);
   Hooks.on("updateChatMessage", redrawSaveSheet);
+  Hooks.on("deleteChatMessage", redrawSaveSheet);
   // After the system's own hooks have added the card's buttons.
   Hooks.on("renderChatMessageHTML", (message, html) =>
     setTimeout(() => {

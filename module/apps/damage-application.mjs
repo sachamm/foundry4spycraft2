@@ -241,11 +241,15 @@ export function declaredTarget(check) {
   return target;
 }
 
-/** The attack's declared target when this viewer can see it but not read its Defense, otherwise null. */
+/** The attack's declared non-agent target when this viewer can see it but not read its Defense, otherwise null. */
 function hiddenDeclaredTarget(check) {
   const uuid = check.attackContext?.targetActorUuid;
   const actor = uuid && uuid !== check.actorUuid ? fromUuidSync(uuid) : null;
-  return actor && TARGET_TYPES.includes(actor.type) && canSee(actor) && !readableTarget(actor) ? actor : null;
+  // An agent target answers with its own Defense check first (and may report it), so only an NPC or a thing is settled
+  // this way.
+  return actor && actor.type !== "agent" && TARGET_TYPES.includes(actor.type) && canSee(actor) && !readableTarget(actor)
+    ? actor
+    : null;
 }
 
 /** { actor, defense } for a target whose Defense this viewer may read from its sheet, otherwise null. */

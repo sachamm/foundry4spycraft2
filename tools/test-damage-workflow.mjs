@@ -3200,6 +3200,26 @@ test("a player resolves against a seen target whose Defense is hidden in one pre
     assert.equal(settled.targetUuid, guard.uuid);
     assert.equal(settled.hit, true);
     assert.equal(settled.defenseHidden, true, "the figure stays off the public card");
+    // Another player's agent answers with its own Defense check first: no one-press Resolve against it.
+    const ally = character("HiddenAlly", { defense: { total: 14 } }, { isOwner: false, visible: true });
+    const onAlly = card("hidden-agent", {
+      actorUuid: attacker.uuid,
+      checkKind: "attack",
+      rawTotal: 18,
+      effectiveTotal: 18,
+      attackContext: { targetActorUuid: ally.uuid }
+    });
+    const allyLabels = rollPipeline
+      .chatControls({
+        message: onAlly,
+        check: onAlly.flags.spycraft2,
+        actor: attacker,
+        user: game.user,
+        checkKind: "attack"
+      })
+      .filter(c => c.id === "attackResolutionControl")
+      .map(c => c.label);
+    assert.ok(!allyLabels.includes("Resolve against HiddenAlly"));
   } finally {
     Object.assign(game, before);
   }
@@ -3465,6 +3485,7 @@ test("an attack waiting for this agent's Defense stays listed for the sheet unti
     attackContext: { targetActorUuid: mine.uuid }
   });
   attack.speaker = { alias: "Security Guard" };
+  attack.timestamp = Date.now();
   const other = card("wait2", { checkKind: "skill", actorUuid: guard.uuid });
   const list = () => waitingDefenseChecks(mine, { user: player, messages: [other, attack] });
   assert.deepEqual(
@@ -3477,7 +3498,9 @@ test("an attack waiting for this agent's Defense stays listed for the sheet unti
   assert.deepEqual(list(), [], "gone once the Defense is sent");
   delete attack.flags.spycraft2.incomingDefense;
   // However much chat follows, an open attack stays listed.
-  const chatter = Array.from({ length: 40 }, (_, i) => card(`chat${i}`, { checkKind: "skill" }));
+  const chatter = Array.from({ length: 40 }, (_, i) =>
+    Object.assign(card(`chat${i}`, { checkKind: "skill" }), { timestamp: Date.now() })
+  );
   assert.equal(waitingDefenseChecks(mine, { user: player, messages: [attack, ...chatter] }).length, 1);
   // A blind attack, or one whispered to others, stays secret.
   attack.blind = true;
@@ -3486,6 +3509,10 @@ test("an attack waiting for this agent's Defense stays listed for the sheet unti
   attack.whisper = ["gc"];
   assert.deepEqual(list(), [], "a whispered attack is not shown");
   attack.whisper = [];
+  // Outside a fight, an attack from over an hour ago no longer counts as waiting.
+  attack.timestamp = Date.now() - 2 * 60 * 60 * 1000;
+  assert.deepEqual(list(), [], "an old unanswered attack is not shown");
+  attack.timestamp = Date.now();
   attack.flags.spycraft2.attackResolution = { hit: true };
   assert.deepEqual(list(), [], "gone once the attack is settled");
 });
