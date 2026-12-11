@@ -232,12 +232,23 @@ export const B1_SCENARIOS = [
               <a data-action="tab" data-group="primary" data-tab="abilities">Abilities</a>
               <a data-action="tab" data-group="primary" data-tab="dossier">Dossier</a>
             </nav>
-            <section class="tab active" data-tab="play" data-group="primary" data-application-part="play">${fx.agentParts.play}</section>
-            <section class="tab" data-tab="skills" data-group="primary" data-application-part="skills">${fx.agentParts.skills}</section>
-            <section class="tab" data-tab="gear" data-group="primary" data-application-part="gear">${fx.agentParts.gear}</section>
-            <section class="tab" data-tab="abilities" data-group="primary" data-application-part="abilities">${fx.agentParts.abilities}</section>
-            <section class="tab" data-tab="dossier" data-group="primary" data-application-part="dossier">${fx.agentParts.dossier}</section>
           </section>`;
+        const winContent = form.querySelector(".window-content");
+        for (const [partId, key] of [
+          ["play", "play"],
+          ["skills", "skills"],
+          ["gear", "gear"],
+          ["abilities", "abilities"],
+          ["dossier", "dossier"]
+        ]) {
+          const tpl = document.createElement("template");
+          tpl.innerHTML = fx.agentParts[key].trim();
+          const sec = tpl.content.firstElementChild;
+          if (!sec) continue;
+          sec.dataset.applicationPart = partId;
+          sec.classList.toggle("active", partId === "play");
+          winContent.append(sec);
+        }
         stage.append(form);
         form.addEventListener("click", ev => {
           const tab = ev.target?.closest?.("[data-tab]");
@@ -279,7 +290,13 @@ export const B1_SCENARIOS = [
         const form = document.querySelector("#sc2-b1-stage form");
         const parts = [...form.querySelectorAll("[data-application-part]")].map(p => p.dataset.applicationPart);
         const activeTab = form.querySelector("section.tab.active")?.dataset.tab ?? "";
-        return { parts, activeTab, controls: form.querySelectorAll("button, input, select").length };
+        const visibleTabs = [...form.querySelectorAll("section.tab[data-tab]")]
+          .filter(sec => getComputedStyle(sec).display !== "none")
+          .map(sec => sec.dataset.tab);
+        if (visibleTabs.length !== 1 || visibleTabs[0] !== activeTab) {
+          throw new Error(`Expected only tab '${activeTab}' visible, got ${JSON.stringify(visibleTabs)}`);
+        }
+        return { parts, activeTab, visibleTabs, controls: form.querySelectorAll("button, input, select").length };
       });
     },
     checksum: res => hashText(JSON.stringify(res))

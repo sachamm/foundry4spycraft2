@@ -137,6 +137,9 @@ export async function createB1Server({
         width: 100%;
         min-height: 700px;
       }
+      #sc2-b1-stage .tab:not(.active) {
+        display: none;
+      }
     </style>
     <script src="/vendor/handlebars.min.js"></script>
   </head>

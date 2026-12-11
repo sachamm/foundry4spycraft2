@@ -177,38 +177,42 @@ function writeOut(outPath, payload) {
   writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
 }
 
-function printBaselineComparison(baselinePath, report, { force = false } = {}) {
+function printBaselineComparison(baselinePath, report, { force = false, json = false } = {}) {
   if (!existsSync(baselinePath)) throw new Error(`Baseline report not found: ${baselinePath}`);
   const base = JSON.parse(readFileSync(baselinePath, "utf8"));
   const compat = checkEnvCompatibility(base.env, report.env, { mode: "baseline", force });
   for (const w of compat.warnings) console.warn(`WARNING: ${w}`);
   if (!compat.ok) throw new Error(compat.reason);
 
-  console.log(`\nBaseline Compare against ${baselinePath}`);
-  console.log(
-    padRow([
-      ["Case", 32],
-      ["Base (ms)", 10, 1],
-      ["Curr (ms)", 10, 1],
-      ["Delta%", 8, 1],
-      ["Verdict", 16, 1]
-    ])
-  );
+  if (!json) {
+    console.log(`\nBaseline Compare against ${baselinePath}`);
+    console.log(
+      padRow([
+        ["Case", 32],
+        ["Base (ms)", 10, 1],
+        ["Curr (ms)", 10, 1],
+        ["Delta%", 8, 1],
+        ["Verdict", 16, 1]
+      ])
+    );
+  }
   let failures = 0;
   for (const [id, currCase] of Object.entries(report.cases ?? {})) {
     const baseCase = base.cases?.[id];
     if (!baseCase) continue;
     const cmp = compareCaseMetrics(baseCase, currCase, { mode: "baseline" });
     if (cmp.verdict === "regression" || cmp.verdict === "invalid-checksum") failures += 1;
-    console.log(
-      padRow([
-        [id, 32],
-        [cmp.medianA.toFixed(2), 10, 1],
-        [cmp.medianB.toFixed(2), 10, 1],
-        [`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`, 8, 1],
-        [cmp.verdict, 16, 1]
-      ])
-    );
+    if (!json) {
+      console.log(
+        padRow([
+          [id, 32],
+          [cmp.medianA.toFixed(2), 10, 1],
+          [cmp.medianB.toFixed(2), 10, 1],
+          [`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`, 8, 1],
+          [cmp.verdict, 16, 1]
+        ])
+      );
+    }
   }
   return failures;
 }
@@ -396,7 +400,7 @@ async function main() {
   }
 
   if (opts.baseline) {
-    const failures = printBaselineComparison(opts.baseline, report, { force: opts.force });
+    const failures = printBaselineComparison(opts.baseline, report, { force: opts.force, json: opts.json });
     if (failures > 0) process.exitCode = 1;
   }
 
