@@ -170,15 +170,32 @@
   display: grid;
   gap: 6px;
 }
-/* In Play the action dice stay at the rail's foot when the rail is taller than the sheet (a stress or subdual bar
-   showing): Boost Defense is never below the edge at the one moment it can be used. */
-.spycraft2.sheet.agent.play-mode .sheet-rail > .rail-block.action-dice {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  padding-top: var(--sc2-space-1);
-  background: var(--sc2-surface);
-  box-shadow: 0 -1px 0 var(--sc2-rule);
+/* In Play the part of the rail above the action dice scrolls by itself, so the dice and Boost Defense keep their
+   place at the rail's foot and never cover the saves. Elsewhere the wrapper is not a box and the rail scrolls whole. */
+.spycraft2.sheet.agent .sheet-rail > .rail-scroll {
+  display: contents;
+}
+/* The setup chips and lists: no box of their own. Outside Play they keep their place after the action dice. */
+.spycraft2.sheet.agent .sheet-rail .rail-tail {
+  display: contents;
+}
+.spycraft2.sheet.agent:not(.play-mode) .sheet-rail .rail-tail > * {
+  order: 1;
+}
+.spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
+  overflow: hidden;
+}
+.spycraft2.sheet.agent.play-mode .sheet-rail > .rail-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sc2-space-1);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.spycraft2.sheet.agent.play-mode .sheet-rail > :not(.rail-scroll) {
+  flex: 0 0 auto;
 }
 .spycraft2.sheet.agent .action-dice .die {
   margin-left: 6px;
@@ -512,9 +529,11 @@
     overflow: visible;
   }
   /* The folded rail scrolls with the sheet: nothing is pinned. */
-  .spycraft2.sheet.agent.play-mode .sheet-rail > .rail-block.action-dice {
-    position: static;
-    box-shadow: none;
+  .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
+    overflow: visible;
+  }
+  .spycraft2.sheet.agent.play-mode .sheet-rail > .rail-scroll {
+    display: contents;
   }
   .spycraft2.sheet.agent .window-content > .tab {
     flex: 1 0 auto;
@@ -545,18 +564,40 @@
     overflow: hidden;
   }
   .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
-    overflow-y: auto;
+    overflow: hidden;
   }
-  .spycraft2.sheet.agent.play-mode .sheet-rail > .rail-block.action-dice {
-    position: sticky;
-    box-shadow: 0 -1px 0 var(--sc2-rule);
+  .spycraft2.sheet.agent.play-mode .sheet-rail > .rail-scroll {
+    display: flex;
   }
   .spycraft2.sheet.agent.play-mode .window-content > .tab {
     overflow-y: auto;
     min-height: 0;
   }
+  /* Defense and Initiative side by side, Speed with them, and the three saves in one row: all in view at rest. */
   .spycraft2.sheet.agent.play-mode .rail-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    /* The first column holds the longest caption (Defense). */
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 2px;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-field {
+    padding: 4px 2px;
+    min-width: 0;
+  }
+  /* The notes follow the saves here, so the figures that get rolled are the last thing to leave the view. */
+  .spycraft2.sheet.agent.play-mode .rail-fields .rail-defense-note {
+    order: 1;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption {
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+  /* A caption too long for a third of the rail shows its short form; the button's name stays the full word. */
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption[data-short] {
+    font-size: 0;
+  }
+  .spycraft2.sheet.agent.play-mode .rail-fields .sc2-caption[data-short]::after {
+    content: attr(data-short);
+    font-size: var(--sc2-text-s);
   }
   .spycraft2.sheet.agent.play-mode .play-dashboard .stat-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));

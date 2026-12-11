@@ -24,10 +24,15 @@ const requireGC = () => {
   if (!game.user?.isGM) throw Error(loc`The GC reviews cover and its Damage saves.`);
 };
 
+/** The GC's one-press ruling on a shot only its cover stopped: no contact record, damage roll or save. */
+export const COVER_STOPS = Symbol("coverStops");
+
 export function interceptedBasis(message, attacker, resolution) {
   const check = checkOf(message);
   // Resolved with no cover (grade None): nothing stands in the way, so no cover can be struck.
   if (!resolution.cover || !resolution.targetUuid || !(Number(resolution.cover.grade) > 0)) return null;
+  // The GC already ruled that the cover stopped it (Sacha's ruling, 2026-12-10): nothing is left to review.
+  if (resolution.coverStopped) return null;
   const basis = coverInterceptionBasis(check, {
     attackUuid: message.uuid,
     targetUuid: resolution.targetUuid,
@@ -71,16 +76,33 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       window: { title: loc`Review cover — protecting ${targetName}` },
       rejectClose: false,
       // A refused entry keeps the dialog and what was chosen: the reason shows beside the button.
-      render: (event, dialog) =>
-        holdUntilValid(dialog?.element ?? event?.target, values =>
+      render: (event, dialog) => {
+        const root = dialog?.element ?? event?.target;
+        // The one-press ruling asks for none of the fields, so it is never held for them.
+        const stop = root?.querySelector?.('button[data-action="coverStops"]');
+        if (stop) stop.formNoValidate = true;
+        holdUntilValid(root, values =>
           !values.actorUuid && !String(values.name ?? "").trim() ? loc`Name the cover, or choose a character.` : null
-        ),
-      ok: { label: loc`Confirm cover contact` },
+        );
+      },
+      ok: { label: loc`Work out penetration…` },
+      // Beside it: the cover simply stops the shot, with no contact record, damage roll or save. Not offered while
+      // an NPC Defense decision is being finalized, which fixes the outcome it settles.
+      // DialogV2.input keeps buttons given beside `ok` and answers with the pressed one's action (Foundry's API
+      // documentation for DialogV2.input and .prompt: "if additional buttons were provided, the identifier of the
+      // one that was pressed"); every Cancel button in this system is added the same way (withCancel).
+      buttons: [
+        ...(npcDefenseReviewId ? [] : [{ action: "coverStops", label: loc`Cover stops it` }]),
+        { action: "cancel", label: loc`Cancel` }
+      ],
       content: optionsMarkup({
         fields: [
           raw(`<p>${esc(loc`${attackerName} → cover protecting ${targetName}`)}</p>`),
           {
-            note: loc`This attack would hit without cover, so it beats the cover before damage; a critical applies to its first contact. Total cover must be pierced (p.345).`
+            note: loc`This attack would hit without cover, so it strikes the cover. "Cover stops it" ends it here as a miss.`
+          },
+          {
+            note: loc`"Work out penetration…" names the cover, rolls damage and reviews the cover's save. Total cover must be pierced (p.345).`
           },
           raw(
             `<label>${loc`First cover struck`} <select name="actorUuid"><option value="">${loc`Scenery or an unrecorded character`}</option>${actors.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
@@ -99,7 +121,17 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
         ]
       })
     });
-    if (!input) return null;
+    if (!input || input === "cancel") return null;
+    if (input === "coverStops") {
+      // Only ever offered here, where no shot reached the target directly (initial.directHits === 0): an attack
+      // with direct hits never opens this dialog, so the ruling cannot take those hits away.
+      // The ruling is for the attack as it stood when the dialog opened: a boost or reroll since then is not
+      // settled as a miss on the old total.
+      check = checkOf(message);
+      if (!sameValues(check, original) || check.resolved || check.superseded)
+        return refuse(loc`The attack changed while the cover was being ruled on. Resolve it again.`);
+      return COVER_STOPS;
+    }
   }
   const coverActor = initial.directHits === 0 && input?.actorUuid ? await fromUuid(input.actorUuid) : null;
   if (
@@ -388,7 +420,13 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
                 outcome.dispatchEvent(new Event("change", { bubbles: true }));
               }
               // The keyboard goes to what is still owed: the damage left, else the outcome.
-              next = outcome?.value === "penetrated" && amount && !amount.value ? amount : outcome;
+              const tick = root.querySelector('input[name="confirmed"]');
+              next =
+                outcome?.value === "penetrated" && amount && !amount.value
+                  ? amount
+                  : tick && !tick.checked
+                    ? tick
+                    : outcome;
               const note = root.querySelector(`[name="note${index}"]`);
               if (note) {
                 note.value = [note.value.trim(), summary].filter(Boolean).join("\n");

@@ -49,6 +49,7 @@ import {
   actionBudget,
   resetActions,
   setActionsUsed,
+  giveBackAction,
   spendAction
 } from "../../rules/action-budget.mjs";
 import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.mjs";
@@ -707,6 +708,14 @@ export async function fluidEventDialog(combat = game.combat, preset = null) {
 /** The actions a combatant has spent on the current turn. */
 const actionsOf = combatant =>
   actionBudget(combatant.flags?.spycraft2?.actions, { round: combatant.parent?.round ?? 0 });
+
+/** Give back up to `count` of the half actions a combatant has marked this turn (an Undo of a card's mark). */
+export async function giveBackHalfActions(combatant, count) {
+  let state = actionsOf(combatant);
+  for (let given = 0; given < count && state.used > 0; given++) state = giveBackAction(state, -1);
+  await combatant.update({ "flags.spycraft2.actions": state });
+  return state;
+}
 
 /** Half actions a combatant has spent this turn, whatever a Press added to its budget. */
 export const halfActionsSpent = combatant => actionsOf(combatant).used;

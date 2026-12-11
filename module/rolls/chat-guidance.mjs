@@ -134,7 +134,7 @@ export function checkGuidance(check, { afterCover, closedTarget } = {}) {
     capped = check.capped && Number.isFinite(cap) ? loc`Result capped at ${cap} (p.88).` : "";
   const conditionFollowUp =
     check.flatFootedEnd?.state === "waiting"
-      ? loc`Flat-footed removal queued for the GC.`
+      ? loc`The GC's game will clear the target's flat-footed condition: nothing for you to do.`
       : check.flatFootedEnd?.state === "review"
         ? loc`Flat-footed removal needs GC review: ${check.flatFootedEnd.reason}`
         : "";

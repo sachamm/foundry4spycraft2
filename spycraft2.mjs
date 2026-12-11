@@ -37,6 +37,7 @@ import { registerMapSettings } from "./module/apps/map.mjs";
 import { installRoundStateEffects } from "./module/apps/round-state-effects.mjs";
 import { installRoundReminders } from "./module/apps/round-reminders.mjs";
 import { installInitiativeBoost } from "./module/apps/initiative-boost.mjs";
+import { installSkillActionMark } from "./module/apps/skill-action-mark.mjs";
 import { installTargetNotices } from "./module/apps/target-response.mjs";
 import { installAnnouncements } from "./module/announcements.mjs";
 import { renderCheckControls, primaryCardStep } from "./module/apps/chat-controls.mjs";
@@ -313,6 +314,7 @@ Hooks.once("init", () => {
   installDramaticInitiative();
   installRoundReminders();
   installInitiativeBoost();
+  installSkillActionMark();
   installIdentitySpeaker();
   installTokenNumbers();
   installTokenMovement();

@@ -230,14 +230,17 @@ export async function runChatAction(button, run) {
       for (const wait of [150, 600, 1500]) setTimeout(() => chosen || recover(), wait);
       // The log follows a newer card to its end, which can carry the resting place out of sight: it is brought back
       // into view, so the focus ring is never off screen.
-      setTimeout(() => {
+      const keepInView = () => {
         const resting = doc.activeElement,
-          log = resting?.closest?.("#chat-log, .chat-log, .chat-scroll");
+          // The box that scrolls, not the full-height list inside it.
+          log = resting?.closest?.(".chat-scroll") ?? resting?.closest?.("#chat-log, .chat-log");
         if (chosen || !log || !resting.getBoundingClientRect) return;
         const at = resting.getBoundingClientRect(),
           frame = log.getBoundingClientRect();
         if (at.top < frame.top || at.bottom > frame.bottom) resting.scrollIntoView?.({ block: "nearest" });
-      }, 1000);
+      };
+      // A later card (an Undo note, the GC's receipt) can pull the log down again after the first look.
+      for (const wait of [1000, 2500, 5000]) setTimeout(keepInView, wait);
       // A new card is drawn a little after it is made: it is looked for again when it appears.
       if (followId && globalThis.Hooks?.on) {
         const drawn = message => message?.id === followId && setTimeout(() => chosen || recover(), 0);

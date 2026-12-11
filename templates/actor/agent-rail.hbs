@@ -1,5 +1,8 @@
 {{!-- The rail stays in view on every tab: who this is, how hurt they are, and what they roll most. --}}
 <aside class="sheet-rail" aria-label="{{actor.name}}">
+  {{!-- Everything above the action dice scrolls by itself in Play, so the dice and Boost Defense stay in view
+       without covering the saves. --}}
+  <div class="rail-scroll">
   <div class="rail-id">
     <img class="portrait" src="{{actor.img}}" data-edit="img" data-action="editImage" alt="{{actor.name}}" />
     {{#if editable}}<button type="button" class="mode-toggle" data-sc2-display="both" data-action="toggleEditMode" aria-pressed="{{editMode}}" data-tooltip="{{#if editMode}}{{localize 'SPYCRAFT.Rail.DoneHint'}}{{else}}{{localize 'SPYCRAFT.Rail.EditHint'}}{{/if}}">{{#if editMode}}{{localize "SPYCRAFT.Rail.Done"}}{{else}}{{localize "SPYCRAFT.Template.ActorAgentHeader.EditCharacter"}}{{/if}}</button>{{/if}}
@@ -71,16 +74,55 @@
       aria-label="{{localize 'SPYCRAFT.Rail.CheckDefenseValue' value=system.defense.total}}"><span
       class="sc2-caption">{{localize "SPYCRAFT.Defense"}}</span><b
       class="sc2-value">{{system.defense.total}}</b></button>
-    <button type="button" class="sc2-field stat sc2-stat-action" data-action="rollInitiative" aria-label="{{localize 'SPYCRAFT.Rail.RollInitiativeValue' value=(sc2signed system.initiative.total)}}" {{sc2tip tips.initiative}}><span class="sc2-caption">{{localize "SPYCRAFT.Initiative"}}</span><b class="sc2-value">{{sc2signed system.initiative.total}}</b></button>
+    <button type="button" class="sc2-field stat sc2-stat-action" data-action="rollInitiative" aria-label="{{localize 'SPYCRAFT.Rail.RollInitiativeValue' value=(sc2signed system.initiative.total)}}" {{sc2tip tips.initiative}}><span class="sc2-caption" data-short="{{localize 'SPYCRAFT.Rail.InitiativeShort'}}">{{localize "SPYCRAFT.Initiative"}}</span><b class="sc2-value">{{sc2signed system.initiative.total}}</b></button>
     <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Speed"}}</span><b class="sc2-value" {{sc2tip tips.speed}}>{{#if system.conditionSpeedReview}}?{{else}}{{system.speed}}{{/if}}</b></div>
     <p
       class="rail-defense-note"
      
         data-tooltip="{{localize 'SPYCRAFT.Rail.DefenseNote'}}">{{localize "SPYCRAFT.Rail.FlatFooted" value=flatFootedDefense}}</p>
       <p class="rail-defense-note" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Rail.DamageReduction" melee=damageReduction.byAttack.meleeWeapon unarmed=damageReduction.byAttack.unarmed hurled=damageReduction.byAttack.hurledWeapon ranged=damageReduction.byAttack.rangedWeapon other=damageReduction.byAttack.other}}</p>
-    {{#each saves}}<button type="button" class="sc2-field stat sc2-stat-action" data-action="rollSave" data-save="{{key}}" aria-label="{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(sc2signed total)}}" {{sc2tip tip}}><span class="sc2-caption">{{label}}</span><b class="sc2-value">{{sc2signed total}}</b></button>{{/each}}
+    {{#each saves}}<button type="button" class="sc2-field stat sc2-stat-action" data-action="rollSave" data-save="{{key}}" aria-label="{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(sc2signed total)}}" {{sc2tip tip}}><span class="sc2-caption"{{#if (sc2eq key "fort")}} data-short="{{localize 'SPYCRAFT.Rail.FortitudeShort'}}"{{/if}}>{{label}}</span><b class="sc2-value">{{sc2signed total}}</b></button>{{/each}}
   </div>
 
+  {{!-- The setup chips and lists scroll with the rest; in Edit they still follow the action dice (CSS order). --}}
+  <div class="rail-tail">
+
+{{#if setupGuide.next}}{{#if editable}}<button type="button"
+  class="sc2-chip setup-chip play-only"
+  data-action="toggleEditMode"
+  data-tooltip="{{localize 'SPYCRAFT.Rail.SetupLeftHint'}}">{{localize "SPYCRAFT.Rail.SetupLeft" count=setupGuide.count}}{{#if warnings.length}} · {{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}{{/if}}</button>{{/if}}{{/if}}
+{{#if setupGuide.next}}
+{{#if @root.editMode}}<details class="todo edit-only" data-key="todo" {{#if open.todo}}open{{/if}}>
+  <summary><i class="fa-solid fa-list-check" aria-hidden="true"></i> {{setupChecklistLabel}}</summary>
+  <ol class="setup-steps" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentHeader.RemainingCharacterSetup'}}">
+    {{#each setupGuide.steps}}<li><details data-key="setup-{{tab}}">
+      <summary>{{label}} <span class="setup-count">{{count}}</span></summary>
+      <ul>{{#each tasks}}<li>{{#if @root.editable}}<button type="button" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}>{{text}}</button>{{else}}{{text}}{{/if}}</li>{{/each}}</ul>
+    </details></li>{{/each}}
+  </ol>
+</details>{{/if}}
+{{else if warnings.length}}
+{{!-- Only warnings are left: the character is not ready yet, and the list opens so they can be read at once. --}}
+{{#if @root.editMode}}<p class="setup-clear edit-only" role="status">{{#if track.ready}}{{localize "SPYCRAFT.Track.ReadyGCPending"}}{{else}}{{localize "SPYCRAFT.Rail.OnlyWarningsLeft" count=warnings.length}}{{/if}}</p>{{/if}}
+{{else}}
+{{#if @root.editMode}}<p class="setup-clear edit-only">{{localize "SPYCRAFT.Template.ActorAgentHeader.NoSetupRemindersCheckAnyCharacter"}}</p>{{/if}}
+{{/if}}
+{{#if warnings.length}}
+{{#unless setupGuide.next}}
+<button type="button"
+  class="sc2-chip setup-chip play-only"
+  data-action="toggleEditMode"
+  data-tooltip="{{localize 'SPYCRAFT.Rail.WarningsHint'}}">{{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}</button>
+{{/unless}}
+{{!-- With no step left, the warnings are what remains, so they open under their own key and a list closed while
+steps were waiting does not keep them shut. --}}
+{{#if @root.editMode}}<details class="warnings edit-only" data-key="{{#if setupGuide.next}}warnings{{else}}warnings-only{{/if}}" {{#if setupGuide.next}}{{#if open.warnings}}open{{/if}}{{else}}open{{/if}}>
+  <summary><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{localize "SPYCRAFT.Warnings" count=warnings.length}} ({{warnings.length}})</summary>
+  <ul>{{#each warnings}}<li>{{this}}</li>{{/each}}</ul>
+</details>{{/if}}
+{{/if}}
+  </div>
+  </div>
   <div class="rail-block action-dice" data-sc2-display="both">
     <span class="sc2-caption" data-tooltip="{{localize 'SPYCRAFT.ActionDice.What'}}">{{localize "SPYCRAFT.ActionDice.Label"}} <i class="fa-solid fa-circle-question" aria-hidden="true"></i> <span class="die" {{sc2tip tips.actionDice}}>d{{system.actionDice.die}}{{#if system.actionDice.bonus}}{{sc2signed system.actionDice.bonus}}{{/if}}</span></span>
     <div class="dice-line">
@@ -123,39 +165,4 @@
       </details>
     </div>
   </div>
-
-{{#if setupGuide.next}}{{#if editable}}<button type="button"
-  class="sc2-chip setup-chip play-only"
-  data-action="toggleEditMode"
-  data-tooltip="{{localize 'SPYCRAFT.Rail.SetupLeftHint'}}">{{localize "SPYCRAFT.Rail.SetupLeft" count=setupGuide.count}}{{#if warnings.length}} · {{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}{{/if}}</button>{{/if}}{{/if}}
-{{#if setupGuide.next}}
-{{#if @root.editMode}}<details class="todo edit-only" data-key="todo" {{#if open.todo}}open{{/if}}>
-  <summary><i class="fa-solid fa-list-check" aria-hidden="true"></i> {{setupChecklistLabel}}</summary>
-  <ol class="setup-steps" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentHeader.RemainingCharacterSetup'}}">
-    {{#each setupGuide.steps}}<li><details data-key="setup-{{tab}}">
-      <summary>{{label}} <span class="setup-count">{{count}}</span></summary>
-      <ul>{{#each tasks}}<li>{{#if @root.editable}}<button type="button" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}>{{text}}</button>{{else}}{{text}}{{/if}}</li>{{/each}}</ul>
-    </details></li>{{/each}}
-  </ol>
-</details>{{/if}}
-{{else if warnings.length}}
-{{!-- Only warnings are left: the character is not ready yet, and the list opens so they can be read at once. --}}
-{{#if @root.editMode}}<p class="setup-clear edit-only" role="status">{{#if track.ready}}{{localize "SPYCRAFT.Track.ReadyGCPending"}}{{else}}{{localize "SPYCRAFT.Rail.OnlyWarningsLeft" count=warnings.length}}{{/if}}</p>{{/if}}
-{{else}}
-{{#if @root.editMode}}<p class="setup-clear edit-only">{{localize "SPYCRAFT.Template.ActorAgentHeader.NoSetupRemindersCheckAnyCharacter"}}</p>{{/if}}
-{{/if}}
-{{#if warnings.length}}
-{{#unless setupGuide.next}}
-<button type="button"
-  class="sc2-chip setup-chip play-only"
-  data-action="toggleEditMode"
-  data-tooltip="{{localize 'SPYCRAFT.Rail.WarningsHint'}}">{{localize "SPYCRAFT.Rail.WarningsLeft" count=warnings.length}}</button>
-{{/unless}}
-{{!-- With no step left, the warnings are what remains, so they open under their own key and a list closed while
-steps were waiting does not keep them shut. --}}
-{{#if @root.editMode}}<details class="warnings edit-only" data-key="{{#if setupGuide.next}}warnings{{else}}warnings-only{{/if}}" {{#if setupGuide.next}}{{#if open.warnings}}open{{/if}}{{else}}open{{/if}}>
-  <summary><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> {{localize "SPYCRAFT.Warnings" count=warnings.length}} ({{warnings.length}})</summary>
-  <ul>{{#each warnings}}<li>{{this}}</li>{{/each}}</ul>
-</details>{{/if}}
-{{/if}}
 </aside>

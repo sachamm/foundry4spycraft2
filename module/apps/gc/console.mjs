@@ -753,7 +753,9 @@ const controlKey = (element, root = null) => {
     nth: Math.max(0, twins(root, wanted).indexOf(element)),
     // Its place among the same buttons of other rows: after a Remove, the next row's button takes that place.
     row: list ? siblings(root, wanted).indexOf(element) : -1,
-    section: element.closest?.("details[data-section]")?.dataset.section ?? null
+    section: element.closest?.("details[data-section]")?.dataset.section ?? null,
+    // A first-session step: after a redraw the list's own next step takes the focus, not a same-named button.
+    step: !!element.closest?.(".gc-checklist, .gc-checklist-next")
   };
 };
 /** The same button on every row of one mission list (Remove, Done…), whatever the row. */
@@ -808,9 +810,16 @@ export function restoreConsoleState(root, kept) {
       ? root.querySelector(".sc2-tool-search input")
       : kept.focus.quick
         ? root.querySelector("input[name='quickObjective']")
-        : kept.focus.action
-          ? (same[kept.focus.nth ?? 0] ?? same[0] ?? nextRow(root, kept.focus) ?? heading)
-          : heading;
+        : kept.focus.step
+          ? (same.find(copy => copy.closest(".gc-checklist, .gc-checklist-next")) ??
+            root.querySelector(
+              '.gc-checklist li[aria-current="step"] button, .gc-checklist-next button:not([disabled])'
+            ) ??
+            same[0] ??
+            heading)
+          : kept.focus.action
+            ? (same[kept.focus.nth ?? 0] ?? same[0] ?? nextRow(root, kept.focus) ?? heading)
+            : heading;
     // An open dialog owns the keyboard: the redrawn Console does not take the focus from it (a second Enter would
     // press the Console's button again instead of answering the dialog).
     const dialog = [...(root.ownerDocument?.querySelectorAll?.(".application.dialog, dialog[open]") ?? [])].at(-1);

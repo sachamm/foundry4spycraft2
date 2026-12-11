@@ -55,7 +55,13 @@ import { campaignStress } from "../rules/campaign-rules.mjs";
 import { resolvedTargetRole } from "../rules/npc-qualities.mjs";
 import { blastIncrementFeet } from "../rules/combat-actions.mjs";
 import { blastExposurePlan } from "../rules/blast-exposure.mjs";
-import { interceptedBasis, prepareCoverAttack, confirmPreparedCover, reviewCoverSaves } from "./cover-interception.mjs";
+import {
+  COVER_STOPS,
+  interceptedBasis,
+  prepareCoverAttack,
+  confirmPreparedCover,
+  reviewCoverSaves
+} from "./cover-interception.mjs";
 import {
   coveredAttackOutcome,
   validateCoverAttack,
@@ -593,13 +599,15 @@ async function resolveAttackOnce(message, options = {}) {
         edited: input.coverEdited,
         mapValue: input.coverMap
       })
-    : game.user?.isGM && input.byHand && typeof input.byHand === "object"
+    : // A note that came with the request: on the GC's client, or on the player's when a saved request is sent again.
+      input.byHand && typeof input.byHand === "object"
       ? {
           byHand: {
             defense: input.byHand.defense === true,
             cover: input.byHand.cover === true,
             userName: String(input.byHand.userName ?? "").slice(0, 80),
             ...(Number.isSafeInteger(input.byHand.defenseValue) ? { defenseValue: input.byHand.defenseValue } : {}),
+            ...(Number.isSafeInteger(input.byHand.mapCoverGrade) ? { mapCoverGrade: input.byHand.mapCoverGrade } : {}),
             ...Object.fromEntries(
               ["coverLabel", "mapCoverLabel"]
                 .filter(key => typeof input.byHand[key] === "string")
@@ -625,37 +633,52 @@ async function resolveAttackOnce(message, options = {}) {
     ...(target && !target.hasPlayerOwner && !defenseVisibleToPlayers() ? { defenseHidden: true } : {}),
     // Updates merge: a later resolution without a hand-set value clears the note.
     byHand: null,
+    // Likewise the GC's one-press cover ruling: a corrected result does not keep saying the cover stopped it.
+    coverStopped: null,
     ...byHand,
     ...outcome
   };
   if (cover?.grade === 4) Object.assign(resolution, { hit: false, hits: 0 });
-  if (cover && interceptedBasis(message, attacker, resolution) && !game.user?.isGM) {
+  // A player who chose less cover than the map reads does not settle the attack alone (Sacha's ruling, 2026-12-10):
+  // the GC gets the same cover request as for a shot into cover, and allows the choice or keeps the map's.
+  const lowered =
+    !game.user?.isGM &&
+    byHand.byHand?.cover === true &&
+    Number.isSafeInteger(byHand.byHand.mapCoverGrade) &&
+    (cover?.grade ?? 0) < byHand.byHand.mapCoverGrade;
+  if (!game.user?.isGM && (lowered || (cover && interceptedBasis(message, attacker, resolution)))) {
     // The card stays as it is until the GC has ruled: say so, and let a second press wait for the first.
     if (coverAsked.has(message.id)) return refuse(loc`The GC is already ruling on the cover for this shot.`);
     coverAsked.add(message.id);
     const request = {
       id: foundry.utils.randomID(),
       state: gcAvailable() ? "waiting" : "queued",
+      // Which ruling is asked for: a request saved for an absent GC is resumed as the same question.
+      ...(lowered ? { kind: "lowered" } : {}),
       userId: game.user.id,
       input: {
         targetUuid: target?.uuid ?? "",
         defense: baseDefense,
-        cover: cover.grade,
-        coverBonus: cover.bonus,
+        cover: cover?.grade ?? 0,
+        ...(cover ? { coverBonus: cover.bonus } : {}),
         ...byHand
       },
       expiresAt: Date.now() + askTimeoutSeconds() * 1000 + 10000
     };
     // With no GC connected the request itself says so: no promise of a ruling then.
     if (game.users?.activeGM)
-      ui.notifications.info(loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`);
+      ui.notifications.info(
+        lowered
+          ? loc`You chose less cover than the map shows: the GC rules on it now. The card updates when they have.`
+          : loc`The shot struck the cover: the GC rules on it now. The card updates when they have.`
+      );
     try {
       await message.update({ "flags.spycraft2.coverRequest": request });
       if (request.state === "queued")
         return {
           cardStatus: loc`Cover review saved for the GC. The target, Defense and cover choices will be here when a GC joins.`
         };
-      const result = await askGC("resolveCoverAttack", {
+      const result = await askGC(lowered ? "resolveLoweredCover" : "resolveCoverAttack", {
         messageId: message.id,
         input: request.input
       });
@@ -670,7 +693,9 @@ async function resolveAttackOnce(message, options = {}) {
         message.flags?.spycraft2?.coverRequest?.id === request.id &&
         message.flags.spycraft2.coverRequest.state === "waiting"
       )
-        await message.update({ "flags.spycraft2.coverRequest.state": "failed" });
+        // A lowered cover the GC did not allow leaves the card ready to resolve again, with the map's cover.
+        await message.update({ "flags.spycraft2.coverRequest.state": lowered ? "cancelled" : "failed" });
+      if (lowered) return refuse(loc`${error.message} Resolve again with the cover the map shows, or ask once more.`);
       throw error;
     } finally {
       coverAsked.delete(message.id);
@@ -798,8 +823,18 @@ export async function settleAttackResolution(
     check.gcPostHitDefense?.reviewId === npcDefenseReviewId &&
     JSON.stringify(check.attackResolution) === JSON.stringify(resolution);
   if (check.resolved && !alreadySettled) return refuse(loc`This attack has already been settled.`);
-  if (!check.coverAwaiting && interceptedBasis(message, attacker, resolution))
-    return prepareCoverAttack(message, attacker, resolution, { npcDefenseReviewId });
+  if (!check.coverAwaiting && interceptedBasis(message, attacker, resolution)) {
+    const prepared = await prepareCoverAttack(message, attacker, resolution, { npcDefenseReviewId });
+    if (prepared !== COVER_STOPS) return prepared;
+    // The GC's one-press ruling: the cover stopped the shot. It settles as a miss with nothing left to review.
+    return settleAttackResolution(
+      message,
+      attacker,
+      target,
+      { ...resolution, hit: false, hits: 0, hitsCover: false, coverStopped: true },
+      { npcDefenseReviewId }
+    );
+  }
   if (!alreadySettled) {
     const finalizedSnapshot =
       npcDefenseReviewId && pending && !completingCover
@@ -861,7 +896,9 @@ export async function settleAttackResolution(
       else if (await queueFlatFootedEnd(message, target)) {
         if (gcAvailable()) await askGC("endFlatFooted", { messageUuid: message.uuid });
         else
-          globalThis.ui?.notifications?.info?.(loc`Flat-footed removal queued for the GC. It will survive a reload.`);
+          globalThis.ui?.notifications?.info?.(
+            loc`The GC's game will clear the target's flat-footed condition. This is kept across a reload.`
+          );
       }
     } catch (error) {
       globalThis.ui?.notifications?.warn?.(loc`The GC must review flat-footed removal: ${error.message}`);
@@ -904,6 +941,31 @@ registerRelay("endFlatFooted", {
   }
 });
 
+async function resolveRelayedCover({ messageId, input }) {
+  const message = game.messages.get(messageId);
+  if (!message) throw Error(loc`The original attack is unavailable.`);
+  return !!(await resolveAttack(message, input));
+}
+
+registerRelay("resolveLoweredCover", {
+  alwaysAsk: true,
+  get acceptLabel() {
+    return loc`Allow this cover`;
+  },
+  resultLabel: value =>
+    value ? loc`Cover allowed. The attack card is resolved.` : loc`Nothing changed. Continue from the attack card.`,
+  async describe({ messageId, input }, user) {
+    const check = game.messages.get(messageId)?.flags?.spycraft2;
+    const attacker = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
+    const targetUuid = input?.targetUuid ?? check?.attackContext?.targetActorUuid;
+    const target = targetUuid ? await fromUuid(targetUuid) : null;
+    const chosen = esc(String(input?.byHand?.coverLabel ?? COVER_GRADES[Number(input?.cover) || 0]));
+    const map = esc(String(input?.byHand?.mapCoverLabel ?? loc`more`));
+    return loc`${esc(user.name)} chose cover "${chosen}" where the map shows "${map}", on ${esc(attacker ? tokenName(attacker) : loc`the attacker`)}'s attack against ${esc(target ? tokenName(target) : loc`the target`)}. Allow it, or decline to keep the map's cover.`;
+  },
+  run: resolveRelayedCover
+});
+
 registerRelay("resolveCoverAttack", {
   alwaysAsk: true,
   get acceptLabel() {
@@ -920,11 +982,7 @@ registerRelay("resolveCoverAttack", {
     const target = targetUuid ? await fromUuid(targetUuid) : null;
     return loc`${esc(user.name)} asks to review cover on ${esc(attacker ? tokenName(attacker) : loc`the attacker`)}'s attack against ${esc(target ? tokenName(target) : loc`the target`)}.`;
   },
-  async run({ messageId, input }) {
-    const message = game.messages.get(messageId);
-    if (!message) throw Error(loc`The original attack is unavailable.`);
-    return !!(await resolveAttack(message, input));
-  }
+  run: resolveRelayedCover
 });
 
 /**
@@ -1059,7 +1117,11 @@ rollPipeline.register({
       const requestId = check.coverRequest.id;
       return [
         {
-          label: user.isGM ? loc`GC: review the waiting cover contact` : loc`Cover review saved for the GC`,
+          label: user.isGM
+            ? check.coverRequest.kind === "lowered"
+              ? loc`GC: rule on the chosen cover`
+              : loc`GC: review the waiting cover contact`
+            : loc`Cover review saved for the GC`,
           key: "resolveQueuedCover",
           placement: "card",
           gcStep: user.isGM,
@@ -1076,6 +1138,21 @@ rollPipeline.register({
               await message.update(
                 Object.fromEntries([deletionEntry("flags.spycraft2.gcDeclinedSteps.attackResolutionControl")])
               );
+            // A lowered cover is the GC's to allow: resuming it asks, and a refusal hands the card back to the player.
+            if (user.isGM && current.kind === "lowered") {
+              const by = current.input?.byHand ?? {};
+              const allowed = await systemDialog.confirm({
+                window: { title: loc`Rule on the chosen cover` },
+                content: `<p>${esc(loc`${by.userName || loc`A player`} chose cover "${by.coverLabel ?? COVER_GRADES[Number(current.input?.cover) || 0]}" where the map shows "${by.mapCoverLabel ?? loc`more`}". Allow it?`)}</p>`,
+                yes: { label: loc`Allow this cover` },
+                no: { label: loc`Keep the map's cover` }
+              });
+              if (allowed === null || allowed === undefined) return null;
+              if (!allowed) {
+                await message.update({ "flags.spycraft2.coverRequest.state": "cancelled" });
+                return { cardStatus: loc`The map's cover stands. The player resolves the attack again.` };
+              }
+            }
             return resolveAttack(message, current.input ?? { ask: true });
           }
         }
@@ -1632,7 +1709,8 @@ function byHandNote({ attacker, target, message, typedDefense, defenseValue, cov
       ...(coverSet
         ? {
             coverLabel: COVER_GRADES[Number(cover)],
-            mapCoverLabel: Number.isSafeInteger(seen) ? COVER_GRADES[Math.min(4, seen)] : loc`Not measured`
+            mapCoverLabel: Number.isSafeInteger(seen) ? COVER_GRADES[Math.min(4, seen)] : loc`Not measured`,
+            ...(Number.isSafeInteger(seen) ? { mapCoverGrade: Math.min(4, seen) } : {})
           }
         : {})
     }

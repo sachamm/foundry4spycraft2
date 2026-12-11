@@ -221,14 +221,44 @@ test("Play rail fits condition and non-lethal meters in 634px without splitting 
   );
   for (const value of await sidebar.locator(".sc2-meter-value").all())
     expect(await value.evaluate(el => getComputedStyle(el).whiteSpace)).toBe("nowrap");
-  // At the narrow Play width the rail is taller than the sheet: the action dice stay pinned at its foot, in view.
-  await page.locator(".application").evaluate(el => (el.style.width = "640px"));
+  // At the narrow Play width the rail's content is taller than the sheet: the part above the action dice scrolls by
+  // itself, and the dice block keeps its place in view without covering it.
+  await page
+    .locator(".application")
+    .first()
+    .evaluate(el => (el.style.width = "640px"));
   const narrow = await sidebar.evaluate(el => {
-    const boost = el.querySelector('[data-action="boostDefense"]').getBoundingClientRect();
-    return { scrolls: el.scrollHeight > el.clientHeight, boost: boost.bottom, foot: el.getBoundingClientRect().bottom };
+    const upper = el.querySelector(".rail-scroll"),
+      boost = el.querySelector('[data-action="boostDefense"]').getBoundingClientRect(),
+      dice = el.querySelector(".rail-block.action-dice").getBoundingClientRect();
+    return {
+      scrolls: upper.scrollHeight > upper.clientHeight,
+      boost: boost.bottom,
+      foot: el.getBoundingClientRect().bottom,
+      upperEnd: upper.getBoundingClientRect().bottom,
+      diceTop: dice.top
+    };
   });
   expect(narrow.scrolls).toBe(true);
   expect(narrow.boost).toBeLessThanOrEqual(narrow.foot);
+  expect(narrow.upperEnd).toBeLessThanOrEqual(narrow.diceTop + 1);
+  // The three saves share one row there, and no caption is cut.
+  const saves = await sidebar.evaluate(el => ({
+    tops: [...el.querySelectorAll('[data-action="rollSave"]')].map(save =>
+      Math.round(save.getBoundingClientRect().top)
+    ),
+    cut: [...el.querySelectorAll(".rail-fields .sc2-caption")].filter(
+      caption => caption.scrollWidth > caption.clientWidth + 1
+    ).length
+  }));
+  expect(new Set(saves.tops).size).toBe(1);
+  // They are in view at rest even with a condition and both bars showing.
+  const lastSave = await sidebar.evaluate(el =>
+    Math.max(...[...el.querySelectorAll('[data-action="rollSave"]')].map(save => save.getBoundingClientRect().bottom))
+  );
+  expect(lastSave).toBeLessThanOrEqual(narrow.upperEnd + 1);
+  expect(saves.cut).toBe(0);
+  if (process.env.SC2_SHOT) await page.screenshot({ path: process.env.SC2_SHOT });
 });
 
 for (const theme of ["light", "dark"])

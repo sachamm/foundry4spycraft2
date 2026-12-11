@@ -335,7 +335,7 @@ Every derived value has a breakdown tooltip that sums to the value. A button tha
 ### 6.3 Tabs and the rail
 
 - Tabs are captions with the active one filled `--sc2-bar` (`components.css:194-204`). Sentence case. The tablist is one Tab stop; arrow keys move between tabs; Tab moves into the panel.
-- The agent rail is visible on every tab and holds the glance tier (7.1). It never scrolls in Play at 1280×720 in its usual state. When a stress or subdual bar makes it taller than the sheet, the action dice block (with Boost Defense) stays pinned at the rail's foot and the rest scrolls under it.
+- The agent rail is visible on every tab and holds the glance tier (7.1). It never scrolls in Play at 1280×720 in its usual state. When a stress or subdual bar makes it taller than the sheet, the part above the action dice scrolls by itself (`.rail-scroll`), so the action dice block (with Boost Defense) keeps its place at the rail's foot and covers nothing.
 
 ### 6.4 Lists and rows
 
@@ -400,9 +400,9 @@ An empty list says what goes there and offers the one button that fills it: "No 
 1. Name, code name, active cover identity chip.
 2. Conditions as stamps.
 3. Vitality and wounds meters with band word; stress and subdual when non-zero.
-4. Defense with the flat-footed figure written out beneath it (`flatFootedDefense()`, `.rail-defense-note`) and DR; Initiative; Speed; the three saves. The Defense tile opens the incoming-attack check.
+4. Defense with the flat-footed figure written out beneath it (`flatFootedDefense()`, `.rail-defense-note`) and DR; Initiative; Speed; the three saves. The Defense tile opens the incoming-attack check. At the compact Play width the tiles stay three across (Defense, Initiative, Speed, then the three saves in one row) and the flat-footed and DR notes follow the saves.
 5. Action dice: count (read-only, with a pencil), die type, pips; the one common spend (Boost Defense, disabled with its reason or showing that it is active, from `defenseBoostState()`). Roll action die, Heal and Refresh sit under "More".
-6. A single "Setup: N left" chip if setup is unfinished (opens Edit). The checklist itself is Edit only.
+6. A single "Setup: N left" chip if setup is unfinished (opens Edit). The checklist itself is Edit only. In Play the chip scrolls with the upper rail, above the action dice.
 
 **Play tab (act tier, `templates/actor/play/dashboard.hbs`):** round tracker with half-action pips → a "Your turn" strip (Attack with the readied weapon, Skill…, Total Defense, End turn) → attributes → weapons → trained and pinned skills → abilities in play (6.5) → active effects (one chip per running effect, from `activeEffectLines()`; expiry and an End button where the effect has them) → combat tools (disclosures) → reference (closed) → "What the system does for you" (closed). The strip's Attack uses the first equipped weapon, or the only one carried.
 

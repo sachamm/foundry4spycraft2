@@ -1196,6 +1196,7 @@ export function resolveSkillCheck(system, key, check, input = {}) {
     checkAdjustment,
     method,
     fixedDie,
+    listedTime,
     timeMultiplier,
     actionDiceCost,
     actionDiceBenefits: Number(hailMaryUntrained) + Number(hailMaryUncap) + Number(hailMaryActive),
