@@ -98,7 +98,7 @@ function recordClassPhase(className, phase, durMs) {
   }
 }
 
-function wrapAppClassPrototype(proto, fallbackName = "ApplicationV2") {
+export function wrapAppClassPrototype(proto, fallbackName = "ApplicationV2") {
   if (!proto || wrappedAppClasses.has(proto)) return;
   wrappedAppClasses.add(proto);
   const className = proto.constructor?.name || fallbackName;
@@ -149,6 +149,7 @@ function wrapAppClassPrototype(proto, fallbackName = "ApplicationV2") {
                 const dt = performance.now() - t0;
                 probe.appPhases[method].calls += 1;
                 probe.appPhases[method].ms += dt;
+                recordClassPhase(this?.constructor?.name || className, method, dt);
                 exitPhase(this, method);
                 throw err;
               }

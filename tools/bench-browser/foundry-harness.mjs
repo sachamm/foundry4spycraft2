@@ -3,9 +3,10 @@
  * Uses an isolated --dataPath (<repo>/.bench-foundry-data) and live-API snapshot
  * restore (stop -> replace world dir -> start) so user Data/ and worlds are never touched.
  */
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -210,17 +211,44 @@ export function worldSnapshotDir(dataDir, worldId = DEFAULT_WORLD_ID) {
   return join(dataDir, "Data", "snapshots", worldId);
 }
 
-/** Compute current Foundry + system version signature for snapshot staleness checks. */
+/** Compute SHA-256 hash of schema, fixture, and seeder inputs so edits invalidate stale snapshots. */
+export function computeSnapshotInputsHash(repoRoot) {
+  const hash = createHash("sha256");
+  const candidates = [
+    "system.json",
+    "template.json",
+    join("tools", "bench-browser", "seed-world.mjs"),
+    join("tools", "bench", "fixtures.mjs")
+  ];
+  const dataDir = join(repoRoot, "module", "data");
+  if (existsSync(dataDir)) {
+    for (const name of readdirSync(dataDir).sort()) {
+      if (name.endsWith(".mjs")) candidates.push(join("module", "data", name));
+    }
+  }
+  for (const rel of candidates) {
+    const abs = join(repoRoot, rel);
+    if (!existsSync(abs)) continue;
+    hash.update(rel.replace(/\\/g, "/"));
+    hash.update("\0");
+    hash.update(readFileSync(abs));
+    hash.update("\0");
+  }
+  return hash.digest("hex");
+}
+
+/** Compute current Foundry + system version + schema/seed inputs signature for snapshot staleness checks. */
 export function expectedSnapshotMeta({ repoRoot, foundryAppPath }) {
   const { version: foundryVersion } = foundryAppPath ? readFoundryVersion(foundryAppPath) : { version: null };
   const sysPkg = JSON.parse(readFileSync(join(repoRoot, "system.json"), "utf8"));
   return {
     foundryVersion: foundryVersion ?? null,
-    systemVersion: String(sysPkg.version ?? "0.9.0")
+    systemVersion: String(sysPkg.version ?? "0.9.0"),
+    inputsHash: computeSnapshotInputsHash(repoRoot)
   };
 }
 
-/** Check whether a saved snapshot exists and matches current Foundry + system versions. */
+/** Check whether a saved snapshot exists and matches current Foundry, system version, and schema/seed inputs. */
 export function isSnapshotCurrent({ repoRoot, foundryAppPath, dataDir, worldId = DEFAULT_WORLD_ID }) {
   const snapDir = worldSnapshotDir(dataDir, worldId);
   const metaPath = join(snapDir, "snapshot-meta.json");
@@ -228,7 +256,11 @@ export function isSnapshotCurrent({ repoRoot, foundryAppPath, dataDir, worldId =
   try {
     const saved = JSON.parse(readFileSync(metaPath, "utf8"));
     const expected = expectedSnapshotMeta({ repoRoot, foundryAppPath });
-    return saved.systemVersion === expected.systemVersion && saved.foundryVersion === expected.foundryVersion;
+    return (
+      saved.systemVersion === expected.systemVersion &&
+      saved.foundryVersion === expected.foundryVersion &&
+      saved.inputsHash === expected.inputsHash
+    );
   } catch {
     return false;
   }
@@ -298,14 +330,22 @@ export async function startFoundryServer({
   });
 
   const logs = [];
-  const appendLog = chunk => {
-    const lines = String(chunk).split(/\r?\n/);
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      logs.push(line);
-      if (logs.length > 200) logs.shift();
-    }
+  const pushLine = line => {
+    if (!line.trim()) return;
+    logs.push(line);
+    if (logs.length > 200) logs.shift();
   };
+  const createLineAppender = () => {
+    let partial = "";
+    return chunk => {
+      const combined = partial + String(chunk);
+      const parts = combined.split(/\r?\n/);
+      partial = parts.pop() ?? "";
+      for (const line of parts) pushLine(line);
+    };
+  };
+  const appendStdoutLog = createLineAppender();
+  const appendStderrLog = createLineAppender();
 
   let listenPort = chosenPort;
   let stopped = false;
@@ -359,10 +399,12 @@ export async function startFoundryServer({
       );
     }, startupTimeoutMs);
 
+    let readyBuf = "";
     const onOutput = chunk => {
-      appendLog(chunk);
       const text = String(chunk);
-      const m = text.match(/Server started and listening on port (\d+)/i);
+      appendStdoutLog(text);
+      readyBuf = (readyBuf + text).slice(-4096);
+      const m = readyBuf.match(/Server started and listening on port (\d+)/i);
       if (m && !settled) {
         listenPort = Number(m[1]);
         settled = true;
@@ -372,7 +414,7 @@ export async function startFoundryServer({
     };
 
     proc.stdout.on("data", onOutput);
-    proc.stderr.on("data", appendLog);
+    proc.stderr.on("data", appendStderrLog);
     proc.once("exit", (code, signal) => {
       stopped = true;
       if (!settled) {
@@ -485,20 +527,29 @@ export async function joinWorldAsUser(page, { baseUrl, username, timeoutMs = 450
     throw new Error(`Expected joined Foundry user "${username}", got "${activeUserName}".`);
   }
   await page.evaluate(
-    () =>
-      new Promise(resolveReady => {
+    waitMs =>
+      new Promise((resolveReady, rejectReady) => {
         if (globalThis.__SC2_BENCH__?.getStats?.()?.lifecycleMs?.["spycraft2.ready"]) return resolveReady();
-        if (globalThis.game?.spycraft2 && !globalThis.game?.world?.needsMigration) {
-          // Wait one turn for spycraft2.ready if still firing; fall back safely if already emitted.
-          const timer = setTimeout(resolveReady, 5000);
-          globalThis.Hooks.once("spycraft2.ready", () => {
-            clearTimeout(timer);
-            resolveReady();
-          });
-          return;
-        }
-        globalThis.Hooks.once("spycraft2.ready", () => resolveReady());
-      })
+        let done = false;
+        const finish = err => {
+          if (done) return;
+          done = true;
+          clearTimeout(quickTimer);
+          clearTimeout(hardTimer);
+          if (err) rejectReady(err);
+          else resolveReady();
+        };
+        const quickTimer =
+          globalThis.game?.spycraft2 && !globalThis.game?.world?.needsMigration
+            ? setTimeout(() => finish(), 5000)
+            : null;
+        const hardTimer = setTimeout(() => {
+          if (globalThis.game?.spycraft2) finish();
+          else finish(new Error(`Timed out waiting for spycraft2.ready after ${waitMs}ms`));
+        }, waitMs);
+        globalThis.Hooks.once("spycraft2.ready", () => finish());
+      }),
+    timeoutMs
   );
 }
 

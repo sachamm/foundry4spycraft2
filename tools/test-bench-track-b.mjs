@@ -3,7 +3,8 @@
  * Runs under `npm test` (including Node 22 CI without Chromium or Foundry installed).
  */
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,12 +14,15 @@ import { fileURLToPath } from "node:url";
 import { evaluateCiGate } from "./bench/lib/ci.mjs";
 import { compareCaseMetrics } from "./bench/lib/stats.mjs";
 import { createB1Server } from "./bench-browser/b1-server.mjs";
+import { wrapAppClassPrototype } from "./bench-browser/bench-probe/probe.mjs";
 import {
   buildFoundryStorageState,
   discoverFoundryAppPath,
+  expectedSnapshotMeta,
   formatFoundryCliArgs,
   isSnapshotCurrent,
   isSoftwareWebGLRenderer,
+  restoreWorldSnapshot,
   saveWorldSnapshot,
   startFoundryServer
 } from "./bench-browser/foundry-harness.mjs";
@@ -33,9 +37,11 @@ import { aggregateForkCase } from "./bench-browser/lib/compare.mjs";
 import { diffCdpMetrics, installSc2BenchInPage, isRepoModuleUrl, parseTraceResults } from "./bench-browser/metrics.mjs";
 import { parseArgs } from "./bench-browser/run.mjs";
 import {
+  attachSocketInspector,
   createSocketInspectorState,
   parseSocketIoPacket,
-  splitPollingFrames
+  splitPollingFrames,
+  waitForSettle
 } from "./bench-browser/socket-inspector.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -43,6 +49,9 @@ const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 test("parseArgs validates modes, numeric bounds, and defaults cleanly", () => {
   const def = parseArgs([]);
   assert.equal(def.mode, "b1");
+  assert.equal(def.allowMutation, false);
+  const mut = parseArgs(["--mode=b2", "--allow-mutation"]);
+  assert.equal(mut.allowMutation, true);
   assert.equal(def.warmup, 3);
   assert.equal(def.iters, 15);
   assert.equal(def.throttle, 1);
@@ -502,26 +511,113 @@ test("bench-probe lives strictly under tools/ and uses v14 TextEditor.implementa
   );
 });
 
-test("isSnapshotCurrent detects version match vs stale snapshot metadata", async () => {
+test("isSnapshotCurrent detects version/input staleness and restores world files cleanly", async () => {
   const dir = mkdtempSync(join(tmpdir(), "sc2-snap-meta-"));
   try {
     const worldDir = join(dir, "Data", "worlds", "spycraft2-bench");
-    mkdirSync(worldDir, { recursive: true });
-    writeFileSync(join(worldDir, "world.json"), "{}");
-    const sysPkg = JSON.parse(readFileSync(join(REPO_ROOT, "system.json"), "utf8"));
+    const dbDir = join(worldDir, "data", "actors");
+    mkdirSync(dbDir, { recursive: true });
+    writeFileSync(join(worldDir, "world.json"), '{"id":"spycraft2-bench"}');
+    writeFileSync(join(dbDir, "0001.ldb"), "clean-snapshot");
 
-    await saveWorldSnapshot(dir, "spycraft2-bench", {
-      foundryVersion: null,
-      systemVersion: String(sysPkg.version ?? "0.9.0")
-    });
+    const meta = expectedSnapshotMeta({ repoRoot: REPO_ROOT, foundryAppPath: null });
+    assert.ok(meta.inputsHash);
+
+    await saveWorldSnapshot(dir, "spycraft2-bench", meta);
     assert.equal(isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath: null, dataDir: dir }), true);
 
-    await saveWorldSnapshot(dir, "spycraft2-bench", {
-      foundryVersion: null,
-      systemVersion: "0.0.0-stale"
-    });
+    // Mutate live world, then restore clean snapshot.
+    writeFileSync(join(worldDir, "extra-dirty-file.txt"), "dirty");
+    writeFileSync(join(dbDir, "0001.ldb"), "mutated");
+    await restoreWorldSnapshot(dir, "spycraft2-bench");
+    assert.equal(existsSync(join(worldDir, "extra-dirty-file.txt")), false);
+    assert.equal(readFileSync(join(dbDir, "0001.ldb"), "utf8"), "clean-snapshot");
+
+    // Stale systemVersion
+    await saveWorldSnapshot(dir, "spycraft2-bench", { ...meta, systemVersion: "0.0.0-stale" });
+    assert.equal(isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath: null, dataDir: dir }), false);
+
+    // Stale inputsHash
+    await saveWorldSnapshot(dir, "spycraft2-bench", { ...meta, inputsHash: "stale-hash" });
     assert.equal(isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath: null, dataDir: dir }), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("socket-inspector clears stale ACKs on drain timeout or navigation and waitForSettle throws on timeout", async () => {
+  class FakeCdp extends EventEmitter {
+    async send() {
+      return {};
+    }
+  }
+  const cdp = new FakeCdp();
+  const fakePage = {
+    waitForTimeout: () => new Promise(r => setTimeout(r, 5)),
+    evaluate: async () => ({ now: 1000, lastEvent: 900, lastPaint: 900, quietFor: 100, q: 100 })
+  };
+
+  const origWarn = console.warn;
+  console.warn = () => {};
+  const inspector = await attachSocketInspector(cdp, fakePage);
+  try {
+    cdp.emit("Network.webSocketFrameSent", { response: { payloadData: '4299["modifyDocument",{"type":"Actor"}]' } });
+    assert.equal(inspector.inFlightCount, 1);
+
+    await assert.rejects(
+      () => waitForSettle(fakePage, inspector, { timeoutMs: 25 }),
+      /waitForSettle timed out after 25ms \(inFlightAcks=1 pending=\[99:modifyDocument:Actor\]\)/
+    );
+
+    const optOut = await waitForSettle(fakePage, inspector, { timeoutMs: 10, throwOnTimeout: false });
+    assert.equal(optOut.timedOut, true);
+
+    const drained = await inspector.drainAndReset({ timeoutMs: 15 });
+    assert.deepEqual(drained, { drained: false, clearedAcks: 1 });
+    assert.equal(inspector.inFlightCount, 0);
+
+    cdp.emit("Network.webSocketFrameSent", { response: { payloadData: '42100["modifyDocument",{"type":"Actor"}]' } });
+    assert.equal(inspector.inFlightCount, 1);
+
+    // Subframe navigation should not drop top-level in-flight tracking; top-level navigation must clear it.
+    cdp.emit("Page.frameNavigated", { frame: { id: "sub", parentId: "main" } });
+    assert.equal(inspector.inFlightCount, 1);
+
+    cdp.emit("Page.frameNavigated", { frame: { id: "main" } });
+    assert.equal(inspector.inFlightCount, 0);
+  } finally {
+    inspector.detach();
+    console.warn = origWarn;
+  }
+});
+
+test("wrapAppClassPrototype prevents super-call double counting and tracks rejected async phase", async () => {
+  class BaseSheet {
+    async _prepareContext() {
+      return "base";
+    }
+    async _renderHTML() {
+      throw new Error("render boom");
+    }
+  }
+  class SubSheet extends BaseSheet {
+    async _prepareContext() {
+      return super._prepareContext();
+    }
+  }
+
+  wrapAppClassPrototype(BaseSheet.prototype, "BaseSheet");
+  wrapAppClassPrototype(SubSheet.prototype, "SubSheet");
+  globalThis.__SC2_BENCH__.resetStats();
+
+  const sheet = new SubSheet();
+  assert.equal(await sheet._prepareContext(), "base");
+  await assert.rejects(() => sheet._renderHTML(), /render boom/);
+
+  const stats = globalThis.__SC2_BENCH__.getStats();
+  assert.equal(stats.appPhases._prepareContext.calls, 1);
+  assert.equal(stats.appPhases._renderHTML.calls, 1);
+  assert.equal(stats.byClass.SubSheet._prepareContext.calls, 1);
+  assert.equal(stats.byClass.SubSheet._renderHTML.calls, 1);
+  assert.equal(stats.byClass.BaseSheet, undefined);
 });

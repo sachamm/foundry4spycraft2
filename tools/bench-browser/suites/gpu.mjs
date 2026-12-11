@@ -142,7 +142,7 @@ export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters =
     }, dir);
 
     await cdp.collectGarbage();
-    inspector.reset();
+    await inspector.drainAndReset();
     const startTs = await page.evaluate(() => {
       globalThis.__sc2Bench.markStart("sc2:start");
       return performance.now();
@@ -235,19 +235,19 @@ export async function runGpuIdleOverheadScenario(
 
   const deltaC = delta(testC, baselineB);
   const deltaD = delta(testD, baselineB);
-  const clampedDeltas = [Math.max(0, deltaC.scriptMs), Math.max(0, deltaD.scriptMs)];
+  const rawDeltas = [deltaC.scriptMs, deltaD.scriptMs];
 
   return {
     regime: "idle",
     idleWindowMs: idleMs,
     samples: {
       forks: 1,
-      perFork: clampedDeltas.length,
+      perFork: rawDeltas.length,
       batchSize: 1,
       unit: "ms",
-      rawByFork: [clampedDeltas]
+      rawByFork: [rawDeltas]
     },
-    timing: summarizeSamples(clampedDeltas),
+    timing: summarizeSamples(rawDeltas),
     baselines: { A_noCanvas: baselineA, B_emptyCanvas: baselineB },
     tests: { C_appsIdle: testC, D_appsWithTooltip: testD },
     deltasOverBaselineB: { C: deltaC, D: deltaD },

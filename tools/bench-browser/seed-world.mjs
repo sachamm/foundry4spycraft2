@@ -235,6 +235,7 @@ export async function seedBenchmarkWorld({
           width: 2000,
           height: 1500,
           grid: { size: 100, distance: 5, units: "ft" },
+          flags: { spycraft2Bench: { seeded: true } },
           walls: [
             { c: [400, 300, 1200, 300] },
             { c: [1200, 300, 1200, 900] },

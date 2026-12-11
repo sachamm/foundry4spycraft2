@@ -78,6 +78,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     foundryApp: null,
     foundryData: null,
     foundryUrl: null,
+    allowMutation: false,
     allowSoftwareWebGL: false,
     idleMs: 10000,
     budgetsPath: DEFAULT_CI_BUDGETS_PATH,
@@ -95,6 +96,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     else if (arg === "--seed") opts.seed = true;
     else if (arg === "--force") opts.force = true;
     else if (arg === "--allow-software-webgl") opts.allowSoftwareWebGL = true;
+    else if (arg === "--allow-mutation") opts.allowMutation = true;
     else if (arg.startsWith("--mode=")) opts.mode = arg.slice("--mode=".length);
     else if (arg.startsWith("--case=")) {
       const vals = arg
@@ -319,6 +321,7 @@ async function main() {
         "  --foundry-app=<path>     Foundry resources/app directory override (also FOUNDRY_APP_PATH)",
         "  --foundry-data=<path>    Isolated data directory override (default: .bench-foundry-data)",
         "  --foundry-url=<url>      Attach interactive B2 scenarios to an already-running Foundry",
+        "  --allow-mutation         Allow destructive B2 writes on non-seeded --foundry-url worlds",
         "  --idle-ms=<n>            Idle measurement window in gpu mode (default: 10000)",
         "  --allow-software-webgl   Allow gpu suite under SwiftShader/software WebGL",
         "  --headed                 Run browser headed",
@@ -401,6 +404,8 @@ async function main() {
         }
         caseFilter = ["b2/agent-sheet", "b2/roll-damage", "b2/combat-gc", "b2/compendium-browser"];
       }
+      const includesWorldLoad = !caseFilter || caseFilter.includes("b2/world-load");
+      const reportedBundleMode = opts.bundle ?? (includesWorldLoad ? "matrix" : "dev");
       const b2Out = await runB2Suite({
         repoRoot: REPO_ROOT,
         foundryAppPath,
@@ -410,14 +415,15 @@ async function main() {
         bundleMode: opts.bundle,
         latency: opts.latency,
         throttle: opts.throttle,
-        trace: opts.trace
+        trace: opts.trace,
+        allowMutation: opts.allowMutation
       });
       report = buildEnvelope({
         env: {
           mode: "b2",
           chromium: b2Out.chromium ?? null,
           foundryMode: "local-foundry-v14",
-          bundleMode: opts.bundle ?? "dev",
+          bundleMode: reportedBundleMode,
           throttle: opts.throttle,
           latencyMs: opts.latency ?? 0,
           gitSha: git.gitSha,

@@ -94,12 +94,30 @@ export async function runWorldLoadScenario({
         await cdp.setCpuThrottling(throttle);
         const inspector = await attachSocketInspector(cdp.cdp, page);
 
-        // Track HTTP resource load counts & bytes strictly for /game navigation.
+        // Track HTTP resource load counts & bytes strictly for /game navigation (excluding /join and Socket.IO).
         const httpMetrics = { requests: 0, encodedBytes: 0 };
-        cdp.cdp.on("Network.loadingFinished", ev => {
-          httpMetrics.requests += 1;
+        const gameRequestIds = new Set();
+        let trackingGameLoad = false;
+        const onReqForHttp = ({ requestId, request }) => {
+          const url = request?.url ?? "";
+          if (url.includes("/socket.io/") || url.startsWith("data:") || url.startsWith("blob:")) return;
+          try {
+            const pathname = new URL(url, server.url).pathname;
+            if (pathname === "/game") trackingGameLoad = true;
+            if (!trackingGameLoad || pathname === "/join") return;
+            gameRequestIds.add(requestId);
+            httpMetrics.requests += 1;
+          } catch {
+            // ignore malformed request URLs
+          }
+        };
+        const onFinishedForHttp = ev => {
+          if (!gameRequestIds.has(ev.requestId)) return;
+          gameRequestIds.delete(ev.requestId);
           httpMetrics.encodedBytes += ev.encodedDataLength ?? 0;
-        });
+        };
+        cdp.cdp.on("Network.requestWillBeSent", onReqForHttp);
+        cdp.cdp.on("Network.loadingFinished", onFinishedForHttp);
 
         await cdp.collectGarbage();
         const beforeCdp = await cdp.snapshotMetrics({ gc: false });
@@ -114,7 +132,7 @@ export async function runWorldLoadScenario({
           await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
         }
 
-        const settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 30000 });
+        const settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 60000 });
         const afterCdp = await cdp.snapshotMetrics({ gc: true });
         const probe = await readProbeSnapshot(page);
 
@@ -130,6 +148,9 @@ export async function runWorldLoadScenario({
         });
 
         const loadSocket = inspector.snapshot();
+        trackingGameLoad = false;
+        cdp.cdp.off("Network.requestWillBeSent", onReqForHttp);
+        cdp.cdp.off("Network.loadingFinished", onFinishedForHttp);
 
         // ChatLog scroll-up renderBatch measurement for older persisted cards.
         await inspector.drainAndReset();
@@ -220,7 +241,7 @@ export async function runWorldLoadScenario({
 /** Scenario 2: Heavy Agent Sheet Lifecycle (cold open, warm open, tabs, field edit, Play/Edit toggle, partial render). */
 export async function runAgentSheetScenario(page, cdp, inspector, { iters = 5, trace = false } = {}) {
   await resetProbeCounters(page);
-  inspector.reset();
+  await inspector.drainAndReset();
   const coldStart = await browserNow(page);
   await page.evaluate(async () => {
     const actor = globalThis.game.actors.find(a => a.type === "agent");
@@ -286,7 +307,7 @@ export async function runAgentSheetScenario(page, cdp, inspector, { iters = 5, t
       const xpInput = page.locator('.application input[name="system.xp"], .window-app input[name="system.xp"]').first();
       if ((await xpInput.count()) > 0) {
         await xpInput.fill(String(200000 + i + 1));
-        inspector.reset();
+        await inspector.drainAndReset();
         await resetProbeCounters(page);
         const editStart = await browserNow(page);
         await xpInput.press("Tab");
@@ -419,8 +440,8 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
         await gcClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(0.5));
         await resetProbeCounters(playerClient.page);
         await resetProbeCounters(gcClient.page);
-        await playerClient.inspector.drainAndReset();
-        await gcClient.inspector.drainAndReset();
+        await playerClient.inspector.drainAndReset({ timeoutMs: 15000 });
+        await gcClient.inspector.drainAndReset({ timeoutMs: 15000 });
 
         // Open Player1's owned agent sheet and locate attack button outside timed window.
         await playerClient.page.evaluate(async () => {
@@ -506,11 +527,13 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
 
         const playerAtkSettle = await waitForSettle(playerClient.page, playerClient.inspector, {
           startTs: playerStartTs,
-          quietMs: 100
+          quietMs: 100,
+          timeoutMs: 90000
         });
         const gcAtkSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
           startTs: gcStartTs,
-          quietMs: 100
+          quietMs: 100,
+          timeoutMs: 90000
         });
 
         // Progress follow-up Confirm / Roll damage / Apply damage card steps cleanly on GC client.
@@ -540,17 +563,30 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
           ) {
             await followDlgBtn.click().catch(() => {});
           }
-          await waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcStartTs, quietMs: 100 });
+          await waitForSettle(gcClient.page, gcClient.inspector, {
+            startTs: gcStartTs,
+            quietMs: 100,
+            timeoutMs: 90000
+          });
         }
 
-        const gcFinalSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
-          startTs: gcStartTs,
-          quietMs: 100
-        });
+        const [gcFinalSettle, playerFinalSettle] = await Promise.all([
+          waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcStartTs, quietMs: 100, timeoutMs: 90000 }),
+          waitForSettle(playerClient.page, playerClient.inspector, {
+            startTs: playerStartTs,
+            quietMs: 100,
+            timeoutMs: 90000
+          })
+        ]);
         const playerProbe = await readProbeSnapshot(playerClient.page);
         const gcProbe = await readProbeSnapshot(gcClient.page);
 
-        const iterMs = Math.max(playerAtkSettle.elapsedMs, gcAtkSettle.elapsedMs, gcFinalSettle.elapsedMs);
+        const iterMs = Math.max(
+          playerAtkSettle.elapsedMs,
+          gcAtkSettle.elapsedMs,
+          gcFinalSettle.elapsedMs,
+          playerFinalSettle.elapsedMs
+        );
         runTimes.push(iterMs);
         allSamples.push(iterMs);
         perIterSocket.push({
@@ -712,7 +748,7 @@ export async function runCompendiumBrowserScenario(page, cdp) {
   await cdp.collectGarbage();
   await resetProbeCounters(page);
 
-  const coldStart = performance.now();
+  const coldStart = await browserNow(page);
   await page.evaluate(async () => {
     const Browser = globalThis.game.spycraft2.SpycraftBrowser;
     const actor = globalThis.game.actors.find(a => a.type === "agent");
@@ -720,7 +756,7 @@ export async function runCompendiumBrowserScenario(page, cdp) {
     await globalThis.__b2Browser.render({ force: true });
     await globalThis.__sc2Bench?.afterPaint?.();
   });
-  const coldMs = performance.now() - coldStart;
+  const coldMs = (await browserNow(page)) - coldStart;
   const coldProbe = await readProbeSnapshot(page);
 
   await page.evaluate(async () => {
@@ -728,52 +764,72 @@ export async function runCompendiumBrowserScenario(page, cdp) {
   });
   await resetProbeCounters(page);
 
-  const warmStart = performance.now();
+  const warmStart = await browserNow(page);
   await page.evaluate(async () => {
     await globalThis.__b2Browser.render({ force: true });
     await globalThis.__sc2Bench?.afterPaint?.();
   });
-  const warmMs = performance.now() - warmStart;
+  const warmMs = (await browserNow(page)) - warmStart;
   const warmProbe = await readProbeSnapshot(page);
 
-  // 5-char search typing via trusted keyboard events.
+  // Instrument async renderResults / renderPreview completion sequences on the open browser instance.
+  await page.evaluate(() => {
+    const app = globalThis.__b2Browser;
+    app._b2ResultsSeq = 0;
+    app._b2PreviewSeq = 0;
+    const origResults = app.renderResults.bind(app);
+    app.renderResults = (...args) =>
+      Promise.resolve(origResults(...args)).finally(() => {
+        app._b2ResultsSeq += 1;
+      });
+    const origPreview = app.renderPreview.bind(app);
+    app.renderPreview = (...args) =>
+      Promise.resolve(origPreview(...args)).finally(() => {
+        app._b2PreviewSeq += 1;
+      });
+  });
+
+  // 5-char search typing via trusted keyboard events; await completion of debounced renderResults().
   await resetProbeCounters(page);
   const searchInput = page.locator('.application input[name="search"], .window-app input[name="search"]').first();
   const searchCoords = await resolveBoxCenter(searchInput);
   await trustedClick(page, searchCoords);
-  const filterStart = performance.now();
+  const beforeSearchSeq = await page.evaluate(() => globalThis.__b2Browser._b2ResultsSeq);
+  const filterStart = await browserNow(page);
   const win = await page.evaluate(() => {
     globalThis.__b2SearchWin = globalThis.__sc2Bench.beginWindow({ trackRaf: true });
     return true;
   });
   await trustedType(page, "radio");
+  await page.waitForFunction(
+    ({ minSeq }) => {
+      const app = globalThis.__b2Browser;
+      return app?.filters?.search === "radio" && (app?._b2ResultsSeq ?? 0) > minSeq;
+    },
+    { minSeq: beforeSearchSeq },
+    { timeout: 15000 }
+  );
   await afterPaintInPage(page);
-  await new Promise(r => setTimeout(r, 250));
-  await afterPaintInPage(page);
-  const filterMs = performance.now() - filterStart;
+  const filterMs = (await browserNow(page)) - filterStart;
   const filterWin = win ? await page.evaluate(() => globalThis.__sc2Bench.endWindow(globalThis.__b2SearchWin)) : null;
   const filterProbe = await readProbeSnapshot(page);
 
-  // Clear filter so 5 representative preview rows are always available to measure getDocument + enrichHTML.
+  // Clear filter and await completion of its debounced renderResults() so all preview rows are restored.
+  const beforeClearSeq = await page.evaluate(() => globalThis.__b2Browser._b2ResultsSeq);
   await searchInput.fill("");
-  await new Promise(r => setTimeout(r, 250));
+  await page.waitForFunction(
+    ({ minSeq }) => {
+      const app = globalThis.__b2Browser;
+      return app?.filters?.search === "" && (app?._b2ResultsSeq ?? 0) > minSeq;
+    },
+    { minSeq: beforeClearSeq },
+    { timeout: 15000 }
+  );
   await afterPaintInPage(page);
 
   // Click 5 rows to exercise real LevelDB getDocument + enrichHTML preview, awaiting each async preview render.
-  await page.evaluate(() => {
-    const app = globalThis.__b2Browser;
-    app._b2PreviewSeq = 0;
-    const orig = app.renderPreview.bind(app);
-    app.renderPreview = async (...args) => {
-      try {
-        return await orig(...args);
-      } finally {
-        app._b2PreviewSeq += 1;
-      }
-    };
-  });
   await resetProbeCounters(page);
-  const previewStart = performance.now();
+  const previewStart = await browserNow(page);
   const rowCount = Math.min(5, await page.locator(".browser-list [data-uuid]").count());
   const order = Array.from({ length: rowCount }, (_, i) => (i + 1) % rowCount);
   let step = 0;
@@ -794,7 +850,7 @@ export async function runCompendiumBrowserScenario(page, cdp) {
     );
     await afterPaintInPage(page);
   }
-  const previewMs = performance.now() - previewStart;
+  const previewMs = (await browserNow(page)) - previewStart;
   const previewProbe = await readProbeSnapshot(page);
 
   await page.evaluate(async () => {
@@ -831,7 +887,8 @@ export async function runB2Suite({
   bundleMode = null,
   latency = null,
   throttle = 1,
-  trace = false
+  trace = false,
+  allowMutation = false
 }) {
   if (!foundryUrl) ensureFoundryLicense({ dataDir, licenseSourcePath });
 
@@ -905,6 +962,24 @@ export async function runB2Suite({
       await gcRaw.cdp.setCpuThrottling(throttle);
       const gcInspector = await attachSocketInspector(gcRaw.cdp.cdp, gcRaw.page);
       await joinWorldAsUser(gcRaw.page, { baseUrl, username: "GC" });
+      if (externalUrl) {
+        const targetCheck = await gcRaw.page.evaluate(expectedWorldId => {
+          const g = globalThis.game;
+          const hasBenchScene = Boolean(
+            g?.scenes?.some?.(s => s.flags?.spycraft2Bench?.seeded === true || s.name === "Embassy Courtyard")
+          );
+          const hasBenchActor = Boolean(g?.actors?.some?.(a => a.name === "Bench Agent 1"));
+          return {
+            worldId: g?.world?.id ?? null,
+            seeded: g?.world?.id === expectedWorldId && hasBenchScene && hasBenchActor
+          };
+        }, worldId);
+        if (!targetCheck.seeded && !allowMutation) {
+          throw new Error(
+            `Refusing destructive B2 mutations against world "${targetCheck.worldId}" via --foundry-url (expected seeded "${worldId}" benchmark world). Pass --allow-mutation to override.`
+          );
+        }
+      }
       const gcClient = { ...gcRaw, inspector: gcInspector };
 
       let playerClient = null;
