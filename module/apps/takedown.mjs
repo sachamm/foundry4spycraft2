@@ -16,13 +16,13 @@ import { setConditionStatus } from "../rules/condition-status.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { withUndo } from "./undo.mjs";
-import { decline } from "../error-notices.mjs";
+import { decline, Refusal } from "../error-notices.mjs";
 const leases = new WeakMap(),
   active = new Map(),
   key = (a, id) => a.uuid + ":" + id;
 const row = (actor, proof) => {
   const r = takedownRows(actor).find(r => r.id === proof?.eventId);
-  if (!r || stable(r.proof) !== stable(proof)) throw Error(loc`The takedown save reservation changed.`);
+  if (!r || stable(r.proof) !== stable(proof)) throw new Refusal(loc`The takedown save reservation changed.`);
   return r;
 };
 async function write(actor, rows) {
@@ -38,7 +38,7 @@ async function change(actor, id, perform) {
   return queueRuleState(actor, async () => {
     const rows = takedownRows(actor),
       r = rows.find(r => r.id === id);
-    if (!r) throw Error(loc`This takedown event is no longer logged.`);
+    if (!r) throw new Refusal(loc`This takedown event is no longer logged.`);
     const next = perform(structuredClone(r));
     await write(actor, next ? rows.map(r => (r.id === id ? next : r)) : rows.filter(r => r.id !== id));
     return next;
@@ -51,10 +51,11 @@ export function validateTakedownSaveProof(
 ) {
   if (!proof) return;
   if (!actor.isOwner || checkKind !== "save" || checkId !== "fort" || checkMethod !== "roll")
-    throw Error(loc`Use this character’s rolled Fortitude save for the takedown.`);
+    throw new Refusal(loc`Use this character’s rolled Fortitude save for the takedown.`);
   const r = row(actor, proof);
   validateTakedownSource(actor, proof);
-  if (r.settlement) throw Error(loc`This takedown save already has an outcome awaiting completion or already settled.`);
+  if (r.settlement)
+    throw new Refusal(loc`This takedown save already has an outcome awaiting completion or already settled.`);
   if (rerollOf) {
     const original = takedownMessage(rerollOf),
       c = original?.flags?.spycraft2,
@@ -69,19 +70,20 @@ export function validateTakedownSaveProof(
       c.superseded ||
       stable(c.takedown) !== stable(proof)
     )
-      throw Error(loc`Use the current owned unresolved original takedown save for its replacement.`);
+      throw new Refusal(loc`Use the current owned unresolved original takedown save for its replacement.`);
     return;
   }
   const held = lease && leases.get(lease);
   if (r.saveUuid || held?.actor !== actor || held.eventId !== proof.eventId || held.receiptId !== proof.receiptId)
-    throw Error(loc`Reserve the original takedown save through its damage event.`);
+    throw new Refusal(loc`Reserve the original takedown save through its damage event.`);
 }
 /** Reserve once under the short rule lock, then roll outside it so ordinary save options can use their base queue. */
 export async function rollTakedown(actor, input = {}) {
   const facts = takedownSource(actor, input),
     reserved = await queueRuleState(actor, async () => {
       const current = takedownSource(actor, input);
-      if (stable(current) !== stable(facts)) throw Error(loc`The takedown source changed before reserving its save.`);
+      if (stable(current) !== stable(facts))
+        throw new Refusal(loc`The takedown source changed before reserving its save.`);
       const rows = takedownRows(actor),
         prior = rows.find(r => r.proof.damageRootUuid === facts.damageRootUuid);
       if (
@@ -89,19 +91,19 @@ export async function rollTakedown(actor, input = {}) {
           r => r.proof.attackRootUuid === facts.attackRootUuid && r.proof.damageRootUuid !== facts.damageRootUuid
         )
       )
-        throw Error(
+        throw new Refusal(
           loc`This attack already has another reviewed damage event. The GC must review its damage components together before another takedown save is logged.`
         );
       if (prior) {
         const { eventId, receiptId, ...old } = prior.proof;
         if (stable(old) !== stable(facts))
-          throw Error(loc`This original damage already has different reviewed takedown facts.`);
+          throw new Refusal(loc`This original damage already has different reviewed takedown facts.`);
         if (prior.saveUuid) {
           const save = currentTakedownSave(actor, prior);
-          if (!save) throw Error(loc`Review the missing original takedown save card.`);
+          if (!save) throw new Refusal(loc`Review the missing original takedown save card.`);
           return { existing: save };
         }
-        throw Error(loc`This damage has an interrupted takedown save awaiting GC review.`);
+        throw new Refusal(loc`This damage has an interrupted takedown save awaiting GC review.`);
       }
       const id = foundry.utils.randomID(),
         proof = { ...facts, eventId: id, receiptId: foundry.utils.randomID() },
@@ -118,7 +120,7 @@ export async function rollTakedown(actor, input = {}) {
     stamp = save =>
       change(actor, proof.eventId, r => {
         if (stable(r.proof) !== stable(proof) || (r.saveUuid && r.saveUuid !== save?.uuid))
-          throw Error(loc`Review the changed original takedown save card.`);
+          throw new Refusal(loc`Review the changed original takedown save card.`);
         return save ? { ...r, saveUuid: save.uuid } : null;
       });
   try {
@@ -129,7 +131,7 @@ export async function rollTakedown(actor, input = {}) {
         resistingTakedown: true
       }),
       save = posted();
-    if (result && !save) throw Error(loc`The takedown save posted no matching card.`);
+    if (result && !save) throw new Refusal(loc`The takedown save posted no matching card.`);
     await stamp(save);
     return save ?? result;
   } catch (error) {
@@ -153,14 +155,14 @@ export async function rollTakedown(actor, input = {}) {
 }
 export async function reviewTakedownSave(actor, { eventId } = {}) {
   if (!actor.isOwner || game.user.isGM !== true)
-    throw Error(
+    throw new Refusal(
       loc`The owning GC must review the interrupted takedown save and check every client for a posted result.`
     );
-  if (active.has(key(actor, eventId))) throw Error(loc`This client is still executing the takedown save.`);
+  if (active.has(key(actor, eventId))) throw new Refusal(loc`This client is still executing the takedown save.`);
   return queueRuleState(actor, async () => {
     const rows = takedownRows(actor),
       r = rows.find(r => r.id === eventId);
-    if (!r || r.saveUuid || r.settlement) throw Error(loc`Choose an interrupted original takedown save.`);
+    if (!r || r.saveUuid || r.settlement) throw new Refusal(loc`Choose an interrupted original takedown save.`);
     validateTakedownSource(actor, r.proof);
     const save = currentTakedownSave(actor, r);
     await write(
@@ -188,12 +190,12 @@ function resolvedSave(actor, message) {
     c.successConfirmed !== c.effectiveTotal >= p.dc ||
     stable(c.takedown) !== stable(r.proof)
   )
-    throw Error(loc`Confirm and finish the adopted Fortitude save against its takedown DC before settling it.`);
+    throw new Refusal(loc`Confirm and finish the adopted Fortitude save against its takedown DC before settling it.`);
   if (
     c.criticalFailure ||
     (c.criticalSuccess && !(c.oneInAMillion === true && c.naturalDie === 20 && c.forcedThreat === true))
   )
-    throw Error(loc`The GC must review this unsupported critical saving-throw outcome separately.`);
+    throw new Refusal(loc`The GC must review this unsupported critical saving-throw outcome separately.`);
   validateTakedownSource(actor, p);
   return { r, c, p };
 }
@@ -205,9 +207,10 @@ async function stampOutcome(actor, message, prepared, result = {}) {
   const final = { ...prepared, ...result, state: "applied" },
     saved = await change(actor, prepared.eventId, r => {
       if (r.settlement?.state === "applied") return r;
-      if (stable(r.settlement) !== stable(prepared)) throw Error(loc`Review the changed prepared takedown outcome.`);
+      if (stable(r.settlement) !== stable(prepared))
+        throw new Refusal(loc`Review the changed prepared takedown outcome.`);
       if (rollEvidence(message.flags.spycraft2) !== prepared.evidence)
-        throw Error(loc`The takedown save changed during its outcome.`);
+        throw new Refusal(loc`The takedown save changed during its outcome.`);
       return { ...r, settlement: final };
     });
   await message.update({ "flags.spycraft2.takedownSettlement": saved.settlement });
@@ -222,7 +225,7 @@ export function settleTakedown(actor, message) {
 }
 async function settleTakedownWork(actor, message) {
   if (!actor.isOwner || message?.flags?.spycraft2?.actorUuid !== actor.uuid || (message.blind && !game.user.isGM))
-    throw Error(loc`Only an owner or the GC may settle this takedown save.`);
+    throw new Refusal(loc`Only an owner or the GC may settle this takedown save.`);
   return queueResources(
     [actor],
     async () => {
@@ -234,9 +237,9 @@ async function settleTakedownWork(actor, message) {
       if (r.settlement) {
         const prepared = r.settlement;
         if (prepared.saveUuid !== message.uuid || prepared.evidence !== rollEvidence(c))
-          throw Error(loc`Review the changed prepared takedown save.`);
+          throw new Refusal(loc`Review the changed prepared takedown save.`);
         if (!prepared.succeeded && !prepared.wasSprawled && !operationEffect(actor, prepared.operationId))
-          throw Error(
+          throw new Refusal(
             loc`The interrupted takedown condition needs explicit GC review; do not refresh a condition that may already have ended.`
           );
         return stampOutcome(actor, message, prepared, { recovered: true });
@@ -253,7 +256,7 @@ async function settleTakedownWork(actor, message) {
         state: "prepared"
       };
       await change(actor, r.id, current => {
-        if (current.settlement) throw Error(loc`The takedown outcome changed before preparation.`);
+        if (current.settlement) throw new Refusal(loc`The takedown outcome changed before preparation.`);
         return { ...current, settlement: prepared };
       });
       let effect = { changed: false };
@@ -273,7 +276,7 @@ async function settleTakedownWork(actor, message) {
 }
 export async function reviewTakedownOutcome(actor, message, { resolution } = {}) {
   if (!actor.isOwner || game.user.isGM !== true || !["alreadyApplied", "applyPending"].includes(resolution))
-    throw Error(
+    throw new Refusal(
       loc`The owning GC must review the interrupted outcome and choose whether it was already applied or still needs its condition.`
     );
   return queueResources(
@@ -287,7 +290,7 @@ export async function reviewTakedownOutcome(actor, message, { resolution } = {})
         prepared.saveUuid !== message.uuid ||
         prepared.evidence !== rollEvidence(c)
       )
-        throw Error(loc`Choose the matching prepared takedown outcome.`);
+        throw new Refusal(loc`Choose the matching prepared takedown outcome.`);
       let effect = { changed: false };
       if (resolution === "applyPending" && !prepared.succeeded)
         effect = await setConditionStatus(actor, "sprawled", true, {
@@ -421,7 +424,8 @@ export async function manageTakedown(actor, input = {}) {
   if (kind === "existing") {
     const save = takedownMessage(id),
       r = takedownRows(actor).find(r => r.proof.eventId === save?.flags?.spycraft2?.takedown?.eventId);
-    if (!r || currentTakedownSave(actor, r)?.uuid !== id) throw Error(loc`Choose the current original takedown save.`);
+    if (!r || currentTakedownSave(actor, r)?.uuid !== id)
+      throw new Refusal(loc`Choose the current original takedown save.`);
     ui.notifications.info(
       loc`Finish and confirm this existing Fortitude result in chat; no additional save was rolled.`
     );

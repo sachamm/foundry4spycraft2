@@ -1,5 +1,5 @@
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 /**
  * Undo for a step that wrote to characters. The step runs between two pictures of each character; what differs is
  * kept on a short note in chat, whispered to whoever did it, with an Undo button that puts the earlier values back.
@@ -501,7 +501,7 @@ export async function applyUndo(message) {
     if (record.damageApplicationUndo) {
       const receipt = record.damageApplicationUndo;
       const actor = await fromUuid(receipt.actorUuid);
-      if (!actor?.isOwner) throw Error(loc`Own the damage target to undo its application.`);
+      if (!actor?.isOwner) throw new Refusal(loc`Own the damage target to undo its application.`);
       return await queueResources(
         [actor],
         async () => {
@@ -513,10 +513,11 @@ export async function applyUndo(message) {
       );
     }
     if (record.declaredDCUndo) {
-      if (!game.user?.isGM) throw Error(loc`Only the GC can undo a declared DC.`);
+      if (!game.user?.isGM) throw new Refusal(loc`Only the GC can undo a declared DC.`);
       const actor = await fromUuid(record.declaredDCUndo.actorUuid),
         source = await fromUuid(record.declaredDCUndo.sourceUuid);
-      if (!actor?.isOwner || !source) throw Error(loc`The DC's original character or source is unavailable for Undo.`);
+      if (!actor?.isOwner || !source)
+        throw new Refusal(loc`The DC's original character or source is unavailable for Undo.`);
       return await queueResources(
         [actor],
         () => {
@@ -527,10 +528,10 @@ export async function applyUndo(message) {
       );
     }
     if (record.npcHitDefenseUndo) {
-      if (!game.user?.isGM) throw Error(loc`The GC reviews a pending NPC Defense die.`);
+      if (!game.user?.isGM) throw new Refusal(loc`The GC reviews a pending NPC Defense die.`);
       const npc = await fromUuid(record.npcHitDefenseUndo.actorUuid),
         attack = await fromUuid(record.npcHitDefenseUndo.attackUuid);
-      if (!npc?.isOwner || !attack) throw Error(loc`The original NPC or attack is unavailable for Undo.`);
+      if (!npc?.isOwner || !attack) throw new Refusal(loc`The original NPC or attack is unavailable for Undo.`);
       return await queueResources(
         [npc],
         () => {
@@ -609,7 +610,7 @@ async function undoRecord(message, record) {
       pending.id !== change.reviewId ||
       !standsAsDieLeft(pending, change.after)
     )
-      throw Error(
+      throw new Refusal(
         loc`Only the latest Defense die on this still-pending attack can be undone. Undo later dice first; completed outcomes need GC review.`
       );
   }
@@ -617,7 +618,7 @@ async function undoRecord(message, record) {
   for (const mark of record.cardMarks ?? []) {
     const settled = mark?.whileOpen ? game.messages?.get(mark.messageId)?.flags?.spycraft2 : null;
     if (settled?.resolved || settled?.superseded || settled?.attackResolution)
-      throw Error(loc`That roll has been settled since, so this step stays. Correct the outcome by hand.`);
+      throw new Refusal(loc`That roll has been settled since, so this step stays. Correct the outcome by hand.`);
   }
   // A GC boost comes off its card only while the card still stands as the boost left it.
   if (record.cardBoost && game.user.isGM) {
@@ -966,10 +967,10 @@ async function undoRecord(message, record) {
 
 /** Review an old note after its actor changes were undone; the pool remembers its decision across lost responses. */
 export async function reviewLegacyGCRefund(message, input = {}) {
-  if (!game.user?.isGM) throw Error(loc`Only the GC reviews an old action-die refund.`);
+  if (!game.user?.isGM) throw new Refusal(loc`Only the GC reviews an old action-die refund.`);
   const initial = message?.flags?.spycraft2?.undo;
   if (!initial?.done || hasGCSession(initial) || !Number.isSafeInteger(initial.gcDice) || initial.gcDice < 1)
-    throw Error(loc`Choose an undone legacy note with an unscoped GC payment.`);
+    throw new Refusal(loc`Choose an undone legacy note with an unscoped GC payment.`);
   if (initial.gcDiceRefundReview?.state === "complete") return initial.gcDiceRefundReview;
   const expected = JSON.stringify(initial.gcDiceRefundReview ?? null);
   const session =
@@ -1005,11 +1006,11 @@ export async function reviewLegacyGCRefund(message, input = {}) {
         current.gcDice !== initial.gcDice ||
         JSON.stringify(current.gcDiceRefundReview ?? null) !== expected
       )
-        throw Error(loc`The old refund changed during review. Review the current note again.`);
+        throw new Refusal(loc`The old refund changed during review. Review the current note again.`);
       let intent = current.gcDiceRefundReview;
       if (intent?.state !== "submitting") {
         if (!["current", "earlier"].includes(input.outcome) || !String(input.note ?? "").trim())
-          throw Error(loc`Choose the original session and give the GC's refund review note.`);
+          throw new Refusal(loc`Choose the original session and give the GC's refund review note.`);
         intent = {
           version: 1,
           state: "submitting",

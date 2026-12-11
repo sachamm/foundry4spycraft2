@@ -62,7 +62,7 @@ export async function useSafeHouse(actor, options = {}) {
         saved = true;
         guard();
         if (!same(actor.system.safeHouses?.[id], record))
-          throw new Refusal(loc`The saved Safe House declaration is incomplete.`);
+          throw new Error(loc`The saved Safe House declaration is incomplete.`);
         const s = safeHouseState(state(actor), record, CONFIG.SPYCRAFT);
         if (!s.active) throw new Error(s.reason);
         await ChatMessage.create({

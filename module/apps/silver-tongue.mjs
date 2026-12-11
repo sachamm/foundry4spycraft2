@@ -69,7 +69,7 @@ async function saveDamage(actor, record) {
     if (!same(attributeDamageState(actor.system).record, record)) throw error;
   }
   if (!same(attributeDamageState(actor.system).record, record))
-    throw new Refusal(loc`The target damage history changed during saving.`);
+    throw new Error(loc`The target damage history changed during saving.`);
 }
 function currentDamage(actor) {
   const d = attributeDamageState(actor.system);
@@ -122,7 +122,7 @@ async function finishPending(source, target, record) {
       throw new Refusal(loc`The prepared target damage requires review.`);
     await saveDamage(target, after);
     if (target.system.abilities?.wis?.value !== record.event.before - record.event.amount)
-      throw new Refusal(
+      throw new Error(
         loc`The target’s derived Wisdom changed during saving. Review the saved event before completing this victory.`
       );
   }

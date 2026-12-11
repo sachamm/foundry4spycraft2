@@ -1,7 +1,7 @@
 import { characterName } from "../rules/token-numbers.mjs";
 /** Taunt in play: the skill dialog's section and the GC's outcome control on the Taunt card (p.361; Undermine p.205). */
 import { esc } from "../html.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { tauntOutcome, underminePlan } from "../rules/taunt.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -40,7 +40,7 @@ export function tauntInput(input = {}, actor = null) {
   const uuid = input.tauntOpponentUuid ?? "";
   if (!uuid) return {};
   const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor?.uuid);
-  if (!target) throw new Error(loc`Choose a currently observed opposing character for the Taunt.`);
+  if (!target) throw new Refusal(loc`Choose a currently observed opposing character for the Taunt.`);
   return { tauntOpponentUuid: target.uuid, tauntOpponentName: target.name };
 }
 

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
@@ -48,12 +49,12 @@ export async function takeTotalDefense(actor, options = {}) {
     if (!input) return null;
   }
   return queueResources([actor], async () => {
-    if (!actor.isOwner) throw new Error(loc`You must own the character.`);
+    if (!actor.isOwner) throw new Refusal(loc`You must own the character.`);
     const combat = expertiseCombatContext(actor);
     if (JSON.stringify(combat) !== expected)
-      throw new Error(loc`The Initiative Count changed. Declare Total Defense again.`);
+      throw new Refusal(loc`The Initiative Count changed. Declare Total Defense again.`);
     if (!same(equilibriumTotalDefenseBonus(actor.system), equilibrium))
-      throw new Error(loc`The Equilibrium Basics source or Covert count changed. Declare Total Defense again.`);
+      throw new Refusal(loc`The Equilibrium Basics source or Covert count changed. Declare Total Defense again.`);
     const distanceFeet =
       typeof input.distanceFeet === "string" && input.distanceFeet.trim()
         ? Number(input.distanceFeet)
