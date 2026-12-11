@@ -137,11 +137,12 @@ export const HOLDS_LOCK_QUERY = "spycraft2.holdsLock";
 const HOLDER_TIMEOUT_MS = 3000;
 /**
  * While a client works under a lock it marks it every LOCK_BEAT_MS (most locks are gone long before the first mark).
- * A lock left unmarked for LOCK_QUIET_MS, or LOCK_OFFLINE_QUIET_MS once its user has disconnected, is given up on.
+ * A lock left unmarked for LOCK_QUIET_MS is given up on.
  */
 export const LOCK_BEAT_MS = 10000;
 export const LOCK_QUIET_MS = 30000;
-export const LOCK_OFFLINE_QUIET_MS = 15000;
+// A disconnected client's buffered writes still land when it comes back, so going offline earns no shorter wait.
+export const LOCK_OFFLINE_QUIET_MS = LOCK_QUIET_MS;
 /** This client's clock for lock timing; tests move it. */
 export const lockClock = { now: () => Date.now() };
 /**
@@ -190,8 +191,7 @@ function stopBeat(actor, scope) {
  * A lock nobody is working under any more, so it can be removed without asking the GC: this client does not hold it,
  * the client that took it does not say it still does, and nobody has marked it for a while (see LOCK_BEAT_MS). A
  * client working under its lock, even with one of its dialogs open, keeps marking it, so its lock stays. A reload or a
- * closed browser mid-step stops the marks, and the lock goes after LOCK_QUIET_MS (LOCK_OFFLINE_QUIET_MS once the
- * user is disconnected). Bookkeeping locks keep their own rule (see `abandonedBackgroundLock`).
+ * closed browser mid-step stops the marks, and the lock goes after LOCK_QUIET_MS. Bookkeeping locks keep their own rule (see `abandonedBackgroundLock`).
  */
 export async function abandonedLock(item, actor, scope = RESOURCE_LOCK_ID, now = lockClock.now()) {
   const lock = item?.flags?.spycraft2?.resourceLock;

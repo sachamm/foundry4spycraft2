@@ -168,44 +168,47 @@ test("a bookkeeping lock left by a closed client is cleared by the next transact
   const prior = game.users;
   // The client that took these locks is still connected and says it holds them.
   game.users = { get: id => ({ id, name: id, active: true, query: async () => true }) };
-  const actor = new NativeActor("a");
-  const leave = (resourceLock, target = actor) => {
-    const item = {
-      ...lock("old"),
-      flags: { spycraft2: { resourceLock: { token: "old", userId: "gone", ...resourceLock } } }
+  try {
+    const actor = new NativeActor("a");
+    const leave = (resourceLock, target = actor) => {
+      const item = {
+        ...lock("old"),
+        flags: { spycraft2: { resourceLock: { token: "old", userId: "gone", ...resourceLock } } }
+      };
+      records.get(target.uuid).items.push(copy(item));
+      target.updateSource(records.get(target.uuid));
     };
-    records.get(target.uuid).items.push(copy(item));
-    target.updateSource(records.get(target.uuid));
-  };
-  // Bookkeeping marks its lock, so a later transaction can tell it apart.
-  let seen;
-  await runNativeResourceTransaction(
-    [actor],
-    async () => (seen = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock),
-    { background: true }
-  );
-  assert.equal(seen.background, true);
-  await runNativeResourceTransaction(
-    [actor],
-    async () => (seen = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock)
-  );
-  assert.equal(seen.background, undefined);
-  // Abandoned bookkeeping: the spend goes through and no lock is left.
-  leave({ background: true, started: Date.now() - BACKGROUND_LOCK_STALE_MS - 1 });
-  assert.equal(
-    await runNativeResourceTransaction([actor], () => payLockedActionDice(actor, 1, async () => "paid")),
-    "paid"
-  );
-  assert.equal(records.get(actor.uuid).items.length, 0);
-  // Bookkeeping that only just started is still running somewhere: wait for it.
-  const fresh = new NativeActor("b");
-  leave({ background: true, started: Date.now() }, fresh);
-  await assert.rejects(
-    runNativeResourceTransaction([fresh], async () => true),
-    ResourceBusyError
-  );
-  assert.equal(abandonedBackgroundLock({ flags: {} }, actor), false);
-  game.users = prior;
+    // Bookkeeping marks its lock, so a later transaction can tell it apart.
+    let seen;
+    await runNativeResourceTransaction(
+      [actor],
+      async () => (seen = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock),
+      { background: true }
+    );
+    assert.equal(seen.background, true);
+    await runNativeResourceTransaction(
+      [actor],
+      async () => (seen = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock)
+    );
+    assert.equal(seen.background, undefined);
+    // Abandoned bookkeeping: the spend goes through and no lock is left.
+    leave({ background: true, started: Date.now() - BACKGROUND_LOCK_STALE_MS - 1 });
+    assert.equal(
+      await runNativeResourceTransaction([actor], () => payLockedActionDice(actor, 1, async () => "paid")),
+      "paid"
+    );
+    assert.equal(records.get(actor.uuid).items.length, 0);
+    // Bookkeeping that only just started is still running somewhere: wait for it.
+    const fresh = new NativeActor("b");
+    leave({ background: true, started: Date.now() }, fresh);
+    await assert.rejects(
+      runNativeResourceTransaction([fresh], async () => true),
+      ResourceBusyError
+    );
+    assert.equal(abandonedBackgroundLock({ flags: {} }, actor), false);
+  } finally {
+    game.users = prior;
+  }
 });
 test("an action's lock clears itself once nobody has marked it for a while; never while its client works", async () => {
   reset();
@@ -249,7 +252,7 @@ test("an action's lock clears itself once nobody has marked it for a while; neve
     now += LOCK_QUIET_MS;
     assert.equal(await runNativeResourceTransaction([reloaded], async () => "paid"), "paid");
     assert.equal(records.get(reloaded.uuid).items.length, 0);
-    // The user who took it disconnected: a shorter wait, but not at once (their connection may come back).
+    // The user who took it disconnected: not at once, since their connection may come back.
     const gone = new NativeActor("gone");
     leave(gone, "offline");
     await busyNow(gone);
