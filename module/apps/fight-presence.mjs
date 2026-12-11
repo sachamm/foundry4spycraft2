@@ -8,11 +8,20 @@ export function outsideFightLine(actor) {
   try {
     const combat = globalThis.game?.combat;
     if (!combat || !actor || globalThis.game?.user?.isGM) return "";
-    if ([...(combat.combatants ?? [])].some(row => row.actor?.uuid === actor.uuid)) return "";
-    const sceneId = combat.scene?.id ?? combat.scene ?? null,
-      onScene = (actor.getActiveTokens?.() ?? []).some(
-        token => !sceneId || token.scene?.id === sceneId || token.document?.parent?.id === sceneId
-      );
+    // An unlinked token's actor has its own uuid: the world actor's id names it too.
+    const worldId = actor.isToken ? actor.token?.actorId : actor.id;
+    if (
+      [...(combat.combatants ?? [])].some(
+        row => row.actor?.uuid === actor.uuid || (worldId && (row.actorId ?? row.actor?.id) === worldId)
+      )
+    )
+      return "";
+    // A fight with no scene is not "set up here".
+    const sceneId = combat.scene?.id ?? combat.scene ?? null;
+    if (!sceneId) return "";
+    const onScene = (actor.getActiveTokens?.() ?? []).some(
+      token => token.scene?.id === sceneId || token.document?.parent?.id === sceneId
+    );
     if (!onScene) return "";
     return loc`A fight is set up here and you are not in it: ask the GC to add you.`;
   } catch {

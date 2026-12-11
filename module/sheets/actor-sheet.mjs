@@ -2564,12 +2564,14 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       actionsLeft: context.roundActionsLeft
     });
     context.endTurnPrimary = endTurnPrimary;
-    if (actionsOpen)
-      context.endTurnTip = `${String(context.endTurnTip ?? "").replace(/\.$/, "")}. ${
+    if (actionsOpen) {
+      const unused =
         context.roundActionsLeft === 1
           ? loc`1 half action is still unused.`
-          : loc`${context.roundActionsLeft} half actions are still unused.`
-      }`;
+          : loc`${context.roundActionsLeft} half actions are still unused.`;
+      const tip = String(context.endTurnTip ?? "").replace(/\.$/, "");
+      context.endTurnTip = tip ? `${tip}. ${unused}` : unused;
+    }
     context.outsideFightLine = outsideFightLine(actor);
     // How to move is said where the turn is played, not only in a tooltip: drag the token.
     context.moveLine =

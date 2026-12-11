@@ -250,7 +250,7 @@ rollPipeline.register({
   id: "attackTargetContent",
   dialogs: ["attack"],
   dialog: ({ actor, item, options }) => [
-    ...(spentOutLine(actor) ? [{ at: 29, html: spentOutLine(actor) }] : []),
+    ...[spentOutLine(actor)].filter(Boolean).map(html => ({ at: 29, html })),
     {
       at: 30,
       html: cleaveTargetRequired(actor, item.system)

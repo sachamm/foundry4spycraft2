@@ -11,6 +11,10 @@ test("the Play tab says when a fight is set up on the character's scene without 
     assert.match(outsideFightLine(actor), /not in it: ask the GC to add you/);
     game.combat = combat([{ actor: { uuid: "Actor.a" } }]);
     assert.equal(outsideFightLine(actor), "", "already in the fight");
+    game.combat = combat([{ actorId: "w1", actor: { uuid: "Scene.s1.Token.t.Actor.w1" } }]);
+    assert.equal(outsideFightLine({ ...actor, id: "w1" }), "", "in the fight through an unlinked token");
+    game.combat = combat([], null);
+    assert.equal(outsideFightLine(actor), "", "a fight with no scene");
     game.combat = combat([], { id: "elsewhere" });
     assert.equal(outsideFightLine(actor), "", "a fight on another scene");
     game.combat = null;
