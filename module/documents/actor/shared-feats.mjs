@@ -150,7 +150,7 @@ async function deliver(source, claim, actors, { finishMissing = true } = {}) {
           item = docs[0];
           outcome = "created";
           if (!item?.id)
-            throw new Refusal(
+            throw new Error(
               loc`The shared feat's delivery could not be confirmed. Ask the GC to review its recipient.`
             );
         }

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { counterTripSource } from "./trip-outcomes.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
@@ -36,7 +37,7 @@ function source(actor, facts) {
       depth: 1
     };
   if (typeof facts?.id !== "string" || !facts.id || stable(facts) !== stable(expected))
-    throw Error(loc`The earned counter-Trip source or reciprocal participants changed.`);
+    throw new Refusal(loc`The earned counter-Trip source or reciprocal participants changed.`);
   const use = row.defending.flags.spycraft2.tripCounterUse;
   if (
     !use ||
@@ -44,7 +45,7 @@ function source(actor, facts) {
     stable(use.counter) !== stable(facts) ||
     !["reserved", "posted"].includes(use.state)
   )
-    throw Error(loc`Reserve this earned counter-Trip through its control.`);
+    throw new Refusal(loc`Reserve this earned counter-Trip through its control.`);
   return { ...row, use };
 }
 function timing(actor, row) {
@@ -58,12 +59,12 @@ function timing(actor, row) {
     c.combatantId !== q.combatantId ||
     tripActiveCombatantId(actor) !== p.combatantId
   )
-    throw Error(loc`Take the free counter-Trip immediately during its original active participant’s Count.`);
+    throw new Refusal(loc`Take the free counter-Trip immediately during its original active participant’s Count.`);
 }
 export function validateTripCounterIntent(actor, facts, lease) {
   const row = source(actor, facts);
   if (!lease || leases.get(lease)?.actor !== actor || leases.get(lease)?.id !== facts.id)
-    throw Error(loc`Use the earned counter-Trip control; a free-action declaration cannot create its source.`);
+    throw new Refusal(loc`Use the earned counter-Trip control; a free-action declaration cannot create its source.`);
   timing(actor, row);
   return row;
 }
@@ -77,7 +78,7 @@ export function validateCounterTripReceipt(actor, m) {
     p?.version !== 2 ||
     game.messages.get(m.id) !== m
   )
-    throw Error(loc`Use the counter-Trip card.`);
+    throw new Refusal(loc`Use the counter-Trip card.`);
   const row = source(actor, p.counterTrip),
     roots = [...game.messages].filter(
       m =>
@@ -87,7 +88,7 @@ export function validateCounterTripReceipt(actor, m) {
         stable(m.flags.spycraft2.tripAttack?.counterTrip) === stable(p.counterTrip)
     );
   if (roots.length !== 1 || (row.use.messageUuid && row.use.messageUuid !== roots[0].uuid))
-    throw Error(loc`The reserved counter-Trip original root needs GC review.`);
+    throw new Refusal(loc`The reserved counter-Trip original root needs GC review.`);
   let current = m;
   const seen = new Set();
   while (current && !seen.has(current.uuid)) {
@@ -97,7 +98,7 @@ export function validateCounterTripReceipt(actor, m) {
     if (current.uuid === roots[0].uuid) return row;
     current = message(x.rerollOf);
   }
-  throw Error(loc`This check does not descend from the reserved counter-Trip.`);
+  throw new Refusal(loc`This check does not descend from the reserved counter-Trip.`);
 }
 export function validateTripCounterProof(actor, proof, { checkKind, skillKey, checkId, lease, rerollOf } = {}) {
   if (proof?.version !== 2) return;
@@ -107,12 +108,12 @@ export function validateTripCounterProof(actor, proof, { checkKind, skillKey, ch
     checkId !== "counter-trip" ||
     proof.opponentUuid !== proof.counterTrip?.targetUuid
   )
-    throw Error(loc`The earned counter-Trip must use its opposed Acrobatics role and original opponent.`);
+    throw new Refusal(loc`The earned counter-Trip must use its opposed Acrobatics role and original opponent.`);
   if (rerollOf) {
     const m = message(rerollOf),
       c = m?.flags?.spycraft2;
     if (c?.resolved || c?.superseded || stable(c?.tripAttack) !== stable(proof))
-      throw Error(loc`Replace the owned unresolved counter-Trip.`);
+      throw new Refusal(loc`Replace the owned unresolved counter-Trip.`);
     validateCounterTripReceipt(actor, m);
     return;
   }
@@ -187,7 +188,7 @@ export async function takeCounterTrip(actor, input = {}) {
     });
     if (!input) return null;
   }
-  if (input.immediateConfirmed !== true) throw Error(loc`Confirm the immediate earned counter-Trip.`);
+  if (input.immediateConfirmed !== true) throw new Refusal(loc`Confirm the immediate earned counter-Trip.`);
   const row = counterTripSource(actor, message(input.sourceMessage)),
     expectedSource = stable(row.settlement),
     prepared = await change(actor, row, async () => {
@@ -195,12 +196,12 @@ export async function takeCounterTrip(actor, input = {}) {
         prior = fresh.defending.flags.spycraft2.tripCounterUse;
       if (prior) return { existing: prior };
       if (stable(fresh.settlement) !== expectedSource)
-        throw Error(
+        throw new Refusal(
           loc`The critical Trip source changed while preparing its free counter; confirm the current result again.`
         );
       timing(actor, fresh);
       const target = attackCharacterTargetChoices().find(a => a.uuid === fresh.settlement.attackerUuid);
-      if (!target) throw Error(loc`The original attacker is no longer an observed opposing character.`);
+      if (!target) throw new Refusal(loc`The original attacker is no longer an observed opposing character.`);
       const own = tripSizeIndex(responseOwnSize(actor.system)),
         other = tripSizeIndex(responseOwnSize(target.system)),
         difference = input.tripAttackSizeDifference ?? (own >= 0 && other >= 0 ? own - other : null),
@@ -227,7 +228,7 @@ export async function takeCounterTrip(actor, input = {}) {
       validateCounterTripReceipt(actor, found[0]);
       return found[0];
     }
-    throw Error(loc`This counter-Trip is already reserved or needs GC review; do not roll it again.`);
+    throw new Refusal(loc`This counter-Trip is already reserved or needs GC review; do not roll it again.`);
   }
   const { facts, difference } = prepared,
     target = { uuid: prepared.targetUuid, name: prepared.targetName },
@@ -249,7 +250,7 @@ export async function takeCounterTrip(actor, input = {}) {
     const roots = posted(actor, facts.id),
       m = roots.length === 1 ? roots[0] : null;
     if (!result || !m)
-      throw Error(loc`The earned counter-Trip was cancelled or did not post a unique original result.`);
+      throw new Refusal(loc`The earned counter-Trip was cancelled or did not post a unique original result.`);
     try {
       await change(actor, row, async () => {
         source(actor, facts);
@@ -279,7 +280,8 @@ export async function takeCounterTrip(actor, input = {}) {
   }
 }
 export async function reviewCounterTrip(actor, input = {}) {
-  if (!actor.isOwner || game.user.isGM !== true) throw Error(loc`The owning GC reviews an interrupted counter-Trip.`);
+  if (!actor.isOwner || game.user.isGM !== true)
+    throw new Refusal(loc`The owning GC reviews an interrupted counter-Trip.`);
   if (!Object.hasOwn(input, "sourceMessage")) {
     const esc = foundry.utils.escapeHTML,
       ms = [...game.messages].filter(
@@ -322,20 +324,20 @@ export async function reviewCounterTrip(actor, input = {}) {
     if (!input) return null;
   }
   if (input.confirmed !== true)
-    throw Error(loc`The owning GC must review this inactive interrupted counter-Trip and its cards.`);
+    throw new Refusal(loc`The owning GC must review this inactive interrupted counter-Trip and its cards.`);
   const row = counterTripSource(actor, message(input.sourceMessage)),
     use = row.defending.flags.spycraft2.tripCounterUse;
-  if (!use || active.has(use.id)) throw Error(loc`Choose an interrupted counter-Trip no client is executing.`);
+  if (!use || active.has(use.id)) throw new Refusal(loc`Choose an interrupted counter-Trip no client is executing.`);
   return change(actor, row, async () => {
     const current = counterTripSource(actor, row.defending).defending.flags.spycraft2.tripCounterUse;
-    if (current?.id !== use.id || active.has(use.id)) throw Error(loc`The interrupted counter-Trip changed.`);
+    if (current?.id !== use.id || active.has(use.id)) throw new Refusal(loc`The interrupted counter-Trip changed.`);
     const roots = posted(actor, use.id);
     if (!roots.length && input.closeUnused === true) {
       await row.defending.update({ "flags.spycraft2.tripCounterUse": { ...use, state: "closed", gcReviewed: true } });
       return { closed: true, newRollAuthorized: false };
     }
     if (roots.length !== 1)
-      throw Error(
+      throw new Refusal(
         loc`No unique posted counter-Trip is proven; review its skill-payment transaction or explicitly close the unused opportunity before any new roll.`
       );
     validateCounterTripReceipt(actor, roots[0]);

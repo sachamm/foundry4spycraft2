@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { DISARM_SIZES } from "../rules/disarm.mjs";
 import { readiedDisarmWeapons } from "../rules/disarm-response.mjs";
@@ -47,7 +48,7 @@ export async function rollDisarmResponse(actor, options = {}) {
     if (!input) return null;
   }
   const item = actor.items.get(input.weaponId);
-  if (item?.type !== "weapon") throw Error(loc`Choose the targeted owned weapon.`);
+  if (item?.type !== "weapon") throw new Refusal(loc`Choose the targeted owned weapon.`);
   const context = {
       role: "defender",
       targetWeaponId: input.weaponId,
@@ -67,7 +68,7 @@ export async function rollDisarmResponse(actor, options = {}) {
     preview = actor.weaponAttack(item, opts);
   if (preview.blocked) throw Error(preview.reason);
   if (preview.firearm && preview.fireMode !== "single")
-    throw Error(loc`This opposed Standard Attack response requires Single-Shot mode.`);
+    throw new Refusal(loc`This opposed Standard Attack response requires Single-Shot mode.`);
   const snapshot = JSON.stringify(preview),
     validate = () => {
       const current = actor.items.get(item.id);
@@ -77,7 +78,7 @@ export async function rollDisarmResponse(actor, options = {}) {
         !current ||
         JSON.stringify(actor.weaponAttack(current, opts)) !== snapshot
       )
-        throw Error(
+        throw new Refusal(
           loc`The targeted weapon, incoming Disarm circumstances or Initiative Count changed. Review the response again.`
         );
     };

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import {
@@ -15,7 +16,7 @@ const numberInput = value =>
   typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
 function requireGC(actor) {
   if (!game.user?.isGM || !actor.isOwner || actor.type !== "agent")
-    throw new Error(loc`Only an owning GC may settle or correct this mission reward.`);
+    throw new Refusal(loc`Only an owning GC may settle or correct this mission reward.`);
 }
 const state = actor => ({ ...actor.system, usagePeriods: actor.usagePeriods });
 async function holdReview(actor, transaction, error) {
@@ -44,7 +45,7 @@ async function holdReview(actor, transaction, error) {
 export async function useCareerAgentReward(actor, options = {}) {
   requireGC(actor);
   if (getCareerAgentReview(actor).needsReview)
-    throw new Error(loc`Review the interrupted Career Agent reward before granting another.`);
+    throw new Refusal(loc`Review the interrupted Career Agent reward before granting another.`);
   const context = () => {
       const s = state(actor),
         source = careerAgentRewardSource(s),
@@ -77,9 +78,9 @@ export async function useCareerAgentReward(actor, options = {}) {
   return queueResources([actor], async () => {
     requireGC(actor);
     if (getCareerAgentReview(actor).needsReview)
-      throw new Error(loc`Review the interrupted Career Agent reward first.`);
+      throw new Refusal(loc`Review the interrupted Career Agent reward first.`);
     if (context() !== expected)
-      throw new Error(loc`The affiliation, mission, source or balance changed while preparing this reward.`);
+      throw new Refusal(loc`The affiliation, mission, source or balance changed while preparing this reward.`);
     const transaction = careerAgentRewardPlan(state(actor), {
         ...input,
         id: foundry.utils.randomID(),
@@ -179,7 +180,7 @@ export async function reviewCareerAgentReward(actor, options = {}) {
   }
   return queueResources([actor], async () => {
     requireGC(actor);
-    if (snapshot() !== expected) throw new Error(loc`The resource balances or reward history changed during review.`);
+    if (snapshot() !== expected) throw new Refusal(loc`The resource balances or reward history changed during review.`);
     const plan = careerAgentReviewPlan(getCareerAgentReview(actor), input),
       reviewed = {
         ...saved,

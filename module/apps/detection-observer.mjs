@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { detectionObserverPlan } from "../rules/detection-observer.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -37,10 +38,10 @@ export function detectionObserverContext(input) {
       detectionActorName: ""
     };
   const uuid = input.detectionActorUuid;
-  if (typeof uuid !== "string") throw new Error(loc`Choose a listed detection target.`);
+  if (typeof uuid !== "string") throw new Refusal(loc`Choose a listed detection target.`);
   const a = actors().find(a => a.uuid === uuid);
   if (!a || a.type !== "agent" || !readable(a))
-    throw new Error(
+    throw new Refusal(
       loc`Choose a readable agent character. Ask the GC to resolve unavailable targets or generic NPC profiles.`
     );
   return {

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { uncannyDodgePlan } from "../rules/defense.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
@@ -37,7 +38,7 @@ export function validateWhirlingAttackProof(
     attackContext.targetFlanked !== true ||
     proof.targetUuid !== (attackContext.characterTarget?.actorUuid || attackContext.targetActorUuid)
   )
-    throw Error(loc`The Whirling flanking proof belongs to its attack and target.`);
+    throw new Refusal(loc`The Whirling flanking proof belongs to its attack and target.`);
   if (rerollOf) {
     const original = globalThis.fromUuidSync?.(rerollOf),
       c = original?.flags?.spycraft2;
@@ -48,7 +49,7 @@ export function validateWhirlingAttackProof(
       c.superseded ||
       stable(checkKind === "attack" ? c.attackContext?.flanking?.whirling : c.sneakAttack?.whirling) !== stable(proof)
     )
-      throw Error(loc`Use the original owned unresolved flanking attack for its replacement.`);
+      throw new Refusal(loc`Use the original owned unresolved flanking attack for its replacement.`);
     return;
   }
   const current = whirlingAttackProof(actor, attackContext);
@@ -56,7 +57,9 @@ export function validateWhirlingAttackProof(
     stable(current) !== stable(proof) ||
     (current?.prevented && (checkKind === "attack" || sneakAttack?.targetFlanked !== false))
   )
-    throw Error(loc`The target’s Whirling Stance or the characters’ career levels changed. Review flanking again.`);
+    throw new Refusal(
+      loc`The target’s Whirling Stance or the characters’ career levels changed. Review flanking again.`
+    );
 }
 export function whirlingDefenseContent(actor) {
   if (combatStanceState(actor.system)?.key !== "whirling") return "";
@@ -97,7 +100,7 @@ export function whirlingDefensePreview(actor, input = {}) {
       attacker = attackCharacterTargetChoices().find(
         a => a.uuid === input.whirlingAttackerUuid && a.uuid !== actor.uuid
       );
-      if (!attacker) throw Error(loc`Choose the observed flanking attacker.`);
+      if (!attacker) throw new Refusal(loc`Choose the observed flanking attacker.`);
       level = characterCareerLevel(attacker.type, attacker.system);
     } else {
       level =
@@ -116,7 +119,7 @@ export function whirlingDefensePreview(actor, input = {}) {
 }
 export function validateWhirlingDefensePreview(actor, input, proof) {
   if (stable(whirlingDefensePreview(actor, input)) !== stable(proof))
-    throw Error(
+    throw new Refusal(
       loc`Whirling Stance, its qualified feat or the flanking attacker’s career level changed. Reopen the Defense preview.`
     );
 }
@@ -124,7 +127,7 @@ export function validateWhirlingIncomingIdentity(proof, otherAttackerUuids = [])
   if (!proof?.plan?.stance || !proof.plan.declared) return;
   for (const uuid of otherAttackerUuids.filter(Boolean))
     if (uuid !== proof.attackerUuid)
-      throw Error(
+      throw new Refusal(
         loc`Whirling Stance, cover and invisibility must refer to the same incoming attacker; select that observed character for its career level.`
       );
 }

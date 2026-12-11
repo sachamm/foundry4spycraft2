@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 import { hazardState } from "../rules/hazards.mjs";
@@ -25,15 +26,15 @@ export async function rollAcidSourceInjury(actor, id) {
     const state = hazardState(actor.system),
       source = readAcidSource(state, id);
     if (Object.values(state.acidSources ?? {}).some(row => row.roundAttempt?.state === "applying"))
-      throw Error(loc`Finish or review the interrupted acid round before rolling another injury save.`);
+      throw new Refusal(loc`Finish or review the interrupted acid round before rolling another injury save.`);
     if (!acidInjuryDue(source) || source.needsReview || source.roundAttempt?.state === "applying")
-      throw Error(loc`Verify this attack's acid total and any pending round before rolling its injury save.`);
+      throw new Refusal(loc`Verify this attack's acid total and any pending round before rolling its injury save.`);
     if (source.injuryRoll) {
       if (source.injuryRoll.state === "posted" && source.injuryRoll.messageUuid) {
         previous = source.injuryRoll.messageUuid;
         return;
       }
-      throw Error(loc`This acid attack's injury roll needs GC review. Keep its original dice and outcome.`);
+      throw new Refusal(loc`This acid attack's injury roll needs GC review. Keep its original dice and outcome.`);
     }
     attempt = foundry.utils.randomID();
     await write(
@@ -44,7 +45,9 @@ export async function rollAcidSourceInjury(actor, id) {
   if (previous) {
     const message = await fromUuid(previous);
     if (!message)
-      throw Error(loc`The original acid injury card is missing. The GC must verify its outcome without rolling again.`);
+      throw new Refusal(
+        loc`The original acid injury card is missing. The GC must verify its outcome without rolling again.`
+      );
     ui.notifications.info(loc`Use this acid attack's original injury save; no new dice were rolled.`);
     return message;
   }
@@ -62,7 +65,7 @@ export async function rollAcidSourceInjury(actor, id) {
       const state = hazardState(actor.system),
         source = readAcidSource(state, id);
       if (source.injuryRoll?.attempt !== attempt)
-        throw Error(loc`The acid injury history changed. The GC must review the original save.`);
+        throw new Refusal(loc`The acid injury history changed. The GC must review the original save.`);
       const next = { ...source };
       if (message)
         next.injuryRoll = { attempt, state: source.injuryChecked ? "resolved" : "posted", messageUuid: message.uuid };
@@ -101,7 +104,7 @@ export async function markAcidSourceInjury(actor, save) {
     const state = hazardState(actor.system),
       source = readAcidSource(state, save.acidSourceId);
     if (source.injuryChecked || source.injuryRoll?.attempt !== save.acidAttempt)
-      throw Error(loc`Review this acid attack's original injury outcome before applying it again.`);
+      throw new Refusal(loc`Review this acid attack's original injury outcome before applying it again.`);
     await write(
       actor,
       writeAcidSource(state, save.acidSourceId, {
@@ -190,7 +193,7 @@ export async function reviewAcidSource(actor, id) {
   return queueResources([actor], async () => {
     const state = hazardState(actor.system);
     if (!same(readAcidSource(state, id), original))
-      throw Error(loc`The acid attack changed. Reopen the review and verify the current history.`);
+      throw new Refusal(loc`The acid attack changed. Reopen the review and verify the current history.`);
     const next = reviewAcidSourcePlan(state, id, {
       ...input,
       damage: Number(input.damage),

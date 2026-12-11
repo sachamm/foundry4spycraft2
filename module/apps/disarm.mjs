@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { completeCharacterTarget } from "./character-target.mjs";
 import { standardAttackContextContent, standardAttackContextInput } from "./standard-attack-context.mjs";
 import { DISARM_SIZES } from "../rules/disarm.mjs";
@@ -52,7 +53,7 @@ export async function rollDisarm(actor, options = {}) {
   const hasDistance = Number.isFinite(opts.distanceFeet);
   const item = actor.items.get(input.weaponId);
   if (item?.type !== "weapon" || item.system.equipped !== true || item.system.carried === false || item.system.reserve)
-    throw new Error(loc`Choose your owned readied weapon.`);
+    throw new Refusal(loc`Choose your owned readied weapon.`);
   const preview = actor.weaponAttack(item, opts);
   if (
     preview.ranged &&
@@ -61,7 +62,7 @@ export async function rollDisarm(actor, options = {}) {
       opts.distanceFeet < 0 ||
       opts.distanceFeet > (actor.system.cqbRange ?? 30))
   )
-    throw new Error(loc`Enter the nonnegative target distance within CQB Range.`);
+    throw new Refusal(loc`Enter the nonnegative target distance within CQB Range.`);
   if (preview.blocked || (preview.firearm && preview.fireMode !== "single"))
     throw new Error(preview.reason || loc`Disarm requires Single-Shot mode for this Standard Attack check.`);
   const snapshot = JSON.stringify(preview),
@@ -76,7 +77,7 @@ export async function rollDisarm(actor, options = {}) {
         current.system.reserve ||
         JSON.stringify(actor.weaponAttack(current, opts)) !== snapshot
       )
-        throw new Error(
+        throw new Refusal(
           loc`The weapon, Disarm circumstances or Initiative Count changed. Review the opposed check again.`
         );
     };

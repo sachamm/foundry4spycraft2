@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { characterTargetPlan, characterTargetsEqual } from "../rules/character-target.mjs";
 import { finesseMeleeWeapon } from "../rules/finesse.mjs";
 import { loc } from "../i18n.mjs";
@@ -88,7 +89,7 @@ export function characterTargetContent(actor, input = {}, { fixedTargetUuid, fix
 }
 async function resolve(input) {
   const uuid = input.targetActorUuid ?? "";
-  if (typeof uuid !== "string") throw new Error(loc`Choose the target.`);
+  if (typeof uuid !== "string") throw new Refusal(loc`Choose the target.`);
   if (!uuid) return characterTargetPlan(null, input);
   const a = await fromUuid(uuid);
   if (
@@ -97,7 +98,7 @@ async function resolve(input) {
     !canRead(a) ||
     !attackCharacterTargetChoices().some(t => t.uuid === a.uuid)
   )
-    throw new Error(
+    throw new Refusal(
       loc`The selected target is no longer an observed character. Confirm its current source or use the GC’s unrecorded-target classification.`
     );
   return characterTargetPlan(data(a), input);
@@ -118,7 +119,7 @@ export async function completeCharacterTarget(
   try {
     const target = await resolve(raw);
     if (raw.characterTarget && !characterTargetsEqual(raw.characterTarget, target))
-      throw new Error(loc`The prepared character target changed. Confirm its current source again.`);
+      throw new Refusal(loc`The prepared character target changed. Confirm its current source again.`);
     return {
       ...raw,
       ...(target.source === "actor" && target.npcType === "animal" && target.characterType !== "object"
@@ -153,7 +154,7 @@ export async function validateCharacterTarget(target) {
     targetName: ""
   });
   if (!characterTargetsEqual(fresh, target))
-    throw new Error(loc`The target classification changed during the attack. Confirm it again.`);
+    throw new Refusal(loc`The target classification changed during the attack. Confirm it again.`);
 }
 
 export function knownCharacterTargetInput(uuid, input = {}, characterType = "") {

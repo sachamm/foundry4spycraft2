@@ -1,4 +1,5 @@
 /** Brawling Supremacy’s final attack, offered on the second unarmed hit on one opponent in a round. */
+import { Refusal } from "../error-notices.mjs";
 import { finalAttackOptions, limitedFinalAttack } from "./final-attack.mjs";
 import { brawlingFinalEligible, brawlingFinalPlan } from "../rules/brawling-supremacy.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
@@ -10,7 +11,7 @@ const posted = () => [...(game.messages ?? [])].map(m => m.flags?.spycraft2).fil
 export async function takeBrawlingFinal(actor, check) {
   const item = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
   if (!item || item.parent?.uuid !== actor.uuid)
-    throw new Error(loc`The unarmed attack’s weapon is no longer available.`);
+    throw new Refusal(loc`The unarmed attack’s weapon is no longer available.`);
   const opts = finalAttackOptions({ targetActorUuid: check.attackContext.targetActorUuid }),
     plan = () => brawlingFinalPlan(actor.system, expertiseCombatContext(actor), check),
     original = plan(),

@@ -1,7 +1,7 @@
 import { characterName } from "../rules/token-numbers.mjs";
 /** Diversion in play: the skill dialog's section and the GC's outcome control (see module/rules/diversion.mjs). */
 import { esc } from "../html.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { diversionOutcome } from "../rules/diversion.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { shiftCount } from "./dueling.mjs";
@@ -42,7 +42,7 @@ rollPipeline.register({
     const uuid = input.diversionOpponentUuid ?? "";
     if (!uuid) return {};
     const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor?.uuid);
-    if (!target) throw new Error(loc`Choose a currently observed opposing character for the Diversion.`);
+    if (!target) throw new Refusal(loc`Choose a currently observed opposing character for the Diversion.`);
     return { diversionOpponentUuid: target.uuid, diversionOpponentName: target.name };
   }
 });

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { fallingTimeRecord, fallingTimeStatus, fallingRounds } from "../rules/falling-time.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -51,7 +52,7 @@ export async function trackFall(actor, input = {}) {
   if (!actor?.isOwner || !["agent", "npc"].includes(actor.type)) return null;
   const active = currentFall(actor);
   if (active && !["landed", "caught"].includes(active.state))
-    throw Error(loc`Finish or review the existing fall before starting another.`);
+    throw new Refusal(loc`Finish or review the existing fall before starting another.`);
   if (input.feet === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Track a fall` },
@@ -70,12 +71,12 @@ export async function trackFall(actor, input = {}) {
     if (!input) return null;
     input.feet = String(input.feet ?? "").trim() ? Number(input.feet) : NaN;
   }
-  if (input.confirmed !== true) throw Error(loc`Confirm the height and start of the fall.`);
+  if (input.confirmed !== true) throw new Refusal(loc`Confirm the height and start of the fall.`);
   return queueResources([actor], async () => {
-    if (!actor.isOwner) throw Error(loc`You must own the character.`);
+    if (!actor.isOwner) throw new Refusal(loc`You must own the character.`);
     const previous = currentFall(actor);
     if (previous && !["landed", "caught"].includes(previous.state))
-      throw Error(loc`Finish or review the existing fall before starting another.`);
+      throw new Refusal(loc`Finish or review the existing fall before starting another.`);
     const record = fallingTimeRecord({
       id: foundry.utils.randomID(),
       actorUuid: actor.uuid,
@@ -87,9 +88,10 @@ export async function trackFall(actor, input = {}) {
   });
 }
 export async function reviewFallTiming(actor, input = {}) {
-  if (!actor?.isOwner || !game.user?.isGM) throw Error(loc`The owning GC reviews fall timing.`);
+  if (!actor?.isOwner || !game.user?.isGM) throw new Refusal(loc`The owning GC reviews fall timing.`);
   const before = structuredClone(currentFall(actor));
-  if (!before || ["landed", "caught"].includes(before.state)) throw Error(loc`There is no unfinished fall to review.`);
+  if (!before || ["landed", "caught"].includes(before.state))
+    throw new Refusal(loc`There is no unfinished fall to review.`);
   if (!input.decision) {
     input = await systemDialog.input({
       window: { title: loc`Review fall timing` },
@@ -112,16 +114,16 @@ export async function reviewFallTiming(actor, input = {}) {
     if (!input) return null;
   }
   if (input.confirmed !== true || !["due", "caught"].includes(input.decision) || !input.note?.trim())
-    throw Error(loc`Confirm the fall outcome and record the source reviewed.`);
+    throw new Refusal(loc`Confirm the fall outcome and record the source reviewed.`);
   return queueResources([actor], async () => {
     if (!actor.isOwner || !game.user?.isGM || !sameValues(before, currentFall(actor)))
-      throw Error(loc`The fall or your permission changed. Review its current history.`);
+      throw new Refusal(loc`The fall or your permission changed. Review its current history.`);
     if (before.state === "landing" && input.decision === "caught")
-      throw Error(loc`Landing settlement has begun. Review its saved damage and Undo evidence first.`);
+      throw new Refusal(loc`Landing settlement has begun. Review its saved damage and Undo evidence first.`);
     const feet = input.feet === undefined ? before.feet : Number(input.feet);
     const rounds = fallingRounds(feet);
     if (before.state === "landing" && feet !== before.feet)
-      throw Error(loc`Landing settlement has begun. Its saved physical height cannot change.`);
+      throw new Refusal(loc`Landing settlement has begun. Its saved physical height cannot change.`);
     const record = {
       ...before,
       version: 1,
@@ -150,18 +152,18 @@ export async function claimFallLanding(actor, message, expected) {
   if (!id) {
     const active = currentFall(actor);
     if (active && !["landed", "caught"].includes(active.state))
-      throw Error(loc`A tracked fall began while this landing was reviewed. Review the current fall.`);
+      throw new Refusal(loc`A tracked fall began while this landing was reviewed. Review the current fall.`);
     return null; // An explicitly recorded historical landing need not have a start timer.
   }
   const record = actor.flags?.spycraft2?.fallTimelines?.[id];
   if (!record || (expected && !sameValues(record, expected)))
-    throw Error(loc`The tracked fall changed. Review its current landing record.`);
+    throw new Refusal(loc`The tracked fall changed. Review its current landing record.`);
   if (record.resolutionKey && record.resolutionKey !== message.uuid)
-    throw Error(loc`This fall already has a different landing result. Continue that saved result.`);
+    throw new Refusal(loc`This fall already has a different landing result. Continue that saved result.`);
   const status = fallingTimeStatus(record, { actorUuid: actor.uuid, ...fallClock(record) });
   if (!status.due || record.state === "caught") throw Error(status.text);
   if (record.feet !== message.flags.spycraft2.fallDistance?.actualDistanceFeet)
-    throw Error(loc`The check's height does not match the tracked physical fall.`);
+    throw new Refusal(loc`The check's height does not match the tracked physical fall.`);
   const next = { ...record, state: "landing", resolutionKey: message.uuid };
   await save(actor, next);
   await message.update({ "flags.spycraft2.fallTimelineId": id });
@@ -170,7 +172,8 @@ export async function claimFallLanding(actor, message, expected) {
 export async function finishFallLanding(actor, id, message) {
   if (!id) return;
   const record = actor.flags?.spycraft2?.fallTimelines?.[id];
-  if (!record || record.resolutionKey !== message.uuid) throw Error(loc`Review this fall's saved landing identity.`);
+  if (!record || record.resolutionKey !== message.uuid)
+    throw new Refusal(loc`Review this fall's saved landing identity.`);
   await save(actor, { ...record, state: "landed" });
 }
 

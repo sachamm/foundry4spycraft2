@@ -1,4 +1,5 @@
 /** Black Cat on the Main tab: the GC marks the opponents the character chose (see module/rules/black-cat.mjs). */
+import { Refusal } from "../error-notices.mjs";
 import { blackCatPlan, activeBlackCat } from "../rules/black-cat.mjs";
 import { chanceFeatCount } from "../rules/fortunate.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
@@ -6,7 +7,7 @@ import { restraintActionBlock } from "../rules/restraints.mjs";
 import { loc } from "../i18n.mjs";
 
 export async function applyBlackCat(actor, options = {}) {
-  if (!game.user?.isGM) throw new Error(loc`The GC applies Black Cat to the opponents the player chooses.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC applies Black Cat to the opponents the player chooses.`);
   const esc = foundry.utils.escapeHTML,
     choices = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid);
   let input = options;
@@ -32,7 +33,7 @@ export async function applyBlackCat(actor, options = {}) {
   const resolve = () =>
     (input.targetUuids ?? []).map(uuid => {
       const target = choices.find(a => a.uuid === uuid);
-      if (!target) throw new Error(loc`Choose opponents from this scene.`);
+      if (!target) throw new Refusal(loc`Choose opponents from this scene.`);
       return { uuid, name: target.name, mark: target.flags?.spycraft2?.blackCat, actor: target };
     });
   const plan = () =>

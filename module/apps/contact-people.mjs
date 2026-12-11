@@ -1,6 +1,6 @@
 /** Contacts' consultants and specialists (pp.458–459): introduce them on the sheet and summon them in play. */
 import { esc } from "../html.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 import { SKILLS } from "../rules/tables.mjs";
 import {
@@ -31,7 +31,7 @@ function saveContactPeople(actor, index, name, people) {
     const now = contactsOf(actor),
       current = now[index];
     if (!current || current.name !== name)
-      throw new Error(loc`That contact changed while the dialog was open. Open it again.`);
+      throw new Refusal(loc`That contact changed while the dialog was open. Open it again.`);
     const marks = new Map(current.people.map(person => [personKey(person), person.summoned]));
     current.people = people(current).map(person => ({
       ...person,
@@ -160,7 +160,7 @@ export async function summonContactPerson(actor, index, personIndex) {
       const now = contactsOf(actor),
         current = now[index];
       if (!current?.people?.[personIndex] || personLabel(current.people[personIndex]) !== personLabel(person))
-        throw new Error(loc`That consultant or specialist is no longer listed. Open the sheet again.`);
+        throw new Refusal(loc`That consultant or specialist is no longer listed. Open the sheet again.`);
       const planned = summonPlan(current, personIndex, {
         mission: missionEpoch(actor.system),
         threatLevel: missionThreatLevel(),

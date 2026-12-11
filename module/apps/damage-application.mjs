@@ -92,7 +92,7 @@ import { shiftCount } from "./dueling.mjs";
 import { askGC, askTimeoutSeconds, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { countNoun, loc, locKey } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { COVER_GRADES } from "../rules/cover.mjs";
 
 import { currentInjuryEffects, currentCampaignRules } from "../rules/gc/campaign.mjs";
@@ -959,7 +959,7 @@ registerRelay("endFlatFooted", {
 
 async function resolveRelayedCover({ messageId, input }) {
   const message = game.messages.get(messageId);
-  if (!message) throw Error(loc`The original attack is unavailable.`);
+  if (!message) throw new Refusal(loc`The original attack is unavailable.`);
   return !!(await resolveAttack(message, input));
 }
 
@@ -1684,7 +1684,7 @@ export async function lethalOnSpecial(target, hit, source) {
       const receipt = hit.applicationReceipt;
       const row = damageApplications(target)[receipt.key];
       if (row?.attempt !== receipt.attempt || row.state !== "applying" || row.lethalPlan)
-        throw Error(loc`This lethal hit already has effects or needs GC review.`);
+        throw new Refusal(loc`This lethal hit already has effects or needs GC review.`);
       update[`flags.spycraft2.damageApplications.${receipt.key}.lethalPlan`] = plan;
     }
     if (Object.keys(update).length) await target.update(update);
@@ -1842,7 +1842,7 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
         return post(actor, [loc`Construct: Shaken does not apply.`]);
       const reference = save.eventId ?? message?.id;
       if (typeof reference !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(reference))
-        throw new Error(
+        throw new Refusal(
           loc`This stress save needs a stable event reference before applying Shaken. Ask the GC to review its source.`
         );
       const application = await applyShaken(actor, {
@@ -1851,7 +1851,7 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
         source: loc`Failed stress damage save`
       });
       if (!application)
-        throw new Error(loc`Shaken was not logged. Review ownership and the stress event before retrying.`);
+        throw new Refusal(loc`Shaken was not logged. Review ownership and the stress event before retrying.`);
       return post(actor, [loc`${esc(characterName(actor))} fails the stress save: Shaken grade ${grade} logged.`]);
     }
     if (actor.type === "npc" && (save.stressTier === 5 || save.failureOutcome === "Drained")) {
@@ -2761,15 +2761,15 @@ registerRelay("applyDamage", {
   async describe({ messageId, input = {} }, user) {
     const message = game.messages.get(messageId),
       target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
-    if (!message || !target) throw new Error(loc`The damage card or its target is no longer there.`);
+    if (!message || !target) throw new Refusal(loc`The damage card or its target is no longer there.`);
     return `${loc`${esc(user.name)} applies ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")} damage, before DR and saves, to ${esc(tokenName(target))}${input.critical === true ? loc` (a critical hit)` : ""}. Allow it?`}${damageRequestNote(message)}`;
   },
   async run({ messageId, input = {} }) {
     const message = game.messages.get(messageId);
-    if (!message) throw new Error(loc`The damage card is no longer there.`);
+    if (!message) throw new Refusal(loc`The damage card is no longer there.`);
     const result = await applyDamage(message, { ...input, targetUuid: input.targetUuid ?? "" });
     // Tell the player's client it did not happen; the GC's screen shows the reason.
-    if (!result) throw new Error(loc`The GC’s client did not apply the damage; the GC sees why.`);
+    if (!result) throw new Refusal(loc`The GC’s client did not apply the damage; the GC sees why.`);
     return true;
   }
 });
@@ -2780,7 +2780,7 @@ registerRelay("applyDamageMany", {
   async describe({ messageId, inputs = [] }, user) {
     const message = game.messages.get(messageId);
     if (!message || !Array.isArray(inputs) || !inputs.length)
-      throw new Error(loc`The damage card or its targets are no longer there.`);
+      throw new Refusal(loc`The damage card or its targets are no longer there.`);
     const rows = [];
     for (const input of inputs) {
       let target = null;
@@ -2797,7 +2797,7 @@ registerRelay("applyDamageMany", {
   },
   async run({ messageId, inputs = [] }) {
     const message = game.messages.get(messageId);
-    if (!message) throw new Error(loc`The damage card is no longer there.`);
+    if (!message) throw new Refusal(loc`The damage card is no longer there.`);
     return applyDamageInputs(message, inputs);
   }
 });
@@ -2870,7 +2870,9 @@ export async function applyBlast(message, options = {}) {
     damageFacts(message).rolled !== rolled ||
     blastIncrementFeet(damageFacts(message).check.weaponQualities, currentCampaignRules().effects) !== increment
   )
-    throw Error(loc`The original blast result or increment changed during review. Review the card before applying it.`);
+    throw new Refusal(
+      loc`The original blast result or increment changed during review. Review the card before applying it.`
+    );
   // A contained blast: 2d6 more for each increment the space cuts off, rolled once for everyone inside (p.343).
   const cutOff = Math.max(0, Math.trunc(Number(input.containedIncrements) || 0));
   if (cutOff > 20) return refuse(loc`A space cuts off 20 blast increments at most.`);
@@ -2902,7 +2904,7 @@ export async function applyBlast(message, options = {}) {
   for (const row of review.targets) {
     const actor = await fromUuid(row.uuid);
     if (!TARGET_TYPES.includes(actor?.type))
-      throw Error(loc`A selected blast target is unavailable. Review all targets before applying damage.`);
+      throw new Refusal(loc`A selected blast target is unavailable. Review all targets before applying damage.`);
     names.set(row.uuid, actor.name);
   }
   if (!(await markCard(message, "blastExposureReview", review, { quiet: true })))

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { registerFallingDamageHandler } from "./falling-dispatch.mjs";
 import { fallingDamagePlan } from "../rules/falling-damage.mjs";
@@ -58,14 +59,14 @@ export async function recordUncontrolledFall(actor, options = {}) {
     if (!input) return null;
     input.distanceFeet = String(input.distanceFeet ?? "").trim() ? Number(input.distanceFeet) : NaN;
   }
-  if (!["solid", "fluid"].includes(input.surface)) throw Error(loc`Choose the landing surface.`);
+  if (!["solid", "fluid"].includes(input.surface)) throw new Refusal(loc`Choose the landing surface.`);
   const proof = fallDistancePlan(actor.system, {
     fallDeclared: true,
     fallDistanceFeet: input.distanceFeet,
     fallSoftSurface: input.softSurface === true
   });
   if (active && proof.actualDistanceFeet !== active.feet)
-    throw Error(loc`Use the tracked fall's height, or ask the GC to review its timing and height.`);
+    throw new Refusal(loc`Use the tracked fall's height, or ask the GC to review its timing and height.`);
   fallingDamagePlan(proof, { result: 0, succeeded: false, surface: input.surface });
   const id = foundry.utils.randomID();
   let message;
@@ -108,7 +109,7 @@ async function save(actor, message, record) {
     if (!sameValues(currentResult(actor, message), record)) throw error;
   }
   if (!sameValues(currentResult(actor, message), record))
-    throw Error(loc`The falling result was not logged. Ask the GC to review it before retrying.`);
+    throw new Refusal(loc`The falling result was not logged. Ask the GC to review it before retrying.`);
 }
 
 /** The result lives on the actor before any chat cards post. Retrying a post never rolls the impact again. */
@@ -162,9 +163,10 @@ export async function resolveFallingDamage(actor, message, options = {}) {
     if (!input) return null;
     input.waterDepthFeet = Number(input.waterDepthFeet);
   }
-  if (!previous && !["solid", "fluid"].includes(input.surface)) throw Error(loc`Choose the landing surface.`);
+  if (!previous && !["solid", "fluid"].includes(input.surface)) throw new Refusal(loc`Choose the landing surface.`);
   check = message.flags.spycraft2;
-  if (original !== rollEvidence(check)) throw Error(loc`The Falling roll changed while its landing was reviewed.`);
+  if (original !== rollEvidence(check))
+    throw new Refusal(loc`The Falling roll changed while its landing was reviewed.`);
   const context = previous?.context ?? {
     surface: input.surface,
     diving: input.diving === true,
@@ -185,7 +187,7 @@ export async function resolveFallingDamage(actor, message, options = {}) {
     !check.criticalSuccess &&
     !check.criticalFailure
   )
-    throw Error(loc`The confirmed Falling outcome does not match this landing's DC. The GC must review it.`);
+    throw new Refusal(loc`The confirmed Falling outcome does not match this landing's DC. The GC must review it.`);
   if (!check.resolved) {
     if (
       typeof check.successConfirmed !== "boolean" &&
@@ -208,21 +210,23 @@ export async function resolveFallingDamage(actor, message, options = {}) {
     async () => {
       check = message.flags.spycraft2;
       if (!actor.isOwner || !check.resolved || check.superseded || frozen !== rollEvidence(check))
-        throw Error(loc`The Falling result changed before settlement. Review it again.`);
+        throw new Refusal(loc`The Falling result changed before settlement. Review it again.`);
       let record = currentResult(actor, message);
       if (
         !record &&
         (campaignFallingDamageDivisor(actor, currentCampaignRules().effects) !== (context.damageDivisor ?? 1) ||
           !sameValues(campaignStressPolicy(currentCampaignRules().effects), context.stressCampaignPolicy ?? null))
       )
-        throw Error(loc`The campaign falling rules changed before settlement. Review the current landing again.`);
+        throw new Refusal(loc`The campaign falling rules changed before settlement. Review the current landing again.`);
       if (record?.state === "complete") {
         await finishFallLanding(actor, check.fallTimelineId, message);
         return record;
       }
       const timelineId = await claimFallLanding(actor, message, timed);
       if (record && (record.actorUuid !== actor.uuid || record.evidence !== frozen))
-        throw Error(loc`The saved falling result no longer matches this character and check. The GC must review it.`);
+        throw new Refusal(
+          loc`The saved falling result no longer matches this character and check. The GC must review it.`
+        );
       if (!record) {
         record = {
           version: 1,
@@ -249,7 +253,8 @@ export async function resolveFallingDamage(actor, message, options = {}) {
         };
         await save(actor, message, record);
       } else if (record.state === "reserved") {
-        if (!game.user.isGM) throw Error(loc`The interrupted falling roll needs GC review; do not roll it again.`);
+        if (!game.user.isGM)
+          throw new Refusal(loc`The interrupted falling roll needs GC review; do not roll it again.`);
         let review = options;
         if (!Array.isArray(review.actualDice)) {
           review = await systemDialog.input({
@@ -274,7 +279,7 @@ export async function resolveFallingDamage(actor, message, options = {}) {
             .map(Number);
         }
         if (review.confirmed !== true || !String(review.note ?? "").trim())
-          throw Error(loc`Confirm the dice and add a GC review note.`);
+          throw new Refusal(loc`Confirm the dice and add a GC review note.`);
         record = {
           ...record,
           state: "rolled",
@@ -289,7 +294,7 @@ export async function resolveFallingDamage(actor, message, options = {}) {
         await save(actor, message, record);
       }
       const result = record.plan;
-      if (!result || record.state !== "rolled") throw Error(loc`The saved falling result needs GC review.`);
+      if (!result || record.state !== "rolled") throw new Refusal(loc`The saved falling result needs GC review.`);
       for (const component of ["impact", "stress"]) {
         const amount = result[component];
         if (!amount || record.cards[component]) continue;

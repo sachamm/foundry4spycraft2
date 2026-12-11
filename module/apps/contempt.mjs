@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { completeCharacterTarget, knownCharacterTargetInput } from "./character-target.mjs";
 import { contemptPlan } from "../rules/contempt.mjs";
 import { damageTargetChoices, resolveDamageTarget } from "./damage-target.mjs";
@@ -57,12 +58,12 @@ export async function takeContempt(actor, options = {}) {
     if (!input) return null;
   }
   if (JSON.stringify(expertiseCombatContext(actor)) !== clock)
-    throw new Error(loc`The Initiative Count changed. Review Contempt again.`);
+    throw new Refusal(loc`The Initiative Count changed. Review Contempt again.`);
   const currentTarget = async () => {
       if (!damageTargetChoices().actors.some(t => t.uuid === input.targetUuid))
-        throw new Error(loc`The selected target is no longer available to this user.`);
+        throw new Refusal(loc`The selected target is no longer available to this user.`);
       const target = await resolveDamageTarget(input.targetUuid);
-      if (!target || target.uuid === actor.uuid) throw new Error(loc`Choose the standard target.`);
+      if (!target || target.uuid === actor.uuid) throw new Refusal(loc`Choose the standard target.`);
       return target;
     },
     target = await currentTarget(),
@@ -75,7 +76,7 @@ export async function takeContempt(actor, options = {}) {
   if (!opts) return null;
   if (target.system.npcType === "animal") opts.targetAnimal = true;
   const item = actor.items.get(input.weaponId);
-  if (!finalWeaponReady(item)) throw new Error(loc`Choose an owned readied weapon.`);
+  if (!finalWeaponReady(item)) throw new Refusal(loc`Choose an owned readied weapon.`);
   const preview = actor.weaponAttack(item, opts);
   if (
     (preview.ranged && !Number.isFinite(opts.distanceFeet)) ||
@@ -94,7 +95,7 @@ export async function takeContempt(actor, options = {}) {
     // Resolve the async target and permission checks before and after the roll through the normal root validator.
     check: () => {
       if (!actor.isOwner || JSON.stringify(expertiseCombatContext(actor)) !== clock)
-        throw new Error(loc`The Initiative Count or ownership changed.`);
+        throw new Refusal(loc`The Initiative Count or ownership changed.`);
     },
     changed: async () => {
       const fresh = contemptPlan(actor.system, expertiseCombatContext(actor), targetData(await currentTarget())),

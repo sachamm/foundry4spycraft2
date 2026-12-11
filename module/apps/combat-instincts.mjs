@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { completeCharacterTarget, knownCharacterTargetInput } from "./character-target.mjs";
 import { limitedFinalAttack } from "./final-attack.mjs";
 import { combatInstinctsPlan } from "../rules/combat-instincts.mjs";
@@ -17,7 +18,7 @@ export async function takeCombatInstincts(actor, options = {}) {
     "additionalCost"
   ])
     if (options[key])
-      throw new Error(
+      throw new Refusal(
         loc`This control resolves one Standard Attack; use normal class controls and GC use-count review for combined class declarations.`
       );
   const combat = expertiseCombatContext(actor),
@@ -95,7 +96,7 @@ export async function takeCombatInstincts(actor, options = {}) {
           ? Number(input.defenseTotal)
           : NaN,
     timing = game.user.isGM && typeof input.gcTimingResolution === "string" ? input.gcTimingResolution.trim() : "";
-  if (timing.length > 500) throw new Error(loc`Keep the GC timing resolution within 500 characters.`);
+  if (timing.length > 500) throw new Refusal(loc`Keep the GC timing resolution within 500 characters.`);
   const event = () => {
     const message = game.messages.get(input.messageId),
       check = message?.flags?.spycraft2,
@@ -110,14 +111,14 @@ export async function takeCombatInstincts(actor, options = {}) {
         t => t.id === check?.rollCombat?.combatantId && t.actor?.uuid === check.actorUuid
       )
     )
-      throw new Error(loc`Choose the visible opponent’s attack from this combat.`);
+      throw new Refusal(loc`Choose the visible opponent’s attack from this combat.`);
     return {
       message,
       plan: combatInstinctsPlan(actor.system, now, check, { ...input, defenseTotal, gcTimingResolution: timing })
     };
   };
   if (JSON.stringify(expertiseCombatContext(actor)) !== clock)
-    throw new Error(loc`The Initiative Count changed. Review the immediate reaction again.`);
+    throw new Refusal(loc`The Initiative Count changed. Review the immediate reaction again.`);
   const original = event(),
     evidence = rollEvidence(original.message.flags.spycraft2),
     targetInput = knownCharacterTargetInput(original.plan.opponentUuid, {
@@ -136,7 +137,7 @@ export async function takeCombatInstincts(actor, options = {}) {
     item = actor.items.get(input.weaponId),
     ready = w => w?.type === "weapon" && w.system.equipped === true && w.system.carried !== false && !w.system.reserve;
   if (!opts) return null;
-  if (!ready(item)) throw new Error(loc`Choose an owned readied weapon for the final attack.`);
+  if (!ready(item)) throw new Refusal(loc`Choose an owned readied weapon for the final attack.`);
   const preview = actor.weaponAttack(item, opts);
   if (
     (preview.ranged && !Number.isFinite(opts.distanceFeet)) ||
@@ -161,7 +162,7 @@ export async function takeCombatInstincts(actor, options = {}) {
     receipt,
     check() {
       if (!actor.isOwner || JSON.stringify(expertiseCombatContext(actor)) !== clock || (timing && !game.user.isGM))
-        throw new Error(loc`The immediate reaction, ownership or GC timing review changed.`);
+        throw new Refusal(loc`The immediate reaction, ownership or GC timing review changed.`);
     },
     changed() {
       const fresh = event(),

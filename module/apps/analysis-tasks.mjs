@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import {
@@ -23,14 +24,14 @@ const copy = v => structuredClone(v),
   esc = v => foundry.utils.escapeHTML(String(v ?? ""));
 const gc = a => {
   if (!game.user?.isGM || !a.isOwner || a.type !== "agent")
-    throw new Error(loc`Only an owning GC may manage Complex Analysis Tasks.`);
+    throw new Refusal(loc`Only an owning GC may manage Complex Analysis Tasks.`);
 };
 const current = (a, id) => a.system.analysisTasks?.[id] ?? null;
 export function analysisTaskReview(a) {
   return a.flags?.spycraft2?.analysisTaskReview ?? game.spycraft2?.pendingAnalysisTasks?.[a.uuid] ?? null;
 }
 function clearForWork(a) {
-  if (analysisTaskReview(a)) throw new Error(loc`Review the interrupted task update before continuing.`);
+  if (analysisTaskReview(a)) throw new Refusal(loc`Review the interrupted task update before continuing.`);
 }
 async function hold(a, transaction, error) {
   const review = { version: 1, actorUuid: a.uuid, transaction: copy(transaction), reason: error.message };
@@ -83,7 +84,7 @@ export async function createAnalysisTask(a, options = {}) {
       source !==
       JSON.stringify(["Forensic Genius", "Tracking Mastery"].map(n => a.system.activeFeatNames?.includes(n) === true))
     )
-      throw new Error(loc`The task source changed while preparing it.`);
+      throw new Refusal(loc`The task source changed while preparing it.`);
     const id = "task_" + foundry.utils.randomID(),
       record = createAnalysisTaskPlan(a.system, { ...input, id, at: game.time?.worldTime ?? 0 }),
       transaction = { kind: "create", id, before: null, after: record, messageUuid: null };
@@ -99,14 +100,14 @@ export async function createAnalysisTask(a, options = {}) {
 export async function settleAnalysisTask(a, id, message, options = {}) {
   gc(a);
   clearForWork(a);
-  if (!message?.uuid) throw new Error(loc`Choose the Challenge message.`);
+  if (!message?.uuid) throw new Refusal(loc`Choose the Challenge message.`);
   const expectedTask = copy(current(a, id)),
     expectedCheck = copy(message.flags?.spycraft2);
   return queueResources([a], async () => {
     gc(a);
     clearForWork(a);
     if (!same(current(a, id), expectedTask) || !same(message.flags?.spycraft2, expectedCheck))
-      throw new Error(loc`The task or Challenge card changed before settlement.`);
+      throw new Refusal(loc`The task or Challenge card changed before settlement.`);
     const decision = analysisTaskSettlementDecision(expectedCheck),
       after = await taskAfter(a, id, decision, message, options, game.time?.worldTime ?? 0),
       key = foundry.utils.randomID(),
@@ -139,7 +140,7 @@ export async function settleAnalysisTask(a, id, message, options = {}) {
     try {
       gc(a);
       if (!same(current(a, id), expectedTask) || !same(message.flags?.spycraft2, reserved))
-        throw new Error(loc`The task or reserved Challenge changed during settlement.`);
+        throw new Refusal(loc`The task or reserved Challenge changed during settlement.`);
       const live = await taskAfter(
         a,
         id,
@@ -148,7 +149,7 @@ export async function settleAnalysisTask(a, id, message, options = {}) {
         options,
         decision.analysisTask?.stage === "pressure" ? after.pressureAttempts.at(-1).at : after.events.at(-1).at
       );
-      if (!same(live, after)) throw new Error(loc`The task source or outcome changed during settlement.`);
+      if (!same(live, after)) throw new Refusal(loc`The task source or outcome changed during settlement.`);
       await writeTask(a, id, after);
     } catch (error) {
       if (same(current(a, id), expectedTask)) {
@@ -168,7 +169,7 @@ export async function settleAnalysisTask(a, id, message, options = {}) {
     try {
       gc(a);
       if (!same(message.flags?.spycraft2, reserved) || !same(current(a, id), after))
-        throw new Error(loc`The saved task or reserved Challenge changed before finalizing.`);
+        throw new Refusal(loc`The saved task or reserved Challenge changed before finalizing.`);
       await writeCheck(message, settled);
     } catch (error) {
       return hold(a, transaction, error);
@@ -186,12 +187,12 @@ export async function reviewAnalysisTaskSettlement(a, { keep, reason = "", confi
     !["create", "settle", "expire", "pressurePreparation"].includes(review.transaction?.kind) ||
     !analysisTaskValid(review.transaction.after)
   )
-    throw new Error(loc`There is no valid interrupted task update to review.`);
+    throw new Refusal(loc`There is no valid interrupted task update to review.`);
   if (typeof keep !== "boolean" || confirmed !== true || typeof reason !== "string" || !reason.trim())
-    throw new Error(loc`Confirm the final task result and explain the correction.`);
+    throw new Refusal(loc`Confirm the final task result and explain the correction.`);
   return queueResources([a], async () => {
     gc(a);
-    if (!same(analysisTaskReview(a), review)) throw new Error(loc`The pending review changed.`);
+    if (!same(analysisTaskReview(a), review)) throw new Refusal(loc`The pending review changed.`);
     const t = review.transaction;
     if (
       !keep &&
@@ -199,10 +200,12 @@ export async function reviewAnalysisTaskSettlement(a, { keep, reason = "", confi
       (t.hasRolled ||
         game.messages?.contents?.some(m => m.flags?.spycraft2?.taskPressureStress?.preparationId === t.preparationId))
     )
-      throw new Error(loc`The pressure stress die was already rolled; retain that result and finish its consequence.`);
+      throw new Refusal(
+        loc`The pressure stress die was already rolled; retain that result and finish its consequence.`
+      );
     const m = t.messageUuid ? await fromUuid(t.messageUuid) : null;
     if (t.messageUuid && (!m || ![t.original, t.reserved, t.settled].some(c => same(c, m.flags?.spycraft2))))
-      throw new Error(loc`The Challenge card changed outside this interrupted update; review it before continuing.`);
+      throw new Refusal(loc`The Challenge card changed outside this interrupted update; review it before continuing.`);
     try {
       await writeTask(a, t.id, keep ? t.after : t.before);
       if (m) await writeCheck(m, keep ? t.settled : t.original);
@@ -341,12 +344,12 @@ export async function manageAnalysisTasks(a, options = {}) {
       )) ||
     !same(analysisTaskReview(a), expected.review)
   )
-    throw new Error(loc`The tasks, source or pending review changed while choosing this action.`);
+    throw new Refusal(loc`The tasks, source or pending review changed while choosing this action.`);
   if (
     ["settle", "pressureRollStress", "pressureApplyStress"].includes(input.action) &&
     !same((await fromUuid(input.messageUuid))?.flags?.spycraft2, receiptSnapshots[input.messageUuid])
   )
-    throw new Error(loc`The selected Challenge card changed while choosing it.`);
+    throw new Refusal(loc`The selected Challenge card changed while choosing it.`);
   if (input.action === "create")
     return createAnalysisTask(a, {
       ...input,
@@ -379,7 +382,7 @@ export async function expireAnalysisTask(a, id) {
   return queueResources([a], async () => {
     gc(a);
     clearForWork(a);
-    if (!same(current(a, id), before)) throw new Error(loc`The task changed while preparing its deadline result.`);
+    if (!same(current(a, id), before)) throw new Refusal(loc`The task changed while preparing its deadline result.`);
     const after = expireAnalysisTaskPlan(a.system, id, { at: game.time?.worldTime ?? null });
     const pending = game.messages?.contents?.some(m => {
       const c = m.flags?.spycraft2;
@@ -393,7 +396,7 @@ export async function expireAnalysisTask(a, id) {
         c.analysisTask.completedAt < before.timing.deadline
       );
     });
-    if (pending) throw new Error(loc`Settle the timely logged Challenge before failing this task for its deadline.`);
+    if (pending) throw new Refusal(loc`Settle the timely logged Challenge before failing this task for its deadline.`);
     const transaction = { kind: "expire", id, before, after, messageUuid: null };
     try {
       await writeTask(a, id, after);
@@ -430,7 +433,7 @@ async function taskAfter(a, id, check, message, options, at) {
   const candidates = pressureStressMessages(a, check),
     stressMessage = candidates[0] ?? null;
   if (candidates.some(m => m.flags.spycraft2.rawTotal !== stressMessage.flags.spycraft2.rawTotal))
-    throw new Error(loc`The pressure stress cards disagree; review their roll.`);
+    throw new Refusal(loc`The pressure stress cards disagree; review their roll.`);
   const damageEvent = Object.values(a.flags?.spycraft2?.damageEvents ?? {}).find(
     e => e?.source === pressureStressSource(message.uuid)
   );
@@ -442,13 +445,13 @@ async function taskAfter(a, id, check, message, options, at) {
     damageEvent,
     at
   });
-  if (!analysisTaskValid(result.task)) throw new Error(loc`The pressure result needs a task-history review.`);
+  if (!analysisTaskValid(result.task)) throw new Refusal(loc`The pressure result needs a task-history review.`);
   return result.task;
 }
 function pressureParent(a, id, message, options) {
   const check = analysisTaskSettlementDecision(message?.flags?.spycraft2),
     task = current(a, id);
-  if (!check || check.successConfirmed !== false) throw new Error(loc`Choose the task’s failed pressure check.`);
+  if (!check || check.successConfirmed !== false) throw new Refusal(loc`Choose the task’s failed pressure check.`);
   validateAnalysisTaskReceipt(a.system, check.analysisTask, {
     now: check.analysisTask?.completedAt ?? game.time?.worldTime ?? null,
     checkKind: check.checkKind,
@@ -466,7 +469,7 @@ function pressureParent(a, id, message, options) {
 export async function prepareAnalysisTaskPressure(a, id, message, options = {}) {
   gc(a);
   clearForWork(a);
-  if (!message?.uuid) throw new Error(loc`Choose the failed pressure card.`);
+  if (!message?.uuid) throw new Refusal(loc`Choose the failed pressure card.`);
   if (
     message.flags?.spycraft2?.analysisTaskSettlement?.state === "settled" &&
     current(a, id)?.pressureAttempts?.some(e => e.messageUuid === message.uuid)
@@ -482,7 +485,7 @@ export async function prepareAnalysisTaskPressure(a, id, message, options = {}) 
       gc(a);
       clearForWork(a);
       if (!same(current(a, id), expectedTask) || !same(message.flags?.spycraft2, expectedCheck))
-        throw new Error(loc`The pressure check or task changed before preparation.`);
+        throw new Refusal(loc`The pressure check or task changed before preparation.`);
       const { check, task } = pressureParent(a, id, message, options),
         prior = copy(message.flags.spycraft2),
         existing = check.taskPressurePreparation,
@@ -500,7 +503,7 @@ export async function prepareAnalysisTaskPressure(a, id, message, options = {}) 
         prep.challengeRevision !== task.revision ||
         prep.pressureRevision !== (task.pressureAttempts?.length ?? 0)
       )
-        throw new Error(loc`Review the existing pressure preparation before continuing.`);
+        throw new Refusal(loc`Review the existing pressure preparation before continuing.`);
       let locked = { ...check, resolved: true, taskPressurePreparation: copy(prep) };
       const transaction = {
         kind: "pressurePreparation",
@@ -556,10 +559,10 @@ export async function prepareAnalysisTaskPressure(a, id, message, options = {}) 
         roll.total > 6 ||
         locked.taskPressurePreparation.raw !== roll.total
       )
-        throw new Error(loc`Review the frozen pressure stress roll before posting it.`);
+        throw new Refusal(loc`Review the frozen pressure stress roll before posting it.`);
       let candidates = pressureStressMessages(a, locked);
       if (candidates.some(m => m.flags.spycraft2.rawTotal !== roll.total))
-        throw new Error(loc`The pressure stress cards disagree with the frozen die.`);
+        throw new Refusal(loc`The pressure stress cards disagree with the frozen die.`);
       let stress = candidates[0];
       if (!stress) {
         const marker = {

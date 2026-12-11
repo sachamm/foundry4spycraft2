@@ -8,7 +8,7 @@ import { currentDamageSaveMessage } from "../rules/damage-saves.mjs";
  * saves go through the hazard save hook (module/apps/hazards.mjs), stress and subdual through the damage ledger.
  */
 import { esc } from "../html.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import {
   DAMAGE_TYPES,
   DAMAGE_TYPE_LABELS,
@@ -147,7 +147,7 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
         ? damageResistancePlan(actor.system, typedDamageType, generic.net, typedSource).net
         : generic.net;
     if (context.critical && reduced.stopped && final)
-      throw Error(loc`The GC must review this critical hit's bruising before applying its subdual save.`);
+      throw new Refusal(loc`The GC must review this critical hit's bruising before applying its subdual save.`);
     const result = net
       ? await npcDamageSave(actor, {
           damage: net,
@@ -158,7 +158,9 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
         })
       : null;
     if (net && !result)
-      throw Error(loc`The standard character's subdual Damage save was not logged. Review its damage before retrying.`);
+      throw new Error(
+        loc`The standard character's subdual Damage save was not logged. Review its damage before retrying.`
+      );
     const applied = result?.damage ?? net;
     return {
       line: applied
@@ -190,7 +192,7 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
     criticalHit: context.critical,
     confirmed: true
   });
-  if (!record) throw Error(loc`The typed subdual event was not logged. Review the damage before continuing.`);
+  if (!record) throw new Refusal(loc`The typed subdual event was not logged. Review the damage before continuing.`);
   return {
     line: loc`${record.newDamage} subdual damage logged; roll any Fortitude save it calls for from the sheet.`,
     net: record.newDamage
@@ -213,7 +215,7 @@ async function sufferTypedLethal(
   amount = resistance.net;
   const loss = await sufferLethal(actor, amount, hitContext);
   if (!loss)
-    throw Error(
+    throw new Refusal(
       loc`Typed lethal damage was not logged. Review the character's health and ownership before continuing.`
     );
   const lines = [
@@ -856,16 +858,16 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
   await queueResources([actor], async () => {
     const state = hazardState(actor.system);
     if (!same(readAcidSource(state, sourceId), original))
-      throw Error(loc`The acid attack changed while this round was being prepared. Reopen it.`);
+      throw new Refusal(loc`The acid attack changed while this round was being prepared. Reopen it.`);
     if (Object.values(state.acidSources ?? {}).some(source => source.roundAttempt?.state === "applying"))
-      throw Error(loc`Finish or review the other interrupted acid round before applying more damage.`);
+      throw new Refusal(loc`Finish or review the other interrupted acid round before applying more damage.`);
     const currentDefenses = acidDefenses(actor, context, ap);
     if (
       currentDefenses.unarmored !== defenses.unarmored ||
       (armorPresent &&
         (currentDefenses.armored !== defenses.armored || !same(currentDefenses.armorIds, defenses.armorIds)))
     )
-      throw Error(
+      throw new Refusal(
         loc`The character's acid protection changed while the form was open. Reopen the round with its current defenses.`
       );
     if (
@@ -874,7 +876,7 @@ export async function acidStep(actor, step, sourceId = "", options = {}) {
       ) ||
       Object.values(actor.flags?.spycraft2?.hazardResolutions ?? {}).some(row => row.state === "started")
     )
-      throw Error(loc`Finish or review the character's interrupted damage before another acid round.`);
+      throw new Refusal(loc`Finish or review the character's interrupted damage before another acid round.`);
     priorEvents = structuredClone(actor.flags?.spycraft2?.damageEvents ?? {});
     before = acidStepSnapshot(actor, sourceId, attempt);
     resistanceSource = structuredClone(damageResistanceSource(actor.system, "acid"));
@@ -1058,7 +1060,7 @@ const total = check => Number(check?.effectiveTotal);
 
 function typedReflexDamage(save, succeeded, check, normalSuccessDamage) {
   if (!check?.evasionContext)
-    throw Error(
+    throw new Refusal(
       loc`This Reflex result has no logged Evasion policy. The GC must apply the verified original outcome by hand, then review and keep the effects.`
     );
   return reflexDamagePlan(check, { damage: save.damage, normalSuccessDamage, succeeded, confirmed: true });
@@ -1066,7 +1068,7 @@ function typedReflexDamage(save, succeeded, check, normalSuccessDamage) {
 
 function savedResistance(save) {
   if (!save.resistanceSource)
-    throw Error(
+    throw new Refusal(
       loc`This damage save lacks its original resistance policy. Apply the verified original outcome by hand, then review and keep its effects.`
     );
   return save.resistanceSource;
@@ -1144,7 +1146,7 @@ const resolvers = {
     if (ignoresHazard(actor, save, succeeded)) return ignoredHazard(actor);
     const id = save.acidSourceId ?? message?.id ?? foundry.utils.randomID();
     if (!acidSourceId(id) || Object.hasOwn(hazardState(actor.system).acidSources ?? {}, id))
-      throw Error(loc`This acid attack already has damage history or needs GC review. Do not apply it again.`);
+      throw new Refusal(loc`This acid attack already has damage history or needs GC review. Do not apply it again.`);
     const adjustment = typedReflexDamage(save, succeeded, check, acidFirstDamage(save.damage, true)),
       first = adjustment.total,
       taken = Math.max(0, first - Math.max(0, save.reduction ?? 0));
@@ -1214,7 +1216,7 @@ const resolvers = {
     if (save.where === "acid" && save.acidSourceId) await markAcidSourceInjury(actor, save);
     else if (save.where === "acid") {
       await migrateAcidHistory(actor);
-      throw Error(
+      throw new Refusal(
         loc`The older injury card does not identify one acid attack. The GC must keep its original result and review the matching attack.`
       );
     } else if (state.exposure)

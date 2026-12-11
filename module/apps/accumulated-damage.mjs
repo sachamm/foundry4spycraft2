@@ -1,11 +1,11 @@
-import { refuseOrThrow } from "../error-notices.mjs";
+import { refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { accumulatedDamagePlan } from "../rules/accumulated-damage.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog, optionsMarkup, raw } from "./dialog-kit.mjs";
 const whole = value => {
   if (typeof value === "number") return value;
   if (typeof value === "string" && /^(0|[1-9]\d*)$/.test(value)) return Number(value);
-  throw new Error(loc`Enter a nonnegative whole damage total.`);
+  throw new Refusal(loc`Enter a nonnegative whole damage total.`);
 };
 export async function checkAccumulatedDamage(actor) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;
