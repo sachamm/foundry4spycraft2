@@ -49,7 +49,7 @@ export function queueResources(actors, work, { messages = [], allowPeriodReview 
         requireSettledPeriod(allowPeriodReview);
         const backend = globalThis.game?.spycraft2?.resourceLocks;
         if (globalThis.game?.ready && !backend)
-          throw new Refusal(loc`The resource transaction service is unavailable. Reload the world before spending.`);
+          throw new Error(loc`The resource transaction service is unavailable. Reload the world before spending.`);
         return backend ? backend.run(unique, work, { messages, allowPeriodReview, background }) : work();
       };
       if (!background) return attempt();
@@ -128,7 +128,7 @@ export async function payLockedActionDice(actor, count, perform) {
 
 async function readDocument(doc) {
   const result = await doc.constructor.database.get(doc.constructor, { query: { _id: doc.id } });
-  if (result.length !== 1) throw new Refusal(loc`Cannot refresh ${doc.documentName} before its resource transaction.`);
+  if (result.length !== 1) throw new Error(loc`Cannot refresh ${doc.documentName} before its resource transaction.`);
   return result[0];
 }
 async function readActor(actor) {
@@ -406,7 +406,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
       throw new ResourceLockedError(
         loc`${characterName(actor)}: a resource transaction is in progress. Try again in a moment.`
       );
-    throw new Refusal(loc`${characterName(actor)}: the reserved resource-document ID is already used by another item.`);
+    throw new Error(loc`${characterName(actor)}: the reserved resource-document ID is already used by another item.`);
   }
   // When the world asks the GC's client to arbitrate, the lock lives in that client's memory and nothing is written
   // to the character (module/rules/gm-locks.mjs). An unreachable GC falls back to the document lock below.
@@ -460,7 +460,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
       }
     const lock = docs[0];
     if (docs.length !== 1 || lock.id !== scope || lock.flags.spycraft2.resourceLock.token !== token)
-      throw new Refusal(loc`The server did not create the expected resource transaction lock.`);
+      throw new Error(loc`The server did not create the expected resource transaction lock.`);
     held.set(lockKey(actor, scope), token);
     startBeat(actor, scope, token, sent);
   } finally {
@@ -604,7 +604,7 @@ export async function refreshWorldSetting(namespace, key) {
   const doc = globalThis.game?.settings?.get?.(namespace, key, { document: true });
   if (!doc?.constructor?.database) return null;
   const matches = await doc.constructor.database.get(doc.constructor, { query: { key: `${namespace}.${key}` } });
-  if (matches.length > 1) throw new Refusal(loc`Ambiguous world setting ${namespace}.${key}.`);
+  if (matches.length > 1) throw new Error(loc`Ambiguous world setting ${namespace}.${key}.`);
   if (!matches.length) return null;
   const fresh = matches[0];
   if (doc.id === fresh.id) doc.updateSource(fresh.toObject(), { recursive: false });
@@ -673,14 +673,14 @@ export function queueResourceScope(actor, scope, work) {
 /** Refresh a rule-scope participant only while its native rule lock is held. */
 export async function refreshResourceActor(actor) {
   if (!held.has(lockKey(actor, RULE_RESOURCE_LOCK_ID)))
-    throw new Refusal(loc`Acquire the rule-state lock before refreshing this actor.`);
+    throw new Error(loc`Acquire the rule-state lock before refreshing this actor.`);
   return refreshActor(actor);
 }
 
 /** Read an actual source card from the server under the participant’s independent rule mutex. */
 export async function refreshRuleStateMessage(actor, message) {
   if (!held.has(lockKey(actor, RULE_RESOURCE_LOCK_ID)))
-    throw new Refusal(loc`Acquire the rule-state lock before refreshing its source message.`);
+    throw new Error(loc`Acquire the rule-state lock before refreshing its source message.`);
   const originalActor = message.flags?.spycraft2?.actorUuid,
     fresh = await readDocument(message);
   if (fresh.flags?.spycraft2?.actorUuid !== originalActor)

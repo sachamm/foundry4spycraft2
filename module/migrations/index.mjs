@@ -1,4 +1,3 @@
-import { Refusal } from "../error-notices.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { FEAT_REMINDERS } from "../rules/tables.mjs";
 import { companionRetargets, deltaIsEmpty, isPersonalCharacter } from "../rules/token-delta.mjs";
@@ -208,10 +207,10 @@ export function pendingMigrations(from, migrations = MIGRATIONS, to = SCHEMA_VER
   const list = migrations.filter(m => m.version > current && m.version <= to).sort((a, b) => a.version - b.version);
   for (const migration of list) {
     if (!Number.isSafeInteger(migration.version) || migration.version < 1) {
-      throw new Refusal(loc`A migration needs a whole-number version of 1 or more.`);
+      throw new Error(loc`A migration needs a whole-number version of 1 or more.`);
     }
   }
-  if (new Set(list.map(m => m.version)).size !== list.length) throw new Refusal(loc`Two migrations share a version.`);
+  if (new Set(list.map(m => m.version)).size !== list.length) throw new Error(loc`Two migrations share a version.`);
   return list;
 }
 
@@ -249,7 +248,7 @@ export function documentUpdate(kind, source, parentSource, migrations, context =
     const update = migration[kind]?.(working, parentSource, context);
     if (update === undefined || update === null) continue;
     if (!isPlainObject(update))
-      throw new Refusal(loc`Migration ${migration.version} returned an invalid ${kind} update.`);
+      throw new Error(loc`Migration ${migration.version} returned an invalid ${kind} update.`);
     if (!Object.keys(update).length) continue;
     Object.assign(combined, update);
     working = applyUpdate(working, update);

@@ -62,7 +62,7 @@ export async function withAttackTriggerClaim(actor, receipt, perform, validate) 
     message = postedReceipt(actor, "finalAttack", receipt.id);
     if (!message) {
       if (!same(current(), reserved))
-        throw new Refusal(loc`The interrupted extra-attack claim needs GC review.`, { cause: error });
+        throw new Error(loc`The interrupted extra-attack claim needs GC review.`, { cause: error });
       try {
         await save(actor, key, { ...reserved, state: "void", reason: "No attack result posted" });
       } catch (cleanup) {

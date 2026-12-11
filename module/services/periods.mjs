@@ -67,7 +67,7 @@ export function sessionDicePlan(actors) {
       try {
         starting = nextSessionStartingDice(actor.system);
       } catch (error) {
-        throw new Refusal(
+        throw new Error(
           loc`${characterName(actor)}: review starting dice before starting a session. ${error.message}`,
           { cause: error }
         );

@@ -38,10 +38,10 @@ async function importMissingTables() {
     const missing = GC_TABLE_CATALOG.filter(entry => !installed.has(entry.key));
     if (!missing.length) return { created: 0 };
     const pack = game.packs.get(PACK);
-    if (!pack || pack.documentName !== "RollTable") throw new Refusal(loc`GC Tables compendium is unavailable.`);
+    if (!pack || pack.documentName !== "RollTable") throw new Error(loc`GC Tables compendium is unavailable.`);
     const documents = await pack.getDocuments();
     for (const entry of missing)
-      if (!documents.some(doc => doc.id === entry.id)) throw new Refusal(loc`GC Tables compendium is incomplete.`);
+      if (!documents.some(doc => doc.id === entry.id)) throw new Error(loc`GC Tables compendium is incomplete.`);
     let folder,
       created = 0;
     for (const entry of missing) {
