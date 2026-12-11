@@ -30,6 +30,9 @@ can depend on derived numbers, so the last step runs the whole pass again until 
 change to the engine: a refactor must leave it green, and a rules change should move only the properties you meant
 to move. Rewrite the fingerprints with `UPDATE_GOLDEN=1 node --test tools/test-engine-golden.mjs`.
 
+For measuring and locating slow paths across the rules engine, sheets, hook cascades, browser rendering and local
+Foundry v14 scenarios, see [the performance benchmarking plan](performance-benchmarking.md).
+
 ## Adding an ability or action
 
 1. **Rules.** Put the plan (what it costs, when it applies, what it changes) in a module under `module/rules/`,
