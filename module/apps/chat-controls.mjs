@@ -26,7 +26,8 @@ import {
   errorDecisionOpen
 } from "../rules/narration.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
-import { actionDieBoostPlan } from "../rules/action-dice.mjs";
+import { actionDieBoostPlan, spendOrderApplying, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
+import { applySpendOrder, withdrawSpendOrder } from "./spend-order.mjs";
 import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
@@ -271,6 +272,47 @@ core("secretErrorDeclineControl", 9129, ctx => {
       placement: "card",
       gcStep: true,
       hint: loc`Opponents do not activate this error; the roller's waiting spend is made`
+    }
+  ];
+});
+
+// The roller's "spend up to N if needed" order waits on the card for the DC. The GC applies it; the roller can take
+// it back until then. Not on a secret roll's player view: the card there shows only its spend and done controls.
+core("spendOrderControl", 9132, ctx => {
+  const { message, check, actor } = ctx;
+  const user = ctx.user ?? globalThis.game?.user;
+  if (check.checkKind !== "skill" || actor?.type !== "agent") return null;
+  const open = spendOrderOpen(check);
+  // While the GC applies it the roller can still take it back; the GC's own button waits for that run to end.
+  if (!open && !(spendOrderApplying(check) && !user?.isGM && !check.resolved && !check.superseded)) return null;
+  const limit = spendOrderLimit(check);
+  if (user?.isGM)
+    return [
+      {
+        label: countNoun(limit, loc`Apply spend order (up to 1 die)…`, loc`Apply spend order (up to ${limit} dice)…`),
+        placement: "card",
+        gcStep: true,
+        hint: loc`Enter the DC; the roller's action dice are spent one at a time until the total reaches it`,
+        ...(errorDecisionOpen(check) ? { disabled: loc`Settle the opponents' error decision first.` } : {}),
+        run: () =>
+          applySpendOrder(message, actor, {
+            boostInput: () =>
+              quickBoost(actor, message.flags.spycraft2)?.input ?? {
+                bonusPoolId: "",
+                openingRound: openingRound(),
+                calculating: (actor.system?.coreClassIds ?? []).includes("schemer")
+              }
+          })
+      }
+    ];
+  if (!message?.isAuthor || message.blind) return null;
+  return [
+    {
+      label: loc`Take back spend order`,
+      placement: "card",
+      emphasis: "quiet",
+      hint: loc`Cancel your order to spend action dice on this roll; nothing has been spent for it`,
+      run: () => withdrawSpendOrder(message)
     }
   ];
 });
@@ -790,6 +832,20 @@ export function renderCheckControls(message, html) {
         dice,
         loc`Your spend of 1 action die waits for the GC.`,
         loc`Your spend of ${dice} action dice waits for the GC.`
+      );
+      (html.querySelector(".message-content") ?? html).append(note);
+    }
+  }
+  // The roller's standing order, until the GC applies it.
+  if (!game.user.isGM && message.isAuthor && check.checkKind === "skill" && spendOrderOpen(check)) {
+    if (!html.querySelector(".sc2-spend-order")) {
+      const note = document.createElement("p");
+      note.className = "spycraft2 sc2-spend-order";
+      const limit = spendOrderLimit(check);
+      note.textContent = countNoun(
+        limit,
+        loc`You will spend up to 1 action die here if needed, once the GC sets the DC.`,
+        loc`You will spend up to ${limit} action dice here if needed, once the GC sets the DC.`
       );
       (html.querySelector(".message-content") ?? html).append(note);
     }
