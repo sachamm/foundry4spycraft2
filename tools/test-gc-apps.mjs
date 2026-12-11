@@ -2466,7 +2466,14 @@ test("open rolls read entities, honour the scan bound, and a failed narration is
     ["broken", "confirmed", "spent"],
     "only the newest cards are scanned"
   );
-  const rows = openRolls(messages);
+  const hacker = { system: { inheritedClassChoices: [{ name: "Hacker: ’L337", ownerClass: "soldier" }] } };
+  const rows = openRolls(messages, { actorOf: () => ({ system: {} }) });
+  assert.equal(
+    openRolls([marked("hack", { skillKey: "computers" })], { actorOf: () => hacker })[0].ready,
+    false,
+    "a class feature's automatic success still asks the GC"
+  );
+  assert.equal(openRolls([marked("lost")], { actorOf: () => null })[0].ready, false, "a card whose actor is gone");
   assert.equal(rows.find(row => row.id === "confirmed").what, "Search & Seize!");
   assert.equal(rows.find(row => row.id === "confirmed").ready, true, "a confirmed threat asks nothing more");
   assert.equal(rows.find(row => row.id === "pool").ready, false);

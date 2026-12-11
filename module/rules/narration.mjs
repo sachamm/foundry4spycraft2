@@ -1,5 +1,6 @@
 import { checkCandidates, errorDecisionPending, rollEvidence } from "./outcomes.mjs";
 import { loc } from "../i18n.mjs";
+import { automaticSkillSuccessSources } from "./class-checks.mjs";
 
 /**
  * A plain skill check or attack stays open until the GC narrates its outcome (p.61: action dice can be spent on it
@@ -202,16 +203,25 @@ export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisi
 
 /**
  * A card the GC can narrate along with others, with no question left to ask: a skill check its roller has marked done,
- * with no spend waiting, no error decision open and no threat, error or Triumph still to confirm. Attacks are left to
- * their own card, where hit, damage and criticals are settled.
+ * with no spend waiting, no error decision open and no threat, error, Triumph or class-feature outcome still to
+ * confirm. Attacks are left to their own card, where hit, damage and criticals are settled. The roller's actor is
+ * needed: a card whose actor is gone cannot be narrated in bulk.
  */
-export function narrateReady(check) {
-  if (!check || !narratedCard(check) || check.checkKind !== "skill" || check.resolved || check.superseded) return false;
+export function narrateReady(check, actor) {
+  if (!check || !actor || !narratedCard(check) || check.checkKind !== "skill") return false;
+  if (check.resolved || check.superseded) return false;
   if (!markedHappy(check) || secretBoostRequests(check).length || errorDecisionOpen(check)) return false;
   // A compulsory class bonus die still to spend holds the card; once the pool is spent out it no longer does.
   if ((check.requiredBonusPoolId && !check.requiredBonusSpent) || check.takedown) return false;
+  if (typeof check.successConfirmed === "boolean") return true;
   const candidates = checkCandidates(check);
-  return typeof check.successConfirmed === "boolean" || !(candidates.error || candidates.threat || candidates.triumph);
+  return !(
+    check.damageSave ||
+    candidates.error ||
+    candidates.threat ||
+    candidates.triumph ||
+    automaticSkillSuccessSources(actor.system ?? {}, check).length
+  );
 }
 
 const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -230,7 +240,10 @@ const plainText = html =>
  * The GC's list of rolls still open for narration, newest first: who rolled, what, and where each one stands. Only the
  * newest cards are looked at; only those are copied out of the log.
  */
-export function openRolls(messages, { limit = 12, scan = 300 } = {}) {
+export function openRolls(
+  messages,
+  { limit = 12, scan = 300, actorOf = uuid => globalThis.fromUuidSync?.(uuid) } = {}
+) {
   const rows = [],
     list = Array.isArray(messages?.contents)
       ? messages.contents
@@ -249,7 +262,7 @@ export function openRolls(messages, { limit = 12, scan = 300 } = {}) {
       blind: !!message.blind,
       happy: markedHappy(check),
       waiting: secretBoostRequests(check).length > 0,
-      ready: narrateReady(check)
+      ready: narrateReady(check, actorOf(check.actorUuid))
     });
     if (rows.length >= limit) break;
   }

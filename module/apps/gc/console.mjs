@@ -1291,10 +1291,10 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
     for (const row of openRolls(messages, { limit: Infinity }).filter(entry => entry.ready)) {
       const message = messages.get?.(row.id) ?? [...messages].find(entry => entry.id === row.id);
       // An earlier narration takes a moment; a player may have taken back the mark or asked for a spend meanwhile.
-      if (!narrateReady(message?.flags?.spycraft2)) continue;
       const actor = globalThis.fromUuidSync?.(message?.flags?.spycraft2?.actorUuid);
+      if (!narrateReady(message?.flags?.spycraft2, actor)) continue;
       try {
-        if (actor && (await actor.finishCheck(message, { narrate: true }))) narrated++;
+        if (await actor.finishCheck(message, { narrate: true })) narrated++;
         else failed++;
       } catch (error) {
         console.error(error);
@@ -1304,7 +1304,7 @@ export async function narrateDoneRolls(messages = game.messages ?? []) {
   } finally {
     narrating = false;
   }
-  ui.notifications?.info?.(countNoun(narrated, loc`Narrated 1 roll.`, loc`Narrated ${narrated} rolls.`));
+  if (narrated) ui.notifications?.info?.(countNoun(narrated, loc`Narrated 1 roll.`, loc`Narrated ${narrated} rolls.`));
   if (failed)
     ui.notifications?.warn?.(
       countNoun(
