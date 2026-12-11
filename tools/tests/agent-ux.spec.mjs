@@ -525,6 +525,40 @@ test("named check changes show relevant circumstances, omit stale inputs and upd
   await expect(page.locator('[data-action="ok"]')).toHaveAccessibleName("Take 10: Repair Check");
 });
 
+test("a dialog reopened for a refused quick roll puts the unanswered gear question under the keyboard (XP9-04)", async ({
+  page
+}) => {
+  await page.setContent(`<form><div class="spycraft2-roll-options">
+    <select name="check"><option value="balance">Balance Check</option><option value="repair" selected>Repair Check</option></select>
+    <details><summary>Gear</summary><select name="gearStatus"><option value="unknown">Choose gear</option><option value="available">Yes</option></select></details>
+  </div><button type="button" data-action="ok">Confirm</button></form>`);
+  await load(page, skillUX, "enhanceSkillDialog");
+  await load(page, skillUX, "focusGearQuestion");
+  const focused = await page.evaluate(() => {
+    const form = document.querySelector("form");
+    window.enhanceSkillDialog(
+      null,
+      { element: form },
+      [
+        { id: "balance", attributes: ["dex"], tags: "Vision" },
+        { id: "repair", attributes: ["int"], tags: "Gear" }
+      ],
+      { keepCheck: true }
+    );
+    return window.focusGearQuestion(form);
+  });
+  expect(focused).toBe(true);
+  await expect(page.locator('[name="gearStatus"]')).toBeFocused();
+  // Answered, or on a check that does not ask, the question is left alone.
+  await page.locator('[name="gearStatus"]').selectOption("available");
+  await page.locator('[name="check"]').focus();
+  expect(await page.evaluate(() => window.focusGearQuestion(document.querySelector("form")))).toBe(false);
+  await page.locator('[name="gearStatus"]').selectOption("unknown");
+  await page.locator('[name="check"]').selectOption("balance");
+  expect(await page.evaluate(() => window.focusGearQuestion(document.querySelector("form")))).toBe(false);
+  await expect(page.locator('[name="check"]')).toBeFocused();
+});
+
 test("combat disclosures retain independent open states across a complete sheet render", async ({ page }) => {
   const markup = `<div class="spycraft2 application sheet agent"><details data-key="combat-attacks"><summary>Attacks and reactions</summary><button type="button" class="sc2-action" data-action="rollDisarm">Disarm</button></details><details data-key="combat-review"><summary>GC review</summary><button type="button" class="sc2-action" data-action="reviewCounterTrip">Recover counter-Trip</button></details></div>`;
   await page.setContent(`<style>${css}</style>${markup}`);

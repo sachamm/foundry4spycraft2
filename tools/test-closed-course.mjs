@@ -192,6 +192,17 @@ test("the source is required and ordinary fixed-result, safety, focus and Gear O
   d.skillTotals.drive.focus = true;
   const p = resolveSkillCheck(d, "drive", check("drive"), { gearStatus: "available", synergySkill: "impress" });
   assert.equal(p.missingFocus, true);
+  // The card says the check went at half ranks for want of a focus, and names a focus that was used (XP5-01).
+  assert.match(p.notes, /No focus named: half ranks\./);
+  d.focusTotals = { drive: ["Cars"] };
+  const owned = resolveSkillCheck(d, "drive", check("drive"), { gearStatus: "available", focus: "Cars" });
+  assert.equal(owned.missingFocus, false);
+  assert.match(owned.notes, /Focus: Cars\./);
+  assert.match(
+    resolveSkillCheck(d, "drive", check("drive"), { gearStatus: "available", focus: "Boats" }).notes,
+    /Without the Boats focus: half ranks\./
+  );
+  assert.doesNotMatch(resolveSkillCheck(state(), "drive", check("drive"), opts).notes, /focus/i);
   assert.equal(p.synergy, 1);
   assert.equal(resolveSkillCheck(state(), "drive", check("drive"), { gearStatus: "missing" }).blocked, true);
   const fixed = resolveSkillCheck(state(), "drive", check("drive"), {
@@ -250,4 +261,68 @@ test("failed posting leaves balances untouched and changed source evidence is re
   const changed = structuredClone(f);
   changed.closedCourseFeat.synergyRanks.impress++;
   assert.equal(rollEvidenceMatches(e, changed), false);
+});
+
+test("a dialog's gear answer and focus stand for a quick roll; a quick roll refused for one opens the dialog (XP6-02, XP9-04)", async () => {
+  const asked = [],
+    dialogApi = foundry.applications.api.DialogV2,
+    input = dialogApi.input;
+  let answer = null;
+  const hadDocument = globalThis.document,
+    remembered = [];
+  globalThis.document = { body: {} };
+  dialogApi.input = async config => {
+    asked.push(config);
+    return answer;
+  };
+  try {
+    // Nothing remembered yet: the quick roll starts on the Maneuver check, is refused for the gear question, and the
+    // dialog opens on that check with the quick roll's entries, once.
+    const a = actor();
+    remembered.push(a);
+    const { rememberChoices, choiceKey } = await import("../module/apps/remembered-choices.mjs");
+    rememberChoices(choiceKey("skill", a, "drive"), { check: "maneuver" });
+    assert.equal(await a.rollSkill("drive", null, { quick: true }), null);
+    assert.equal(asked.length, 1);
+    assert.equal(posts.length, 0);
+    // Answered in that dialog, the gear answer is kept: the next quick roll goes straight through.
+    answer = { check: "maneuver", ability: "dex", method: "roll", gearStatus: "available", ...visible };
+    asked.length = 0;
+    assert.ok(await a.rollSkill("drive", null, {}));
+    assert.equal(asked.length, 1);
+    answer = null;
+    asked.length = 0;
+    assert.ok(await a.rollSkill("drive", null, { quick: true }));
+    assert.equal(asked.length, 0, "the remembered gear answer lets the quick roll through");
+    // In the next play scene (the GC's Next scene, the same map) the gear answer is asked again.
+    a.system.usagePeriods.scene = "elsewhere";
+    assert.equal(await a.rollSkill("drive", null, { quick: true }), null);
+    assert.equal(asked.length, 1, "a gear answer from another scene is not reused");
+    // A remembered "No" does not shut the quick path: the dialog opens so the answer can change.
+    asked.length = 0;
+    const b = actor();
+    remembered.push(b);
+    rememberChoices(choiceKey("skill", b, "drive"), { check: "maneuver", gearStatus: "missing", gearScene: "s" });
+    assert.ok(!(await b.rollSkill("drive", null, { quick: true })));
+    assert.equal(asked.length, 1);
+    // A quick roll refused for anything else stays a refusal: no dialog (here, action dice it does not have).
+    asked.length = 0;
+    const c = actor();
+    remembered.push(c);
+    rememberChoices(choiceKey("skill", c, "drive"), {
+      check: "maneuver",
+      gearStatus: "available",
+      gearScene: "s",
+      hailMaryUncap: true
+    });
+    assert.ok(!(await c.rollSkill("drive", null, { quick: true })));
+    assert.equal(asked.length, 0);
+    assert.equal(posts.length, 0);
+  } finally {
+    const { rememberChoices, choiceKey } = await import("../module/apps/remembered-choices.mjs");
+    for (const who of remembered) rememberChoices(choiceKey("skill", who, "drive"), {});
+    dialogApi.input = input;
+    if (hadDocument) globalThis.document = hadDocument;
+    else delete globalThis.document;
+  }
 });
