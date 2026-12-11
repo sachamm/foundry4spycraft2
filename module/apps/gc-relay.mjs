@@ -24,6 +24,7 @@ import { validBlastExposureReview } from "../rules/blast-exposure.mjs";
 import { markDamageApplicationStart } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, validReport, withoutLegacyDamageMark } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
+import { characterName } from "../rules/token-numbers.mjs";
 
 export const RELAY_QUERY = "spycraft2.relay";
 const actions = new Map();
@@ -468,6 +469,15 @@ registerRelay("markCard", {
     await message.update(markUpdate(message, key, value, entryId));
     if (key === "incomingDefense" && check.defenseResponsePending?.targetUuid === value.targetUuid)
       await message.update({ "flags.spycraft2.defenseResponsePending.state": "complete" });
+    // A player's Defense coming back is announced, not only shown on the card's button (council XG2-05).
+    if (key === "incomingDefense" && !user.isGM) {
+      const who = damaged ? characterName(damaged) : loc`The target`;
+      globalThis.ui?.notifications?.info?.(
+        actor?.type === "npc"
+          ? loc`${who} checked Defense ${value.total}. Resolve the attack on its card (Alt+Enter).`
+          : loc`${who} checked Defense ${value.total}. It is on the attack card for its attacker to resolve.`
+      );
+    }
     return true;
   }
 });

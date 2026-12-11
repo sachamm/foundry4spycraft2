@@ -436,3 +436,31 @@ test("a request card the GC's reload dropped says it was lost, and the timeout i
   assert.equal(askTimeoutSeconds(), 110, "a value below 15 s falls back to the default");
   delete settings.relayTimeout;
 });
+
+test("a player's Defense reaching the attack card is announced to the GC", async () => {
+  updates.length = 0;
+  const notices = [],
+    info = ui.notifications.info;
+  ui.notifications.info = text => notices.push(text);
+  const check = message.flags.spycraft2;
+  const before = { ...check };
+  // An NPC's attack on "Actor.t1", whose player answers with a Defense.
+  Object.assign(check, {
+    checkKind: "attack",
+    attackContext: { targetActorUuid: "Actor.t1" }
+  });
+  targetActor.name = "Vector";
+  try {
+    const answer = await handleRelay({
+      action: "markCard",
+      userId: "other",
+      data: { messageId: "m1", key: "incomingDefense", value: { targetUuid: "Actor.t1", total: 14, cover: 0 } }
+    });
+    assert.deepEqual(answer, { value: true });
+    assert.match(notices.at(-1), /^Vector checked Defense 14\./);
+  } finally {
+    for (const key of Object.keys(check)) delete check[key];
+    Object.assign(check, before);
+    ui.notifications.info = info;
+  }
+});
