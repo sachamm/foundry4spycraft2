@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { renderOpenSheet } from "./refresh.mjs";
@@ -25,7 +26,7 @@ const snapshot = (actor, field) => {
 };
 function flagPatch(actor, field, state) {
   if (!["sessionDiceReset", "startingDiceCreation"].includes(field))
-    throw new Error(loc`Review the starting-dice record source.`);
+    throw new Refusal(loc`Review the starting-dice record source.`);
   if (!state.present) return { ...Object.fromEntries([deletionEntry("flags.spycraft2." + field)]) };
   const path = "flags.spycraft2." + field,
     patch = { [path]: clone(state.value) },
@@ -73,7 +74,7 @@ export function sessionDicePlan(actors) {
       }
       const before = actor.system.actionDice?.value;
       if (!Number.isSafeInteger(starting) || starting < 0 || !Number.isSafeInteger(before) || before < 0)
-        throw new Error(
+        throw new Refusal(
           loc`${characterName(actor)}: review the starting/current action-die count before starting a session.`
         );
       return {
@@ -104,22 +105,22 @@ async function markReview(journal, error) {
   return review;
 }
 export async function startUsagePeriod(period) {
-  if (!game.user?.isGM) throw new Error(loc`Only the GC can start a new usage period.`);
-  if (!["scene", "session", "mission", "round"].includes(period)) throw new Error(loc`Unknown usage period.`);
+  if (!game.user?.isGM) throw new Refusal(loc`Only the GC can start a new usage period.`);
+  if (!["scene", "session", "mission", "round"].includes(period)) throw new Refusal(loc`Unknown usage period.`);
   if (getUsagePeriodReview().needsReview)
-    throw new Error(loc`Review the interrupted start before starting another scene or session.`);
+    throw new Refusal(loc`Review the interrupted start before starting another scene or session.`);
   const actors = tracked(),
     expectedPeriods = clone(periodState()),
     expectedRoster = roster(actors);
   return queueResources(actors, () =>
     withGCPeriodLock(async () => {
-      if (!game.user?.isGM) throw new Error(loc`Only the GC can start a new usage period.`);
+      if (!game.user?.isGM) throw new Refusal(loc`Only the GC can start a new usage period.`);
       if (!same(periodState(), expectedPeriods) || !same(roster(tracked()), expectedRoster))
-        throw new Error(
+        throw new Refusal(
           loc`The counters or participating characters changed. Review the current state before starting again.`
         );
       if (actors.some(individualReview))
-        throw new Error(loc`Resolve interrupted character resources before starting another period.`);
+        throw new Refusal(loc`Resolve interrupted character resources before starting another period.`);
       const beforePeriods = clone(periodState()),
         id = foundry.utils.randomID(),
         afterPeriods = { ...beforePeriods, [period]: id };
@@ -127,7 +128,7 @@ export async function startUsagePeriod(period) {
       if (period === "scene") {
         const n = afterPeriods.sceneSequence ?? 0;
         if (!Number.isSafeInteger(n) || n < 0 || !Number.isSafeInteger(n + 1))
-          throw new Error(loc`Review the scene sequence before starting a new scene.`);
+          throw new Refusal(loc`Review the scene sequence before starting a new scene.`);
         afterPeriods.sceneSequence = n + 1;
       }
       const plans = period === "session" ? sessionDicePlan(actors) : [],
@@ -179,7 +180,7 @@ export async function startUsagePeriod(period) {
             p.actor.system.level !== p.level ||
             !same(snapshot(p.actor, p.field), p.beforeRecord)
           )
-            throw new Error(loc`${p.actor.name}: starting dice changed during preparation.`);
+            throw new Refusal(loc`${p.actor.name}: starting dice changed during preparation.`);
           attempted.push(p);
           try {
             await p.actor.update({
@@ -203,7 +204,7 @@ export async function startUsagePeriod(period) {
               p.actor.system.level !== p.level
           )
         )
-          throw new Error(loc`Starting counts or counters changed during the start.`);
+          throw new Refusal(loc`Starting counts or counters changed during the start.`);
         try {
           await game.settings.set("spycraft2", "usagePeriods", afterPeriods);
         } catch (error) {
@@ -295,9 +296,9 @@ export function scenePeriodRevert(periods = {}, change = {}, { damaged = actorsR
 }
 /** Take back a "Next scene": the scene period returns to the scene before it, so that scene's records read again. */
 export async function revertScenePeriod(change) {
-  if (!game.user?.isGM) throw new Error(loc`Only the GC can start a new usage period.`);
+  if (!game.user?.isGM) throw new Refusal(loc`Only the GC can start a new usage period.`);
   if (getUsagePeriodReview().needsReview)
-    throw new Error(loc`Review the interrupted start before starting another scene or session.`);
+    throw new Refusal(loc`Review the interrupted start before starting another scene or session.`);
   const actors = tracked();
   return queueResources(actors, () =>
     withGCPeriodLock(async () => {
@@ -314,7 +315,7 @@ export async function revertScenePeriod(change) {
   );
 }
 export async function reviewUsagePeriod(options = {}) {
-  if (!game.user?.isGM) throw new Error(loc`Only the GC may review an interrupted start.`);
+  if (!game.user?.isGM) throw new Refusal(loc`Only the GC may review an interrupted start.`);
   const saved = clone(getUsagePeriodReview());
   if (!saved.needsReview) return null;
   if (
@@ -339,7 +340,7 @@ export async function reviewUsagePeriod(options = {}) {
         e.starting < 0
     )
   )
-    throw new Error(loc`Review the saved starting-dice sources.`);
+    throw new Refusal(loc`Review the saved starting-dice sources.`);
   const actors = tracked(),
     agents = actors.filter(a => a.type === "agent").sort((a, b) => a.uuid.localeCompare(b.uuid)),
     byId = new Map(agents.map(a => [a.uuid, a])),
@@ -440,16 +441,16 @@ export async function reviewUsagePeriod(options = {}) {
     actors,
     () =>
       withGCPeriodLock(async () => {
-        if (!game.user?.isGM) throw new Error(loc`Only the GC may review an interrupted start.`);
+        if (!game.user?.isGM) throw new Refusal(loc`Only the GC may review an interrupted start.`);
         if (state() !== expected)
-          throw new Error(loc`Starting dice, characters or counters changed. Review the current state again.`);
+          throw new Refusal(loc`Starting dice, characters or counters changed. Review the current state again.`);
         const mode = input.mode ?? (typeof input.keepStart === "boolean" ? (input.keepStart ? "new" : "old") : null);
         if (
           !["new", "old", "current"].includes(mode) ||
           typeof input.resolution !== "string" ||
           !input.resolution.trim()
         )
-          throw new Error(loc`Choose the counter choice, balances and resolution.`);
+          throw new Refusal(loc`Choose the counter choice, balances and resolution.`);
         const target = clone(
             mode === "new" ? saved.afterPeriods : mode === "old" ? saved.beforePeriods : periodState()
           ),
@@ -460,11 +461,11 @@ export async function reviewUsagePeriod(options = {}) {
               : (input.balances?.[r.actor.uuid] ?? input["dice_" + i]),
             balance = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
           if (!Number.isSafeInteger(balance) || balance < 0)
-            throw new Error(loc`Confirm a whole nonnegative balance for ` + r.actor.name + ".");
+            throw new Refusal(loc`Confirm a whole nonnegative balance for ` + r.actor.name + ".");
           const optional = !!r.entry?.deferred,
             entered = optional ? (input.entered?.[r.actor.uuid] ?? input["entered_" + i] === true) : true,
             patch = { "system.actionDice.value": balance };
-          if (typeof entered !== "boolean") throw new Error(loc`Confirm whether ${r.actor.name} has entered play.`);
+          if (typeof entered !== "boolean") throw new Refusal(loc`Confirm whether ${r.actor.name} has entered play.`);
           const knownCreation = r.creation ?? (r.entry?.deferred ? r.entry.beforeRecord.value : null);
           if (optional && !entered) {
             if (
@@ -473,7 +474,7 @@ export async function reviewUsagePeriod(options = {}) {
               !knownCreation ||
               knownCreation.claimed !== false
             )
-              throw new Error(loc`Account for ${r.actor.name} entering play before retaining a dice balance.`);
+              throw new Refusal(loc`Account for ${r.actor.name} entering play before retaining a dice balance.`);
             Object.assign(
               patch,
               flagPatch(r.actor, "startingDiceCreation", { present: true, value: { ...knownCreation, session } })

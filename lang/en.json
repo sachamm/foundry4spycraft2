@@ -244,6 +244,7 @@
    "YourTurn": "Your turn",
    "EndTurn": "End turn",
    "EndTurnNotYours": "Not now: it is another combatant's turn.",
+   "CheckDefense": "Check Defense",
    "ActiveEffects": "Active effects"
   },
   "Uses": {

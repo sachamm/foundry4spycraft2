@@ -12,7 +12,7 @@ import { refuse } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";
 import { opponentCriticalControls } from "./gc/npc-card-dice.mjs";
 import { coverFireResponseControls } from "./combat-actions.mjs";
-import { checkIncomingDefense, showDelivery } from "./incoming-defense.mjs";
+import { checkIncomingDefense } from "./incoming-defense.mjs";
 import {
   applyDamage,
   closedDamageTarget,
@@ -71,8 +71,7 @@ export async function reportIncomingDefense(
     // The cover bonus the check counted, which a human shield's Safe Attack can make smaller than the grade's.
     ...(Number.isSafeInteger(plan.cover?.defenseBonus) ? { coverBonus: plan.cover.defenseBonus } : {})
   };
-  // The result window already says where the Defense went, or that with no GC it must be told; a toast is only for
-  // a request that failed some other way.
+  // With no GC connected the figure is announced and posted for the GC to read later.
   if (!globalThis.game?.user?.isGM && !gcAvailable()) {
     plan.cardStatus = loc`Not sent: no GC is connected. Tell the GC: Defense ${plan.total}.`;
     const text = loc`${characterName(target)}: Defense ${plan.total}. No GC is connected; the attack card has not been updated.`;
@@ -84,26 +83,63 @@ export async function reportIncomingDefense(
     });
     return plan;
   }
-  // The result window's delivery line says what came of the request, once the window has drawn if it has not yet.
+  // The card's line beside the button says what came of the request.
   try {
     await askGC("markCard", { messageId: message.id, key: "incomingDefense", value });
-    showDelivery(plan.deliveryId, loc`Sent: the attack card has Defense ${plan.total} for the attacker to resolve.`);
-    plan.cardStatus = loc`Defense ${plan.total} sent to this card.`;
+    plan.cardStatus = loc`Defense ${plan.total} sent to this card${plan.verdict ?? ""}.`;
+    // There is no result window: a notice says it too, for a player whose chat is out of sight.
+    globalThis.ui?.notifications?.info?.(loc`Defense ${plan.total} sent to the attack card${plan.verdict ?? ""}.`);
   } catch (error) {
     plan.cardStatus = loc`Not sent (${error.message}). Tell the GC: Defense ${plan.total}.`;
     plan.cardStatusBad = true;
-    if (!plan.deliveryId)
-      globalThis.ui?.notifications?.warn(
-        loc`Tell the GC: ${characterName(target)}'s Defense is ${plan.total} (${error.message})`
-      );
-    else
-      showDelivery(
-        plan.deliveryId,
-        loc`Not sent (${error.message}). Tell the GC: ${characterName(target)}'s Defense is ${plan.total}.`,
-        true
-      );
+    globalThis.ui?.notifications?.warn(
+      loc`Tell the GC: ${characterName(target)}'s Defense is ${plan.total} (${error.message})`
+    );
   }
   return plan;
+}
+
+/** Outside a fight, how far back an unanswered attack still counts as waiting. */
+const WAITING_DEFENSE_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * Attacks on this character still waiting for its player's Defense check, newest first, for the sheet's standing line
+ * (council NP2-06): the chat notice fades, the line stays until the Defense is sent or the attack is settled.
+ * @returns {{messageId: string, attacker: string, run: Function}[]}
+ */
+export function waitingDefenseChecks(
+  actor,
+  { user = globalThis.game?.user, messages = globalThis.game?.messages } = {}
+) {
+  if (!actor?.uuid || actor.type !== "agent" || !actor.isOwner || user?.isGM) return [];
+  const waiting = [];
+  // Every open attack counts, however much chat came after it: in a running fight, that fight's attacks; outside one,
+  // the last hour's, so an attack the GC settled at the table does not linger across sessions.
+  const combat = globalThis.game?.combat;
+  const fightStart = combat?.started ? Number(combat._stats?.createdTime) || 0 : Date.now() - WAITING_DEFENSE_WINDOW_MS;
+  for (const message of [...(messages ?? [])].reverse()) {
+    const check = message?.flags?.spycraft2;
+    if (check?.checkKind !== "attack" || check.attackContext?.targetActorUuid !== actor.uuid) continue;
+    if (fightStart && (message.timestamp ?? 0) < fightStart) break;
+    // A blind or whispered attack this player cannot see stays secret, as the incoming-attack notice does.
+    const whisper = [...(message.whisper ?? [])];
+    if (message.blind || message.visible === false || (whisper.length && !whisper.includes(user?.id))) continue;
+    if (check.resolved || check.superseded || check.attackResolution) continue;
+    if (check.incomingDefense?.targetUuid === actor.uuid) continue;
+    let control;
+    try {
+      control = targetResponseControls({ message, check, user }).find(c => c.id === "targetCheckDefense");
+    } catch {
+      control = null;
+    }
+    if (!control || control.disabled) continue;
+    waiting.push({
+      messageId: message.id,
+      attacker: message.speaker?.alias || loc`An attacker`,
+      run: control.run
+    });
+  }
+  return waiting;
 }
 
 /** What an attack card already records about the attack, to start the target's Defense check from. */

@@ -1,3 +1,4 @@
+import { Refusal } from "../../error-notices.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
@@ -18,7 +19,7 @@ export const ActorGear = Base =>
       return actorWorkflow("settleFavoredGearSession", this, options);
     }
     async useMasterThief(options = {}) {
-      if (this.type !== "agent" || !this.isOwner) throw new Error(loc`You must own the agent using Master Thief.`);
+      if (this.type !== "agent" || !this.isOwner) throw new Refusal(loc`You must own the agent using Master Thief.`);
       let input = options;
       if (!Object.keys(input).length) {
         const esc = foundry.utils.escapeHTML,
@@ -29,7 +30,7 @@ export const ActorGear = Base =>
         if (!input) return null;
       }
       masterThiefPlan(this.system, CONFIG.SPYCRAFT, input);
-      if (input.secret && !game.user?.isGM) throw new Error(loc`The GC resolves a secret Master Thief result.`);
+      if (input.secret && !game.user?.isGM) throw new Refusal(loc`The GC resolves a secret Master Thief result.`);
       return this.useLimitedAbility(
         "masterThief",
         async () => {
@@ -52,7 +53,7 @@ export const ActorGear = Base =>
     }
 
     async improviseCommonItem(options = {}) {
-      if (this.type !== "agent" || !this.isOwner) throw new Error(loc`You must own the agent improvising an item.`);
+      if (this.type !== "agent" || !this.isOwner) throw new Refusal(loc`You must own the agent improvising an item.`);
       let input = options;
       if (!Object.keys(input).length) {
         input = await actorPrompt("gear.improviseCommonItem", this);
@@ -123,12 +124,13 @@ export const ActorGear = Base =>
     }
 
     async selectMissionCaliberGear(options = {}) {
-      if (this.type !== "agent" || !this.isOwner) throw new Error(loc`You must own the agent to select mission gear.`);
+      if (this.type !== "agent" || !this.isOwner)
+        throw new Refusal(loc`You must own the agent to select mission gear.`);
       let input = options;
       if (!input.itemId) {
         const sources = missionCaliberOptions(this.system, [...this.items]).options,
           esc = foundry.utils.escapeHTML;
-        if (!sources.length) throw new Error(loc`No reviewed mission-Caliber ability is available.`);
+        if (!sources.length) throw new Refusal(loc`No reviewed mission-Caliber ability is available.`);
         input = await actorPrompt("gear.selectMissionCaliberGear", this, { sources, input, esc });
         if (!input) return null;
       }
@@ -149,7 +151,7 @@ export const ActorGear = Base =>
 
     async selectBigStickGear(options = {}) {
       if (this.type !== "agent" || !this.isOwner)
-        throw new Error(loc`You must own the agent to select Big Stick gear.`);
+        throw new Refusal(loc`You must own the agent to select Big Stick gear.`);
       let input = options;
       if (!input.itemId) {
         const esc = foundry.utils.escapeHTML;
@@ -173,7 +175,7 @@ export const ActorGear = Base =>
 
     async selectArmorUseGear(options = {}) {
       if (this.type !== "agent" || !this.isOwner)
-        throw new Error(loc`You must own the agent to select Armor Use gear.`);
+        throw new Refusal(loc`You must own the agent to select Armor Use gear.`);
       let input = options;
       if (!input.itemId) {
         const esc = foundry.utils.escapeHTML;
@@ -209,10 +211,10 @@ export const ActorGear = Base =>
       const perform = async payment => {
         const fresh = plan();
         if (JSON.stringify(fresh) !== JSON.stringify(first))
-          throw new Error(loc`The improvised search source changed before payment completed.`);
+          throw new Refusal(loc`The improvised search source changed before payment completed.`);
         const waiverReceipt = fresh.useMastery ? structuredClone(this.system.resourceUses?.[fresh.waiverId]) : null;
         if (fresh.useMastery && (waiverReceipt?.epoch !== fresh.combatId || waiverReceipt?.used !== 1))
-          throw new Error(loc`The Mastery combat allowance changed before this search.`);
+          throw new Refusal(loc`The Mastery combat allowance changed before this search.`);
         const snapshot = { ...fresh, waiverReceipt };
         return this.rollCheck(
           "1d20 + @total",
@@ -232,7 +234,7 @@ export const ActorGear = Base =>
                 (fresh.useMastery &&
                   JSON.stringify(this.system.resourceUses?.[fresh.waiverId]) !== JSON.stringify(waiverReceipt))
               )
-                throw new Error(
+                throw new Refusal(
                   loc`The improvised search source or combat allowance changed before the check was posted.`
                 );
             }

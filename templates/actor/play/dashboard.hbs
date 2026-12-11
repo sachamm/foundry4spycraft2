@@ -10,6 +10,7 @@
       {{#if readiedLine}}<p class="hint readied-line" role="status">{{readiedLine}}</p>{{/if}}
       {{#if moveLine}}<p class="hint move-line">{{moveLine}}</p>{{/if}}
       {{#if outsideFightLine}}<p class="hint outside-fight-line" role="status">{{outsideFightLine}}</p>{{/if}}
+      {{#each waitingDefenses}}<p class="waiting-defense-line" role="status">{{line}} <button type="button" class="sc2-action" data-action="checkWaitingDefense" data-message-id="{{messageId}}">{{localize "SPYCRAFT.Play.CheckDefense"}}</button></p>{{/each}}
       <p
         class="tool-actions">{{#unless turnUnable}}{{#with turnAttack}}<button type="button"
         class="sc2-action"

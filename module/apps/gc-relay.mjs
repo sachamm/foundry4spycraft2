@@ -24,6 +24,7 @@ import { validBlastExposureReview } from "../rules/blast-exposure.mjs";
 import { markDamageApplicationStart } from "../documents/actor/damage-hits.mjs";
 import { appliedDamageEntries, validReport, withoutLegacyDamageMark } from "../rules/damage-application.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
+import { characterName } from "../rules/token-numbers.mjs";
 
 export const RELAY_QUERY = "spycraft2.relay";
 const actions = new Map();
@@ -46,7 +47,8 @@ const autoApprove = () => {
 
 /** The GC's side: check the request, ask if needed, do it. Always answers with { value } or { error }. */
 export async function handleRelay({ action, data, userId } = {}, { user: sender } = {}) {
-  let card = null;
+  let card = null,
+    marked = null;
   try {
     const handler = actions.get(action),
       user = sender?.id ? game.users.get(sender.id) : null;
@@ -60,6 +62,12 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
     const question = handler.describe ? await handler.describe(data ?? {}, user) : null;
     const concerns = handler.concerns ? ((await handler.concerns(data ?? {}, user)) ?? []).filter(Boolean) : [];
     if (question && (handler.alwaysAsk || !autoApprove() || concerns.length)) {
+      // A request that shows on its source card while it waits (style guide 8.5): marked there now, so a reload of
+      // the asker's client still shows it, and cleared once it is answered whichever way.
+      if (handler.pending) {
+        await handler.pending(data ?? {}, user);
+        marked = handler;
+      }
       const asked = await askInChat(
         [question, ...concerns.map(concern => `<span class="bad">${esc(concern)}</span>`)].join("<br>"),
         user,
@@ -103,6 +111,13 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
     const reason = error?.message || loc`The request failed on the GC's client.`;
     if (card) await recordAnswer(card, loc`Allowed, but it failed: ${reason}`);
     return { error: reason, state: error.relayState ?? "failed" };
+  } finally {
+    if (marked?.settled)
+      try {
+        await marked.settled(data ?? {});
+      } catch (error) {
+        console.warn("Field Agent's Handbook | Could not clear a request's waiting mark", error);
+      }
   }
 }
 
@@ -454,6 +469,15 @@ registerRelay("markCard", {
     await message.update(markUpdate(message, key, value, entryId));
     if (key === "incomingDefense" && check.defenseResponsePending?.targetUuid === value.targetUuid)
       await message.update({ "flags.spycraft2.defenseResponsePending.state": "complete" });
+    // A player's Defense coming back is announced, not only shown on the card's button (council XG2-05).
+    if (key === "incomingDefense" && !user.isGM) {
+      const who = damaged ? characterName(damaged) : loc`The target`;
+      globalThis.ui?.notifications?.info?.(
+        actor?.type === "npc"
+          ? loc`${who} checked Defense ${value.total}. Resolve the attack on its card (Alt+Enter).`
+          : loc`${who} checked Defense ${value.total}. It is on the attack card for its attacker to resolve.`
+      );
+    }
     return true;
   }
 });

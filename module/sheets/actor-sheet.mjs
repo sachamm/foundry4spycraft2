@@ -18,7 +18,7 @@ import { canApprove, approvalHistory } from "../approvals.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
-import { refuse, refuseStep } from "../error-notices.mjs";
+import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
@@ -226,6 +226,7 @@ import {
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
 import { endTurnState, outsideFightLine, primaryAttackId } from "../apps/fight-presence.mjs";
+import { waitingDefenseChecks } from "../apps/target-response.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
@@ -993,6 +994,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ),
       reviewCriticalInjury(event, target) {
         return this.actor.reviewCriticalInjury(target.dataset.injury);
+      },
+      // The same Check Defense as the attack card's, pressed from the sheet's standing line.
+      checkWaitingDefense(event, target) {
+        const waiting = waitingDefenseChecks(this.actor).find(entry => entry.messageId === target.dataset.messageId);
+        if (!waiting) return refuse(loc`That attack no longer waits for a Defense check.`);
+        return waiting.run();
       },
       recordInjurySurgery(event, target) {
         return recordInjurySurgery(this.actor, target.dataset.injury);
@@ -2587,6 +2594,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       context.endTurnTip = tip ? `${tip}. ${unused}` : unused;
     }
     context.outsideFightLine = outsideFightLine(actor);
+    // An attack still waiting for this character's Defense stays in view here until it is answered (council NP2-06).
+    context.waitingDefenses = waitingDefenseChecks(actor).map(({ messageId, attacker }) => ({
+      messageId,
+      line: loc`${attacker} is attacking you.`
+    }));
     // The point-buy scale, for the Cost header's tooltip: costs do not rise evenly, so the whole scale is shown.
     context.abilityCostScale = (cfg.tables?.abilityScores ?? [])
       .filter(row => Number.isFinite(row.cost) && row.score >= 8)
@@ -2914,7 +2926,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const careerPlan = this._pendingCareerForm;
     this._pendingCareerForm = null;
     if (Object.hasOwn(submitData, "system.progression") && !careerPlan)
-      throw new Error(loc`Use the career form controls to edit progression.`);
+      throw new Refusal(loc`Use the career form controls to edit progression.`);
     // Submit data arrives nested (system.progression), not as a flat key; clear both shapes, so an unedited career
     // never writes back the copy captured when the form was drawn.
     if (careerPlan && !careerPlan.edits.length) {
@@ -2963,7 +2975,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     const save = async () => {
       if (careerPlan?.edits.length) {
-        if (this.actor.isOwner !== true) throw new Error(loc`You must own the character before editing its career.`);
+        if (this.actor.isOwner !== true) throw new Refusal(loc`You must own the character before editing its career.`);
         mergeCareerForm(this.actor.system.progression, careerPlan);
       }
       if (itemUpdates.length) await this.actor.updateEmbeddedDocuments("Item", itemUpdates);

@@ -22,30 +22,6 @@ import { countNoun, loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { formDialog, raw, formValues, fieldsMarkup, optionsMarkup } from "./dialog-kit.mjs";
 
-/** What came of each result window's Defense delivery, kept until the window has drawn its line. */
-const deliveries = new Map();
-
-/**
- * Say in the result window what came of its Defense delivery. The window may still be drawing: the outcome is kept
- * and shown when it renders.
- * @param {string} id      the result window's delivery id (plan.deliveryId)
- * @param {string} text
- * @param {boolean} [bad]  a failure, shown as one
- */
-export function showDelivery(id, text, bad = false) {
-  if (!id) return false;
-  deliveries.set(id, { text, bad });
-  return paintDelivery(id);
-}
-
-function paintDelivery(id, root = globalThis.document) {
-  const outcome = deliveries.get(id),
-    line = root?.querySelector?.(`.sc2-defense-delivery[data-delivery="${id}"]`);
-  if (!outcome || !line) return false;
-  line.textContent = outcome.text;
-  line.classList.toggle("bad", outcome.bad);
-  return true;
-}
 const rangedSourceFacts = ({ attacker, weapon }) =>
   JSON.stringify({
     feats: attacker.system.activeFeatNames ?? [],
@@ -443,12 +419,8 @@ export async function checkIncomingDefense(actor, known = {}) {
   const afterDefense = afterDefenseBody.trim()
     ? `<details class="sc2-defense-notes"><summary>${loc`If this attack hits: damage reduction and notes`}</summary>${afterDefenseBody}</details>`
     : "";
-  // The result stays on screen to read, but the Defense goes on to the attack card now, not when this is closed. The
-  // line about it says Sending until the GC's client answers, then what happened (reportIncomingDefense).
-  const deliveryId = known.reportsToCard ? foundry.utils.randomID(10) : "";
-  if (deliveryId) plan.deliveryId = deliveryId;
   const calculation = plan.breakdown.map(part => `${part.label} ${signed(part.value)}`).join("; ");
-  const attackVerdict = Number.isFinite(known.attackTotal)
+  const verdictText = Number.isFinite(known.attackTotal)
     ? ` · ${
         known.attackTotal < plan.total - (Number(plan.cover?.defenseBonus) || 0)
           ? loc`attack ${known.attackTotal}: miss`
@@ -457,10 +429,11 @@ export async function checkIncomingDefense(actor, known = {}) {
             : known.attackTotal >= plan.total
               ? loc`attack ${known.attackTotal}: hit`
               : plan.cover?.defenseBonus > 0 && known.attackTotal >= plan.total - plan.cover.defenseBonus
-                ? loc`attack ${known.attackTotal}: hits the cover, not ${esc(characterName(actor))}`
+                ? loc`attack ${known.attackTotal}: hits the cover, not ${characterName(actor)}`
                 : loc`attack ${known.attackTotal}: miss`
       }`
     : "";
+  const attackVerdict = esc(verdictText);
   const coverSummary =
     !plan.cover.defenseBonus &&
     !plan.cover.reflexBonus &&
@@ -488,39 +461,36 @@ export async function checkIncomingDefense(actor, known = {}) {
     },
     raw(afterDefense)
   ]);
-  const shown = foundry.applications.api.DialogV2.input({
-    window: { title: loc`Incoming attack — ${characterName(actor)}` },
-    classes: ["sc2-outcome-dialog"],
-    position: { width: 560 },
-    ok: { label: loc`Close` },
-    rejectClose: false,
-    // An outcome that arrived before the window drew is shown now.
-    render: (_event, dialog) => {
-      if (deliveryId) paintDelivery(deliveryId, dialog?.element ?? globalThis.document);
-    },
-    close: () => deliveryId && deliveries.delete(deliveryId),
-    content: fieldsMarkup([
-      raw(`<input type="hidden" name="actorUuid" value="${esc(actor.uuid ?? "")}" />`),
-      raw(
-        optionsMarkup({
-          intro: participants,
-          fields: [
-            raw(
-              `<p><b data-tooltip="${esc(calculation)}" aria-description="${esc(calculation)}">${loc`Defense ${plan.total}`}</b>${attackVerdict}</p>`
-            ),
-            known.reportsToCard &&
-              raw(
-                `<p class="hint sc2-defense-delivery" role="status" data-delivery="${deliveryId}">${noGC ? loc`No GC is connected, so this Defense cannot reach the attack card. Tell the GC the figure.` : loc`Sending this Defense to the attack card…`}</p>`
-              ),
-            raw(
-              `<details class="sc2-defense-breakdown"><summary>${loc`Defense breakdown and rules`}</summary><p>${esc(calculation)} = ${plan.total}.</p><div class="hint">${breakdownBody}</div></details>`
-            )
-          ]
-        })
-      )
-    ])
-  });
-  Promise.resolve(shown).catch(error => console.error(error));
+  // From an attack card, no result window opens: the figure goes to the card, and its line and a notice say how it
+  // went (council UX2-07, XP1-24, XG3-11). The check screen before it already showed the breakdown.
+  const shown = known.reportsToCard
+    ? null
+    : foundry.applications.api.DialogV2.input({
+        window: { title: loc`Incoming attack — ${characterName(actor)}` },
+        classes: ["sc2-outcome-dialog"],
+        position: { width: 560 },
+        ok: { label: loc`Close` },
+        rejectClose: false,
+        content: fieldsMarkup([
+          raw(`<input type="hidden" name="actorUuid" value="${esc(actor.uuid ?? "")}" />`),
+          raw(
+            optionsMarkup({
+              intro: participants,
+              fields: [
+                raw(
+                  `<p><b data-tooltip="${esc(calculation)}" aria-description="${esc(calculation)}">${loc`Defense ${plan.total}`}</b>${attackVerdict}</p>`
+                ),
+                raw(
+                  `<details class="sc2-defense-breakdown"><summary>${loc`Defense breakdown and rules`}</summary><p>${esc(calculation)} = ${plan.total}.</p><div class="hint">${breakdownBody}</div></details>`
+                )
+              ]
+            })
+          )
+        ])
+      });
+  if (shown) Promise.resolve(shown).catch(error => console.error(error));
+  // The verdict in words, for the card's line and the notice.
+  if (known.reportsToCard && verdictText) plan.verdict = verdictText;
   try {
     if (
       rangedSource &&
@@ -546,8 +516,6 @@ export async function checkIncomingDefense(actor, known = {}) {
     validateGreatSwordDefenseProof(actor.system, plan.greatSword, { ranged: input.ranged === true });
     validateGhostCoverPreview(actor, input, ghostCover);
   } catch (error) {
-    // The result window is already open: its delivery line says the Defense did not go.
-    if (deliveryId) showDelivery(deliveryId, loc`Not sent: ${error.message}`, true);
     return refuse(error.message);
   }
   if (noGC && !known.reportsToCard) announce(loc`${characterName(actor)}: Defense ${plan.total}.`);
