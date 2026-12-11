@@ -2897,6 +2897,15 @@ test("an asked critical miss shows as asked and cannot be sent twice while the G
     setAttribute() {}
   }));
   globalThis.document = { querySelectorAll: () => copies };
+  const redrawn = [];
+  const previousUi = globalThis.ui,
+    previousFoundry = globalThis.foundry;
+  globalThis.ui = { ...previousUi, chat: { updateMessage: () => redrawn.push("log") } };
+  const popout = { message: { id: "error" }, rendered: true, render: () => redrawn.push("popout") };
+  globalThis.foundry = {
+    ...previousFoundry,
+    applications: { ...previousFoundry?.applications, instances: new Map([["p", popout]]) }
+  };
   let answer;
   const sent = [];
   globalThis.game = {
@@ -2928,10 +2937,7 @@ test("an asked critical miss shows as asked and cannot be sent twice while the G
     assert.equal(sent.length, 1);
     answer?.({ ok: true, value: null });
     await first.catch(() => null);
-    assert.ok(
-      copies.every(copy => !copy.disabled),
-      "the copies open again once the GC has answered"
-    );
+    assert.deepEqual(redrawn, ["log", "popout"], "every copy is drawn again, with its action, once the GC answers");
     // The GC's mark on the card keeps it asked after a reload, until it runs out.
     check.opponentCriticalAsk = { userId: "owner", payerUuid: payer.uuid, expiresAt: Date.now() + 60000 };
     const [reloaded] = opponentCriticalControls({ actor: attacker, check, message, user: { id: "owner" } });
@@ -2942,6 +2948,8 @@ test("an asked critical miss shows as asked and cannot be sent twice while the G
     const [lapsed] = opponentCriticalControls({ actor: attacker, check, message, user: { id: "owner" } });
     assert.equal(lapsed.label, "Ask the GC to activate this critical miss");
   } finally {
+    globalThis.ui = previousUi;
+    globalThis.foundry = previousFoundry;
     Object.assign(globalThis, previous);
     void relay;
   }

@@ -547,34 +547,47 @@ const opponentCriticalAsked = check => (check?.opponentCriticalAsk?.expiresAt ??
 const opponentCriticalAsks = new Set();
 const ASKED_MISS = () => loc`Asked the GC: critical miss`;
 
-/** Every copy of the card on screen (the chat log and any pop-out) shows the ask as made, or as open again. */
-function markOpponentCriticalCopies(message, asked, label) {
+/** Every copy of the card on screen (the chat log and any pop-out) shows the ask as made at once. */
+function markOpponentCriticalCopies(message) {
   const copies = globalThis.document?.querySelectorAll?.(
     `[data-message-id="${message.id}"] button[data-roll-key="opponentCritical"]`
   );
   for (const copy of copies ?? []) {
-    copy.disabled = asked;
-    copy.textContent = asked ? ASKED_MISS() : label;
-    if (asked) copy.setAttribute("data-tooltip", loc`The GC is reviewing this critical miss.`);
+    copy.disabled = true;
+    copy.textContent = ASKED_MISS();
+    copy.setAttribute("data-tooltip", loc`The GC is reviewing this critical miss.`);
   }
 }
 
-export async function askOpponentCritical(message, actor, payer, label = "") {
+/**
+ * Draw every copy of the card again, the chat log's and each pop-out's, so a button drawn disabled while the ask was
+ * open comes back with its action rather than merely enabled.
+ */
+function redrawCopies(message) {
+  try {
+    ui.chat?.updateMessage?.(message);
+  } catch {
+    // It is drawn again with the chat.
+  }
+  for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? [])
+    if (app?.message?.id === message.id && app.rendered && app !== ui.chat)
+      try {
+        app.render();
+      } catch {
+        // A pop-out that cannot be drawn again is closed by the user.
+      }
+}
+
+export async function askOpponentCritical(message, actor, payer) {
   if (opponentCriticalAsks.has(message.uuid) || opponentCriticalAsked(message.flags?.spycraft2)) return null;
   opponentCriticalAsks.add(message.uuid);
-  markOpponentCriticalCopies(message, true, label);
+  markOpponentCriticalCopies(message);
   try {
     if (gcAvailable()) ui.notifications?.info?.(loc`Sent to the GC: critical miss on ${characterName(actor)}.`);
     return await askGC("opponentCritical", { messageUuid: message.uuid, payerUuid: payer.uuid });
   } finally {
     opponentCriticalAsks.delete(message.uuid);
-    markOpponentCriticalCopies(message, false, label);
-    // A copy drawn while the ask was open has no live button: the chat log's copy is drawn again.
-    try {
-      ui.chat?.updateMessage?.(message);
-    } catch {
-      // It stays as marked above until the chat is next drawn.
-    }
+    redrawCopies(message);
   }
 }
 
@@ -596,7 +609,7 @@ export function opponentCriticalControls({ actor, check, message, user }) {
         : gcAvailable()
           ? {}
           : { disabled: loc`No GC is connected. Ask again when the GC joins.` }),
-      run: () => askOpponentCritical(message, actor, payer, label)
+      run: () => askOpponentCritical(message, actor, payer)
     }
   ];
 }
