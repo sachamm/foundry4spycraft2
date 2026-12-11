@@ -353,6 +353,32 @@ test("Called Shot coverage follows a known target and preserves manual declarati
   await expect(page.locator("[data-called-shot-armor]")).toBeHidden();
 });
 
+test("in Edit the setup list follows the action dice in the page order too; in Play it scrolls above them (B-506)", async ({
+  page
+}) => {
+  const render = editMode =>
+    createEnvironment().render("systems/spycraft2/templates/actor/agent-rail.hbs", {
+      actor: { name: "Agent" },
+      system: { actionDice: { die: 4, value: 2 }, defense: {}, initiative: {}, vitality: {}, wounds: {} },
+      editable: true,
+      editMode,
+      setupGuide: { next: { text: "Choose a talent", tab: "dossier", order: 1 }, count: 3, steps: [] }
+    });
+  for (const editMode of [true, false]) {
+    await page.setContent(`<form class="spycraft2">${render(editMode)}</form>`);
+    const order = await page.evaluate(() => {
+      const tail = document.querySelector(".rail-tail"),
+        dice = document.querySelector(".rail-block.action-dice");
+      return {
+        afterDice: !!(dice.compareDocumentPosition(tail) & Node.DOCUMENT_POSITION_FOLLOWING),
+        inScroll: !!tail.closest(".rail-scroll")
+      };
+    });
+    expect(order).toEqual({ afterDice: editMode, inScroll: !editMode });
+    await expect(page.locator(".rail-tail")).toHaveCount(1);
+  }
+});
+
 for (const theme of ["light", "dark"])
   test(`condition stamps name their clear action and work by keyboard in ${theme}`, async ({ page }) => {
     const { conditionStamps } = await import("../../module/sheets/agent-ux.mjs");

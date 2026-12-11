@@ -1506,7 +1506,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
   };
 
   static PARTS = {
-    rail: { template: `${TPL}/agent-rail.hbs`, scrollable: ["", ".rail-scroll"] },
+    rail: {
+      template: `${TPL}/agent-rail.hbs`,
+      templates: [`${TPL}/agent-rail-tail.hbs`],
+      scrollable: ["", ".rail-scroll"]
+    },
     track: { template: `${TPL}/agent-track.hbs` },
     tabs: { template: "templates/generic/tab-navigation.hbs" },
     // The Play tab is one part built from partials, so it keeps one scroll position and one pinned-tools row.
