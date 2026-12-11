@@ -187,7 +187,11 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
   // Only a press of Roll (or Enter) is an attempt: the refusal line is also rewritten while other fields are edited.
   let attemptedAt = 0;
   const attempt = event => {
-    if (event.type === "keydown" ? event.key === "Enter" : !!event.target?.closest?.('[data-action="ok"]'))
+    if (
+      event.type === "keydown"
+        ? event.key === "Enter"
+        : !!event.target?.closest?.('.form-footer button[data-action="ok"], .form-footer button[type="submit"]')
+    )
       attemptedAt = Date.now();
   };
   for (const type of ["click", "keydown"]) dialog.element.addEventListener(type, attempt, { capture: true });

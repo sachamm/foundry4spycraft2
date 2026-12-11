@@ -237,6 +237,12 @@ export async function runChatAction(button, run) {
     if (focused && typeof setTimeout === "function") {
       let chosen = false;
       doc.addEventListener?.("pointerdown", () => (chosen = true), { once: true, capture: true });
+      // Scrolling the log by hand is a choice of place too: the keep-in-view looks below never pull it back.
+      for (const type of ["wheel", "touchmove"])
+        doc.addEventListener?.(type, () => (chosen = true), { once: true, capture: true, passive: true });
+      const paging = event => ["PageUp", "PageDown"].includes(event.key) && (chosen = true);
+      doc.addEventListener?.("keydown", paging, { capture: true });
+      setTimeout(() => doc.removeEventListener?.("keydown", paging, { capture: true }), 6000);
       // A card another client redraws (a player's spend the GC carries out) comes back later still.
       for (const wait of [150, 600, 1500]) setTimeout(() => chosen || recover(), wait);
       // The log follows a newer card to its end, which can carry the resting place out of sight: it is brought back
