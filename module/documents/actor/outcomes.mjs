@@ -1503,7 +1503,9 @@ export const ActorOutcomes = Base =>
         request = {
           input: secretBoostInput({ ...input, count }),
           userId: game.user?.id ?? "",
-          at: Date.now()
+          at: Date.now(),
+          // The Shaken surcharge the roller agreed to: a different one when the GC's client makes it costs nothing.
+          shaken: JSON.stringify(shakenRules(this.actionDiceFundingSystem))
         };
       await message.update({ [`flags.spycraft2.secretBoostRequests.${id}`]: request });
       ui.notifications?.info?.(

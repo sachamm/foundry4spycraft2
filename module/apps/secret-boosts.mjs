@@ -9,6 +9,7 @@ import { errorDecisionPending } from "../rules/outcomes.mjs";
 import { secretBoostInput, secretBoostRequests } from "../rules/narration.mjs";
 import { hiddenMissSettled } from "../rules/damage-application.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
+import { shakenRules } from "../rules/shaken.mjs";
 import { loc } from "../i18n.mjs";
 
 // One drain at a time per card: the update that takes a request off fires the hooks again, and a second drain
@@ -79,7 +80,10 @@ async function drain(message, game) {
         roller &&
         !!user &&
         actor?.testUserPermission?.(user, "OWNER") === true &&
-        poolsOwnedBy(actor, request.input);
+        poolsOwnedBy(actor, request.input) &&
+        // The surcharge is the one the roller saw (Safe to click): a Shaken grade changed since then spends nothing.
+        typeof request.shaken === "string" &&
+        JSON.stringify(shakenRules(actor.actionDiceFundingSystem)) === request.shaken;
     let result = null,
       failed = false;
     try {

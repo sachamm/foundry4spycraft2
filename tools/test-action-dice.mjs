@@ -552,10 +552,14 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     // (owning the character), and only the dialog's own choices.
     game.user = gc;
     const before = actor.system.actionDice.value;
+    const { shakenRules } = await import("../module/rules/shaken.mjs");
+    const shaken = JSON.stringify(shakenRules(actor.actionDiceFundingSystem));
     const crafted = (patch, request) => {
       const card = message();
       Object.assign(card, { blind: true, id: "crafted", author: { id: "player" }, update: msg.update }, patch);
-      card.flags.spycraft2.secretBoostRequests = { r: { input: { count: 1 }, userId: "player", at: 1, ...request } };
+      card.flags.spycraft2.secretBoostRequests = {
+        r: { input: { count: 1 }, userId: "player", at: 1, shaken, ...request }
+      };
       return card;
     };
     for (const card of [
@@ -565,7 +569,10 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       // A pool is looked up on the card's own character only: one it does not have funds nothing.
       crafted({}, { input: { count: 1, bonusPoolId: "teammates-pool" } }),
       crafted({}, { input: { count: 1, surchargeBonusPoolId: "teammates-pool" } }),
-      crafted({}, { input: { count: 1, "surchargePart__pool_teammates-pool": 1 } })
+      crafted({}, { input: { count: 1, "surchargePart__pool_teammates-pool": 1 } }),
+      // A Shaken surcharge other than the one the roller saw is never paid silently.
+      crafted({}, { shaken: JSON.stringify({ ...JSON.parse(shaken), surcharge: 1 }) }),
+      crafted({}, { shaken: undefined })
     ]) {
       assert.equal(await applySecretBoosts(card), 0);
       assert.deepEqual(card.flags.spycraft2.secretBoostRequests, {});
@@ -589,8 +596,8 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     // Several requests are made once each, even though each one taken off the card fires the update hooks again.
     const queued = crafted({});
     queued.flags.spycraft2.secretBoostRequests = {
-      a: { input: { count: 1 }, userId: "player", at: 1 },
-      b: { input: { count: 1 }, userId: "player", at: 2 }
+      a: { input: { count: 1 }, userId: "player", at: 1, shaken },
+      b: { input: { count: 1 }, userId: "player", at: 2, shaken }
     };
     const plain = queued.update;
     queued.update = async function (data) {
