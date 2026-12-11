@@ -50,7 +50,7 @@ test("the rounds chosen become a tracker duration the clock lifts; anything else
 
 test("the Console's condition tags name each condition, its rounds left and how to remove it", () => {
   const tags = conditionTags({
-    statuses: new Set(["stunned", "prone"]),
+    statuses: new Set(["stunned", "prone", "dead"]),
     effects: [{ statuses: new Set(["stunned"]), duration: { value: 2, label: "2 rounds" } }]
   });
   assert.deepEqual(tags, [

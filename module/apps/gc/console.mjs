@@ -436,7 +436,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
           id = target.dataset.condition,
           actor = acting?.actor;
         if (!actor || !id || !actor.statuses?.has(id)) return null;
-        const name = target.textContent.split(" · ")[0].trim() || id;
+        const name = target.dataset.name || id;
         return withUndo([actor], loc`Remove ${name}: ${combatantName(acting)}`, () =>
           setConditionStatus(actor, id, false, { label: name })
         );
