@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "foundryMode": "fake",
+  "nodeMajor": 26,
+  "v8Major": "14.6",
+  "headroomPct": 10,
+  "updatedAt": "2026-12-11T06:40:46.755Z",
+  "cases": {
+    "engine/agent-l1": {"checksum":"{\"level\":1,\"bab\":1,\"defense\":14,\"fort\":2,\"ref\":4,\"will\":2,\"vitality\":13,\"wounds\":12,\"feats\":4,\"drained\":null}","kbPerOp":9436.66,"maxKbPerOp":10412.33,"counters":{"computeAgentCalls":{"min":6,"max":6},"passes":{"min":2,"max":2},"subCalls":{"min":4,"max":4}}},
+    "engine/agent-l10": {"checksum":"{\"level\":10,\"bab\":9,\"defense\":19,\"fort\":10,\"ref\":7,\"will\":8,\"vitality\":86,\"wounds\":14,\"feats\":15,\"drained\":null}","kbPerOp":51590.69,"maxKbPerOp":56781.76,"counters":{"computeAgentCalls":{"min":12,"max":12},"passes":{"min":3,"max":3},"subCalls":{"min":9,"max":9}}},
+    "engine/agent-l20-stress": {"checksum":"{\"level\":19,\"bab\":15,\"defense\":29,\"fort\":14,\"ref\":15,\"will\":11,\"vitality\":158,\"wounds\":15,\"feats\":27,\"drained\":19}","kbPerOp":645435.46,"maxKbPerOp":710011.01,"counters":{"computeAgentCalls":{"min":101,"max":101},"passes":{"min":5,"max":5},"subCalls":{"min":96,"max":96}}},
+    "sheets/agent-prepare-context-l20": {"checksum":"{\"weapons\":20,\"feats\":41,\"skills\":30,\"enrichCalls\":106,\"enrichBytes\":11627}","kbPerOp":5869.33,"maxKbPerOp":6488.26,"counters":{"enrichCalls":{"min":106,"max":106},"enrichBytes":{"min":11627,"max":11627}}},
+    "sheets/npc-prepare-context-special": {"checksum":"{\"weapons\":2,\"abilities\":6,\"enrichCalls\":1,\"enrichBytes\":88}","kbPerOp":630.64,"maxKbPerOp":725.7,"counters":{"enrichCalls":{"min":1,"max":1},"enrichBytes":{"min":88,"max":88}}},
+    "cascades/combat-turn-advance": {"checksum":"b6991dfa0bbe2117329de6de","counters":{"computeAgent":{"min":100,"max":200},"prepareData":{"min":4,"max":8},"actorReset":{"min":4,"max":8},"sheetRender":{"min":2,"max":4},"gcConsoleRender":{"min":1,"max":3},"chatUpdateMessage":{"min":0,"max":0}}},
+    "cascades/document-mutations": {"checksum":"0c87471b6d7e2a799ef56b4e","counters":{"computeAgent":{"min":40,"max":120},"prepareData":{"min":4,"max":12},"actorReset":{"min":1,"max":4},"sheetRender":{"min":1,"max":3},"embeddedLockCreates":{"min":1,"max":4},"embeddedLockDeletes":{"min":1,"max":4},"refreshCurrentFeatAcquisitions":{"min":4,"max":12}}},
+    "cascades/transactions-lock-items": {"checksum":"15814d64099303b6bba24a49","counters":{"computeAgent":{"min":100,"max":250},"embeddedLockCreates":{"min":1,"max":1},"embeddedLockDeletes":{"min":1,"max":1},"actorUpdate":{"min":1,"max":2},"prepareData":{"min":2,"max":4},"refreshCurrentFeatAcquisitions":{"min":1,"max":4}}},
+    "cascades/transactions-lock-gm": {"checksum":"29e113a371d5a4c02d72bf82","counters":{"computeAgent":{"min":0,"max":0},"embeddedLockCreates":{"min":0,"max":0},"embeddedLockDeletes":{"min":0,"max":0},"actorUpdate":{"min":1,"max":2},"prepareData":{"min":0,"max":1},"refreshCurrentFeatAcquisitions":{"min":0,"max":0}}},
+    "cascades/setting-gc-action-dice": {"checksum":"44cc5ab6953829302f6116c1","counters":{"sheetRender":{"min":2,"max":4},"chatUpdateMessage":{"min":200,"max":200},"gcConsoleRender":{"min":1,"max":2}}},
+    "cascades/setting-usage-periods": {"checksum":"2cacf61fa60b30461aecbb71","counters":{"computeAgent":{"min":100,"max":200},"actorReset":{"min":20,"max":24},"prepareData":{"min":20,"max":24},"sheetRender":{"min":2,"max":4},"gcConsoleRender":{"min":1,"max":2}}},
+    "cascades/setting-gc-state-reset": {"checksum":"dc2532f5f142c4492fac037c","counters":{"computeAgent":{"min":300,"max":500},"actorReset":{"min":60,"max":72},"prepareData":{"min":60,"max":72},"sheetRender":{"min":6,"max":12},"gcConsoleRender":{"min":3,"max":6}}}
+  }
+}
