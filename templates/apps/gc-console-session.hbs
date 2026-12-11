@@ -10,3 +10,18 @@
     <button type="button" data-action="requestCheck" data-tooltip="{{localize 'SPYCRAFT.Console.RequestCheckHint'}}">{{localize "SPYCRAFT.Console.RequestCheck"}}</button>
     <button type="button" data-action="directedCheck">{{localize "SPYCRAFT.Console.DirectedCheck"}}</button>
   </p>
+{{!-- Rolls the GC has not narrated yet, newest first, so none is forgotten in a busy chat log. Each name brings its card
+     into view; the one button narrates the rolls their players have marked done and that ask nothing more. --}}
+{{#if openRolls.rows.length}}
+<section class="gc-open-rolls" aria-label="{{localize 'SPYCRAFT.Console.OpenRolls'}}">
+  <h3>{{localize "SPYCRAFT.Console.OpenRolls"}} <span class="gc-note">{{openRolls.rows.length}}</span></h3>
+  <ul class="gc-rows">{{#each openRolls.rows}}
+    <li class="gc-row"><button type="button" class="gc-row-text gc-open-roll" data-action="showOpenRoll" data-message-id="{{id}}"
+      data-tooltip="{{localize 'SPYCRAFT.Console.ShowRollHint'}}">{{name}}: {{what}}</button><span class="gc-row-tags">{{#if blind}}<span
+      class="gc-tag-muted">{{localize "SPYCRAFT.Console.RollSecret"}}</span>{{/if}}{{#if waiting}} <span
+      class="gc-tag-warn">{{localize "SPYCRAFT.Console.RollSpendWaiting"}}</span>{{/if}}{{#if happy}} <span>{{localize "SPYCRAFT.Console.RollDone"}}</span>{{/if}}</span></li>{{/each}}
+  </ul>
+  {{#if openRolls.ready}}<p class="controls"><button type="button" data-action="narrateDoneRolls"
+    data-tooltip="{{localize 'SPYCRAFT.Console.NarrateDoneHint'}}">{{localize "SPYCRAFT.Console.NarrateDone" count=openRolls.ready}}</button></p>{{/if}}
+</section>
+{{/if}}
