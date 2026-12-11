@@ -352,3 +352,69 @@ export function missionXPPlan(
 
 // Recorded on the posted check as the roll was given them.
 rollPipeline.register({ id: "actionDiceRecord", order: 9605, record: ["hailMary"] });
+
+/**
+ * A standing order on a skill check (the roll dialog's "spend up to N if needed"): once the GC knows the DC, the
+ * roller's action dice are spent one at a time until the total reaches it, the order runs out, or the gap is too wide
+ * for the dice left to close. Nothing is spent when the roll is made, so the order never holds anyone up.
+ */
+export const spendOrderLimit = check => {
+  const n = Math.floor(Number(check?.spendUpTo) || 0);
+  return n > 0 ? n : 0;
+};
+
+/** The order is still to be applied: set on an open roll, and neither applied nor taken back. */
+export const spendOrderOpen = check =>
+  spendOrderLimit(check) > 0 && !check.spendOrderState && !check.resolved && !check.superseded;
+
+/**
+ * The next step of an order against `dc`: "spend" one more die, or "stop" with why. The order stops when the total
+ * reaches the DC, when it is used up, or when even every die left showing twice its size would fall short.
+ */
+export function spendOrderStep({ total, dc, spent, limit, die }) {
+  if (!Number.isFinite(total) || !Number.isFinite(dc)) return { step: "stop", reason: "unknown" };
+  if (total >= dc) return { step: "stop", reason: "reached" };
+  const left = limit - spent;
+  if (left <= 0) return { step: "stop", reason: "used" };
+  if (dc - total > left * 2 * Math.max(1, Number(die) || 1)) return { step: "stop", reason: "out of reach" };
+  return { step: "spend" };
+}
+
+/** The last order this character gave, as the dialog's starting value: each character keeps its own habit. */
+export function lastSpendOrder(actor, messages = globalThis.game?.messages ?? []) {
+  const list = Array.isArray(messages?.contents) ? messages.contents : [...messages];
+  for (let index = list.length - 1, seen = 0; index >= 0 && seen < 200; index--, seen++) {
+    const check = list[index]?.flags?.spycraft2;
+    if (check?.actorUuid === actor?.uuid && check.checkKind === "skill" && check.spendUpTo !== undefined)
+      return spendOrderLimit(check);
+  }
+  return 0;
+}
+
+// The order's field on the skill dialog, for an agent with action dice to spend.
+export const spendOrderContent = ({ actor }, messages) => {
+  const dice = Number(actor?.system?.actionDice?.value) || 0;
+  if (actor?.type !== "agent" || dice <= 0) return [];
+  const start = Math.min(dice, lastSpendOrder(actor, messages));
+  return [
+    {
+      at: 975,
+      html: `<label>${loc`Spend up to`} <input type="number" name="spendUpTo" min="0" max="${dice}" step="1" value="${start}" /> ${loc`action dice if needed`}</label><p class="hint sc2-option-hint">${loc`Spent one at a time once the GC sets the DC, only until the total reaches it.`}</p>`
+    }
+  ];
+};
+rollPipeline.register({
+  id: "spendOrderContent:skill",
+  dialogs: ["skill"],
+  order: 9606,
+  dialog: ctx => spendOrderContent(ctx),
+  // Only an order that was given is read: a roll made without the field keeps its options object as it is.
+  read: ({ actor, entered }, input) => {
+    const given = (entered ?? input)?.spendUpTo;
+    if (given === undefined || given === null || given === "") return null;
+    const dice = Number(actor?.system?.actionDice?.value) || 0;
+    const spendUpTo = Math.max(0, Math.min(Math.floor(Number(given) || 0), dice));
+    return spendUpTo === given ? null : { spendUpTo };
+  }
+});
+rollPipeline.register({ id: "spendOrderRecord", kinds: ["skill"], order: 9607, record: ["spendUpTo"] });

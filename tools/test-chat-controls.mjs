@@ -1356,3 +1356,85 @@ test("a secret roll's roller can spend action dice on it and mark it done, and s
   assert.equal(other.children.length, 0);
   assert.equal(other.content, undefined);
 });
+
+test("a spend-up-to order waits on the card until the GC applies it against the DC, one die at a time", async () => {
+  const { spendOrderStep, lastSpendOrder, spendOrderContent } = await import("../module/rules/action-dice.mjs");
+  const { applySpendOrder, withdrawSpendOrder } = await import("../module/apps/spend-order.mjs");
+  const { narrateReady, happyMark } = await import("../module/rules/narration.mjs");
+  // The step: spend while the DC is out of the total's reach but within what the dice left could add.
+  assert.deepEqual(spendOrderStep({ total: 15, dc: 15, spent: 0, limit: 2, die: 4 }), {
+    step: "stop",
+    reason: "reached"
+  });
+  assert.deepEqual(spendOrderStep({ total: 12, dc: 15, spent: 0, limit: 2, die: 4 }), { step: "spend" });
+  assert.deepEqual(spendOrderStep({ total: 12, dc: 15, spent: 2, limit: 2, die: 4 }), { step: "stop", reason: "used" });
+  assert.deepEqual(spendOrderStep({ total: 5, dc: 15, spent: 0, limit: 1, die: 4 }), {
+    step: "stop",
+    reason: "out of reach"
+  });
+  // Each character starts from the last order it gave.
+  const posted = [
+    { flags: { spycraft2: { actorUuid: "Actor.a", checkKind: "skill", spendUpTo: 2 } } },
+    { flags: { spycraft2: { actorUuid: "Actor.b", checkKind: "skill", spendUpTo: 3 } } }
+  ];
+  assert.equal(lastSpendOrder({ uuid: "Actor.a" }, posted), 2);
+  assert.equal(lastSpendOrder({ uuid: "Actor.c" }, posted), 0);
+  // The skill dialog offers the field to an agent with dice, starting from that habit and capped at the dice held.
+  const [piece] = spendOrderContent(
+    { actor: { type: "agent", uuid: "Actor.a", system: { actionDice: { value: 3 } } } },
+    posted
+  );
+  assert.match(piece.html, /name="spendUpTo" min="0" max="3" step="1" value="2"/);
+  assert.deepEqual(spendOrderContent({ actor: { type: "npc", system: { actionDice: { value: 3 } } } }, posted), []);
+  assert.deepEqual(
+    rollPipeline.read({ dialog: "skill", actor: { system: { actionDice: { value: 3 } } } }, { spendUpTo: "9" })
+      .spendUpTo,
+    3
+  );
+  const untouched = { check: "x" };
+  assert.equal(rollPipeline.read({ dialog: "skill", actor: { system: {} } }, untouched), untouched);
+
+  const prior = { user: game.user, ui: globalThis.ui };
+  const notes = [];
+  globalThis.ui = { notifications: { info: text => notes.push(text), warn: text => notes.push(text) } };
+  try {
+    const card = message({ effectiveTotal: 10, spendUpTo: 3 });
+    card.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) card.flags.spycraft2[path.split(".").at(-1)] = value;
+    };
+    const rolled = [3, 4, 4];
+    actor = makeActor({
+      system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
+      async boostCheck(msg, options) {
+        this.calls.push(["boostCheck", options]);
+        msg.flags.spycraft2.effectiveTotal += rolled.shift();
+        return { ok: true };
+      }
+    });
+    // The roller sees their order and can take it back; the GC is offered to apply it.
+    game.user = { id: "player", isGM: false };
+    assert.ok(labels(card).includes("card:Take back spend order"));
+    game.user = { id: "gc", isGM: true };
+    assert.ok(labels(card).includes("card:Apply spend order (up to 3 dice)…"));
+    // Marked done, the card still waits for the order.
+    card.flags.spycraft2.happy = happyMark(card.flags.spycraft2);
+    assert.equal(narrateReady({ ...card.flags.spycraft2, checkMethod: "roll" }, actor), false);
+    // Against DC 16: 10 + 3 = 13, + 4 = 17, and it stops there with a die left.
+    const result = await applySpendOrder(card, actor, { dc: 16 });
+    assert.deepEqual(result, { spent: 2, reason: "reached" });
+    assert.equal(actor.calls.filter(([name]) => name === "boostCheck").length, 2);
+    assert.equal(card.flags.spycraft2.spendOrderState.spent, 2);
+    assert.ok(!labels(card).some(label => /spend order/i.test(label)), "applied once");
+    // A player cannot apply one, and takes back only an order still waiting.
+    game.user = { id: "player", isGM: false };
+    const other = message({ effectiveTotal: 10, spendUpTo: 2 });
+    other.update = async patch => Object.assign(other.flags.spycraft2, { spendOrderState: Object.values(patch)[0] });
+    assert.equal(await applySpendOrder(other, actor, { dc: 12 }), false);
+    assert.equal(await withdrawSpendOrder(other), true);
+    assert.equal(other.flags.spycraft2.spendOrderState.cancelled, true);
+    assert.equal(await withdrawSpendOrder(other), false);
+  } finally {
+    game.user = prior.user;
+    globalThis.ui = prior.ui;
+  }
+});
