@@ -291,8 +291,8 @@ test("a dialog's gear answer and focus stand for a quick roll; a quick roll refu
     asked.length = 0;
     assert.ok(await a.rollSkill("drive", null, { quick: true }));
     assert.equal(asked.length, 0, "the remembered gear answer lets the quick roll through");
-    // On another scene the gear answer is asked again.
-    game.scenes = { viewed: { id: "elsewhere" } };
+    // In the next play scene (the GC's Next scene, the same map) the gear answer is asked again.
+    a.system.usagePeriods.scene = "elsewhere";
     assert.equal(await a.rollSkill("drive", null, { quick: true }), null);
     assert.equal(asked.length, 1, "a gear answer from another scene is not reused");
     // A quick roll refused for anything but a missing answer stays a refusal: no dialog.
@@ -301,7 +301,7 @@ test("a dialog's gear answer and focus stand for a quick roll; a quick roll refu
     rememberChoices(choiceKey("skill", b, "drive"), {
       check: "maneuver",
       gearStatus: "missing",
-      gearScene: "elsewhere"
+      gearScene: "s"
     });
     assert.ok(!(await b.rollSkill("drive", null, { quick: true })));
     assert.equal(asked.length, 0);
@@ -310,6 +310,5 @@ test("a dialog's gear answer and focus stand for a quick roll; a quick roll refu
   } finally {
     dialogApi.input = input;
     delete globalThis.document;
-    delete game.scenes;
   }
 });

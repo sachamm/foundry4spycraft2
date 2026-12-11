@@ -221,8 +221,9 @@ export const ActorSkillRolls = Base =>
       let input = options;
       let askedHere = false;
       const memoryKey = actorWorkflow("choiceKey", "skill", this, key);
-      // A remembered gear answer holds for the scene it was given in only: gear on hand changes with the scene.
-      const sceneId = globalThis.game?.scenes?.viewed?.id ?? "";
+      // A remembered gear answer holds for the scene it was given in only: gear on hand changes with the scene. The
+      // play scene counts (the GC's Next scene), not the map on view.
+      const sceneId = String(this.system.usagePeriods?.scene ?? globalThis.game?.scenes?.viewed?.id ?? "");
       const kept = actorWorkflow("rememberedChoices", memoryKey);
       if (kept?.gearStatus && (kept.gearScene ?? "") !== sceneId) {
         const { gearStatus: _stale, gearScene: _scene, ...rest } = kept;
