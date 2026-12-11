@@ -704,3 +704,70 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     delete globalThis.ChatMessage.create;
   }
 });
+
+test("open skill checks close by themselves when the character rolls again or their turn ends, and can be reopened", async () => {
+  const { closeOpenRolls, turnEnded } = await import("../module/apps/auto-close.mjs");
+  const { postedKeys } = await import("../module/rules/narration.mjs");
+  const actor = new SpycraftActor();
+  const card = (id, patch = {}) => {
+    // A total under the cap: no Triumph to confirm.
+    const msg = message({ checkKind: "skill", rawTotal: 25, ...patch });
+    msg.id = id;
+    msg.uuid = `ChatMessage.${id}`;
+    msg.flags.spycraft2.postedKeys = postedKeys(msg.flags.spycraft2);
+    msg.update = async function (data) {
+      for (const [path, value] of Object.entries(data)) {
+        if (path === "flavor") this.flavor = value;
+        else this.flags.spycraft2[path.replace("flags.spycraft2.", "")] = value;
+      }
+      return this;
+    };
+    return msg;
+  };
+  const plain = card("plain"),
+    ordered = card("ordered", { spendUpTo: 2 }),
+    asked = card("asked", { secretBoostRequests: { a: { input: { count: 1 }, userId: "player" } } }),
+    other = card("other", { actorUuid: "Actor.other" }),
+    fresh = card("fresh");
+  const prior = { user: game.user, users: game.users, messages: game.messages, from: globalThis.fromUuidSync };
+  const gc = { id: "gc", isGM: true };
+  globalThis.fromUuidSync = () => actor;
+  game.messages = [plain, ordered, asked, other, fresh];
+  try {
+    // Only the lead GC's client closes anything.
+    game.user = { id: "player", isGM: false };
+    game.users = { activeGM: gc };
+    assert.equal(await closeOpenRolls({ actorUuid: "Actor.test", except: fresh, reason: "newRoll" }), 0);
+    game.user = gc;
+    assert.equal(await closeOpenRolls({ actorUuid: "Actor.test", except: fresh, reason: "newRoll" }), 1);
+    // The card that asks nothing is narrated, unmarked by its roller, and says why it closed.
+    assert.equal(plain.flags.spycraft2.resolved, true);
+    assert.equal(plain.flags.spycraft2.narrated, true);
+    assert.equal(plain.flags.spycraft2.closedBy, "newRoll");
+    // A waiting order or spend, another character's card and the new roll itself stay open.
+    for (const open of [ordered, asked, other, fresh]) assert.notEqual(open.flags.spycraft2.resolved, true);
+    // The GC can open it again, and the reason goes with it.
+    assert.equal(await actor.reopenCheck(plain), true);
+    assert.equal(plain.flags.spycraft2.resolved, false);
+    assert.equal(plain.flags.spycraft2.closedBy, null);
+    // The end of the character's turn closes the rest that ask nothing.
+    assert.equal(await closeOpenRolls({ actorUuid: "Actor.test", reason: "turn" }), 2);
+    assert.equal(fresh.flags.spycraft2.closedBy, "turn");
+    // Whose turn ended: the combatant before the update, and nobody when the turn did not move.
+    const combat = {
+      started: true,
+      combatant: { id: "b" },
+      previous: { combatantId: "a" },
+      combatants: new Map([["a", { actor: { uuid: "Actor.test" } }]])
+    };
+    assert.equal(turnEnded(combat, { turn: 1 }), "Actor.test");
+    assert.equal(turnEnded(combat, { turn: 1 }, { spycraft2TurnFrom: "b" }), null);
+    assert.equal(turnEnded(combat, { active: true }), null);
+    assert.equal(turnEnded({ ...combat, started: false }, { turn: 1 }), null);
+  } finally {
+    game.user = prior.user;
+    game.users = prior.users;
+    game.messages = prior.messages;
+    globalThis.fromUuidSync = prior.from;
+  }
+});

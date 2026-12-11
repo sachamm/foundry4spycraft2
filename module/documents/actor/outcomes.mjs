@@ -1577,6 +1577,7 @@ export const ActorOutcomes = Base =>
             "flags.spycraft2.resolved": false,
             "flags.spycraft2.narrated": false,
             "flags.spycraft2.happy": null,
+            "flags.spycraft2.closedBy": null,
             flavor: checkFlavor({ ...current, resolved: false })
           });
           return true;
