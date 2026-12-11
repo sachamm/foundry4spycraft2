@@ -11939,6 +11939,7 @@
    "ThisStanceAllowsOnlyFtMore_1idrelq": "This stance allows only {0} ft. more movement this round. Choose a closer square.",
    "ThisStandardNPCLosesAChosen_08x703v": "This standard NPC loses a chosen quality and a step on every stat and named skill grade, down to I. Calibers stay; the original is kept (pp.341,441–444).",
    "ThisStepIsDoneButThe_1h6ljqy": "This step is done, but the card could not be marked: {0} Do not repeat it.",
+   "ThisStepWaitedTooLongAnd_1bwxnsl": "{0}: this step waited too long and another took its turn. Nothing was spent; check the card and try again.",
    "ThisStressSaveNeedsAStable_0342qr9": "This stress save needs a stable event reference before applying Shaken. Ask the GC to review its source.",
    "ThisStressSaveNeedsAStable_1dp25f3": "This stress save needs a stable original event reference before applying Drained.",
    "ThisStressSourceWasCausedBy_0jdms8p": "This stress source was caused by the character's own action",

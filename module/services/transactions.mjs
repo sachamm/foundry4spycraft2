@@ -78,9 +78,25 @@ export function queueResources(actors, work, { messages = [], allowPeriodReview 
   return pending;
 }
 
+/**
+ * Before a locked step spends, check with the server that this client's lock on the character is still the stored
+ * one. A client that was suspended or cut off for longer than LOCK_QUIET_MS can have had its lock given up on; this
+ * stops it from spending on its return. Nothing to check when this client holds no document lock on the character
+ * (no lock service, or the GC's client arbitrates).
+ */
+export async function confirmLockHeld(actor, scope = RESOURCE_LOCK_ID) {
+  const token = held.get(lockKey(actor, scope));
+  if (!token || String(token).startsWith(GM_TOKEN_PREFIX)) return;
+  const stored = (await readActor(actor)).items.get(scope)?.flags?.spycraft2?.resourceLock?.token;
+  if (stored !== token)
+    throw new ResourceLockedError(
+      loc`${characterName(actor)}: this step waited too long and another took its turn. Nothing was spent; check the card and try again.`
+    );
+}
 /** Call only inside queueResources with the paying actor included in its participants. */
 export async function payLockedActionDice(actor, count, perform) {
   if (!actor.isOwner) throw new Error(loc`You must own the paying character.`);
+  await confirmLockHeld(actor);
   const shaken = shakenRules(actor.system);
   if (shaken.needsReview || shaken.spendingForbidden)
     throw new Error(

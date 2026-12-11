@@ -31,7 +31,7 @@ import {
   cunningPlanCheck,
   withoutFlanking
 } from "../../rules/class-checks.mjs";
-import { queueResources } from "../../services/transactions.mjs";
+import { confirmLockHeld, queueResources } from "../../services/transactions.mjs";
 import { assertDamageNotStarted } from "./damage-hits.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
 import { undoHook } from "../undo-hook.mjs";
@@ -237,6 +237,7 @@ export const ActorOutcomes = Base =>
             globalThis.foundry?.utils?.randomID?.() ??
             "boost-" + (this._boostReceiptSequence = (this._boostReceiptSequence ?? 0) + 1),
           reviewDetails = { purpose: "check boost", messageUuid: message.uuid ?? message.id };
+        await confirmLockHeld(this);
         try {
           await this.update({ [paymentPath]: payment.afterBalance });
         } catch (error) {

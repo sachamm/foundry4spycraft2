@@ -355,6 +355,25 @@ test("two clients that both still see an abandoned bookkeeping lock cannot both 
   assert.equal(records.get("Actor.a").system.actionDice.value, 0);
   assert.equal(records.get("Actor.a").items.length, 0);
 });
+test("a client whose lock was given up on while it was away spends nothing when it comes back", async () => {
+  reset();
+  const actor = new NativeActor("away");
+  let performed = false;
+  await assert.rejects(
+    runNativeResourceTransaction([actor], async () => {
+      // While this client was suspended, another cleared its lock and took a new one.
+      records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token = "someone-else";
+      return payLockedActionDice(actor, 1, async () => {
+        performed = true;
+      });
+    }),
+    ResourceBusyError
+  );
+  assert.equal(performed, false);
+  assert.equal(records.get(actor.uuid).system.actionDice.value, 1);
+  // It leaves the other client's lock alone.
+  assert.equal(records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token, "someone-else");
+});
 test("a stale client refreshes the committed server balance before validating payment", async () => {
   reset();
   const actor = new NativeActor("a");
