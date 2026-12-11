@@ -38,6 +38,8 @@ test("a condition the GC sets from the token in a running fight asks for its rou
   assert.equal(ask(effect(["stunned"], { duration: { value: 2 } })), "");
   assert.equal(ask(effect(["stunned"], { changes: [{ key: "a" }] })), "");
   assert.equal(ask(effect(["stunned", "dazed"])), "");
+  // A copy restored by Undo after "Until removed" carries that answer and is not asked about again.
+  assert.equal(ask(effect(["stunned"], { flags: { spycraft2: { untimed: true } } })), "");
 });
 
 test("the rounds chosen become a tracker duration the clock lifts; anything else keeps it until removed", () => {
@@ -50,7 +52,7 @@ test("the rounds chosen become a tracker duration the clock lifts; anything else
 
 test("the Console's condition tags name each condition, its rounds left and how to remove it", () => {
   const tags = conditionTags({
-    statuses: new Set(["stunned", "prone"]),
+    statuses: new Set(["stunned", "prone", "dead"]),
     effects: [{ statuses: new Set(["stunned"]), duration: { value: 2, label: "2 rounds" } }]
   });
   assert.deepEqual(tags, [
