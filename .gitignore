@@ -29,6 +29,5 @@ test-results/
 playwright-report/
 tools/ui-lab/out/
 
-# Performance benchmark artifacts and disposable Foundry test data
+# Performance benchmark artifacts
 .bench-results/
-.bench-foundry-data/

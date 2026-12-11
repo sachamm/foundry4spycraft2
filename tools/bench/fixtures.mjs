@@ -422,13 +422,14 @@ export function buildFixtureBundle() {
     specs.flatMap(([name, count, f, r]) =>
       Array.from({ length: count }, (_, i) => ({ name, skills: i === 0 ? f : r }))
     );
+  const ab = (str, dex, con, int, wis, cha) => ({ str, dex, con, int, wis, cha });
   const shared = { packs, rawPacks, cfg, rich: true };
 
   const agentL1 = buildAgentFromSpec({
     id: "agent-l1-0001",
     name: "Bench Starter L1",
     codename: "Rook",
-    abilities: { str: 14, dex: 14, con: 12, int: 12, wis: 10, cha: 10 },
+    abilities: ab(14, 14, 12, 12, 10, 10),
     talentName: "Agile",
     specialtyName: "Contract Pro",
     classSchedule: expand([["Soldier", 1, { athletics: 4, notice: 4, tactics: 4 }, {}]]),
@@ -442,7 +443,7 @@ export function buildFixtureBundle() {
     id: "agent-l10-0001",
     name: "Bench Operative L10",
     codename: "Cipher",
-    abilities: { str: 12, dex: 16, con: 14, int: 14, wis: 12, cha: 12 },
+    abilities: ab(12, 16, 14, 14, 12, 12),
     increases: { l4: "dex", l8: "int" },
     talentName: "Fit",
     specialtyName: "Criminal",
@@ -465,7 +466,7 @@ export function buildFixtureBundle() {
     id: "agent-pm-0001",
     name: "Bench Pointman L12",
     codename: "Beacon",
-    abilities: { str: 10, dex: 14, con: 12, int: 14, wis: 14, cha: 16 },
+    abilities: ab(10, 14, 12, 14, 14, 16),
     increases: { l4: "cha", l8: "cha", l12: "wis" },
     talentName: "Clever",
     specialtyName: "Authority",
@@ -480,7 +481,7 @@ export function buildFixtureBundle() {
     id: "agent-l20-0001",
     name: "Bench Veteran L20",
     codename: "Vanguard",
-    abilities: { str: 14, dex: 14, con: 14, int: 13, wis: 12, cha: 10 },
+    abilities: ab(14, 14, 14, 13, 12, 10),
     increases: { l4: "dex", l8: "dex", l12: "con", l16: "int", l20: "str" },
     talentName: "Fit",
     specialtyName: "Contract Pro",
@@ -510,15 +511,15 @@ export function buildFixtureBundle() {
     ...shared
   });
 
+  const npcCfg = { rawPacks, pkgData };
   const npcSpecialStress = buildNpcActor({
     id: "npc-special-0001",
     name: "Bench Villain TL15",
     threatLevel: 15,
     npcType: "special",
-    rawPacks,
-    pkgData,
     roleId: "soldier",
-    packageId: "veteran"
+    packageId: "veteran",
+    ...npcCfg
   });
   const combatActors = [
     agentL20Stress,
@@ -531,9 +532,8 @@ export function buildFixtureBundle() {
       name: "Bench Enforcer TL12",
       threatLevel: 12,
       npcType: "special",
-      rawPacks,
-      pkgData,
-      roleId: "bodyguard"
+      roleId: "bodyguard",
+      ...npcCfg
     }),
     ...Array.from({ length: 6 }, (_, i) =>
       buildNpcActor({
@@ -541,10 +541,9 @@ export function buildFixtureBundle() {
         name: `Bench Minion ${i + 1}`,
         threatLevel: 8 + (i % 4),
         npcType: "standard",
-        rawPacks,
-        pkgData,
         roleId: i % 2 === 0 ? "security-guard" : "police-officer",
-        packageId: "basic"
+        packageId: "basic",
+        ...npcCfg
       })
     )
   ];

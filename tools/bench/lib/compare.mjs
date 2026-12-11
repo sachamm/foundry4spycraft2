@@ -96,7 +96,6 @@ export function pruneStaleCompareWorktrees(
 ) {
   const expRepo = normPath(repoRoot);
   const expCommon = gitCommonDir(repoRoot) ?? `${expRepo}/.git`;
-  ignoreErr(() => execFileSync("git", ["worktree", "prune"], { cwd: repoRoot, stdio: "ignore" }));
   const entries = ignoreErr(() => readdirSync(tmpBase, { withFileTypes: true })) ?? [];
   let removed = 0;
   for (const entry of entries) {
@@ -108,7 +107,13 @@ export function pruneStaleCompareWorktrees(
       if (owner.repoRoot !== expRepo && owner.gitCommonDir !== expCommon) return;
       if ((owner.pid && isPidAlive(owner.pid)) || nowMs - lstatSync(full).mtimeMs < maxAgeMs) return;
       const nm = join(full, "node_modules");
-      if (existsSync(nm)) ignoreErr(() => unlinkJunctionSafe(nm));
+      if (existsSync(nm)) {
+        try {
+          unlinkJunctionSafe(nm);
+        } catch {
+          return;
+        }
+      }
       ignoreErr(() => execFileSync("git", ["worktree", "remove", "--force", full], { cwd: repoRoot, stdio: "ignore" }));
       if (existsSync(full)) rmSync(full, { recursive: true, force: true });
       if (existsSync(owner.lockPath)) rmSync(owner.lockPath, { force: true });

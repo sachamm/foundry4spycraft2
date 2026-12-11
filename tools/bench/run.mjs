@@ -57,7 +57,8 @@ const gcSettle = async () => {
   await flushEvents();
 };
 
-const BOOL_FLAGS = "quick breakdown profile json force compare ci ci-update no-alloc no-gc worker with-gc".split(" ");
+const BOOL_FLAGS =
+  "quick breakdown profile json force compare ci ci-update no-alloc no-gc worker with-gc fake-foundry".split(" ");
 const VAL_FLAGS = {
   "--case": "caseFilter",
   "--out": "out",
@@ -125,13 +126,18 @@ function gitMetadata(cwd) {
   }
 }
 
-async function loadSuiteCases(suites, ctx) {
+async function loadSuiteCases(suites, ctx, { tolerateMissing = false } = {}) {
   const cases = [];
   for (const name of suites) {
     const loader = SUITE_LOADERS[name];
     if (!loader) continue;
-    const mod = await import(loader[0]);
-    cases.push(...(await mod[loader[1]](ctx)));
+    try {
+      const mod = await import(loader[0]);
+      cases.push(...(await mod[loader[1]](ctx)));
+    } catch (err) {
+      if (!tolerateMissing) throw err;
+      console.warn(`WARNING: Skipping suite '${name}' on ${ctx.targetRoot}: ${err.message}`);
+    }
   }
   return cases;
 }
@@ -212,21 +218,8 @@ async function runWarmWorker(benchCase, opts) {
       batchSize *= 2;
     }
   }
-  const perFork = isCascade
-    ? fastMode
-      ? 1
-      : 3
-    : fastMode
-      ? singleOpMs > 100
-        ? 3
-        : singleOpMs > 20
-          ? 5
-          : 10
-      : singleOpMs > 100
-        ? 6
-        : singleOpMs > 15
-          ? 15
-          : 40;
+  const pickForks = (fast, ms) => (fast ? (ms > 100 ? 3 : ms > 20 ? 5 : 10) : ms > 100 ? 6 : ms > 15 ? 15 : 40);
+  const perFork = isCascade ? (fastMode ? 1 : 3) : pickForks(fastMode, singleOpMs);
   const samples = [];
   const meta = { checksum, counters };
   for (let b = 0; b < perFork; b++) {
@@ -489,7 +482,10 @@ const WORKERS = {
 
 async function runWorkerMain(opts) {
   const isCounterMode = opts.workerMode === "counters" || opts.suites.includes("cascades");
-  const shim = await installSheetShim({ targetRoot: opts.targetRoot });
+  const shim = await installSheetShim({
+    targetRoot: opts.targetRoot,
+    ...(opts.fakeFoundry ? { foundryAppPath: null } : {})
+  });
   const fixtures = loadFixtureJson(opts.fixturesFile);
   const cases = await loadSuiteCases(opts.suites, { fixtures, targetRoot: opts.targetRoot, shim, isCounterMode });
   const target = cases.find(c => c.id === opts.caseFilter);
@@ -508,6 +504,7 @@ function spawnWorker({
   workerMode,
   quick = false,
   withGc = false,
+  fakeFoundry = false,
   profileOut = null
 }) {
   return new Promise((resolve, reject) => {
@@ -525,6 +522,7 @@ function spawnWorker({
     );
     if (quick) args.push("--quick");
     if (withGc) args.push("--with-gc");
+    if (fakeFoundry) args.push("--fake-foundry");
     if (profileOut) args.push(`--profile-out=${profileOut}`);
     const child = spawn(process.execPath, args, {
       cwd: targetRoot,
@@ -580,10 +578,17 @@ async function createTempFixtures(prefix) {
   return { fixturesFile, cleanup: () => rmSafe(tmpDir) };
 }
 
-async function discoverCasesForRun(opts, fixturesFile) {
-  const shim = await installSheetShim({ targetRoot: opts.targetRoot });
+async function discoverCasesForRun(opts, fixturesFile, { tolerateMissing = false } = {}) {
+  const shim = await installSheetShim({
+    targetRoot: opts.targetRoot,
+    ...(opts.fakeFoundry || opts.ci || opts.ciUpdate ? { foundryAppPath: null } : {})
+  });
   const fixtures = loadFixtureJson(fixturesFile);
-  let cases = await loadSuiteCases(opts.suites, { fixtures, targetRoot: opts.targetRoot, shim, isCounterMode: false });
+  let cases = await loadSuiteCases(
+    opts.suites,
+    { fixtures, targetRoot: opts.targetRoot, shim, isCounterMode: false },
+    { tolerateMissing }
+  );
   if (opts.ci || opts.ciUpdate) cases = cases.filter(c => CI_CASE_IDS.has(c.id));
   if (opts.caseFilter) cases = cases.filter(c => c.id.includes(opts.caseFilter));
   return {
@@ -592,16 +597,34 @@ async function discoverCasesForRun(opts, fixturesFile) {
   };
 }
 
+const padRow = cols => cols.map(([v, w, right]) => String(v)[right ? "padStart" : "padEnd"](w)).join(" ");
+
 function formatSummaryTable(report) {
   const lines = [
     `Spycraft Track A Benchmark (schemaVersion=${report.schemaVersion}, node=${report.env.node}, v8=${report.env.v8}, foundryMode=${report.env.foundryMode})`,
-    `${"Case".padEnd(36)} ${"Regime".padEnd(8)} ${"Med (ms)".padStart(9)} ${"IQR".padStart(8)} ${"MAD%".padStart(7)} ${"Max".padStart(9)} ${"KB/op".padStart(9)} Counters`
+    `${padRow([
+      ["Case", 36],
+      ["Regime", 8],
+      ["Med (ms)", 9, 1],
+      ["IQR", 8, 1],
+      ["MAD%", 7, 1],
+      ["Max", 9, 1],
+      ["KB/op", 9, 1]
+    ])} Counters`
   ];
   for (const [id, c] of Object.entries(report.cases)) {
     const kb = Number.isFinite(c.alloc?.kbPerOp) ? c.alloc.kbPerOp.toFixed(1) : "-";
     const cnt = c.counters ? JSON.stringify(c.counters) : "";
     lines.push(
-      `${id.padEnd(36)} ${c.regime.padEnd(8)} ${c.timing.median.toFixed(3).padStart(9)} ${c.timing.iqr.toFixed(3).padStart(8)} ${`${c.timing.madPct.toFixed(1)}%`.padStart(7)} ${c.timing.max.toFixed(3).padStart(9)} ${kb.padStart(9)} ${cnt}`
+      `${padRow([
+        [id, 36],
+        [c.regime, 8],
+        [c.timing.median.toFixed(3), 9, 1],
+        [c.timing.iqr.toFixed(3), 8, 1],
+        [`${c.timing.madPct.toFixed(1)}%`, 7, 1],
+        [c.timing.max.toFixed(3), 9, 1],
+        [kb, 9, 1]
+      ])} ${cnt}`
     );
   }
   return lines.join("\n");
@@ -614,6 +637,7 @@ async function runSingleSuiteReport(opts) {
   try {
     const { foundryMode, catalog } = await discoverCasesForRun(opts, fx.fixturesFile);
     const isQuick = opts.quick || opts.ci || opts.ciUpdate;
+    const fakeFoundry = opts.fakeFoundry || opts.ci || opts.ciUpdate;
     const forks = opts.forks ?? (isQuick ? 1 : 5);
     const [casesOut, breakdowns] = [{}, {}];
 
@@ -622,24 +646,32 @@ async function runSingleSuiteReport(opts) {
       const rawByFork = [];
       let [batchSize, checksum, counters] = [1, null, null];
       for (let f = 0; f < forks; f++) {
-        const res = await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, mode, { quick: isQuick });
+        const res = await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, mode, { quick: isQuick, fakeFoundry });
         batchSize = res.batchSize;
         rawByFork.push(res.samples);
         checksum ??= res.checksum;
         if (res.counters) counters = res.counters;
       }
       if (item.suite === "engine") {
-        const cntRes = await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, "counters");
+        const cntRes = await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, "counters", { fakeFoundry });
         counters = cntRes.counters;
         checksum ??= cntRes.checksum;
       }
-      const alloc =
-        !opts.noAlloc && item.regime === "warm"
-          ? (await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, "alloc", { withGc: !opts.noGc && !isQuick }))
-              .alloc
-          : null;
+      // CI validates cascades strictly via deterministic bounds; measure cascade allocations on full/quick/compare runs.
+      const measureAlloc =
+        !opts.noAlloc && (item.regime === "warm" || (!opts.ci && !opts.ciUpdate && item.regime === "cascade"));
+      const alloc = measureAlloc
+        ? (
+            await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, "alloc", {
+              withGc: !opts.noGc && !isQuick,
+              fakeFoundry
+            })
+          ).alloc
+        : null;
       if (opts.breakdown && item.suite === "engine") {
-        breakdowns[item.id] = (await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, "breakdown")).breakdown;
+        breakdowns[item.id] = (
+          await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, "breakdown", { fakeFoundry })
+        ).breakdown;
       }
       if (opts.profile && item.regime !== "cold") {
         const profileOut = join(
@@ -648,7 +680,7 @@ async function runSingleSuiteReport(opts) {
           "profiles",
           `${item.id.replace(/[^A-Za-z0-9_-]/g, "_")}.cpuprofile`
         );
-        await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, "profile", { profileOut });
+        await runCaseWorker(opts.targetRoot, fx.fixturesFile, item, "profile", { profileOut, fakeFoundry });
       }
       casesOut[item.id] = buildCaseRecord(item.regime, rawByFork, batchSize, {
         alloc,
@@ -686,7 +718,8 @@ async function runCompareMode(opts) {
     const { foundryMode: headMode, catalog: headCatalog } = await discoverCasesForRun(opts, fx.fixturesFile);
     const { foundryMode: baseMode, catalog: baseCatalog } = await discoverCasesForRun(
       { ...opts, targetRoot: worktree.worktreeDir },
-      fx.fixturesFile
+      fx.fixturesFile,
+      { tolerateMissing: true }
     );
     const baseIds = new Set(baseCatalog.map(c => c.id));
     const shared = headCatalog.filter(c => baseIds.has(c.id));
@@ -724,7 +757,15 @@ async function runCompareMode(opts) {
     let [regressions, invalidChecksums] = [0, 0];
     console.log(`\nInterleaved A/B Compare: A=${ref}@${worktree.sha.slice(0, 12)} vs B=HEAD (forks=${forks})`);
     console.log(
-      `${"Case".padEnd(36)} ${"A (ms)".padStart(8)} ${"B (ms)".padStart(8)} ${"Delta%".padStart(8)} ${"99% CI".padStart(17)} ${"Floor%".padStart(7)} ${"Verdict".padStart(16)}`
+      padRow([
+        ["Case", 36],
+        ["A (ms)", 8, 1],
+        ["B (ms)", 8, 1],
+        ["Delta%", 8, 1],
+        ["99% CI", 17, 1],
+        ["Floor%", 7, 1],
+        ["Verdict", 16, 1]
+      ])
     );
 
     for (const [id, row] of acc.entries()) {
@@ -742,7 +783,15 @@ async function runCompareMode(opts) {
       if (cmp.verdict === "invalid-checksum") invalidChecksums += 1;
       const ciText = cmp.bootstrap ? `[${cmp.bootstrap.ciLow.toFixed(3)},${cmp.bootstrap.ciHigh.toFixed(3)}]` : "n/a";
       console.log(
-        `${id.padEnd(36)} ${cmp.medianA.toFixed(3).padStart(8)} ${cmp.medianB.toFixed(3).padStart(8)} ${`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`.padStart(8)} ${ciText.padStart(17)} ${`${cmp.practicalFloorPct.toFixed(1)}%`.padStart(7)} ${cmp.verdict.padStart(16)}`
+        padRow([
+          [id, 36],
+          [cmp.medianA.toFixed(3), 8, 1],
+          [cmp.medianB.toFixed(3), 8, 1],
+          [`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`, 8, 1],
+          [ciText, 17, 1],
+          [`${cmp.practicalFloorPct.toFixed(1)}%`, 7, 1],
+          [cmp.verdict, 16, 1]
+        ])
       );
       if (cmp.checksumMismatch) console.error(`CHECKSUM MISMATCH ${id}: A=${caseA.checksum} vs B=${caseB.checksum}`);
     }

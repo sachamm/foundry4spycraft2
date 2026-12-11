@@ -277,14 +277,11 @@ class StubDocument {
 
 class StubActor extends StubDocument {
   prepareData() {
-    this.prepareBaseData?.();
-    this.prepareEmbeddedDocuments?.();
-    this.applyActiveEffects?.("initial");
-    this.prepareDerivedData?.();
+    this.prepareBaseData();
+    this.prepareEmbeddedDocuments();
+    this.applyActiveEffects("initial");
+    this.prepareDerivedData();
   }
-  prepareBaseData() {}
-  prepareEmbeddedDocuments() {}
-  applyActiveEffects() {}
   prepareDerivedData() {
     this.system?.prepareDerivedData?.();
   }
@@ -295,6 +292,8 @@ class StubActor extends StubDocument {
     this.prepareData();
   }
 }
+for (const m of ["prepareBaseData", "prepareEmbeddedDocuments", "applyActiveEffects"])
+  StubActor.prototype[m] = () => {};
 
 class StubRoll {
   constructor(formula, data = {}) {
@@ -445,23 +444,18 @@ export async function installSheetShim({
   const world = installFoundry({
     user,
     settings: {
-      linguistics: false,
       countAmmunition: true,
-      usagePeriods: { scene: "initial", session: "initial", mission: "initial", round: "initial" },
-      usagePeriodReview: {},
-      gcActionDice: {},
-      mission: {},
-      campaign: { qualities: [] },
-      organizations: {},
-      sceneState: { scene: "initial", dramatic: false, source: null, dcBoosts: 0 },
-      conflicts: {},
-      missionDrafts: {},
       lockMode: "items",
-      ownerApprovals: false,
-      tableTrust: false,
-      fastPath: false,
-      quickResolve: false,
+      usagePeriods: { scene: "initial", session: "initial", mission: "initial", round: "initial" },
+      campaign: { qualities: [] },
+      sceneState: { scene: "initial", dramatic: false, source: null, dcBoosts: 0 },
       combatTrackerConfig: { skipDefeated: false },
+      ...Object.fromEntries(
+        "linguistics ownerApprovals tableTrust fastPath quickResolve".split(" ").map(k => [k, false])
+      ),
+      ...Object.fromEntries(
+        "usagePeriodReview gcActionDice mission organizations conflicts missionDrafts".split(" ").map(k => [k, {}])
+      ),
       ...settings
     }
   });

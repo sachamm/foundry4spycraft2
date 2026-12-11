@@ -103,16 +103,8 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     });
 
     const [origGet, origSet] = [globalThis.game.settings.get, globalThis.game.settings.set];
-    const SNAP_KEYS = [
-      "gcActionDice",
-      "usagePeriods",
-      "mission",
-      "campaign",
-      "lockMode",
-      "usagePeriodReview",
-      "conflicts",
-      "sceneState"
-    ];
+    const SNAP_KEYS =
+      "gcActionDice usagePeriods mission campaign lockMode usagePeriodReview conflicts sceneState".split(" ");
     const readOpt = k => {
       try {
         return structuredClone(origGet("spycraft2", k));

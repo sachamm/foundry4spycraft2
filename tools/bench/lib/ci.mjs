@@ -24,7 +24,8 @@ export const CI_CASE_IDS = new Set(
   ).split(" ")
 );
 
-export function buildCiBudgets(report, { headroomPct = 10, requiredCaseIds = null } = {}) {
+// Relative headroom plus a fixed minSlackKb floor (default 32 KB) for small-heap sampling variance.
+export function buildCiBudgets(report, { headroomPct = 10, minSlackKb = 32, requiredCaseIds = null } = {}) {
   if (requiredCaseIds) {
     for (const id of requiredCaseIds) {
       const entry = report.cases?.[id];
@@ -48,7 +49,7 @@ export function buildCiBudgets(report, { headroomPct = 10, requiredCaseIds = nul
     if (Number.isFinite(entry.alloc?.kbPerOp)) {
       const kb = Number(entry.alloc.kbPerOp.toFixed(2));
       budget.kbPerOp = kb;
-      budget.maxKbPerOp = Number((kb * factor + 32).toFixed(2));
+      budget.maxKbPerOp = Number((kb * factor + minSlackKb).toFixed(2));
     }
 
     if (entry.counters && typeof entry.counters === "object") {
@@ -71,6 +72,7 @@ export function buildCiBudgets(report, { headroomPct = 10, requiredCaseIds = nul
 
   return {
     schemaVersion: 1,
+    foundryMode: report.env?.foundryMode ?? "fake",
     nodeMajor: nodeMajorVersion(report.env?.node),
     v8Major: v8MajorMinor(report.env?.v8),
     headroomPct,
@@ -109,6 +111,12 @@ export function evaluateCiGate(report, budgets, currentEnv = report.env ?? {}) {
   const failures = [];
   const advisories = [];
   let checksPassed = 0;
+
+  if (budgets.foundryMode && currentEnv.foundryMode && currentEnv.foundryMode !== budgets.foundryMode) {
+    failures.push(`foundryMode mismatch: budget requires '${budgets.foundryMode}', got '${currentEnv.foundryMode}'.`);
+  } else if (budgets.foundryMode) {
+    checksPassed += 1;
+  }
 
   if (!sameRuntime) {
     advisories.push(

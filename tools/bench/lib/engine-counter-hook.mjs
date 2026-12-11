@@ -2,12 +2,16 @@
  * Optional load-time counter hook for exact computeAgent() invocation / pass / sub-call accounting.
  * Installed ONLY inside dedicated counter / cascade workers, never in timing, alloc, or profile workers.
  */
-import { registerHooks } from "node:module";
+import { createRequire } from "node:module";
 
 let hookInstalled = false;
 
 export function installEngineCounterHook() {
   if (hookInstalled) return;
+  const { registerHooks } = createRequire(import.meta.url)("node:module");
+  if (typeof registerHooks !== "function") {
+    throw new Error("Engine counter instrumentation requires Node >= 22.15 / 23.5 (module.registerHooks).");
+  }
   hookInstalled = true;
   registerHooks({
     load(url, context, nextLoad) {

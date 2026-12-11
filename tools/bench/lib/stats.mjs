@@ -122,24 +122,27 @@ export function compareCaseMetrics(baseCase, headCase, { mode = "compare", resam
 
   const baseRaw = baseCase?.samples?.rawByFork;
   const headRaw = headCase?.samples?.rawByFork;
-  const bootstrap =
-    Array.isArray(baseRaw) && baseRaw.length && Array.isArray(headRaw) && headRaw.length
-      ? forkClusterBootstrapRatio(baseRaw, headRaw, { resamples, seed })
-      : null;
+  const hasForks = Array.isArray(baseRaw) && baseRaw.length && Array.isArray(headRaw) && headRaw.length;
+  const bootstrap = hasForks ? forkClusterBootstrapRatio(baseRaw, headRaw, { resamples, seed }) : null;
+  const insufficientForks =
+    mode === "compare" &&
+    (!Array.isArray(baseRaw) || !Array.isArray(headRaw) || baseRaw.length < 3 || headRaw.length < 3);
 
   const baseChecksum = baseCase?.checksum ?? null;
   const headChecksum = headCase?.checksum ?? null;
   const checksumMismatch = baseChecksum || headChecksum ? baseChecksum !== headChecksum : false;
 
-  const statPass = bootstrap ? bootstrap.excludesOne : false;
-  const significant = !checksumMismatch && statPass && practicalPass;
+  const statPass = !insufficientForks && Boolean(bootstrap?.excludesOne);
+  const significant = !checksumMismatch && !insufficientForks && statPass && practicalPass;
   const verdict = checksumMismatch
     ? "invalid-checksum"
-    : significant
-      ? pctDelta > 0
-        ? "regression"
-        : "improvement"
-      : "unchanged";
+    : insufficientForks
+      ? "insufficient-forks"
+      : significant
+        ? pctDelta > 0
+          ? "regression"
+          : "improvement"
+        : "unchanged";
 
   const kbA = baseCase?.alloc?.kbPerOp ?? null;
   const kbB = headCase?.alloc?.kbPerOp ?? null;
@@ -165,15 +168,7 @@ export function compareCaseMetrics(baseCase, headCase, { mode = "compare", resam
   };
 }
 
-/**
- * Guard baseline/A-B comparisons against mismatched environments.
- * Refuses static baseline comparison (unless `force: true`) when `foundryMode` differs.
- *
- * @param {object} baseEnv
- * @param {object} headEnv
- * @param {{ mode?: "compare"|"baseline", force?: boolean }} [options]
- * @returns {{ ok: boolean, reason: string|null, warnings: string[] }}
- */
+/** Refuse baseline comparisons across mismatched `foundryMode` unless `force` is set. */
 export function checkEnvCompatibility(baseEnv = {}, headEnv = {}, { mode = "baseline", force = false } = {}) {
   const warnings = [];
   if (
@@ -182,16 +177,11 @@ export function checkEnvCompatibility(baseEnv = {}, headEnv = {}, { mode = "base
     headEnv.foundryMode &&
     baseEnv.foundryMode !== headEnv.foundryMode
   ) {
-    if (!force) {
-      return {
-        ok: false,
-        reason: `Refusing baseline comparison: foundryMode mismatch (baseline=${baseEnv.foundryMode}, current=${headEnv.foundryMode}). Pass --force to override.`,
-        warnings
-      };
-    }
-    warnings.push(`foundryMode mismatch forced (baseline=${baseEnv.foundryMode}, current=${headEnv.foundryMode}).`);
+    const msg = `foundryMode mismatch (baseline=${baseEnv.foundryMode}, current=${headEnv.foundryMode})`;
+    if (!force)
+      return { ok: false, reason: `Refusing baseline comparison: ${msg}. Pass --force to override.`, warnings };
+    warnings.push(`${msg} forced.`);
   }
-
   for (const field of ["node", "v8", "cpuModel", "os", "bundleMode"]) {
     if (baseEnv[field] && headEnv[field] && baseEnv[field] !== headEnv[field]) {
       warnings.push(`Environment mismatch on ${field}: baseline=${baseEnv[field]}, current=${headEnv[field]}.`);

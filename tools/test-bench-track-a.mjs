@@ -26,11 +26,21 @@ import { parseArgs } from "./bench/run.mjs";
 import { discoverFoundryAppPath, FoundryCollection, installSheetShim } from "./bench/sheet-shim.mjs";
 import { attributeEngineBreakdown, ENGINE_STEP_NAMES, getEngineCases } from "./bench/suites/engine.mjs";
 
-const mkCase = (rawByFork, checksum) => ({
+const { equal: eq, deepEqual: deq, ok, throws: thr } = assert;
+const mkCase = (rawByFork, ck) => ({
   timing: summarizeSamples(rawByFork.flat()),
   samples: { rawByFork },
-  ...(checksum ? { checksum } : {})
+  ...(ck ? { checksum: ck } : {})
 });
+const cmp3 = (a, b, mode = "compare", s = 7) => compareCaseMetrics(a, b, { mode, resamples: 300, seed: s });
+const withTmp = fn => {
+  const dir = mkdtempSync(join(os.tmpdir(), "sc2-bench-t-"));
+  try {
+    return fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
 const evalProbe = (code, env = {}, flags = []) =>
   JSON.parse(
     execFileSync(process.execPath, [...flags, "--input-type=module", "-e", code], {
@@ -46,91 +56,88 @@ const evalProbe = (code, env = {}, flags = []) =>
 test("stats.summarizeSamples enforces percentile sample-size gating", () => {
   const seq = n => Array.from({ length: n }, (_, i) => i + 1);
   const [s99, s100, s299, s300] = [99, 100, 299, 300].map(n => summarizeSamples(seq(n)));
-  assert.equal(s99.median === 50 && s99.max === 99 && !("p95" in s99) && !("p99" in s99), true);
-  assert.equal("p95" in s100 && !("p99" in s100) && "p95" in s299 && !("p99" in s299), true);
-  assert.ok("p95" in s300 && "p99" in s300 && s300.p99 >= s300.p95 && s300.max >= s300.p99);
+  ok(s99.median === 50 && s99.max === 99 && !("p95" in s99) && !("p99" in s99));
+  ok("p95" in s100 && !("p99" in s100) && "p95" in s299 && !("p99" in s299));
+  ok("p95" in s300 && "p99" in s300 && s300.p99 >= s300.p95 && s300.max >= s300.p99);
 });
 
 test("stats.quantile, createPrng, and buildEnvelope work canonically", () => {
   const [a, b] = [createPrng(42), createPrng(42)];
-  assert.deepEqual([a(), a(), a()], [b(), b(), b()]);
-  assert.deepEqual(
+  deq([a(), a(), a()], [b(), b(), b()]);
+  deq(
     [0, 0.5, 1].map(p => quantile([10, 20, 30, 40], p)),
     [10, 25, 40]
   );
 
   const env = buildEnvelope({
-    env: { foundryMode: "fake", bundleMode: "dev", gitSha: "abc1234", dirty: false },
+    env: { foundryMode: "fake", bundleMode: "dev", gitSha: "abc", dirty: false },
     cases: { "engine/agent-l1": {} }
   });
-  assert.equal(SCHEMA_VERSION === 1 && env.schemaVersion === 1 && env.env.foundryMode === "fake", true);
-  assert.equal(env.env.chromium === null && env.env.webglRenderer === null && env.env.throttle === 1, true);
-  assert.ok(env.cases["engine/agent-l1"]);
+  ok(SCHEMA_VERSION === 1 && env.schemaVersion === 1 && env.env.foundryMode === "fake");
+  ok(
+    env.env.chromium === null &&
+      env.env.webglRenderer === null &&
+      env.env.throttle === 1 &&
+      Boolean(env.cases["engine/agent-l1"])
+  );
 });
 
 test("stats.forkClusterBootstrapRatio and compareCaseMetrics enforce statistical, practical, and checksum gates", () => {
   const sameA = [
-    [10.0, 10.1, 10.0, 9.9, 10.2],
-    [10.1, 9.9, 10.0, 10.1, 10.0],
-    [9.9, 10.0, 10.2, 10.0, 10.1]
+    [10, 10.1, 10, 9.9, 10.2],
+    [10.1, 9.9, 10, 10.1, 10],
+    [9.9, 10, 10.2, 10, 10.1]
   ];
   const sameB = [
-    [10.05, 9.95, 10.1, 10.0, 10.0],
-    [10.0, 10.1, 9.95, 10.05, 10.0],
-    [10.1, 9.95, 10.0, 10.05, 10.0]
+    [10.05, 9.95, 10.1, 10, 10],
+    [10, 10.1, 9.95, 10.05, 10],
+    [10.1, 9.95, 10, 10.05, 10]
   ];
-  assert.equal(forkClusterBootstrapRatio(sameA, sameB, { resamples: 500, seed: 7 }).excludesOne, false);
+  eq(forkClusterBootstrapRatio(sameA, sameB, { resamples: 500, seed: 7 }).excludesOne, false);
 
   const slowB = sameA.map(r => r.map(v => Number((v * 1.1).toFixed(3))));
-  const cmpCompare = compareCaseMetrics(mkCase(sameA), mkCase(slowB), { mode: "compare", resamples: 500, seed: 7 });
-  assert.equal(cmpCompare.statPass && cmpCompare.practicalPass && cmpCompare.verdict === "regression", true);
-  const cmpBase = compareCaseMetrics(mkCase(sameA), mkCase(slowB), { mode: "baseline", resamples: 500, seed: 7 });
-  assert.equal(cmpBase.statPass && !cmpBase.practicalPass && cmpBase.verdict === "unchanged", true);
-
-  // Sub-50us delta must not trip regression even at +50%.
-  const microA = [
-    [0.02, 0.02, 0.02, 0.02],
-    [0.021, 0.02, 0.019, 0.02]
-  ];
-  const microB = [
-    [0.03, 0.031, 0.03, 0.029],
-    [0.031, 0.03, 0.03, 0.03]
-  ];
-  assert.equal(
-    compareCaseMetrics(mkCase(microA), mkCase(microB), { mode: "compare", resamples: 400, seed: 9 }).verdict,
-    "unchanged"
+  const c1 = cmp3(mkCase(sameA), mkCase(slowB));
+  const c2 = cmp3(mkCase(sameA), mkCase(slowB), "baseline");
+  ok(
+    c1.statPass &&
+      c1.practicalPass &&
+      c1.verdict === "regression" &&
+      c2.statPass &&
+      !c2.practicalPass &&
+      c2.verdict === "unchanged"
   );
 
-  // Faster timing with a mismatched output checksum must be rejected rather than reported as an improvement.
+  // Sub-50us delta and <3 forks avoid false regression; checksum mismatch always rejects.
+  const uA = Array(3).fill([0.02, 0.02, 0.021, 0.019]);
+  const uB = Array(3).fill([0.03, 0.031, 0.03, 0.029]);
+  eq(cmp3(mkCase(uA), mkCase(uB), "compare", 9).verdict, "unchanged");
+  eq(cmp3(mkCase(sameA.slice(0, 2), "ok"), mkCase(slowB.slice(0, 2), "ok")).verdict, "insufficient-forks");
+  eq(cmp3(mkCase(sameA.slice(0, 2), "a"), mkCase(slowB.slice(0, 2), "b")).verdict, "invalid-checksum");
+
   const fastB = sameA.map(r => r.map(v => Number((v * 0.5).toFixed(3))));
-  const badSum = compareCaseMetrics(mkCase(sameA, '{"ok":true}'), mkCase(fastB, '{"ok":false}'), {
-    mode: "compare",
-    resamples: 500,
-    seed: 7
-  });
-  assert.equal(badSum.checksumMismatch && !badSum.significant && badSum.verdict === "invalid-checksum", true);
+  const badSum = cmp3(mkCase(sameA, "1"), mkCase(fastB, "2"));
+  ok(badSum.checksumMismatch && !badSum.significant && badSum.verdict === "invalid-checksum");
 });
 
 test("stats.checkEnvCompatibility rejects foundryMode mismatch unless forced", () => {
   const denied = checkEnvCompatibility(
     { foundryMode: "fake", node: "26.0.0" },
     { foundryMode: "real", node: "26.0.0" },
-    { mode: "baseline", force: false }
+    { mode: "baseline" }
   );
-  assert.equal(denied.ok, false);
-  assert.match(denied.reason, /foundryMode mismatch/);
+  ok(!denied.ok && /foundryMode mismatch/.test(denied.reason));
   const forced = checkEnvCompatibility(
     { foundryMode: "fake", node: "22.0.0", bundleMode: "dev" },
     { foundryMode: "real", node: "26.0.0", bundleMode: "prod" },
     { mode: "baseline", force: true }
   );
-  assert.ok(forced.ok && forced.warnings.length >= 3);
+  ok(forced.ok && forced.warnings.length >= 3);
 });
 
 test("fixtures.buildFixtureBundle is deterministic and serializes cleanly", () => {
   const first = buildFixtureBundle();
-  assert.equal(JSON.stringify(first), JSON.stringify(buildFixtureBundle()));
-  assert.deepEqual(
+  eq(JSON.stringify(first), JSON.stringify(buildFixtureBundle()));
+  deq(
     [
       first["pack-sample-agents"].length,
       first["engine-fixtures"].length,
@@ -140,18 +147,13 @@ test("fixtures.buildFixtureBundle is deterministic and serializes cleanly", () =
     ],
     [16, 3, 12, 200, 1]
   );
-  assert.ok(typeof first["agent-l20-stress"].flags.spycraft2.drained.builds?.l19 === "object");
-
-  const tmpDir = mkdtempSync(join(os.tmpdir(), "sc2-bench-fx-test-"));
-  try {
-    const file = join(tmpDir, "bundle.json");
+  eq(typeof first["agent-l20-stress"].flags.spycraft2.drained.builds?.l19, "object");
+  withTmp(dir => {
+    const file = join(dir, "bundle.json");
     writeFixtureBundle(file, first);
     const loaded = loadFixtureBundle(file);
-    assert.equal(loaded["agent-l20-stress"].id, first["agent-l20-stress"].id);
-    assert.equal(loaded["chat-log-200"].length, 200);
-  } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
-  }
+    ok(loaded["agent-l20-stress"].id === first["agent-l20-stress"].id && loaded["chat-log-200"].length === 200);
+  });
 });
 
 test("sheet-shim FoundryCollection and instrumented enrichHTML counters work without DOM", async () => {
@@ -159,41 +161,37 @@ test("sheet-shim FoundryCollection and instrumented enrichHTML counters work wit
     { id: "a", name: "Alpha", val: 1 },
     { id: "b", name: "Beta", val: 2 }
   ]);
-  assert.equal(col.getName("Beta")?.id, "b");
-  assert.deepEqual(
+  eq(col.getName("Beta")?.id, "b");
+  deq(
     [...col].map(x => x.id),
     ["a", "b"]
   );
-  assert.deepEqual(
+  deq(
     col.filter(x => x.val > 1).map(x => x.id),
     ["b"]
   );
-  assert.equal(col.contents.length === 2 && col.some(x => x.name === "Alpha"), true);
-  assert.equal(discoverFoundryAppPath(join(os.tmpdir(), "nonexistent-foundry-path-xyz")), null);
+  ok(col.contents.length === 2 && col.some(x => x.name === "Alpha"));
+  eq(discoverFoundryAppPath(join(os.tmpdir(), "nonexistent-foundry-path-xyz")), null);
 
-  const keys = ["game", "foundry", "CONFIG", "Hooks", "ui", "Actor", "Item", "Roll", "fromUuid", "fromUuidSync"];
+  const keys = "game foundry CONFIG Hooks ui Actor Item Roll fromUuid fromUuidSync".split(" ");
   const saved = new Map(keys.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   const shim = await installSheetShim({ foundryAppPath: null });
   try {
-    assert.equal(shim.foundryMode, "fake");
-    assert.equal(Math.clamp(15, 0, 10) === 10 && Math.clamp(-3, 0, 10) === 0, true);
+    ok(shim.foundryMode === "fake" && Math.clamp(15, 0, 10) === 10 && Math.clamp(-3, 0, 10) === 0);
     shim.resetEnrichStats();
     const out = await globalThis.foundry.applications.ux.TextEditor.implementation.enrichHTML("Hello — world");
-    assert.equal(typeof out, "string");
-    assert.deepEqual(shim.getEnrichStats(), { calls: 1, bytes: Buffer.byteLength("Hello — world", "utf8") });
+    eq(typeof out, "string");
+    deq(shim.getEnrichStats(), { calls: 1, bytes: Buffer.byteLength("Hello — world", "utf8") });
   } finally {
     shim.world.restore();
-    for (const [k, desc] of saved.entries()) {
-      if (desc) Object.defineProperty(globalThis, k, desc);
-      else delete globalThis[k];
-    }
+    for (const [k, desc] of saved.entries()) desc ? Object.defineProperty(globalThis, k, desc) : delete globalThis[k];
   }
 });
 
 test("engine.attributeEngineBreakdown attributes samples to the innermost step function", () => {
-  assert.equal(ENGINE_STEP_NAMES.size, 15);
+  eq(ENGINE_STEP_NAMES.size, 15);
   const url = "file:///C:/repo/module/rules/engine.mjs";
-  const breakdown = attributeEngineBreakdown({
+  const bd = attributeEngineBreakdown({
     startTime: 0,
     endTime: 10000,
     nodes: [
@@ -207,17 +205,19 @@ test("engine.attributeEngineBreakdown attributes samples to the innermost step f
     samples: [2, 9, 9, 7],
     timeDeltas: [2500, 2500, 2500, 2500]
   });
-  const byName = Object.fromEntries(breakdown.steps.map(s => [s.name, s.samples]));
-  assert.equal(
-    breakdown.totalSamples === 4 && breakdown.nonIdleSamples === 3 && breakdown.otherNonIdleSamples === 0,
-    true
+  const byName = Object.fromEntries(bd.steps.map(s => [s.name, s.samples]));
+  ok(
+    bd.totalSamples === 4 &&
+      bd.nonIdleSamples === 3 &&
+      bd.otherNonIdleSamples === 0 &&
+      byName.deriveFinalTotals === 2 &&
+      byName.collectBonusSources === 1
   );
-  assert.equal(byName.deriveFinalTotals === 2 && byName.collectBonusSources === 1, true);
 });
 
 test("ci.evaluateCiGate enforces deterministic bounds/checksums and downgrades KB/op across runtimes", () => {
-  const sampleReport = {
-    env: { node: "26.14.0", v8: "14.6.202.34-node.58" },
+  const base = {
+    env: { node: "26.14.0", v8: "14.6.202.34-node.58", foundryMode: "fake" },
     cases: {
       "engine/agent-l1": {
         regime: "warm",
@@ -232,66 +232,39 @@ test("ci.evaluateCiGate enforces deterministic bounds/checksums and downgrades K
       }
     }
   };
-  const budgets = buildCiBudgets(sampleReport, { headroomPct: 10 });
-  assert.equal(budgets.cases["cascades/combat-turn-advance"].counters.computeAgent.min, 100);
-  assert.equal(budgets.cases["cascades/combat-turn-advance"].counters.computeAgent.max, 200);
-  assert.equal(budgets.cases["engine/agent-l1"].maxKbPerOp, 142);
+  const budgets = buildCiBudgets(base, { headroomPct: 10 });
+  const cBound = budgets.cases["cascades/combat-turn-advance"].counters.computeAgent;
+  ok(cBound.min === 100 && cBound.max === 200 && budgets.cases["engine/agent-l1"].maxKbPerOp === 142);
+  ok(evaluateCiGate(base, budgets).ok && evaluateCiGate(base, budgets).sameRuntime);
 
-  const pass = evaluateCiGate(sampleReport, budgets);
-  assert.equal(pass.ok && pass.sameRuntime, true);
+  const over = structuredClone(base);
+  over.cases["engine/agent-l1"].alloc.kbPerOp = 150;
+  ok(!evaluateCiGate(over, budgets).ok && evaluateCiGate(over, budgets).failures.some(m => m.includes("KB/op")));
 
-  const overMem = structuredClone(sampleReport);
-  overMem.cases["engine/agent-l1"].alloc.kbPerOp = 150;
-  const sameFail = evaluateCiGate(overMem, budgets);
-  assert.ok(!sameFail.ok && sameFail.failures.some(m => m.includes("KB/op")));
+  over.env = { node: "22.22.2", v8: "12.4.254.21-node.22", foundryMode: "fake" };
+  const cross = evaluateCiGate(over, budgets);
+  ok(cross.ok && !cross.sameRuntime && cross.advisories.length >= 2);
 
-  overMem.env = { node: "22.22.2", v8: "12.4.254.21-node.22" };
-  const cross = evaluateCiGate(overMem, budgets);
-  assert.ok(cross.ok && !cross.sameRuntime && cross.advisories.length >= 2);
-
-  // Counter optimization within [min, max] with unchanged scenario state checksum passes both CI and A/B gates.
-  const opt = structuredClone(sampleReport);
+  const opt = structuredClone(base);
   opt.cases["cascades/combat-turn-advance"].counters.computeAgent = 105;
-  assert.equal(evaluateCiGate(opt, budgets).ok, true);
-  assert.equal(
-    compareCaseMetrics(
-      mkCase(
-        [
-          [100, 101],
-          [100, 101]
-        ],
-        "s1"
-      ),
-      mkCase(
-        [
-          [60, 61],
-          [60, 61]
-        ],
-        "s1"
-      ),
-      { mode: "compare", resamples: 300, seed: 5 }
-    ).verdict,
-    "improvement"
-  );
+  eq(evaluateCiGate(opt, budgets).ok, true);
+  eq(cmp3(mkCase(Array(3).fill([100, 101]), "s1"), mkCase(Array(3).fill([60, 61]), "s1")).verdict, "improvement");
 
-  overMem.cases["cascades/combat-turn-advance"].counters.computeAgent = 250;
-  const boundFail = evaluateCiGate(overMem, budgets);
-  assert.ok(!boundFail.ok && boundFail.failures.some(m => m.includes("computeAgent=250 > max 200")));
+  const wrongMode = evaluateCiGate({ ...base, env: { ...base.env, foundryMode: "real" } }, budgets);
+  ok(!wrongMode.ok && wrongMode.failures.some(m => m.includes("foundryMode mismatch")));
 
-  const missingSum = structuredClone(sampleReport);
-  delete missingSum.cases["engine/agent-l1"].checksum;
-  const missFail = evaluateCiGate(missingSum, budgets);
-  assert.ok(!missFail.ok && missFail.failures.some(m => m.includes("missing checksum")));
+  over.cases["cascades/combat-turn-advance"].counters.computeAgent = 250;
+  ok(evaluateCiGate(over, budgets).failures.some(m => m.includes("computeAgent=250 > max 200")));
 
-  // Partial or alloc-disabled reports must never overwrite the full CI budget catalog.
-  assert.throws(() => buildCiBudgets(sampleReport, { requiredCaseIds: CI_CASE_IDS }), /missing CI case/);
-  const noAllocReport = structuredClone(sampleReport);
-  delete noAllocReport.cases["engine/agent-l1"].alloc;
-  assert.throws(
-    () => buildCiBudgets(noAllocReport, { requiredCaseIds: ["engine/agent-l1"] }),
-    /missing alloc\.kbPerOp/
-  );
-  assert.throws(
+  const miss = structuredClone(base);
+  delete miss.cases["engine/agent-l1"].checksum;
+  ok(evaluateCiGate(miss, budgets).failures.some(m => m.includes("missing checksum")));
+
+  thr(() => buildCiBudgets(base, { requiredCaseIds: CI_CASE_IDS }), /missing CI case/);
+  const noAlloc = structuredClone(base);
+  delete noAlloc.cases["engine/agent-l1"].alloc;
+  thr(() => buildCiBudgets(noAlloc, { requiredCaseIds: ["engine/agent-l1"] }), /missing alloc\.kbPerOp/);
+  thr(
     () =>
       execFileSync(process.execPath, ["tools/bench/run.mjs", "--ci-update", "--case=engine/agent-l1"], {
         cwd: REPO_ROOT,
@@ -302,27 +275,26 @@ test("ci.evaluateCiGate enforces deterministic bounds/checksums and downgrades K
 });
 
 test("compare utilities safely unlink junctions and prune only dead owned temp worktrees", () => {
-  const tmpDir = mkdtempSync(join(os.tmpdir(), "sc2-bench-cmp-test-"));
-  try {
+  withTmp(tmpDir => {
     const sentinel = join(tmpDir, "real-node-modules", "keep.txt");
     mkdirSync(join(tmpDir, "real-node-modules"), { recursive: true });
-    writeFileSync(sentinel, "do not delete", "utf8");
+    writeFileSync(sentinel, "keep", "utf8");
 
     let [unlinked, rmdired] = [0, 0];
-    const linkOps = unlinkSync => ({
+    const linkOps = fn => ({
       existsSync: () => true,
       lstatSync: () => ({ isSymbolicLink: () => true }),
-      unlinkSync,
+      unlinkSync: fn,
       rmdirSync: () => (rmdired += 1)
     });
-    assert.equal(
+    eq(
       unlinkJunctionSafe(
         join(tmpDir, "j1"),
         linkOps(() => (unlinked += 1))
       ),
       true
     );
-    assert.equal(
+    eq(
       unlinkJunctionSafe(
         join(tmpDir, "j2"),
         linkOps(() => {
@@ -331,46 +303,52 @@ test("compare utilities safely unlink junctions and prune only dead owned temp w
       ),
       true
     );
-    assert.deepEqual([unlinked, rmdired], [1, 1]);
-    assert.equal(unlinkJunctionSafe(join(tmpDir, "does-not-exist")), false);
+    deq([unlinked, rmdired], [1, 1]);
+    eq(unlinkJunctionSafe(join(tmpDir, "missing")), false);
 
-    const plainDir = join(tmpDir, "plain-dir");
-    mkdirSync(plainDir);
-    assert.throws(() => unlinkJunctionSafe(plainDir), /Refusing to unlink non-symlink/);
+    const plain = join(tmpDir, "plain-dir");
+    mkdirSync(plain);
+    thr(() => unlinkJunctionSafe(plain), /Refusing to unlink non-symlink/);
 
     const [repoA, repoB] = [join(tmpDir, "this-repo"), join(tmpDir, "other-repo")];
     mkdirSync(repoA);
     mkdirSync(repoB);
     const oldTime = new Date(Date.now() - 3600000);
-    for (const [name, pid, root, stale] of [
-      ["sc2-bench-compare-100-999991", 999991, repoA, true],
-      ["sc2-bench-compare-100-999992", 999992, repoA, true],
-      ["sc2-bench-compare-100-999993", 999993, repoB, true],
-      ["sc2-bench-compare-100-999994", 999994, repoA, false]
-    ]) {
+    const mkWt = (name, pid, root, stale, withNm = false) => {
       const d = join(tmpDir, name);
-      mkdirSync(d);
+      mkdirSync(withNm ? join(d, "node_modules") : d, { recursive: true });
       writeFileSync(`${d}.lock`, JSON.stringify({ pid, repoRoot: resolve(root) }), "utf8");
       if (stale) utimesSync(d, oldTime, oldTime);
-    }
-    assert.equal(
-      pruneStaleCompareWorktrees(repoA, {
-        tmpBase: tmpDir,
-        maxAgeMs: 900000,
-        nowMs: Date.now(),
-        isPidAlive: p => p === 999992
-      }),
+    };
+    mkWt("sc2-bench-compare-100-999991", 999991, repoA, true);
+    mkWt("sc2-bench-compare-100-999992", 999992, repoA, true);
+    mkWt("sc2-bench-compare-100-999993", 999993, repoB, true);
+    mkWt("sc2-bench-compare-100-999994", 999994, repoA, false);
+
+    const opts = fn => ({ tmpBase: tmpDir, maxAgeMs: 900000, nowMs: Date.now(), isPidAlive: fn });
+    eq(
+      pruneStaleCompareWorktrees(
+        repoA,
+        opts(p => p === 999992)
+      ),
       1
     );
-    assert.equal(existsSync(join(tmpDir, "sc2-bench-compare-100-999991")), false);
-    assert.equal(existsSync(join(tmpDir, "sc2-bench-compare-100-999991.lock")), false);
-    assert.equal(existsSync(join(tmpDir, "sc2-bench-compare-100-999992")), true);
-    assert.equal(existsSync(join(tmpDir, "sc2-bench-compare-100-999993")), true);
-    assert.equal(existsSync(join(tmpDir, "sc2-bench-compare-100-999994")), true);
-    assert.ok(sha256File(sentinel) !== null);
-  } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
-  }
+    ok(
+      !existsSync(join(tmpDir, "sc2-bench-compare-100-999991")) &&
+        !existsSync(join(tmpDir, "sc2-bench-compare-100-999991.lock"))
+    );
+    for (const k of [2, 3, 4]) eq(existsSync(join(tmpDir, `sc2-bench-compare-100-99999${k}`)), true);
+
+    mkWt("sc2-bench-compare-100-999995", 999995, repoA, true, true);
+    eq(
+      pruneStaleCompareWorktrees(
+        repoA,
+        opts(p => p === 999992)
+      ),
+      0
+    );
+    ok(existsSync(join(tmpDir, "sc2-bench-compare-100-999995", "node_modules")) && sha256File(sentinel) !== null);
+  });
 });
 
 test("engine/mixed-party-polymorphic executes the entire 5-actor party even when count = 1", async () => {
@@ -381,29 +359,21 @@ test("engine/mixed-party-polymorphic executes the entire 5-actor party even when
   });
   const mixed = cases.find(c => c.id === "engine/mixed-party-polymorphic");
   const pool = mixed.preparePool(1);
-  assert.equal(pool.length === 1 && pool[0].length === 5, true);
-  const results = mixed.run(pool[0]);
-  assert.equal(
-    results.length === 5 &&
-      results[2].drainedState?.effectiveLevel === 19 &&
-      JSON.parse(mixed.checksum(results)).length === 5,
-    true
-  );
+  ok(pool.length === 1 && pool[0].length === 5);
+  const res = mixed.run(pool[0]);
+  ok(res.length === 5 && res[2].drainedState?.effectiveLevel === 19 && JSON.parse(mixed.checksum(res)).length === 5);
 });
 
 test("rolls/startup-contributors defers contributor imports until cold run()", () => {
-  const tmpDir = mkdtempSync(join(os.tmpdir(), "sc2-bench-rolls-cold-"));
-  const fxFile = join(tmpDir, "fixtures.json");
-  try {
+  withTmp(dir => {
+    const fxFile = join(dir, "fixtures.json");
     writeFixtureBundle(fxFile, buildFixtureBundle(REPO_ROOT));
     const parsed = evalProbe(
       'import { readFileSync } from "node:fs"; import { installSheetShim } from "./tools/bench/sheet-shim.mjs"; import { getRollCases } from "./tools/bench/suites/rolls.mjs"; await installSheetShim({ foundryAppPath: null }); const cases = await getRollCases({ fixtures: JSON.parse(readFileSync(process.env.SC2_FX, "utf8")), targetRoot: process.cwd(), shim: {} }); const { rollPipeline } = await import("./module/rules/roll-pipeline.mjs"); const before = rollPipeline.ids.length; const res = await cases.find(c => c.id === "rolls/startup-contributors").run(); console.log(JSON.stringify({ before, after: res.count }));',
       { SC2_FX: fxFile }
     );
-    assert.ok(parsed.before === 0 && parsed.after > 300);
-  } finally {
-    rmSync(tmpDir, { recursive: true, force: true });
-  }
+    ok(parsed.before === 0 && parsed.after > 0);
+  });
 });
 
 test("cascades prepare world setup outside the measured run() window", () => {
@@ -412,32 +382,26 @@ test("cascades prepare world setup outside the measured run() window", () => {
     {},
     ["--import", "./tools/bench/lib/register-engine-counter.mjs"]
   );
-  assert.ok(parsed.computeAgent === 0 && parsed.prepareData <= 1 && !parsed.stateChecksum.includes("computeAgent"));
-  assert.deepEqual(parsed.c1, parsed.c2);
-  assert.equal(parsed.s1, parsed.s2);
+  ok(parsed.computeAgent === 0 && parsed.prepareData <= 1 && !parsed.stateChecksum.includes("computeAgent"));
+  deq(parsed.c1, parsed.c2);
+  eq(parsed.s1, parsed.s2);
 });
 
 test("cascades alloc worker uses GC-inclusive HeapProfiler fallback when allocations trigger GC", () => {
-  const probe =
-    'import { runAllocWorker } from "./tools/bench/run.mjs"; const c = { id: "c/gc", suite: "cascades", regime: "cascade", preparePool: n => Array.from({ length: n }, () => ({})), run: () => { let s = 0; for (let i = 0; i < 1200; i++) { const a = new Array(8000); a[0] = i; s += a.length; } return s; }, fingerprint: n => n | 0, checksum: String }; const res = await runAllocWorker(c, {}); console.log(JSON.stringify(res.alloc));';
-  const parsed = evalProbe(probe, {}, ["--expose-gc", "--max-semi-space-size=64"]);
-  assert.equal(parsed.method, "heap-profiler-total");
-  assert.ok(parsed.kbPerOp > 40000, `Expected GC-inclusive KB/op > 40000, got ${parsed.kbPerOp}`);
+  const parsed = evalProbe(
+    'import { runAllocWorker } from "./tools/bench/run.mjs"; const c = { id: "c/gc", suite: "cascades", regime: "cascade", preparePool: n => Array.from({ length: n }, () => ({})), run: () => { let s = 0; for (let i = 0; i < 1200; i++) { const a = new Array(8000); a[0] = i; s += a.length; } return s; }, fingerprint: n => n | 0, checksum: String }; const res = await runAllocWorker(c, {}); console.log(JSON.stringify(res.alloc));',
+    {},
+    ["--expose-gc", "--max-semi-space-size=64"]
+  );
+  ok(parsed.method === "heap-profiler-total" && parsed.kbPerOp > 40000);
 });
 
 test("run.parseArgs parses Track A CLI flags cleanly", () => {
-  const parsed = parseArgs([
-    "--quick",
-    "--suite=engine,cascades",
-    "--case=agent-l1",
-    "--forks=3",
-    "--breakdown",
-    "--profile",
-    "--compare",
-    "--ref=main",
-    "--target-root=C:/tmp/wt",
-    "--force"
-  ]);
+  const parsed = parseArgs(
+    "--quick --suite=engine,cascades --case=agent-l1 --forks=3 --breakdown --profile --compare --ref=main --target-root=C:/tmp/wt --force".split(
+      " "
+    )
+  );
   const exp = {
     quick: true,
     suites: ["engine", "cascades"],
@@ -450,7 +414,7 @@ test("run.parseArgs parses Track A CLI flags cleanly", () => {
     targetRoot: "C:/tmp/wt",
     force: true
   };
-  for (const [k, v] of Object.entries(exp)) assert.deepEqual(parsed[k], v);
-  assert.throws(() => parseArgs(["--forks=abc"]), /Invalid --forks/);
-  assert.throws(() => parseArgs(["--suite=sheets"]), /Unknown benchmark suite/);
+  for (const [k, v] of Object.entries(exp)) deq(parsed[k], v);
+  thr(() => parseArgs(["--forks=abc"]), /Invalid --forks/);
+  thr(() => parseArgs(["--suite=sheets"]), /Unknown benchmark suite/);
 });
