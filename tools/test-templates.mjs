@@ -235,6 +235,7 @@ test("Your turn sits under the round tracker and attacks with the weapon in hand
     startedCharacterCombat: true,
     ownTurn: true,
     canEndTurn: true,
+    endTurnPrimary: true,
     endTurnLabel: "End turn",
     turnHeading: "Your turn",
     roundActions: [{ index: 0, spent: false, tip: "" }],

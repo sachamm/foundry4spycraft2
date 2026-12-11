@@ -236,7 +236,19 @@ export async function runChatAction(button, run) {
     // A press anywhere in between is the user's own choice of place, and ends the looking.
     if (focused && typeof setTimeout === "function") {
       let chosen = false;
-      doc.addEventListener?.("pointerdown", () => (chosen = true), { once: true, capture: true });
+      const choose = () => (chosen = true);
+      doc.addEventListener?.("pointerdown", choose, { once: true, capture: true });
+      // Scrolling the log by hand is a choice of place too: the keep-in-view looks below never pull it back.
+      for (const type of ["wheel", "touchmove"])
+        doc.addEventListener?.(type, choose, { once: true, capture: true, passive: true });
+      const paging = event => ["PageUp", "PageDown"].includes(event.key) && (chosen = true);
+      doc.addEventListener?.("keydown", paging, { capture: true });
+      // The looking ends after six seconds: every listener it added goes with it, so they never pile up.
+      setTimeout(() => {
+        doc.removeEventListener?.("keydown", paging, { capture: true });
+        for (const type of ["pointerdown", "wheel", "touchmove"])
+          doc.removeEventListener?.(type, choose, { capture: true });
+      }, 6000);
       // A card another client redraws (a player's spend the GC carries out) comes back later still.
       for (const wait of [150, 600, 1500]) setTimeout(() => chosen || recover(), wait);
       // The log follows a newer card to its end, which can carry the resting place out of sight: it is brought back
