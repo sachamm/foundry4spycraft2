@@ -83,7 +83,7 @@ const SEARCH_TERMS = () => ({
   recordInfraction: loc`exposure infraction penalty`,
   spendDice: loc`gc dice action dice spend buy`,
   gcDice: loc`gc dice pool starting reset`,
-  addNpcToScene: loc`npc place token opponent enemy`,
+  addNpcToScene: loc`npc place token opponent enemy library compendium import`,
   startMission: loc`begin mission threat level`,
   beginSession: loc`session start reset dice`,
   nextScene: loc`scene new standard npc damage`,
@@ -100,7 +100,8 @@ const SEARCH_TERMS = () => ({
 /** Tools a GC looks for here that live somewhere else. */
 const SEARCH_ELSEWHERE = () => ({
   [loc`player request requests approve allow`]: loc`Player requests arrive as chat cards with Allow and Refuse.`,
-  [loc`disposition attitude`]: loc`Disposition changes come from a social skill check with the NPC targeted.`
+  [loc`disposition attitude`]: loc`Disposition changes come from a social skill check with the NPC targeted.`,
+  [loc`condition conditions status effect`]: loc`Conditions go on from the token: right-click it on the map and pick from its status icons.`
 });
 const signed = value => (value >= 0 ? `+${value}` : `${value}`);
 /**
@@ -1325,7 +1326,10 @@ export function registerGCConsoleTab() {
 function focusOpenedConsole(app) {
   const root = app?.element;
   if (root?.contains?.(root.ownerDocument?.activeElement)) return;
-  root?.querySelector?.(".sc2-tool-search input")?.focus?.({ preventScroll: true });
+  const search = root?.querySelector?.(".sc2-tool-search input");
+  search?.focus?.({ preventScroll: true });
+  // On a prepared fight the search sits below the Combat section: bring it into view with the focus.
+  search?.scrollIntoView?.({ block: "nearest" });
 }
 
 /**

@@ -4312,4 +4312,14 @@ test("End combat finds this fight's damage cards that nobody applied", async () 
     game.messages = previous.messages;
     globalThis.fromUuidSync = previous.fromUuidSync;
   }
+test("long objective samples are cut at a word for the list, keeping the whole text as the detail", async () => {
+  const { wordCut } = await import("../module/apps/gc/mission.mjs");
+  assert.equal(wordCut("Short sample"), "Short sample");
+  const long =
+    "Plain check at DC 15 + Threat Level, or opposed check against a bonus above half the team's best but not beyond it";
+  const cut = wordCut(long);
+  assert.ok(cut.length <= 60, cut);
+  assert.ok(cut.endsWith("…"));
+  assert.ok(long.startsWith(cut.slice(0, -1)), "cut at a word boundary of the original");
+  assert.equal(long[cut.length - 1], " ", "the cut falls on a space, not mid-word");
 });
