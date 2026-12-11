@@ -360,7 +360,10 @@ export const ActorSkillRolls = Base =>
           actorWorkflow("rememberChoices", memoryKey, {
             check: input.check,
             ability: input.ability,
-            method: input.method
+            method: input.method,
+            // The gear answer and the focus stand for the next check with this skill, and for a quick roll (XP6-02).
+            ...(input.gearStatus && input.gearStatus !== "unknown" ? { gearStatus: input.gearStatus } : {}),
+            ...(input.focus ? { focus: input.focus } : {})
           });
         askedHere = true;
       }
@@ -406,8 +409,16 @@ export const ActorSkillRolls = Base =>
         const refused = refuse(result.blockedReason);
         // A check refused for what was entered comes back once on the same check, so the missing part can be filled
         // in without starting over from the sheet.
-        if (!askedHere || options.reopened || !globalThis.document?.body) return refused;
-        return this.rollSkill(key, ability, { ...options, initialCheck: input.check, reopened: true, draft: input });
+        // A quick roll refused for a missing answer opens the dialog on that check too, with the question in view
+        // (XP9-04).
+        if ((!askedHere && !options.quick) || options.reopened || !globalThis.document?.body) return refused;
+        return this.rollSkill(key, ability, {
+          ...options,
+          quick: false,
+          initialCheck: input.check,
+          reopened: true,
+          draft: input
+        });
       }
       if (!result.actionDiceCost) {
         const split = unrolledPaymentFundingInput(input),
