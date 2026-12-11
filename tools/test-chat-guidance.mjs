@@ -70,3 +70,25 @@ test("a dead target explains the cleared step and keeps the paid critical visibl
   assert.match(result.note, /paid critical stays on its attack card/);
   assert.match(result.note, /No dice have been returned/);
 });
+
+test("a shot into cover names its Defense the same way before and after the cover review (NG9-01)", async () => {
+  const { attackComparison } = await import("../module/rolls/chat-guidance.mjs");
+  const roll = { checkKind: "attack", rawTotal: 9, naturalDie: 10 };
+  // First resolution: Defense recorded with the cover's +8.
+  const before = { ...roll, attackResolution: { defense: 17, cover: { grade: 4, bonus: 8 }, hitsCover: true } };
+  // After the review: recorded without it, the cover's bonus kept on the contact.
+  const after = {
+    ...roll,
+    attackResolution: { defense: 9, cover: null, hitsCover: true },
+    coverAwaiting: { basis: { coverBonus: 8 } }
+  };
+  assert.deepEqual(attackComparison(before), ["Attack modifier -1", "Defense 9, 17 with cover"]);
+  assert.deepEqual(attackComparison(after), attackComparison(before));
+  assert.deepEqual(attackComparison({ ...roll, attackResolution: { defense: 14 } }), [
+    "Attack modifier -1",
+    "Defense 14"
+  ]);
+  assert.deepEqual(attackComparison({ ...roll, attackResolution: { defense: 14, defenseHidden: true } }), [
+    "Attack modifier -1"
+  ]);
+});

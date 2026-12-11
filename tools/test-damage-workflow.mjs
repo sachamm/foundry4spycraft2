@@ -1009,7 +1009,12 @@ test("first cover contact identifies the attacker and protected target before an
     error: 1,
     attackContext: { ranged: true }
   });
-  const oldInput = foundry.applications.api.DialogV2.input;
+  const oldInput = foundry.applications.api.DialogV2.input,
+    oldCanvas = globalThis.canvas;
+  // Two characters stand in the way: a recorded animal (its type is the GC's to say) and a guard (its sheet says).
+  const dog = { uuid: "Actor.cover-dog", name: "Dog", type: "npc", system: { npcType: "animal" } },
+    guard = { uuid: "Actor.cover-guard", name: "Guard", type: "npc", system: { npcType: "standard" } };
+  globalThis.canvas = { scene: { tokens: [dog, guard].map(actor => ({ actor, name: actor.name })) } };
   let dialog;
   try {
     foundry.applications.api.DialogV2.input = async options => {
@@ -1031,8 +1036,11 @@ test("first cover contact identifies the attacker and protected target before an
     assert.match(dialog.content, /CoverDialogShooter → cover protecting CoverDialogTarget/);
     assert.match(dialog.window.title, /CoverDialogTarget/);
     assert.equal(source.flags.spycraft2.coverAwaiting, undefined);
+    // The type question shows for unrecorded cover and the animal, not for the guard.
+    assert.match(dialog.content, /data-when="actorUuid=\|Actor\.cover-dog"/);
   } finally {
     foundry.applications.api.DialogV2.input = oldInput;
+    globalThis.canvas = oldCanvas;
   }
 });
 
@@ -1080,6 +1088,15 @@ test("a player who chooses less cover than the map shows sends the choice to the
       rollPipeline
         .chatControls({ check: source.flags.spycraft2, actor: shooter, message: source, user, checkKind: "attack" })
         .find(button => button.key === "resolveQueuedCover");
+    assert.match(saved(game.user).label, /saved for the GC/);
+    // A request the GC declined says so on the card and offers to ask again (XP10-02).
+    source.flags.spycraft2.coverRequest.state = "failed";
+    source.flags.spycraft2.coverRequest.reason = "The GC declined.";
+    assert.equal(saved(game.user).label, "Ask the GC again");
+    assert.match(saved(game.user).hint, /did not carry out the cover review: The GC declined\./);
+    delete source.flags.spycraft2.coverRequest.reason;
+    assert.equal(saved(game.user).hint, "The GC declined the cover review.");
+    source.flags.spycraft2.coverRequest.state = "queued";
     // The player pressing the saved request again asks again: it never settles on the player's client.
     game.users = Object.assign([], { activeGM: null });
     await saved(game.user).run?.();
