@@ -1441,7 +1441,9 @@ export const ActorOutcomes = Base =>
           const result = await message.update({
             "flags.spycraft2.resolved": true,
             // Closed by the GC's Narrate: only such a card can be reopened.
-            ...(narratedCard(current) && game.user?.isGM ? { "flags.spycraft2.narrated": true } : {}),
+            ...(options.narrate === true && narratedCard(current) && game.user?.isGM
+              ? { "flags.spycraft2.narrated": true }
+              : {}),
             ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {}),
             flavor: checkFlavor({ ...current, resolved: true })
           });
@@ -1475,7 +1477,7 @@ export const ActorOutcomes = Base =>
       if (!game.user?.isGM) return refuse(loc`Only the GC can reopen a narrated result.`);
       const check = message.flags?.spycraft2;
       if (!check || check.actorUuid !== this.uuid) return refuse(loc`Choose a logged roll made by this actor.`);
-      const blocked = reopenBlocked(check);
+      const blocked = reopenBlocked(check, message);
       if (blocked) return refuse(blocked);
       assertDamageNotStarted(this, message);
       const expected = rollEvidence(check);
@@ -1483,7 +1485,7 @@ export const ActorOutcomes = Base =>
         [this],
         async () => {
           const current = message.flags.spycraft2;
-          if (reopenBlocked(current) || rollEvidence(current) !== expected)
+          if (reopenBlocked(current, message) || rollEvidence(current) !== expected)
             return refuseStep(loc`This result changed before it could be reopened. Review the card.`);
           assertDamageNotStarted(this, message);
           await message.update({

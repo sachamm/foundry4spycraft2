@@ -22,17 +22,81 @@ export const narratedCard = check =>
 export const happyMark = check => rollEvidence(check);
 export const markedHappy = check => typeof check?.happy === "string" && check.happy === rollEvidence(check);
 
-/** Flags a rule writes on a check once it has settled something from its result (a Feint, a trip, a takedown...). */
-const SETTLED_FLAG = /(Settlement|Settled|Outcome|Outcomes|Applied|AppliedBy)$/;
+/**
+ * The fields a check had when it was posted (rolls.mjs records them as `postedKeys`). Anything a rule writes on the
+ * card afterwards is treated as settled from its result, whatever the rule calls it, unless it is one of the card's
+ * own action-die or narration fields below. Unknown means settled: a missed name keeps the card narrated rather than
+ * letting a boost change a result something depends on.
+ */
+export const postedKeys = check =>
+  Object.keys(check ?? {}).filter(key => check[key] !== null && check[key] !== undefined && check[key] !== false);
+
+/** What spending action dice on the card, and the done / narrate / reopen steps, write on it. */
+const CARD_STATE_KEYS = new Set([
+  // A boost (actionDieBoostResult, boostCheck, paid and Generous boosts, a GC die on an NPC card).
+  "added",
+  "replaced",
+  "boostTotal",
+  "boostSpent",
+  "boostCap",
+  "wellRoundedBoosts",
+  "betterLuckRefunds",
+  "effectiveTotal",
+  "capped",
+  "potentialTriumph",
+  "triumphed",
+  "lastBoostPayment",
+  "lastBoostDice",
+  "bonusBoosts",
+  "requiredBonusSpent",
+  "generousBoost",
+  "gcBoosts",
+  "errorActivationDeclined",
+  "flawlessSearch",
+  "automaticSkillSuccess",
+  // The card's own state.
+  "postedKeys",
+  "resourceLock",
+  "happy",
+  "resolved",
+  "narrated"
+]);
+
+/** The first field written on the card after it was posted that is not its own action-die or narration state. */
+const laterField = check => {
+  if (!Array.isArray(check.postedKeys)) return "postedKeys";
+  const posted = new Set(check.postedKeys);
+  return postedKeys(check).find(key => !posted.has(key) && !CARD_STATE_KEYS.has(key)) ?? null;
+};
+
+/** Another card that names this one (an opposed comparison, a Feint or trip, a directed benefit...) uses its result. */
+export const usedElsewhere = (message, messages = globalThis.game?.messages ?? []) => {
+  const ids = [message?.uuid, message?.id].filter(Boolean);
+  if (!ids.length) return false;
+  // A Foundry Collection and a Map both list their cards through values().
+  const list =
+    typeof messages?.values === "function" ? [...messages.values()] : Array.isArray(messages) ? messages : [];
+  for (const other of list) {
+    if (other === message || (other.id && other.id === message.id)) continue;
+    const flags = other.flags?.spycraft2;
+    if (!flags) continue;
+    const text = JSON.stringify(flags);
+    if (ids.some(id => text.includes(id))) return true;
+  }
+  return false;
+};
 
 /**
  * Why the GC cannot open a narrated card again, or null. Only a card the GC closed with Narrate qualifies, and only
  * while nothing has been settled from its result: a hit or miss, an opposed comparison, a confirmed threat or error,
- * an activated critical, a Better Luck refund, damage, or any rule's own settlement. Opening such a card would let a
- * boost change a result that something already depends on. An attack records its hit or miss before it is narrated,
- * so in practice only attacks with no single Defense to resolve (a strafe) can be reopened.
+ * an activated critical, a Better Luck refund, damage, any field a rule wrote on the card after it was posted, or
+ * another card that refers to it. Opening such a card would let a boost change a result that something already
+ * depends on. An attack records its hit or miss before it is narrated, so in practice only attacks with no single
+ * Defense to resolve (a strafe) can be reopened.
+ * @param {object} check
+ * @param {ChatMessage} [message]  when given, other chat cards are searched for a reference to this one
  */
-export function reopenBlocked(check) {
+export function reopenBlocked(check, message = null) {
   if (!check?.resolved || !check.narrated || check.superseded || !narratedCard(check))
     return loc`Only a result the GC narrated can be reopened.`;
   if (
@@ -44,7 +108,8 @@ export function reopenBlocked(check) {
     check.betterLuckRefunded ||
     check.damageApplicationStarted ||
     check.coverDamageFrozen ||
-    Object.entries(check).some(([key, value]) => SETTLED_FLAG.test(key) && value != null && value !== false)
+    laterField(check) ||
+    (message && usedElsewhere(message))
   )
     return loc`Something has already been settled from this result, so it stays narrated.`;
   return null;

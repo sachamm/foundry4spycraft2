@@ -382,7 +382,9 @@ test("a roller marks a result done without closing it; only the GC narrates and 
   const priorUser = game.user;
   game.user = { isGM: false };
   try {
-    const { markedHappy } = await import("../module/rules/narration.mjs");
+    const { markedHappy, postedKeys } = await import("../module/rules/narration.mjs");
+    // What the card held when it was posted (rolls.mjs records this).
+    msg.flags.spycraft2.postedKeys = postedKeys(msg.flags.spycraft2);
     assert.equal(await actor.markCheckHappy(msg), true);
     assert.equal(markedHappy(msg.flags.spycraft2), true);
     assert.equal(msg.flags.spycraft2.resolved, undefined);
@@ -407,12 +409,21 @@ test("a roller marks a result done without closing it; only the GC narrates and 
     msg.flags.spycraft2.damageApplicationStarted = true;
     assert.equal(await actor.reopenCheck(msg), false);
     delete msg.flags.spycraft2.damageApplicationStarted;
+    // So does one a rule wrote something on after it was posted, whatever the rule calls it.
+    msg.flags.spycraft2.unnerving = { grade: 1 };
+    assert.equal(await actor.reopenCheck(msg), false);
+    delete msg.flags.spycraft2.unnerving;
+    // The boost spent on it before narration leaves it reopenable.
     assert.equal(await actor.reopenCheck(msg), true);
     assert.equal(msg.flags.spycraft2.resolved, false);
     assert.equal(msg.flags.spycraft2.narrated, false);
     assert.equal(msg.flags.spycraft2.happy, null);
-    // Narrating again marks it narrated once more.
+    // Closing it any other way leaves it unmarked; narrating again marks it narrated once more.
     await actor.finishCheck(msg);
+    assert.equal(msg.flags.spycraft2.resolved, true);
+    assert.equal(msg.flags.spycraft2.narrated, false);
+    msg.flags.spycraft2.resolved = false;
+    await actor.finishCheck(msg, { narrate: true });
     assert.equal(msg.flags.spycraft2.resolved, true);
     assert.equal(msg.flags.spycraft2.narrated, true);
     // A replaced result is not reopened.

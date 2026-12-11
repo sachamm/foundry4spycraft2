@@ -485,7 +485,10 @@ core("finishControl", 9180, ctx => {
       if (unapplied && !settledDamage(ctx.check)) {
         if (!(await confirmUnappliedFinish())) return null;
       }
-      const finished = await ctx.actor.finishCheck(ctx.message);
+      // Only the GC's Narrate marks the card narrated (and so reopenable); other closing paths leave it unmarked.
+      const finished = await ctx.actor.finishCheck(ctx.message, {
+        narrate: narratedCard(ctx.check) && !!ctx.user?.isGM
+      });
       // The damage step was given up on purpose: once the card is closed it no longer offers it. A refused Finish
       // leaves the step where it was.
       if (hitWaiting && finished)
@@ -529,8 +532,11 @@ core("finishControl", 9180, ctx => {
 
 // The GC opens a narrated roll again, so dice can still be spent on it, while nothing has been settled from it.
 core("reopenControl", 9190, ctx => {
-  if (!ctx.user?.isGM || !resolved(ctx) || reopenBlocked(ctx.check)) return null;
-  if (ctx.check.checkKind === "attack" && (damageHitCount(ctx.actor, ctx.message) ?? damageCardsOf(ctx.message)) > 0)
+  if (!ctx.user?.isGM || !resolved(ctx) || reopenBlocked(ctx.check, ctx.message)) return null;
+  if (
+    ctx.check.checkKind === "attack" &&
+    Math.max(damageHitCount(ctx.actor, ctx.message) ?? 0, damageCardsOf(ctx.message)) > 0
+  )
     return null;
   return [
     {

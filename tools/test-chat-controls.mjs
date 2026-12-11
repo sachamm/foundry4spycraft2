@@ -1162,8 +1162,21 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
     ["primary", "quiet"]
   );
   // A narrated roll: the GC can open it again, the roller cannot.
-  const narrated = { resolved: true, narrated: true };
+  const { postedKeys } = await import("../module/rules/narration.mjs");
+  const narrated = { resolved: true, narrated: true, postedKeys: postedKeys(message({}).flags.spycraft2) };
   assert.deepEqual(labels(message(narrated), gc), ["card:Reopen"]);
+  // Dice spent on it before it was narrated leave it reopenable.
+  const boosted = {
+    ...narrated,
+    boostTotal: 5,
+    boostSpent: 1,
+    effectiveTotal: 19,
+    lastBoostPayment: { id: "p" },
+    lastBoostDice: [5],
+    gcBoosts: [3],
+    happy: "x"
+  };
+  assert.deepEqual(labels(message(boosted), gc), ["card:Reopen"]);
   assert.deepEqual(labels(message(narrated)), []);
   // Only a card closed with Narrate, and only while nothing was settled from its result.
   assert.deepEqual(labels(message({ resolved: true }), gc), []);
@@ -1176,9 +1189,30 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
     { betterLuckRefunded: true },
     { checkKind: "attack", damageApplicationStarted: true },
     { feintSettlement: { id: "f" } },
-    { tripSettlement: { id: "t" } }
+    { tripSettlement: { id: "t" } },
+    // Whatever a rule calls what it wrote after the roll was posted, it counts as settled from it.
+    { unnerving: { grade: 1 } },
+    { strutPoolId: "strut" },
+    { directedSettlement: { id: "d" } },
+    { cheapShotRecovery: true },
+    // A card posted before its fields were recorded is never reopened.
+    { postedKeys: undefined }
   ])
     assert.deepEqual(labels(message({ ...narrated, ...settled }), gc), [], JSON.stringify(settled));
+  // Another card that names this one (the other side of an opposed comparison, say) has used its result.
+  const saved = globalThis.game;
+  globalThis.game = {
+    ...saved,
+    messages: new Map([
+      ["other", { id: "other", flags: { spycraft2: { opposed: { messageUuid: "ChatMessage.msg", outcome: "won" } } } }]
+    ])
+  };
+  try {
+    assert.deepEqual(labels(message(narrated, { uuid: "ChatMessage.msg" }), gc), []);
+    assert.deepEqual(labels(message(narrated, { id: "lone", uuid: "ChatMessage.lone" }), gc), ["card:Reopen"]);
+  } finally {
+    globalThis.game = saved;
+  }
   // A result no die can change keeps the roller's Finish, and is not reopened.
   assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
   assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
