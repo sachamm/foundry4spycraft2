@@ -371,6 +371,8 @@ test("a roller marks a result done without closing it; only the GC narrates and 
   const actor = new SpycraftActor(),
     msg = message();
   msg.isAuthor = true;
+  msg.id = "narrated";
+  msg.uuid = "ChatMessage.narrated";
   // Writes go by dotted path, as Foundry applies them.
   msg.update = async function (data) {
     for (const [path, value] of Object.entries(data)) {
@@ -426,6 +428,18 @@ test("a roller marks a result done without closing it; only the GC narrates and 
     await actor.finishCheck(msg, { narrate: true });
     assert.equal(msg.flags.spycraft2.resolved, true);
     assert.equal(msg.flags.spycraft2.narrated, true);
+    // What Narrate itself writes does not count as settled: the card it closed can be reopened.
+    assert.equal(await actor.reopenCheck(msg), true);
+    assert.equal(msg.flags.spycraft2.resolved, false);
+    // Another card that refers to this one keeps it narrated.
+    await actor.finishCheck(msg, { narrate: true });
+    const priorMessages = game.messages;
+    game.messages = new Map([["other", { id: "other", flags: { spycraft2: { opposed: { messageUuid: msg.uuid } } } }]]);
+    try {
+      assert.equal(await actor.reopenCheck(msg), false);
+    } finally {
+      game.messages = priorMessages;
+    }
     // A replaced result is not reopened.
     msg.flags.spycraft2.superseded = true;
     assert.equal(await actor.reopenCheck(msg), false);

@@ -531,8 +531,9 @@ core("finishControl", 9180, ctx => {
 });
 
 // The GC opens a narrated roll again, so dice can still be spent on it, while nothing has been settled from it.
+// Other cards that refer to this one are searched only when Reopen is pressed (`reopenCheck`), not on every render.
 core("reopenControl", 9190, ctx => {
-  if (!ctx.user?.isGM || !resolved(ctx) || reopenBlocked(ctx.check, ctx.message)) return null;
+  if (!ctx.user?.isGM || !resolved(ctx) || reopenBlocked(ctx.check)) return null;
   if (
     ctx.check.checkKind === "attack" &&
     Math.max(damageHitCount(ctx.actor, ctx.message) ?? 0, damageCardsOf(ctx.message)) > 0

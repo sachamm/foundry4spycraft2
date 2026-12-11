@@ -1200,19 +1200,12 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   ])
     assert.deepEqual(labels(message({ ...narrated, ...settled }), gc), [], JSON.stringify(settled));
   // Another card that names this one (the other side of an opposed comparison, say) has used its result.
-  const saved = globalThis.game;
-  globalThis.game = {
-    ...saved,
-    messages: new Map([
-      ["other", { id: "other", flags: { spycraft2: { opposed: { messageUuid: "ChatMessage.msg", outcome: "won" } } } }]
-    ])
-  };
-  try {
-    assert.deepEqual(labels(message(narrated, { uuid: "ChatMessage.msg" }), gc), []);
-    assert.deepEqual(labels(message(narrated, { id: "lone", uuid: "ChatMessage.lone" }), gc), ["card:Reopen"]);
-  } finally {
-    globalThis.game = saved;
-  }
+  const { usedElsewhere } = await import("../module/rules/narration.mjs");
+  const others = new Map([
+    ["other", { id: "other", flags: { spycraft2: { opposed: { messageUuid: "ChatMessage.msg", outcome: "won" } } } }]
+  ]);
+  assert.equal(usedElsewhere({ id: "msg", uuid: "ChatMessage.msg" }, others), true);
+  assert.equal(usedElsewhere({ id: "lone", uuid: "ChatMessage.lone" }, others), false);
   // A result no die can change keeps the roller's Finish, and is not reopened.
   assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
   assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
