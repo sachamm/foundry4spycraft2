@@ -1,3 +1,4 @@
+import { Refusal } from "../../error-notices.mjs";
 import { optionsMarkup, raw } from "../dialog-kit.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 import { combatPersuasionAttempt, combatPersuasionResult, persuasionKey } from "../../rules/gc/combat-persuasion.mjs";
@@ -16,14 +17,16 @@ const participants = combat => [
   ...new Map([...combat.combatants].filter(c => c.actor).map(c => [c.actor.uuid, c.actor])).values()
 ];
 function context(npc, combat) {
-  if (!game.user?.isGM || !npc?.isOwner || npc.type !== "npc") throw Error(loc`The GC manages NPC combat persuasion.`);
-  if (!combat?.started || game.combats?.get(combat.id) !== combat) throw Error(loc`Choose a current, started combat.`);
+  if (!game.user?.isGM || !npc?.isOwner || npc.type !== "npc")
+    throw new Refusal(loc`The GC manages NPC combat persuasion.`);
+  if (!combat?.started || game.combats?.get(combat.id) !== combat)
+    throw new Refusal(loc`Choose a current, started combat.`);
   if (
     npc.system.npcType === "villain" ||
     ["minion", "henchman", "mastermind"].includes(npc.system.manualRole) ||
     npc.system.npcProfile?.qualities?.some(q => ["minion", "henchman", "mastermind"].includes(q.id))
   )
-    throw Error(loc`Villains ignore combat disposition effects.`);
+    throw new Refusal(loc`Villains ignore combat disposition effects.`);
 }
 async function write(npc, combat, next) {
   try {
@@ -38,7 +41,7 @@ export async function reserveCombatPersuasion(
 ) {
   context(npc, combat);
   if (!actor?.isOwner || actor.uuid === npc.uuid)
-    throw Error(loc`Choose an acting character you own, other than this NPC.`);
+    throw new Refusal(loc`Choose an acting character you own, other than this NPC.`);
   return queueResources([npc], async () => {
     context(npc, combat);
     const next = combatPersuasionAttempt(recordOf(npc, combat), {
@@ -62,9 +65,11 @@ export async function rollCombatPersuasion(npc, { combat = game.combat, claimId,
     const current = recordOf(npc, combat),
       entry = Object.values(current?.attempts ?? {}).find(a => a.id === claimId);
     if (!entry || !["reserved", "cancelled"].includes(entry.state) || current.winner)
-      throw Error(loc`This side's roll is already logged or interrupted. Recover that check instead of rolling again.`);
+      throw new Refusal(
+        loc`This side's roll is already logged or interrupted. Recover that check instead of rolling again.`
+      );
     if (!participants(combat).some(a => a.uuid === entry.actorUuid && a.isOwner))
-      throw Error(loc`The acting character must still participate in this combat.`);
+      throw new Refusal(loc`The acting character must still participate in this combat.`);
     const next = structuredClone(current),
       claim = next.attempts[persuasionKey(entry.side)];
     claim.state = "rolling";
@@ -91,17 +96,17 @@ export async function settleCombatPersuasion(npc, message, { combat = game.comba
   const check = message?.flags?.spycraft2,
     binding = check?.combatPersuasion;
   if (binding?.npcUuid !== npc.uuid || !message.rolls?.length)
-    throw Error(loc`Choose the check logged for this NPC's persuasion attempt.`);
+    throw new Refusal(loc`Choose the check logged for this NPC's persuasion attempt.`);
   const actor = fromUuidSync(check.actorUuid),
     record = recordOf(npc, combat),
     claim = record?.attempts?.[persuasionKey(binding.side)];
   const result = combatPersuasionResult(claim, binding, check, { actorUuid: actor?.uuid, combatId: combat.id });
   if (claim.state === "complete") {
     if (claim.messageUuid !== message.uuid || claim.evidence !== rollEvidence(check))
-      throw Error(loc`The completed persuasion check changed. Ask the GC to review it.`);
+      throw new Refusal(loc`The completed persuasion check changed. Ask the GC to review it.`);
     return claim;
   }
-  if (record.winner) throw Error(loc`Another side has already persuaded this NPC to join it.`);
+  if (record.winner) throw new Refusal(loc`Another side has already persuaded this NPC to join it.`);
   if (!check.resolved) {
     if (check.successConfirmed == null)
       await actor.confirmCheckOutcome(message, {
@@ -110,11 +115,11 @@ export async function settleCombatPersuasion(npc, message, { combat = game.comba
         ...(result.dc === null ? {} : { difficultyClass: result.dc })
       });
     if (message.flags.spycraft2.successConfirmed !== result.success)
-      throw Error(loc`The confirmed result disagrees with the NPC's logged combat disposition.`);
+      throw new Refusal(loc`The confirmed result disagrees with the NPC's logged combat disposition.`);
     await actor.finishCheck(message);
   }
   if (!message.flags.spycraft2.resolved || message.flags.spycraft2.successConfirmed !== result.success)
-    throw Error(loc`Finish the persuasion check and resolve its action-die decisions first.`);
+    throw new Refusal(loc`Finish the persuasion check and resolve its action-die decisions first.`);
   const evidence = rollEvidence(message.flags.spycraft2);
   return queueResources([npc], async () => {
     context(npc, combat);
@@ -126,10 +131,10 @@ export async function settleCombatPersuasion(npc, message, { combat = game.comba
     });
     if (entry.state === "complete") {
       if (entry.messageUuid === message.uuid && entry.evidence === evidence) return entry;
-      throw Error(loc`This side's attempt already has a different completed result.`);
+      throw new Refusal(loc`This side's attempt already has a different completed result.`);
     }
     if (current.winner || !sameValues(now, result) || rollEvidence(message.flags.spycraft2) !== evidence)
-      throw Error(loc`The persuasion result or winning side changed before settlement.`);
+      throw new Refusal(loc`The persuasion result or winning side changed before settlement.`);
     const next = structuredClone(current),
       completed = next.attempts[persuasionKey(binding.side)];
     Object.assign(completed, {
@@ -153,7 +158,7 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
   context(npc, combat);
   const actors = participants(combat).filter(a => a.uuid !== npc.uuid),
     record = recordOf(npc, combat);
-  if (!actors.length) throw Error(loc`Add an acting character to the combat first.`);
+  if (!actors.length) throw new Refusal(loc`Add an acting character to the combat first.`);
   const messages = [...game.messages].filter(
     m =>
       m.flags?.spycraft2?.combatPersuasion?.npcUuid === npc.uuid &&
@@ -213,13 +218,13 @@ export async function manageCombatPersuasion(npc, { targetId, roll } = {}) {
   if (!input) return null;
   if (input.action === "settle") {
     const message = messages.find(m => m.uuid === input.messageUuid);
-    if (!message) throw Error(loc`Choose a logged persuasion check.`);
+    if (!message) throw new Refusal(loc`Choose a logged persuasion check.`);
     const result = await settleCombatPersuasion(npc, message, { combat });
     ui.notifications.info(loc`${npc.name}: ${result.success ? loc`joins` : loc`does not join`} ${result.side}.`);
     return result;
   }
   const actor = actors.find(a => a.uuid === input.actorUuid);
-  if (!actor) throw Error(loc`Choose an acting character.`);
+  if (!actor) throw new Refusal(loc`Choose an acting character.`);
   let claim = Object.values(record?.attempts ?? {}).find(
     a => a.actorUuid === actor.uuid && ["reserved", "cancelled"].includes(a.state)
   );

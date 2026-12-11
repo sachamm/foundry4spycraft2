@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { validOwnCountClock } from "../rules/own-count-duration.mjs";
 import { MISS_TRICKS, missTrickPlan } from "../rules/miss-tricks.mjs";
 import { checkCandidates, rollEvidence } from "../rules/outcomes.mjs";
@@ -13,9 +14,9 @@ import { formDialog, raw } from "./dialog-kit.mjs";
 export async function takeMissTrick(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   if (!validOwnCountClock(actor.mentalLeapCombatContext()))
-    throw Error(loc`Use an immediate miss trick in this character’s started combat.`);
+    throw new Refusal(loc`Use an immediate miss trick in this character’s started combat.`);
   if (!actor.system.activeFeatNames?.some(n => ["Flail Basics", "Fencing Basics"].includes(n)))
-    throw Error(loc`Neither Flail Basics nor Fencing Basics currently qualifies.`);
+    throw new Refusal(loc`Neither Flail Basics nor Fencing Basics currently qualifies.`);
   finalAttackOptions(options);
   let input = options;
   if (!Object.hasOwn(input, "immediateConfirmed")) {
@@ -89,7 +90,7 @@ export async function takeMissTrick(actor, options = {}) {
     (message.blind && !game.user.isGM) ||
     c?.actorUuid !== actor.uuid
   )
-    throw Error(loc`Choose your visible attack card.`);
+    throw new Refusal(loc`Choose your visible attack card.`);
   const used = c.missTrickUse;
   if (used) {
     const posted = [...game.messages].find(
@@ -99,15 +100,15 @@ export async function takeMissTrick(actor, options = {}) {
         m.flags.spycraft2.finalAttack.triggerMessageUuid === message.uuid
     );
     if (posted) return posted;
-    throw Error(loc`This miss trick is already reserved or needs GC review; do not roll it again.`);
+    throw new Refusal(loc`This miss trick is already reserved or needs GC review; do not roll it again.`);
   }
   const item = actor.items.find(i => i.type === "weapon" && i.uuid === c.weaponUuid);
-  if (!finalWeaponReady(item)) throw Error(loc`The original attack weapon is no longer owned/readied.`);
+  if (!finalWeaponReady(item)) throw new Refusal(loc`The original attack weapon is no longer owned/readied.`);
   const target = attackCharacterTargetChoices().find(a => a.uuid === input.opponentUuid);
-  if (!target || target.uuid === actor.uuid) throw Error(loc`Choose the observed opposing character.`);
+  if (!target || target.uuid === actor.uuid) throw new Refusal(loc`Choose the observed opposing character.`);
   const event = () => {
     const current = actor.items.get(item.id);
-    if (!finalWeaponReady(current)) throw Error(loc`The original weapon is no longer readied.`);
+    if (!finalWeaponReady(current)) throw new Refusal(loc`The original weapon is no longer readied.`);
     return missTrickPlan(
       actor.system,
       actor.mentalLeapCombatContext(),
@@ -155,7 +156,8 @@ export async function takeMissTrick(actor, options = {}) {
     changedMessage: loc`The triggering miss, original weapon, opponent, immediate timing or reserved final attack changed.`,
     // The miss card is marked as answered before the attack posts, so a second trick cannot answer it too.
     reserve: () => {
-      if (message.flags.spycraft2.missTrickUse) throw Error(loc`This miss has already supplied its final attack.`);
+      if (message.flags.spycraft2.missTrickUse)
+        throw new Refusal(loc`This miss has already supplied its final attack.`);
       return {
         acquire: () =>
           message.update({

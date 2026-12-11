@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { getShakenApplicationReview, shakenApplicationSnapshot, shakenApplicationPlan } from "../rules/shaken.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
@@ -48,15 +49,15 @@ export async function applyShaken(actor, options = {}) {
 }
 /** Call only inside queueResources with this actor already locked. */
 export async function applyShakenLocked(actor, expected, input) {
-  if (!actor.isOwner) throw new Error(loc`Ownership changed.`);
+  if (!actor.isOwner) throw new Refusal(loc`Ownership changed.`);
   if (
     actor.type === "npc" &&
     actor.system.npcProfile?.enabled &&
     actor.system.npcProfile.qualities?.some(q => q.id === "construct")
   )
-    throw new Error(loc`Constructs never gain Shaken.`);
+    throw new Refusal(loc`Constructs never gain Shaken.`);
   if (getShakenApplicationReview(actor).needsReview)
-    throw new Error(loc`The GC must review the interrupted Shaken application first.`);
+    throw new Refusal(loc`The GC must review the interrupted Shaken application first.`);
   const plan = shakenApplicationPlan(
     shakenApplicationSnapshot(actor),
     expected,
@@ -104,7 +105,7 @@ export async function applyShakenLocked(actor, expected, input) {
       ) ||
       (data.duration?.value != null && Number(data.duration.value) !== 0)
     )
-      throw new Error(loc`Preserve independent data added to the new Shaken source for review.`);
+      throw new Refusal(loc`Preserve independent data added to the new Shaken source for review.`);
     created = clone(data);
     await actor.update({ ["flags.spycraft2.shakenApplications." + record.id]: record });
     return record;
@@ -140,7 +141,7 @@ export async function applyShakenLocked(actor, expected, input) {
   }
 }
 export async function reviewShakenApplication(actor, options = {}) {
-  if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only the GC can resolve an interrupted Shaken event.`);
+  if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`Only the GC can resolve an interrupted Shaken event.`);
   const review = clone(getShakenApplicationReview(actor)),
     expected = shakenApplicationSnapshot(actor);
   if (!review.needsReview) return null;
@@ -174,7 +175,7 @@ export async function reviewShakenApplication(actor, options = {}) {
     !input.resolution.trim() ||
     input.resolution.length > 500
   )
-    throw new Error(loc`Confirm the source review and record a bounded explanation.`);
+    throw new Refusal(loc`Confirm the source review and record a bounded explanation.`);
   return queueResources([actor], async () => {
     if (
       !game.user.isGM ||
@@ -182,7 +183,7 @@ export async function reviewShakenApplication(actor, options = {}) {
       !same(getShakenApplicationReview(actor), review) ||
       !same(shakenApplicationSnapshot(actor), expected)
     )
-      throw new Error(loc`The Shaken review or its sources changed. Open it again.`);
+      throw new Refusal(loc`The Shaken review or its sources changed. Open it again.`);
     // Validate the recovered event identity before using it in a document update path.
     shakenApplicationPlan(
       { state: { totalGrade: 0 } },
@@ -202,10 +203,10 @@ export async function reviewShakenApplication(actor, options = {}) {
           [...e.statuses].some(s => /^shaken(?:[-_]?(?:[1-4]|iv|iii|ii|i))?$/i.test(s))
       )
     )
-      throw new Error(loc`End this event’s active Shaken source before cancelling its card.`);
+      throw new Refusal(loc`End this event’s active Shaken source before cancelling its card.`);
     const actualSources = tagged(actor, review.id);
     if (actualSources.length > 1)
-      throw new Error(loc`Remove duplicated event tags or extra sources before resolving this application.`);
+      throw new Refusal(loc`Remove duplicated event tags or extra sources before resolving this application.`);
     const record = {
         ...review.record,
         effectId: actualSources[0]?.id ?? review.record.effectId,

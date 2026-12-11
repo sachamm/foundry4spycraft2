@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { grappleDamagePlan, grappleDamageAward, GRAPPLE_DAMAGE_BENEFITS } from "../rules/grapple-damage.mjs";
 import { grappleBenefitText } from "../rules/combat-actions.mjs";
@@ -17,11 +18,11 @@ import { loc } from "../i18n.mjs";
 
 export async function rollGrappleBenefitDamage(source, index, options = {}) {
   const actor = await fromUuid(source.flags?.spycraft2?.grappleBenefits?.winnerUuid);
-  if (!actor?.isOwner) throw Error(loc`The winner's owner or GC rolls its earned grapple damage.`);
+  if (!actor?.isOwner) throw new Refusal(loc`The winner's owner or GC rolls its earned grapple damage.`);
   const award = grappleDamageAward(source, index, actor.uuid),
     benefit = award.benefit;
   const opponent = await fromUuid(award.targetUuid);
-  if (!opponent) throw Error(loc`The grapple opponent is unavailable.`);
+  if (!opponent) throw new Refusal(loc`The grapple opponent is unavailable.`);
   const owner = benefit === "useWeapon" ? opponent : actor;
   const weapons = [...(owner.items ?? [])].filter(
     i => i.type === "weapon" && i.system.equipped === true && weaponGrip(actor.system, i.system).required === 1
@@ -59,12 +60,12 @@ export async function rollGrappleBenefitDamage(source, index, options = {}) {
   };
   const selected = selection.weaponUuid ? await fromUuid(selection.weaponUuid) : null;
   if (selection.weaponUuid && (!selected || selected.parent?.uuid !== owner.uuid))
-    throw Error(loc`Use the weapon belonging to the grapple participant named by this benefit.`);
+    throw new Refusal(loc`Use the weapon belonging to the grapple participant named by this benefit.`);
   const planNow = () => {
     const weapon = selection.weaponUuid
       ? (owner.items.get?.(selected?.id) ?? [...owner.items].find(i => i.uuid === selection.weaponUuid))
       : null;
-    if (selection.weaponUuid && !weapon) throw Error(loc`The selected grapple weapon is no longer available.`);
+    if (selection.weaponUuid && !weapon) throw new Refusal(loc`The selected grapple weapon is no longer available.`);
     return grappleDamagePlan(actor.system, benefit, {
       weapon,
       kind: selection.kind,
@@ -75,16 +76,16 @@ export async function rollGrappleBenefitDamage(source, index, options = {}) {
   const plan = planNow(),
     ammunition = selected && weaponAmmunition(selected);
   if (ammunition && (!owner.isOwner || ammunition.loaded < 1))
-    throw Error(loc`The weapon's owner or GC must confirm a loaded shot before this grapple damage is rolled.`);
+    throw new Refusal(loc`The weapon's owner or GC must confirm a loaded shot before this grapple damage is rolled.`);
   const proof = await reserveGrappleDamage(actor, source, index, plan, selection, {
     resources: ammunition ? [owner] : [],
     validate: () => {
-      if (!sameValues(planNow(), plan)) throw Error(loc`The grapple damage changed before its roll.`);
+      if (!sameValues(planNow(), plan)) throw new Refusal(loc`The grapple damage changed before its roll.`);
     },
     prepare: ammunition
       ? async () => {
           const spent = await spendWeaponShots(selected, 1);
-          if (!spent) throw Error(loc`Review this benefit's ammunition before rolling any damage.`);
+          if (!spent) throw new Refusal(loc`Review this benefit's ammunition before rolling any damage.`);
           return { weaponUuid: selected.uuid, ammunition: spent };
         }
       : null

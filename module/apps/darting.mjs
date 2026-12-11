@@ -105,7 +105,7 @@ export async function declareDarting(actor, options = {}) {
     } catch (error) {
       if (!proof()) throw error;
     }
-    if (!proof()) throw new Refusal(loc`Review the Darting Weapon declaration before retrying.`);
+    if (!proof()) throw new Error(loc`Review the Darting Weapon declaration before retrying.`);
     return record;
   });
 }
@@ -244,7 +244,7 @@ export async function reviewDarting(actor, options = {}) {
     } catch (error) {
       if (!proof()) throw error;
     }
-    if (!proof()) throw new Refusal(loc`Review the saved Darting Weapon recovery before retrying.`);
+    if (!proof()) throw new Error(loc`Review the saved Darting Weapon recovery before retrying.`);
     return audit;
   });
 }

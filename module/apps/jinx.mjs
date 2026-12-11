@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { jinxUseSpec, jinxUseProof } from "../rules/jinx.mjs";
 import { resourceUsePlan } from "../rules/limited-uses.mjs";
 import { getActionDieSettlementReview, setPendingActionDieReview } from "../rules/action-die-payments.mjs";
@@ -7,7 +8,7 @@ const state = a => ({ ...a.system, usagePeriods: a.usagePeriods });
 /** The critical controller already holds both actor resource locks. Do not nest another queue. */
 export async function withJinxReservation(payer, plan, message, perform, { validateCost = () => {} } = {}) {
   if (getActionDieSettlementReview(payer).needsReview)
-    throw new Error(loc`Review the payer’s interrupted payment before using Jinx.`);
+    throw new Refusal(loc`Review the payer’s interrupted payment before using Jinx.`);
   const spec = jinxUseSpec(state(payer)),
     use = spec && resourceUsePlan(spec, payer.system.resourceUses, payer.usagePeriods, 0);
   if (!spec || use.blocked) throw new Error(use?.reason ?? loc`Jinx is no longer available.`);

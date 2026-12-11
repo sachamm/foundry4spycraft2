@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   npcDrainedApplicationPlan,
@@ -21,7 +22,7 @@ const itemsOf = actor => [...actor.items];
 const baseSystem = actor => ({ ...actor.system, npcProfile: profileOf(actor) });
 function requireGC(actor) {
   if (actor?.type !== "npc" || !actor.isOwner || !game.user.isGM)
-    throw Error(loc`An owning GC must record NPC Drained losses and corrections.`);
+    throw new Refusal(loc`An owning GC must record NPC Drained losses and corrections.`);
 }
 const proof = actor => ({
   record: structuredClone(recordOf(actor)),
@@ -42,7 +43,7 @@ const proof = actor => ({
 });
 function unchanged(actor, expected) {
   if (!sameValues(proof(actor), expected))
-    throw Error(loc`The NPC's build, role, level, effects or Drained history changed. Reopen the review.`);
+    throw new Refusal(loc`The NPC's build, role, level, effects or Drained history changed. Reopen the review.`);
 }
 function picture(actor, qualities) {
   const value = snapshot(actor);
@@ -236,7 +237,7 @@ export async function reviewNpcDrainedHistory(actor, options = {}) {
     new Set(input.retained).size !== input.retained.length ||
     input.retained.some(id => !state?.stack.includes(id))
   )
-    throw Error(loc`Give the original result reference, the remaining losses and a correction note.`);
+    throw new Refusal(loc`Give the original result reference, the remaining losses and a correction note.`);
   return queueResources([actor], async () => {
     requireGC(actor);
     unchanged(actor, expected);

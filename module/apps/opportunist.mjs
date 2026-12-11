@@ -1,4 +1,5 @@
 /** The Opportunist control on the Main tab and the halved damage roll on its attack card. */
+import { Refusal } from "../error-notices.mjs";
 import { limitedFinalAttack, finalAttackOptions, finalWeaponReady } from "./final-attack.mjs";
 import { opportunistPlan } from "../rules/opportunist.mjs";
 import { expertiseCombatContext } from "./combat-expertise.mjs";
@@ -31,7 +32,7 @@ export async function takeOpportunist(actor, options = {}) {
   }
   const opts = finalAttackOptions(input),
     item = actor.items.get(input.weaponId);
-  if (!finalWeaponReady(item)) throw new Error(loc`Choose an owned readied weapon for the final attack.`);
+  if (!finalWeaponReady(item)) throw new Refusal(loc`Choose an owned readied weapon for the final attack.`);
   const plan = () => opportunistPlan(actor.system, expertiseCombatContext(actor), input),
     original = plan(),
     preview = actor.weaponAttack(item, opts);
@@ -45,7 +46,7 @@ export async function takeOpportunist(actor, options = {}) {
     receipt,
     check() {
       if (!actor.isOwner || JSON.stringify(expertiseCombatContext(actor)) !== clock)
-        throw new Error(loc`The Initiative Count or ownership changed.`);
+        throw new Refusal(loc`The Initiative Count or ownership changed.`);
     },
     changed() {
       const w = actor.items.get(item.id);

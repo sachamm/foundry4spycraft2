@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { actionDieBoostResult } from "../rules/action-dice.mjs";
 import { rollEvidence, checkFlavor } from "../rules/outcomes.mjs";
 import { boostPaymentQuote, boostPaymentSignature } from "../rules/boost-payments.mjs";
@@ -12,7 +13,7 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
     boostPaymentSignature(fresh) !== boostPaymentSignature(quote) ||
     rollEvidence(message.flags?.spycraft2) !== expected
   )
-    throw new Error(loc`The condition, surcharge, funding or original result changed. Review this boost again.`);
+    throw new Refusal(loc`The condition, surcharge, funding or original result changed. Review this boost again.`);
   const result = actionDieBoostResult(
     check,
     plan,
@@ -22,7 +23,7 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
     quote.allocations,
     async payment => {
       if (rollEvidence(message.flags?.spycraft2) !== expected)
-        throw new Error(loc`The original result changed before its boost was applied.`);
+        throw new Refusal(loc`The original result changed before its boost was applied.`);
       const boostPayment = {
         id: payment.id,
         bonusPoolId: plan.bonusPoolId ?? "",

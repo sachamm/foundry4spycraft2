@@ -138,7 +138,7 @@ export async function rollPendingDamageSave(actor, options = {}) {
       if (!same(actor.flags?.spycraft2?.damageEvents?.[record.id], updated)) throw error;
     }
     if (!same(actor.flags?.spycraft2?.damageEvents?.[record.id], updated))
-      throw new Refusal(loc`Review the posted save and its event binding before retrying.`);
+      throw new Error(loc`Review the posted save and its event binding before retrying.`);
     if (root.blind && !game.user.isGM) {
       globalThis.ui?.notifications?.info?.(loc`The secret save is with the GC. Its damage event remains linked.`);
       return root;

@@ -37,7 +37,7 @@ const periods = () => {
 const pending = message => message?.flags?.spycraft2?.npcDefensePending;
 const delivery = message => message?.flags?.spycraft2?.gcDefenseDelivery;
 const requireGC = () => {
-  if (!game.user?.isGM) throw Error(loc`The GC decides post-hit NPC Defense.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC decides post-hit NPC Defense.`);
 };
 async function writeReview(message, record) {
   try {
@@ -51,11 +51,11 @@ async function context(attack) {
   const review = pending(attack),
     check = attack?.flags?.spycraft2;
   if (!review || review.attackerUuid !== check?.actorUuid)
-    throw Error(loc`Choose an attack waiting for the GC's NPC Defense decision.`);
+    throw new Refusal(loc`Choose an attack waiting for the GC's NPC Defense decision.`);
   const npc = await fromUuid(review.targetUuid),
     attacker = await fromUuid(review.attackerUuid);
   if (npc?.type !== "npc" || !npc.isOwner || !attacker?.isOwner)
-    throw Error(loc`The NPC or attacking character is unavailable for this decision.`);
+    throw new Refusal(loc`The NPC or attacking character is unavailable for this decision.`);
   return { review, check, npc, attacker };
 }
 function unresolvedDelivery(npc, attackUuid = null) {
@@ -76,7 +76,7 @@ export async function beginNpcDefenseReview(message, attacker, target, resolutio
     async () => {
       const check = message.flags.spycraft2;
       if (!attacker.isOwner || rollEvidence(check) !== expected || check.resolved || check.superseded)
-        throw Error(loc`The attack changed before its NPC Defense decision could be logged.`);
+        throw new Refusal(loc`The attack changed before its NPC Defense decision could be logged.`);
       if (pending(message)) return pending(message);
       const review = beginNpcHitDefense(check, resolution, {
         id: foundry.utils.randomID(),
@@ -102,7 +102,7 @@ export async function validateNpcDefenseReroll({ actor, options, checkKind }) {
     source?.flags?.spycraft2?.actorUuid !== actor.uuid ||
     !sameValues(npcDefenseRerollProof(source.flags.spycraft2, source.uuid), proof)
   )
-    throw Error(loc`A replacement attack must retain its original paid NPC Defense and target.`);
+    throw new Refusal(loc`A replacement attack must retain its original paid NPC Defense and target.`);
 }
 
 function actualDie(record, rolls) {
@@ -113,9 +113,9 @@ function actualDie(record, rolls) {
     !Array.isArray(rolls) ||
     !rolls.length
   )
-    throw Error(loc`Review the dramatic post-hit Defense die.`);
+    throw new Refusal(loc`Review the dramatic post-hit Defense die.`);
   const r = actionDieTotal(record.die, rolls, { explodeLow: true });
-  if (!r.complete || r.used !== rolls.length) throw Error(loc`Record the complete exploding Defense die.`);
+  if (!r.complete || r.used !== rolls.length) throw new Refusal(loc`Record the complete exploding Defense die.`);
   return r.total;
 }
 async function applyHitDie(npc, source, rolls, { recovering = false, note = "" } = {}) {
@@ -125,7 +125,7 @@ async function applyHitDie(npc, source, rolls, { recovering = false, note = "" }
     attack = await fromUuid(record.attackUuid),
     ctx = await context(attack);
   if (ctx.npc.uuid !== npc.uuid || ctx.review.id !== record.reviewId)
-    throw Error(loc`The post-hit Defense delivery no longer matches its NPC and attack.`);
+    throw new Refusal(loc`The post-hit Defense delivery no longer matches its NPC and attack.`);
   if (
     !recovering &&
     (!isDramaticScene() ||
@@ -133,11 +133,11 @@ async function applyHitDie(npc, source, rolls, { recovering = false, note = "" }
       periods().session !== record.session ||
       gcDieType(spendProfile(npc)) !== record.die)
   )
-    throw Error(loc`The scene, session or NPC die changed. Recover the saved post-hit Defense die.`);
+    throw new Refusal(loc`The scene, session or NPC die changed. Recover the saved post-hit Defense die.`);
   const boost = { id: record.id, sourceUuid: source.uuid, die: record.die, rolls: [...rolls], total },
     next = addNpcHitDefenseDie(record.beforeReview, ctx.check, boost);
   if (!sameValues(ctx.review, record.beforeReview) && !sameValues(ctx.review, next))
-    throw Error(
+    throw new Refusal(
       loc`Another decision changed this attack. Review its existing Defense dice before completing this delivery.`
     );
   await writeReview(attack, next);
@@ -182,18 +182,19 @@ export async function boostNpcHitDefense(attack, { public: publicResult = false,
         p = periods(),
         pool = gcDiceStatus();
       if (!sameValues(ctx.review, expected))
-        throw Error(loc`Another Defense decision changed this attack. Review the current state before spending.`);
+        throw new Refusal(loc`Another Defense decision changed this attack. Review the current state before spending.`);
       if (!npcHitDefenseCanBenefit(ctx.review, ctx.check))
-        throw Error(loc`Further Defense cannot reduce this attack's remaining hit. Keep the attack result.`);
+        throw new Refusal(loc`Further Defense cannot reduce this attack's remaining hit. Keep the attack result.`);
       if (ctx.review.state !== "pending" || !npcHitDefenseOutcome(ctx.review, ctx.check).hit)
-        throw Error(loc`The attack must still hit before another NPC Defense die is spent.`);
+        throw new Refusal(loc`The attack must still hit before another NPC Defense die is spent.`);
       if (!isDramaticScene() || p.scene !== ctx.review.scene || p.session !== ctx.review.session)
-        throw Error(
+        throw new Refusal(
           loc`The original dramatic scene or session ended. Finalize or review the saved attack without a new die.`
         );
-      if (!pool.current || pool.value < 1) throw Error(loc`No initialized GC die is available for this reaction.`);
+      if (!pool.current || pool.value < 1)
+        throw new Refusal(loc`No initialized GC die is available for this reaction.`);
       if (unresolvedDelivery(ctx.npc))
-        throw Error(loc`Recover the NPC's interrupted Defense delivery before rolling again.`);
+        throw new Refusal(loc`Recover the NPC's interrupted Defense delivery before rolling again.`);
       const record = {
           version: 1,
           kind: "postHit",
@@ -230,7 +231,7 @@ export async function boostNpcHitDefense(attack, { public: publicResult = false,
             periods().scene !== record.scene ||
             gcDieType(spendProfile(live.npc)) !== record.die
           )
-            throw Error(loc`The pending attack or NPC changed before the Defense die could be rolled.`);
+            throw new Refusal(loc`The pending attack or NPC changed before the Defense die could be rolled.`);
           npcHitDefenseOutcome(live.review, live.check);
         },
         apply: rolls => applyHitDie(ctx.npc, source, rolls),
@@ -245,7 +246,7 @@ export async function recoverNpcHitDefense(npc, source, input = {}) {
   requireGC();
   const record = delivery(source);
   if (record?.kind !== "postHit" || record.actorUuid !== npc.uuid)
-    throw Error(loc`Choose the NPC's post-hit Defense delivery.`);
+    throw new Refusal(loc`Choose the NPC's post-hit Defense delivery.`);
   const attack = await fromUuid(record.attackUuid),
     ctx = await context(attack);
   return recoverNpcDefense(npc, source, input, {
@@ -262,7 +263,7 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
   let ctx = await context(attack);
   const shown = structuredClone(ctx.review);
   if (unresolvedDelivery(ctx.npc, attack.uuid))
-    throw Error(loc`Recover the pending Defense die before finalizing this attack.`);
+    throw new Refusal(loc`Recover the pending Defense die before finalizing this attack.`);
   const result = ctx.review.state === "finalizing" ? ctx.review.final : npcHitDefenseOutcome(ctx.review, ctx.check);
   if (!action) {
     const pool = gcDiceStatus(),
@@ -327,21 +328,21 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
           live.review.boosts.length ||
           unresolvedDelivery(live.npc, attack.uuid)
         )
-          throw Error(loc`Undo any paid Defense dice before returning this attack for correction.`);
+          throw new Refusal(loc`Undo any paid Defense dice before returning this attack for correction.`);
         await attack.update({ ...Object.fromEntries([deletionEntry("flags.spycraft2.npcDefensePending")]) });
         return null;
       },
       { messages: [attack] }
     );
   if (action !== "finalize" || typeof finalize !== "function")
-    throw Error(loc`Finalize this decision from the original attack card.`);
+    throw new Refusal(loc`Finalize this decision from the original attack card.`);
   const expected = shown;
   const prepared = await queueResources(
     [ctx.npc, ctx.attacker],
     async () => {
       ctx = await context(attack);
       if (!sameValues(ctx.review, expected) || unresolvedDelivery(ctx.npc, attack.uuid))
-        throw Error(loc`The pending Defense decision changed. Review it again.`);
+        throw new Refusal(loc`The pending Defense decision changed. Review it again.`);
       if (ctx.review.state === "finalizing") return ctx.review;
       const final = npcHitDefenseOutcome(ctx.review, ctx.check),
         next = { ...ctx.review, state: "finalizing", final, reviewerId: game.user.id };
@@ -356,14 +357,15 @@ export async function reviewNpcHitDefense(attack, { action, finalize } = {}) {
 
 export async function spendPostHitDefenseForNPC(npc, input = {}) {
   requireGC();
-  if (npc?.type !== "npc" || !npc.isOwner) throw Error(loc`Choose the NPC receiving this post-hit Defense boost.`);
+  if (npc?.type !== "npc" || !npc.isOwner)
+    throw new Refusal(loc`Choose the NPC receiving this post-hit Defense boost.`);
   let uuid = input.attackUuid;
   if (!uuid) {
     const choices = [...(game.messages ?? [])].filter(
       m => pending(m)?.targetUuid === npc.uuid && pending(m).state === "pending"
     );
     if (!choices.length)
-      throw Error(loc`Resolve a hit against this NPC first; its pending decision identifies the attack.`);
+      throw new Refusal(loc`Resolve a hit against this NPC first; its pending decision identifies the attack.`);
     const picked = await systemDialog.input({
       window: { title: loc`${npc.name}: post-hit Defense die` },
       rejectClose: false,
@@ -374,7 +376,7 @@ export async function spendPostHitDefenseForNPC(npc, input = {}) {
     uuid = picked.attackUuid;
   }
   const attack = await fromUuid(uuid);
-  if (pending(attack)?.targetUuid !== npc.uuid) throw Error(loc`Choose a pending hit on this exact NPC.`);
+  if (pending(attack)?.targetUuid !== npc.uuid) throw new Refusal(loc`Choose a pending hit on this exact NPC.`);
   return boostNpcHitDefense(attack, { public: input.public === true });
 }
 
@@ -426,7 +428,7 @@ export async function fixNpcHitDefense(attack, { expectedReview = null, defense,
     async () => {
       const live = await context(attack);
       if (!sameValues(live.review, shown) || unresolvedDelivery(live.npc, attack.uuid))
-        throw Error(loc`The pending Defense decision changed. Review it again.`);
+        throw new Refusal(loc`The pending Defense decision changed. Review it again.`);
       const next = correctNpcHitDefense(live.review, live.check, {
         defense: Number(defense),
         by: game.user.id,

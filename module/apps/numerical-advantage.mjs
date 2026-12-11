@@ -1,5 +1,5 @@
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
-import { refuseOrThrow } from "../error-notices.mjs";
+import { refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { numericalAdvantagePlan } from "../rules/numerical-advantage.mjs";
 import { loc } from "../i18n.mjs";
 const values = c => (typeof c?.values === "function" ? [...c.values()] : Array.isArray(c) ? c : []);
@@ -102,7 +102,7 @@ export async function checkNumericalAdvantage(actor) {
     })
   });
   if (!input) return null;
-  if (!actor.isOwner) throw new Error(loc`You must own the character.`);
+  if (!actor.isOwner) throw new Refusal(loc`You must own the character.`);
   try {
     const lookup = new Map(candidates.map(c => [c.key, c])),
       side = async prefix => {
@@ -113,10 +113,11 @@ export async function checkNumericalAdvantage(actor) {
             team = input[prefix + "Team__" + key] ?? "",
             base = number(input[prefix + "Base__" + key]),
             source = input[prefix + "Source__" + key] ?? "";
-          if (!Number.isSafeInteger(count) || count < 0) throw new Error(loc`Use a nonnegative whole physical count.`);
+          if (!Number.isSafeInteger(count) || count < 0)
+            throw new Refusal(loc`Use a nonnegative whole physical count.`);
           if (!count && !String(team).trim()) continue;
           const c = lookup.get(key);
-          if (!c) throw new Error(loc`A declared roster character is no longer available. Confirm the roster again.`);
+          if (!c) throw new Refusal(loc`A declared roster character is no longer available. Confirm the roster again.`);
           const doc = await fromUuid(c.uuid),
             current = doc?.documentName === "Token" ? doc.actor : doc;
           if (
@@ -124,7 +125,9 @@ export async function checkNumericalAdvantage(actor) {
             current.uuid !== c.actorUuid ||
             (doc?.documentName === "Token" && doc.hidden && !game.user.isGM)
           )
-            throw new Error(loc`A declared roster character changed or became unavailable. Confirm the roster again.`);
+            throw new Refusal(
+              loc`A declared roster character changed or became unavailable. Confirm the roster again.`
+            );
           rows.push({
             id: c.uuid,
             name: doc?.documentName === "Token" ? doc.name : current.name,

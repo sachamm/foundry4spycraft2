@@ -5,6 +5,7 @@
  * its reason and shown as a line there (right-click the card in the chat log), so the table can see later what was decided and why. It is a record only: the
  * roll's dice, total and any settlement already made are left as they are, and the GC carries the ruling through.
  */
+import { Refusal } from "../../error-notices.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
 import { formDialog } from "../dialog-kit.mjs";
 import { loc } from "../../i18n.mjs";
@@ -31,7 +32,7 @@ export function withGCRuling(check, { outcome = "", note = "" } = {}, by = "") {
 }
 
 export async function recordGCRuling(message, input = null) {
-  if (!game.user?.isGM) throw Error(loc`Only the GC records a ruling on a roll.`);
+  if (!game.user?.isGM) throw new Refusal(loc`Only the GC records a ruling on a roll.`);
   const check = message.flags?.spycraft2 ?? {};
   input ??= await formDialog({
     title: loc`Record a GC ruling`,

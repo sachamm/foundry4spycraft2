@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
 import { oldSchoolEligible, oldSchoolPlan } from "../rules/old-school.mjs";
@@ -48,9 +49,9 @@ export async function oldSchoolContext(actor, context, options = {}) {
     input.classSource !== undefined &&
     input.classSource !== JSON.stringify(classFeatureLevels(actor.system) ?? {})
   )
-    throw new Error(loc`Old School’s shared class source changed; confirm its target qualification again.`);
+    throw new Refusal(loc`Old School’s shared class source changed; confirm its target qualification again.`);
   if (plan && input.mission !== undefined && input.mission !== mission)
-    throw new Error(loc`The mission changed; confirm Old School’s target qualification again.`);
+    throw new Refusal(loc`The mission changed; confirm Old School’s target qualification again.`);
   return {
     cancelled: false,
     evidence: plan
@@ -71,7 +72,7 @@ export function validateOldSchool(actor, context, evidence) {
       ...(evidence.sharedClassAbility ? { classSource: JSON.stringify(classFeatureLevels(actor.system) ?? {}) } : {})
     }) !== JSON.stringify(evidence)
   )
-    throw new Error(loc`Old School’s target facts or source changed before posting the check.`);
+    throw new Refusal(loc`Old School’s target facts or source changed before posting the check.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).

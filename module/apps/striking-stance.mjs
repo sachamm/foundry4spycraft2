@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { combatStanceState } from "../rules/combat-stance.mjs";
@@ -26,12 +27,12 @@ const leases = new WeakMap(),
   textId = v => typeof v === "string" && !!v && v.length <= 500;
 function actualOwner(actor) {
   if (actor?.type !== "agent" || !actor.isOwner || !attackCharacterTargetChoices().includes(actor))
-    throw Error(loc`Use this owned combat character for its Striking reaction.`);
+    throw new Refusal(loc`Use this owned combat character for its Striking reaction.`);
 }
 export function strikingRows(actor) {
   const rows = actor.flags?.spycraft2?.strikingReactions ?? [],
     ids = new Set();
-  if (!Array.isArray(rows)) throw Error(loc`Review the Striking reaction history.`);
+  if (!Array.isArray(rows)) throw new Refusal(loc`Review the Striking reaction history.`);
   for (const r of rows) {
     const p = r?.proof,
       t = p?.trigger,
@@ -81,22 +82,22 @@ export function strikingRows(actor) {
       (r.messageUuid != null && !textId(r.messageUuid)) ||
       (r.state === "posted" && !textId(r.messageUuid))
     )
-      throw Error(loc`Review the saved Striking stance, movement entry, participants and original final attack.`);
+      throw new Refusal(loc`Review the saved Striking stance, movement entry, participants and original final attack.`);
     ids.add(r.id);
   }
   return rows;
 }
 function source(actor, proof) {
-  if (!actor.isOwner) throw Error(loc`Only the owner may use this Striking source.`);
+  if (!actor.isOwner) throw new Refusal(loc`Only the owner may use this Striking source.`);
   const r = strikingRows(actor).find(r => r.id === proof?.id);
   if (!r || !["reserved", "posted"].includes(r.state) || stable(r.proof) !== stable(proof))
-    throw Error(loc`The original Striking reaction source changed or is closed.`);
+    throw new Refusal(loc`The original Striking reaction source changed or is closed.`);
   return r;
 }
 function opponent(proof) {
   const a = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid);
   if (!a || stable(identity(a)) !== stable(proof.opponentIdentity))
-    throw Error(loc`The original Striking opponent changed or is no longer observed.`);
+    throw new Refusal(loc`The original Striking opponent changed or is no longer observed.`);
   return a;
 }
 function validateLive(actor, proof, held) {
@@ -110,7 +111,7 @@ function validateLive(actor, proof, held) {
     stable(strikingTriggerFacts(t)) !== stable(strikingTriggerFacts(current)) ||
     stable(strikingActorStats(actor.system)) !== held.stats
   )
-    throw Error(
+    throw new Refusal(
       loc`The Striking stance, immediate entry, active participant, round movement or acting character changed.`
     );
   const use = actor.system.resourceUses?.strikingStance,
@@ -121,7 +122,7 @@ function validateLive(actor, proof, held) {
     w.uuid !== proof.weaponUuid ||
     (w._stats?.createdTime ?? null) !== proof.weaponCreatedTime
   )
-    throw Error(loc`The readied melee weapon or reserved Striking round use changed.`);
+    throw new Refusal(loc`The readied melee weapon or reserved Striking round use changed.`);
   const preview = actor.weaponAttack(w, held.options);
   if (preview.blocked || preview.ranged)
     throw Error(preview.reason || loc`Striking Stance requires a legal melee final Standard Attack.`);
@@ -140,7 +141,7 @@ export function currentStrikingAttack(actor, row) {
   const roots = originals(actor, row);
   if (!roots.length) return null;
   if (roots.length !== 1 || (row.messageUuid && row.messageUuid !== roots[0].uuid))
-    throw Error(loc`Review the unique original Striking final attack.`);
+    throw new Refusal(loc`Review the unique original Striking final attack.`);
   let m = roots[0];
   const seen = new Set();
   while (m && !seen.has(m.uuid)) {
@@ -158,11 +159,11 @@ export function currentStrikingAttack(actor, row) {
       c.formula !== "1d20 + @total" ||
       c.rollData?.total !== row.proof.attackSnapshot.total
     )
-      throw Error(loc`The posted Striking attack or its weapon, opponent or original modifiers changed.`);
+      throw new Refusal(loc`The posted Striking attack or its weapon, opponent or original modifiers changed.`);
     if (!c.superseded) return { root: roots[0], current: m };
     const next = message(c.superseded);
     if (next?.flags?.spycraft2?.rerollOf !== m.uuid)
-      throw Error(loc`Use the actually adopted original Striking replacement chain.`);
+      throw new Refusal(loc`Use the actually adopted original Striking replacement chain.`);
     m = next;
   }
   throw Error(loc`The original Striking final attack chain is missing or cyclic.`);
@@ -184,42 +185,42 @@ export function validateStrikingAttackProof(
     formula !== "1d20 + @total" ||
     data?.total !== proof.attackSnapshot.total
   )
-    throw Error(
+    throw new Refusal(
       loc`Use the reserved Striking melee Standard Attack, its weapon, opponent and original prepared modifiers.`
     );
   if (rerollOf) {
     const old = message(rerollOf),
       posted = currentStrikingAttack(actor, row);
     if (!posted || posted.current !== old || old.flags.spycraft2.resolved || old.flags.spycraft2.superseded)
-      throw Error(loc`Replace the owned unresolved adopted Striking attack.`);
+      throw new Refusal(loc`Replace the owned unresolved adopted Striking attack.`);
     actualOwner(actor);
     opponent(proof);
     const w = actor.items.get(proof.weaponId);
     if (!w || w.uuid !== proof.weaponUuid)
-      throw Error(loc`A new original replacement still requires its owned weapon.`);
+      throw new Refusal(loc`A new original replacement still requires its owned weapon.`);
     return;
   }
   const held = lease && leases.get(lease);
   if (!held || held.actor !== actor || held.id !== proof.id || row.state !== "reserved")
-    throw Error(loc`Use the Striking reaction control; copied final metadata cannot create a new roll.`);
+    throw new Refusal(loc`Use the Striking reaction control; copied final metadata cannot create a new roll.`);
   validateLive(actor, proof, held);
 }
 function prepared(actor, input, options) {
   actualOwner(actor);
   const timing = fendTiming(actor),
     target = attackCharacterTargetChoices().find(a => a.uuid === input.opponentUuid && a.uuid !== actor.uuid);
-  if (!target) throw Error(loc`Choose the observed opponent who just entered adjacency.`);
+  if (!target) throw new Refusal(loc`Choose the observed opponent who just entered adjacency.`);
   if (
     (input.targetActorUuid && input.targetActorUuid !== target.uuid) ||
     options.characterTarget?.characterType === "object"
   )
-    throw Error(loc`Striking must target that same character opponent.`);
+    throw new Refusal(loc`Striking must target that same character opponent.`);
   const trigger = strikingTriggerPlan(actor.system, timing.combat, {
       ...input,
       activeCombatantId: timing.activeCombatantId
     }),
     w = actor.items.get(input.weaponId);
-  if (!finalWeaponReady(w)) throw Error(loc`Choose an owned readied melee weapon.`);
+  if (!finalWeaponReady(w)) throw new Refusal(loc`Choose an owned readied melee weapon.`);
   const preview = actor.weaponAttack(w, options);
   if (preview.blocked || preview.ranged)
     throw Error(
@@ -240,7 +241,7 @@ async function writeState(actor, id, change) {
   return queueRuleState(actor, async () => {
     const rows = strikingRows(actor),
       row = rows.find(r => r.id === id);
-    if (!row) throw Error(loc`The original Striking reaction record is missing.`);
+    if (!row) throw new Refusal(loc`The original Striking reaction record is missing.`);
     const next = await change(row);
     await actor.update({ "flags.spycraft2.strikingReactions": rows.map(r => (r.id === id ? next : r)) });
     return next;
@@ -250,10 +251,10 @@ export async function takeStrikingAttack(actor, input = {}) {
   actualOwner(actor);
   if (input.reactionId) {
     const row = strikingRows(actor).find(r => r.id === input.reactionId);
-    if (!row) throw Error(loc`Choose the original logged Striking reaction.`);
+    if (!row) throw new Refusal(loc`Choose the original logged Striking reaction.`);
     const posted = currentStrikingAttack(actor, row);
     if (posted) return posted.current;
-    throw Error(loc`This Striking reaction is already reserved or needs GC review; do not attack again.`);
+    throw new Refusal(loc`This Striking reaction is already reserved or needs GC review; do not attack again.`);
   }
   if (!Object.hasOwn(input, "alreadyInStanceConfirmed")) {
     const esc = foundry.utils.escapeHTML,
@@ -329,7 +330,7 @@ export async function takeStrikingAttack(actor, input = {}) {
   if (input.reactionId) return takeStrikingAttack(actor, { reactionId: input.reactionId });
   let options = finalAttackOptions(input);
   const target = attackCharacterTargetChoices().find(a => a.uuid === input.opponentUuid);
-  if (!target) throw Error(loc`Choose the observed opponent who entered adjacency.`);
+  if (!target) throw new Refusal(loc`Choose the observed opponent who entered adjacency.`);
   options = await completeCharacterTarget(
     actor,
     actor.items.get(input.weaponId)?.system,
@@ -361,7 +362,9 @@ export async function takeStrikingAttack(actor, input = {}) {
     // A reaction row is recorded, under a lease the attack roll checks, before the attack posts.
     reserve: (status, proof) => {
       if (stable(prepared(actor, input, options)) !== stable(plan))
-        throw Error(loc`The Striking entry, stance, character or prepared melee attack changed before reservation.`);
+        throw new Refusal(
+          loc`The Striking entry, stance, character or prepared melee attack changed before reservation.`
+        );
       const id = proof.id,
         lease = {};
       const posted = () => {
@@ -374,7 +377,7 @@ export async function takeStrikingAttack(actor, input = {}) {
         acquire: async () => {
           await queueRuleState(actor, async () => {
             if (stable(prepared(actor, input, options)) !== stable(plan))
-              throw Error(loc`The Striking source changed under its rule lock.`);
+              throw new Refusal(loc`The Striking source changed under its rule lock.`);
             const rows = strikingRows(actor);
             await actor.update({
               "flags.spycraft2.strikingReactions": [
@@ -402,7 +405,7 @@ export async function takeStrikingAttack(actor, input = {}) {
         // The reaction answers with its own record of the attack, not the chat card alone.
         settle: async () => {
           const recorded = currentStrikingAttack(actor, source(actor, proof));
-          if (!recorded) throw Error(loc`The Striking final attack did not post its result.`);
+          if (!recorded) throw new Refusal(loc`The Striking final attack did not post its result.`);
           try {
             await writeState(actor, id, row => ({ ...row, state: "posted", messageUuid: recorded.root.uuid }));
           } catch {
@@ -421,7 +424,7 @@ export async function takeStrikingAttack(actor, input = {}) {
 }
 export async function reviewStrikingAttack(actor, input = {}) {
   actualOwner(actor);
-  if (game.user.isGM !== true) throw Error(loc`The owning GC reviews an interrupted Striking reaction.`);
+  if (game.user.isGM !== true) throw new Refusal(loc`The owning GC reviews an interrupted Striking reaction.`);
   if (!Object.hasOwn(input, "reactionId")) {
     const esc = foundry.utils.escapeHTML,
       rows = strikingRows(actor);
@@ -451,15 +454,15 @@ export async function reviewStrikingAttack(actor, input = {}) {
     if (!input) return null;
   }
   if (input.confirmed !== true)
-    throw Error(loc`The owning GC must confirm this inactive Striking attempt was reviewed.`);
-  if (active.has(input.reactionId)) throw Error(loc`A client is still executing this Striking reaction.`);
+    throw new Refusal(loc`The owning GC must confirm this inactive Striking attempt was reviewed.`);
+  if (active.has(input.reactionId)) throw new Refusal(loc`A client is still executing this Striking reaction.`);
   return queueResources([actor], () =>
     writeState(actor, input.reactionId, row => {
-      if (active.has(row.id)) throw Error(loc`A client is still executing this Striking reaction.`);
+      if (active.has(row.id)) throw new Refusal(loc`A client is still executing this Striking reaction.`);
       const posted = currentStrikingAttack(actor, row);
       if (posted) return { ...row, state: "posted", messageUuid: posted.root.uuid, gcReviewed: true };
       if (input.closeUnused !== true)
-        throw Error(
+        throw new Refusal(
           loc`No unique posted Striking attack is proven; review its resource history and explicitly close the missing-result source.`
         );
       return { ...row, state: "closed", gcReviewed: true, newRollAuthorized: false };

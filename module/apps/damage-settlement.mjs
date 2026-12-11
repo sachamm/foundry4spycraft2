@@ -18,7 +18,7 @@ async function write(actor, patch, proof) {
   } catch (error) {
     if (!proof()) throw error;
   }
-  if (!proof()) throw new Refusal(loc`Review the damage-settlement card before retrying.`);
+  if (!proof()) throw new Error(loc`Review the damage-settlement card before retrying.`);
 }
 export async function settlePendingDamageSave(actor, options = {}) {
   if (actor?.type !== "agent" || !actor.isOwner) return null;

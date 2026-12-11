@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { grantSideStanceFeint } from "./side-stance.mjs";
@@ -32,8 +33,9 @@ async function settleFeintOutcomeWork(actor, actingMessage, defendingMessage, in
     !opponent?.isOwner ||
     defending?.actorUuid !== opponent.uuid
   )
-    throw Error(loc`An owner of both Feint participants must settle their checks.`);
-  if (input.opposedConfirmed !== true) throw Error(loc`Confirm these are the two checks for the same opposed Feint.`);
+    throw new Refusal(loc`An owner of both Feint participants must settle their checks.`);
+  if (input.opposedConfirmed !== true)
+    throw new Refusal(loc`Confirm these are the two checks for the same opposed Feint.`);
   return queueResources(
     [actor, opponent],
     async () => {
@@ -47,7 +49,7 @@ async function settleFeintOutcomeWork(actor, actingMessage, defendingMessage, in
           saved.defenderMessage !== defendingMessage.uuid ||
           JSON.stringify(saved.sourceEvidence) !== JSON.stringify(evidence)
         )
-          throw Error(loc`The settled Feint evidence changed; ask the GC to review it.`);
+          throw new Refusal(loc`The settled Feint evidence changed; ask the GC to review it.`);
         if (!a.feintSettlement) await actingMessage.update({ "flags.spycraft2.feintSettlement": saved });
         if (!d.feintSettlement) await defendingMessage.update({ "flags.spycraft2.feintSettlement": saved });
         if (saved.criticalAttackBonus === 2 && saved.criticalBenefitVersion !== 1)
@@ -78,7 +80,7 @@ async function settleFeintOutcomeWork(actor, actingMessage, defendingMessage, in
           rollEvidence(defendingMessage.flags.spycraft2)
         ]) !== JSON.stringify(evidence)
       )
-        throw Error(loc`The Feint cards changed during settlement; review the condition/history.`);
+        throw new Refusal(loc`The Feint cards changed during settlement; review the condition/history.`);
       const settlement = {
         ...plan,
         sourceMessage: actingMessage.uuid,
@@ -167,15 +169,15 @@ registerRelay("settleFeint", {
     const actor = actorUuid ? await fromUuid(actorUuid) : null,
       a = actingMessage ? await fromUuid(actingMessage) : null,
       opponent = a?.flags?.spycraft2?.feint?.opponentUuid ? await fromUuid(a.flags.spycraft2.feint.opponentUuid) : null;
-    if (!actor || !a) throw new Error(loc`The Feint checks are no longer there.`);
+    if (!actor || !a) throw new Refusal(loc`The Feint checks are no longer there.`);
     if (!actor.testUserPermission(user, "OWNER"))
-      throw new Error(loc`That player does not own the feinting character.`);
+      throw new Refusal(loc`That player does not own the feinting character.`);
     const esc = foundry.utils.escapeHTML;
     return loc`${esc(user.name)} asks to settle ${esc(characterName(actor))}'s Feint against ${esc(opponent?.name ?? loc`the opponent`)}. Allow it?`;
   },
   async run({ actorUuid, actingMessage, defendingMessage, opposedConfirmed }) {
     const actor = actorUuid ? await fromUuid(actorUuid) : null;
-    if (!actor) throw new Error(loc`The Feint checks are no longer there.`);
+    if (!actor) throw new Refusal(loc`The Feint checks are no longer there.`);
     await settleFeintOutcome(actor, await fromUuid(actingMessage), await fromUuid(defendingMessage), {
       opposedConfirmed: opposedConfirmed === true
     });
