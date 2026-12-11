@@ -59,6 +59,22 @@ export function conditionNames(actor) {
 }
 
 /**
+ * The acting character's conditions as the Console's removable tags: each status with its name and, for one with a
+ * time limit, the time left as Foundry counts it (XG1-08).
+ */
+export function conditionTags(actor) {
+  const known = globalThis.CONFIG?.statusEffects ?? [];
+  return [...(actor?.statuses ?? [])].map(id => {
+    const name = known.find(status => status.id === id)?.name;
+    const timed = [...(actor.effects ?? [])].find(
+      effect => effect.statuses?.has?.(id) && Number.isFinite(effect.duration?.value) && !effect.duration?.expired
+    );
+    const label = name ? game.i18n.localize(name) : id;
+    return { id, name: label, left: timed?.duration?.label ?? "", remove: loc`Remove ${label}` };
+  });
+}
+
+/**
  * The conditions a console row adds to its own state words: each status but flat-footed, which the row says already,
  * and the defeated mark on a combatant already tagged defeated.
  */
@@ -192,6 +208,7 @@ export function actingBlock(combat) {
     defense: actor.system?.defense?.total ?? null,
     health: healthLine(actor),
     conditions: conditionNames(actor).join(", "),
+    conditionTags: conditionTags(actor),
     pendingCoverFire: pendingCoverFire(actor),
     // At no half actions left the spend buttons are off, with the reason; Give back stays.
     spentOut: !defeated && left <= 0 ? loc`No half actions left this turn.` : "",

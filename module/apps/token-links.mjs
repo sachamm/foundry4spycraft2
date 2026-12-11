@@ -1,4 +1,5 @@
 import { characterName } from "../rules/token-numbers.mjs";
+import { poollessNpcBars } from "../rules/creation-defaults.mjs";
 /**
  * Agent tokens linked to their characters.
  *
@@ -365,6 +366,8 @@ export function installTokenLinks() {
   });
   Hooks.on("preCreateToken", (token, data) => {
     if (linksOnCreate(token, data)) token.updateSource({ actorLink: true });
+    const bars = poollessNpcBars(token.actor, token._source ?? data);
+    if (bars) token.updateSource(bars);
   });
   Hooks.on("createToken", token => {
     if (!token.actorLink && isPersonalCharacter(token.baseActor)) queueTokenLinkReview();

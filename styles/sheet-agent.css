@@ -175,12 +175,9 @@
 .spycraft2.sheet.agent .sheet-rail > .rail-scroll {
   display: contents;
 }
-/* The setup chips and lists: no box of their own. Outside Play they keep their place after the action dice. */
+/* The setup chips and lists: no box of their own. The template puts them after the action dice outside Play. */
 .spycraft2.sheet.agent .sheet-rail .rail-tail {
   display: contents;
-}
-.spycraft2.sheet.agent:not(.play-mode) .sheet-rail .rail-tail > * {
-  order: 1;
 }
 .spycraft2.sheet.agent.play-mode .window-content > .sheet-rail {
   overflow: hidden;

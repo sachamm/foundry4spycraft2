@@ -115,6 +115,7 @@ import { installPendingCardCue } from "./module/apps/pending-card-cue.mjs";
 import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
+import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -297,6 +298,7 @@ Hooks.once("init", () => {
   registerTableTrustSetting();
   installCharacterOwnership();
   installTokenLinks();
+  installConditionTimeLimit();
   installTurnCue();
   installPendingCardCue({ primaryStep: primaryCardStep });
   installCoverLabelRefresh();
