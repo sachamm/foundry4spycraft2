@@ -1478,6 +1478,8 @@
     "NoSubplotsRecorded": "No subplots logged.",
     "ChooseTemporaryFocuses": "Choose temporary focuses",
     "PermanentlyRelinquishedInterestSlots": "Permanently relinquished Interest slots",
+    "Corrections": "Corrections and GC rulings",
+    "CorrectionsHint": "Rarely needed. Change these only when the GC rules it or a level-1 figure was entered wrong.",
     "ApplicableInterestsGrant1Maximum2": "Applicable Interests grant +1 (max +2 per check); session uses equal starting action dice. Relinquished slots are permanently lost (p.53).",
     "GCConfirmedCrossroadsTitle": "GC-confirmed Crossroads title",
     "StartingActionDice": "starting action dice; +",

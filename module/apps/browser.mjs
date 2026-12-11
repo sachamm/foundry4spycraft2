@@ -157,7 +157,10 @@ export function descriptionBody(html, name) {
 
 /** One line on what the game clock's year is doing to the list. */
 function eraStatus(year, later, showFuture) {
-  if (!Number.isSafeInteger(year)) return loc`Set a date on the game clock to hide gear that did not exist yet.`;
+  if (!Number.isSafeInteger(year))
+    return globalThis.game?.user?.isGM === false
+      ? loc`The GC has not set a campaign date, so gear from every era is listed.`
+      : loc`Set a date on the game clock to hide gear that did not exist yet.`;
   if (!later) return loc`Everything listed was available by ${year}.`;
   if (showFuture)
     return later === 1
