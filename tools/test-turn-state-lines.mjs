@@ -120,6 +120,7 @@ test("one attack leads the Play tab: the first ready weapon, and none once End t
     row("stowed", { equipped: false }),
     row("dropped", { carried: false }),
     row("jammed", {}, { attackUnavailable: "Jammed." }),
+    row("erred", {}, { errorState: { label: "Error" } }),
     row("pistol"),
     row("rifle")
   ];
