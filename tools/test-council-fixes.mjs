@@ -987,5 +987,5 @@ test("a cover save reports whether it held, for the review to set the outcome", 
   assert.match(source, /report\.passed = roll\.total >= dc/);
   assert.match(source, /outcome\.value = report\.passed \? "held" : "penetrated"/);
   // Everything owed is named in one refusal.
-  assert.match(source, /if \(owed\.length\) return owed\.join\(" "\)/);
+  assert.match(source, /if \(owed\.length\) return \{ reason: owed\.join\(" "\), field \}/);
 });
