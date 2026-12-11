@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Track A Headless Node Benchmark Orchestrator & Isolated Worker Runner. */
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import inspector from "node:inspector";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -838,6 +838,12 @@ async function main() {
   const ciBudgetPath = join(REPO_ROOT, "tools", "bench", "ci-budgets.json");
   if (opts.ciUpdate) {
     const budgets = buildCiBudgets(report, { headroomPct: 10, requiredCaseIds: CI_CASE_IDS });
+    if (existsSync(ciBudgetPath)) {
+      try {
+        const existing = loadCiBudgets(ciBudgetPath);
+        if (existing?.browser) budgets.browser = existing.browser;
+      } catch {}
+    }
     saveCiBudgets(ciBudgetPath, budgets);
     console.log(
       `Updated ${ciBudgetPath} (${Object.keys(budgets.cases).length} cases, Node ${budgets.nodeMajor} / V8 ${budgets.v8Major}).`

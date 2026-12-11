@@ -25,7 +25,10 @@
     "bench:quick": "node tools/bench/run.mjs --quick",
     "bench:compare": "node tools/bench/run.mjs --compare",
     "bench:ci:node": "node tools/bench/run.mjs --ci",
-    "bench:ci:update": "node tools/bench/run.mjs --ci-update"
+    "bench:ci:update": "node tools/bench/run.mjs --ci-update",
+    "bench:browser": "node tools/bench-browser/run.mjs",
+    "bench:ci:browser": "node tools/bench-browser/run.mjs --ci",
+    "bench:ci:browser:update": "node tools/bench-browser/run.mjs --ci-update"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
