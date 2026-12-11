@@ -100,9 +100,17 @@ async function drain(message, game) {
     else if (failed && roller)
       await tellRoller(
         request.userId,
-        loc`Your secret boost hit a problem. Check your action dice with the GC before trying again.`
+        message.blind
+          ? loc`Your secret boost hit a problem. Check your action dice with the GC before trying again.`
+          : loc`Your waiting boost hit a problem. Check your action dice with the GC before trying again.`
       );
-    else if (roller) await tellRoller(request.userId, loc`Your secret boost was not made. No action dice were spent.`);
+    else if (roller)
+      await tellRoller(
+        request.userId,
+        message.blind
+          ? loc`Your secret boost was not made. No action dice were spent.`
+          : loc`Your waiting boost was not made. No action dice were spent.`
+      );
   }
 }
 
