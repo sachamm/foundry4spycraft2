@@ -221,6 +221,14 @@ export const ActorSkillRolls = Base =>
       let input = options;
       let askedHere = false;
       const memoryKey = actorWorkflow("choiceKey", "skill", this, key);
+      // A remembered gear answer holds for the scene it was given in only: gear on hand changes with the scene. The
+      // play scene counts (the GC's Next scene), not the map on view.
+      const sceneId = String(this.system.usagePeriods?.scene ?? globalThis.game?.scenes?.viewed?.id ?? "");
+      const kept = actorWorkflow("rememberedChoices", memoryKey);
+      if (kept?.gearStatus && (kept.gearScene ?? "") !== sceneId) {
+        const { gearStatus: _stale, gearScene: _scene, ...rest } = kept;
+        actorWorkflow("rememberChoices", memoryKey, rest);
+      }
       // Use the same current rules before closing the dialog and again before posting the check.
       const planFor = (values, check, gear) =>
         resolveSkillCheck(this.system, key, check, {
@@ -360,7 +368,12 @@ export const ActorSkillRolls = Base =>
           actorWorkflow("rememberChoices", memoryKey, {
             check: input.check,
             ability: input.ability,
-            method: input.method
+            method: input.method,
+            // The gear answer and the focus stand for the next check with this skill, and for a quick roll (XP6-02).
+            ...(input.gearStatus && input.gearStatus !== "unknown"
+              ? { gearStatus: input.gearStatus, gearScene: sceneId }
+              : {}),
+            ...(input.focus ? { focus: input.focus } : {})
           });
         askedHere = true;
       }
@@ -406,8 +419,19 @@ export const ActorSkillRolls = Base =>
         const refused = refuse(result.blockedReason);
         // A check refused for what was entered comes back once on the same check, so the missing part can be filled
         // in without starting over from the sheet.
-        if (!askedHere || options.reopened || !globalThis.document?.body) return refused;
-        return this.rollSkill(key, ability, { ...options, initialCheck: input.check, reopened: true, draft: input });
+        // A quick roll refused for a missing answer opens the dialog on that check too, with the question in view
+        // (XP9-04).
+        // Only the gear question is such an answer: any other refusal stays a refusal.
+        // A remembered "No" counts too: the gear may be in hand by now, and the dialog is where to say so.
+        const quickAsks = options.quick && input.gearStatus !== "available" && !!gearMark(check);
+        if ((!askedHere && !quickAsks) || options.reopened || !globalThis.document?.body) return refused;
+        return this.rollSkill(key, ability, {
+          ...options,
+          quick: false,
+          initialCheck: input.check,
+          reopened: true,
+          draft: input
+        });
       }
       if (!result.actionDiceCost) {
         const split = unrolledPaymentFundingInput(input),

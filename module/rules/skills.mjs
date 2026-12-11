@@ -195,6 +195,20 @@ const SYNERGY = Object.freeze({
 });
 const MEDICAL = Object.freeze({ combatInSight: false, complexTaskNearby: false, dramaticConflictNearby: false });
 
+/**
+ * The card's line on the focus a check used, for a skill with focuses: the focus named, or that the check went at half
+ * ranks without one (XP5-01). A focus the check's own name suggests is named only when it is a real focus.
+ */
+function focusNote(skill, { focus, applicableFocus, missingFocus, listed = [] }) {
+  if (!skill?.focus) return "";
+  const typed = String(focus ?? "").trim();
+  let named = "";
+  if (typed) named = applicableFocus || typed;
+  else if (Array.isArray(listed) && listed.includes(applicableFocus)) named = applicableFocus;
+  if (!missingFocus) return named ? loc`Focus: ${named}. ` : "";
+  return named ? loc`Without the ${named} focus: half ranks. ` : loc`No focus named: half ranks. `;
+}
+
 /** Rules common to the 100 named checks (pp.87–169). Context tags remain explicit. */
 export function resolveSkillCheck(system, key, check, input = {}) {
   if (system.campaignEffects === undefined) {
@@ -909,6 +923,8 @@ export function resolveSkillCheck(system, key, check, input = {}) {
         ? loc`Campaign take-10 base time: ${campaign.take10Base}×, before any applicable time benefit. `
         : ""
     ],
+    // A skill with focuses names the one the check used, or says it went at half ranks without one (XP5-01).
+    [7, focusNote(skill, { focus, applicableFocus, missingFocus, listed: weaponWorkConfig?.focuses?.[key] })],
     [10, vehicleControl?.note ? `${vehicleControl.note} ` : ""],
     [80, `${tumblePath.notes.join(" ")} `],
     [110, `${fallDistance.notes.join(" ")} `],

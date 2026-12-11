@@ -37,6 +37,22 @@ const CHECK_SECTIONS = {
 
 const focusWarning = () => loc`No focus picked: half your ranks will count. Pick one, or roll again to go on.`;
 
+/**
+ * Put an unanswered gear question in view and under the keyboard, when the chosen check asks it. Used after a refused
+ * press, and when a refused quick roll opens the dialog (XP9-04). Returns whether the question took the focus.
+ */
+export function focusGearQuestion(root) {
+  const gear = root?.querySelector?.('[name="gearStatus"]');
+  const section = gear?.closest("details");
+  // Only where the chosen check asks it: the fold is marked when it is shown for that.
+  if (!gear || gear.disabled || gear.value !== "unknown" || !section || section.hidden) return false;
+  if (section.dataset.gearOpened !== "1") return false;
+  section.open = true;
+  gear.scrollIntoView?.({ block: "center" });
+  gear.focus({ preventScroll: true });
+  return true;
+}
+
 /** Called by DialogV2's render event; does not alter check resolution. */
 export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = false } = {}) {
   const root = dialog.element.querySelector(".spycraft2-roll-options");
@@ -205,15 +221,9 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     // the keyboard (B-506).
     if (!refusal?.textContent) return;
     attemptedAt = 0;
-    const gear = root.querySelector('[name="gearStatus"]');
-    const section = gear?.closest("details");
-    if (!gear || gear.disabled || gear.value !== "unknown") return;
     // The line is the focus warning: that one keeps the keyboard on the focus list.
     if (refusal.textContent.trim() === focusWarning()) return;
-    if (!section || section.hidden || section.dataset.gearOpened !== "1") return;
-    section.open = true;
-    gear.scrollIntoView?.({ block: "center" });
-    gear.focus({ preventScroll: true });
+    focusGearQuestion(root);
   };
   if (typeof MutationObserver === "function")
     new MutationObserver(showGearQuestion).observe(form, { childList: true, subtree: true, characterData: true });
