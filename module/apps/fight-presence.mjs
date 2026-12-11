@@ -19,3 +19,13 @@ export function outsideFightLine(actor) {
     return "";
   }
 }
+
+/**
+ * Whether the turn still has half actions to spend (`actionsOpen`), and so whether End turn is the strip's main step.
+ * It is the main step once the turn is used up, or when nothing else can be done: unable to act, or a readied action
+ * to finish.
+ */
+export function endTurnState({ canEndTurn, ownTurn, readyNow, turnUnable, actionsLeft }) {
+  const actionsOpen = Boolean(ownTurn && !readyNow && !turnUnable && actionsLeft > 0);
+  return { actionsOpen, endTurnPrimary: Boolean(canEndTurn) && !actionsOpen };
+}

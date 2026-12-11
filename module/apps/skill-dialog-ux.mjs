@@ -143,15 +143,15 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     for (const section of sections) {
       const rule = Object.entries(CHECK_SECTIONS).find(([name]) => section.querySelector(`[name="${name}"]`));
       const relevant =
-        rule?.[1].includes("*") ||
-        rule?.[1].includes(check.value) ||
+        rule?.[1]?.includes("*") ||
+        rule?.[1]?.includes(check.value) ||
         (section.querySelector('[name="dispositionTargetUuid"]') && /Disposition/.test(selected?.tags ?? "")) ||
         (section.querySelector('[name="gearStatus"]') && /Gear/.test(selected?.tags ?? ""));
       section.hidden = !!rule && !relevant;
       section.dataset.optionExcluded = String(!!rule && !relevant);
       // A fold that applies to every check of the skill (holding two opponents) leads only for the checks it is
       // about, or once it is ticked; for the others it waits under Advanced options, still there to tick.
-      const everyCheck = rule?.[1].includes("*"),
+      const everyCheck = rule?.[1]?.includes("*"),
         leads =
           !everyCheck ||
           ["grapple", "restraint-escape"].includes(check.value) ||

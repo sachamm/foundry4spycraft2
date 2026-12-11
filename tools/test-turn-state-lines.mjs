@@ -41,3 +41,13 @@ test("the attack dialog says before the roll that the acting character has no ha
     globalThis.game = before.game;
   }
 });
+
+test("End turn leads when the turn is used up, the agent cannot act, or a readied action waits", async () => {
+  const { endTurnState } = await import("../module/apps/fight-presence.mjs");
+  const base = { canEndTurn: true, ownTurn: true, readyNow: false, turnUnable: false, actionsLeft: 2 };
+  assert.deepEqual(endTurnState(base), { actionsOpen: true, endTurnPrimary: false });
+  assert.equal(endTurnState({ ...base, actionsLeft: 0 }).endTurnPrimary, true);
+  assert.deepEqual(endTurnState({ ...base, turnUnable: true }), { actionsOpen: false, endTurnPrimary: true });
+  assert.equal(endTurnState({ ...base, readyNow: true }).endTurnPrimary, true);
+  assert.equal(endTurnState({ ...base, canEndTurn: false, ownTurn: false }).endTurnPrimary, false);
+});
