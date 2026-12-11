@@ -17,7 +17,9 @@ import {
   buildFoundryStorageState,
   discoverFoundryAppPath,
   formatFoundryCliArgs,
+  isSnapshotCurrent,
   isSoftwareWebGLRenderer,
+  saveWorldSnapshot,
   startFoundryServer
 } from "./bench-browser/foundry-harness.mjs";
 import {
@@ -74,6 +76,7 @@ test("parseArgs validates modes, numeric bounds, and defaults cleanly", () => {
   assert.throws(() => parseArgs(["--mode=b2", "--ci"]), /only supported in Mode B1/);
   assert.throws(() => parseArgs(["--mode=gpu", "--compare=HEAD"]), /only supported in Mode B1/);
   assert.throws(() => parseArgs(["--mode=gpu", "--throttle=4"]), /not supported in --mode=gpu/);
+  assert.throws(() => parseArgs(["--mode=gpu", "--foundry-url=http://127.0.0.1:30000"]), /only supported in --mode=b2/);
 });
 
 test("parseTraceResults slices strictly between sc2:start and sc2:end and filters FSL to module/", () => {
@@ -497,4 +500,28 @@ test("bench-probe lives strictly under tools/ and uses v14 TextEditor.implementa
     /\bTextEditor\b/.test(probeSrc.replace(/foundry\??\.applications\??\.ux\??\.TextEditor\??\.implementation/g, "")),
     false
   );
+});
+
+test("isSnapshotCurrent detects version match vs stale snapshot metadata", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "sc2-snap-meta-"));
+  try {
+    const worldDir = join(dir, "Data", "worlds", "spycraft2-bench");
+    mkdirSync(worldDir, { recursive: true });
+    writeFileSync(join(worldDir, "world.json"), "{}");
+    const sysPkg = JSON.parse(readFileSync(join(REPO_ROOT, "system.json"), "utf8"));
+
+    await saveWorldSnapshot(dir, "spycraft2-bench", {
+      foundryVersion: null,
+      systemVersion: String(sysPkg.version ?? "0.9.0")
+    });
+    assert.equal(isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath: null, dataDir: dir }), true);
+
+    await saveWorldSnapshot(dir, "spycraft2-bench", {
+      foundryVersion: null,
+      systemVersion: "0.0.0-stale"
+    });
+    assert.equal(isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath: null, dataDir: dir }), false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

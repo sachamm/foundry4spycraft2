@@ -235,18 +235,19 @@ export async function runGpuIdleOverheadScenario(
 
   const deltaC = delta(testC, baselineB);
   const deltaD = delta(testD, baselineB);
+  const clampedDeltas = [Math.max(0, deltaC.scriptMs), Math.max(0, deltaD.scriptMs)];
 
   return {
     regime: "idle",
     idleWindowMs: idleMs,
     samples: {
       forks: 1,
-      perFork: 2,
+      perFork: clampedDeltas.length,
       batchSize: 1,
       unit: "ms",
-      rawByFork: [[deltaC.scriptMs, deltaD.scriptMs]]
+      rawByFork: [clampedDeltas]
     },
-    timing: summarizeSamples([Math.max(0, deltaC.scriptMs), Math.max(0, deltaD.scriptMs)]),
+    timing: summarizeSamples(clampedDeltas),
     baselines: { A_noCanvas: baselineA, B_emptyCanvas: baselineB },
     tests: { C_appsIdle: testC, D_appsWithTooltip: testD },
     deltasOverBaselineB: { C: deltaC, D: deltaD },
@@ -271,9 +272,10 @@ export async function runGpuSuite({
   await restoreWorldSnapshot(dataDir, worldId);
 
   const server = await startFoundryServer({ foundryAppPath, dataDir, worldId });
-  const browser = await launchChromiumForFoundry(chromium, { headed: true, gpu: true });
+  let browser = null;
 
   try {
+    browser = await launchChromiumForFoundry(chromium, { headed: true, gpu: true });
     const { context, page, cdp } = await createFoundryClientContext(browser, {
       baseUrl: server.url,
       noCanvas: false
@@ -313,7 +315,7 @@ export async function runGpuSuite({
       }
     };
   } finally {
-    await browser.close().catch(() => {});
+    if (browser) await browser.close().catch(() => {});
     await server.stop().catch(() => {});
   }
 }

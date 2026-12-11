@@ -6,6 +6,26 @@
 
 const WRAPPED_FN = Symbol("sc2BenchWrapped");
 const wrappedAppClasses = new WeakSet();
+const activePhaseDepth = new WeakMap();
+
+function enterPhase(instance, method) {
+  if (!instance || typeof instance !== "object") return 0;
+  let map = activePhaseDepth.get(instance);
+  if (!map) {
+    map = new Map();
+    activePhaseDepth.set(instance, map);
+  }
+  const prev = map.get(method) ?? 0;
+  map.set(method, prev + 1);
+  return prev;
+}
+
+function exitPhase(instance, method) {
+  const map = activePhaseDepth.get(instance);
+  if (!map) return;
+  const next = Math.max(0, (map.get(method) ?? 1) - 1);
+  map.set(method, next);
+}
 
 function createMulberry32(seed = 0x51a7c4e2) {
   let state = seed >>> 0;
@@ -88,8 +108,33 @@ function wrapAppClassPrototype(proto, fallbackName = "ApplicationV2") {
       method,
       orig =>
         function (...args) {
+          // Only measure the outermost override call when subclasses invoke super.<method>().
+          if (enterPhase(this, method) > 0) {
+            try {
+              const inner = orig.apply(this, args);
+              if (inner && typeof inner.then === "function") {
+                return inner.finally(() => exitPhase(this, method));
+              }
+              exitPhase(this, method);
+              return inner;
+            } catch (err) {
+              exitPhase(this, method);
+              throw err;
+            }
+          }
+
           const t0 = performance.now();
-          const res = orig.apply(this, args);
+          let res;
+          try {
+            res = orig.apply(this, args);
+          } catch (err) {
+            const dt = performance.now() - t0;
+            probe.appPhases[method].calls += 1;
+            probe.appPhases[method].ms += dt;
+            recordClassPhase(this?.constructor?.name || className, method, dt);
+            exitPhase(this, method);
+            throw err;
+          }
           if (res && typeof res.then === "function") {
             return res.then(
               val => {
@@ -97,12 +142,14 @@ function wrapAppClassPrototype(proto, fallbackName = "ApplicationV2") {
                 probe.appPhases[method].calls += 1;
                 probe.appPhases[method].ms += dt;
                 recordClassPhase(this?.constructor?.name || className, method, dt);
+                exitPhase(this, method);
                 return val;
               },
               err => {
                 const dt = performance.now() - t0;
                 probe.appPhases[method].calls += 1;
                 probe.appPhases[method].ms += dt;
+                exitPhase(this, method);
                 throw err;
               }
             );
@@ -111,6 +158,7 @@ function wrapAppClassPrototype(proto, fallbackName = "ApplicationV2") {
           probe.appPhases[method].calls += 1;
           probe.appPhases[method].ms += dt;
           recordClassPhase(this?.constructor?.name || className, method, dt);
+          exitPhase(this, method);
           return res;
         }
     );

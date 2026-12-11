@@ -4,7 +4,7 @@
  * (multi-phase ActiveEffects, drained states, items, rich text), unlinked synthetic
  * ActorDelta NPC tokens on a walled/lit scene, a started 12-combatant combat,
  * 200 persisted ChatMessages with rich flags.spycraft2 payloads, GC mission objectives,
- * and saves a clean stopped world snapshot (<dataDir>/Data/worlds/<worldId>.snapshot).
+ * and saves a clean stopped world snapshot (<dataDir>/Data/snapshots/<worldId>).
  */
 import { chromium } from "@playwright/test";
 
@@ -15,6 +15,7 @@ import {
   DEFAULT_WORLD_ID,
   ensureFoundryLicense,
   ensureWorldManifest,
+  expectedSnapshotMeta,
   joinWorldAsUser,
   launchChromiumForFoundry,
   removeDirWithRetry,
@@ -41,8 +42,10 @@ function buildSeedPayload() {
   const agentTemplates = [];
   for (let i = 0; i < 4; i++) {
     const clone = structuredClone(baseAgent);
-    const items = (clone.items ?? []).slice(0, 60).map(cleanItemForCreate);
+    const items = (clone.items ?? []).map(cleanItemForCreate);
     const system = structuredClone(clone.system ?? {});
+    const flags = structuredClone(clone.flags ?? {});
+    if (flags.spycraft2) delete flags.spycraft2.drained;
     const label = `Bench Agent ${i + 1}`;
     system.biography = [
       `<p>${label} dossier: field operative note with [[/r 1d6]] and reference.</p>`,
@@ -59,7 +62,6 @@ function buildSeedPayload() {
         name: "Fatigued State",
         icon: "icons/svg/downgrade.svg",
         disabled: false,
-        flags: { spycraft2: { drained: true } },
         changes: [{ key: "system.saves.fort.misc", mode: 2, value: "-1", priority: 20 }]
       }
     ];
@@ -68,6 +70,7 @@ function buildSeedPayload() {
       type: "agent",
       img: "icons/svg/mystery-man.svg",
       system,
+      flags,
       items,
       effects
     });
@@ -169,6 +172,31 @@ export async function seedBenchmarkWorld({
           ownership: idx === 0 ? ownershipOwner : ownershipObserver
         }));
         const createdAgents = await ActorCtor.createDocuments(agentsData);
+        const { drainedApplicationPlan, drainedChoiceRows } =
+          await import("/systems/spycraft2/module/rules/drained.mjs");
+        for (const agent of createdAgents) {
+          const createdItems = [...agent.items];
+          const classCount = createdItems.filter(i => i.type === "class").length || 20;
+          const retained = drainedChoiceRows(agent.system, createdItems, Math.max(1, classCount - 1))
+            .filter(r => !r.later)
+            .map(r => r.id);
+          const drainedFlag = drainedApplicationPlan(agent.system, createdItems, null, {
+            id: "bench-drain-1",
+            levels: 1,
+            source: "Bench stress hazard",
+            note: "Benchmark stress drain state",
+            reviewer: g.user.id,
+            at: 1700000000000,
+            retained,
+            wealth: { lifestyle: 0, possessions: 0, spendingCash: 0 }
+          });
+          await agent.update({ "flags.spycraft2.drained": drainedFlag });
+          if (agent.system?.drainedState?.levels !== 1 || agent.system?.drainedState?.needsReview) {
+            throw new Error(
+              `Failed to seed active Drained state on ${agent.name}: ${JSON.stringify(agent.system?.drainedState)}`
+            );
+          }
+        }
         const createdNpc = await ActorCtor.create({
           ...payload.npcTemplate,
           ownership: { default: C?.DOCUMENT_OWNERSHIP_LEVELS?.OBSERVER ?? 2, [g.user.id]: 3 }
@@ -299,7 +327,8 @@ export async function seedBenchmarkWorld({
     await browser.close();
     browser = null;
 
-    const snapshotDir = await saveWorldSnapshot(dataDir, worldId);
+    const meta = expectedSnapshotMeta({ repoRoot, foundryAppPath });
+    const snapshotDir = await saveWorldSnapshot(dataDir, worldId, meta);
     return {
       worldId,
       snapshotDir,

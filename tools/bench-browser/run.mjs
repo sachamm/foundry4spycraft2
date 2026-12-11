@@ -13,7 +13,7 @@ import { chromium } from "@playwright/test";
 
 import { buildEnvelope, checkEnvCompatibility, compareCaseMetrics } from "../bench/lib/stats.mjs";
 import { createB1Server } from "./b1-server.mjs";
-import { discoverFoundryAppPath, worldSnapshotDir } from "./foundry-harness.mjs";
+import { discoverFoundryAppPath, isSnapshotCurrent } from "./foundry-harness.mjs";
 import { buildBrowserCiBudgets, evaluateBrowserCiGate, loadBrowserCiBudgets, saveBrowserCiBudgets } from "./lib/ci.mjs";
 import { formatBrowserSummaryTable, padRow, runBrowserCompare } from "./lib/compare.mjs";
 import {
@@ -145,6 +145,9 @@ export function parseArgs(argv = process.argv.slice(2)) {
   }
   if (opts.mode === "gpu" && opts.throttle > 1) {
     throw new Error("--throttle is not supported in --mode=gpu.");
+  }
+  if (opts.mode === "gpu" && opts.foundryUrl) {
+    throw new Error("--foundry-url is only supported in --mode=b2.");
   }
   return opts;
 }
@@ -377,9 +380,9 @@ async function main() {
       throw new Error("Foundry v14 installation not found. Install Foundry VTT or pass --foundry-app=<path>.");
     }
     const dataDir = opts.foundryData ?? join(REPO_ROOT, ".bench-foundry-data");
-    const snapshotDir = worldSnapshotDir(dataDir);
+    const needsSeed = opts.seed || !isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath, dataDir });
 
-    if (!opts.foundryUrl && (opts.seed || !existsSync(snapshotDir))) {
+    if (!opts.foundryUrl && needsSeed) {
       await seedBenchmarkWorld({
         repoRoot: REPO_ROOT,
         foundryAppPath,
@@ -391,12 +394,19 @@ async function main() {
     const git = readGitState(REPO_ROOT);
 
     if (opts.mode === "b2") {
+      let caseFilter = opts.cases.length ? opts.cases : null;
+      if (opts.foundryUrl && !caseFilter) {
+        if (!opts.json) {
+          console.log("--foundry-url active: skipping b2/world-load and running interactive Scenarios 2-5.");
+        }
+        caseFilter = ["b2/agent-sheet", "b2/roll-damage", "b2/combat-gc", "b2/compendium-browser"];
+      }
       const b2Out = await runB2Suite({
         repoRoot: REPO_ROOT,
         foundryAppPath,
         dataDir,
         foundryUrl: opts.foundryUrl,
-        caseFilter: opts.cases.length ? opts.cases : null,
+        caseFilter,
         bundleMode: opts.bundle,
         latency: opts.latency,
         throttle: opts.throttle,

@@ -89,8 +89,8 @@ export function createSocketInspectorState({ onAck = null } = {}) {
       return stats;
     },
     recordPacket,
-    reset() {
-      inFlightAcks.clear();
+    reset({ clearInFlight = false } = {}) {
+      if (clearInFlight) inFlightAcks.clear();
       stats = makeEmpty();
     },
     snapshot() {
@@ -162,7 +162,14 @@ export async function attachSocketInspector(cdpSession, page) {
     get inFlightCount() {
       return state.inFlightCount;
     },
-    reset: () => state.reset(),
+    reset: opts => state.reset(opts),
+    async drainAndReset({ timeoutMs = 5000 } = {}) {
+      const deadline = Date.now() + timeoutMs;
+      while (state.inFlightCount > 0 && Date.now() < deadline) {
+        await page.waitForTimeout(20);
+      }
+      state.reset({ clearInFlight: false });
+    },
     snapshot: () => state.snapshot(),
     detach() {
       cdp.off("Network.webSocketFrameSent", onFrameSent);

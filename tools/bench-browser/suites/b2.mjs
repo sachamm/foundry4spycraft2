@@ -79,11 +79,12 @@ export async function runWorldLoadScenario({
     for (const latencyMs of latencies) {
       await restoreWorldSnapshot(dataDir, worldId);
       const server = await startFoundryServer({ foundryAppPath, dataDir, worldId });
-      const browser = await launchChromiumForFoundry(chromium, { headed: false, gpu: false });
-      chromiumVersion ??= browser.version();
+      let browser = null;
       const key = `${mode}-${latencyMs}ms`;
 
       try {
+        browser = await launchChromiumForFoundry(chromium, { headed: false, gpu: false });
+        chromiumVersion ??= browser.version();
         const { context, page, cdp } = await createFoundryClientContext(browser, {
           baseUrl: server.url,
           noCanvas: true,
@@ -128,8 +129,10 @@ export async function runWorldLoadScenario({
           };
         });
 
+        const loadSocket = inspector.snapshot();
+
         // ChatLog scroll-up renderBatch measurement for older persisted cards.
-        inspector.reset();
+        await inspector.drainAndReset();
         await resetProbeCounters(page);
         const scrollStartTs = await browserNow(page);
         await page.evaluate(async () => {
@@ -171,12 +174,13 @@ export async function runWorldLoadScenario({
             enrichMs: Number((probe?.enrichMs ?? 0).toFixed(2))
           },
           cdp: diffCdpMetrics(beforeCdp, afterCdp),
-          socket: inspector.snapshot()
+          socket: loadSocket,
+          scrollSocket: inspector.snapshot()
         };
 
         await context.close();
       } finally {
-        await browser.close().catch(() => {});
+        if (browser) await browser.close().catch(() => {});
         await server.stop().catch(() => {});
       }
     }
@@ -236,11 +240,12 @@ export async function runAgentSheetScenario(page, cdp, inspector, { iters = 5, t
   for (let i = 0; i < iters; i++) {
     await page.evaluate(async () => {
       if (globalThis.__b2SheetActor.sheet.rendered) await globalThis.__b2SheetActor.sheet.close();
+      if ("_editMode" in globalThis.__b2SheetActor.sheet) globalThis.__b2SheetActor.sheet._editMode = false;
       await globalThis.__sc2Bench?.afterPaint?.();
     });
     await cdp.collectGarbage();
     await resetProbeCounters(page);
-    inspector.reset();
+    await inspector.drainAndReset();
 
     const startTs = await browserNow(page);
     await page.evaluate(async () => {
@@ -359,6 +364,7 @@ export async function runAgentSheetScenario(page, cdp, inspector, { iters = 5, t
 /** Scenario 3: End-to-End Roll & Damage Workflow (items vs gm lockMode, deterministic RNG). */
 export async function runRollAndDamageScenario({ gcClient, playerClient, iters = 3 }) {
   const resultsByLockMode = {};
+  const allSamples = [];
 
   await gcClient.page.evaluate(async () => {
     const npc = globalThis.game.actors.find(a => a.type === "npc");
@@ -367,211 +373,221 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
     }
   });
 
-  for (const lockMode of ["items", "gm"]) {
-    await gcClient.page.evaluate(async mode => {
-      await globalThis.game.settings.set("spycraft2", "lockMode", mode);
-    }, lockMode);
-    await waitForSettle(gcClient.page, gcClient.inspector, { startTs: await browserNow(gcClient.page), quietMs: 100 });
-    await waitForSettle(playerClient.page, playerClient.inspector, {
-      startTs: await browserNow(playerClient.page),
-      quietMs: 100
-    });
-
-    const runTimes = [];
-    const perIterSocket = [];
-
-    for (let i = 0; i < iters; i++) {
-      await gcClient.cdp.collectGarbage();
-      await playerClient.cdp.collectGarbage();
-
-      // Ensure Player1's agent is active turn with fresh half actions in combat.
-      await gcClient.page.evaluate(async () => {
-        const combat = globalThis.game.combat ?? globalThis.game.combats?.contents?.[0];
-        if (!combat) return;
-        if (!combat.active && typeof combat.activate === "function") await combat.activate();
-        const playerActor =
-          globalThis.game.actors.find(a => a.name === "Bench Agent 1") ??
-          globalThis.game.actors.find(a => a.type === "agent");
-        const targetTurn = combat.turns?.findIndex(t => t.actor?.id === playerActor?.id);
-        if (targetTurn >= 0) {
-          await combat.update({ turn: targetTurn });
-          const comb = combat.turns[targetTurn];
-          await comb.update({ "flags.spycraft2.actions": { round: combat.round, used: 0, sources: [] } });
-        }
+  try {
+    for (const lockMode of ["items", "gm"]) {
+      await gcClient.page.evaluate(async mode => {
+        await globalThis.game.settings.set("spycraft2", "lockMode", mode);
+      }, lockMode);
+      await waitForSettle(gcClient.page, gcClient.inspector, {
+        startTs: await browserNow(gcClient.page),
+        quietMs: 100
       });
       await waitForSettle(playerClient.page, playerClient.inspector, {
         startTs: await browserNow(playerClient.page),
-        quietMs: 80
+        quietMs: 100
       });
 
-      // Fix deterministic die roll (0.5 -> d20=11, mid-range hit, non-threat, non-error) on both clients.
-      await playerClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(0.5));
-      await gcClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(0.5));
-      await resetProbeCounters(playerClient.page);
-      await resetProbeCounters(gcClient.page);
-      playerClient.inspector.reset();
-      gcClient.inspector.reset();
+      const runTimes = [];
+      const perIterSocket = [];
 
-      // Open Player1's owned agent sheet and locate attack button outside timed window.
-      await playerClient.page.evaluate(async () => {
-        const actor =
-          globalThis.game.user.character ?? globalThis.game.actors.find(a => a.isOwner && a.type === "agent");
-        globalThis.__b2RollActor = actor;
-        if (!actor.sheet.rendered) await actor.sheet.render({ force: true });
-        await globalThis.__sc2Bench?.afterPaint?.();
-      });
+      for (let i = 0; i < iters; i++) {
+        await gcClient.cdp.collectGarbage();
+        await playerClient.cdp.collectGarbage();
 
-      let atkBtn = playerClient.page.locator('button[data-action="rollAttack"]:not([aria-disabled="true"])').first();
-      if (!(await atkBtn.isVisible().catch(() => false))) {
-        const gearTab = playerClient.page
-          .locator('.application nav.tabs [data-tab="gear"], .window-app nav.tabs [data-tab="gear"]')
-          .first();
-        if ((await gearTab.count()) > 0) {
-          await gearTab.click();
-          await afterPaintInPage(playerClient.page);
-        }
-        atkBtn = playerClient.page.locator('button[data-action="rollAttack"]:not([aria-disabled="true"])').first();
-      }
-      if (!(await atkBtn.isVisible().catch(() => false))) {
-        const diag = await playerClient.page.evaluate(() => {
-          const comb = globalThis.__b2RollActor?.participatingCombat;
-          return {
-            user: globalThis.game?.user?.name,
-            actorName: globalThis.__b2RollActor?.name,
-            isOwner: globalThis.__b2RollActor?.isOwner,
-            sheetRendered: globalThis.__b2RollActor?.sheet?.rendered,
-            editMode: globalThis.__b2RollActor?.sheet?._editMode,
-            tab: globalThis.__b2RollActor?.sheet?.tabGroups?.primary,
-            combats: [...(globalThis.game?.combats ?? [])].length,
-            combatRound: comb?.round,
-            combatTurn: comb?.turn,
-            combatantActor: comb?.combatant?.actor?.name,
-            combatantActions: comb?.combatant?.flags?.spycraft2?.actions,
-            buttons: [...document.querySelectorAll('button[data-action="rollAttack"]')].slice(0, 5).map(b => ({
-              text: b.textContent.trim(),
-              ariaDisabled: b.getAttribute("aria-disabled"),
-              tip: b.getAttribute("data-tooltip"),
-              visible: b.offsetParent !== null
-            }))
-          };
-        });
-        throw new Error(`No enabled rollAttack button visible on Player1 sheet: ${JSON.stringify(diag)}`);
-      }
-      await atkBtn.scrollIntoViewIfNeeded();
-      await afterPaintInPage(playerClient.page);
-
-      const atkCoords = await resolveBoxCenter(atkBtn);
-      const playerStartTs = await browserNow(playerClient.page);
-      const gcStartTs = await browserNow(gcClient.page);
-      await trustedClick(playerClient.page, atkCoords);
-
-      // Wait for Attack Roll dialog & select an unlinked ActorDelta NPC target explicitly (since noCanvas=true).
-      await playerClient.page.waitForSelector(".sc2-dialog, dialog.application, dialog, .dialog", {
-        state: "visible",
-        timeout: 10000
-      });
-      await playerClient.page.evaluate(() => {
-        const selects = [
-          ...document.querySelectorAll(
-            '.sc2-dialog select[name*="target"], dialog select[name*="target"], .application.dialog select[name*="target"], .dialog select'
-          )
-        ];
-        for (const sel of selects) {
-          const npcOpt = [...sel.options].find(o => /Guard|NPC/i.test(o.textContent) && o.value);
-          if (npcOpt) {
-            sel.value = npcOpt.value;
-            sel.dispatchEvent(new Event("change", { bubbles: true }));
+        // Ensure Player1's agent is active turn with fresh half actions in combat.
+        await gcClient.page.evaluate(async () => {
+          const combat = globalThis.game.combat ?? globalThis.game.combats?.contents?.[0];
+          if (!combat) return;
+          if (!combat.active && typeof combat.activate === "function") await combat.activate();
+          const playerActor =
+            globalThis.game.actors.find(a => a.name === "Bench Agent 1") ??
+            globalThis.game.actors.find(a => a.type === "agent");
+          const targetTurn = combat.turns?.findIndex(t => t.actor?.id === playerActor?.id);
+          if (targetTurn >= 0) {
+            await combat.update({ turn: targetTurn });
+            const comb = combat.turns[targetTurn];
+            await comb.update({ "flags.spycraft2.actions": { round: combat.round, used: 0, sources: [] } });
           }
+        });
+        await waitForSettle(playerClient.page, playerClient.inspector, {
+          startTs: await browserNow(playerClient.page),
+          quietMs: 80
+        });
+
+        // Fix deterministic die roll (0.5 -> d20=11, mid-range hit, non-threat, non-error) on both clients.
+        await playerClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(0.5));
+        await gcClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(0.5));
+        await resetProbeCounters(playerClient.page);
+        await resetProbeCounters(gcClient.page);
+        await playerClient.inspector.drainAndReset();
+        await gcClient.inspector.drainAndReset();
+
+        // Open Player1's owned agent sheet and locate attack button outside timed window.
+        await playerClient.page.evaluate(async () => {
+          const actor =
+            globalThis.game.user.character ?? globalThis.game.actors.find(a => a.isOwner && a.type === "agent");
+          globalThis.__b2RollActor = actor;
+          if (!actor.sheet.rendered) await actor.sheet.render({ force: true });
+          await globalThis.__sc2Bench?.afterPaint?.();
+        });
+
+        let atkBtn = playerClient.page.locator('button[data-action="rollAttack"]:not([aria-disabled="true"])').first();
+        if (!(await atkBtn.isVisible().catch(() => false))) {
+          const gearTab = playerClient.page
+            .locator('.application nav.tabs [data-tab="gear"], .window-app nav.tabs [data-tab="gear"]')
+            .first();
+          if ((await gearTab.count()) > 0) {
+            await gearTab.click();
+            await afterPaintInPage(playerClient.page);
+          }
+          atkBtn = playerClient.page.locator('button[data-action="rollAttack"]:not([aria-disabled="true"])').first();
         }
-      });
+        if (!(await atkBtn.isVisible().catch(() => false))) {
+          const diag = await playerClient.page.evaluate(() => {
+            const comb = globalThis.__b2RollActor?.participatingCombat;
+            return {
+              user: globalThis.game?.user?.name,
+              actorName: globalThis.__b2RollActor?.name,
+              isOwner: globalThis.__b2RollActor?.isOwner,
+              sheetRendered: globalThis.__b2RollActor?.sheet?.rendered,
+              editMode: globalThis.__b2RollActor?.sheet?._editMode,
+              tab: globalThis.__b2RollActor?.sheet?.tabGroups?.primary,
+              combats: [...(globalThis.game?.combats ?? [])].length,
+              combatRound: comb?.round,
+              combatTurn: comb?.turn,
+              combatantActor: comb?.combatant?.actor?.name,
+              combatantActions: comb?.combatant?.flags?.spycraft2?.actions,
+              buttons: [...document.querySelectorAll('button[data-action="rollAttack"]')].slice(0, 5).map(b => ({
+                text: b.textContent.trim(),
+                ariaDisabled: b.getAttribute("aria-disabled"),
+                tip: b.getAttribute("data-tooltip"),
+                visible: b.offsetParent !== null
+              }))
+            };
+          });
+          throw new Error(`No enabled rollAttack button visible on Player1 sheet: ${JSON.stringify(diag)}`);
+        }
+        await atkBtn.scrollIntoViewIfNeeded();
+        await afterPaintInPage(playerClient.page);
 
-      const submitBtn = playerClient.page
-        .locator(
-          '.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"], .dialog button.default'
-        )
-        .first();
-      await submitBtn.scrollIntoViewIfNeeded();
-      const submitCoords = await resolveBoxCenter(submitBtn);
-      await trustedClick(playerClient.page, submitCoords);
+        const atkCoords = await resolveBoxCenter(atkBtn);
+        const playerStartTs = await browserNow(playerClient.page);
+        const gcStartTs = await browserNow(gcClient.page);
+        await trustedClick(playerClient.page, atkCoords);
 
-      const playerAtkSettle = await waitForSettle(playerClient.page, playerClient.inspector, {
-        startTs: playerStartTs,
-        quietMs: 100
-      });
-      const gcAtkSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
-        startTs: gcStartTs,
-        quietMs: 100
-      });
-
-      // Progress follow-up Confirm / Roll damage / Apply damage card steps cleanly on GC client.
-      for (let step = 0; step < 3; step++) {
-        const clicked = await gcClient.page.evaluate(() => {
-          const msgs = [...document.querySelectorAll("#chat-log li.chat-message")];
-          for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
-            const btn = [...msgs[m].querySelectorAll(".spycraft2.roll-controls button")].find(
-              b => !b.disabled && /Resolve|Confirm|Roll damage|Apply damage/i.test(b.textContent)
-            );
-            if (btn) {
-              btn.click();
-              return true;
+        // Wait for Attack Roll dialog & select an unlinked ActorDelta NPC target explicitly (since noCanvas=true).
+        await playerClient.page.waitForSelector(".sc2-dialog, dialog.application, dialog, .dialog", {
+          state: "visible",
+          timeout: 10000
+        });
+        await playerClient.page.evaluate(() => {
+          const selects = [
+            ...document.querySelectorAll(
+              '.sc2-dialog select[name*="target"], dialog select[name*="target"], .application.dialog select[name*="target"], .dialog select'
+            )
+          ];
+          for (const sel of selects) {
+            const npcOpt = [...sel.options].find(o => /Guard|NPC/i.test(o.textContent) && o.value);
+            if (npcOpt) {
+              sel.value = npcOpt.value;
+              sel.dispatchEvent(new Event("change", { bubbles: true }));
             }
           }
-          return false;
         });
-        if (!clicked) break;
-        const followDlgBtn = gcClient.page
-          .locator('.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"]')
-          .first();
-        if (
-          await followDlgBtn.waitFor({ state: "visible", timeout: 1500 }).then(
-            () => true,
-            () => false
+
+        const submitBtn = playerClient.page
+          .locator(
+            '.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"], .dialog button.default'
           )
-        ) {
-          await followDlgBtn.click().catch(() => {});
+          .first();
+        await submitBtn.scrollIntoViewIfNeeded();
+        const submitCoords = await resolveBoxCenter(submitBtn);
+        await trustedClick(playerClient.page, submitCoords);
+
+        const playerAtkSettle = await waitForSettle(playerClient.page, playerClient.inspector, {
+          startTs: playerStartTs,
+          quietMs: 100
+        });
+        const gcAtkSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
+          startTs: gcStartTs,
+          quietMs: 100
+        });
+
+        // Progress follow-up Confirm / Roll damage / Apply damage card steps cleanly on GC client.
+        for (let step = 0; step < 3; step++) {
+          const clicked = await gcClient.page.evaluate(() => {
+            const msgs = [...document.querySelectorAll("#chat-log li.chat-message")];
+            for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
+              const btn = [...msgs[m].querySelectorAll(".spycraft2.roll-controls button")].find(
+                b => !b.disabled && /Resolve|Confirm|Roll damage|Apply damage/i.test(b.textContent)
+              );
+              if (btn) {
+                btn.click();
+                return true;
+              }
+            }
+            return false;
+          });
+          if (!clicked) break;
+          const followDlgBtn = gcClient.page
+            .locator('.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"]')
+            .first();
+          if (
+            await followDlgBtn.waitFor({ state: "visible", timeout: 1500 }).then(
+              () => true,
+              () => false
+            )
+          ) {
+            await followDlgBtn.click().catch(() => {});
+          }
+          await waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcStartTs, quietMs: 100 });
         }
-        await waitForSettle(gcClient.page, gcClient.inspector, { startTs: gcStartTs, quietMs: 100 });
+
+        const gcFinalSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
+          startTs: gcStartTs,
+          quietMs: 100
+        });
+        const playerProbe = await readProbeSnapshot(playerClient.page);
+        const gcProbe = await readProbeSnapshot(gcClient.page);
+
+        const iterMs = Math.max(playerAtkSettle.elapsedMs, gcAtkSettle.elapsedMs, gcFinalSettle.elapsedMs);
+        runTimes.push(iterMs);
+        allSamples.push(iterMs);
+        perIterSocket.push({
+          playerSocket: playerClient.inspector.snapshot(),
+          gcSocket: gcClient.inspector.snapshot(),
+          playerPrepareData: playerProbe?.prepareDataCount ?? 0,
+          gcPrepareData: gcProbe?.prepareDataCount ?? 0
+        });
       }
 
-      const gcFinalSettle = await waitForSettle(gcClient.page, gcClient.inspector, {
-        startTs: gcStartTs,
-        quietMs: 100
-      });
-      const playerProbe = await readProbeSnapshot(playerClient.page);
-      const gcProbe = await readProbeSnapshot(gcClient.page);
-
-      runTimes.push(Math.max(playerAtkSettle.elapsedMs, gcAtkSettle.elapsedMs, gcFinalSettle.elapsedMs));
-      perIterSocket.push({
-        playerSocket: playerClient.inspector.snapshot(),
-        gcSocket: gcClient.inspector.snapshot(),
-        playerPrepareData: playerProbe?.prepareDataCount ?? 0,
-        gcPrepareData: gcProbe?.prepareDataCount ?? 0
-      });
+      resultsByLockMode[lockMode] = {
+        timing: summarizeTimingList(runTimes),
+        medianSocketSentFrames: Math.round(medianOf(perIterSocket.map(s => s.playerSocket.sentFrames))),
+        medianSocketTotalBytes: Math.round(medianOf(perIterSocket.map(s => s.playerSocket.totalBytes))),
+        medianPlayerPrepareDataCalls: Math.round(medianOf(perIterSocket.map(s => s.playerPrepareData))),
+        medianGcPrepareDataCalls: Math.round(medianOf(perIterSocket.map(s => s.gcPrepareData))),
+        socketBreakdownSample: perIterSocket.at(-1) ?? null
+      };
     }
-
-    await playerClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(null));
-    await gcClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(null));
-
-    resultsByLockMode[lockMode] = {
-      timing: summarizeTimingList(runTimes),
-      medianSocketSentFrames: Math.round(medianOf(perIterSocket.map(s => s.playerSocket.sentFrames))),
-      medianSocketTotalBytes: Math.round(medianOf(perIterSocket.map(s => s.playerSocket.totalBytes))),
-      medianPlayerPrepareDataCalls: Math.round(medianOf(perIterSocket.map(s => s.playerPrepareData))),
-      medianGcPrepareDataCalls: Math.round(medianOf(perIterSocket.map(s => s.gcPrepareData))),
-      socketBreakdownSample: perIterSocket.at(-1) ?? null
-    };
+  } finally {
+    await playerClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(null)).catch(() => {});
+    await gcClient.page.evaluate(() => globalThis.__SC2_BENCH__?.resetRng?.(null)).catch(() => {});
+    await gcClient.page
+      .evaluate(() => globalThis.game?.settings?.set?.("spycraft2", "lockMode", "items"))
+      .catch(() => {});
   }
 
   return {
     regime: "warm",
     samples: {
       forks: 1,
-      perFork: iters * 2,
+      perFork: allSamples.length,
       batchSize: 1,
       unit: "ms",
-      rawByFork: [Object.values(resultsByLockMode).map(v => v.timing.median)]
+      rawByFork: [allSamples]
     },
-    timing: summarizeTimingList(Object.values(resultsByLockMode).map(v => v.timing.median)),
+    timing: summarizeTimingList(allSamples),
     byLockMode: resultsByLockMode,
     checksum: hashText(JSON.stringify(Object.keys(resultsByLockMode)))
   };
@@ -595,8 +611,8 @@ export async function runCombatAndGcResetScenario({ gcClient, playerClient }) {
   // Sub-A: Advance 12 combat turns (full round + rollover).
   await resetProbeCounters(gcClient.page);
   await resetProbeCounters(playerClient.page);
-  gcClient.inspector.reset();
-  playerClient.inspector.reset();
+  await gcClient.inspector.drainAndReset();
+  await playerClient.inspector.drainAndReset();
 
   const gcRoundStart = await browserNow(gcClient.page);
   const playerRoundStart = await browserNow(playerClient.page);
@@ -621,8 +637,8 @@ export async function runCombatAndGcResetScenario({ gcClient, playerClient }) {
   // Sub-B: Spend 1 GC Action Die (gcActionDice onChange chat card refresh storm across 100+ cards).
   await resetProbeCounters(gcClient.page);
   await resetProbeCounters(playerClient.page);
-  gcClient.inspector.reset();
-  playerClient.inspector.reset();
+  await gcClient.inspector.drainAndReset();
+  await playerClient.inspector.drainAndReset();
 
   const gcDieStart = await browserNow(gcClient.page);
   const playerDieStart = await browserNow(playerClient.page);
@@ -639,15 +655,15 @@ export async function runCombatAndGcResetScenario({ gcClient, playerClient }) {
   // Sub-C: Tick a GC Console mission objective (triggers world-wide actor + unlinked-token reset).
   await resetProbeCounters(gcClient.page);
   await resetProbeCounters(playerClient.page);
-  gcClient.inspector.reset();
-  playerClient.inspector.reset();
+  await gcClient.inspector.drainAndReset();
+  await playerClient.inspector.drainAndReset();
 
   const gcMissionStart = await browserNow(gcClient.page);
   const playerMissionStart = await browserNow(playerClient.page);
   const objectiveResult = await gcClient.page.evaluate(async () => {
     const mission = globalThis.game.spycraft2?.gc?.mission?.get?.();
     const firstObj = mission?.objectives?.[0];
-    if (!firstObj) return { ticked: false };
+    if (!firstObj) throw new Error("No mission objectives seeded for b2/combat-gc");
     await globalThis.game.spycraft2.gc.mission.changeEntry("objectives", firstObj.id, "complete");
     return { ticked: true, objectiveId: firstObj.id };
   });
@@ -842,63 +858,90 @@ export async function runB2Suite({
     cases["b2/world-load"] = worldLoadRes;
   }
 
-  const needsInteractiveCases =
-    wants("b2/agent-sheet") || wants("b2/roll-damage") || wants("b2/combat-gc") || wants("b2/compendium-browser");
-
-  if (needsInteractiveCases) {
-    let server = null;
-    let baseUrl = foundryUrl;
-    if (!baseUrl) {
-      await stageSystem({ repoRoot, dataDir, mode: bundleMode ?? "dev" });
-      await stageBenchProbe({ repoRoot, dataDir });
-      await restoreWorldSnapshot(dataDir, worldId);
-      server = await startFoundryServer({ foundryAppPath, dataDir, worldId });
-      baseUrl = server.url;
+  const interactiveSpecs = [
+    {
+      id: "b2/agent-sheet",
+      withPlayer: false,
+      run: ({ gcClient }) => runAgentSheetScenario(gcClient.page, gcClient.cdp, gcClient.inspector, { trace })
+    },
+    {
+      id: "b2/roll-damage",
+      withPlayer: true,
+      run: ({ gcClient, playerClient }) => runRollAndDamageScenario({ gcClient, playerClient })
+    },
+    {
+      id: "b2/combat-gc",
+      withPlayer: true,
+      run: ({ gcClient, playerClient }) => runCombatAndGcResetScenario({ gcClient, playerClient })
+    },
+    {
+      id: "b2/compendium-browser",
+      withPlayer: false,
+      run: ({ gcClient }) => runCompendiumBrowserScenario(gcClient.page, gcClient.cdp)
     }
+  ].filter(spec => wants(spec.id));
 
-    const browser = await launchChromiumForFoundry(chromium, { headed: false, gpu: false });
-    chromiumVersion ??= browser.version();
+  if (interactiveSpecs.length > 0 && !foundryUrl) {
+    await stageSystem({ repoRoot, dataDir, mode: bundleMode ?? "dev" });
+    await stageBenchProbe({ repoRoot, dataDir });
+  }
+
+  const runSession = async (specs, { externalUrl = null } = {}) => {
+    const needsPlayer = specs.some(s => s.withPlayer);
+    let server = null;
+    let browser = null;
+    let baseUrl = externalUrl;
 
     try {
+      if (!baseUrl) {
+        await restoreWorldSnapshot(dataDir, worldId);
+        server = await startFoundryServer({ foundryAppPath, dataDir, worldId });
+        baseUrl = server.url;
+      }
+
+      browser = await launchChromiumForFoundry(chromium, { headed: false, gpu: false });
+      chromiumVersion ??= browser.version();
       const gcRaw = await createFoundryClientContext(browser, { baseUrl, noCanvas: true });
       await gcRaw.cdp.setCpuThrottling(throttle);
       const gcInspector = await attachSocketInspector(gcRaw.cdp.cdp, gcRaw.page);
       await joinWorldAsUser(gcRaw.page, { baseUrl, username: "GC" });
-
-      const playerRaw = await createFoundryClientContext(browser, { baseUrl, noCanvas: true });
-      await playerRaw.cdp.setCpuThrottling(throttle);
-      const playerInspector = await attachSocketInspector(playerRaw.cdp.cdp, playerRaw.page);
-      await joinWorldAsUser(playerRaw.page, { baseUrl, username: "Player1" });
-
       const gcClient = { ...gcRaw, inspector: gcInspector };
-      const playerClient = { ...playerRaw, inspector: playerInspector };
 
-      // Let startup world reconcilers finish settling before measuring Scenarios 2-5.
-      await Promise.all([
-        waitForSettle(gcClient.page, gcClient.inspector, { startTs: 0, quietMs: 150 }),
-        waitForSettle(playerClient.page, playerClient.inspector, { startTs: 0, quietMs: 150 })
-      ]);
-
-      if (wants("b2/agent-sheet")) {
-        cases["b2/agent-sheet"] = await runAgentSheetScenario(gcClient.page, gcClient.cdp, gcClient.inspector, {
-          trace
-        });
-      }
-      if (wants("b2/roll-damage")) {
-        cases["b2/roll-damage"] = await runRollAndDamageScenario({ gcClient, playerClient });
-      }
-      if (wants("b2/combat-gc")) {
-        cases["b2/combat-gc"] = await runCombatAndGcResetScenario({ gcClient, playerClient });
-      }
-      if (wants("b2/compendium-browser")) {
-        cases["b2/compendium-browser"] = await runCompendiumBrowserScenario(gcClient.page, gcClient.cdp);
+      let playerClient = null;
+      if (needsPlayer) {
+        const playerRaw = await createFoundryClientContext(browser, { baseUrl, noCanvas: true });
+        await playerRaw.cdp.setCpuThrottling(throttle);
+        const playerInspector = await attachSocketInspector(playerRaw.cdp.cdp, playerRaw.page);
+        await joinWorldAsUser(playerRaw.page, { baseUrl, username: "Player1" });
+        playerClient = { ...playerRaw, inspector: playerInspector };
       }
 
-      await playerClient.context.close();
+      await Promise.all(
+        [gcClient, playerClient]
+          .filter(Boolean)
+          .map(client => waitForSettle(client.page, client.inspector, { startTs: 0, quietMs: 150 }))
+      );
+
+      for (const spec of specs) {
+        cases[spec.id] = await spec.run({ gcClient, playerClient });
+      }
+
+      if (playerClient) await playerClient.context.close();
       await gcClient.context.close();
     } finally {
-      await browser.close().catch(() => {});
+      if (browser) await browser.close().catch(() => {});
       if (server) await server.stop().catch(() => {});
+    }
+  };
+
+  if (interactiveSpecs.length > 0) {
+    if (foundryUrl) {
+      await runSession(interactiveSpecs, { externalUrl: foundryUrl });
+    } else {
+      // Run each interactive scenario from a fresh stopped snapshot so mutated world state never leaks across cases.
+      for (const spec of interactiveSpecs) {
+        await runSession([spec]);
+      }
     }
   }
 

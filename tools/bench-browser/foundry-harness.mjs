@@ -210,8 +210,32 @@ export function worldSnapshotDir(dataDir, worldId = DEFAULT_WORLD_ID) {
   return join(dataDir, "Data", "snapshots", worldId);
 }
 
+/** Compute current Foundry + system version signature for snapshot staleness checks. */
+export function expectedSnapshotMeta({ repoRoot, foundryAppPath }) {
+  const { version: foundryVersion } = foundryAppPath ? readFoundryVersion(foundryAppPath) : { version: null };
+  const sysPkg = JSON.parse(readFileSync(join(repoRoot, "system.json"), "utf8"));
+  return {
+    foundryVersion: foundryVersion ?? null,
+    systemVersion: String(sysPkg.version ?? "0.9.0")
+  };
+}
+
+/** Check whether a saved snapshot exists and matches current Foundry + system versions. */
+export function isSnapshotCurrent({ repoRoot, foundryAppPath, dataDir, worldId = DEFAULT_WORLD_ID }) {
+  const snapDir = worldSnapshotDir(dataDir, worldId);
+  const metaPath = join(snapDir, "snapshot-meta.json");
+  if (!existsSync(snapDir) || !existsSync(metaPath)) return false;
+  try {
+    const saved = JSON.parse(readFileSync(metaPath, "utf8"));
+    const expected = expectedSnapshotMeta({ repoRoot, foundryAppPath });
+    return saved.systemVersion === expected.systemVersion && saved.foundryVersion === expected.foundryVersion;
+  } catch {
+    return false;
+  }
+}
+
 /** Snapshot a clean, stopped world directory outside Data/worlds/. */
-export async function saveWorldSnapshot(dataDir, worldId = DEFAULT_WORLD_ID) {
+export async function saveWorldSnapshot(dataDir, worldId = DEFAULT_WORLD_ID, meta = null) {
   const src = join(dataDir, "Data", "worlds", worldId);
   const dst = worldSnapshotDir(dataDir, worldId);
   if (!existsSync(src)) throw new Error(`World directory missing for snapshot: ${src}`);
@@ -219,6 +243,9 @@ export async function saveWorldSnapshot(dataDir, worldId = DEFAULT_WORLD_ID) {
   mkdirSync(join(dataDir, "Data", "snapshots"), { recursive: true });
   await removeDirWithRetry(dst);
   cpSync(src, dst, { recursive: true });
+  if (meta) {
+    writeFileSync(join(dst, "snapshot-meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+  }
   return dst;
 }
 
@@ -364,14 +391,21 @@ export async function startFoundryServer({
     baseUrl = `http://127.0.0.1:${listenPort}`;
 
     const deadline = Date.now() + 15000;
+    let joinReady = false;
     while (Date.now() < deadline) {
       try {
         const res = await fetch(`${baseUrl}/join`);
-        if (res.ok || res.status === 302) break;
+        if (res.ok || res.status === 302) {
+          joinReady = true;
+          break;
+        }
       } catch {
         // retry until HTTP listener accepts connections
       }
       await new Promise(r => setTimeout(r, 150));
+    }
+    if (!joinReady) {
+      throw new Error(`Foundry HTTP /join endpoint did not become ready at ${baseUrl} within 15000ms.`);
     }
   } catch (err) {
     await stop().catch(() => {});
@@ -426,21 +460,30 @@ export async function joinWorldAsUser(page, { baseUrl, username, timeoutMs = 450
   const select = page.locator('select[name="userId"], select[name="userid"], #join-username').first();
   await select.waitFor({ state: "visible", timeout: 15000 });
 
-  const value = await select.evaluate((el, target) => {
+  const selection = await select.evaluate((el, target) => {
     const opts = [...el.options];
     const match = opts.find(o => o.textContent.trim() === target || o.value === target);
-    if (match) return match.value;
-    const firstNonEmpty = opts.find(o => o.value);
-    return firstNonEmpty ? firstNonEmpty.value : null;
+    return {
+      value: match ? match.value : null,
+      available: opts.filter(o => o.value).map(o => o.textContent.trim() || o.value)
+    };
   }, username);
 
-  if (!value) throw new Error(`User "${username}" not found on /join select menu.`);
-  await select.selectOption(value);
+  if (!selection.value) {
+    throw new Error(
+      `User "${username}" not found on /join select menu (available: ${selection.available.join(", ") || "none"}).`
+    );
+  }
+  await select.selectOption(selection.value);
 
   const joinBtn = page.locator('button[name="join"], button[type="submit"]').first();
   await Promise.all([page.waitForURL(url => url.pathname === "/game", { timeout: timeoutMs }), joinBtn.click()]);
 
   await page.waitForFunction(() => Boolean(globalThis.game?.ready && globalThis.Hooks), null, { timeout: timeoutMs });
+  const activeUserName = await page.evaluate(() => globalThis.game?.user?.name ?? null);
+  if (activeUserName !== username) {
+    throw new Error(`Expected joined Foundry user "${username}", got "${activeUserName}".`);
+  }
   await page.evaluate(
     () =>
       new Promise(resolveReady => {
