@@ -437,7 +437,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
           id = target.dataset.condition,
           actor = acting?.actor;
         if (!actor || !id || !actor.statuses?.has(id)) return null;
-        const name = target.textContent.split(" · ")[0].trim() || id;
+        const name = target.dataset.name || id;
         return withUndo([actor], loc`Remove ${name}: ${combatantName(acting)}`, () =>
           setConditionStatus(actor, id, false, { label: name })
         );
@@ -821,6 +821,30 @@ function nextRow(root, focus) {
 }
 
 /**
+ * An antagonist row's name: the one recorded, or, when the placed copy it was recorded from has since been renamed,
+ * that new name with the recorded one after it ("Captain Orlov (Commando)"), so the GC finds the named NPC (XG6-02).
+ * Only a change from the actor's name at recording counts, so a name the GC typed for the row shows as typed until
+ * the NPC itself is renamed. A placed copy's name is its token's.
+ */
+export function antagonistLabel(entry, actor) {
+  const recorded = String(entry?.name ?? "");
+  const now = String(mission.placedName(actor) ?? "").trim();
+  const then = String(entry?.actorName ?? "").trim();
+  const renamed = !!now && !!then && now !== then && now !== recorded;
+  return renamed && recorded ? `${now} (${recorded})` : recorded || now;
+}
+
+/** The actor an antagonist row was recorded from, if it is still there. */
+function recordedActor(uuid) {
+  if (!uuid) return null;
+  try {
+    return globalThis.fromUuidSync?.(uuid) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The pressed step's own button in the first-session list after a redraw: an enabled copy inside the list, the one
  * in the same place among the copies when there are several (B-506).
  */
@@ -1119,6 +1143,7 @@ export function consoleContext() {
       objectives: m.objectives.map(objective => ({ ...objective, xp: objective.grade * 25 })),
       antagonists: m.antagonists.map(entry => ({
         ...entry,
+        name: antagonistLabel(entry, recordedActor(entry.uuid)),
         perScene: !!(entry.full || entry.promoted),
         moreScenes: (Number(entry.scenes) || 1) > 1,
         reward: antagonistReward(entry)
@@ -1398,6 +1423,10 @@ export function registerGCConsoleTab() {
   // Only a change the console shows: a flag-only write (a card's bookkeeping, a remembered choice) is not redrawn.
   Hooks.on("updateActor", (actor, changed) => {
     if (inFight(actor) && (changed?.system || changed?.name || changed?.img)) refreshSoon();
+  });
+  // A placed NPC renamed on the map: its Antagonists row follows the new name (XG6-02).
+  Hooks.on("updateToken", (_token, changed) => {
+    if (game.user?.isGM && "name" in (changed ?? {})) refreshSoon();
   });
   for (const hook of ["createActiveEffect", "deleteActiveEffect"])
     Hooks.on(hook, effect => {

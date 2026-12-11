@@ -245,3 +245,7 @@
 .spycraft2.browser {
   container-type: inline-size;
 }
+/* The personal-gear source names are long ("Wealth: Possessions allowance"): the select shows them whole (NP1-03). */
+.spycraft2.item select[name="system.possessionSource"] {
+  min-width: min(100%, 18rem);
+}

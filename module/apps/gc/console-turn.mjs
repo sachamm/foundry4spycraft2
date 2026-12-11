@@ -64,14 +64,18 @@ export function conditionNames(actor) {
  */
 export function conditionTags(actor) {
   const known = globalThis.CONFIG?.statusEffects ?? [];
-  return [...(actor?.statuses ?? [])].map(id => {
-    const name = known.find(status => status.id === id)?.name;
-    const timed = [...(actor.effects ?? [])].find(
-      effect => effect.statuses?.has?.(id) && Number.isFinite(effect.duration?.value) && !effect.duration?.expired
-    );
-    const label = name ? game.i18n.localize(name) : id;
-    return { id, name: label, left: timed?.duration?.label ?? "", remove: loc`Remove ${label}` };
-  });
+  // The defeated mark belongs to the tracker, which keeps its own state for it: it is not a tag to take off here.
+  const defeatedId = globalThis.CONFIG?.specialStatusEffects?.DEFEATED ?? "dead";
+  return [...(actor?.statuses ?? [])]
+    .filter(id => id !== defeatedId)
+    .map(id => {
+      const name = known.find(status => status.id === id)?.name;
+      const timed = [...(actor.effects ?? [])].find(
+        effect => effect.statuses?.has?.(id) && Number.isFinite(effect.duration?.value) && !effect.duration?.expired
+      );
+      const label = name ? game.i18n.localize(name) : id;
+      return { id, name: label, left: timed?.duration?.label ?? "", remove: loc`Remove ${label}` };
+    });
 }
 
 /**
