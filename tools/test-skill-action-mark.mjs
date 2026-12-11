@@ -33,6 +33,17 @@ test("the card offers the mark only on the turn the check was rolled in", () => 
   assert.equal(markableTurn(card({ checkKind: "attack" }), combat), null);
   assert.equal(markableTurn(card(), { ...combat, started: false }), null);
   assert.equal(markableTurn({ ...card(), speaker: { token: "t2", actor: "a1" } }, combat), null, "another token");
+  // One mark for a check and its rerolls.
+  assert.equal(markableTurn(card({ superseded: true }), combat), null, "a replaced card hands the offer on");
+  const earlier = { "ChatMessage.one": card({ actionMarked: "half" }), "ChatMessage.two": card() };
+  const before = globalThis.fromUuidSync;
+  globalThis.fromUuidSync = uuid => earlier[uuid];
+  try {
+    assert.equal(markableTurn(card({ rerollOf: "ChatMessage.one" }), combat), null, "the first roll was marked");
+    assert.deepEqual(markableTurn(card({ rerollOf: "ChatMessage.two" }), combat), { kind: "half", combatant });
+  } finally {
+    globalThis.fromUuidSync = before;
+  }
 });
 
 test("the listed time and the turn reach the posted check through the roll pipeline", async () => {

@@ -122,7 +122,14 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       })
     });
     if (!input || input === "cancel") return null;
-    if (input === "coverStops") return COVER_STOPS;
+    if (input === "coverStops") {
+      // The ruling is for the attack as it stood when the dialog opened: a boost or reroll since then is not
+      // settled as a miss on the old total.
+      check = checkOf(message);
+      if (!sameValues(check, original) || check.resolved || check.superseded)
+        return refuse(loc`The attack changed while the cover was being ruled on. Resolve it again.`);
+      return COVER_STOPS;
+    }
   }
   const coverActor = initial.directHits === 0 && input?.actorUuid ? await fromUuid(input.actorUuid) : null;
   if (

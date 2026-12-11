@@ -10008,6 +10008,7 @@
    "TheAttackChangedBeforeItsNPC_0lwzt2a": "The attack changed before its NPC Defense decision could be logged.",
    "TheAttackChangedDuringTheNPC_04vhx2c": "The attack changed during the NPC Defense decision. Review its original result before continuing.",
    "TheAttackChangedWhileItsCover_1rw99x3": "The attack changed while its cover contact was being confirmed.",
+   "TheAttackChangedWhileTheCover_0u06o4l": "The attack changed while the cover was being ruled on. Resolve it again.",
    "TheAttackDamageBonusNeedsGC_1j4seth": "The attack damage bonus needs GC review; inspect its card before retrying.",
    "TheAttackDamageBonusReservationChanged_1p3ima1": "The attack damage bonus reservation changed; ask the GC to review it.",
    "TheAttackDoesNotMatchThis_0kwuyso": "The attack does not match this interrupted benefit.",

@@ -4182,6 +4182,19 @@ test("the GC's one-press ruling settles a shot the cover stopped as a miss with 
     assert.equal(source.flags.spycraft2.coverAwaiting, undefined);
     assert.equal(source.flags.spycraft2.successConfirmed, false);
     assert.equal(confirmed.at(-1).succeeded, false);
+    // An attack that changed while the dialog was open is not settled on its old total.
+    const boosted = card("boosted-cover-source", {
+      ...source.flags.spycraft2,
+      attackResolution: undefined,
+      resolved: false
+    });
+    boosted.flags.spycraft2.successConfirmed = undefined;
+    foundry.applications.api.DialogV2.input = async () => {
+      boosted.flags.spycraft2.effectiveTotal = 24;
+      return "coverStops";
+    };
+    assert.ok(!(await resolveAttack(boosted, { targetUuid: target.uuid, defense: 12, cover: 2 })));
+    assert.equal(boosted.flags.spycraft2.attackResolution, undefined);
     // Any later resolution writes the field again, so a corrected result never keeps the old ruling.
     const plain = card("plain-miss-source", {
       ...source.flags.spycraft2,

@@ -28,10 +28,28 @@ function rolledTurn(message, combat = globalThis.game?.combat) {
   return same ? combatant : null;
 }
 
+/** Whether an earlier roll of the same check (this card rerolls it) already carries the mark. */
+function markedBefore(check) {
+  let uuid = check?.rerollOf;
+  for (let step = 0; uuid && step < 8; step++) {
+    let earlier;
+    try {
+      earlier = globalThis.fromUuidSync?.(uuid)?.flags?.spycraft2 ?? null;
+    } catch {
+      earlier = null;
+    }
+    if (earlier?.actionMarked) return true;
+    uuid = earlier?.rerollOf;
+  }
+  return false;
+}
+
 /** The combatant whose turn it is, when this card is that character's own skill check with its action unmarked. */
 export function markableTurn(message, combat = globalThis.game?.combat) {
   const check = message?.flags?.spycraft2;
-  if (check?.actionMarked) return null;
+  // One mark for a check and its rerolls: a replaced card hands the offer to its replacement, and a replacement
+  // offers nothing when a roll before it was marked.
+  if (check?.actionMarked || check?.superseded || markedBefore(check)) return null;
   const kind = skillActionKind(check?.actionTime);
   const combatant = kind ? rolledTurn(message, combat) : null;
   return combatant ? { kind, combatant } : null;
