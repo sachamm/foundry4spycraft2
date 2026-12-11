@@ -593,6 +593,15 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
     );
     // The guide is reading for a quiet moment: during a fight it goes to the end, out of the way of the turn.
     installResolutionGuide(this.element.querySelector(".gc-console-body"), "gc", { append: !!context.combat });
+    // A fight just ended: the Console goes back to the top, where the view switch and the next step are, and a
+    // keyboard user's focus goes to the view now shown rather than to a heading further down.
+    const fightEnded = this._hadFight && !context.combat;
+    this._hadFight = !!context.combat;
+    if (fightEnded && this._kept) {
+      this._kept.scrollTop = 0;
+      const shown = this.element.querySelector('[data-action="consoleView"][aria-pressed="true"]');
+      if (this._kept.focus && shown) this._kept.focus = controlKey(shown, this.element);
+    }
     restoreConsoleState(this.element, this._kept);
     this._kept = null;
     // A readied action that went off: the Console shows that character's row, with the focus on it.
