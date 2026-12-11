@@ -62,7 +62,10 @@ export function describe(element) {
     "seconds",
     "type",
     "tab",
-    "order"
+    "order",
+    // A chat card's step (Check Defense, Roll damage): its card is drawn again once the step is done (NP7-02).
+    "rollControl",
+    "rollKey"
   ].filter(key => element.dataset?.[key] !== undefined);
   const attribute = key => `data-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
   const exact = keys.map(key => `[${attribute(key)}="${CSS.escape(element.dataset[key])}"]`).join("");
@@ -70,7 +73,11 @@ export function describe(element) {
   // A button on a row (a weapon, a contact) is told apart from its neighbours by the row it sits in.
   const row = element.dataset?.itemId === undefined ? element.parentElement?.closest?.("[data-item-id]") : null;
   const within = row ? `[data-item-id="${CSS.escape(row.dataset.itemId)}"] ` : "";
-  const loose = element.dataset?.action ? `[data-action="${CSS.escape(element.dataset.action)}"]` : "";
+  const loose = element.dataset?.action
+    ? `[data-action="${CSS.escape(element.dataset.action)}"]`
+    : element.dataset?.rollControl
+      ? `[data-roll-control="${CSS.escape(element.dataset.rollControl)}"]`
+      : "";
   return {
     element,
     // Its place among the same controls: a row deleted from under it leaves the focus on the row now in that place.

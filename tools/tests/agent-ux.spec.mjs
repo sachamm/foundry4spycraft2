@@ -1049,6 +1049,24 @@ test("a restored chat control is scrolled into view", async ({ page }) => {
   await expect(page.getByRole("button")).toBeInViewport();
 });
 
+test("a card step redrawn while its dialog was open takes the focus back, not the card frame (NP7-02)", async ({
+  page
+}) => {
+  await page.setContent(
+    '<ol id="chat-log"><li data-message-id="attack"><button data-roll-control="resolveAttack" class="sc2-primary-action">Resolve</button><button data-roll-control="targetCheckDefense">Check Defense for Nora</button></li></ol>'
+  );
+  await page.evaluate(async url => {
+    const { describe, restore } = await import(url);
+    const record = describe(document.querySelector('[data-roll-control="targetCheckDefense"]'));
+    // The Defense reaches the card, which is drawn again with the step relabelled.
+    document.querySelector("li").innerHTML =
+      '<button data-roll-control="resolveAttack" class="sc2-primary-action">Resolve</button><button data-roll-control="targetCheckDefense">Defense 15 sent · Check again</button>';
+    document.body.focus();
+    restore(record, document);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.getByRole("button", { name: "Defense 15 sent · Check again" })).toBeFocused();
+});
+
 test("a new dialog or another window cancels a delayed focus repair", async ({ page }) => {
   await page.setContent(
     '<div class="application" id="old"><button>Old</button></div><div class="application" id="new"><input aria-label="New choice" /></div>'
