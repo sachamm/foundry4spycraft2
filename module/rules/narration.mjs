@@ -149,6 +149,7 @@ const CARD_STATE_KEYS = new Set([
   "postedKeys",
   "secretBoostRequests",
   "criticalRequest",
+  "opponentCriticalAsk",
   "spendOrderState",
   "resourceLock",
   "happy",

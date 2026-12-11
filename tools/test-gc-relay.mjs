@@ -315,6 +315,18 @@ test("a described request waits for Allow on a card in the GC's chat unless the 
   assert.equal(cards.at(-1).flags.spycraft2.relayAcceptLabel, "Review critical");
   assert.match(cards.at(-1).content, /Review closed/);
   assert.doesNotMatch(cards.at(-1).content, /Allowed and applied|Review in progress/);
+  // A request that marks its source card while it waits: marked before the question, cleared after either answer.
+  const marks = [];
+  registerRelay("markedReview", {
+    alwaysAsk: true,
+    describe: () => "Review?",
+    pending: data => marks.push(["pending", data.n]),
+    settled: data => marks.push(["settled", data.n]),
+    run: () => (marks.push(["run"]), true)
+  });
+  await answer(false, () => handleRelay({ action: "markedReview", userId: "owner", data: { n: 1 } }));
+  await answer(true, () => handleRelay({ action: "markedReview", userId: "owner", data: { n: 2 } }));
+  assert.deepEqual(marks, [["pending", 1], ["settled", 1], ["pending", 2], ["run"], ["settled", 2]]);
   settings.relayAutoApprove = false;
 });
 
