@@ -7,5 +7,6 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 rollPipeline.register({
   id: "recordFields",
   order: 100,
-  record: ["rerollOf", "rerollSource"]
+  // actionTime and actionTurn: a skill check's listed time and the turn it was rolled in (skill-action-mark.mjs).
+  record: ["rerollOf", "rerollSource", "actionTime", "actionTurn"]
 });

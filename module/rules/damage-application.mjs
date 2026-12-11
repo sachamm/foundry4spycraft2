@@ -127,6 +127,7 @@ function settledNote(check) {
   if (r.defenseHidden) {
     const who = r.targetName || loc`the target`;
     // The cover took it: said in words, with the Defense and the margin still unseen.
+    if (!r.hit && r.coverStopped) return loc`Against ${who}: the cover stopped the shot (the GC's ruling).`;
     if (!r.hit && r.hitsCover) return loc`Against ${who}: the shot hits the cover.`;
     if (!r.hit) return loc`Against ${who}: a miss.`;
     return r.hits > 1 ? loc`Against ${who}: a hit; ${r.hits} shots hit.` : loc`Against ${who}: a hit.`;
@@ -140,6 +141,7 @@ function settledNote(check) {
   const note = r.specialistDodge ? " " + loc`Foibles adds 1 dodge to this Defense (p.49).` : "";
   if (r.hit && check.effectiveTotal >= 75 && r.margin < 0)
     return loc`Against ${against}: Triumph; the attack still hits despite the higher Defense.` + note;
+  if (!r.hit && r.coverStopped) return loc`Against ${against}: the cover stopped the shot (the GC's ruling).` + note;
   if (!r.hit && r.hitsCover)
     return (
       (r.margin < 0
