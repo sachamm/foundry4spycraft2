@@ -68,8 +68,7 @@ export async function useToolShed(actor, options = {}) {
         guard();
         await actor.update({ ["system.classGearGrants." + id]: { ...plan.record, itemId: item.id } });
         guard();
-        if (!toolShedKitState(state(), item).valid)
-          throw new Refusal(loc`The introduced kit does not match its grant.`);
+        if (!toolShedKitState(state(), item).valid) throw new Error(loc`The introduced kit does not match its grant.`);
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
           content: loc`Tool Shed: ${esc(item.name)} found at ${esc(plan.record.home)} after the declared one-hour action. Initially left at home; lost at mission end. No action die, Reserve or gear pick spent.`,

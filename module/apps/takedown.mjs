@@ -131,7 +131,7 @@ export async function rollTakedown(actor, input = {}) {
         resistingTakedown: true
       }),
       save = posted();
-    if (result && !save) throw new Refusal(loc`The takedown save posted no matching card.`);
+    if (result && !save) throw new Error(loc`The takedown save posted no matching card.`);
     await stamp(save);
     return save ?? result;
   } catch (error) {

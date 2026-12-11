@@ -96,7 +96,7 @@ export async function declareTwoWeapon(actor, options = {}) {
     } catch (error) {
       if (!settled()) throw error;
     }
-    if (!settled()) throw new Refusal(loc`The two-weapon declaration needs GC review.`);
+    if (!settled()) throw new Error(loc`The two-weapon declaration needs GC review.`);
     const state = twoWeaponStyleState(actor.system);
     try {
       await ChatMessage.create({
@@ -197,7 +197,7 @@ export async function reviewTwoWeapon(actor, options = {}) {
     } catch (error) {
       if (!settled()) throw error;
     }
-    if (!settled()) throw new Refusal(loc`The two-weapon review needs confirmation of its saved history.`);
+    if (!settled()) throw new Error(loc`The two-weapon review needs confirmation of its saved history.`);
     return audit;
   });
 }
