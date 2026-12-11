@@ -1,4 +1,3 @@
-import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { poollessNpcBars } from "../rules/creation-defaults.mjs";
 /**
@@ -238,7 +237,7 @@ export async function rescueTokenCharacters(world, options = { spycraft2TokenLin
   }
   // A failure keeps the world's old version, so the rescue runs again next time; tokens already linked are skipped.
   if (errors.length)
-    throw new Refusal(
+    throw new Error(
       loc`${errors.length} ${countNoun(errors.length, loc`token`, loc`tokens`)} could not be linked to a character.`
     );
   return report;

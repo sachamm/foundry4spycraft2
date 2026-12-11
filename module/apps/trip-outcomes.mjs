@@ -168,7 +168,7 @@ async function settleTripOutcomeWork(actor, a, d, input = {}) {
 export async function reviewTripOutcome(actor, a, d, { confirmed = false, resolution } = {}) {
   const opponent = participants(actor, a, d);
   if (game.user.isGM !== true || confirmed !== true || !["alreadyApplied", "applyPending"].includes(resolution))
-    throw Error(
+    throw new Refusal(
       loc`The owning GC must review the interrupted Trip and choose whether its condition already occurred or is still pending.`
     );
   return queueResources(
