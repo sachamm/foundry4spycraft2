@@ -1003,8 +1003,15 @@ export async function addAntagonist({ uuid = "", another = false, dropped = null
     uuid: actor?.uuid ?? (keep ? edit.uuid : null),
     typeKey: actor ? typeKeyOf(actor) : keep ? (edit.typeKey ?? null) : null,
     name: String(input.name || "").trim() || actor?.name || "Antagonist",
-    // The actor's own name when recorded, so a later rename of the actor can be told from a name typed here.
-    actorName: actor ? actor.name : keep ? (edit.actorName ?? null) : null,
+    // The actor's own name when recorded, so a later rename of the actor can be told from a name typed here. An edit
+    // that keeps the same NPC keeps that first name, so a rename since then still shows.
+    actorName: actor
+      ? actor.uuid === edit?.uuid && edit?.actorName
+        ? edit.actorName
+        : actor.name
+      : keep
+        ? (edit.actorName ?? null)
+        : null,
     xp: Number.isFinite(actor?.system.npcBuild?.xp) ? actor.system.npcBuild.xp : Number(input.xp) || 0,
     type:
       input.type ||
