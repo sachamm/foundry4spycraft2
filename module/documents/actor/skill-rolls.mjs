@@ -571,7 +571,8 @@ export const ActorSkillRolls = Base =>
             },
             checkMethod: fresh.method,
             checkKind: "skill",
-            actionTime: fresh.listedTime ?? "",
+            // The listed time, kept only while nothing multiplies it: the card offers to mark that one action.
+            actionTime: (fresh.timeMultiplier ?? 1) === 1 ? (fresh.listedTime ?? "") : "",
             // The turn this check was rolled in, when it is the roller's own: its card offers to mark the action spent.
             actionTurn: (combat =>
               combat?.started && combat.combatant?.actor?.uuid === this.uuid
