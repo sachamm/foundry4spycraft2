@@ -17,6 +17,7 @@ const browserSource = data(
     .replace('import { currentReserves } from "../rules/gear-acquisition.mjs";', "const currentReserves = () => null;")
     .replace('"../announcements.mjs"', JSON.stringify(uiModuleUrl("module/announcements.mjs")))
     .replace('"../rules/career-zero.mjs"', JSON.stringify(uiModuleUrl("module/rules/career-zero.mjs")))
+    .replace('"../rules/class-roles.mjs"', JSON.stringify(uiModuleUrl("module/rules/class-roles.mjs")))
     .replace('import { enrich } from "../sheets/enrich.mjs";', 'const enrich = async html => html ?? "";')
     .replace(
       'import { refuse } from "../error-notices.mjs";',
