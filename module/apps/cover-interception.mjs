@@ -305,6 +305,35 @@ function coverRowNote(values, index) {
 }
 
 /** Roll a declared contact's save against the frozen original damage, leaving penetration to the GC. */
+/** The outcome a cover save points the review to: a save that holds stops the shot, one that fails lets it through. */
+export const coverSaveOutcome = passed => (passed ? "held" : "penetrated");
+
+/**
+ * What the cover review still needs before it can be recorded, all named at once with the first control owed (for
+ * the keyboard on a refused press, XG9-01), or null when nothing is owed. A shot through the cover needs the damage
+ * left typed in: 0 is never assumed for it. Direct hits are not reviewed.
+ */
+export function coverReviewOwed(rows, directHits, values) {
+  const owed = [];
+  let field = "";
+  const owe = (name, reason) => {
+    field ||= name;
+    owed.push(reason);
+  };
+  for (const row of rows) {
+    if (row.index <= directHits) continue;
+    if (!values[`result${row.index}`])
+      owe(`result${row.index}`, loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`);
+    else if (
+      values[`result${row.index}`] === "penetrated" &&
+      String(values[`remaining${row.index}`] ?? "").trim() === ""
+    )
+      owe(`remaining${row.index}`, loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`);
+  }
+  if (values.confirmed !== true) owe("confirmed", loc`Tick the box to confirm the saves were reviewed.`);
+  return owed.length ? { reason: owed.join(" "), field } : null;
+}
+
 export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }, report = {}) {
   requireGC();
   if (!Number.isSafeInteger(bonus) || !Number.isSafeInteger(dc) || dc < 1)
@@ -418,7 +447,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
               const outcome = root.querySelector(`select[name="result${index}"]`),
                 amount = root.querySelector(`input[name="remaining${index}"]`);
               if (outcome && !outcome.value) {
-                outcome.value = report.passed ? "held" : "penetrated";
+                outcome.value = coverSaveOutcome(report.passed);
                 outcome.dispatchEvent(new Event("change", { bubbles: true }));
               }
               // The keyboard goes to what is still owed: the damage left, else the outcome.
@@ -465,27 +494,8 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
           follow();
         }
         return holdUntilValid(root, values => {
-          // A shot through the cover needs the damage left typed in: 0 is never assumed for it.
-          // Everything still owed is named at once, so one press of the button is enough to learn it all.
-          // The first control still owed is marked and takes the keyboard on a refused press (XG9-01).
-          const owed = [];
-          let field = "";
-          const owe = (name, reason) => {
-            field ||= name;
-            owed.push(reason);
-          };
-          for (const row of originals) {
-            if (row.index <= pending.basis.directHits) continue;
-            if (!values[`result${row.index}`])
-              owe(`result${row.index}`, loc`Shot ${row.index}: choose whether the cover stopped it or it penetrated.`);
-            else if (
-              values[`result${row.index}`] === "penetrated" &&
-              String(values[`remaining${row.index}`] ?? "").trim() === ""
-            )
-              owe(`remaining${row.index}`, loc`Shot ${row.index} penetrated: enter the damage remaining after cover.`);
-          }
-          if (values.confirmed !== true) owe("confirmed", loc`Tick the box to confirm the saves were reviewed.`);
-          if (owed.length) return { reason: owed.join(" "), field };
+          const owed = coverReviewOwed(originals, pending.basis.directHits, values);
+          if (owed) return owed;
           try {
             const record = coverInterceptionPlan(pending.basis, rowsFrom(values), { id: pending.id, confirmed: true });
             if (coveredAttackOutcome(record).needsCoverReview.length)
