@@ -821,12 +821,15 @@ function nextRow(root, focus) {
  */
 /**
  * An antagonist row's name: the one recorded, or, when the placed copy it was recorded from has since been renamed,
- * that new name with the recorded type after it ("Captain Orlov (Commando)"), so the GC finds the named NPC (XG6-02).
+ * that new name with the recorded one after it ("Captain Orlov (Commando)"), so the GC finds the named NPC (XG6-02).
+ * Only a change from the actor's name at recording counts: a name the GC typed for the row is kept as it is.
  */
 export function antagonistLabel(entry, actor) {
   const recorded = String(entry?.name ?? "");
   const now = String(actor?.name ?? "").trim();
-  return now && recorded && now !== recorded ? `${now} (${recorded})` : recorded || now;
+  const then = String(entry?.actorName ?? "").trim();
+  const renamed = !!now && !!then && now !== then && now !== recorded;
+  return renamed && recorded ? `${now} (${recorded})` : recorded || now;
 }
 
 /** The actor an antagonist row was recorded from, if it is still there. */

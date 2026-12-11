@@ -1003,6 +1003,8 @@ export async function addAntagonist({ uuid = "", another = false, dropped = null
     uuid: actor?.uuid ?? (keep ? edit.uuid : null),
     typeKey: actor ? typeKeyOf(actor) : keep ? (edit.typeKey ?? null) : null,
     name: String(input.name || "").trim() || actor?.name || "Antagonist",
+    // The actor's own name when recorded, so a later rename of the actor can be told from a name typed here.
+    actorName: actor ? actor.name : keep ? (edit.actorName ?? null) : null,
     xp: Number.isFinite(actor?.system.npcBuild?.xp) ? actor.system.npcBuild.xp : Number(input.xp) || 0,
     type:
       input.type ||
@@ -1077,6 +1079,7 @@ export async function recordAntagonist(actor, { encountered = false } = {}) {
     uuid: actor.uuid,
     typeKey: typeKeyOf(actor),
     name: actor.name,
+    actorName: actor.name,
     xp: Number.isFinite(actor.system.npcBuild?.xp) ? actor.system.npcBuild.xp : 0,
     type: ["special", "villain"].includes(actor.system.npcType) ? "special" : "standard",
     full: false,
