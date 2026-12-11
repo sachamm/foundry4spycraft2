@@ -47,6 +47,10 @@ test("Add NPC waits for the GC to click the spot, and the map does not also take
 test("Escape keeps the old placement around the centre of the view", async () => {
   const { root, board, seen, send } = page();
   const answer = pickPoint({ board, root, toCanvas });
+  // Escape in a text field belongs to that field and does not place the NPC.
+  send("keydown", { key: "Escape", target: { closest: selector => (selector.includes("input") ? {} : null) } });
+  assert.deepEqual(seen, ["keydown"]);
+  seen.length = 0;
   send("keydown", { key: "Escape" });
   assert.equal(await answer, null);
   assert.deepEqual(seen, []);

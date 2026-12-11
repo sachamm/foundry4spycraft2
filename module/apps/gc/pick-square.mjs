@@ -33,7 +33,8 @@ export function pickPoint({ board, root, toCanvas }) {
       finish(toCanvas({ x: event.clientX, y: event.clientY }));
     };
     const onKey = event => {
-      if (event.key !== "Escape") return;
+      // An Escape typed in a field (chat, a search) is that field's own; only one meant for the map places.
+      if (event.key !== "Escape" || event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
       event.preventDefault();
       event.stopPropagation();
       finish(null);
