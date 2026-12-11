@@ -430,10 +430,7 @@ test("the chat hook lays buttons out by placement and runs them once per click",
     ["Complete acquisition record"]
   );
 
-  // Hidden results and other people's characters get nothing.
-  const blind = new Element("li");
-  renderCheckControls(message({}, { blind: true }), blind);
-  assert.equal(blind.children.length, 0);
+  // Other people's characters get nothing (a secret roll's own controls are tested below).
   actor = makeActor({ isOwner: false });
   const foreign = new Element("li");
   renderCheckControls(message({}), foreign);
@@ -1140,6 +1137,12 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   const changed = done({});
   changed.flags.spycraft2.effectiveTotal = 19;
   assert.equal(labels(changed).at(-1), "card:Done with this roll");
+  // What the GC decides from the result does not: on a secret roll the mark must not show that anything happened.
+  for (const decision of [{ successConfirmed: true }, { criticalFailure: true }, { attackResolution: { hit: true } }]) {
+    const decided = done({});
+    Object.assign(decided.flags.spycraft2, decision);
+    assert.equal(labels(decided).at(-1), "card:Not done yet", JSON.stringify(decision));
+  }
   // The GC narrates; once the roller is done, narrating leads the row.
   assert.equal(labels(message({}), gc).at(-1), "card:Narrate");
   const ready = done({});
@@ -1217,4 +1220,75 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   // A result no die can change keeps the roller's Finish, and is not reopened.
   assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
   assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
+});
+
+test("a secret roll's roller can spend action dice on it and mark it done, and sees nothing else", async () => {
+  actor = makeActor();
+  const html = new Element("li"),
+    msg = message({}, { blind: true });
+  renderCheckControls(msg, html);
+  // The note says where the result went; the row holds only the spend dialog and the done mark.
+  assert.match(html.content.children[0].textContent, /Secret check/);
+  assert.deepEqual(
+    html.children[0].children.map(b => b.textContent),
+    ["Spend action dice…", "Done with this roll"]
+  );
+  // The spend is offered whatever the hidden result: an open error decision is met on the GC's side, not shown here.
+  const waiting = new Element("li");
+  renderCheckControls(message({ naturalDie: 1, error: 1 }, { blind: true }), waiting);
+  const [spend] = waiting.children[0].children;
+  assert.equal(spend.textContent, "Spend action dice…");
+  assert.notEqual(spend.disabled, true);
+  // A secret attack shows the same row before and after the GC records a hit, a miss or a critical failure.
+  const rowFor = patch => {
+    const li = new Element("li");
+    renderCheckControls(message({ checkKind: "attack", ...patch }, { blind: true }), li);
+    return li.children[0]?.children.map(b => b.textContent);
+  };
+  const before = rowFor({});
+  assert.deepEqual(before, ["Spend action dice…", "Done with this roll"]);
+  for (const patch of [
+    { attackResolution: { hit: true, hits: 1 } },
+    { attackResolution: { hit: false } },
+    { criticalFailure: true, successConfirmed: false },
+    { npcDefensePending: true }
+  ])
+    assert.deepEqual(rowFor(patch), before, JSON.stringify(patch));
+  // The GC can let a waiting spend through by declining the error, with no other payment.
+  {
+    const gc = { isGM: true },
+      erred = message(
+        { naturalDie: 1, error: 1, secretBoostRequests: { r: { input: { count: 1 }, at: 1 } } },
+        { blind: true }
+      );
+    const updates = [];
+    erred.update = async data => updates.push(data);
+    const ids = msg =>
+      rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user: gc }).map(c => c.id);
+    const decline = rollPipeline
+      .chatControls({ message: erred, check: erred.flags.spycraft2, actor, user: gc })
+      .find(c => c.id === "secretErrorDeclineControl");
+    assert.equal(decline.label, "Decline the error");
+    await decline.run();
+    assert.deepEqual(updates, [{ "flags.spycraft2.errorActivationDeclined": true }]);
+    // Not without a waiting spend, not once declined, and never for the player.
+    assert.ok(!ids(message({ naturalDie: 1, error: 1 }, { blind: true })).includes("secretErrorDeclineControl"));
+    erred.flags.spycraft2.errorActivationDeclined = true;
+    assert.ok(!ids(erred).includes("secretErrorDeclineControl"));
+    delete erred.flags.spycraft2.errorActivationDeclined;
+    assert.ok(
+      !rollPipeline
+        .chatControls({ message: erred, check: erred.flags.spycraft2, actor, user: { isGM: false } })
+        .some(c => c.id === "secretErrorDeclineControl")
+    );
+  }
+  // A secret roll no die can change is closed by the GC.
+  const fixed = new Element("li");
+  renderCheckControls(message({ actionDiceAllowed: false, checkMethod: "take10" }, { blind: true }), fixed);
+  assert.equal(fixed.children.length, 0);
+  // Someone else's secret roll shows nothing at all.
+  const other = new Element("li");
+  renderCheckControls(message({}, { blind: true, isAuthor: false }), other);
+  assert.equal(other.children.length, 0);
+  assert.equal(other.content, undefined);
 });

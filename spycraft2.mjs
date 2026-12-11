@@ -107,6 +107,7 @@ import { localizeConfig } from "./module/i18n-data.mjs";
 import { registerErrorNotices } from "./module/error-notices.mjs";
 import * as gameClock from "./module/apps/game-clock.mjs";
 import { installGCRelay, askGC } from "./module/apps/gc-relay.mjs";
+import { installSecretBoosts } from "./module/apps/secret-boosts.mjs";
 import { registerFastPathSetting } from "./module/apps/remembered-choices.mjs";
 import { installCoverLabelRefresh, registerQuickResolveSetting } from "./module/apps/damage-application.mjs";
 import { installTurnCue } from "./module/apps/turn-cue.mjs";
@@ -289,6 +290,7 @@ Hooks.once("init", () => {
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
   installGCRelay();
+  installSecretBoosts();
   installUndo();
   registerFastPathSetting();
   registerQuickResolveSetting();
