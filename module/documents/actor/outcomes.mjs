@@ -1450,6 +1450,49 @@ export const ActorOutcomes = Base =>
       );
     }
 
+    /**
+     * The roller tells the GC they are happy with this result. The card stays open: action dice can still be spent on
+     * it until the GC narrates the outcome (p.61). Pressed again, it takes the mark back.
+     */
+    async markCheckHappy(message, happy = true) {
+      const check = message.flags?.spycraft2;
+      if (!check || check.actorUuid !== this.uuid || !(message.isAuthor || game.user?.isGM))
+        return refuse(loc`Only the roller or the GC can mark this result.`);
+      if (check.resolved || check.superseded) return refuse(loc`This result is already narrated or replaced.`);
+      await message.update({ "flags.spycraft2.happy": !!happy });
+      return true;
+    }
+
+    /**
+     * The GC opens a narrated card again, so action dice can be spent on it once more. Anything its narration settled
+     * stays settled (a forfeited class bonus die, a returned Better Luck die), and a card whose damage has been rolled
+     * stays closed: reopening it would leave that damage behind.
+     */
+    async reopenCheck(message) {
+      if (!game.user?.isGM) return refuse(loc`Only the GC can reopen a narrated result.`);
+      const check = message.flags?.spycraft2;
+      if (!check || check.actorUuid !== this.uuid) return refuse(loc`Choose a logged roll made by this actor.`);
+      if (!check.resolved || check.superseded) return refuse(loc`Only a narrated result can be reopened.`);
+      assertDamageNotStarted(this, message);
+      const expected = rollEvidence(check);
+      return queueResources(
+        [this],
+        async () => {
+          const current = message.flags.spycraft2;
+          if (!current.resolved || current.superseded || rollEvidence(current) !== expected)
+            return refuseStep(loc`This result changed before it could be reopened. Review the card.`);
+          assertDamageNotStarted(this, message);
+          await message.update({
+            "flags.spycraft2.resolved": false,
+            "flags.spycraft2.happy": false,
+            flavor: checkFlavor({ ...current, resolved: false })
+          });
+          return true;
+        },
+        { messages: [message] }
+      );
+    }
+
     /** Better Luck Next Time: return the recorded dice once; the check already records the refund as made. */
     async settleBetterLuck(luck, message) {
       const patch = {

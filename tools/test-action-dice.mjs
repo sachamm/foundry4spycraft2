@@ -366,3 +366,46 @@ test("Calculating includes explicitly typed ability checks and Generous uses the
   assert.equal(donor.rolls, 1);
   assert.equal(actionDieBoostResult(ability, donor, [1]).added, 6);
 });
+
+test("a roller marks a result done without closing it; only the GC narrates and reopens it", async () => {
+  const actor = new SpycraftActor(),
+    msg = message();
+  msg.isAuthor = true;
+  // Writes go by dotted path, as Foundry applies them.
+  msg.update = async function (data) {
+    for (const [path, value] of Object.entries(data)) {
+      if (path === "flavor") this.flavor = value;
+      else if (path === "flags.spycraft2") this.flags.spycraft2 = value;
+      else this.flags.spycraft2[path.replace("flags.spycraft2.", "")] = value;
+    }
+  };
+  const priorUser = game.user;
+  game.user = { isGM: false };
+  try {
+    assert.equal(await actor.markCheckHappy(msg), true);
+    assert.equal(msg.flags.spycraft2.happy, true);
+    assert.equal(msg.flags.spycraft2.resolved, undefined);
+    // Still open to action dice once marked done.
+    await actor.boostCheck(msg, { count: 1 });
+    assert.equal(msg.flags.spycraft2.boostTotal, 5);
+    assert.equal(await actor.markCheckHappy(msg, false), true);
+    assert.equal(msg.flags.spycraft2.happy, false);
+    // A player cannot reopen a narrated result.
+    msg.flags.spycraft2.resolved = true;
+    assert.equal(await actor.reopenCheck(msg), false);
+    assert.equal(msg.flags.spycraft2.resolved, true);
+    assert.equal(await actor.markCheckHappy(msg), false);
+    game.user = { isGM: true };
+    msg.flags.spycraft2.happy = true;
+    assert.equal(await actor.reopenCheck(msg), true);
+    assert.equal(msg.flags.spycraft2.resolved, false);
+    assert.equal(msg.flags.spycraft2.happy, false);
+    // A replaced result is not reopened.
+    msg.flags.spycraft2.resolved = true;
+    msg.flags.spycraft2.superseded = true;
+    assert.equal(await actor.reopenCheck(msg), false);
+    assert.equal(msg.flags.spycraft2.resolved, true);
+  } finally {
+    game.user = priorUser;
+  }
+});

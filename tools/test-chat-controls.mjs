@@ -46,6 +46,8 @@ const makeActor = (overrides = {}) => ({
       "boostCheck",
       "boostWithGenerous",
       "finishCheck",
+      "markCheckHappy",
+      "reopenCheck",
       "rerollCheck",
       "confirmCheckOutcome",
       "activateCritical",
@@ -231,12 +233,12 @@ test("an open check offers boosting and resolution, in one row under the card", 
     "card:Spend action dice…",
     "card:Generous teammate die",
     "card:Compare with an opposing check",
-    "card:Finish"
+    "card:Done with this roll"
   ]);
   assert.deepEqual(labels(message({ generousBoost: { id: "g" } })), [
     "card:Spend action dice…",
     "card:Compare with an opposing check",
-    "card:Finish"
+    "card:Done with this roll"
   ]);
   assert.deepEqual(labels(message({ actionDiceAllowed: false })), [
     "card:Compare with an opposing check",
@@ -283,7 +285,7 @@ test("confirmation, critical activation and a required bonus die appear in their
     "card:Generous teammate die",
     "card:Compare with an opposing check",
     "card:Confirm result",
-    "card:Finish"
+    "card:Done with this roll"
   ]);
   // Once the critical is activated, or the required die is spent, those buttons go.
   const after = labels(
@@ -404,18 +406,18 @@ test("the chat hook lays buttons out by placement and runs them once per click",
   assert.equal(row.className, "spycraft2 roll-controls");
   assert.deepEqual(
     row.children.map(b => b.textContent),
-    ["Spend action dice…", "Generous teammate die", "Compare with an opposing check", "Finish"]
+    ["Spend action dice…", "Generous teammate die", "Compare with an opposing check", "Done with this roll"]
   );
   assert.deepEqual(
     row.children.map(b => b.dataset.rollControl),
     ["boostControl", "generousControl", "opposedCheckControl", "finishControl"]
   );
   const finish = row.children[3];
-  // Its accessible name starts with the visible label, then says what Finish does.
-  assert.match(finish.attributes?.["aria-label"] ?? "", /^Finish: Close this card/);
-  assert.equal(finish.textContent, "Finish");
+  // Its accessible name starts with the visible label, then says what the button does.
+  assert.match(finish.attributes?.["aria-label"] ?? "", /^Done with this roll: Tell the GC/);
+  assert.equal(finish.textContent, "Done with this roll");
   await finish.listeners.click();
-  assert.deepEqual(actor.calls, [["finishCheck", msg]]);
+  assert.deepEqual(actor.calls, [["markCheckHappy", msg, true]]);
   assert.equal(finish.disabled, false);
 
   // Body placement goes inside the message content, not under the card.
@@ -473,7 +475,7 @@ test("one-click boost, Generous and NPC cards: only buttons that can work are sh
   game.actors = [pointman];
   // An NPC has no action dice of its own.
   actor = makeActor({ type: "npc" });
-  assert.deepEqual(labels(message({})), ["card:Compare with an opposing check", "card:Finish"]);
+  assert.deepEqual(labels(message({})), ["card:Compare with an opposing check", "card:Done with this roll"]);
 });
 
 test("the GC spends the session pool from an NPC's card; the NPC's own threat is not offered to agents' wallets", () => {
@@ -524,14 +526,15 @@ test("the GC spends the session pool from an NPC's card; the NPC's own threat is
 test("an attack waiting to be resolved does not offer to close its outcome", () => {
   actor = makeActor();
   const attack = { checkKind: "attack" };
-  assert.equal(labels(message(attack)).includes("card:Finish"), false);
+  const done = "card:Done with this roll";
+  assert.equal(labels(message(attack)).includes(done), false);
   assert.equal(
-    labels(message({ ...attack, attackResolution: { hit: true }, successConfirmed: true })).includes("card:Finish"),
+    labels(message({ ...attack, attackResolution: { hit: true }, successConfirmed: true })).includes(done),
     true
   );
   // Strafe has no single Defense to resolve against.
   assert.equal(
-    labels(message({ ...attack, attackContext: { fireAction: { action: "strafe" } } })).includes("card:Finish"),
+    labels(message({ ...attack, attackContext: { fireAction: { action: "strafe" } } })).includes(done),
     true
   );
 });
@@ -574,7 +577,7 @@ test("button text is translated by contributor id and falls back to the contribu
         user: game.user,
         checkKind: "skill"
       })
-      .map(c => [c.id, c.label])
+      .map(c => [c.labelKey?.split(".").at(-1) ?? c.id, c.label])
   );
   // A button whose text depends on the check (which critical, which dice) is written with loc in the source instead.
   const varies = new Set(["criticalControl", "boostControl", "gcNpcDiceControl"]);
@@ -1123,4 +1126,33 @@ test("the player's next-step key explains that a checked Defense waits on the at
   } finally {
     Object.assign(globalThis, previous);
   }
+});
+
+test("a roll stays open until the GC narrates it: the roller marks it done, the GC narrates and can reopen it", () => {
+  actor = makeActor();
+  const gc = { isGM: true };
+  // The roller: a done mark that can be taken back, never a close.
+  assert.equal(labels(message({})).at(-1), "card:Done with this roll");
+  assert.equal(labels(message({ happy: true })).at(-1), "card:Not done yet");
+  // The GC narrates; once the roller is done, narrating leads the row.
+  assert.equal(labels(message({}), gc).at(-1), "card:Narrate");
+  const ready = rollPipeline
+    .chatControls({
+      message: message({ happy: true }),
+      check: message({ happy: true }).flags.spycraft2,
+      actor,
+      user: gc
+    })
+    .find(c => c.id === "finishControl");
+  assert.equal(ready.label, "Narrate");
+  assert.equal(ready.emphasis, "primary");
+  // A narrated roll: the GC can open it again, the roller cannot.
+  assert.deepEqual(labels(message({ resolved: true }), gc), ["card:Reopen"]);
+  assert.deepEqual(labels(message({ resolved: true })), []);
+  assert.deepEqual(labels(message({ resolved: true, superseded: true }), gc), []);
+  // Not once its damage has started.
+  assert.deepEqual(labels(message({ resolved: true, checkKind: "attack", damageApplicationStarted: true }), gc), []);
+  // A result no die can change keeps the roller's Finish, and is not reopened.
+  assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
+  assert.deepEqual(labels(message({ resolved: true, checkMethod: "take10" }), gc), []);
 });
