@@ -34,6 +34,10 @@ test("new gear asks its source with one button per source the agent can use (NP1
   assert.ok(!actions(choices).includes("bugBasics"));
   assert.ok(!actions(choices).includes("favoredGear"));
   assert.ok(actions(gearSourceChoices(newItem(agentWith(["Bug Basics"])), { gearPicks })).includes("bugBasics"));
+  // Not for a vehicle: only Wealth and GC grants pay for one.
+  const vehicle = gearSourceChoices(newItem(agentWith(["Favored Gear"]), {}, "vehicle"), { gearPicks });
+  assert.ok(!actions(vehicle).includes("favoredGear"));
+  assert.ok(actions(vehicle).includes("wealth") && actions(vehicle).includes("gcGrant"));
 });
 
 test("the gear-source question is skipped where nothing needs asking", () => {
