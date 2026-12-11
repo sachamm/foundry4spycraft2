@@ -1,4 +1,4 @@
-import { characterName } from "../../rules/token-numbers.mjs";
+import { characterName, codeName } from "../../rules/token-numbers.mjs";
 /** Spending GC action dice (pp.397–399, 424, 452): pay from the session pool, roll the right die and apply what can be applied. */
 import { snapshot, undoEntry, postUndo, withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
@@ -80,7 +80,7 @@ export function npcChoices(preferActor = null) {
     add(token.actor, loc`${token.name ?? token.actor?.name} · selected`);
   const inFight = rows.size > 0;
   for (const actor of game.actors ?? [])
-    add(actor, inFight ? loc`${characterName(actor)} (not in this fight)` : characterName(actor));
+    add(actor, inFight ? loc`${characterName(actor)} (not in this fight)` : codeName(actor) || actor.name);
   return [...rows.values()];
 }
 
