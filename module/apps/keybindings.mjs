@@ -1146,6 +1146,10 @@ export function installShortcutFocusRelease() {
     if (!shortcutProgress(changed)) return;
     for (const key of gcStepsPressed) if (key.startsWith(`${message.id}|`)) gcStepsPressed.delete(key);
   });
+  // An optional GC step whose dialog was closed with nothing chosen, by a click or Space: the key passes over it too.
+  globalThis.Hooks?.on?.("spycraft2.gcStepLeft", button => {
+    if (globalThis.game?.user?.isGM) gcStepsPressed.add(gcStepKey(button));
+  });
 }
 
 /** [id, name, hint, default keys, GC only, handler] */

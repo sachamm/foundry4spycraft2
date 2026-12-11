@@ -245,3 +245,42 @@ test("a keyboard press that waits on the GC parks the focus on the waiting line,
     Object.assign(globalThis, previous);
   }
 });
+
+test("an optional GC step whose dialog closed with nothing chosen hands the focus on to Roll damage", async () => {
+  const previous = { Hooks: globalThis.Hooks, game: globalThis.game, setTimeout: globalThis.setTimeout };
+  const left = [];
+  globalThis.Hooks = { on: () => null, off() {}, callAll: (event, button) => left.push([event, button]) };
+  globalThis.game = { messages: new Map() };
+  globalThis.setTimeout = undefined;
+  for (const optional of [true, false]) {
+    left.length = 0;
+    const button = card(),
+      doc = button.ownerDocument;
+    const rollDamage = { tagName: "BUTTON", focus: () => (doc.activeElement = rollDamage) };
+    const cardNode = {
+      dataset: { messageId: "m1" },
+      closest: selector => (selector.includes("chat-log") ? {} : null),
+      querySelector: selector => (selector.includes('data-roll-key="rollDamage"') ? rollDamage : null)
+    };
+    doc.querySelectorAll = () => [cardNode];
+    button.dataset = { rollControl: "activateThreat", gcStep: "true", ...(optional ? { gcOptional: "true" } : {}) };
+    button.closest = selector => (selector === "[data-message-id]" ? cardNode : null);
+    button.focus = () => (doc.activeElement = button);
+    doc.activeElement = button;
+    try {
+      // The dialog gave the focus back to the step it was opened from.
+      await runChatAction(button, async () => null);
+    } catch (error) {
+      Object.assign(globalThis, previous);
+      throw error;
+    }
+    if (optional) {
+      assert.equal(doc.activeElement, rollDamage, "the next step after a let-be threat is Roll damage");
+      assert.deepEqual(left, [["spycraft2.gcStepLeft", button]], "the key passes over the step as well");
+    } else {
+      assert.equal(doc.activeElement, button, "a required step keeps the focus");
+      assert.deepEqual(left, []);
+    }
+  }
+  Object.assign(globalThis, previous);
+});
