@@ -1568,6 +1568,7 @@ export const ActorOutcomes = Base =>
         return refuse(loc`Only the roller can ask to reopen this result.`);
       const blocked = reopenBlocked(check);
       if (blocked) return refuse(blocked);
+      if (message.blind) return refuse(loc`Ask the GC at the table: a secret roll is reopened by the GC alone.`);
       if (check.reopenRequest) return refuse(loc`The GC already has your request.`);
       await message.update({
         "flags.spycraft2.reopenRequest": { userId: game.user?.id ?? "", at: Date.now() }
