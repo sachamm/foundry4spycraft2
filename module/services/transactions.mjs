@@ -85,13 +85,16 @@ export function queueResources(actors, work, { messages = [], allowPeriodReview 
  * (no lock service, or the GC's client arbitrates).
  */
 export async function confirmLockHeld(actor, scope = RESOURCE_LOCK_ID) {
-  const token = held.get(lockKey(actor, scope));
+  const key = lockKey(actor, scope),
+    token = held.get(key);
   if (!token || String(token).startsWith(GM_TOKEN_PREFIX)) return;
-  const stored = (await readActor(actor)).items.get(scope)?.flags?.spycraft2?.resourceLock?.token;
+  const asked = lockClock.now(),
+    stored = (await readActor(actor)).items.get(scope)?.flags?.spycraft2?.resourceLock?.token;
   if (stored !== token)
     throw new ResourceLockedError(
       loc`${characterName(actor)}: this step waited too long and another took its turn. Nothing was spent; check the card and try again.`
     );
+  noteOwnLock(key, token, asked);
 }
 /** Call only inside queueResources with the paying actor included in its participants. */
 export async function payLockedActionDice(actor, count, perform) {
@@ -184,24 +187,70 @@ export function noteLock(item, now = lockClock.now()) {
     mark = lockMark(lock);
   if (lockSeen.get(key)?.mark !== mark) lockSeen.set(key, { mark, at: now });
 }
-const beats = new Map();
-function startBeat(actor, scope, token) {
+/**
+ * Writes that make, mark or remove a lock carry this option, so the write fence (see `installLockFence`) lets them
+ * through.
+ */
+export const LOCK_WRITE = "spycraft2LockWrite";
+/**
+ * Each document lock this client holds, with when it was last known to be this client's own (by this client's clock,
+ * taken when the confirming write or read was sent). Another client gives a lock up only after LOCK_QUIET_MS without a
+ * mark, counted from when it saw that mark, which cannot be before it was sent. So a lock confirmed less than
+ * LOCK_FRESH_MS ago is still this client's, and only an older one has to be checked with the server.
+ */
+const ownLocks = new Map();
+export const LOCK_FRESH_MS = LOCK_QUIET_MS / 2;
+function noteOwnLock(key, token, at) {
+  const entry = ownLocks.get(key);
+  if (entry?.token === token) entry.at = Math.max(entry.at, at);
+}
+function startBeat(actor, scope, token, at) {
   const key = lockKey(actor, scope);
   const timer = setInterval(() => {
     if (held.get(key) !== token) return stopBeat(actor, scope);
+    const sent = lockClock.now();
     actor
-      .updateEmbeddedDocuments?.("Item", [{ _id: scope, "flags.spycraft2.resourceLock.beat": lockClock.now() }], {
-        render: false
+      .updateEmbeddedDocuments?.("Item", [{ _id: scope, "flags.spycraft2.resourceLock.beat": sent }], {
+        render: false,
+        [LOCK_WRITE]: true
       })
+      ?.then?.(() => noteOwnLock(key, token, sent))
       ?.catch?.(error => console.warn("Field Agent's Handbook | Could not mark a held resource lock", error));
   }, LOCK_BEAT_MS);
   timer.unref?.();
-  beats.set(key, timer);
+  ownLocks.set(key, { actor, scope, token, at, timer });
 }
 function stopBeat(actor, scope) {
   const key = lockKey(actor, scope);
-  clearInterval(beats.get(key));
-  beats.delete(key);
+  clearInterval(ownLocks.get(key)?.timer);
+  ownLocks.delete(key);
+}
+/**
+ * Before this client writes anything while it holds a lock it has not confirmed for LOCK_FRESH_MS (it was suspended,
+ * cut off, or its marks failed), check with the server that the lock is still its own. If another client has given it
+ * up in the meantime, the write is refused, so a client coming back never spends or records anything on top of
+ * whoever went next. In the usual case every lock is fresh and this costs nothing.
+ */
+export async function fenceHeldLocks(now = lockClock.now()) {
+  for (const { actor, scope, token, at } of [...ownLocks.values()])
+    if (held.get(lockKey(actor, scope)) === token && now - at >= LOCK_FRESH_MS) await confirmLockHeld(actor, scope);
+}
+const FENCED = Symbol("spycraft2LockFence");
+/**
+ * Puts `fenceHeldLocks` in front of every create, update and delete this client sends, so no locked step can write
+ * past a lock it has lost, whichever code path does the writing. Call during `init`.
+ */
+export function installLockFence(backend = globalThis.CONFIG?.DatabaseBackend) {
+  if (!backend || backend[FENCED]) return;
+  for (const method of ["create", "update", "delete"]) {
+    const send = backend[method];
+    if (typeof send !== "function") continue;
+    backend[method] = async function (documentClass, operation, ...rest) {
+      if (ownLocks.size && !operation?.[LOCK_WRITE]) await fenceHeldLocks();
+      return send.call(this, documentClass, operation, ...rest);
+    };
+  }
+  backend[FENCED] = true;
 }
 /**
  * A lock nobody is working under any more, so it can be removed without asking the GC: this client does not hold it,
@@ -268,7 +317,7 @@ function clearAbandonedLock(actor, scope) {
       if (lockMark(current?.flags?.spycraft2?.resourceLock) !== mark) return false;
       // Known limit: the delete goes by id and cannot test the token, so a lock taken in the moment between this
       // read and the delete would go too. A live holder answers before any of this, which keeps that gap rare.
-      await actor.deleteEmbeddedDocuments("Item", [scope], { render: false });
+      await actor.deleteEmbeddedDocuments("Item", [scope], { render: false, [LOCK_WRITE]: true });
       return true;
     });
   clearing.set(
@@ -291,6 +340,7 @@ async function requestLockClear(actor, scope) {
 }
 /** Answer other clients' requests to clear an abandoned bookkeeping lock. Call during `init`. */
 export function registerLockRecovery() {
+  installLockFence();
   CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}, { user } = {}) => {
     if (!user?.id) return false;
     if (![RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID].includes(scope)) return false;
@@ -379,15 +429,16 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
         }
       }
     };
-  let docs;
+  let docs, sent;
   creating.add(token);
   try {
     // Two clients can both see no lock and both ask for it; the server admits one. The other waits for that
     // transaction to end and asks once more, so a GC with a second GM connected is not stopped half way.
     for (let attempt = 0; ; attempt++)
       try {
+        sent = lockClock.now();
         docs = await withoutExpectedServerError(new RegExp(`_id \\[${scope}\\] already exists`), () =>
-          actor.createEmbeddedDocuments("Item", [data], { keepId: true, render: false })
+          actor.createEmbeddedDocuments("Item", [data], { keepId: true, render: false, [LOCK_WRITE]: true })
         );
         break;
       } catch (error) {
@@ -401,7 +452,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
     if (docs.length !== 1 || lock.id !== scope || lock.flags.spycraft2.resourceLock.token !== token)
       throw new Error(loc`The server did not create the expected resource transaction lock.`);
     held.set(lockKey(actor, scope), token);
-    startBeat(actor, scope, token);
+    startBeat(actor, scope, token, sent);
   } finally {
     creating.delete(token);
   }
@@ -423,7 +474,7 @@ async function release(actor, token, scope = RESOURCE_LOCK_ID) {
     if (lock?.flags?.spycraft2?.resourceLock?.token === token) {
       if (scope === RESOURCE_LOCK_ID) actor.updateSource(fresh.toObject(), { recursive: false });
       else if (!actor.items.has(scope)) actor.updateSource({ items: fresh.toObject().items }, { recursive: false });
-      await actor.deleteEmbeddedDocuments("Item", [scope], { render: false });
+      await actor.deleteEmbeddedDocuments("Item", [scope], { render: false, [LOCK_WRITE]: true });
     }
   } finally {
     if (held.get(lockKey(actor, scope)) === token) held.delete(lockKey(actor, scope));
@@ -528,7 +579,7 @@ export async function recoverResourceTransaction(actor, { confirmed = false, sco
     throw new Error(loc`The resource transaction changed; it was not cleared.`);
   if (scope === RESOURCE_LOCK_ID) actor.updateSource(current.toObject(), { recursive: false });
   else if (!actor.items.has(scope)) actor.updateSource({ items: current.toObject().items }, { recursive: false });
-  return actor.deleteEmbeddedDocuments("Item", [scope], { render: false });
+  return actor.deleteEmbeddedDocuments("Item", [scope], { render: false, [LOCK_WRITE]: true });
 }
 export const nativeResourceLocks = {
   native: true,

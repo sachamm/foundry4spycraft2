@@ -92,6 +92,9 @@ export function criticalOnlyPreset(check) {
 
 /** What a locked step returns when the GC must confirm a payment first; the step runs again after the answer. */
 const CONFIRM_PAYMENT = Symbol("confirmPayment");
+/** What the GC agreed to pay for a critical: who pays, and the dice the payment takes. */
+const criticalPaymentFingerprint = (payer, quote) =>
+  JSON.stringify([payer?.uuid ?? null, quote?.baseCost, quote?.surcharge, quote?.cost, quote?.grade]);
 
 export const ActorOutcomes = Base =>
   class ActorOutcomes extends Base {
@@ -116,7 +119,8 @@ export const ActorOutcomes = Base =>
       // Every choice is made before the character is locked, so a dialog left open never blocks anyone else's spend.
       // A choice made in a dialog was made against the result as it stood then; it must still stand under the lock.
       let prepared = null,
-        preparedShaken = null;
+        preparedShaken = null,
+        askedErrorDecision = false;
       let input = options;
       if (!Object.keys(input).length || input.askOptions) {
         prepared = rollEvidence(message.flags?.spycraft2 ?? {});
@@ -158,6 +162,7 @@ export const ActorOutcomes = Base =>
         const decision = await actorPrompt("outcomes.boostCheck2", this);
         if (!decision) return null;
         input = { ...input, errorDeclined: !!decision.errorDeclined };
+        askedErrorDecision = true;
       }
       const work = async () => {
         assertDamageNotStarted(this, message);
@@ -170,6 +175,12 @@ export const ActorOutcomes = Base =>
         const currentShaken = shakenRules(this.actionDiceFundingSystem);
         if (preparedShaken !== null && JSON.stringify(currentShaken) !== preparedShaken)
           throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
+        // The GC answered the opponents' error decision in a dialog; if it was settled elsewhere meanwhile, that
+        // answer no longer applies.
+        if (askedErrorDecision && !errorDecisionPending(check))
+          throw new Refusal(
+            loc`The opponents' error decision was settled while this boost was being prepared. Review the current result.`
+          );
         const plan = input.bonusPoolId
           ? checkBonusBoostPlan(this.actionDiceFundingSystem, message, {
               ...input,
@@ -185,9 +196,9 @@ export const ActorOutcomes = Base =>
             : null;
         const roll = await new Roll(plan.formula).evaluate();
         if (shakenRules(this.actionDiceFundingSystem).grade !== currentShaken.grade)
-          throw new Error(loc`The Shaken grade changed while preparing this boost. Review it again.`);
+          throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
         if (rollEvidence(message.flags?.spycraft2) !== expected)
-          throw new Error(loc`The result changed during the action-die roll. Review it before retrying.`);
+          throw new Refusal(loc`The result changed during the action-die roll. Review it before retrying.`);
         const fresh = plan.bonusPoolId
           ? checkBonusBoostPlan(this.actionDiceFundingSystem, message, {
               ...input,
@@ -877,8 +888,9 @@ export const ActorOutcomes = Base =>
         return refuse(loc`Finish the NPC Defense decision before critical activation.`);
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const expected = rollEvidence(message.flags.spycraft2);
-      const { preferredPayerUuid, ...activationOptions } = options;
+      // After the GC confirms a payment, the activation runs again against the result the GC saw, not a newer one.
+      const { preferredPayerUuid, confirmedEvidence, ...activationOptions } = options;
+      const expected = confirmedEvidence ?? rollEvidence(message.flags.spycraft2);
       let input = activationOptions;
       let paymentReviewed = false;
       if (!Object.keys(input).length) {
@@ -1118,7 +1130,7 @@ export const ActorOutcomes = Base =>
           !(
             input.opponentPaymentConfirmed &&
             (activationOptions.confirmedPayment === undefined ||
-              activationOptions.confirmedPayment === JSON.stringify(quotedPayment))
+              activationOptions.confirmedPayment === criticalPaymentFingerprint(payer, quotedPayment))
           ) &&
           !paymentReviewed &&
           (payer.uuid !== this.uuid || spendsLastDie)
@@ -1373,7 +1385,8 @@ export const ActorOutcomes = Base =>
       return this.activateCritical(message, {
         ...activationOptions,
         opponentPaymentConfirmed: true,
-        confirmedPayment: JSON.stringify(confirm.quotedPayment),
+        confirmedPayment: criticalPaymentFingerprint(confirm.payer, confirm.quotedPayment),
+        confirmedEvidence: expected,
         preferredPayerUuid
       });
     }

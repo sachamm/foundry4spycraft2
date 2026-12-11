@@ -20,6 +20,9 @@ import {
   HOLDS_LOCK_QUERY,
   LOCK_QUIET_MS,
   LOCK_OFFLINE_QUIET_MS,
+  LOCK_FRESH_MS,
+  LOCK_WRITE,
+  installLockFence,
   lockClock
 } from "../module/services/transactions.mjs";
 const records = new Map(),
@@ -373,6 +376,63 @@ test("a client whose lock was given up on while it was away spends nothing when 
   assert.equal(records.get(actor.uuid).system.actionDice.value, 1);
   // It leaves the other client's lock alone.
   assert.equal(records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token, "someone-else");
+});
+test("a client back from a long pause writes nothing under a lock it lost, whatever the step writes", async () => {
+  reset();
+  // Stands in for Foundry's database backend: every create, update and delete a client sends passes through it.
+  const backend = {
+    sent: [],
+    async update(type, operation) {
+      this.sent.push(operation);
+      return [];
+    }
+  };
+  installLockFence(backend);
+  installLockFence(backend);
+  const actor = new NativeActor("paused"),
+    clock = lockClock.now;
+  let now = 1_000_000;
+  lockClock.now = () => now;
+  try {
+    await assert.rejects(
+      runNativeResourceTransaction([actor], async () => {
+        // A step that is not an action-die payment (a GC-dice or rule-state write, say) sat suspended past the quiet
+        // time, and another client gave the lock up and took its own.
+        now += LOCK_QUIET_MS + 1;
+        records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token = "someone-else";
+        await backend.update("Actor", { updates: [{ _id: actor.id }] });
+      }),
+      ResourceBusyError
+    );
+    assert.deepEqual(backend.sent, []);
+    assert.equal(records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token, "someone-else");
+    records.get(actor.uuid).items = [];
+    actor.updateSource(records.get(actor.uuid));
+    // A lock confirmed a moment ago writes with no extra read; an older one that is still ours writes after one read.
+    await runNativeResourceTransaction([actor], async () => {
+      const before = reads;
+      await backend.update("Actor", { updates: [] });
+      assert.equal(reads, before);
+      now += LOCK_FRESH_MS;
+      await backend.update("Actor", { updates: [] });
+      assert.equal(reads, before + 1);
+      // Confirmed again just now, so the next write needs no read.
+      await backend.update("Actor", { updates: [] });
+      assert.equal(reads, before + 1);
+      // The lock's own writes never wait on the fence.
+      now += LOCK_FRESH_MS;
+      await backend.update("Item", { [LOCK_WRITE]: true });
+      assert.equal(reads, before + 1);
+    });
+    assert.equal(backend.sent.length, 4);
+    // With no lock held, writes pass straight through.
+    const before = reads;
+    now += LOCK_QUIET_MS;
+    await backend.update("Actor", { updates: [] });
+    assert.equal(reads, before);
+  } finally {
+    lockClock.now = clock;
+  }
 });
 test("a stale client refreshes the committed server balance before validating payment", async () => {
   reset();
