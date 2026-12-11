@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { evaluateCiGate } from "./bench/lib/ci.mjs";
@@ -58,6 +58,10 @@ import { assertSeededTargetWorld, B2_CASE_IDS } from "./bench-browser/suites/b2.
 import { GPU_CASE_IDS } from "./bench-browser/suites/gpu.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+after(() => {
+  delete globalThis.__SC2_BENCH__;
+});
 
 test("parseArgs validates modes, numeric bounds, and defaults cleanly", () => {
   const def = parseArgs([]);
@@ -831,6 +835,55 @@ test("waitForSettle requireActivity waits past stale idle windows until broadcas
     assert.equal(res.timedOut, false);
     assert.equal(res.lastPaintedTs, 535);
     assert.equal(res.elapsedMs, 35);
+  } finally {
+    globalThis.performance = prevPerf;
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
+  }
+});
+
+test("waitForSettle does not accept stale lastPaint when socket activity arrives mid-evaluate", async () => {
+  const prevPerf = globalThis.performance;
+  const prevSc2 = globalThis.__sc2Bench;
+  let now = 500;
+  let evalCount = 0;
+  globalThis.performance = { now: () => now, mark: () => {} };
+  const state = createSocketInspectorState();
+  globalThis.__sc2Bench = {
+    lastEventTs: 100,
+    lastPaintedTs: 100,
+    eventSeq: 1,
+    paintPending: false,
+    afterPaint: async () => {}
+  };
+  const fakePage = {
+    evaluate: async (fn, arg) => {
+      evalCount += 1;
+      if (evalCount === 2) {
+        // Simulate a socket broadcast arriving in Node mid-evaluate before the browser receives schedulePaint.
+        now = 540;
+        state.recordPacket("received", '42["modifyDocument",{"type":"ChatMessage"}]');
+      } else if (evalCount === 3) {
+        // Next poll sees the browser paint finish at t=565.
+        now = 565;
+        globalThis.__sc2Bench.eventSeq = 2;
+        globalThis.__sc2Bench.lastEventTs = 565;
+        globalThis.__sc2Bench.lastPaintedTs = 565;
+      } else if (evalCount >= 4) {
+        now = 620;
+      }
+      return fn(arg);
+    },
+    waitForTimeout: async () => {
+      now += 10;
+    }
+  };
+  try {
+    const anchor = await captureSettleAnchor(fakePage, state);
+    const res = await waitForSettle(fakePage, state, { anchor, quietMs: 25, timeoutMs: 500, requireActivity: true });
+    assert.equal(res.timedOut, false);
+    assert.equal(res.lastPaintedTs, 565);
+    assert.equal(res.elapsedMs, 65);
   } finally {
     globalThis.performance = prevPerf;
     if (prevSc2 === undefined) delete globalThis.__sc2Bench;

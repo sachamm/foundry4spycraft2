@@ -29,7 +29,7 @@ import {
   trustedMouseDrag,
   validateCaseFilter
 } from "../metrics.mjs";
-import { attachSocketInspector, waitForSettle } from "../socket-inspector.mjs";
+import { attachSocketInspector, captureSettleAnchor, waitForSettle } from "../socket-inspector.mjs";
 
 export const GPU_CASE_IDS = ["gpu/token-drag", "gpu/idle-overhead"];
 
@@ -120,7 +120,16 @@ async function reloadWithNoCanvas(page, inspector, { baseUrl, noCanvas, username
 /** GPU Scenario 1: Canvas Token Drag via worldTransform.apply and trusted mouse steps. */
 export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters = 5, trace = false } = {}) {
   const dragTimes = [];
+  const finalPositions = [];
   let traceSummary = null;
+
+  const tokenMovedPredicate = ({ tokenId, origX, expectedDir }) => {
+    const tok =
+      globalThis.canvas?.tokens?.get?.(tokenId) ?? globalThis.canvas?.tokens?.placeables?.find?.(t => t.id === tokenId);
+    if (!tok) return false;
+    const dx = tok.document.x - origX;
+    return expectedDir > 0 ? dx >= 100 : dx <= -100;
+  };
 
   for (let i = 0; i < iters; i++) {
     const dir = i % 2 === 0 ? 1 : -1;
@@ -139,6 +148,9 @@ export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters =
       const screenEnd = c.stage.worldTransform.apply(destWorld);
       const rect = (c.app?.view ?? document.querySelector("#board"))?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
       return {
+        tokenId: token.id,
+        origX: token.document.x,
+        expectedDir: sign,
         from: { x: rect.left + screenStart.x, y: rect.top + screenStart.y },
         to: { x: rect.left + screenEnd.x, y: rect.top + screenEnd.y }
       };
@@ -146,9 +158,22 @@ export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters =
 
     await cdp.collectGarbage();
     await inspector.drainAndReset();
-    const startTs = await page.evaluate(() => performance.now());
+    const anchor = await captureSettleAnchor(page, inspector);
     await trustedMouseDrag(page, targetPts.from, targetPts.to, { steps: 10 });
-    const settled = await waitForSettle(page, inspector, { startTs, quietMs: 100 });
+    const settled = await waitForSettle(page, inspector, {
+      anchor,
+      requireActivity: true,
+      expectedCondition: tokenMovedPredicate,
+      expectedArgs: { tokenId: targetPts.tokenId, origX: targetPts.origX, expectedDir: targetPts.expectedDir },
+      quietMs: 100
+    });
+    const finalX = await page.evaluate(
+      id =>
+        (globalThis.canvas?.tokens?.get?.(id) ?? globalThis.canvas?.tokens?.placeables?.find?.(t => t.id === id))
+          ?.document?.x ?? null,
+      targetPts.tokenId
+    );
+    finalPositions.push(finalX);
     dragTimes.push(settled.elapsedMs);
   }
 
@@ -163,6 +188,9 @@ export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters =
       const s2 = c.stage.worldTransform.apply({ x: center.x + 200, y: center.y });
       const rect = (c.app?.view ?? document.querySelector("#board"))?.getBoundingClientRect?.() ?? { left: 0, top: 0 };
       return {
+        tokenId: token.id,
+        origX: token.document.x,
+        expectedDir: 1,
         from: { x: rect.left + s1.x, y: rect.top + s1.y },
         to: { x: rect.left + s2.x, y: rect.top + s2.y }
       };
@@ -170,12 +198,16 @@ export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters =
     traceSummary = parseTraceResults(
       await runWithTrace(cdp, TRACE_CATEGORIES_GPU, async () => {
         await inspector.drainAndReset();
-        const startTs = await page.evaluate(() => {
-          globalThis.__sc2Bench.markStart("sc2:start");
-          return performance.now();
-        });
+        const anchor = await captureSettleAnchor(page, inspector);
+        await page.evaluate(() => globalThis.__sc2Bench.markStart("sc2:start"));
         await trustedMouseDrag(page, pts.from, pts.to, { steps: 10 });
-        await waitForSettle(page, inspector, { startTs, quietMs: 100 });
+        await waitForSettle(page, inspector, {
+          anchor,
+          requireActivity: true,
+          expectedCondition: tokenMovedPredicate,
+          expectedArgs: { tokenId: pts.tokenId, origX: pts.origX, expectedDir: pts.expectedDir },
+          quietMs: 100
+        });
         await page.evaluate(() => globalThis.__sc2Bench.markEnd("sc2:end"));
       }),
       { includeGpu: true }
@@ -186,8 +218,9 @@ export async function runCanvasTokenDragScenario(page, cdp, inspector, { iters =
     regime: "warm",
     samples: { forks: 1, perFork: dragTimes.length, batchSize: 1, unit: "ms", rawByFork: [dragTimes] },
     timing: summarizeSamples(dragTimes),
+    finalPositions,
     ...(traceSummary ? { trace: traceSummary } : {}),
-    checksum: hashText(JSON.stringify({ moves: dragTimes.length }))
+    checksum: hashText(JSON.stringify({ moves: dragTimes.length, finalPositions }))
   };
 }
 
@@ -255,6 +288,11 @@ export async function runGpuIdleOverheadScenario(
     baselines: { A_noCanvas: baselineA, B_emptyCanvas: baselineB },
     tests: { C_appsIdle: testC, D_appsWithTooltip: testD },
     deltasOverBaselineB: { C: deltaC, D: deltaD },
+    deltasOverBaselineA: {
+      B_canvasCost: delta(baselineB, baselineA),
+      C: delta(testC, baselineA),
+      D: delta(testD, baselineA)
+    },
     checksum: hashText(
       JSON.stringify({ idleWindowMs: idleMs, baselineA: Boolean(baselineA), tooltipHovered: Boolean(tipBox) })
     )

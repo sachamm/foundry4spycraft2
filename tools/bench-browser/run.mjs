@@ -62,6 +62,7 @@ export function parseArgs(argv = process.argv.slice(2)) {
     cases: [],
     warmup: null,
     iters: null,
+    itersExplicit: false,
     forks: 5,
     throttle: 1,
     trace: null,
@@ -108,8 +109,10 @@ export function parseArgs(argv = process.argv.slice(2)) {
       if (!vals.length) throw new Error("--case requires a non-empty case ID.");
       opts.cases.push(...vals);
     } else if (arg.startsWith("--warmup=")) opts.warmup = parsePositiveInt(arg.slice(9), "--warmup", { min: 0 });
-    else if (arg.startsWith("--iters=")) opts.iters = parsePositiveInt(arg.slice(8), "--iters", { min: 1 });
-    else if (arg.startsWith("--forks=")) opts.forks = parsePositiveInt(arg.slice(8), "--forks", { min: 1 });
+    else if (arg.startsWith("--iters=")) {
+      opts.iters = parsePositiveInt(arg.slice(8), "--iters", { min: 1 });
+      opts.itersExplicit = true;
+    } else if (arg.startsWith("--forks=")) opts.forks = parsePositiveInt(arg.slice(8), "--forks", { min: 1 });
     else if (arg.startsWith("--throttle=")) opts.throttle = parsePositiveFloat(arg.slice(11), "--throttle", { min: 1 });
     else if (arg.startsWith("--compare=")) opts.compare = arg.slice(10) || null;
     else if (arg.startsWith("--baseline=")) opts.baseline = resolve(arg.slice(11));
@@ -431,6 +434,7 @@ async function main() {
         bundleMode: opts.bundle,
         latency: opts.latency,
         throttle: opts.throttle,
+        iters: opts.itersExplicit ? opts.iters : null,
         trace: opts.trace,
         allowMutation: opts.allowMutation
       });

@@ -125,15 +125,22 @@ export async function attachSocketInspector(cdpSession, page) {
   await cdp.send("Network.enable");
   await cdp.send("Page.enable").catch(() => {});
 
+  let pendingPaintNotifications = 0;
   const scheduleBrowserPaint = () => {
-    page
-      ?.evaluate?.(() => {
-        const b = globalThis.__sc2Bench;
-        if (!b) return;
-        if (typeof b.schedulePaint === "function") b.schedulePaint();
-        else b.touchPaint?.();
-      })
-      .catch(() => {});
+    const evalPromise = page?.evaluate?.(() => {
+      const b = globalThis.__sc2Bench;
+      if (!b) return;
+      if (typeof b.schedulePaint === "function") b.schedulePaint();
+      else b.touchPaint?.();
+    });
+    if (evalPromise && typeof evalPromise.finally === "function") {
+      pendingPaintNotifications += 1;
+      evalPromise
+        .catch(() => {})
+        .finally(() => {
+          pendingPaintNotifications = Math.max(0, pendingPaintNotifications - 1);
+        });
+    }
   };
 
   const state = createSocketInspectorState({
@@ -203,6 +210,9 @@ export async function attachSocketInspector(cdpSession, page) {
     get activityCount() {
       return state.activityCount;
     },
+    get pendingPaintNotifications() {
+      return pendingPaintNotifications;
+    },
     reset: opts => state.reset(opts),
     async drainAndReset({ timeoutMs = 5000 } = {}) {
       const deadline = Date.now() + timeoutMs;
@@ -267,7 +277,6 @@ export async function waitForSettle(
 ) {
   const effStartTs = anchor?.startTs ?? startTs ?? 0;
   const effEventSeq = anchor?.eventSeq ?? null;
-  const effSocketActivity = anchor?.socketActivity ?? null;
   let conditionMet = !expectedCondition;
   let sawActivity = !requireActivity;
   const deadline = Date.now() + timeoutMs;
@@ -280,7 +289,8 @@ export async function waitForSettle(
         continue;
       }
     }
-    if (inspector.inFlightCount === 0) {
+    if (inspector.inFlightCount === 0 && (inspector.pendingPaintNotifications ?? 0) === 0) {
+      const activityBeforeEval = inspector.activityCount ?? 0;
       const state = await page.evaluate(async q => {
         await new Promise(r => setTimeout(r, 0));
         await globalThis.__sc2Bench?.afterPaint?.({ record: false });
@@ -291,13 +301,23 @@ export async function waitForSettle(
         const paintPending = Boolean(globalThis.__sc2Bench?.paintPending);
         return { now, lastEvent, lastPaint, eventSeq, paintPending, quietFor: now - Math.max(lastEvent, lastPaint), q };
       }, quietMs);
+      const activityAfterEval = inspector.activityCount ?? 0;
+      if (activityAfterEval !== activityBeforeEval || (inspector.pendingPaintNotifications ?? 0) > 0) {
+        await page.waitForTimeout(25);
+        continue;
+      }
       if (requireActivity) {
-        const socketAdvanced = effSocketActivity !== null && (inspector.activityCount ?? 0) > effSocketActivity;
         const seqAdvanced = effEventSeq !== null && state.eventSeq > effEventSeq;
         const tsAdvanced = state.lastEvent > effStartTs || state.lastPaint > effStartTs;
-        sawActivity = socketAdvanced || seqAdvanced || tsAdvanced;
+        sawActivity = seqAdvanced || tsAdvanced;
       }
-      if (inspector.inFlightCount === 0 && !state.paintPending && sawActivity && state.quietFor >= quietMs) {
+      if (
+        inspector.inFlightCount === 0 &&
+        !state.paintPending &&
+        sawActivity &&
+        (!requireActivity || state.lastPaint >= effStartTs) &&
+        state.quietFor >= quietMs
+      ) {
         return {
           elapsedMs: Math.max(0, state.lastPaint - effStartTs),
           lastPaintedTs: state.lastPaint,

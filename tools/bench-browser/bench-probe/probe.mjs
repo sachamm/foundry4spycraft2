@@ -112,6 +112,8 @@ export function wrapAppClassPrototype(proto, fallbackName = "ApplicationV2") {
       orig =>
         function (...args) {
           // Only measure the outermost override call when subclasses invoke super.<method>().
+          // Per-instance depth guard suppresses super-call double counting (note: overlapping non-nested async renders
+          // on the same app instance share this guard and are collapsed into the outer measurement window).
           if (enterPhase(this, method) > 0) {
             try {
               const inner = orig.apply(this, args);

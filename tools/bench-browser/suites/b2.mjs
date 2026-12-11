@@ -578,23 +578,36 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
         await afterPaintInPage(playerClient.page);
 
         const atkCoords = await resolveBoxCenter(atkBtn);
+        await playerClient.page.evaluate(() => {
+          for (const el of document.querySelectorAll("[data-b2-active-dialog]")) {
+            el.removeAttribute("data-b2-active-dialog");
+          }
+          globalThis.__b2PrevDialogs = new Set(
+            document.querySelectorAll(".sc2-dialog, dialog.application[open], dialog[open], .dialog")
+          );
+        });
         const dlgOpenStartTs = await browserNow(playerClient.page);
         await trustedClick(playerClient.page, atkCoords);
 
-        // Wait for Attack Roll dialog & record pure dialog-open duration, then configure Guard target outside timing.
-        await playerClient.page.waitForSelector(".sc2-dialog, dialog.application, dialog, .dialog", {
-          state: "visible",
-          timeout: 10000
-        });
+        // Wait for the newly opened Attack Roll dialog & record pure dialog-open duration, then configure Guard target.
+        await playerClient.page.waitForFunction(
+          () => {
+            const prev = globalThis.__b2PrevDialogs ?? new Set();
+            const newlyOpened = [
+              ...document.querySelectorAll(".sc2-dialog, dialog.application[open], dialog[open], .dialog")
+            ].find(el => !prev.has(el) && el.offsetParent !== null);
+            if (!newlyOpened) return false;
+            newlyOpened.setAttribute("data-b2-active-dialog", "1");
+            return true;
+          },
+          null,
+          { timeout: 10000 }
+        );
         await afterPaintInPage(playerClient.page);
         const dlgOpenMs = Math.max(0, (await browserNow(playerClient.page)) - dlgOpenStartTs);
 
         await playerClient.page.evaluate(() => {
-          const selects = [
-            ...document.querySelectorAll(
-              '.sc2-dialog select[name*="target"], dialog select[name*="target"], .application.dialog select[name*="target"], .dialog select[name*="target"]'
-            )
-          ];
+          const selects = [...document.querySelectorAll('[data-b2-active-dialog="1"] select[name*="target"]')];
           for (const sel of selects) {
             const npcOpt = [...sel.options].find(o => /Guard|NPC/i.test(o.textContent) && o.value);
             if (npcOpt) {
@@ -606,7 +619,7 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
 
         const submitBtn = playerClient.page
           .locator(
-            '.sc2-dialog button[type="submit"], dialog button[type="submit"], dialog button[data-action="ok"], .dialog button.default'
+            '[data-b2-active-dialog="1"] button[type="submit"], [data-b2-active-dialog="1"] button[data-action="ok"], [data-b2-active-dialog="1"] button.default'
           )
           .first();
         await submitBtn.scrollIntoViewIfNeeded();
@@ -640,42 +653,75 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
           })
         ]);
 
-        // Progress follow-up Confirm / Roll damage / Apply damage card steps cleanly, timing each active step separately.
+        // Progress follow-up Confirm / Roll damage / Apply damage card steps cleanly, tracking clicked buttons per card.
         let followUpMs = 0;
+        let followUpSteps = 0;
+        const clickedButtons = [];
         for (let step = 0; step < 3; step++) {
-          const hasFollowUp = await gcClient.page.evaluate(stopBeforeId => {
-            const msgs = [...document.querySelectorAll(".chat-log li.chat-message, #chat-log li.chat-message")];
-            for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
-              if (stopBeforeId && msgs[m].dataset?.messageId === stopBeforeId) break;
-              const btn = [...msgs[m].querySelectorAll(".spycraft2.roll-controls button")].find(
-                b => !b.disabled && /Resolve|Confirm|Roll damage|Apply damage/i.test(b.textContent)
-              );
-              if (btn) return true;
-            }
-            return false;
-          }, gcChatBefore.lastId);
-          if (!hasFollowUp) break;
+          const nextButtonKey = await gcClient.page.evaluate(
+            ({ stopBeforeId, alreadyClicked }) => {
+              const seen = new Set(alreadyClicked);
+              const msgs = [...document.querySelectorAll(".chat-log li.chat-message, #chat-log li.chat-message")];
+              for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
+                const msgId = msgs[m].dataset?.messageId ?? String(m);
+                if (stopBeforeId && msgId === stopBeforeId) break;
+                for (const b of msgs[m].querySelectorAll(".spycraft2.roll-controls button")) {
+                  if (b.disabled) continue;
+                  const label = b.textContent.trim();
+                  if (!/Resolve|Confirm|Roll damage|Apply damage/i.test(label)) continue;
+                  const key = `${msgId}:${label}`;
+                  if (!seen.has(key)) return key;
+                }
+              }
+              return null;
+            },
+            { stopBeforeId: gcChatBefore.lastId, alreadyClicked: clickedButtons }
+          );
+          if (!nextButtonKey) break;
+          clickedButtons.push(nextButtonKey);
+          followUpSteps += 1;
 
+          await gcClient.page.evaluate(() => {
+            for (const el of document.querySelectorAll("[data-b2-active-dialog]")) {
+              el.removeAttribute("data-b2-active-dialog");
+            }
+            globalThis.__b2PrevDialogs = new Set(
+              document.querySelectorAll(".sc2-dialog, dialog.application[open], dialog[open], .dialog")
+            );
+          });
           const stepBtnGcAnchor = await captureSettleAnchor(gcClient.page, gcClient.inspector);
           const stepBtnPlAnchor = await captureSettleAnchor(playerClient.page, playerClient.inspector);
-          await gcClient.page.evaluate(stopBeforeId => {
-            const msgs = [...document.querySelectorAll(".chat-log li.chat-message, #chat-log li.chat-message")];
-            for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
-              if (stopBeforeId && msgs[m].dataset?.messageId === stopBeforeId) break;
-              const btn = [...msgs[m].querySelectorAll(".spycraft2.roll-controls button")].find(
-                b => !b.disabled && /Resolve|Confirm|Roll damage|Apply damage/i.test(b.textContent)
-              );
-              if (btn) {
-                btn.click();
-                return true;
+          await gcClient.page.evaluate(
+            ({ stopBeforeId, targetKey }) => {
+              const msgs = [...document.querySelectorAll(".chat-log li.chat-message, #chat-log li.chat-message")];
+              for (let m = msgs.length - 1; m >= Math.max(0, msgs.length - 4); m--) {
+                const msgId = msgs[m].dataset?.messageId ?? String(m);
+                if (stopBeforeId && msgId === stopBeforeId) break;
+                for (const b of msgs[m].querySelectorAll(".spycraft2.roll-controls button")) {
+                  if (b.disabled) continue;
+                  const key = `${msgId}:${b.textContent.trim()}`;
+                  if (key === targetKey) {
+                    b.click();
+                    return true;
+                  }
+                }
               }
-            }
-            return false;
-          }, gcChatBefore.lastId);
+              return false;
+            },
+            { stopBeforeId: gcChatBefore.lastId, targetKey: nextButtonKey }
+          );
 
           const dialogOpened = await gcClient.page
             .waitForFunction(
-              () => Boolean(document.querySelector(".sc2-dialog, dialog.application[open], dialog[open], .dialog")),
+              () => {
+                const prev = globalThis.__b2PrevDialogs ?? new Set();
+                const newlyOpened = [
+                  ...document.querySelectorAll(".sc2-dialog, dialog.application[open], dialog[open], .dialog")
+                ].find(el => !prev.has(el) && el.offsetParent !== null);
+                if (!newlyOpened) return false;
+                newlyOpened.setAttribute("data-b2-active-dialog", "1");
+                return true;
+              },
               null,
               { timeout: 600 }
             )
@@ -689,7 +735,7 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
             const followDlgOpenMs = Math.max(0, (await browserNow(gcClient.page)) - stepBtnGcAnchor.startTs);
             const followDlgBtn = gcClient.page
               .locator(
-                '.sc2-dialog button[type="submit"], .sc2-dialog button[data-action="ok"], .sc2-dialog button[data-action="yes"], dialog button[type="submit"], dialog button[data-action="ok"], dialog button[data-action="yes"], .dialog button.default'
+                '[data-b2-active-dialog="1"] button[type="submit"], [data-b2-active-dialog="1"] button[data-action="ok"], [data-b2-active-dialog="1"] button[data-action="yes"], [data-b2-active-dialog="1"] button.default'
               )
               .first();
             const hasSubmit = (await followDlgBtn.count()) > 0;
@@ -743,12 +789,14 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
           playerSocket: playerClient.inspector.snapshot(),
           gcSocket: gcClient.inspector.snapshot(),
           playerPrepareData: playerProbe?.prepareDataCount ?? 0,
-          gcPrepareData: gcProbe?.prepareDataCount ?? 0
+          gcPrepareData: gcProbe?.prepareDataCount ?? 0,
+          followUpSteps
         });
       }
 
       resultsByLockMode[lockMode] = {
         timing: summarizeTimingList(runTimes),
+        followUpSteps: perIterSocket.map(s => s.followUpSteps),
         medianSocketSentFrames: Math.round(medianOf(perIterSocket.map(s => s.playerSocket.sentFrames))),
         medianSocketTotalBytes: Math.round(medianOf(perIterSocket.map(s => s.playerSocket.totalBytes))),
         medianPlayerPrepareDataCalls: Math.round(medianOf(perIterSocket.map(s => s.playerPrepareData))),
@@ -775,7 +823,9 @@ export async function runRollAndDamageScenario({ gcClient, playerClient, iters =
     },
     timing: summarizeTimingList(allSamples),
     byLockMode: resultsByLockMode,
-    checksum: hashText(JSON.stringify(Object.keys(resultsByLockMode)))
+    checksum: hashText(
+      JSON.stringify(Object.entries(resultsByLockMode).map(([mode, row]) => [mode, row.followUpSteps]))
+    )
   };
 }
 
@@ -1087,6 +1137,7 @@ export async function runB2Suite({
   bundleMode = null,
   latency = null,
   throttle = 1,
+  iters = null,
   trace = false,
   allowMutation = false
 }) {
@@ -1120,12 +1171,13 @@ export async function runB2Suite({
     {
       id: "b2/agent-sheet",
       withPlayer: false,
-      run: ({ gcClient }) => runAgentSheetScenario(gcClient.page, gcClient.cdp, gcClient.inspector, { trace })
+      run: ({ gcClient }) =>
+        runAgentSheetScenario(gcClient.page, gcClient.cdp, gcClient.inspector, { iters: iters ?? 5, trace })
     },
     {
       id: "b2/roll-damage",
       withPlayer: true,
-      run: ({ gcClient, playerClient }) => runRollAndDamageScenario({ gcClient, playerClient })
+      run: ({ gcClient, playerClient }) => runRollAndDamageScenario({ gcClient, playerClient, iters: iters ?? 3 })
     },
     {
       id: "b2/combat-gc",
