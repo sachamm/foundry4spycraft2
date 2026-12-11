@@ -142,7 +142,8 @@ const HOLDER_TIMEOUT_MS = 3000;
  * - that user is connected but their client no longer holds it (it reloaded mid-step);
  * - it is this user's own, this page did not take it, and it is older than BACKGROUND_LOCK_STALE_MS;
  * - that client does not answer and the lock is older than BACKGROUND_LOCK_STALE_MS.
- * No choice is made while a lock is held (dialogs come first), so a live lock lasts moments and its client answers.
+ * A client still working under its lock answers true, even while one of its dialogs is open, so the lock stays. The
+ * roll spends make their choices before locking; some other spends still ask inside the lock, and rely on that answer.
  */
 export async function abandonedLock(item, actor, scope = RESOURCE_LOCK_ID, now = Date.now()) {
   const lock = item?.flags?.spycraft2?.resourceLock;
@@ -241,7 +242,7 @@ export function registerLockRecovery() {
   // Another client asks whether this one still works under a lock it took.
   CONFIG.queries[HOLDS_LOCK_QUERY] = async ({ actorUuid, scope, token } = {}) => {
     if (typeof actorUuid !== "string" || typeof token !== "string") return true;
-    return held.get(`${actorUuid}:${scope}`) === token || creating.has(token);
+    return held.get(lockKey({ uuid: actorUuid }, scope)) === token || creating.has(token);
   };
 }
 /** Pauses before a held lock is reported, in milliseconds. */

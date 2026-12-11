@@ -16,7 +16,8 @@ import {
   recoverResourceTransaction,
   periodResourceActors,
   registerLockRecovery,
-  CLEAR_LOCK_QUERY
+  CLEAR_LOCK_QUERY,
+  HOLDS_LOCK_QUERY
 } from "../module/services/transactions.mjs";
 const records = new Map(),
   warnings = [];
@@ -285,6 +286,29 @@ test("an action's lock clears itself once its client is gone or no longer holds 
     assert.equal(records.get(turnover.uuid).items[0].flags.spycraft2.resourceLock.token, "new");
   } finally {
     game.users = prior;
+  }
+});
+test("a client answers that it holds a lock while it works under it, and not once it is done", async () => {
+  reset();
+  const prior = globalThis.CONFIG;
+  try {
+    globalThis.CONFIG = { queries: {} };
+    registerLockRecovery();
+    const ask = CONFIG.queries[HOLDS_LOCK_QUERY],
+      actor = new NativeActor("holder");
+    let during;
+    const taken = await runNativeResourceTransaction([actor], async () => {
+      const token = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token;
+      during = [
+        await ask({ actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID, token }),
+        await ask({ actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID, token: "someone-else" })
+      ];
+      return token;
+    });
+    assert.deepEqual(during, [true, false]);
+    assert.equal(await ask({ actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID, token: taken }), false);
+  } finally {
+    globalThis.CONFIG = prior;
   }
 });
 test("two clients that both still see an abandoned bookkeeping lock cannot both spend the same die", async () => {
