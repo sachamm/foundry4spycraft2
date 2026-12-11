@@ -56,7 +56,8 @@ import {
   narratedCard,
   reopenBlocked,
   secretBoostInput,
-  secretBoostRefusal
+  secretBoostRefusal,
+  secretPlayerView
 } from "../../rules/narration.mjs";
 import { rerollEligibility } from "../../rules/limited-uses.mjs";
 import { betterLuckSettlement, betterLuckNote } from "../../rules/better-luck.mjs";
@@ -138,8 +139,10 @@ export const ActorOutcomes = Base =>
         if (!Object.keys(input).length || input.askOptions) {
           const reason = secretBoostRefusal(this, message);
           if (reason) return refuseStep(reason);
-          const check = message.flags.spycraft2,
-            pools = availableCheckBonusPools(this.actionDiceFundingSystem, message, this.usagePeriods);
+          // Built from the card as the roller may see it: a settled outcome must not change the funding offered.
+          const view = secretPlayerView(message),
+            check = view.flags.spycraft2,
+            pools = availableCheckBonusPools(this.actionDiceFundingSystem, view, this.usagePeriods);
           const given = { ...input };
           delete given.askOptions;
           input = await actorPrompt("outcomes.boostCheck", this, {
@@ -147,7 +150,7 @@ export const ActorOutcomes = Base =>
             check,
             pools,
             currentShaken: shakenRules(this.actionDiceFundingSystem),
-            message,
+            message: view,
             esc: foundry.utils.escapeHTML,
             secret: true
           });

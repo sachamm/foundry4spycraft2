@@ -22,6 +22,31 @@ export const narratedCard = check =>
  */
 export const SECRET_ROLL_CONTROLS = new Set(["boostControl", "finishControl"]);
 
+/**
+ * The card as its roller may see it: the settled outcome taken away (a critical failure, a confirmation, a hit or
+ * miss), so a dialog built from it (funding choices, say) shows the same whatever the GC has decided.
+ */
+export function secretPlayerView(message) {
+  const check = message?.flags?.spycraft2 ?? {};
+  return {
+    uuid: message?.uuid,
+    id: message?.id,
+    blind: true,
+    flags: {
+      spycraft2: {
+        ...check,
+        criticalFailure: false,
+        criticalSuccess: false,
+        successConfirmed: null,
+        errorConfirmed: false,
+        threatConfirmed: false,
+        attackResolution: null,
+        opposed: null
+      }
+    }
+  };
+}
+
 /** Why the roller cannot ask for a spend on this secret card, judged only on what they can see, or null. */
 export function secretBoostRefusal(actor, message) {
   const check = message?.flags?.spycraft2;

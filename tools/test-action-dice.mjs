@@ -524,6 +524,30 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     assert.deepEqual(whispers.at(-1).whisper, ["player"]);
     assert.doesNotMatch(whispers.at(-1).content, /error|miss|total/i);
 
+    // The roller's dialog is built from the card as they may see it: a critical failure the GC has activated does
+    // not change what it offers.
+    {
+      const { registerActorPrompts } = await import("../module/documents/actor/prompts.mjs");
+      const seen = [];
+      globalThis.foundry ??= { utils: { escapeHTML: text => text } };
+      registerActorPrompts({
+        "outcomes.boostCheck": (_actor, args) => {
+          seen.push(args);
+          return null;
+        }
+      });
+      game.user = player;
+      const failed = message({ criticalFailure: true, successConfirmed: false });
+      Object.assign(failed, { blind: true, isAuthor: true, id: "failed", author: { id: "player" } });
+      await actor.boostCheck(failed);
+      const plain = message();
+      Object.assign(plain, { blind: true, isAuthor: true, id: "plain", author: { id: "player" } });
+      await actor.boostCheck(plain);
+      assert.equal(seen[0].check.criticalFailure, false);
+      assert.equal(seen[0].check.successConfirmed, null);
+      assert.deepEqual(seen[0].pools, seen[1].pools);
+      game.user = gc;
+    }
     // A request is run with the GC's authority, so one written by hand is checked: a secret card, its own roller
     // (owning the character), and only the dialog's own choices.
     game.user = gc;
