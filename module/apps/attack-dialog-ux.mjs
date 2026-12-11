@@ -108,6 +108,9 @@ export function enhanceAttackDialog(_event, dialog) {
   // What the map filled in before the dialog was arranged stays on its face, not folded away with the options.
   const measured = advanced.querySelector(".spycraft2-map-measure");
   if (measured) root.prepend(measured);
+  // So does the warning that the turn's half actions are spent: it is read before the roll, not found after it.
+  const spent = advanced.querySelector(".sc2-spent-out");
+  if (spent) root.prepend(spent);
   for (const [name, caption] of [
     ["aimed", loc`Aim already taken`],
     ["braced", loc`Brace already taken`],

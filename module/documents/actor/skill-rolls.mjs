@@ -6,7 +6,7 @@ import { classFeatureLevels } from "../../rules/class-features.mjs";
 import { checkFocus } from "../../rules/check-identity.mjs";
 import { formatRange } from "../../rules/outcome-labels.mjs";
 import { refuse, refuseStep, refuseOrThrow } from "../../error-notices.mjs";
-import { orderSkillChecks, needsGear } from "../../rules/skill-check-order.mjs";
+import { orderSkillChecks, gearMark } from "../../rules/skill-check-order.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { oneHandManeuverUseProof } from "../../rules/maneuver-actions.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
@@ -26,6 +26,22 @@ import { equipmentCategory, possessionUnavailable, cleanAndPolishedApplies } fro
 import { resolveSkillCheck } from "../../rules/skills.mjs";
 import { loc } from "../../i18n.mjs";
 import { knowledgeCheckBreakdown, skillCheckBreakdown } from "../../rules/bonus-breakdown.mjs";
+
+/** The check list's gear note: every check that asks the gear question says so, naming the kit (UX3-05, XP9-05). */
+function gearSuffix(check) {
+  const mark = gearMark(check);
+  if (!mark) return "";
+  const esc = foundry.utils.escapeHTML;
+  return ` · ${
+    mark.only
+      ? mark.kit
+        ? loc`needs ${esc(mark.kit)}`
+        : loc`needs gear`
+      : mark.kit
+        ? loc`asks about ${esc(mark.kit)}`
+        : loc`asks about gear`
+  }`;
+}
 
 /** Plan fields a skill check records as the rules returned them. */
 const SKILL_PLAN_FIELDS = [
@@ -285,11 +301,36 @@ export const ActorSkillRolls = Base =>
       }
       if (!input.check) {
         const esc = foundry.utils.escapeHTML;
+        // The error range shown is the one that will apply to this agent (untrained, gear and the like), not the
+        // printed one; a plan that cannot be worked out yet falls back to the printed range.
+        const stored = this.system.focusTotals?.[key] ?? this.system.focuses?.[key] ?? [];
+        const ownedFocus =
+          (Array.isArray(stored) ? stored : Object.keys(stored ?? {}))
+            .map(focus => String(focus?.name ?? focus ?? "").trim())
+            .find(Boolean) ?? "";
+        const errorWith = (check, focus) => {
+          try {
+            const planned = planFor({ ...options, check: check.id, method: "roll", focus }, check, null);
+            return Number.isFinite(planned?.error) ? planned.error : check.error;
+          } catch {
+            return check.error;
+          }
+        };
+        // With an owned focus first, as the dialog offers it; when leaving the focus out widens the range, both are
+        // said, so the line stays true whatever is picked in the focus field.
+        const errorLine = check => {
+          const focus = options.focus || ownedFocus,
+            withFocus = errorWith(check, focus),
+            without = focus ? errorWith(check, "") : withFocus;
+          return without !== withFocus
+            ? loc`error range ${formatRange("error", withFocus)} (${formatRange("error", without)} without a focus)`
+            : loc`error range ${formatRange("error", withFocus)}`;
+        };
         const choices = checks
           .map(
             check =>
               // The option is the check's name; its mechanics show under the select for whichever one is chosen.
-              `<option value="${check.id}" data-detail="${esc(loc`${check.attributes.join("/").toUpperCase()} · ${check.mode} · error range ${formatRange("error", check.error)}`)}"${options.initialCheck === check.id ? " selected" : ""}>${esc(check.name)}${needsGear(check) ? ` · ${loc`needs gear`}` : ""}</option>`
+              `<option value="${check.id}" data-detail="${esc(loc`${check.attributes.join("/").toUpperCase()} · ${check.mode} · ${errorLine(check)}`)}"${options.initialCheck === check.id ? " selected" : ""}>${esc(check.name)}${gearSuffix(check)}</option>`
           )
           .join("");
         const abilities = skill.totals
