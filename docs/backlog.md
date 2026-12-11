@@ -58,6 +58,4 @@ owner rulings) is done: Sacha ruled on 2026-12-10 and the three choices were bui
 | ID | Item | Notes |
 | --- | --- | --- |
 | B-496 | Resolve in fewer presses | Resolve in one press when target and cover are known, and drop the separate Defense result window (XP1-23, XP1-24, UX2-02, UX2-07, XG2-05, XG3-11); a GC toast when a Defense comes back; a standing "Check Defense" line for the player until answered (NP2-06). |
-| B-497 | Focus after card steps | Cancelling "Activate threat…" returns focus to it instead of Roll damage (XG10-02). |
 | B-502 | New-player explanations | An "Asked" state on both card copies and the action-die cost on both critical buttons (NP7-01, NP6-02, NP1-26). |
-| B-503 | GC labels and NPC handling | Critical miss marked after Resolve on a natural 1 (XG3-07). |
