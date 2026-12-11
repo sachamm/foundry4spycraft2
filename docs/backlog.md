@@ -61,5 +61,5 @@ owner rulings) is done: Sacha ruled on 2026-12-10 and the three choices were bui
 | B-497 | Focus after card steps | Cancelling "Activate threat…" returns focus to it instead of Roll damage (XG10-02). |
 | B-501 | Play sheet length and order | Play tab is far taller than the pane (XP1-31); attributes below weapons, one-line skill rows, Escape closes the sheet from its buttons (XP3-05, XP1-27); remaining round 1 sheet items (UX1-10, UX1-12, UX1-18). |
 | B-502 | New-player explanations | Gear source asked at Add time (NP1-03); an "Asked" state on both card copies and the action-die cost on both critical buttons (NP7-01, NP6-02, NP1-26). |
-| B-503 | GC labels and NPC handling | Code name with real name on cards and rows, in more than one form (XG2-10, NG2-09 names); the GC cannot pick a placed NPC's square (XG1-05); NPCs pre-ticked at End combat (XG6-02); critical miss marked after Resolve on a natural 1 (XG3-07). |
+| B-503 | GC labels and NPC handling | Code name with real name on cards and rows, in more than one form (XG2-10, NG2-09 names); the GC cannot pick a placed NPC's square (XG1-05); critical miss marked after Resolve on a natural 1 (XG3-07). |
 | B-506 | Review notes carried from PRs 370 to 376 | Several tests read source text instead of behaviour (tools/test-council-fixes.mjs). |

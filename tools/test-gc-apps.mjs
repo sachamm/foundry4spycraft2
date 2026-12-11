@@ -4355,3 +4355,11 @@ test("the Console's focus keeper skips disabled checklist copies and keeps the p
   assert.equal(checklistCopy([plain, off, first], 1), first, "a disabled copy is passed over");
   assert.equal(checklistCopy([plain, off], 0), null, "no usable copy in the list");
 });
+
+test("an antagonist row recorded from a placed copy follows its new name, with the type after it (XG6-02)", async () => {
+  const { antagonistLabel } = await import("../module/apps/gc/console.mjs");
+  assert.equal(antagonistLabel({ name: "Commando" }, { name: "Captain Orlov" }), "Captain Orlov (Commando)");
+  assert.equal(antagonistLabel({ name: "Commando" }, { name: "Commando" }), "Commando");
+  assert.equal(antagonistLabel({ name: "Commando" }, null), "Commando");
+  assert.equal(antagonistLabel({ name: "" }, { name: "Orlov" }), "Orlov");
+});
