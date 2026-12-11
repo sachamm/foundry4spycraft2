@@ -291,7 +291,15 @@ core("spendOrderControl", 9132, ctx => {
         gcStep: true,
         hint: loc`Enter the DC; the roller's action dice are spent one at a time until the total reaches it`,
         ...(errorDecisionOpen(check) ? { disabled: loc`Settle the opponents' error decision first.` } : {}),
-        run: () => applySpendOrder(message, actor)
+        run: () =>
+          applySpendOrder(message, actor, {
+            boostInput: () =>
+              quickBoost(actor, message.flags.spycraft2)?.input ?? {
+                bonusPoolId: "",
+                openingRound: openingRound(),
+                calculating: (actor.system?.coreClassIds ?? []).includes("schemer")
+              }
+          })
       }
     ];
   if (!message?.isAuthor || message.blind) return null;

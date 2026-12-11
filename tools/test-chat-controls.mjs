@@ -1372,10 +1372,20 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     step: "stop",
     reason: "out of reach"
   });
-  // Each character starts from the last order it gave.
+  // Dice spent elsewhere meanwhile count: one d4 left cannot close a gap of 15, so nothing is spent.
+  assert.deepEqual(spendOrderStep({ total: 0, dc: 15, spent: 0, limit: 3, die: 4, available: 1 }), {
+    step: "stop",
+    reason: "out of reach"
+  });
+  assert.deepEqual(spendOrderStep({ total: 10, dc: 15, spent: 0, limit: 3, die: 4, available: 0 }), {
+    step: "stop",
+    reason: "used"
+  });
+  // Each character starts from the last order it gave; a roll made without the field leaves that habit alone.
   const posted = [
     { flags: { spycraft2: { actorUuid: "Actor.a", checkKind: "skill", spendUpTo: 2 } } },
-    { flags: { spycraft2: { actorUuid: "Actor.b", checkKind: "skill", spendUpTo: 3 } } }
+    { flags: { spycraft2: { actorUuid: "Actor.b", checkKind: "skill", spendUpTo: 3 } } },
+    { flags: { spycraft2: { actorUuid: "Actor.a", checkKind: "skill", spendUpTo: null } } }
   ];
   assert.equal(lastSpendOrder({ uuid: "Actor.a" }, posted), 2);
   assert.equal(lastSpendOrder({ uuid: "Actor.c" }, posted), 0);
@@ -1420,11 +1430,34 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     card.flags.spycraft2.happy = happyMark(card.flags.spycraft2);
     assert.equal(narrateReady({ ...card.flags.spycraft2, checkMethod: "roll" }, actor), false);
     // Against DC 16: 10 + 3 = 13, + 4 = 17, and it stops there with a die left.
-    const result = await applySpendOrder(card, actor, { dc: 16 });
+    const result = await applySpendOrder(card, actor, { dc: 16, boostInput: () => ({ calculating: true }) });
     assert.deepEqual(result, { spent: 2, reason: "reached" });
-    assert.equal(actor.calls.filter(([name]) => name === "boostCheck").length, 2);
+    const boosts = actor.calls.filter(([name]) => name === "boostCheck");
+    assert.equal(boosts.length, 2);
+    assert.deepEqual(boosts[0][1], { calculating: true, count: 1 }, "the character's usual boost choices are kept");
     assert.equal(card.flags.spycraft2.spendOrderState.spent, 2);
     assert.ok(!labels(card).some(label => /spend order/i.test(label)), "applied once");
+    // Taken back while the GC was entering the DC: nothing is spent, and the take-back stands.
+    const late = message({ effectiveTotal: 10, spendUpTo: 2, spendOrderState: { cancelled: true } });
+    const before = actor.calls.length;
+    assert.equal(await applySpendOrder(late, actor, { dc: 30 }), false);
+    assert.equal(actor.calls.length, before);
+    assert.equal(late.flags.spycraft2.spendOrderState.cancelled, true);
+    // Taken back between dice: the die already rolled stands, no more are spent, and the take-back is kept.
+    const midway = message({ effectiveTotal: 5, spendUpTo: 3 });
+    midway.update = async patch => {
+      for (const [path, value] of Object.entries(patch)) midway.flags.spycraft2[path.split(".").at(-1)] = value;
+    };
+    const roller = makeActor({
+      system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 3, die: 4 } },
+      async boostCheck(msg) {
+        msg.flags.spycraft2.effectiveTotal += 2;
+        msg.flags.spycraft2.spendOrderState = { cancelled: true };
+        return { ok: true };
+      }
+    });
+    assert.deepEqual(await applySpendOrder(midway, roller, { dc: 12 }), { spent: 1, reason: "withdrawn" });
+    assert.deepEqual(midway.flags.spycraft2.spendOrderState, { cancelled: true });
     // A player cannot apply one, and takes back only an order still waiting.
     game.user = { id: "player", isGM: false };
     const other = message({ effectiveTotal: 10, spendUpTo: 2 });

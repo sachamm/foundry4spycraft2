@@ -14,12 +14,13 @@ const REASONS = {
   reached: () => loc`the total reached the DC`,
   used: () => loc`the order was used up`,
   "out of reach": () => loc`the dice left could not reach the DC`,
+  withdrawn: () => loc`the roller took the order back`,
   refused: () => loc`a spend was refused`,
   unknown: () => loc`the total or DC is unknown`
 };
 
 /** The GC applies the roller's order against a DC, asked for here when not given. */
-export async function applySpendOrder(message, actor, { dc } = {}) {
+export async function applySpendOrder(message, actor, { dc, boostInput = () => ({ count: 1 }) } = {}) {
   if (!game.user?.isGM) return refuse(loc`The GC applies a spend order, once the DC is known.`);
   const check = message?.flags?.spycraft2;
   if (!check || check.actorUuid !== actor?.uuid) return refuse(loc`Choose a logged roll made by this actor.`);
@@ -44,25 +45,35 @@ export async function applySpendOrder(message, actor, { dc } = {}) {
     reason;
   for (;;) {
     const current = message.flags.spycraft2;
+    // The roller may take the order back while the DC is being asked for or between dice: nothing more is spent.
+    if (!spendOrderOpen(current)) {
+      if (!spent) return refuse(loc`The roller took this spend order back.`);
+      reason = "withdrawn";
+      break;
+    }
     const next = spendOrderStep({
       total: current.effectiveTotal,
       dc,
       spent,
       limit,
-      die: actor.system?.actionDice?.die
+      die: actor.system?.actionDice?.die,
+      available: actor.system?.actionDice?.value
     });
     if (next.step === "stop") {
       reason = next.reason;
       break;
     }
-    const result = await actor.boostCheck(message, { count: 1 });
+    // The same choices a pressed boost makes for this character (a Schemer's Calculating, the opening round).
+    const result = await actor.boostCheck(message, { ...boostInput(), count: 1 });
     if (!result || result.requested) {
       reason = "refused";
       break;
     }
     spent++;
   }
-  await message.update({ "flags.spycraft2.spendOrderState": { dc, spent, reason, at: Date.now() } });
+  // A take-back that landed during the last die stays recorded as the roller's.
+  if (!message.flags.spycraft2.spendOrderState)
+    await message.update({ "flags.spycraft2.spendOrderState": { dc, spent, reason, at: Date.now() } });
   ui.notifications?.info?.(
     countNoun(
       spent,

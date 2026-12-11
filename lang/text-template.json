@@ -11164,6 +11164,8 @@
    "TheRollerAskedToSpend1_13638d8": "The roller asked to spend 1 action die on this roll. It is made once no error decision is open.",
    "TheRollerAskedToSpendAction_0dy8mbo": "The roller asked to spend {0} action dice on this roll. It is made once no error decision is open.",
    "TheRollerIsDoneDescribeThe_0j8w6th": "The roller is done: describe the outcome and close the card; no more action dice can be spent on it",
+   "TheRollerTookTheOrderBack_15u33rj": "the roller took the order back",
+   "TheRollerTookThisSpendOrder_0jlle7q": "The roller took this spend order back.",
    "TheRollerWillSpendUpTo_0e7bps3": "The roller will spend up to 1 action die until the total reaches the DC.",
    "TheRollerWillSpendUpTo_0ub87ph": "The roller will spend up to {0} action dice until the total reaches the DC.",
    "TheRosterCountExceedsSafeWhole_1yzomox": "The roster count exceeds safe whole-character arithmetic.",

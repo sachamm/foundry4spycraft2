@@ -369,12 +369,14 @@ export const spendOrderOpen = check =>
 
 /**
  * The next step of an order against `dc`: "spend" one more die, or "stop" with why. The order stops when the total
- * reaches the DC, when it is used up, or when even every die left showing twice its size would fall short.
+ * reaches the DC, when it is used up or the roller holds no more dice, or when even every die left showing twice its
+ * size would fall short.
  */
-export function spendOrderStep({ total, dc, spent, limit, die }) {
+export function spendOrderStep({ total, dc, spent, limit, die, available = Infinity }) {
   if (!Number.isFinite(total) || !Number.isFinite(dc)) return { step: "stop", reason: "unknown" };
   if (total >= dc) return { step: "stop", reason: "reached" };
-  const left = limit - spent;
+  // Dice spent elsewhere while the order waited are not there to count on.
+  const left = Math.min(limit - spent, Math.max(0, Math.floor(Number(available) || 0)));
   if (left <= 0) return { step: "stop", reason: "used" };
   if (dc - total > left * 2 * Math.max(1, Number(die) || 1)) return { step: "stop", reason: "out of reach" };
   return { step: "spend" };
@@ -385,7 +387,8 @@ export function lastSpendOrder(actor, messages = globalThis.game?.messages ?? []
   const list = Array.isArray(messages?.contents) ? messages.contents : [...messages];
   for (let index = list.length - 1, seen = 0; index >= 0 && seen < 200; index--, seen++) {
     const check = list[index]?.flags?.spycraft2;
-    if (check?.actorUuid === actor?.uuid && check.checkKind === "skill" && check.spendUpTo !== undefined)
+    // A roll made without the field (a quick roll) records no order and leaves the habit as it was.
+    if (check?.actorUuid === actor?.uuid && check.checkKind === "skill" && check.spendUpTo != null)
       return spendOrderLimit(check);
   }
   return 0;
