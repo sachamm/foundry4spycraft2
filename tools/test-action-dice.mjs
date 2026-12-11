@@ -449,34 +449,89 @@ test("a roller marks a result done without closing it; only the GC narrates and 
   }
 });
 
-test("a player boosts their own secret roll, and a wait on it does not say why", async () => {
+test("a player's spend on their own secret roll is made by the GC's client, after any error decision", async () => {
+  const { applySecretBoosts } = await import("../module/apps/secret-boosts.mjs");
   const actor = new SpycraftActor(),
     msg = message();
+  actor.type = "agent";
   msg.blind = true;
-  const priorUser = game.user;
-  game.user = { isGM: false };
+  msg.isAuthor = true;
+  msg.id = "secret";
+  // Writes go by dotted path, as Foundry applies them, including a key taken away.
+  msg.update = async function (data) {
+    for (const [path, value] of Object.entries(data)) {
+      if (path === "flavor") this.flavor = value;
+      else if (path === "flags.spycraft2") this.flags.spycraft2 = value;
+      else {
+        const keys = path.replace("flags.spycraft2.", "").split(".");
+        let at = this.flags.spycraft2;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        const last = keys.at(-1);
+        if (last.startsWith("-=")) delete at[last.slice(2)];
+        else at[last] = value;
+      }
+    }
+  };
+  globalThis.fromUuidSync = () => actor;
+  const whispers = [];
+  globalThis.ChatMessage.create = async data => whispers.push(data);
+  const priorUser = game.user,
+    priorUsers = game.users;
+  const player = { id: "player", isGM: false },
+    gc = { id: "gc", isGM: true };
   try {
-    await actor.boostCheck(msg, { count: 1 });
+    // The player's press only leaves a request: nothing is spent or rolled on their side.
+    game.user = player;
+    const asked = await actor.boostCheck(msg, { count: 1 });
+    assert.ok(asked.requested);
+    assert.equal(actor.system.actionDice.value, 5);
+    assert.equal(msg.flags.spycraft2.boostTotal ?? 0, 0);
+    // The done mark works on a secret card too.
+    assert.equal(await actor.markCheckHappy(msg), true);
+    // The lead GC's client makes it.
+    game.user = gc;
+    game.users = { activeGM: gc };
+    assert.equal(await applySecretBoosts(msg), 1);
     assert.equal(actor.system.actionDice.value, 4);
     assert.equal(msg.flags.spycraft2.boostTotal, 5);
-    // An opponents' error decision still comes first (p.62); the refusal names no error.
-    const notified = [];
-    const warn = ui.notifications.warn;
-    ui.notifications.warn = text => notified.push(text);
+    assert.deepEqual(msg.flags.spycraft2.secretBoostRequests, {});
+
+    // An error decision still comes first (p.62): the player's press looks the same, and the spend waits.
     const erred = message({ naturalDie: 1, error: 1, boostSpent: 0, rawTotal: 5, effectiveTotal: 5 });
-    erred.blind = true;
-    try {
-      assert.equal(await actor.boostCheck(erred, { count: 1 }), null);
-    } finally {
-      ui.notifications.warn = warn;
-    }
+    Object.assign(erred, { blind: true, isAuthor: true, id: "erred", update: msg.update });
+    game.user = player;
+    assert.ok((await actor.boostCheck(erred, { count: 1 })).requested);
+    game.user = gc;
+    assert.equal(await applySecretBoosts(erred), 0);
     assert.equal(actor.system.actionDice.value, 4);
-    assert.ok(
-      notified.some(text => /still settling this secret roll/.test(text)),
-      JSON.stringify(notified)
-    );
-    assert.ok(!notified.some(text => /error/i.test(text)));
+    // Once the opponents decline, it is made.
+    erred.flags.spycraft2.errorActivationDeclined = true;
+    assert.equal(await applySecretBoosts(erred), 1);
+    assert.equal(actor.system.actionDice.value, 3);
+
+    // A card narrated before the spend could be made takes nothing, and the roller is told so.
+    const closed = message();
+    Object.assign(closed, { blind: true, isAuthor: true, id: "closed", update: msg.update });
+    game.user = player;
+    assert.ok((await actor.boostCheck(closed, { count: 1 })).requested);
+    closed.flags.spycraft2.resolved = true;
+    game.user = gc;
+    assert.equal(await applySecretBoosts(closed), 0);
+    assert.equal(actor.system.actionDice.value, 3);
+    assert.deepEqual(closed.flags.spycraft2.secretBoostRequests, {});
+    assert.deepEqual(whispers.at(-1).whisper, ["player"]);
+    assert.doesNotMatch(whispers.at(-1).content, /error|miss|total/i);
+
+    // Only the lead GC's client makes spends.
+    game.user = player;
+    const other = message();
+    Object.assign(other, { blind: true, isAuthor: true, id: "other", update: msg.update });
+    await actor.boostCheck(other, { count: 1 });
+    assert.equal(await applySecretBoosts(other), 0);
+    assert.equal(Object.keys(other.flags.spycraft2.secretBoostRequests).length, 1);
   } finally {
     game.user = priorUser;
+    game.users = priorUsers;
+    delete globalThis.ChatMessage.create;
   }
 });

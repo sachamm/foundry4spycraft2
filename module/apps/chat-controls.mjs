@@ -22,7 +22,7 @@ import {
   narratedCard,
   reopenBlocked,
   SECRET_ROLL_CONTROLS,
-  secretBoostWait
+  secretBoostRequests
 } from "../rules/narration.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
@@ -351,6 +351,11 @@ core("quickBoostControl", 9135, ctx => {
 
 core("boostControl", 9140, ctx => {
   const { message, actor } = ctx;
+  // On a secret roll the spend is a request the GC's client makes: offered whatever the hidden result is.
+  if (secretView(ctx))
+    return open(ctx) && actor?.type === "agent" && ctx.check.actionDiceAllowed !== false
+      ? card(loc`Spend action dice…`, () => actor.boostCheck(message))
+      : null;
   if (open(ctx) && actor?.type === "agent" && boostEnded(ctx))
     return [{ label: loc`Spend action dice…`, placement: "card", disabled: hiddenMissBoostReason(), run: () => null }];
   if (!open(ctx) || !spendsActionDice(ctx)) return null;
@@ -359,14 +364,12 @@ core("boostControl", 9140, ctx => {
       {
         label: loc`Spend action dice…`,
         placement: "card",
-        disabled: secretView(ctx)
-          ? secretBoostWait()
-          : loc`The GC must finish the opponents' error decision before this result can be boosted.`,
+        disabled: loc`The GC must finish the opponents' error decision before this result can be boosted.`,
         run: () => null
       }
     ];
   // With a one-click spend beside it, the full dialog is that button's "more" half; alone, it is the spend button.
-  if (!secretView(ctx) && quickBoost(actor, ctx.check))
+  if (quickBoost(actor, ctx.check))
     return [
       {
         label: "▾",
@@ -732,6 +735,15 @@ export function renderCheckControls(message, html) {
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
   renderCheckGuidance(message, check, html, game.user, { closedTarget: closedDamageTarget(check) });
+  // A player's spend on their secret roll that is still waiting (an error decision open, or no GC client yet).
+  const waiting = game.user.isGM ? secretBoostRequests(check) : [];
+  if (waiting.length && !html.querySelector(".sc2-secret-boost")) {
+    const note = document.createElement("p");
+    note.className = "spycraft2 sc2-secret-boost";
+    const dice = waiting.reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
+    note.textContent = loc`The roller asked to spend ${dice} action ${dice === 1 ? "die" : "dice"} on this secret roll. It is made once no error decision is open.`;
+    (html.querySelector(".message-content") ?? html).append(note);
+  }
   const own = actor?.isOwner
     ? rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind })
     : [];

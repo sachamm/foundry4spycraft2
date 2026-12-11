@@ -38,11 +38,7 @@ function requireSettledPeriod(allow) {
  * changes). When the character is locked by someone's own action, such work waits and tries again instead of
  * putting a warning on screen about a transaction the viewer did not start.
  */
-export function queueResources(
-  actors,
-  work,
-  { messages = [], allowPeriodReview = false, background = false, allowSecret = false } = {}
-) {
+export function queueResources(actors, work, { messages = [], allowPeriodReview = false, background = false } = {}) {
   const unique = [...new Map(actors.filter(Boolean).map(actor => [actor.uuid, actor])).values()].sort((a, b) =>
     a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0
   );
@@ -54,7 +50,7 @@ export function queueResources(
         const backend = globalThis.game?.spycraft2?.resourceLocks;
         if (globalThis.game?.ready && !backend)
           throw new Error(loc`The resource transaction service is unavailable. Reload the world before spending.`);
-        return backend ? backend.run(unique, work, { messages, allowPeriodReview, background, allowSecret }) : work();
+        return backend ? backend.run(unique, work, { messages, allowPeriodReview, background }) : work();
       };
       if (!background) return attempt();
       // The lock is taken before any work starts, so trying again never repeats part of the work.
@@ -497,7 +493,7 @@ async function release(actor, token, scope = RESOURCE_LOCK_ID) {
 export async function runNativeResourceTransaction(
   actors,
   work,
-  { messages = [], allowPeriodReview = false, background = false, allowSecret = false } = {}
+  { messages = [], allowPeriodReview = false, background = false } = {}
 ) {
   const locks = [];
   let result;
@@ -530,8 +526,7 @@ export async function runNativeResourceTransaction(
         if (fresh.flags?.spycraft2?.actorUuid !== originalActor)
           throw new Error(loc`The roll’s acting character changed before this transaction.`);
         message.updateSource(fresh.toObject(), { recursive: false });
-        // A player may spend action dice on their own secret roll (p.61) without seeing its result; nothing else.
-        if (message.blind && !game.user.isGM && !allowSecret) throw new Error(loc`The GC resolves secret results.`);
+        if (message.blind && !game.user.isGM) throw new Error(loc`The GC resolves secret results.`);
       })
     ];
     // Wait for every read to end before reporting a failure, so no refresh is still landing after the locks go.

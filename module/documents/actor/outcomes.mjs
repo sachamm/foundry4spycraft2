@@ -51,7 +51,7 @@ import {
   checkFlavor,
   rollEvidence
 } from "../../rules/outcomes.mjs";
-import { happyMark, narratedCard, reopenBlocked, secretBoostWait } from "../../rules/narration.mjs";
+import { happyMark, narratedCard, reopenBlocked, secretBoostRefusal } from "../../rules/narration.mjs";
 import { rerollEligibility } from "../../rules/limited-uses.mjs";
 import { betterLuckSettlement, betterLuckNote } from "../../rules/better-luck.mjs";
 import { actionDieBoostPlan, actionDieBoostResult, generousBoostPlan } from "../../rules/action-dice.mjs";
@@ -108,13 +108,10 @@ export const ActorOutcomes = Base =>
         if (!this.isOwner) return loc`You must own the actor spending action dice.`;
         const check = message.flags?.spycraft2;
         if (!check || check.actorUuid !== this.uuid) return loc`Choose a logged roll made by this actor.`;
-        // A secret roll can be boosted by its roller (p.61), who sees only the dice they add, never the result.
-        const secret = message.blind && !game.user?.isGM;
+        if (message.blind && !game.user?.isGM) return loc`The GC resolves secret results.`;
         if (hiddenMissSettled(check) && !game.user?.isGM) return hiddenMissBoostReason();
         if (errorDecisionPending(check) && !game.user?.isGM)
-          return secret
-            ? secretBoostWait()
-            : loc`The GC must finish the opponents' error decision before this result can be boosted.`;
+          return loc`The GC must finish the opponents' error decision before this result can be boosted.`;
         if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
           return loc`Action dice cannot boost electrical or explosive damage (p.338).`;
         const shaken = shakenRules(this.actionDiceFundingSystem);
@@ -127,7 +124,32 @@ export const ActorOutcomes = Base =>
       let prepared = null,
         preparedShaken = null,
         askedErrorDecision = false;
+      // A player's own secret roll (p.61): the spend is sent to the GC's client, which makes it as soon as no
+      // opponents' error decision is open. Every press looks the same to the player, whatever the hidden result.
+      const secret = message.blind && !game.user?.isGM;
       let input = options;
+      if (secret) {
+        if (!Object.keys(input).length || input.askOptions) {
+          const reason = secretBoostRefusal(this, message);
+          if (reason) return refuseStep(reason);
+          const check = message.flags.spycraft2,
+            pools = availableCheckBonusPools(this.actionDiceFundingSystem, message, this.usagePeriods);
+          const given = { ...input };
+          delete given.askOptions;
+          input = await actorPrompt("outcomes.boostCheck", this, {
+            input: given,
+            check,
+            pools,
+            currentShaken: shakenRules(this.actionDiceFundingSystem),
+            message,
+            esc: foundry.utils.escapeHTML,
+            secret: true
+          });
+          if (!input) return null;
+          delete input.askOptions;
+        }
+        return this.requestSecretBoost(message, input);
+      }
       if (!Object.keys(input).length || input.askOptions) {
         prepared = rollEvidence(message.flags?.spycraft2 ?? {});
         // The dialog shows the Shaken surcharge as it is now; a different one later must be seen before it is paid.
@@ -345,7 +367,8 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      return queueResources([this], work, { messages: [message], allowSecret: true }).then(async result => {
+      // The GC's client makes a player's secret spend; the transaction's refresh would refuse it to anyone else.
+      return queueResources([this], work, { messages: [message] }).then(async result => {
         if (result) await actorWorkflow("recheckBoostedAttack", message);
         return result;
       });
@@ -1462,6 +1485,28 @@ export const ActorOutcomes = Base =>
      * The roller tells the GC they are happy with this result. The card stays open: action dice can still be spent on
      * it until the GC narrates the outcome (p.61). Pressed again, it takes the mark back.
      */
+    /**
+     * Leave a spend on the roller's own secret card for the GC's client to make (applySecretBoosts). Nothing is paid
+     * here; the dice are spent when it is applied, and a request that cannot be applied costs nothing.
+     */
+    async requestSecretBoost(message, input = {}) {
+      const reason = secretBoostRefusal(this, message);
+      if (reason) return refuse(reason);
+      const count = Number(input.count ?? 1);
+      if (!Number.isInteger(count) || count < 1) return refuse(loc`Choose at least one action die.`);
+      const id = globalThis.foundry?.utils?.randomID?.() ?? `secret-${Date.now()}`,
+        request = {
+          input: JSON.parse(JSON.stringify({ ...input, count })),
+          userId: game.user?.id ?? "",
+          at: Date.now()
+        };
+      await message.update({ [`flags.spycraft2.secretBoostRequests.${id}`]: request });
+      ui.notifications?.info?.(
+        loc`Sent to the GC: the dice are spent and rolled as soon as the GC's table applies it.`
+      );
+      return { requested: id };
+    }
+
     async markCheckHappy(message, happy = true) {
       const check = message.flags?.spycraft2;
       if (!check || check.actorUuid !== this.uuid || !(message.isAuthor || game.user?.isGM))

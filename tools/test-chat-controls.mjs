@@ -1227,14 +1227,12 @@ test("a secret roll's roller can spend action dice on it and mark it done, and s
     html.children[0].children.map(b => b.textContent),
     ["Spend action dice…", "Done with this roll"]
   );
-  // An opponents' error decision still comes first (p.62), but the wait does not say so: it would give the roll away.
+  // The spend is offered whatever the hidden result: an open error decision is met on the GC's side, not shown here.
   const waiting = new Element("li");
   renderCheckControls(message({ naturalDie: 1, error: 1 }, { blind: true }), waiting);
   const [spend] = waiting.children[0].children;
   assert.equal(spend.textContent, "Spend action dice…");
-  assert.equal(spend.disabled, true);
-  assert.match(JSON.stringify(spend.attributes ?? {}), /still settling this secret roll/);
-  assert.doesNotMatch(JSON.stringify(spend.attributes ?? {}), /error/i);
+  assert.notEqual(spend.disabled, true);
   // A secret roll no die can change is closed by the GC.
   const fixed = new Element("li");
   renderCheckControls(message({ actionDiceAllowed: false, checkMethod: "take10" }, { blind: true }), fixed);

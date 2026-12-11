@@ -1013,38 +1013,3 @@ test("a server id collision reads as a plain retry message", async () => {
   assert.match(text, /Try again/);
   assert.equal(plainErrorMessage("Roll the save first."), "Roll the save first.");
 });
-
-test("a spend on the roller's own secret card goes ahead only when the caller allows it", async () => {
-  reset();
-  const a = new NativeActor("secret-spend");
-  class Message {
-    constructor() {
-      this.id = "secret-card";
-      this.documentName = "ChatMessage";
-      this.flags = { spycraft2: { actorUuid: a.uuid } };
-      this.blind = true;
-    }
-    toObject() {
-      return { flags: this.flags, blind: this.blind };
-    }
-    updateSource(s) {
-      this.flags = copy(s.flags);
-      this.blind = s.blind;
-    }
-    static database = { get: async () => [new Message()] };
-  }
-  const priorUser = game.user.isGM;
-  game.user.isGM = false;
-  try {
-    await assert.rejects(
-      runNativeResourceTransaction([a], async () => "spent", { messages: [new Message()] }),
-      /GC resolves secret/
-    );
-    assert.equal(
-      await runNativeResourceTransaction([a], async () => "spent", { messages: [new Message()], allowSecret: true }),
-      "spent"
-    );
-  } finally {
-    game.user.isGM = priorUser;
-  }
-});

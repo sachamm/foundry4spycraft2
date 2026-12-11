@@ -16,11 +16,28 @@ export const narratedCard = check =>
   !check.restraintEscape;
 
 /**
- * A secret roll's roller may spend action dice on it (p.61) and mark it done, and sees nothing else: not the result,
- * and not why a spend has to wait (an opponents' error decision would give the natural roll away).
+ * A secret roll's roller may spend action dice on it (p.61) and mark it done, and sees nothing else. Their spend goes
+ * to the GC's client as a request (applySecretBoosts), so no button, refusal or wait on their side depends on the
+ * hidden result: an opponents' error decision, a hidden miss or a cap is met there, not shown to them.
  */
 export const SECRET_ROLL_CONTROLS = new Set(["boostControl", "finishControl"]);
-export const secretBoostWait = () => loc`The GC is still settling this secret roll. Try again once they have.`;
+
+/** Why the roller cannot ask for a spend on this secret card, judged only on what they can see, or null. */
+export function secretBoostRefusal(actor, message) {
+  const check = message?.flags?.spycraft2;
+  if (!actor?.isOwner || actor.type !== "agent") return loc`You must own the agent spending action dice.`;
+  if (!check || check.actorUuid !== actor.uuid || !message.isAuthor) return loc`Choose a logged roll you made.`;
+  if (check.resolved || check.superseded) return loc`This result is already narrated or replaced.`;
+  if (check.actionDiceAllowed === false) return loc`No action dice can be spent on this roll.`;
+  return null;
+}
+
+/** The spends a roller left on their secret card for the GC's client to make, oldest first. */
+export const secretBoostRequests = check =>
+  Object.entries(check?.secretBoostRequests ?? {})
+    .filter(([, request]) => request && typeof request === "object")
+    .map(([id, request]) => ({ id, ...request }))
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
 
 /**
  * The roller's done mark records the result it was given for, so a boost or reroll afterwards takes it away by
@@ -63,6 +80,7 @@ const CARD_STATE_KEYS = new Set([
   "automaticSkillSuccess",
   // The card's own state.
   "postedKeys",
+  "secretBoostRequests",
   "resourceLock",
   "happy",
   "resolved",

@@ -24,12 +24,14 @@ import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { criticalPresetContent } from "../../documents/actor/outcomes.mjs";
 
 registerActorPrompts({
-  "outcomes.boostCheck": (actor, { input, check, pools, currentShaken, message, esc }) =>
+  "outcomes.boostCheck": (actor, { input, check, pools, currentShaken, message, esc, secret = false }) =>
     systemDialog.input({
       window: { title: loc`Boost result before its outcome is described` },
       rejectClose: false,
-      // A boost the roll would refuse (an undecided error, too many dice) is said in the dialog, choices kept.
+      // A boost the roll would refuse (an undecided error, too many dice) is said in the dialog, choices kept. On a
+      // secret roll that reason could name the hidden result, so the GC's client judges the spend instead.
       validate: values => {
+        if (secret) return null;
         const now = message.flags?.spycraft2 ?? check,
           count = Number(values.count ?? 1),
           plan = values.bonusPoolId
