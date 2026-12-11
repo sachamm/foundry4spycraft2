@@ -1,6 +1,14 @@
 /** Track A Sheets & Templates Suite: async _prepareContext() and Handlebars template benchmarks. */
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+
+const hashHtml = chunks => {
+  const h = createHash("sha256");
+  for (const s of Array.isArray(chunks) ? chunks : [chunks])
+    h.update(String(s).replace(/app-[a-f0-9]+/gi, "app-0")).update("\0");
+  return h.digest("hex").slice(0, 24);
+};
 
 export const AGENT_PART_TEMPLATES = [
   ["rail", "actor/agent-rail"],
@@ -82,8 +90,8 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
     run(ctx) {
       return render(this.env, ctx);
     },
-    fingerprint: n => n | 0,
-    checksum: n => String(n > 0)
+    fingerprint: out => (Array.isArray(out) ? out.reduce((s, x) => s + x.length, 0) : out.length) | 0,
+    checksum: hashHtml
   });
 
   return [
@@ -127,21 +135,17 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
         const npcCtx = await newNpcSheet(npc)._prepareContext({});
         const consoleCtx = consoleContext();
         const env = createEnvironment({ sources: { "templates/generic/tab-navigation.hbs": TAB_NAV_FALLBACK } });
-        let bytes = 0;
-        for (const [, p] of AGENT_PART_TEMPLATES)
-          bytes += Buffer.byteLength(env.render(p, agentCtx, { root: agentCtx }), "utf8");
-        bytes += Buffer.byteLength(
+        const outs = [
+          ...AGENT_PART_TEMPLATES.map(([, p]) => env.render(p, agentCtx, { root: agentCtx })),
           env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", npcCtx, { root: npcCtx }),
-          "utf8"
-        );
-        bytes += Buffer.byteLength(
-          env.render("systems/spycraft2/templates/apps/gc-console.hbs", consoleCtx, { root: consoleCtx }),
-          "utf8"
-        );
-        return { bytes };
+          env.render("systems/spycraft2/templates/apps/gc-console.hbs", consoleCtx, { root: consoleCtx })
+        ];
+        const bytes = outs.reduce((sum, html) => sum + Buffer.byteLength(html, "utf8"), 0);
+        return { bytes, hash: hashHtml(outs) };
       },
       fingerprint: res => res.bytes | 0,
-      checksum: res => JSON.stringify({ templateCount: AGENT_PART_TEMPLATES.length + 2, ok: res.bytes > 0 }),
+      checksum: res =>
+        JSON.stringify({ templateCount: AGENT_PART_TEMPLATES.length + 2, bytes: res.bytes, hash: res.hash }),
       counters: res => ({ renderedBytes: res.bytes, templates: AGENT_PART_TEMPLATES.length + 2 })
     },
     hbsWarmCase(
@@ -150,12 +154,12 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
         ctx: await new SpycraftAgentSheet(prepWorld().l20)._prepareContext({}),
         env: createEnvironment({ sources: { "templates/generic/tab-navigation.hbs": TAB_NAV_FALLBACK } })
       }),
-      (env, ctx) => AGENT_PART_TEMPLATES.reduce((s, [, p]) => s + env.render(p, ctx, { root: ctx }).length, 0)
+      (env, ctx) => AGENT_PART_TEMPLATES.map(([, p]) => env.render(p, ctx, { root: ctx }))
     ),
     hbsWarmCase(
       "sheets/hbs-warm-npc",
       async () => ({ ctx: await newNpcSheet(prepWorld().npc)._prepareContext({}), env: createEnvironment() }),
-      (env, ctx) => env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", ctx, { root: ctx }).length
+      (env, ctx) => env.render("systems/spycraft2/templates/actor/npc-sheet.hbs", ctx, { root: ctx })
     ),
     hbsWarmCase(
       "sheets/hbs-warm-gc-console",
@@ -163,7 +167,7 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
         prepWorld();
         return { ctx: consoleContext(), env: createEnvironment() };
       },
-      (env, ctx) => env.render("systems/spycraft2/templates/apps/gc-console.hbs", ctx, { root: ctx }).length
+      (env, ctx) => env.render("systems/spycraft2/templates/apps/gc-console.hbs", ctx, { root: ctx })
     )
   ];
 }

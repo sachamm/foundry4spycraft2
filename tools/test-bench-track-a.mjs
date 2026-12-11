@@ -396,9 +396,16 @@ test("cascades alloc worker uses GC-inclusive HeapProfiler fallback when allocat
   ok(parsed.method === "heap-profiler-total" && parsed.kbPerOp > 40000);
 });
 
+test("sheets warm/cold Handlebars checksums hash rendered HTML deterministically", () => {
+  const parsed = evalProbe(
+    'import { installSheetShim } from "./tools/bench/sheet-shim.mjs"; import { buildFixtureBundle } from "./tools/bench/fixtures.mjs"; import { getSheetCases } from "./tools/bench/suites/sheets.mjs"; const shim = await installSheetShim({ foundryAppPath: null }); const cases = await getSheetCases({ fixtures: buildFixtureBundle(), targetRoot: process.cwd(), shim }); const parts = cases.find(c => c.id === "sheets/hbs-warm-agent-parts"); await parts.prepareOnce(); const res = parts.run(parts.preparePool(1)[0]); const ck1 = parts.checksum(res); const ck2 = parts.checksum(res.slice(0, -1)); console.log(JSON.stringify({ ck1, ck2, cold: parts.checksum(["<div>x</div>"]) }));'
+  );
+  ok(/^[a-f0-9]{24}$/.test(parsed.ck1) && parsed.ck1 !== parsed.ck2 && parsed.ck1 !== parsed.cold);
+});
+
 test("run.parseArgs parses Track A CLI flags cleanly", () => {
   const parsed = parseArgs(
-    "--quick --suite=engine,cascades --case=agent-l1 --forks=3 --breakdown --profile --compare --ref=main --target-root=C:/tmp/wt --force".split(
+    "--quick --suite=engine,cascades --case=agent-l1 --forks=3 --breakdown --profile --compare --ref=main --target-root=C:/tmp/wt --force --fake-foundry".split(
       " "
     )
   );
@@ -412,7 +419,8 @@ test("run.parseArgs parses Track A CLI flags cleanly", () => {
     compare: true,
     ref: "main",
     targetRoot: "C:/tmp/wt",
-    force: true
+    force: true,
+    fakeFoundry: true
   };
   for (const [k, v] of Object.entries(exp)) deq(parsed[k], v);
   thr(() => parseArgs(["--forks=abc"]), /Invalid --forks/);

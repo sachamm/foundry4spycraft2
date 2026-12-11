@@ -726,18 +726,27 @@ async function runCompareMode(opts) {
     const acc = new Map(
       shared.map(item => [
         item.id,
-        { item, rawA: [], rawB: [], allocA: null, allocB: null, checksumA: null, checksumB: null }
+        { item, rawA: [], rawB: [], batchA: 1, batchB: 1, allocA: null, allocB: null, checksumA: null, checksumB: null }
       ])
     );
+    const workerOpts = { quick: opts.quick, fakeFoundry: opts.fakeFoundry };
 
     for (let f = 0; f < forks; f++) {
       for (const item of shared) {
         const row = acc.get(item.id);
         const mode = item.regime === "cold" ? "cold" : "warm";
-        const [resA, resB] = [
-          await runCaseWorker(worktree.worktreeDir, fx.fixturesFile, item, mode, { quick: opts.quick }),
-          await runCaseWorker(REPO_ROOT, fx.fixturesFile, item, mode, { quick: opts.quick })
-        ];
+        const [resA, resB] =
+          f % 2 === 1
+            ? ((b, a) => [a, b])(
+                await runCaseWorker(REPO_ROOT, fx.fixturesFile, item, mode, workerOpts),
+                await runCaseWorker(worktree.worktreeDir, fx.fixturesFile, item, mode, workerOpts)
+              )
+            : [
+                await runCaseWorker(worktree.worktreeDir, fx.fixturesFile, item, mode, workerOpts),
+                await runCaseWorker(REPO_ROOT, fx.fixturesFile, item, mode, workerOpts)
+              ];
+        row.batchA = resA.batchSize ?? row.batchA;
+        row.batchB = resB.batchSize ?? row.batchB;
         row.rawA.push(resA.samples);
         row.rawB.push(resB.samples);
         row.checksumA ??= resA.checksum;
@@ -748,8 +757,12 @@ async function runCompareMode(opts) {
       for (const item of shared) {
         if (item.regime !== "warm" && item.regime !== "cascade") continue;
         const row = acc.get(item.id);
-        row.allocA = (await runCaseWorker(worktree.worktreeDir, fx.fixturesFile, item, "alloc")).alloc;
-        row.allocB = (await runCaseWorker(REPO_ROOT, fx.fixturesFile, item, "alloc")).alloc;
+        row.allocA = (
+          await runCaseWorker(worktree.worktreeDir, fx.fixturesFile, item, "alloc", { fakeFoundry: opts.fakeFoundry })
+        ).alloc;
+        row.allocB = (
+          await runCaseWorker(REPO_ROOT, fx.fixturesFile, item, "alloc", { fakeFoundry: opts.fakeFoundry })
+        ).alloc;
       }
     }
 
@@ -769,11 +782,11 @@ async function runCompareMode(opts) {
     );
 
     for (const [id, row] of acc.entries()) {
-      const caseA = buildCaseRecord(row.item.regime, row.rawA, row.rawA[0]?.length ?? 1, {
+      const caseA = buildCaseRecord(row.item.regime, row.rawA, row.batchA, {
         alloc: row.allocA,
         checksum: row.checksumA
       });
-      const caseB = buildCaseRecord(row.item.regime, row.rawB, row.rawB[0]?.length ?? 1, {
+      const caseB = buildCaseRecord(row.item.regime, row.rawB, row.batchB, {
         alloc: row.allocB,
         checksum: row.checksumB
       });
