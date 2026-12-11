@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { baffledSourceSnapshot, baffledApplicationPlan, getBaffledReview } from "../rules/baffled.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
@@ -61,9 +62,9 @@ export async function applyBaffled(actor, options = {}) {
     if (!input) return null;
   }
   return queueResources([actor], async () => {
-    if (!actor.isOwner) throw new Error(loc`Ownership changed.`);
+    if (!actor.isOwner) throw new Refusal(loc`Ownership changed.`);
     if (getBaffledReview(actor).needsReview)
-      throw new Error(loc`The GC must review the interrupted Baffled event first.`);
+      throw new Refusal(loc`The GC must review the interrupted Baffled event first.`);
     const plan = baffledApplicationPlan(
       baffledSourceSnapshot(actor),
       expected,
@@ -89,7 +90,7 @@ export async function applyBaffled(actor, options = {}) {
       if (
         !same({ baffled: actor.statuses.has("baffled"), incompetent: actor.statuses.has("incompetent") }, record.after)
       )
-        throw new Error(loc`Condition sources changed during the event.`);
+        throw new Refusal(loc`Condition sources changed during the event.`);
       await actor.update({ ["flags.spycraft2.baffledApplications." + record.id]: record });
       return record;
     } catch (error) {
@@ -133,7 +134,7 @@ export async function applyBaffled(actor, options = {}) {
   });
 }
 export async function reviewBaffledApplication(actor, options = {}) {
-  if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only the GC can resolve an interrupted Baffled event.`);
+  if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`Only the GC can resolve an interrupted Baffled event.`);
   const review = clone(getBaffledReview(actor)),
     expected = baffledSourceSnapshot(actor);
   if (!review.needsReview) return null;
@@ -164,7 +165,7 @@ export async function reviewBaffledApplication(actor, options = {}) {
     typeof input.resolution !== "string" ||
     !input.resolution.trim()
   )
-    throw new Error(loc`Confirm the reviewed sources and explain the resolution.`);
+    throw new Refusal(loc`Confirm the reviewed sources and explain the resolution.`);
   return queueResources([actor], async () => {
     if (
       !game.user.isGM ||
@@ -172,7 +173,7 @@ export async function reviewBaffledApplication(actor, options = {}) {
       !same(getBaffledReview(actor), review) ||
       !same(baffledSourceSnapshot(actor), expected)
     )
-      throw new Error(loc`The review or its sources changed. Open the review again.`);
+      throw new Refusal(loc`The review or its sources changed. Open the review again.`);
     const record = {
         ...review.record,
         state: input.disposition === "cancel" ? "cancelled" : "reviewed",

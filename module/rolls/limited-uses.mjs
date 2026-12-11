@@ -40,7 +40,7 @@ rollPipeline.register({
         declaration = actor.system.resourceUses?.hurricaneKick;
       if (!use || declaration?.epoch !== use.epoch || declaration.used !== 1 || use.used > 5)
         throw new Refusal(loc`Hurricane Kick needs its current round declaration and one of its five attacks.`);
-    } else throw new Refusal(loc`Unknown counted unarmed trick.`);
+    } else throw new Error(loc`Unknown counted unarmed trick.`);
   },
   flags({ actor, options }) {
     if (options.rerollOf) return {};

@@ -694,7 +694,7 @@ export const ActorSkillRolls = Base =>
           "iKnowWhatDoing",
           async (status, payment) => {
             const id = foundry.utils.randomID();
-            if (this.system.bonusActionDice?.[id]) throw new Refusal(loc`This bonus-pool identifier already exists.`);
+            if (this.system.bonusActionDice?.[id]) throw new Error(loc`This bonus-pool identifier already exists.`);
             let message;
             try {
               message = await perform(id, payment);

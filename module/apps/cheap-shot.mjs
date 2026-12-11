@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { cheapShotRecords } from "../rules/cheap-shot-effects.mjs";
 import { CHEAP_SHOT_CHOICES } from "../rules/cheap-shot.mjs";
 import { standardAttackContextContent, standardAttackContextInput } from "./standard-attack-context.mjs";
@@ -51,10 +52,10 @@ export async function rollCheapShot(actor, options = {}) {
   }
   const target = await fromUuid(input.cheapShotTargetUuid);
   if (!target || !["agent", "npc"].includes(target.type) || target.uuid === actor.uuid)
-    throw Error(loc`Choose the opposing character.`);
+    throw new Refusal(loc`Choose the opposing character.`);
   const item = actor.items.get(input.weaponId);
   if (item?.type !== "weapon" || item.system.equipped !== true || item.system.carried === false || item.system.reserve)
-    throw Error(loc`Choose the readied weapon.`);
+    throw new Refusal(loc`Choose the readied weapon.`);
   const opts = await completeCharacterTarget(
     actor,
     item.system,
@@ -85,7 +86,7 @@ export async function rollCheapShot(actor, options = {}) {
       JSON.stringify(actor.mentalLeapCombatContext()) !== clock ||
       JSON.stringify(actor.weaponAttack(current, opts)) !== snapshot
     )
-      throw Error(loc`The Cheap Shot source or circumstances changed.`);
+      throw new Refusal(loc`The Cheap Shot source or circumstances changed.`);
   };
   validate();
   return actor.rollAttack(item, { ...opts, validateAttackContext: validate });
@@ -93,7 +94,8 @@ export async function rollCheapShot(actor, options = {}) {
 
 export async function validateCheapShotTarget(actor, context, { targetUuid } = {}) {
   if (!context) return;
-  if (targetUuid && targetUuid !== context.targetUuid) throw Error(loc`Cheap Shot must use this attack’s opponent.`);
+  if (targetUuid && targetUuid !== context.targetUuid)
+    throw new Refusal(loc`Cheap Shot must use this attack’s opponent.`);
   const target = await fromUuid(context.targetUuid);
   if (
     !target ||
@@ -102,7 +104,7 @@ export async function validateCheapShotTarget(actor, context, { targetUuid } = {
     target.name !== context.targetName ||
     !(target.isOwner || game.user.isGM || target.testUserPermission?.(game.user, "OBSERVER"))
   )
-    throw Error(loc`The Cheap Shot opponent changed or is no longer observable.`);
+    throw new Refusal(loc`The Cheap Shot opponent changed or is no longer observable.`);
   const prior = cheapShotRecords({ ...target.system, usagePeriods: target.usagePeriods ?? actor.usagePeriods });
   // Submission Supremacy (p.188): further Cheap Shots in a scene, each with a different penalty.
   const supremacy = actor.system?.activeFeatNames?.includes("Submission Supremacy") === true;

@@ -4,7 +4,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { esc } from "../html.mjs";
 import { grappleBenefitDamageContributor } from "./grapple-damage.mjs";
 import { grappleMovementContributor } from "./grapple-movement.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { animalGrappleBenefitAllowed, validateAnimalGrapple } from "../rules/animal-grapple.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
@@ -450,7 +450,7 @@ registerRelay("coverFireSave", {
       !target ||
       !(attacker.testUserPermission?.(user, "OWNER") || target.testUserPermission?.(user, "OWNER"))
     )
-      throw new Error(loc`Only a participant's owner can request this Cover Fire save.`);
+      throw new Refusal(loc`Only a participant's owner can request this Cover Fire save.`);
     const save = coverFireSaveOf(message);
     if (apply && save && !coverFirePlayer(target)) return resolveHazardSave(target, save);
     return rollCoverFireSave(message);
@@ -527,7 +527,7 @@ export async function takeCoverFireFinalAttack(message, input = {}) {
   const target = fire?.targetUuid ? await fromUuid(fire.targetUuid) : null;
   const weapon = fire?.weaponUuid ? await fromUuid(fire.weaponUuid) : null;
   if (!attacker?.isOwner || !target || !weapon)
-    throw new Error(loc`Use the original attacker's readied weapon and Cover Fire card.`);
+    throw new Refusal(loc`Use the original attacker's readied weapon and Cover Fire card.`);
   const evidence = JSON.stringify([
     save?.uuid,
     save?.flags?.spycraft2?.effectiveTotal,
@@ -551,7 +551,7 @@ export async function takeCoverFireFinalAttack(message, input = {}) {
         context.context
       ]) !== evidence
     )
-      throw new Error(
+      throw new Refusal(
         loc`The original Will save must fail by at least 5 and have its result applied before this final attack.`
       );
     if (
@@ -561,21 +561,21 @@ export async function takeCoverFireFinalAttack(message, input = {}) {
         attacker.participatingCombat.round !== context.context.round ||
         attacker.participatingCombat.turn !== context.context.turn)
     )
-      throw new Error(loc`This Cover Fire opportunity is from an earlier turn. Ask the GC to review it.`);
+      throw new Refusal(loc`This Cover Fire opportunity is from an earlier turn. Ask the GC to review it.`);
     if (!attacker.participatingCombat?.started)
-      throw new Error(loc`Start the attacker's combat before taking this final attack.`);
+      throw new Refusal(loc`Start the attacker's combat before taking this final attack.`);
     if (
       !finalWeaponReady(weapon) ||
       attacker.items.get(weapon.id)?.uuid !== weapon.uuid ||
       actorOutOfFight(attacker) ||
       actorOutOfFight(target)
     )
-      throw new Error(loc`The original weapon must be readied and both characters must still be able to act.`);
+      throw new Refusal(loc`The original weapon must be readied and both characters must still be able to act.`);
   };
   validate();
   if (triggerClaimUsed(attacker.flags?.spycraft2?.triggeredAttacks, "coverFire", save.uuid, null, attacker.uuid))
-    throw new Error(loc`This Cover Fire save has already supplied a final attack or needs GC review.`);
-  if (input.aimed) throw new Error(loc`A Cover Fire final attack cannot use Aim (p.356).`);
+    throw new Refusal(loc`This Cover Fire save has already supplied a final attack or needs GC review.`);
+  if (input.aimed) throw new Refusal(loc`A Cover Fire final attack cannot use Aim (p.356).`);
   const options = {
     ...finalAttackOptions({ ...input, targetActorUuid: target.uuid, aimed: false }),
     targetActorUuid: target.uuid,
@@ -617,9 +617,9 @@ export async function takeCoverFireFinalAttack(message, input = {}) {
 export function validateCoverFireFinalOptions(options) {
   if (options?.finalAttack?.source !== "coverFire") return;
   const context = options.attackContext ?? options;
-  if (context.aimed) throw new Error(loc`A Cover Fire final attack cannot use Aim (p.356).`);
+  if (context.aimed) throw new Refusal(loc`A Cover Fire final attack cannot use Aim (p.356).`);
   if (context.targetActorUuid !== options.finalAttack.opponentUuid)
-    throw new Error(loc`The Cover Fire final attack must target the opponent who failed the Will save.`);
+    throw new Refusal(loc`The Cover Fire final attack must target the opponent who failed the Will save.`);
 }
 
 export function pendingCoverFire(actor) {
@@ -829,15 +829,15 @@ const GRAPPLE_CONDITIONS = ["held", "pinned", "sprawled", "prone", "mute", "vuln
 registerRelay("grappleCondition", {
   async describe({ actorUuid, id, active }, user) {
     const who = actorUuid ? await fromUuid(actorUuid) : null;
-    if (!who) throw new Error(loc`That character is no longer there.`);
-    if (!GRAPPLE_CONDITIONS.includes(id)) throw new Error(loc`A grapple cannot change that condition.`);
+    if (!who) throw new Refusal(loc`That character is no longer there.`);
+    if (!GRAPPLE_CONDITIONS.includes(id)) throw new Refusal(loc`A grapple cannot change that condition.`);
     return active
       ? loc`${esc(user.name)}'s grapple makes ${esc(who.name)} ${esc(id)}. Allow it?`
       : loc`${esc(user.name)}'s grapple ends ${esc(who.name)}'s ${esc(id)} condition. Allow it?`;
   },
   async run({ actorUuid, id, active, label }) {
     const who = actorUuid ? await fromUuid(actorUuid) : null;
-    if (!who || !GRAPPLE_CONDITIONS.includes(id)) throw new Error(loc`A grapple cannot change that condition.`);
+    if (!who || !GRAPPLE_CONDITIONS.includes(id)) throw new Refusal(loc`A grapple cannot change that condition.`);
     // The label is free text from the player's client: keep it only when it is a short plain name.
     const plain = typeof label === "string" && /^[\p{L}\p{N} '’-]{1,60}$/u.test(label) ? label : id;
     await withUndo([who], loc`Grapple: ${who.name} ${plain}`, () =>
@@ -963,20 +963,20 @@ async function grappleBenefitsChosen(actor, input, outcome) {
   }
   if (!chosen.length) return [];
   if (chosen.length > outcome.benefits || chosen.some(id => !GRAPPLE_BENEFITS.some(b => b.id === id)))
-    throw new Error(loc`Choose only the number of listed grapple benefits actually earned.`);
+    throw new Refusal(loc`Choose only the number of listed grapple benefits actually earned.`);
   const labels = CONDITION_LABELS(),
     lines = [
       loc`${esc(winner?.name ?? loc`The opponent`)} takes: ${chosen.map(id => esc(grappleBenefitText(id)[0])).join(", ")}.`
     ];
   if (!Array.isArray(recipientUuids) || recipientUuids.length > chosen.length)
-    throw Error(loc`Choose one recipient for each earned benefit.`);
+    throw new Refusal(loc`Choose one recipient for each earned benefit.`);
   const recipients = await Promise.all(
     chosen.map(async (_id, index) => {
       const uuid = recipientUuids[index];
       if (!uuid || uuid === winner?.uuid) return winner;
       const recipient = await fromUuid(uuid);
       if (!recipient || !["agent", "npc"].includes(recipient.type))
-        throw Error(loc`Choose a character participating in this grapple.`);
+        throw new Refusal(loc`Choose a character participating in this grapple.`);
       return recipient;
     })
   );
@@ -1166,7 +1166,7 @@ export async function settleGrapple(actor, options = {}) {
         input.opponentUuid &&
         (!opponent || opponent.uuid === actor.uuid || !["agent", "npc"].includes(opponent.type))
       )
-        throw new Error(loc`Choose the other current grapple participant.`);
+        throw new Refusal(loc`Choose the other current grapple participant.`);
       openingContext = grappleOpeningContext(actor.system, opponent?.system, input);
       input = { ...input, sizeDifference: openingContext.difference };
     }
@@ -1180,7 +1180,7 @@ export async function settleGrapple(actor, options = {}) {
       Array.isArray(input.benefits) &&
       (input.benefits.length > outcome.benefits || input.benefits.some(id => !GRAPPLE_BENEFITS.some(b => b.id === id)))
     )
-      throw new Error(loc`Choose only the number of listed grapple benefits actually earned.`);
+      throw new Refusal(loc`Choose only the number of listed grapple benefits actually earned.`);
   } catch (error) {
     return refuseOrThrow(error);
   }

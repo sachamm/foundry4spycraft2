@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { ruleName } from "../rules/rule-name.mjs";
 import { featAcquisitionLevel } from "../rules/career-zero.mjs";
@@ -12,9 +13,9 @@ export async function reviewCandidate(item, options = {}) {
     ruleName(item) !== "Candidate" ||
     item.parent?.type !== "agent"
   )
-    throw new Error(loc`Only an owning GC can correct Candidate attribute history.`);
+    throw new Refusal(loc`Only an owning GC can correct Candidate attribute history.`);
   if (featAcquisitionLevel(item.system) !== 1)
-    throw new Error(loc`Candidate must have been acquired at the first career level.`);
+    throw new Refusal(loc`Candidate must have been acquired at the first career level.`);
   const before = JSON.stringify([
     item.name,
     item.system.choice,
@@ -64,7 +65,7 @@ export async function reviewCandidate(item, options = {}) {
     !item.isOwner ||
     JSON.stringify([item.name, item.system.choice, item.system.candidateBasis, item.system.acquiredAtLevel]) !== before
   )
-    throw new Error(loc`Candidate history or ownership changed during review.`);
+    throw new Refusal(loc`Candidate history or ownership changed during review.`);
   const scores = Object.fromEntries(
       CANDIDATE_KEYS.map(key => [
         key,

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { confirmLockHeld, queueResources } from "../services/transactions.mjs";
 import { actionDicePoolFingerprint } from "../rules/bonus-pools.mjs";
@@ -77,11 +78,11 @@ export async function payMultipartActionDiceLocked(
   perform,
   { id = foundry.utils.randomID(), message = null, purpose = "Action-die use", details = {} } = {}
 ) {
-  if (!actor.isOwner) throw new Error(loc`You must own the character spending action dice.`);
+  if (!actor.isOwner) throw new Refusal(loc`You must own the character spending action dice.`);
   if (getActionDieSettlementReview(actor).needsReview)
-    throw new Error(loc`Resolve the interrupted action-die payment before spending.`);
+    throw new Refusal(loc`Resolve the interrupted action-die payment before spending.`);
   if (actor.flags?.spycraft2?.actionDiePayments?.[id])
-    throw new Error(loc`This payment reference already exists. Inspect its result before retrying.`);
+    throw new Refusal(loc`This payment reference already exists. Inspect its result before retrying.`);
   const plan = multipartActionDicePlan(currentSystem(actor), allocations, {
       id,
       actorUuid: actor.uuid,
@@ -152,7 +153,7 @@ export async function payMultipartActionDiceLocked(
     };
     try {
       await actor.update({ ["flags.spycraft2.actionDiePayments." + id]: spent });
-      if (!paymentRecordMatches(actor, spent)) throw new Error(loc`The final payment is missing from the log.`);
+      if (!paymentRecordMatches(actor, spent)) throw new Refusal(loc`The final payment is missing from the log.`);
     } catch (error) {
       if (!paymentRecordMatches(actor, spent))
         await markMultipartActionDieReview(actor, record, error, {
@@ -181,7 +182,7 @@ function validateRows(review) {
     !review.payments.length ||
     new Set(review.payments.map(p => p.paymentPath)).size !== review.payments.length
   )
-    throw new Error(loc`Review the saved payment sources.`);
+    throw new Refusal(loc`Review the saved payment sources.`);
   for (const row of review.payments)
     if (
       typeof row.bonusPoolId !== "string" ||
@@ -189,7 +190,7 @@ function validateRows(review) {
       row.paymentPath !==
         (row.bonusPoolId ? "system.bonusActionDice." + row.bonusPoolId + ".remaining" : "system.actionDice.value")
     )
-      throw new Error(loc`Review the original payment paths.`);
+      throw new Refusal(loc`Review the original payment paths.`);
 }
 function relatedPaymentState(review, actorUuid) {
   const messages = game.messages ? [...game.messages.values()] : [],
@@ -243,7 +244,8 @@ function relatedPaymentState(review, actorUuid) {
   };
 }
 export async function reviewMultipartActionDice(actor, options = {}) {
-  if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only the GC may review the selected action-die balances.`);
+  if (!game.user.isGM || !actor.isOwner)
+    throw new Refusal(loc`Only the GC may review the selected action-die balances.`);
   const review = clone(getActionDieSettlementReview(actor));
   if (!review.needsReview) return null;
   validateRows(review);
@@ -324,10 +326,10 @@ export async function reviewMultipartActionDice(actor, options = {}) {
     typeof input.benefitRemains !== "boolean" ||
     (input.restoreLimitedUses === true && input.benefitRemains)
   )
-    throw new Error(loc`Confirm each final balance, the benefit disposition and the GC explanation.`);
+    throw new Refusal(loc`Confirm each final balance, the benefit disposition and the GC explanation.`);
   return queueResources([actor], async () => {
     if (!game.user.isGM || !actor.isOwner || !same(snapshot(), expected))
-      throw new Error(loc`The saved payment, balances or related action state changed. Review them again.`);
+      throw new Refusal(loc`The saved payment, balances or related action state changed. Review them again.`);
     const patch = {},
       settled = [];
     for (const [i, row] of review.payments.entries()) {
@@ -335,12 +337,12 @@ export async function reviewMultipartActionDice(actor, options = {}) {
         unavailable = !!row.bonusPoolId && current.fingerprint !== row.poolFingerprint,
         value = input.balances[i];
       if (unavailable) {
-        if (input.unavailable?.[i] !== true) throw new Error(loc`Confirm that the changed grant is left untouched.`);
+        if (input.unavailable?.[i] !== true) throw new Refusal(loc`Confirm that the changed grant is left untouched.`);
         settled.push(null);
         continue;
       }
       if (!Number.isSafeInteger(value) || value < 0 || (row.bonusPoolId && value > current.granted))
-        throw new Error(loc`Choose valid whole-die balances within the original grants.`);
+        throw new Refusal(loc`Choose valid whole-die balances within the original grants.`);
       patch[row.paymentPath] = value;
       if (review.grantReview && row.bonusPoolId)
         patch["system.bonusActionDice." + row.bonusPoolId + ".needsReview"] = false;
@@ -349,7 +351,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
     if (input.restoreLimitedUses === true) {
       const rows = review.limitedUseSettlement;
       if (!Array.isArray(rows) || !rows.length || new Set(rows.map(r => r.id)).size !== rows.length)
-        throw new Error(loc`Review the limited uses.`);
+        throw new Refusal(loc`Review the limited uses.`);
       for (const row of rows) {
         const valid = v => v && typeof v.epoch === "string" && Number.isSafeInteger(v.used) && v.used >= 0;
         const invalid =
@@ -364,7 +366,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
             ? row.reserved.used !== row.before.used + 1
             : row.reserved?.used !== 1;
         if (invalid || wrongIncrement)
-          throw new Error(loc`A limited-use source changed or has invalid restoration data.`);
+          throw new Refusal(loc`A limited-use source changed or has invalid restoration data.`);
         Object.assign(
           patch,
           actor.actorRecordRestorePatch("system.resourceUses." + row.id, row.before === null ? undefined : row.before)

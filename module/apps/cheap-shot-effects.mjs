@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { unarmedWeapon } from "../rules/kick.mjs";
@@ -27,10 +28,10 @@ async function settleCheapShotWork(actor, message) {
   const original = message?.flags?.spycraft2,
     p = original?.attackContext?.cheapShot;
   if (!actor.isOwner || original?.actorUuid !== actor.uuid || !p?.active)
-    throw Error(loc`Choose your logged Cheap Shot.`);
+    throw new Refusal(loc`Choose your logged Cheap Shot.`);
   const target = original.successConfirmed === false ? null : await fromUuid(p.targetUuid);
   if (original.successConfirmed !== false && !target?.isOwner)
-    throw Error(loc`The GC or an owner of the target must apply this Cheap Shot.`);
+    throw new Refusal(loc`The GC or an owner of the target must apply this Cheap Shot.`);
   return queueResources(
     [actor, target],
     async () => {
@@ -42,7 +43,7 @@ async function settleCheapShotWork(actor, message) {
         typeof c.successConfirmed !== "boolean" ||
         !c.attackContext?.cheapShot?.active
       )
-        throw Error(loc`Confirm and resolve the attack outcome first.`);
+        throw new Refusal(loc`Confirm and resolve the attack outcome first.`);
       if (c.cheapShotSettlement) return c.cheapShotSettlement;
       let settlement;
       if (c.successConfirmed) {
@@ -73,7 +74,7 @@ async function settleCheapShotWork(actor, message) {
         settlement = { version: 1, kind: "miss", flatFooted: true };
       }
       if (rollEvidence(message.flags.spycraft2) !== proof)
-        throw Error(loc`Cheap Shot outcome changed during settlement; review the target state.`);
+        throw new Refusal(loc`Cheap Shot outcome changed during settlement; review the target state.`);
       await message.update({ "flags.spycraft2.cheapShotSettlement": settlement });
       return settlement;
     },
@@ -81,7 +82,7 @@ async function settleCheapShotWork(actor, message) {
   );
 }
 export async function rollCheapShotRecovery(actor, sourceMessage) {
-  if (!actor.isOwner) throw Error(loc`Only an owner may roll this recovery save.`);
+  if (!actor.isOwner) throw new Refusal(loc`Only an owner may roll this recovery save.`);
   return queueResources([actor], async () => {
     const system = { ...actor.system, usagePeriods: actor.usagePeriods },
       p = cheapShotRecoveryPlan(system, { sourceMessage, now: now() }),
@@ -96,7 +97,7 @@ export async function rollCheapShotRecovery(actor, sourceMessage) {
         r => r.sourceMessage === sourceMessage
       );
       if (!live || live.recovered || live.attemptId !== attemptId || live.lastSaveAt !== p.at)
-        throw Error(loc`The Cheap Shot recovery attempt or scene changed.`);
+        throw new Refusal(loc`The Cheap Shot recovery attempt or scene changed.`);
     };
     return actor.rollSave("fort", { cheapShotRecovery: { ...p, attemptId }, validateCheapShotRecovery: validate });
   });
@@ -118,7 +119,7 @@ export async function settleCheapShotRecovery(actor, message) {
         typeof c.successConfirmed !== "boolean" ||
         c.successConfirmed !== c.effectiveTotal >= p.dc
       )
-        throw Error(loc`Resolve the Fortitude save against its Cheap Shot DC first, including any boosts.`);
+        throw new Refusal(loc`Resolve the Fortitude save against its Cheap Shot DC first, including any boosts.`);
       validateCheapShotRecoveryProof(actor, p, {
         checkKind: c.checkKind,
         checkId: c.checkId,
@@ -130,7 +131,7 @@ export async function settleCheapShotRecovery(actor, message) {
           r => r.sourceMessage === p.sourceMessage
         );
       if (!r || r.attemptId !== p.attemptId || r.lastSaveAt !== p.at || r.scene !== p.scene)
-        throw Error(loc`This recovery save no longer matches the current Cheap Shot attempt.`);
+        throw new Refusal(loc`This recovery save no longer matches the current Cheap Shot attempt.`);
       if (c.cheapShotRecoverySettled) return c.cheapShotRecoverySettled;
       const entry = rows.find(x => x.sourceMessage === p.sourceMessage);
       entry.attemptResolved = true;
@@ -211,11 +212,11 @@ export async function manageCheapShots(actor) {
   if (kind === "save") return rollCheapShotRecovery(actor, id);
   if (kind === "settle") return settleCheapShotRecovery(actor, await fromUuid(id));
   if (kind === "review") return reviewCheapShotRecovery(actor, id);
-  throw Error(loc`Choose a listed Cheap Shot operation.`);
+  throw new Refusal(loc`Choose a listed Cheap Shot operation.`);
 }
 export async function reviewCheapShotRecovery(actor, sourceMessage, options = {}) {
   if (!actor.isOwner || game.user.isGM !== true)
-    throw Error(loc`The GC reviews interrupted Cheap Shot recovery attempts.`);
+    throw new Refusal(loc`The GC reviews interrupted Cheap Shot recovery attempts.`);
   let input = options;
   if (input.confirmed !== true) {
     input = await foundry.applications.api.DialogV2.input({
@@ -231,7 +232,7 @@ export async function reviewCheapShotRecovery(actor, sourceMessage, options = {}
         r => r.sourceMessage === sourceMessage
       );
     if (!r || r.recovered || !r.attemptId || r.attemptResolved === true)
-      throw Error(loc`Choose a currently interrupted recovery attempt.`);
+      throw new Refusal(loc`Choose a currently interrupted recovery attempt.`);
     const receipt = [...(game.messages ?? [])].find(
       m =>
         m.flags?.spycraft2?.actorUuid === actor.uuid &&

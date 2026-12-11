@@ -1,5 +1,5 @@
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { burrowCapabilities, burrowMaterialPlan } from "../rules/environment.mjs";
 import { loc } from "../i18n.mjs";
 /** Read-only material check; no token movement, terrain alteration, resource use or follower adjudication. */
@@ -27,7 +27,7 @@ export async function checkBurrowMaterial(actor) {
   let plan;
   try {
     if (typeof input.damageSaveBonus === "string" && !input.damageSaveBonus.trim())
-      throw new Error(loc`Enter the one-inch material Damage save bonus.`);
+      throw new Refusal(loc`Enter the one-inch material Damage save bonus.`);
     plan = burrowMaterialPlan(actor.system, {
       damageSaveBonus: Number(input.damageSaveBonus),
       action: input.action,

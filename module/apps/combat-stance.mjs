@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { preparePowerStanceEntry, powerStanceExitPatch, reconcilePowerStanceInitiative } from "./power-stance.mjs";
 import { settleStanceDamage, manageStanceDamage } from "./stance-damage.mjs";
@@ -96,7 +97,7 @@ export function combatStanceContent(actor) {
   });
 }
 export async function declareCombatStance(actor, input = {}) {
-  if (!actor.isOwner || actor.type !== "agent") throw Error(loc`Only an owner may change this agent’s stance.`);
+  if (!actor.isOwner || actor.type !== "agent") throw new Refusal(loc`Only an owner may change this agent’s stance.`);
   if (!Object.hasOwn(input, "stance")) {
     input = await foundry.applications.api.DialogV2.input({
       window: { title: loc`Combat stance` },
