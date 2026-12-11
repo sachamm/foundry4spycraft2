@@ -34,7 +34,9 @@ const HIDDEN_DECISIONS = Object.freeze({
   errorConfirmed: false,
   threatConfirmed: false,
   attackResolution: null,
-  opposed: null
+  opposed: null,
+  criticalActivation: null,
+  errorActivationDeclined: false
 });
 
 export function secretPlayerView(message) {
