@@ -1,3 +1,4 @@
+import { Refusal } from "../../error-notices.mjs";
 import {
   temporarySharePlan,
   SHARE_ABILITIES,
@@ -38,7 +39,7 @@ function validateClaim(source, claim) {
     claim.grants.length !== claim.featIds?.length ||
     !Array.isArray(claim.delivered)
   )
-    throw Error(loc`Review the original shared-feat selection and its recipient history.`);
+    throw new Refusal(loc`Review the original shared-feat selection and its recipient history.`);
   for (const [index, data] of claim.grants.entries()) {
     const g = data.system?.temporaryGrant;
     if (
@@ -51,14 +52,14 @@ function validateClaim(source, claim) {
       g.sourceFeatId !== claim.featIds[index] ||
       g.ability !== claim.ability
     )
-      throw Error(loc`The shared feats changed. Ask the GC to review the original selection.`);
+      throw new Refusal(loc`The shared feats changed. Ask the GC to review the original selection.`);
   }
 }
 async function recipientsOf(source, claim) {
   validateClaim(source, claim);
   const actors = await Promise.all(claim.recipients.map(uuid => fromUuid(uuid)));
   if (actors.some(a => !a?.isOwner || a.type !== "agent" || a.uuid === source.uuid))
-    throw Error(loc`Choose teammates you can update; ask the GC to review unavailable recipients.`);
+    throw new Refusal(loc`Choose teammates you can update; ask the GC to review unavailable recipients.`);
   return actors;
 }
 async function writeClaim(source, claim) {
@@ -81,7 +82,8 @@ async function updateCard(source, claim, message = null) {
   )
     message = null;
   if (message) {
-    if (!(message.isAuthor || game.user?.isGM)) throw Error(loc`The GC must update the original shared-feat card.`);
+    if (!(message.isAuthor || game.user?.isGM))
+      throw new Refusal(loc`The GC must update the original shared-feat card.`);
     await message.update({ "flags.spycraft2.temporaryShare": claim, content: cardContent(claim) });
     return message;
   }
@@ -125,12 +127,13 @@ async function deliver(source, claim, actors, { finishMissing = true } = {}) {
       const sourceFeatId = next.featIds[index];
       if (next.delivered.some(d => d.actorUuid === actor.uuid && d.sourceFeatId === sourceFeatId)) continue;
       const existing = matching(actor, next, sourceFeatId);
-      if (existing.length > 1) throw Error(loc`Duplicate shared grants need GC review before delivery can finish.`);
+      if (existing.length > 1)
+        throw new Refusal(loc`Duplicate shared grants need GC review before delivery can finish.`);
       let item = existing[0],
         outcome = "recorded";
       if (!item && finishMissing) {
         if (epoch(source) !== next.epoch)
-          throw Error(loc`The session changed. Review existing grants without adding expired feats.`);
+          throw new Refusal(loc`The session changed. Review existing grants without adding expired feats.`);
         const possessed = [...actor.items].find(
           f =>
             f.type === "feat" &&
@@ -147,7 +150,9 @@ async function deliver(source, claim, actors, { finishMissing = true } = {}) {
           item = docs[0];
           outcome = "created";
           if (!item?.id)
-            throw Error(loc`The shared feat's delivery could not be confirmed. Ask the GC to review its recipient.`);
+            throw new Refusal(
+              loc`The shared feat's delivery could not be confirmed. Ask the GC to review its recipient.`
+            );
         }
       }
       next = {
@@ -167,18 +172,18 @@ async function deliver(source, claim, actors, { finishMissing = true } = {}) {
 }
 
 export async function shareFeats(source, ability, input) {
-  if (!source.isOwner) throw Error(loc`You must own the source actor.`);
+  if (!source.isOwner) throw new Refusal(loc`You must own the source actor.`);
   if (
     !Array.isArray(input.recipients) ||
     input.recipients.some(a => !a?.isOwner || a.type !== "agent" || typeof a.uuid !== "string" || !a.uuid)
   )
-    throw Error(loc`Choose teammates you can update; ask the GC to apply sharing for other players.`);
+    throw new Refusal(loc`Choose teammates you can update; ask the GC to apply sharing for other players.`);
   const actors = [...new Map((input.recipients ?? []).map(a => [a.uuid, a])).values()];
   if (!actors.length || actors.some(a => a.uuid === source.uuid || a.type !== "agent" || !a.isOwner))
-    throw Error(loc`Choose teammates you can update; ask the GC to apply sharing for other players.`);
+    throw new Refusal(loc`Choose teammates you can update; ask the GC to apply sharing for other players.`);
   return queueResources([source, ...actors], async () => {
     if (pending(current(source, ability)))
-      throw Error(loc`Review the interrupted shared-feat delivery before another selection.`);
+      throw new Refusal(loc`Review the interrupted shared-feat delivery before another selection.`);
     const data = temporarySharePlan(source.system, source.items, ability, input.featIds, {
       epoch: epoch(source),
       atSessionStart: !!input.atSessionStart,
@@ -238,11 +243,11 @@ export async function restoreShareCard(source, ability) {
 }
 
 export async function recoverShare(source, ability, input, ask) {
-  if (!game.user?.isGM) throw Error(loc`The GC reviews interrupted shared-feat grants.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC reviews interrupted shared-feat grants.`);
   const initial = structuredClone(current(source, ability));
   validateClaim(source, initial);
   if (input.grantId && input.grantId !== initial.id)
-    throw Error(loc`Review the shared-feat selection on its current source card.`);
+    throw new Refusal(loc`Review the shared-feat selection on its current source card.`);
   if (!pending(initial)) return initial;
   if (!Object.hasOwn(input, "action")) {
     input = await ask({
@@ -276,7 +281,7 @@ export async function recoverShare(source, ability, input, ask) {
         !["consume", "finish"].includes(input.action) ||
         !String(input.note ?? "").trim()
       )
-        throw Error(loc`Review the unchanged selection, recipient history and GC note.`);
+        throw new Refusal(loc`Review the unchanged selection, recipient history and GC note.`);
       claim = {
         ...claim,
         recovery: { note: String(input.note).trim(), reviewerId: game.user.id, action: input.action }
@@ -295,7 +300,7 @@ export async function recoverShare(source, ability, input, ask) {
 }
 
 export async function withdrawShare(source, ability, input, ask) {
-  if (!game.user?.isGM) throw Error(loc`The GC undoes shared-feat grants.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC undoes shared-feat grants.`);
   const messageUuid = input.messageUuid ?? current(source, ability)?.messageUuid,
     message = messageUuid ? await fromUuid(messageUuid) : null,
     card = message?.flags?.spycraft2?.temporaryShare,
@@ -317,7 +322,8 @@ export async function withdrawShare(source, ability, input, ask) {
     async () => {
       const live = current(source, ability),
         fresh = live?.id === initial.id ? live : message?.flags?.spycraft2?.temporaryShare;
-      if (!sameValues(fresh, initial)) throw Error(loc`The shared-feat record changed. Review its current grants.`);
+      if (!sameValues(fresh, initial))
+        throw new Refusal(loc`The shared-feat record changed. Review its current grants.`);
       for (const actor of actors) {
         const ids = matching(actor, initial).map(i => i.id);
         if (ids.length) await actor.deleteEmbeddedDocuments("Item", ids);

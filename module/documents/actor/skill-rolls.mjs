@@ -5,7 +5,7 @@ import { classFeatureLevels } from "../../rules/class-features.mjs";
 /** Skill and Knowledge checks, and the class abilities resolved through them. */
 import { checkFocus } from "../../rules/check-identity.mjs";
 import { formatRange } from "../../rules/outcome-labels.mjs";
-import { refuse, refuseStep, refuseOrThrow } from "../../error-notices.mjs";
+import { refuse, refuseStep, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { orderSkillChecks, gearMark } from "../../rules/skill-check-order.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { oneHandManeuverUseProof } from "../../rules/maneuver-actions.mjs";
@@ -403,14 +403,14 @@ export const ActorSkillRolls = Base =>
         restraintRollSource.sources.length > 1 &&
         input.grappleAllSourcesConfirmed !== true
       )
-        throw new Error(loc`Confirm which restraint sources belong to this grapple before rolling.`);
+        throw new Refusal(loc`Confirm which restraint sources belong to this grapple before rolling.`);
       if (check?.id === "restraint-escape" && this.system.size !== restraintRollSize)
-        throw new Error(loc`Size changed while choosing this grapple check.`);
+        throw new Refusal(loc`Size changed while choosing this grapple check.`);
       if (
         check?.id === "restraint-escape" &&
         JSON.stringify(restraintSourceSnapshot(this)) !== JSON.stringify(restraintRollSource)
       )
-        throw new Error(loc`The grapple sources changed while choosing this check.`);
+        throw new Refusal(loc`The grapple sources changed while choosing this check.`);
       // The check as the rules resolve it for what was entered, with the gear currently in hand.
       const plan = gear => planFor(input, check, gear);
       let result = plan(gearItem);
@@ -489,13 +489,13 @@ export const ActorSkillRolls = Base =>
         [input.oneInAMillion, input.brightIdea, input.iKnowWhatDoing, input.tenSecondSolution].filter(Boolean).length >
         1
       )
-        throw new Error(loc`Choose one pre-roll class ability for this check.`);
+        throw new Refusal(loc`Choose one pre-roll class ability for this check.`);
       if (input.iKnowWhatDoing) {
         difficultSkillBonusPlan(this.system, result, {
           dc: result.weaponFocusWork?.effectiveDC ?? input.difficultyClass
         });
         if (result.rollMode === "blindroll" && !game.user?.isGM)
-          throw new Error(loc`The GC resolves this bonus for a secret or passive check.`);
+          throw new Refusal(loc`The GC resolves this bonus for a secret or passive check.`);
       }
       if (input.brightIdea && key === "search" && (classFeatureLevels(this.system)?.fieldAnalyst ?? 0) >= 8)
         return refuse(loc`Eye for Detail already rolls Search twice. Clear Bright Idea to preserve its limited use.`);
@@ -515,9 +515,9 @@ export const ActorSkillRolls = Base =>
           (solutionCommitted && input.tenSecondSolution !== true) ||
           (millionCommitted && input.oneInAMillion !== true)
         )
-          throw new Error(loc`The paid class declaration changed before the skill roll.`);
+          throw new Refusal(loc`The paid class declaration changed before the skill roll.`);
         if (input.weaponWork === true && input.weaponWorkItemId && workTarget()?.type !== "weapon")
-          throw new Error(loc`The target weapon/model is no longer available. Confirm the check again.`);
+          throw new Refusal(loc`The target weapon/model is no longer available. Confirm the check again.`);
         const currentGear = input.gearItem ? this.items?.get?.(input.gearItem) : null;
         if (
           input.gearItem &&
@@ -528,14 +528,14 @@ export const ActorSkillRolls = Base =>
             currentGear.system.quantity === 0 ||
             possessionUnavailable(currentGear.system))
         )
-          throw new Error(loc`The selected gear is no longer available.`);
+          throw new Refusal(loc`The selected gear is no longer available.`);
         if (check?.id === "restraint-escape" && this.system.size !== restraintRollSize)
-          throw new Error(loc`Size changed before this grapple check.`);
+          throw new Refusal(loc`Size changed before this grapple check.`);
         if (
           check?.id === "restraint-escape" &&
           JSON.stringify(restraintSourceSnapshot(this)) !== JSON.stringify(restraintRollSource)
         )
-          throw new Error(loc`The grapple sources changed before the roll.`);
+          throw new Refusal(loc`The grapple sources changed before the roll.`);
         const fresh = plan(currentGear);
         let wheelUseProof = null;
         if (
@@ -548,7 +548,7 @@ export const ActorSkillRolls = Base =>
             fresh?.blockedReason || loc`This check’s requirements changed. Review it before rolling again.`
           );
         if (input.brightIdea && key === "search" && (classFeatureLevels(this.system)?.fieldAnalyst ?? 0) >= 8)
-          throw new Error(
+          throw new Refusal(
             loc`Eye for Detail now covers this Search check; preserve Bright Idea and roll again without it.`
           );
         if (
@@ -557,7 +557,7 @@ export const ActorSkillRolls = Base =>
             !["int", "wis"].includes(fresh.ability) ||
             (fresh.rollMode === "blindroll" && !game.user?.isGM))
         )
-          throw new Error(loc`Bright Idea no longer qualifies for this check.`);
+          throw new Refusal(loc`Bright Idea no longer qualifies for this check.`);
         if (input.breakthrough)
           Object.assign(
             fresh,
@@ -582,7 +582,7 @@ export const ActorSkillRolls = Base =>
             dc: fresh.weaponFocusWork?.effectiveDC ?? input.difficultyClass
           });
           if (fresh.rollMode === "blindroll" && !game.user?.isGM)
-            throw new Error(loc`The GC resolves this secret bonus.`);
+            throw new Refusal(loc`The GC resolves this secret bonus.`);
         }
         return this.rollCheck(
           fresh.fixedDie ? `${fresh.fixedDie} + @total` : "1d20 + @total",
@@ -612,7 +612,7 @@ export const ActorSkillRolls = Base =>
                   const liveGear = input.gearItem ? this.items?.get?.(input.gearItem) : null,
                     now = plan(liveGear);
                   if (!now || now.blocked || guardedFacts(now) !== guardedFacts(fresh))
-                    throw new Error(
+                    throw new Refusal(
                       loc`The declared skill modifiers or their feat sources changed before the check was posted.`
                     );
                 }
@@ -694,7 +694,7 @@ export const ActorSkillRolls = Base =>
           "iKnowWhatDoing",
           async (status, payment) => {
             const id = foundry.utils.randomID();
-            if (this.system.bonusActionDice?.[id]) throw new Error(loc`This bonus-pool identifier already exists.`);
+            if (this.system.bonusActionDice?.[id]) throw new Refusal(loc`This bonus-pool identifier already exists.`);
             let message;
             try {
               message = await perform(id, payment);
@@ -782,7 +782,7 @@ export const ActorSkillRolls = Base =>
         input = { ...input, expectedEpoch: epoch, expectedRound: study?.rounds ?? 0 };
       }
       return queueResources([this], async () => {
-        if (!this.isOwner) throw new Error(loc`You must own this actor.`);
+        if (!this.isOwner) throw new Refusal(loc`You must own this actor.`);
         const currentEpoch = String(this.usagePeriods.session ?? "initial"),
           before = structuredClone(this.flags?.spycraft2?.finalDeduction),
           plan = finalDeductionPlan(this.system, before, currentEpoch, input),
@@ -796,7 +796,7 @@ export const ActorSkillRolls = Base =>
           };
         const previousUse = structuredClone(this.system.resourceUses?.finalDeduction);
         const spec = this.system.limitedUses?.find(s => s.id === "finalDeduction" && s.workflow === "finalDeduction");
-        if (!spec) throw new Error(loc`Final Deduction is no longer available.`);
+        if (!spec) throw new Refusal(loc`Final Deduction is no longer available.`);
         if (plan.starting) {
           const use = resourceUsePlan(
             spec,
@@ -809,7 +809,7 @@ export const ActorSkillRolls = Base =>
         } else {
           const status = resourceStatus(spec, this.system.resourceUses, this.usagePeriods);
           if (status.counterReview || status.used !== 1)
-            throw new Error(loc`The GC must review this study’s session use count.`);
+            throw new Refusal(loc`The GC must review this study’s session use count.`);
         }
         await this.update(updates);
         try {
@@ -880,7 +880,7 @@ export const ActorSkillRolls = Base =>
         if (!input) return null;
       }
       if (!["smash", "disarm", "feint", "tire"].includes(input.action) || input.actionLegalConfirmed !== true)
-        throw new Error(loc`Confirm one legal Little Details action and its normal requirements.`);
+        throw new Refusal(loc`Confirm one legal Little Details action and its normal requirements.`);
       if (input.action === "smash")
         return this.rollSkill("athletics", "str", { ...input, check: "smash", littleDetails: true });
       return this.useLimitedAbility(
@@ -944,11 +944,11 @@ export const ActorSkillRolls = Base =>
         ...(input.allOrNothing === true ? [{ id: "allOrNothing", workflow: "allOrNothing" }] : [])
       ];
       if (input.brightIdea && input.tenSecondSolution)
-        throw new Error(loc`Choose one pre-roll class ability for Knowledge.`);
+        throw new Refusal(loc`Choose one pre-roll class ability for Knowledge.`);
       if (input.brightIdea && result.method !== "roll")
-        throw new Error(loc`Bright Idea requires a rolled Knowledge check.`);
+        throw new Refusal(loc`Bright Idea requires a rolled Knowledge check.`);
       if ((input.brightIdea || input.tenSecondSolution) && result.rollMode === "blindroll" && !game.user?.isGM)
-        throw new Error(loc`The GC resolves class abilities for passive Knowledge checks.`);
+        throw new Refusal(loc`The GC resolves class abilities for passive Knowledge checks.`);
       const brightSource = input.brightIdea ? this.resolveBrightIdeaSource(input.brightIdeaSource) : null;
       if (input.brightIdea && !brightSource) return null;
       const perform = () => {
@@ -964,7 +964,7 @@ export const ActorSkillRolls = Base =>
             })
           );
         if ((input.brightIdea || input.tenSecondSolution) && fresh.rollMode === "blindroll" && !game.user?.isGM)
-          throw new Error(loc`The GC resolves this passive Knowledge ability.`);
+          throw new Refusal(loc`The GC resolves this passive Knowledge ability.`);
         return this.rollCheck(
           fresh.fixedDie ? `${fresh.fixedDie} + @total` : "1d20 + @total",
           { total: fresh.total },
@@ -982,7 +982,7 @@ export const ActorSkillRolls = Base =>
                 JSON.stringify([now.cardSharkKnowledge, now.photographicMemory, now.campaignSkillChecks]) !==
                   JSON.stringify([fresh.cardSharkKnowledge, fresh.photographicMemory, fresh.campaignSkillChecks])
               )
-                throw new Error(loc`The Knowledge scope, method or supporting feat source changed before posting.`);
+                throw new Refusal(loc`The Knowledge scope, method or supporting feat source changed before posting.`);
             },
             flavor: `${loc`Knowledge${input.topic ? `: ${esc(input.topic)}` : ""}`}<br><small>${esc(fresh.notes)}</small>`,
             threat: fresh.threat,

@@ -1,7 +1,7 @@
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 /** Career levels, vitality, granted feats and prerequisite checks. */
-import { refuse, refuseStep } from "../../error-notices.mjs";
+import { refuse, refuseStep, Refusal } from "../../error-notices.mjs";
 import { deferredSkillDeadline } from "../../rules/deferred-skills.mjs";
 import { queueResources, isResourceLock } from "../../services/transactions.mjs";
 import { featAcquisition, captureFeatAcquisition, historicalFeatEligibility } from "../../rules/feat-acquisition.mjs";
@@ -52,7 +52,7 @@ export const ActorProgression = Base =>
   class ActorProgression extends Base {
     async reviewAdvancement(options = {}) {
       if (this.type !== "agent" || !this.isOwner || !game.user?.isGM)
-        throw new Error(loc`The owning GC reviews level advancement history and grants.`);
+        throw new Refusal(loc`The owning GC reviews level advancement history and grants.`);
       const current = () => this.flags?.spycraft2?.advancementReview ?? null;
       const previous = structuredClone(current());
       const level = this.system.progression.length;
@@ -72,7 +72,7 @@ export const ActorProgression = Base =>
           this.system.progression.length !== level ||
           String(game.settings?.get("spycraft2", "usagePeriods")?.mission ?? "initial") !== mission
         )
-          throw new Error(
+          throw new Refusal(
             loc`The character's levels, mission period or prior review changed. Review the current history again.`
           );
         const value = input.mode === "history" ? input.baseline : input.ceiling;
@@ -85,7 +85,7 @@ export const ActorProgression = Base =>
           value > 20 ||
           (input.mode === "history" ? value > level : value < level)
         )
-          throw new Error(loc`Enter a valid original level or approved ceiling and record the source or ruling.`);
+          throw new Refusal(loc`Enter a valid original level or approved ceiling and record the source or ruling.`);
         const record = {
           version: 1,
           mission,
@@ -131,7 +131,7 @@ export const ActorProgression = Base =>
           (this.system.level <= 1 &&
             String(this.usagePeriods?.mission ?? "initial") === "initial" &&
             !game.settings?.get("spycraft2", "mission")?.active));
-      if (!allowed()) throw new Error(loc`Only the GC can revise Modular trades after character creation.`);
+      if (!allowed()) throw new Refusal(loc`Only the GC can revise Modular trades after character creation.`);
       const prepare = context =>
         computeAgent(structuredClone(context.system), context.items, CONFIG.SPYCRAFT, {
           campaignEffects: context.effects,
@@ -154,7 +154,7 @@ export const ActorProgression = Base =>
       });
       const expectedSignature = signature(expected, prepared);
       if (!prepared.campaignEffects.modularCreation)
-        throw new Error(loc`Modular must be part of this character's original creation rules.`);
+        throw new Refusal(loc`Modular must be part of this character's original creation rules.`);
       const available = prepared.modularCreation.available,
         budget = prepared.modularCreation.originalBudget;
       let input = options;
@@ -169,7 +169,7 @@ export const ActorProgression = Base =>
       return queueResources([this], async () => {
         const current = context();
         if (!allowed() || !same(signature(current, prepare(current)), expectedSignature))
-          throw new Error(loc`The character, campaign or trade changed. Review the current creation trade again.`);
+          throw new Refusal(loc`The character, campaign or trade changed. Review the current creation trade again.`);
         const record = {
           version: 1,
           bought: input.bought,
@@ -194,7 +194,7 @@ export const ActorProgression = Base =>
 
     async reviewCreationPolicy(options = {}) {
       if (!["agent", "npc"].includes(this.type) || !this.isOwner) return null;
-      if (!game.user?.isGM) throw new Error(loc`The GC reviews original campaign creation rules.`);
+      if (!game.user?.isGM) throw new Refusal(loc`The GC reviews original campaign creation rules.`);
       const current = () => this.flags?.spycraft2?.creationPolicy ?? null;
       const previous = structuredClone(current());
       let input = options;
@@ -205,7 +205,7 @@ export const ActorProgression = Base =>
       }
       return queueResources([this], async () => {
         if (!game.user?.isGM || !this.isOwner || !same(current(), previous))
-          throw new Error(loc`The creation-rule review or permissions changed. Review the current record again.`);
+          throw new Refusal(loc`The creation-rule review or permissions changed. Review the current record again.`);
         const record = creationPolicyRecord(creationEffectsForQualities(input.qualityIds), {
           ...input,
           role: input.role ?? creationRole(this.type, this.system),
@@ -223,7 +223,7 @@ export const ActorProgression = Base =>
 
     async reviewExpertEntry(options = {}) {
       if (this.type !== "agent" || !this.isOwner || !game.user?.isGM)
-        throw Error(loc`The owning GC reviews expert-class entry history.`);
+        throw new Refusal(loc`The owning GC reviews expert-class entry history.`);
       const progressionOf = () => this.system.toObject?.()?.progression ?? structuredClone(this.system.progression);
       const rows = [...this.items]
         .filter(item => item.type === "class" && item.system.expert)
@@ -244,7 +244,7 @@ export const ActorProgression = Base =>
                 }
               ];
         });
-      if (!rows.length) throw Error(loc`This character has no owned expert-class level to review.`);
+      if (!rows.length) throw new Refusal(loc`This character has no owned expert-class level to review.`);
       let input = options;
       if (!input.classId) {
         input = await actorPrompt("progression.reviewExpertEntry", this, { rows });
@@ -252,22 +252,23 @@ export const ActorProgression = Base =>
       }
       input = { ...input, decision: input.decision ?? "review" };
       if (!["review", "restore"].includes(input.decision))
-        throw Error(loc`Choose an entry-history review or restore the previous record.`);
+        throw new Refusal(loc`Choose an entry-history review or restore the previous record.`);
       const selected = rows.find(row => row.key === input.classId);
-      if (!selected) throw Error(loc`Choose the original expert class.`);
+      if (!selected) throw new Refusal(loc`Choose the original expert class.`);
       if (input.decision === "restore" && !Object.hasOwn(selected.before?.review ?? {}, "before"))
-        throw Error(loc`This entry has no previous review record to restore.`);
+        throw new Refusal(loc`This entry has no previous review record to restore.`);
       if (
         input.decision !== "restore" &&
         (typeof input.metAtEntry !== "boolean" || typeof input.note !== "string" || !input.note.trim())
       )
-        throw Error(loc`Record whether the original requirements were met and identify the reviewed source.`);
+        throw new Refusal(loc`Record whether the original requirements were met and identify the reviewed source.`);
       if (input.decision !== "restore" && input.metAtEntry && selected.index < 4)
-        throw Error(
+        throw new Refusal(
           loc`Expert classes cannot begin before Career Level 5. Repair the career history before confirming a valid entry.`
         );
       return queueResources([this], async () => {
-        if (!this.isOwner || !game.user?.isGM) throw Error(loc`The owning GC reviews expert-class entry history.`);
+        if (!this.isOwner || !game.user?.isGM)
+          throw new Refusal(loc`The owning GC reviews expert-class entry history.`);
         const item = [...this.items].find(item => item.id === selected.item.id),
           progression = progressionOf();
         const first = progression.findIndex(entry => entry.classId === selected.key),
@@ -281,7 +282,9 @@ export const ActorProgression = Base =>
           !same(row?.expertEntry ?? null, selected.before) ||
           !same(item?.system.requirements ?? null, selected.requirements)
         )
-          throw Error(loc`The class, first career level or entry history changed. Review the current record again.`);
+          throw new Refusal(
+            loc`The class, first career level or entry history changed. Review the current record again.`
+          );
         row.expertEntry =
           input.decision === "restore"
             ? structuredClone(selected.before.review.before)
@@ -307,12 +310,12 @@ export const ActorProgression = Base =>
 
     async reviewStartingAttributes(options = {}) {
       if (!["agent", "npc"].includes(this.type) || !this.isOwner) return null;
-      if (!game.user?.isGM) throw new Error(loc`The GC reviews original starting attribute scores.`);
+      if (!game.user?.isGM) throw new Refusal(loc`The GC reviews original starting attribute scores.`);
       const currentCap = () =>
         characterCampaignPolicy(this.system, currentCampaignRules().effects, this.flags?.spycraft2?.creationPolicy)
           .effects.startingAttributeCap;
       const cap = currentCap();
-      if (!cap) throw new Error(loc`No campaign starting-attribute cap is active.`);
+      if (!cap) throw new Refusal(loc`No campaign starting-attribute cap is active.`);
       const items = () => [...this.items];
       const current = () => this.flags?.spycraft2?.creationAttributes ?? null;
       const previous = structuredClone(current());
@@ -335,13 +338,13 @@ export const ActorProgression = Base =>
       }
       return queueResources([this], async () => {
         if (!game.user?.isGM || !this.isOwner)
-          throw new Error(loc`The GC must own the character to record starting scores.`);
+          throw new Refusal(loc`The GC must own the character to record starting scores.`);
         if (
           startingAttributeSignature(this.system, items()) !== expected ||
           !same(current(), previous) ||
           currentCap() !== cap
         )
-          throw new Error(
+          throw new Refusal(
             loc`The character's creation choices, prior review or campaign cap changed. Review the current data again.`
           );
         const record = startingAttributeRecord(this.system, items(), {
@@ -371,7 +374,7 @@ export const ActorProgression = Base =>
         xpReview: this.flags?.spycraft2?.missionXPReview?.needsReview === true
       });
       const expected = structuredClone(context());
-      if (expected.xpReview) throw new Error(loc`Review interrupted mission XP before purchasing a feat choice.`);
+      if (expected.xpReview) throw new Refusal(loc`Review interrupted mission XP before purchasing a feat choice.`);
       const quote = featPurchasePlan(this.system, expected.receipts, CONFIG.SPYCRAFT, expected);
       let input = options;
       if (!Object.keys(input).length) {
@@ -380,7 +383,7 @@ export const ActorProgression = Base =>
       }
       return queueResources([this], async () => {
         if (!same(context(), expected))
-          throw new Error(loc`Mission, XP, level or campaign rules changed. Review the feat purchase again.`);
+          throw new Refusal(loc`Mission, XP, level or campaign rules changed. Review the feat purchase again.`);
         const plan = featPurchasePlan(this.system, expected.receipts, CONFIG.SPYCRAFT, {
           ...expected,
           at: Date.now()
@@ -651,7 +654,7 @@ export const ActorProgression = Base =>
         this.flags?.spycraft2?.vitalityRolls?.[last.vitalityRollId];
       const held = !last.vitality && last.vitalityHistoryId;
       if (!held && evidence && evidence.value !== last.vitality)
-        throw Error(
+        throw new Refusal(
           loc`Review vitality that disagrees with its original roll or correction before removing this level.`
         );
       const record = held

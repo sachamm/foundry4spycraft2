@@ -20,7 +20,7 @@ const write = (actor, id, ledger) => actor.update({ [`flags.spycraft2.attackDama
 
 async function change(lease, work) {
   const data = leases.get(lease);
-  if (!data) throw Error(loc`Use the original damage roll's reserved hit.`);
+  if (!data) throw new Refusal(loc`Use the original damage roll's reserved hit.`);
   return queueResources([data.actor], async () => {
     const source = await fromUuid(data.sourceUuid);
     const basis = attackDamageBasis(flags(source), { actorUuid: data.actor.uuid, weaponUuid: data.weaponUuid });
@@ -35,7 +35,7 @@ export function acquireDamageHit(ctx) {
   if (ctx.checkKind !== "damage" || !ctx.options.sourceAttack?.uuid || ctx.options.damageHitLease) return null;
   return async next => {
     const source = await fromUuid(ctx.options.sourceAttack.uuid);
-    if (!source) throw Error(loc`The source attack is missing. Ask the GC to review its damage history.`);
+    if (!source) throw new Refusal(loc`The source attack is missing. Ask the GC to review its damage history.`);
     const lease = {},
       actor = ctx.actor;
     let proof;
@@ -48,11 +48,13 @@ export function acquireDamageHit(ctx) {
             loc`The GC is reopening this attack's NPC Defense decision. Roll damage once it is final again.`
           );
         if (check.coverInterception?.state === "complete")
-          throw Error(loc`Use the original reviewed cover-damage cards. No new hit damage is available.`);
+          throw new Refusal(loc`Use the original reviewed cover-damage cards. No new hit damage is available.`);
         const basis = attackDamageBasis(check, { actorUuid: actor.uuid, weaponUuid: ctx.weaponUuid });
         let ledger = book(actor)[source.id];
         if (!ledger && check.damageHitsVersion !== 1)
-          throw Error(loc`The GC must review this older attack's already rolled hits before more damage is rolled.`);
+          throw new Refusal(
+            loc`The GC must review this older attack's already rolled hits before more damage is rolled.`
+          );
         ledger = reserveDamageHit(ledger ?? newDamageHitLedger(basis), basis, foundry.utils.randomID());
         const row = ledger.slots.at(-1);
         proof = {
@@ -122,13 +124,13 @@ export async function validateDamageHit(ctx) {
     data.weaponUuid !== ctx.weaponUuid ||
     JSON.stringify(data.proof) !== JSON.stringify(ctx.options.sourceAttack)
   )
-    throw Error(loc`Use the original damage roll's reserved hit.`);
+    throw new Refusal(loc`Use the original damage roll's reserved hit.`);
   await change(lease, (row, claim) => {
     if (ctx.phase === "before") {
-      if (row.state !== "reserved") throw Error(loc`This hit already started its damage roll.`);
+      if (row.state !== "reserved") throw new Refusal(loc`This hit already started its damage roll.`);
       row.state = "started";
       claim.started = true;
-    } else if (row.state !== "started") throw Error(loc`Review this hit's interrupted damage roll.`);
+    } else if (row.state !== "started") throw new Refusal(loc`Review this hit's interrupted damage roll.`);
   });
 }
 
@@ -140,19 +142,21 @@ export function damageHitCount(actor, attack) {
 export function assertDamageNotStarted(actor, message, { allowCover = false } = {}) {
   const check = flags(message);
   if (check?.coverAwaiting && !allowCover)
-    throw Error(loc`The original attack is fixed for cover review. Activate any critical before rolling its damage.`);
+    throw new Refusal(
+      loc`The original attack is fixed for cover review. Activate any critical before rolling its damage.`
+    );
   if (
     (check?.checkKind === "attack" && damageHitCount(actor, message) > 0) ||
     check?.damageApplicationStarted ||
     check?.coverDamageFrozen
   )
-    throw Error(
+    throw new Refusal(
       loc`Damage already started. Review its original hit and application cards before changing this result.`
     );
 }
 
 export async function reviewDamageHits(actor, source, { legacyUsed, consumeClaimId, restoreClaimId } = {}) {
-  if (!game.user?.isGM || !actor?.isOwner) throw Error(loc`Only the GC reviews an attack's damage history.`);
+  if (!game.user?.isGM || !actor?.isOwner) throw new Refusal(loc`Only the GC reviews an attack's damage history.`);
   return queueResources(
     [actor],
     async () => {
@@ -160,21 +164,22 @@ export async function reviewDamageHits(actor, source, { legacyUsed, consumeClaim
       const basis = attackDamageBasis(check, { actorUuid: actor.uuid, weaponUuid: check.weaponUuid });
       let ledger = structuredClone(book(actor)[source.id]);
       if (!ledger) {
-        if (!Number.isSafeInteger(legacyUsed)) throw Error(loc`Enter the reviewed number of already rolled hits.`);
+        if (!Number.isSafeInteger(legacyUsed))
+          throw new Refusal(loc`Enter the reviewed number of already rolled hits.`);
         ledger = newDamageHitLedger(basis, { legacyUsed });
         await write(actor, source.id, ledger);
         return ledger;
       }
       const claimId = consumeClaimId ?? restoreClaimId;
       const saved = ledger.slots.find(r => r.claimId === claimId);
-      if (!saved) throw Error(loc`Choose the original reserved hit to review.`);
+      if (!saved) throw new Refusal(loc`Choose the original reserved hit to review.`);
       const row = damageHitClaim(ledger, basis, { claimId, hitIndex: saved.index });
       if (consumeClaimId) row.state = "consumed";
       else {
         const existing = posted(actor, claimId);
         if (existing) return existing;
         if (!row.actualCheck || !row.actualRolls?.length)
-          throw Error(loc`This hit has no saved result. Review and consume it without rolling again.`);
+          throw new Refusal(loc`This hit has no saved result. Review and consume it without rolling again.`);
         const message = await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
           content: String(row.actualCheck.effectiveTotal),
@@ -201,7 +206,7 @@ export async function rememberDamageBoost(actor, message, check) {
   const ledger = structuredClone(book(actor)[source?.id]);
   const row = ledger?.slots?.find(r => r.claimId === check.sourceAttack.claimId);
   if (!row || !row.actualCheck || row.index !== check.sourceAttack.hitIndex)
-    throw Error(loc`Review the original damage hit before boosting its saved result.`);
+    throw new Refusal(loc`Review the original damage hit before boosting its saved result.`);
   row.actualCheck = structuredClone(check);
   row.actualRolls = [...message.rolls].map(r => r.toJSON());
   await write(actor, source.id, ledger);
@@ -213,7 +218,7 @@ export async function markDamageApplicationStart(message, value) {
     return true;
   }
   const actor = await fromUuid(flags(message)?.actorUuid);
-  if (!actor?.isOwner) throw Error(loc`The damage roll's owner or GC must record its application.`);
+  if (!actor?.isOwner) throw new Refusal(loc`The damage roll's owner or GC must record its application.`);
   return queueResources(
     [actor],
     async () => {

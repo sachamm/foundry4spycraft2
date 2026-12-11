@@ -1,3 +1,4 @@
+import { Refusal } from "./error-notices.mjs";
 import { isLeadGM } from "./writers.mjs";
 import { loc } from "./i18n.mjs";
 import { systemDialog } from "./apps/dialog-theme.mjs";
@@ -37,10 +38,10 @@ async function importMissingTables() {
     const missing = GC_TABLE_CATALOG.filter(entry => !installed.has(entry.key));
     if (!missing.length) return { created: 0 };
     const pack = game.packs.get(PACK);
-    if (!pack || pack.documentName !== "RollTable") throw Error(loc`GC Tables compendium is unavailable.`);
+    if (!pack || pack.documentName !== "RollTable") throw new Error(loc`GC Tables compendium is unavailable.`);
     const documents = await pack.getDocuments();
     for (const entry of missing)
-      if (!documents.some(doc => doc.id === entry.id)) throw Error(loc`GC Tables compendium is incomplete.`);
+      if (!documents.some(doc => doc.id === entry.id)) throw new Error(loc`GC Tables compendium is incomplete.`);
     let folder,
       created = 0;
     for (const entry of missing) {
@@ -108,7 +109,7 @@ export function inputRollTableClass(Base) {
         damage > Number.MAX_SAFE_INTEGER - 20 ||
         ![10, 20].includes(die)
       )
-        throw Error(loc`Enter nonnegative whole damage and choose the injury die.`);
+        throw new Refusal(loc`Enter nonnegative whole damage and choose the injury die.`);
       return super.roll({ ...options, roll: new Roll(`1d${die} + @damage`, { damage }) });
     }
   };

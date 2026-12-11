@@ -18,7 +18,7 @@ import { canApprove, approvalHistory } from "../approvals.mjs";
 import { abilityCounterRows, refreshCounterDay, useCounterContext } from "./ability-counter-rows.mjs";
 import { configureAbilityCounter, resetCustomAbilityPeriod } from "../apps/ability-counters.mjs";
 import { editPortrait } from "../apps/portrait-picker.mjs";
-import { refuse, refuseStep } from "../error-notices.mjs";
+import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
 import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./sheet-placement.mjs";
 import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
@@ -2926,7 +2926,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     const careerPlan = this._pendingCareerForm;
     this._pendingCareerForm = null;
     if (Object.hasOwn(submitData, "system.progression") && !careerPlan)
-      throw new Error(loc`Use the career form controls to edit progression.`);
+      throw new Refusal(loc`Use the career form controls to edit progression.`);
     // Submit data arrives nested (system.progression), not as a flat key; clear both shapes, so an unedited career
     // never writes back the copy captured when the form was drawn.
     if (careerPlan && !careerPlan.edits.length) {
@@ -2975,7 +2975,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     }
     const save = async () => {
       if (careerPlan?.edits.length) {
-        if (this.actor.isOwner !== true) throw new Error(loc`You must own the character before editing its career.`);
+        if (this.actor.isOwner !== true) throw new Refusal(loc`You must own the character before editing its career.`);
         mergeCareerForm(this.actor.system.progression, careerPlan);
       }
       if (itemUpdates.length) await this.actor.updateEmbeddedDocuments("Item", itemUpdates);
