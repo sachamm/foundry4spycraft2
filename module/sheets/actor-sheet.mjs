@@ -225,7 +225,7 @@ import {
   npcIsSpecial,
   dispositionRows
 } from "../apps/gc/npc-play.mjs";
-import { endTurnState, outsideFightLine } from "../apps/fight-presence.mjs";
+import { endTurnState, outsideFightLine, primaryAttackId } from "../apps/fight-presence.mjs";
 import { costsAction, halfActionsLeft, readyCombatant, delayCombatant, delayUnavailable } from "../apps/gc/combat.mjs";
 import { actorUnableToAct } from "../rules/condition-context.mjs";
 import { manageSceneDisposition } from "../apps/scene-disposition.mjs";
@@ -2574,6 +2574,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       actionsLeft: context.roundActionsLeft
     });
     context.endTurnPrimary = endTurnPrimary;
+    // One main button on the tab: End turn once the turn is used up, else the ready weapon's attack (UX1-10).
+    const leading = primaryAttackId(context.weapons, { endTurnPrimary });
+    for (const row of context.weapons ?? []) row.secondaryAttack = row.item?.id !== leading;
     if (actionsOpen) {
       const unused =
         context.roundActionsLeft === 1

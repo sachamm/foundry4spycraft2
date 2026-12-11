@@ -134,6 +134,47 @@ test("skill filters retain the Pts column and wide editing stays within its scro
   expect(await page.locator(".skills-table-wrap").evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
 });
 
+test("in Play the skill pin keeps its own column, so skill rows stay one line at 640px (XP3-05)", async ({ page }) => {
+  const names = ["Sleight of Hand", "Electronics", "Investigation", "Sense Motive", "Bureaucracy", "Notice"];
+  const context = {
+    editMode: false,
+    system: { classSkillPicks: {} },
+    skills: names.map((name, index) => ({
+      name,
+      key: `skill${index}`,
+      // Untrained skills carry the pin that adds them to Play.
+      ranks: 0,
+      maxRanks: 4,
+      abilityLabel: "WIS",
+      focus: index % 2 === 0,
+      totals: [{ total: 9, rollLabel: `Roll ${name}` }],
+      threatLabel: "20",
+      capLabel: "None"
+    }))
+  };
+  const html = createEnvironment().render("systems/spycraft2/templates/actor/agent-skills.hbs", context, {
+    root: context
+  });
+  await page.setViewportSize({ width: 640, height: 600 });
+  await page.setContent(
+    `<style>${css}</style><div class="spycraft2 application sheet agent play-mode" style="width:440px">${html}</div>`
+  );
+  const rows = await page.locator("tbody tr").evaluateAll(list =>
+    list.map(row => {
+      const name = row.querySelector('th button[data-action="rollSkill"]').getBoundingClientRect(),
+        pin = row.querySelector(".sc2-pin-skill").getBoundingClientRect();
+      return { name, pin, height: row.getBoundingClientRect().height };
+    })
+  );
+  for (const { name, pin, height } of rows) {
+    // The pin sits beside the name, never under it, and the row keeps one line's height.
+    expect(pin.top).toBeLessThan(name.bottom);
+    expect(pin.left).toBeGreaterThanOrEqual(name.right - 1);
+    // One line: the pin no longer adds its own height to the row (37px when it sat in the text flow).
+    expect(height).toBeLessThan(36);
+  }
+});
+
 test("Next setup keeps its height for long choices and exposes the full clipped label", async ({ page }) => {
   await page.setContent(
     `<style>${css}</style><div class="spycraft2 sheet agent"><div class="sc2-next-setup" style="width:240px"><span>Next setup step</span><button>Fix Dexterity</button></div></div>`

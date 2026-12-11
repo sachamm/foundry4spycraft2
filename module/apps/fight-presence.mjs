@@ -39,3 +39,15 @@ export function endTurnState({ canEndTurn, ownTurn, readyNow, turnUnable, action
   const actionsOpen = Boolean(ownTurn && !readyNow && !turnUnable && actionsLeft > 0);
   return { actionsOpen, endTurnPrimary: Boolean(canEndTurn) && !actionsOpen };
 }
+
+/**
+ * The weapon whose attack is the Play tab's one main button (UX1-10): the first ready weapon in the list (equipped,
+ * carried, its attack not refused), unless End turn is the main step. Its id, or "" when no attack leads.
+ */
+export function primaryAttackId(rows, { endTurnPrimary = false } = {}) {
+  if (endTurnPrimary) return "";
+  const row = (rows ?? []).find(
+    row => row.item?.system?.equipped === true && row.item.system.carried !== false && !row.attackUnavailable
+  );
+  return row?.item?.id ?? "";
+}
