@@ -448,3 +448,193 @@ test("a roller marks a result done without closing it; only the GC narrates and 
     game.user = priorUser;
   }
 });
+
+test("a player's spend on their own secret roll is made by the GC's client, after any error decision", async () => {
+  const { applySecretBoosts } = await import("../module/apps/secret-boosts.mjs");
+  const actor = new SpycraftActor(),
+    msg = message();
+  actor.type = "agent";
+  actor.testUserPermission = user => user.id === "player" || user.isGM;
+  msg.blind = true;
+  msg.isAuthor = true;
+  msg.id = "secret";
+  msg.author = { id: "player" };
+  // Writes go by dotted path, as Foundry applies them, including a key taken away.
+  msg.update = async function (data) {
+    for (const [path, value] of Object.entries(data)) {
+      if (path === "flavor") this.flavor = value;
+      else if (path === "flags.spycraft2") this.flags.spycraft2 = value;
+      else {
+        const keys = path.replace("flags.spycraft2.", "").split(".");
+        let at = this.flags.spycraft2;
+        for (const key of keys.slice(0, -1)) at = at[key] ??= {};
+        const last = keys.at(-1);
+        if (last.startsWith("-=")) delete at[last.slice(2)];
+        else at[last] = value;
+      }
+    }
+  };
+  globalThis.fromUuidSync = () => actor;
+  const whispers = [];
+  globalThis.ChatMessage.create = async data => whispers.push(data);
+  const priorUser = game.user,
+    priorUsers = game.users;
+  const player = { id: "player", isGM: false },
+    gc = { id: "gc", isGM: true };
+  try {
+    // The player's press only leaves a request: nothing is spent or rolled on their side.
+    game.user = player;
+    const asked = await actor.boostCheck(msg, { count: 1 });
+    assert.ok(asked.requested);
+    assert.equal(actor.system.actionDice.value, 5);
+    assert.equal(msg.flags.spycraft2.boostTotal ?? 0, 0);
+    // The done mark works on a secret card too.
+    assert.equal(await actor.markCheckHappy(msg), true);
+    // The lead GC's client makes it.
+    game.user = gc;
+    game.users = { activeGM: gc, get: id => ({ player, gc, stranger: { id: "stranger", isGM: false } })[id] };
+    assert.equal(await applySecretBoosts(msg), 1);
+    assert.equal(actor.system.actionDice.value, 4);
+    assert.equal(msg.flags.spycraft2.boostTotal, 5);
+    assert.deepEqual(msg.flags.spycraft2.secretBoostRequests, {});
+
+    // An error decision still comes first (p.62): the player's press looks the same, and the spend waits.
+    const erred = message({ naturalDie: 1, error: 1, boostSpent: 0, rawTotal: 5, effectiveTotal: 5 });
+    Object.assign(erred, { blind: true, isAuthor: true, id: "erred", author: { id: "player" }, update: msg.update });
+    game.user = player;
+    assert.ok((await actor.boostCheck(erred, { count: 1 })).requested);
+    game.user = gc;
+    assert.equal(await applySecretBoosts(erred), 0);
+    assert.equal(actor.system.actionDice.value, 4);
+    // Once the opponents decline, it is made.
+    erred.flags.spycraft2.errorActivationDeclined = true;
+    assert.equal(await applySecretBoosts(erred), 1);
+    assert.equal(actor.system.actionDice.value, 3);
+
+    // A card narrated before the spend could be made takes nothing, and the roller is told so.
+    const closed = message();
+    Object.assign(closed, { blind: true, isAuthor: true, id: "closed", author: { id: "player" }, update: msg.update });
+    game.user = player;
+    assert.ok((await actor.boostCheck(closed, { count: 1 })).requested);
+    closed.flags.spycraft2.resolved = true;
+    game.user = gc;
+    assert.equal(await applySecretBoosts(closed), 0);
+    assert.equal(actor.system.actionDice.value, 3);
+    assert.deepEqual(closed.flags.spycraft2.secretBoostRequests, {});
+    assert.deepEqual(whispers.at(-1).whisper, ["player"]);
+    assert.doesNotMatch(whispers.at(-1).content, /error|miss|total/i);
+
+    // The roller's dialog is built from the card as they may see it: a critical failure the GC has activated does
+    // not change what it offers.
+    {
+      const { registerActorPrompts } = await import("../module/documents/actor/prompts.mjs");
+      const seen = [];
+      globalThis.foundry ??= { utils: { escapeHTML: text => text } };
+      registerActorPrompts({
+        "outcomes.boostCheck": (_actor, args) => {
+          seen.push(args);
+          return null;
+        }
+      });
+      game.user = player;
+      const failed = message({ criticalFailure: true, successConfirmed: false });
+      Object.assign(failed, { blind: true, isAuthor: true, id: "failed", author: { id: "player" } });
+      await actor.boostCheck(failed);
+      const plain = message();
+      Object.assign(plain, { blind: true, isAuthor: true, id: "plain", author: { id: "player" } });
+      await actor.boostCheck(plain);
+      assert.equal(seen[0].check.criticalFailure, false);
+      assert.equal(seen[0].check.successConfirmed, null);
+      assert.deepEqual(seen[0].pools, seen[1].pools);
+      game.user = gc;
+    }
+    // A request is run with the GC's authority, so one written by hand is checked: a secret card, its own roller
+    // (owning the character), and only the dialog's own choices.
+    game.user = gc;
+    const before = actor.system.actionDice.value;
+    const { shakenRules } = await import("../module/rules/shaken.mjs");
+    const shaken = JSON.stringify(shakenRules(actor.actionDiceFundingSystem));
+    const crafted = (patch, request) => {
+      const card = message();
+      Object.assign(card, { blind: true, id: "crafted", author: { id: "player" }, update: msg.update }, patch);
+      card.flags.spycraft2.secretBoostRequests = {
+        r: { input: { count: 1 }, userId: "player", at: 1, shaken, ...request }
+      };
+      return card;
+    };
+    for (const card of [
+      crafted({ blind: false }),
+      crafted({}, { userId: "stranger" }),
+      crafted({ author: { id: "stranger" } }, { userId: "stranger" }),
+      // A pool is looked up on the card's own character only: one it does not have funds nothing.
+      crafted({}, { input: { count: 1, bonusPoolId: "teammates-pool" } }),
+      crafted({}, { input: { count: 1, surchargeBonusPoolId: "teammates-pool" } }),
+      crafted({}, { input: { count: 1, "surchargePart__pool_teammates-pool": 1 } }),
+      // A Shaken surcharge other than the one the roller saw is never paid silently.
+      crafted({}, { shaken: JSON.stringify({ ...JSON.parse(shaken), surcharge: 1 }) }),
+      crafted({}, { shaken: undefined })
+    ]) {
+      assert.equal(await applySecretBoosts(card), 0);
+      assert.deepEqual(card.flags.spycraft2.secretBoostRequests, {});
+    }
+    assert.equal(actor.system.actionDice.value, before);
+    const { secretBoostInput } = await import("../module/rules/narration.mjs");
+    assert.deepEqual(secretBoostInput({ count: "2", bonusPoolId: "p", errorDeclined: true, donorUuid: "Actor.x" }), {
+      count: 2,
+      bonusPoolId: "p"
+    });
+    // A player's boost on a miss settled against a hidden Defense is over (p.61), and so is a secret one.
+    const missed = crafted({});
+    Object.assign(missed.flags.spycraft2, {
+      checkKind: "attack",
+      attackResolution: { defenseHidden: true, hit: false }
+    });
+    assert.equal(await applySecretBoosts(missed), 0);
+    assert.equal(actor.system.actionDice.value, before);
+    assert.deepEqual(whispers.at(-1).whisper, ["player"]);
+
+    // Several requests are made once each, even though each one taken off the card fires the update hooks again.
+    const queued = crafted({});
+    queued.flags.spycraft2.secretBoostRequests = {
+      a: { input: { count: 1 }, userId: "player", at: 1, shaken },
+      b: { input: { count: 1 }, userId: "player", at: 2, shaken }
+    };
+    const plain = queued.update;
+    queued.update = async function (data) {
+      await plain.call(this, data);
+      void applySecretBoosts(this);
+    };
+    const start = actor.system.actionDice.value;
+    await applySecretBoosts(queued);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await applySecretBoosts(queued);
+    assert.equal(actor.system.actionDice.value, start - 2);
+    assert.deepEqual(queued.flags.spycraft2.secretBoostRequests, {});
+
+    // A spend that breaks part way may already have paid: the roller is not told that nothing was spent.
+    const broken = crafted({});
+    const boostCheck = actor.boostCheck;
+    actor.boostCheck = async () => {
+      throw new Error("later write failed");
+    };
+    try {
+      assert.equal(await applySecretBoosts(broken), 0);
+    } finally {
+      actor.boostCheck = boostCheck;
+    }
+    assert.deepEqual(whispers.at(-1).whisper, ["player"]);
+    assert.doesNotMatch(whispers.at(-1).content, /No action dice were spent/);
+
+    // Only the lead GC's client makes spends.
+    game.user = player;
+    const other = message();
+    Object.assign(other, { blind: true, isAuthor: true, id: "other", author: { id: "player" }, update: msg.update });
+    await actor.boostCheck(other, { count: 1 });
+    assert.equal(await applySecretBoosts(other), 0);
+    assert.equal(Object.keys(other.flags.spycraft2.secretBoostRequests).length, 1);
+  } finally {
+    game.user = priorUser;
+    game.users = priorUsers;
+    delete globalThis.ChatMessage.create;
+  }
+});

@@ -17,11 +17,17 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { automaticSkillSuccessSources, cunningPlanCheck, manualAdjustmentSource } from "../rules/class-checks.mjs";
 import { rerollEligibility } from "../rules/limited-uses.mjs";
 import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
-import { markedHappy, narratedCard, reopenBlocked } from "../rules/narration.mjs";
+import {
+  markedHappy,
+  narratedCard,
+  reopenBlocked,
+  SECRET_ROLL_CONTROLS,
+  secretBoostRequests
+} from "../rules/narration.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { criticalFundingReason } from "../rules/critical-effects.mjs";
-import { loc } from "../i18n.mjs";
+import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
 
@@ -250,6 +256,24 @@ const damageStarted = message =>
     m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
   ) || message?.flags?.spycraft2?.damageApplicationStarted === true;
 
+// A player's spend on their secret roll waits while the opponents may still activate its error (p.62). The GC, who
+// sees the roll, says they decline it here; the waiting spend is then made, with no other payment needed.
+core("secretErrorDeclineControl", 9129, ctx => {
+  const { message, check } = ctx;
+  if (!message?.blind || !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
+  if (check.resolved || check.superseded || !secretBoostRequests(check).length || !errorDecisionPending(check))
+    return null;
+  return [
+    {
+      label: loc`Decline the error`,
+      run: () => message.update({ "flags.spycraft2.errorActivationDeclined": true }),
+      placement: "card",
+      gcStep: true,
+      hint: loc`Opponents do not activate this error; the roller's waiting spend is made`
+    }
+  ];
+});
+
 core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
   if (actor.type === "agent" && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
@@ -308,6 +332,11 @@ core("criticalControl", 9130, ctx => {
 // Electrical and explosive damage cannot be boosted (p.338).
 const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
 // A player's boost of a miss settled against a hidden Defense is over (p.61); the GC may still correct the card.
+/** A player looking at their own secret roll: only its spend and done controls, and nothing that names its result. */
+const secretView = ({ message, user }) => !!message?.blind && !(user ?? globalThis.game?.user)?.isGM;
+// What a secret roll's roller may do is judged only on what they can see: the card is theirs and not yet narrated or
+// replaced. Nothing that follows from the hidden result (a hit, a miss, an error, a defense) may change it.
+const secretOpen = ctx => ownsResult(ctx) && !ctx.check.resolved && !ctx.check.superseded;
 const boostEnded = ({ check, user }) => hiddenMissSettled(check) && !(user ?? globalThis.game?.user)?.isGM;
 // An attack whose damage has started is fixed (its result can no longer change), so it offers no boost either.
 const attackDamageStarted = ({ actor, check, message }) =>
@@ -332,7 +361,8 @@ const spendsActionDice = ({ actor, check, user, message }) =>
 
 core("quickBoostControl", 9135, ctx => {
   const { message, check, actor } = ctx;
-  if (!open(ctx) || !spendsActionDice(ctx)) return null;
+  // A secret roll keeps to the dialog: a one-click button that came and went would hint at the hidden result.
+  if (!open(ctx) || !spendsActionDice(ctx) || secretView(ctx)) return null;
   const quick = quickBoost(actor, check);
   if (!quick) return null;
   return card(loc`Spend 1 action die (+${quick.rolls ?? 1}d${quick.die})`, () =>
@@ -342,6 +372,11 @@ core("quickBoostControl", 9135, ctx => {
 
 core("boostControl", 9140, ctx => {
   const { message, actor } = ctx;
+  // On a secret roll the spend is a request the GC's client makes: offered whatever the hidden result is.
+  if (secretView(ctx))
+    return secretOpen(ctx) && actor?.type === "agent" && ctx.check.actionDiceAllowed !== false
+      ? card(loc`Spend action dice…`, () => actor.boostCheck(message))
+      : null;
   if (open(ctx) && actor?.type === "agent" && boostEnded(ctx))
     return [{ label: loc`Spend action dice…`, placement: "card", disabled: hiddenMissBoostReason(), run: () => null }];
   if (!open(ctx) || !spendsActionDice(ctx)) return null;
@@ -433,7 +468,25 @@ const coverReviewOpen = check => {
   }
 };
 
+/** The roller's mark that this result can be narrated, or its undo. */
+function happyControl(ctx) {
+  const happy = markedHappy(ctx.check);
+  return [
+    {
+      label: happy ? loc`Not done yet` : loc`Done with this roll`,
+      labelKey: happy ? "SPYCRAFT.RollControl.notHappy" : "SPYCRAFT.RollControl.happy",
+      run: () => ctx.actor.markCheckHappy(ctx.message, !happy),
+      placement: "card",
+      emphasis: "quiet",
+      hint: happy
+        ? loc`Take back the mark: the GC sees this roll as still in play`
+        : loc`Tell the GC this result can be narrated; you can still spend action dice until they do`
+    }
+  ];
+}
+
 core("finishControl", 9180, ctx => {
+  if (secretView(ctx)) return secretOpen(ctx) && narratedCard(ctx.check) ? happyControl(ctx) : null;
   // A damage card waiting on the cover review is not closed from here: closing it would skip that step.
   if (
     !ownsResult(ctx) ||
@@ -444,21 +497,7 @@ core("finishControl", 9180, ctx => {
     coverReviewOpen(ctx.check)
   )
     return null;
-  if (narratedCard(ctx.check) && !ctx.user?.isGM) {
-    const happy = markedHappy(ctx.check);
-    return [
-      {
-        label: happy ? loc`Not done yet` : loc`Done with this roll`,
-        labelKey: happy ? "SPYCRAFT.RollControl.notHappy" : "SPYCRAFT.RollControl.happy",
-        run: () => ctx.actor.markCheckHappy(ctx.message, !happy),
-        placement: "card",
-        emphasis: "quiet",
-        hint: happy
-          ? loc`Take back the mark: the GC sees this roll as still in play`
-          : loc`Tell the GC this result can be narrated; you can still spend action dice until they do`
-      }
-    ];
-  }
+  if (narratedCard(ctx.check) && !ctx.user?.isGM) return happyControl(ctx);
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
   // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.
@@ -699,6 +738,14 @@ export function renderCheckControls(message, html) {
       note.textContent = loc`Secret check: the rules keep this result from you. It went to the GC, who tells you the outcome.`;
       (html.querySelector(".message-content") ?? html).append(note);
     }
+    // The roller can still spend action dice on it and say they are done (p.61), without seeing the result.
+    const actor = message.isAuthor ? fromUuidSync(check.actorUuid) : null;
+    const secret = actor?.isOwner
+      ? rollPipeline
+          .chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind })
+          .filter(control => SECRET_ROLL_CONTROLS.has(control.id))
+      : [];
+    if (secret.length) html.append(row(cardStepControls(secret, check)));
     return;
   }
   // Posted in another language: show this viewer the record's notes in their own.
@@ -711,6 +758,19 @@ export function renderCheckControls(message, html) {
   // The player whose agent is the target answers from the same card.
   const response = targetResponseControls({ message, check, user: game.user });
   renderCheckGuidance(message, check, html, game.user, { closedTarget: closedDamageTarget(check) });
+  // A player's spend on their secret roll that is still waiting (an error decision open, or no GC client yet).
+  const waiting = game.user.isGM ? secretBoostRequests(check) : [];
+  if (waiting.length && !html.querySelector(".sc2-secret-boost")) {
+    const note = document.createElement("p");
+    note.className = "spycraft2 sc2-secret-boost";
+    const dice = waiting.reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
+    note.textContent = countNoun(
+      dice,
+      loc`The roller asked to spend 1 action die on this secret roll. It is made once no error decision is open.`,
+      loc`The roller asked to spend ${dice} action dice on this secret roll. It is made once no error decision is open.`
+    );
+    (html.querySelector(".message-content") ?? html).append(note);
+  }
   const own = actor?.isOwner
     ? rollPipeline.chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind })
     : [];
