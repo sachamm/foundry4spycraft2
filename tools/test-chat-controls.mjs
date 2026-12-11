@@ -1479,7 +1479,7 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     });
     assert.deepEqual(await applySpendOrder(midway, roller, { dc: 12 }), { spent: 1, reason: "withdrawn" });
     assert.equal(midway.flags.spycraft2.spendOrderState.phase, "cancelled");
-    // Shaken II adds a die to every boost: an order for 3 then buys one boost, paid with 2 dice.
+    // Shaken II adds one die to the check's boosts, once: an order for 3 buys two boosts, the first paid with 2 dice.
     const shaken = message({ effectiveTotal: 5, spendUpTo: 3 });
     shaken.update = merging(shaken);
     let shakenBoosts = 0;
@@ -1497,8 +1497,30 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
         return { ok: true };
       }
     });
-    assert.deepEqual(await applySpendOrder(shaken, strained, { dc: 14 }), { spent: 2, reason: "used" });
-    assert.equal(shakenBoosts, 1);
+    assert.deepEqual(await applySpendOrder(shaken, strained, { dc: 14 }), { spent: 3, reason: "used" });
+    assert.equal(shakenBoosts, 2);
+    // A run cut short after one paid die left its progress on the card: once the claim lapses, only the rest is spent.
+    const cut = message({ effectiveTotal: 5, spendUpTo: 2 });
+    cut.update = merging(cut);
+    cut.flags.spycraft2.spendOrderState = { phase: "applying", token: "gone", dc: 20, spent: 1, at: 0 };
+    let cutBoosts = 0;
+    const plain = makeActor({
+      system: { classLevels: {}, activeFeatNames: [], resourceUses: {}, actionDice: { value: 5, die: 4 } },
+      async boostCheck(msg) {
+        cutBoosts++;
+        msg.flags.spycraft2.effectiveTotal += 1;
+        return { ok: true };
+      }
+    });
+    assert.deepEqual(await applySpendOrder(cut, plain, { dc: 12 }), { spent: 1, reason: "used" });
+    assert.equal(cutBoosts, 1);
+    assert.equal(cut.flags.spycraft2.spendOrderState.spent, 2);
+    // While a claim is live, a card marked done is still not ready for bulk narration.
+    const settled = { ...card.flags.spycraft2, checkMethod: "roll" };
+    settled.happy = happyMark(settled);
+    assert.equal(narrateReady(settled, actor), true);
+    const claimed = { phase: "applying", token: "t", at: Date.now() };
+    assert.equal(narrateReady({ ...settled, spendOrderState: claimed }, actor), false);
     // A first boost that is refused, or throws, leaves the order waiting for another try, with no claim left behind.
     const refusedCard = message({ effectiveTotal: 5, spendUpTo: 2 });
     refusedCard.update = merging(refusedCard);

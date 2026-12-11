@@ -9,6 +9,7 @@ import { errorDecisionOpen } from "../rules/narration.mjs";
 import { refuse } from "../error-notices.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
+import { paidBoostSurcharge } from "../rules/boost-payments.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 
@@ -50,20 +51,31 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
   if (errorDecisionOpen(message.flags.spycraft2)) return refuse(loc`Settle the opponents' error decision first.`);
   // One application at a time: a second press, here or on another GC's client, finds the order claimed.
   if (applying.has(message.id)) return refuse(loc`This spend order is already being applied.`);
+  // A claim that lapsed part way (the GC's client closed) left its progress behind: the order resumes from there.
+  const before = message.flags.spycraft2.spendOrderState;
+  const resumed = before?.phase === "applying" ? Math.max(0, Math.trunc(Number(before.spent)) || 0) : 0;
   const token = globalThis.foundry?.utils?.randomID?.() ?? `order-${Date.now()}-${Math.random()}`;
   applying.add(message.id);
   try {
     // Foundry merges an object written over an object, so the state is told apart by `phase`, which every write
     // sets: keys left over from an earlier phase mean nothing.
-    await message.update({ "flags.spycraft2.spendOrderState": { phase: "applying", token, dc, at: Date.now() } });
+    await message.update({
+      "flags.spycraft2.spendOrderState": { phase: "applying", token, dc, spent: resumed, at: Date.now() }
+    });
     const ours = () => {
       const state = message.flags.spycraft2.spendOrderState;
       return state?.phase === "applying" && state.token === token;
     };
     if (!ours()) return refuse(loc`This spend order is already being applied.`);
-    // Shaken (p.342) adds dice to every boost: those count toward the order too.
-    const cost = () => 1 + (shakenRules(actor.actionDiceFundingSystem ?? actor.system ?? {}).extraDice ?? 0);
-    let spent = 0,
+    // Shaken (p.342) adds dice to a check's boosts once: what is still owed counts toward the order too.
+    let surcharged = 0;
+    const owed = () =>
+      Math.max(
+        0,
+        (shakenRules(actor.actionDiceFundingSystem ?? actor.system ?? {}).extraDice ?? 0) -
+          Math.max(paidBoostSurcharge(actor, message), surcharged)
+      );
+    let spent = resumed,
       reason;
     for (;;) {
       const current = message.flags.spycraft2;
@@ -76,20 +88,29 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
         reason = "closed";
         break;
       }
-      const each = cost();
+      const extra = owed();
       const next = spendOrderStep({
         total: current.effectiveTotal,
         dc,
         spent: 0,
-        limit: Math.floor((limit - spent) / each),
+        limit: limit - spent - extra,
         die: actor.system?.actionDice?.die,
-        available: Math.floor((Number(actor.system?.actionDice?.value) || 0) / each)
+        available: (Number(actor.system?.actionDice?.value) || 0) - extra
       });
       if (next.step === "stop") {
         reason = next.reason;
         break;
       }
       // The same choices a pressed boost makes for this character (a Schemer's Calculating, the opening round).
+      // Progress is recorded before the dice are paid, so an interrupted run can never spend past the order.
+      const each = 1 + extra;
+      await message.update({
+        "flags.spycraft2.spendOrderState": { phase: "applying", token, spent: spent + each, at: Date.now() }
+      });
+      if (!ours()) {
+        reason = "withdrawn";
+        break;
+      }
       let result = null;
       try {
         result = await actor.boostCheck(message, { ...boostInput(), count: 1 });
@@ -102,7 +123,9 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
         break;
       }
       spent += each;
+      surcharged += extra;
     }
+    const fresh = spent - resumed;
     if (ours()) {
       // Nothing spent because of something the GC can clear: the order stays waiting for another try.
       if (!spent && (reason === "unknown" || reason === "refused"))
@@ -114,12 +137,12 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
     }
     ui.notifications?.info?.(
       countNoun(
-        spent,
+        fresh,
         loc`Spend order: 1 action die spent; ${REASONS[reason]()}.`,
-        loc`Spend order: ${spent} action dice spent; ${REASONS[reason]()}.`
+        loc`Spend order: ${fresh} action dice spent; ${REASONS[reason]()}.`
       )
     );
-    return { spent, reason };
+    return { spent: fresh, reason };
   } finally {
     applying.delete(message.id);
   }

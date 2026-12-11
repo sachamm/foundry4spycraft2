@@ -231,7 +231,7 @@ export function narrateReady(check, actor) {
     secretBoostRequests(check).length ||
     errorDecisionOpen(check) ||
     criticalAsked(check) ||
-    spendOrderOpen(check)
+    spendOrderWaiting(check)
   )
     return false;
   // A compulsory class bonus die still to spend holds the card; once the pool is spent out it no longer does.
