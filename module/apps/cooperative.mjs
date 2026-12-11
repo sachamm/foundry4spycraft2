@@ -1,7 +1,7 @@
 /** Cooperative skill checks in play: the roll dialog's section, what it records, and the leader's tally button. */
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { esc } from "../html.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
   helperBaseDC,
@@ -150,7 +150,7 @@ export function cooperativeInput(input = {}, { actor, key } = {}) {
     if (grapple) validateCooperative(cooperative, { check });
     return { cooperative };
   }
-  if (input.cooperativeRole !== "helper") throw new Error(loc`Choose leader or helper.`);
+  if (input.cooperativeRole !== "helper") throw new Refusal(loc`Choose leader or helper.`);
   const leader = input.cooperativeLeader ? globalThis.game.messages.get(input.cooperativeLeader) : null,
     leaderCheck = leader?.flags?.spycraft2;
   if (
@@ -160,11 +160,11 @@ export function cooperativeInput(input = {}, { actor, key } = {}) {
       leaderCheck.superseded ||
       leaderCheck.cooperative.result?.ruined)
   )
-    throw new Error(loc`The leader's check is no longer available.`);
+    throw new Refusal(loc`The leader's check is no longer available.`);
   if (leaderCheck && (leaderCheck.checkId !== input.check || leaderCheck.skillKey !== key))
-    throw new Error(loc`A helper makes the same named check as the leader.`);
+    throw new Refusal(loc`A helper makes the same named check as the leader.`);
   if (grapple && leaderCheck?.actorUuid === actor?.uuid)
-    throw Error(loc`A grapple leader cannot count as its own helper.`);
+    throw new Refusal(loc`A grapple leader cannot count as its own helper.`);
   const entered = Number(input.cooperativeDC);
   const dc = leaderCheck
     ? helperDC({ setDC: leaderCheck.cooperative.setDC, leaderResult: leaderCheck.effectiveTotal })

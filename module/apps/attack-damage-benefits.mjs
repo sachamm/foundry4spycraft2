@@ -65,7 +65,7 @@ function attackRoot(actor, attack, proof) {
       throw new Refusal(loc`Use the actually adopted original attack replacement chain.`);
     current = previous;
   }
-  throw new Refusal(loc`The original attack chain is missing or cyclic.`);
+  throw new Error(loc`The original attack chain is missing or cyclic.`);
 }
 /** Historical facts authorize bookkeeping, never a new roll or a substitute Item. */
 function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } = {}) {

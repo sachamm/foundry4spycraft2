@@ -28,7 +28,7 @@ async function commit(actor, patch, proof) {
   } catch (error) {
     if (!proof()) throw error;
   }
-  if (!proof()) throw new Refusal(loc`Review the vitality source before retrying.`);
+  if (!proof()) throw new Error(loc`Review the vitality source before retrying.`);
 }
 function restoreRoll(record) {
   const roll = Roll.fromJSON(JSON.stringify(record.rollData));

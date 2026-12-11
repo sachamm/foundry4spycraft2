@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import {
   directedDeclarationPlan,
   directedOutcomePlan,
@@ -19,7 +20,7 @@ import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
 
 const gm = () => {
-  if (!game.user?.isGM) throw Error(loc`The GC runs directed teaching checks.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC runs directed teaching checks.`);
 };
 const people = () => [...game.actors].filter(a => a.type === "agent" && a.isOwner);
 const benefits = actor => actor.flags?.spycraft2?.directedBenefits ?? {};
@@ -71,15 +72,15 @@ export async function startDirectedCheck(input = {}) {
     tutor = await fromUuid(choice.tutorUuid);
     input = { ...input, mode: choice.mode };
   }
-  if (!tutor?.isOwner || tutor.type !== "agent") throw Error(loc`Choose an owned agent as the tutor.`);
+  if (!tutor?.isOwner || tutor.type !== "agent") throw new Refusal(loc`Choose an owned agent as the tutor.`);
   if (input.mode === "review") return reviewDirectedBenefit(tutor, input);
   const lessonId = randomID(),
     prepare = values => {
       const [skillKey, checkId] = String(values.skillCheck).split(":"),
         skill = CONFIG.SPYCRAFT.skills[skillKey],
         check = skill?.checks.find(row => row.id === checkId);
-      if (!check) throw Error(loc`Choose a listed teaching check.`);
-      if (skill.focus && !values.focus?.trim()) throw Error(loc`Name the focus being taught.`);
+      if (!check) throw new Refusal(loc`Choose a listed teaching check.`);
+      if (skill.focus && !values.focus?.trim()) throw new Refusal(loc`Name the focus being taught.`);
       return directedDeclarationPlan(
         tutor.system,
         {
@@ -99,7 +100,7 @@ export async function startDirectedCheck(input = {}) {
         ? skill.checks.map(check => [`${key}:${check.id}`, `${skill.name} / ${check.name}`])
         : []
     );
-    if (!choices.length) throw Error(loc`This character has no skill with at least 4 ranks.`);
+    if (!choices.length) throw new Refusal(loc`This character has no skill with at least 4 ranks.`);
     input = await formDialog({
       title: loc`Prepare a directed check`,
       ok: loc`Choose roll options`,
@@ -137,13 +138,13 @@ async function saveEvent(source, event) {
     if (!same(source.flags?.spycraft2?.directedSettlement, event)) throw error;
   }
   if (!same(source.flags?.spycraft2?.directedSettlement, event))
-    throw Error(loc`Review the original teaching history before resuming.`);
+    throw new Refusal(loc`Review the original teaching history before resuming.`);
 }
 
 async function refreshMessage(source) {
   if (source.constructor.database?.get) {
     const fresh = await source.constructor.database.get(source.constructor, { query: { _id: source.id } });
-    if (fresh.length !== 1) throw Error(loc`The original teaching check is unavailable.`);
+    if (fresh.length !== 1) throw new Refusal(loc`The original teaching check is unavailable.`);
     source.updateSource(fresh[0].toObject());
   }
 }
@@ -152,11 +153,11 @@ export async function applyDirectedCheck(source, input = {}) {
   gm();
   const check = source.flags?.spycraft2,
     declaration = check?.directedTeaching;
-  if (!source.author?.isGM || !declaration) throw Error(loc`Use an original teaching check posted by a GC.`);
+  if (!source.author?.isGM || !declaration) throw new Refusal(loc`Use an original teaching check posted by a GC.`);
   // An error lets the GC pay action dice for a penalty instead (p.92); a plain failure gives nothing.
   const penalty = !check.successConfirmed && check.errorConfirmed === true;
   if (!check.resolved || check.superseded || (!check.successConfirmed && !penalty))
-    throw Error(loc`Resolve the original teaching check as a success first.`);
+    throw new Refusal(loc`Resolve the original teaching check as a success first.`);
   const prior = check.directedSettlement;
   if (prior?.state === "completed") return prior;
   const tutor = await fromUuid(declaration.tutorUuid);
@@ -195,11 +196,12 @@ export async function applyDirectedCheck(source, input = {}) {
   }
   const errorDice = penalty ? Number(prior?.errorDice ?? input.errorDice) : 0;
   if (penalty && (!Number.isSafeInteger(errorDice) || errorDice < 1))
-    throw Error(loc`Choose how many GC action dice to spend on the penalty.`);
+    throw new Refusal(loc`Choose how many GC action dice to spend on the penalty.`);
   const targetUuids = prior?.benefits.map(r => r.recipientUuid) ?? input.observers;
-  if (!Array.isArray(targetUuids) || !targetUuids.length) throw Error(loc`Choose at least one eligible observer.`);
+  if (!Array.isArray(targetUuids) || !targetUuids.length)
+    throw new Refusal(loc`Choose at least one eligible observer.`);
   const targets = await Promise.all(targetUuids.map(uuid => fromUuid(uuid)));
-  if (targets.some(a => !a?.isOwner || a.type !== "agent")) throw Error(loc`The GC must own each observer.`);
+  if (targets.some(a => !a?.isOwner || a.type !== "agent")) throw new Refusal(loc`The GC must own each observer.`);
   const basis = rollEvidence(check);
   const prepare = async current => {
     const granted = directedOutcomePlan(
@@ -238,7 +240,7 @@ export async function applyDirectedCheck(source, input = {}) {
             await refreshMessage(source);
             const current = source.flags.spycraft2;
             if (rollEvidence(current) !== basis || !same(current.directedTeaching, declaration))
-              throw Error(loc`The teaching result changed. Review its original card.`);
+              throw new Refusal(loc`The teaching result changed. Review its original card.`);
             if (current.directedSettlement)
               throw Object.assign(Error(loc`This penalty is already paid.`), { alreadyPaid });
             await prepare(current);
@@ -253,16 +255,17 @@ export async function applyDirectedCheck(source, input = {}) {
     await refreshMessage(source);
     const current = source.flags.spycraft2;
     if (rollEvidence(current) !== basis || !same(current.directedTeaching, declaration))
-      throw Error(loc`The teaching result changed. Review its original card.`);
+      throw new Refusal(loc`The teaching result changed. Review its original card.`);
     let event = current.directedSettlement;
     if (event?.state === "completed") return event;
     if (!event) event = await prepare(current);
-    if (event.basis !== basis) throw Error(loc`The teaching result changed after its benefits were prepared.`);
+    if (event.basis !== basis) throw new Refusal(loc`The teaching result changed after its benefits were prepared.`);
     for (const target of targets) {
       const record = event.benefits.find(r => r.recipientUuid === target.uuid),
         marker = marks(target)[event.id];
       if (marker) {
-        if (marker.sourceUuid !== source.uuid) throw Error(loc`This teaching identifier belongs to another source.`);
+        if (marker.sourceUuid !== source.uuid)
+          throw new Refusal(loc`This teaching identifier belongs to another source.`);
         continue;
       }
       const savedCard = event.cards.find(row => row.recipientUuid === target.uuid),
@@ -293,7 +296,7 @@ export async function applyDirectedCheck(source, input = {}) {
         );
       }
       if (!receipt.author?.isGM || !same(receipt.flags.spycraft2.directedGrant?.benefit, grant))
-        throw Error(loc`Review the observer's original teaching card.`);
+        throw new Refusal(loc`Review the observer's original teaching card.`);
       await withUndo([target], loc`Directed teaching: ${characterName(target)}`, async () => {
         try {
           await target.update({
@@ -304,7 +307,7 @@ export async function applyDirectedCheck(source, input = {}) {
           if (marks(target)[event.id]?.sourceUuid !== source.uuid) throw error;
         }
         if (!same(benefits(target)[event.id], grant))
-          throw Error(loc`Review whether this observer received the teaching benefit.`);
+          throw new Refusal(loc`Review whether this observer received the teaching benefit.`);
       });
     }
     event = { ...event, state: "completed" };
@@ -398,14 +401,14 @@ function validateGrant(actor, proof) {
   const record = benefits(actor)[proof.id],
     receipt = resolveMessage(record?.sourceUuid);
   if (!record || record.recipientUuid !== actor.uuid || !receipt?.author?.isGM)
-    throw Error(loc`Use an original teaching card issued to this character by a GC.`);
+    throw new Refusal(loc`Use an original teaching card issued to this character by a GC.`);
   const { usedBy, ...basis } = record,
     { attemptId, useTutorBonus, ...expected } = proof;
   if (record.kind === "replacement" && typeof useTutorBonus !== "boolean")
-    throw Error(loc`Choose the tutor's bonus or the ordinary teaching synergy.`);
+    throw new Refusal(loc`Choose the tutor's bonus or the ordinary teaching synergy.`);
   const original = receipt.flags?.spycraft2?.directedGrant?.benefit;
   if (!same(basis, expected) || !same({ ...basis, usedBy: null }, original))
-    throw Error(loc`The directed-check benefit or its original card changed.`);
+    throw new Refusal(loc`The directed-check benefit or its original card changed.`);
   return record;
 }
 
@@ -421,12 +424,12 @@ function originalReplacement(actor, proof, rerollOf) {
       !same(c.directedBenefit, proof) ||
       (source.uuid === rerollOf && (c.resolved || c.superseded))
     )
-      throw Error(loc`Replace only the original skill check that used this teaching benefit.`);
+      throw new Refusal(loc`Replace only the original skill check that used this teaching benefit.`);
     if (record.usedBy === source.uuid) return true;
     seen.add(source.uuid);
     source = resolveMessage(c.rerollOf);
   }
-  throw Error(loc`The replacement check does not own this spent teaching benefit.`);
+  throw new Refusal(loc`The replacement check does not own this spent teaching benefit.`);
 }
 
 export function validateDirectedRoll({ actor, options = {}, checkKind, skillKey, checkId, checkMethod }) {
@@ -447,7 +450,7 @@ export function validateDirectedRoll({ actor, options = {}, checkKind, skillKey,
       String(options.focus ?? "") !== teaching.focus ||
       options.rollMode !== "blindroll"
     )
-      throw Error(loc`The tutor, teaching task, focus or secret roll changed. Prepare the directed check again.`);
+      throw new Refusal(loc`The tutor, teaching task, focus or secret roll changed. Prepare the directed check again.`);
   }
   const proof = options.directedBenefit;
   if (!proof) return;
@@ -458,7 +461,7 @@ export function validateDirectedRoll({ actor, options = {}, checkKind, skillKey,
     checkId !== record.checkId ||
     String(options.focus ?? "") !== record.focus
   )
-    throw Error(loc`This teaching benefit belongs to a different skill check or focus.`);
+    throw new Refusal(loc`This teaching benefit belongs to a different skill check or focus.`);
   if (options.rerollOf && record.kind !== "penalty") {
     originalReplacement(actor, proof, options.rerollOf);
     return;
@@ -472,7 +475,7 @@ export function validateDirectedRoll({ actor, options = {}, checkKind, skillKey,
   if (record.kind !== "penalty") {
     const lease = leases.get(options.directedBenefitLease);
     if (lease?.actor !== actor || lease.attemptId !== proof.attemptId || record.usedBy !== proof.attemptId)
-      throw Error(loc`Reserve this teaching benefit through its original skill-check workflow.`);
+      throw new Refusal(loc`Reserve this teaching benefit through its original skill-check workflow.`);
   }
 }
 
@@ -504,7 +507,7 @@ export async function withDirectedBenefit(actor, proof, perform) {
   const settle = async receipt =>
     queueRuleState(actor, async () => {
       if (benefits(actor)[proof.id]?.usedBy !== proof.attemptId)
-        throw Error(loc`The reserved teaching benefit changed. The GC must review the original skill check.`);
+        throw new Refusal(loc`The reserved teaching benefit changed. The GC must review the original skill check.`);
       const usedBy = receipt?.uuid ?? null;
       try {
         await actor.update({ [`flags.spycraft2.directedBenefits.${proof.id}.usedBy`]: usedBy });
@@ -536,12 +539,12 @@ export async function withDirectedBenefit(actor, proof, perform) {
 
 export async function reviewDirectedBenefit(actor, input = {}) {
   gm();
-  if (!actor?.isOwner) throw Error(loc`The GC must own the observer.`);
+  if (!actor?.isOwner) throw new Refusal(loc`The GC must own the observer.`);
   const pending = Object.values(benefits(actor)).filter(
     r => typeof r.usedBy === "string" && !r.usedBy.startsWith("ChatMessage.")
   );
   if (!input.benefitId) {
-    if (!pending.length) throw Error(loc`No interrupted teaching benefit needs review for this character.`);
+    if (!pending.length) throw new Refusal(loc`No interrupted teaching benefit needs review for this character.`);
     input = await formDialog({
       title: loc`Review interrupted teaching check`,
       ok: loc`Review benefit`,
@@ -555,14 +558,15 @@ export async function reviewDirectedBenefit(actor, input = {}) {
     });
     if (!input) return null;
   }
-  if (input.confirmed !== true) throw Error(loc`Confirm the interrupted check is no longer running.`);
+  if (input.confirmed !== true) throw new Refusal(loc`Confirm the interrupted check is no longer running.`);
   const original = benefits(actor)[input.benefitId];
   if (!original?.usedBy || original.usedBy.startsWith("ChatMessage."))
-    throw Error(loc`This teaching benefit has no interrupted reservation.`);
+    throw new Refusal(loc`This teaching benefit has no interrupted reservation.`);
   return queueRuleState(actor, async () => {
     if (!same(benefits(actor)[input.benefitId], original))
-      throw Error(loc`The teaching benefit changed during review.`);
-    if (activeAttempts.has(actor.uuid + ":" + original.usedBy)) throw Error(loc`This skill check is still running.`);
+      throw new Refusal(loc`The teaching benefit changed during review.`);
+    if (activeAttempts.has(actor.uuid + ":" + original.usedBy))
+      throw new Refusal(loc`This skill check is still running.`);
     const { usedBy, ...basis } = original,
       proof = { ...basis, attemptId: usedBy, ...(original.kind === "replacement" ? { useTutorBonus: false } : {}) };
     validateGrant(actor, proof);

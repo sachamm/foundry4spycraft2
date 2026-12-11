@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
@@ -32,7 +33,7 @@ export const reviewCrossroadsSession = (actor, options = {}) => reviewCrossroads
 
 async function reviewCrossroads(actor, options, sessionMode) {
   if (actor?.type !== "agent" || !actor.isOwner || !game.user?.isGM)
-    throw Error(loc`The owning GC reviews Crossroads eligibility.`);
+    throw new Refusal(loc`The owning GC reviews Crossroads eligibility.`);
   const context = crossroadsXPContext(actor),
     period = sessionMode ? "session" : "mission",
     reviewsField = sessionMode ? "crossroadsSessionReviews" : "crossroadsMissionReviews",
@@ -86,7 +87,7 @@ async function reviewCrossroads(actor, options, sessionMode) {
   }
   return queueResources([actor], async () => {
     if (!actor.isOwner || !game.user?.isGM || !sameValues(before, fingerprint()))
-      throw Error(loc`The mission, held title or eligibility history changed during review.`);
+      throw new Refusal(loc`The mission, held title or eligibility history changed during review.`);
     const id = foundry.utils.randomID(),
       record = (sessionMode ? crossroadsSessionReviewPlan : crossroadsMissionXPReviewPlan)(crossroadsXPContext(actor), {
         ...input,
@@ -125,7 +126,7 @@ async function reviewCrossroads(actor, options, sessionMode) {
 
 export async function completeCrossroads(actor, options = {}) {
   if (actor?.type !== "agent" || !actor.isOwner || !game.user?.isGM)
-    throw Error(loc`The owning GC completes a Crossroads and awards its title.`);
+    throw new Refusal(loc`The owning GC completes a Crossroads and awards its title.`);
   if (
     crossroadsSessionPolicy(crossroadsXPContext(actor)).needsReview &&
     !(await reviewCrossroadsSession(actor, options.sessionReview ?? {}))
@@ -137,7 +138,7 @@ export async function completeCrossroads(actor, options = {}) {
   )
     return null;
   const choices = crossroadsAwardChoices(actor.system);
-  if (!choices.length) throw Error(loc`There is no unfinished typed Crossroads Subplot to complete.`);
+  if (!choices.length) throw new Refusal(loc`There is no unfinished typed Crossroads Subplot to complete.`);
   const fingerprint = () => {
     const s = crossroadsXPContext(actor);
     return structuredClone({
@@ -178,7 +179,7 @@ export async function completeCrossroads(actor, options = {}) {
   }
   return queueResources([actor], async () => {
     if (!actor.isOwner || !game.user?.isGM || !sameValues(before, fingerprint()))
-      throw Error(loc`The Crossroads, title, eligibility or campaign rules changed during completion.`);
+      throw new Refusal(loc`The Crossroads, title, eligibility or campaign rules changed during completion.`);
     const id = foundry.utils.randomID(),
       s = crossroadsXPContext(actor),
       plan = crossroadsAwardPlan(s, { ...input, id, reviewerId: game.user.id }),

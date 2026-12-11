@@ -153,7 +153,7 @@ export async function payMultipartActionDiceLocked(
     };
     try {
       await actor.update({ ["flags.spycraft2.actionDiePayments." + id]: spent });
-      if (!paymentRecordMatches(actor, spent)) throw new Refusal(loc`The final payment is missing from the log.`);
+      if (!paymentRecordMatches(actor, spent)) throw new Error(loc`The final payment is missing from the log.`);
     } catch (error) {
       if (!paymentRecordMatches(actor, spent))
         await markMultipartActionDieReview(actor, record, error, {
