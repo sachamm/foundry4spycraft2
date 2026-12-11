@@ -304,7 +304,6 @@ function coverRowNote(values, index) {
   return "";
 }
 
-/** Roll a declared contact's save against the frozen original damage, leaving penetration to the GC. */
 /** The outcome a cover save points the review to: a save that holds stops the shot, one that fails lets it through. */
 export const coverSaveOutcome = passed => (passed ? "held" : "penetrated");
 
@@ -334,6 +333,7 @@ export function coverReviewOwed(rows, directHits, values) {
   return owed.length ? { reason: owed.join(" "), field } : null;
 }
 
+/** Roll a declared contact's save against the frozen original damage, leaving penetration to the GC. */
 export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }, report = {}) {
   requireGC();
   if (!Number.isSafeInteger(bonus) || !Number.isSafeInteger(dc) || dc < 1)

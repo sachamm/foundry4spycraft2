@@ -3,8 +3,10 @@
  * functions on its own Handlebars, so a template that compiles there uses the helpers the sheets do.
  */
 
-// A missing value shows a dash rather than "NaN".
-export const signed = n => (!Number.isFinite(Number(n)) ? "—" : Number(n) >= 0 ? `+${Number(n)}` : `${Number(n)}`);
+// A missing value shows a dash rather than "NaN". A negative number takes a true minus sign (U+2212), as the style
+// guide asks (UX1-12); the text is for reading only, never parsed back into a formula.
+export const signed = n =>
+  !Number.isFinite(Number(n)) ? "—" : Number(n) >= 0 ? `+${Number(n)}` : `\u2212${Math.abs(Number(n))}`;
 
 /**
  * The lines of a breakdown tooltip. A row is `[label, value]`, shown with a sign ("DEX +2"); a third entry changes
