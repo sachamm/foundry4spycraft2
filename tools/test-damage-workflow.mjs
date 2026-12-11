@@ -4226,3 +4226,28 @@ test("the GC's one-press ruling settles a shot the cover stopped as a miss with 
     foundry.applications.api.DialogV2.input = before.input;
   }
 });
+
+test("the GC's damage request repeats cover the player set by hand (NG1-16)", async () => {
+  const { damageRequestNote } = await import("../module/apps/damage-application.mjs");
+  const before = globalThis.fromUuidSync;
+  const attack = {
+    flags: {
+      spycraft2: {
+        attackResolution: {
+          byHand: { cover: true, userName: "Player C", coverLabel: "None", mapCoverLabel: "Total" }
+        }
+      }
+    }
+  };
+  try {
+    globalThis.fromUuidSync = uuid => (uuid === "ChatMessage.atk" ? attack : null);
+    const note = damageRequestNote({ flags: { spycraft2: { sourceAttack: { uuid: "ChatMessage.atk" } } } });
+    assert.match(note, /Player C set the cover by hand/);
+    assert.match(note, /Cover chosen: None; map showed Total/);
+    assert.equal(damageRequestNote({ flags: { spycraft2: {} } }), "", "no attack card");
+    attack.flags.spycraft2.attackResolution = {};
+    assert.equal(damageRequestNote({ flags: { spycraft2: { sourceAttack: { uuid: "ChatMessage.atk" } } } }), "");
+  } finally {
+    globalThis.fromUuidSync = before;
+  }
+});

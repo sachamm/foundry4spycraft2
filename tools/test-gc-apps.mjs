@@ -4343,3 +4343,15 @@ test("the Console names an attack waiting on the target player's Defense as the 
     game.messages = previous;
   }
 });
+
+test("the Console's focus keeper skips disabled checklist copies and keeps the pressed copy's place (B-506)", async () => {
+  const { checklistCopy } = await import("../module/apps/gc/console.mjs");
+  const copy = (inList, disabled = false) => ({ disabled, closest: () => (inList ? {} : null) });
+  const plain = copy(false),
+    off = copy(true, true),
+    first = copy(true),
+    second = copy(true);
+  assert.equal(checklistCopy([plain, off, first, second], 3), second, "the pressed copy, still there");
+  assert.equal(checklistCopy([plain, off, first], 1), first, "a disabled copy is passed over");
+  assert.equal(checklistCopy([plain, off], 0), null, "no usable copy in the list");
+});
