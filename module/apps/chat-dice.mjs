@@ -130,6 +130,18 @@ async function sendRoll(edge = "") {
   writeFormula(view);
 }
 
+/**
+ * The Dice button tells what is shown: the row is open when chosen open or while a roll is being built. While dice
+ * are picked the button is off, since the row cannot fold away from under them.
+ */
+function syncFold(root) {
+  const more = root.querySelector(".sc2-chat-dice-more");
+  if (!more) return;
+  const building = root.classList.contains("sc2-chat-dice-building");
+  more.setAttribute("aria-expanded", String(building || root.classList.contains("sc2-chat-dice-open")));
+  more.disabled = building;
+}
+
 function refreshBar() {
   if (!bar) return;
   const value = bar.querySelector(".sc2-chat-dice-modifier output");
@@ -137,6 +149,7 @@ function refreshBar() {
   bar.querySelector("[data-step='-1']").disabled = state.modifier <= -MODIFIER_LIMIT;
   bar.querySelector("[data-step='1']").disabled = state.modifier >= MODIFIER_LIMIT;
   bar.classList.toggle("sc2-chat-dice-building", state.dice.size > 0);
+  syncFold(bar);
   const send = bar.querySelector(".sc2-chat-dice-send");
   send.disabled = !state.dice.size;
   send.dataset.tooltip = state.dice.size
@@ -221,7 +234,7 @@ function buildBar() {
   more.addEventListener("click", () => {
     const open = !root.classList.contains("sc2-chat-dice-open");
     root.classList.toggle("sc2-chat-dice-open", open);
-    more.setAttribute("aria-expanded", String(open));
+    syncFold(root);
     try {
       globalThis.localStorage?.setItem(DICE_OPEN_KEY, open ? "1" : "");
     } catch {
@@ -235,7 +248,7 @@ function buildBar() {
     remembered = false;
   }
   root.classList.toggle("sc2-chat-dice-open", remembered);
-  more.setAttribute("aria-expanded", String(remembered));
+  syncFold(root);
   top.append(quick, modifier, send, more);
   const dice = make("div", "sc2-chat-dice-dice");
   dice.id = "sc2-chat-dice-dice";

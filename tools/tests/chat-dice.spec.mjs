@@ -307,6 +307,13 @@ test("in a window under 800px high the dice row folds behind Dice (UX1-18)", asy
   expect(open.dice).toBeGreaterThanOrEqual(28);
   expect(open.expanded).toBe("true");
   expect(open.height - closed.height).toBeGreaterThanOrEqual(28);
+  // While a die is picked the row stays shown, says so, and cannot be folded from under it.
+  await page.click(".sc2-chat-dice-dice [data-faces='6']");
+  await page.click(".sc2-chat-dice-more", { force: true });
+  const building = await state();
+  expect(building.dice).toBeGreaterThanOrEqual(28);
+  expect(building.expanded).toBe("true");
+  expect(await page.evaluate(() => document.querySelector(".sc2-chat-dice-more").disabled)).toBe(true);
 });
 
 test("in a tall window the Dice button is not shown and the dice row stays", async ({ page }) => {
