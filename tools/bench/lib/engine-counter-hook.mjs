@@ -15,21 +15,23 @@ export function installEngineCounterHook() {
       if (url.endsWith("/module/rules/engine.mjs") && res.format === "module" && res.source) {
         const text = typeof res.source === "string" ? res.source : Buffer.from(res.source).toString("utf8");
         const needle = "export function computeAgent(sys, givenItems, cfg, options = {}) {";
-        const tailMatch = text.match(/return settlePrerequisites\(state\);\r?\n\}/);
-        if (text.includes(needle) && tailMatch) {
-          const eol = tailMatch[0].includes("\r\n") ? "\r\n" : "\n";
-          let patched = text
-            .replace(needle, `${needle} globalThis.__sc2TrackComputeAgent?.(options, "enter"); try {`)
+        const needleIdx = text.indexOf(needle);
+        const tailMatch =
+          needleIdx >= 0 ? text.slice(needleIdx).match(/return settlePrerequisites\(state\);\r?\n\}/) : null;
+        if (needleIdx < 0 || !tailMatch || text.indexOf(needle, needleIdx + 1) >= 0) {
+          throw new Error("Failed to instrument computeAgent() in module/rules/engine.mjs: signature or tail changed.");
+        }
+        const eol = tailMatch[0].includes("\r\n") ? "\r\n" : "\n";
+        const patched =
+          text.slice(0, needleIdx) +
+          `${needle} globalThis.__sc2TrackComputeAgent?.(options, "enter"); try {` +
+          text
+            .slice(needleIdx + needle.length)
             .replace(
               tailMatch[0],
               `return settlePrerequisites(state); } finally { globalThis.__sc2TrackComputeAgent?.(options, "exit"); }${eol}}`
             );
-          return {
-            ...res,
-            source: patched,
-            shortCircuit: true
-          };
-        }
+        return { ...res, source: patched, shortCircuit: true };
       }
       return res;
     }

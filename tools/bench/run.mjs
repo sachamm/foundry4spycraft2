@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Track A Headless Node Benchmark Orchestrator & Isolated Worker Runner. */
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import inspector from "node:inspector";
 import os from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -94,13 +94,23 @@ export function parseArgs(argv) {
     const eq = a.indexOf("=");
     const flag = eq >= 0 ? a.slice(0, eq) : a;
     const v = () => (eq >= 0 ? a.slice(eq + 1) : argv[++i]);
-    if (flag === "--suite" || flag === "--suites")
-      opts.suites = v()
+    if (flag === "--suite" || flag === "--suites") {
+      const list = v()
         .split(",")
         .map(s => s.trim())
         .filter(Boolean);
-    else if (flag === "--forks") opts.forks = Math.max(1, Number(v()));
-    else if (VAL_FLAGS[flag]) opts[VAL_FLAGS[flag]] = v();
+      const unknown = list.filter(s => !ALL_SUITES.includes(s));
+      if (unknown.length > 0)
+        throw new Error(`Unknown benchmark suite(s): ${unknown.join(", ")} (expected: ${ALL_SUITES.join(", ")})`);
+      if (list.length === 0) throw new Error("--suite requires at least one suite name.");
+      opts.suites = list;
+    } else if (flag === "--forks") {
+      const raw = v();
+      const n = Number(raw);
+      if (!Number.isInteger(n) || n < 1)
+        throw new Error(`Invalid --forks value '${raw}': expected a positive integer.`);
+      opts.forks = n;
+    } else if (VAL_FLAGS[flag]) opts[VAL_FLAGS[flag]] = v();
   }
   return opts;
 }
@@ -563,9 +573,8 @@ const buildCaseRecord = (
 });
 
 async function createTempFixtures(prefix) {
-  const tmpDir = join(os.tmpdir(), `${prefix}-${process.pid}`);
+  const tmpDir = mkdtempSync(join(os.tmpdir(), `${prefix}-`));
   const fixturesFile = join(tmpDir, "fixtures.json");
-  mkdirSync(tmpDir, { recursive: true });
   const { buildFixtureBundle, writeFixtureBundle } = await import("./fixtures.mjs");
   writeFixtureBundle(fixturesFile, buildFixtureBundle());
   return { fixturesFile, cleanup: () => rmSafe(tmpDir) };
@@ -660,11 +669,11 @@ async function runSingleSuiteReport(opts) {
 
 async function runCompareMode(opts) {
   const ref = opts.ref || "main";
-  const forks = Math.max(opts.forks ?? 5, opts.quick ? 1 : 5);
+  const forks = opts.forks ?? (opts.quick ? 1 : 5);
   const fx = await createTempFixtures("sc2-bench-cmp-fx");
-  const worktree = createCompareWorktree(REPO_ROOT, ref);
+  let worktree = null;
   const onSignal = () => {
-    worktree.cleanup();
+    worktree?.cleanup();
     fx.cleanup();
     process.exit(130);
   };
@@ -672,6 +681,7 @@ async function runCompareMode(opts) {
   process.on("SIGTERM", onSignal);
 
   try {
+    worktree = createCompareWorktree(REPO_ROOT, ref);
     for (const w of worktree.warnings) console.warn(`WARNING: ${w}`);
     const { foundryMode: headMode, catalog: headCatalog } = await discoverCasesForRun(opts, fx.fixturesFile);
     const { foundryMode: baseMode, catalog: baseCatalog } = await discoverCasesForRun(
@@ -747,7 +757,7 @@ async function runCompareMode(opts) {
   } finally {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
-    worktree.cleanup();
+    worktree?.cleanup();
     fx.cleanup();
   }
 }

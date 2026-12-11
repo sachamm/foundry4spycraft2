@@ -103,6 +103,31 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     });
 
     const [origGet, origSet] = [globalThis.game.settings.get, globalThis.game.settings.set];
+    const SNAP_KEYS = [
+      "gcActionDice",
+      "usagePeriods",
+      "mission",
+      "campaign",
+      "lockMode",
+      "usagePeriodReview",
+      "conflicts",
+      "sceneState"
+    ];
+    const readOpt = k => {
+      try {
+        return structuredClone(origGet("spycraft2", k));
+      } catch {
+        return undefined;
+      }
+    };
+    const initialSettings = Object.fromEntries(SNAP_KEYS.map(k => [k, readOpt(k)]));
+    const restoreSettings = async () => {
+      for (const [k, v] of Object.entries(initialSettings)) {
+        if (v !== undefined) await origSet("spycraft2", k, structuredClone(v));
+      }
+      worldSettingDocs.clear();
+      globalThis.game.time.worldTime = 0;
+    };
     globalThis.game.settings.get = (s, k, opts) => {
       const val = origGet(s, k);
       if (!opts?.document) return val;
@@ -249,6 +274,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     runtime = {
       queueResources,
       setupCascadeWorld,
+      restoreSettings,
       resetBag: () => (activeBag = makeCounterBag()),
       getBag: () => activeBag
     };
@@ -283,6 +309,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
 
   const prepareCascadeContext = async () => {
     const rt = await ensureSystemBooted();
+    await rt.restoreSettings();
     const worldState = rt.setupCascadeWorld();
     await drainMacroAndMicrotasks();
     rt.resetBag();

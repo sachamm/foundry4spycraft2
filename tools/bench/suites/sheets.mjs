@@ -120,6 +120,7 @@ export async function getSheetCases({ fixtures, targetRoot, shim }) {
       suite: "sheets-and-templates",
       regime: "cold",
       async: true,
+      meta: { timingScope: "context-and-handlebars-cold-compile" },
       async run() {
         const { l20, npc } = prepWorld();
         const agentCtx = await new SpycraftAgentSheet(l20)._prepareContext({});

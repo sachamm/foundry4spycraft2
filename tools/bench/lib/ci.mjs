@@ -123,10 +123,14 @@ export function evaluateCiGate(report, budgets, currentEnv = report.env ?? {}) {
       continue;
     }
 
-    if (budget.checksum && actual.checksum && actual.checksum !== budget.checksum) {
-      failures.push(`${id}: checksum mismatch (expected ${budget.checksum}, got ${actual.checksum}).`);
-    } else if (budget.checksum) {
-      checksPassed += 1;
+    if (budget.checksum) {
+      if (!actual.checksum) {
+        failures.push(`${id}: missing checksum (expected ${budget.checksum}).`);
+      } else if (actual.checksum !== budget.checksum) {
+        failures.push(`${id}: checksum mismatch (expected ${budget.checksum}, got ${actual.checksum}).`);
+      } else {
+        checksPassed += 1;
+      }
     }
 
     if (budget.counters) {

@@ -4,7 +4,6 @@ import { execFileSync } from "node:child_process";
 import {
   existsSync,
   lstatSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -128,35 +127,8 @@ export function createCompareWorktree(repoRoot, ref, { tmpBase = os.tmpdir() } =
   pruneStaleCompareWorktrees(repoRoot, { tmpBase });
   const worktreeDir = join(tmpBase, `${WORKTREE_PREFIX}${Date.now()}-${process.pid}`);
   const lockPath = `${worktreeDir}.lock`;
-  writeFileSync(
-    lockPath,
-    JSON.stringify({
-      pid: process.pid,
-      repoRoot: normPath(repoRoot),
-      gitCommonDir: gitCommonDir(repoRoot) ?? `${normPath(repoRoot)}/.git`,
-      createdAt: Date.now()
-    }),
-    "utf8"
-  );
-  mkdirSync(worktreeDir, { recursive: true });
-  rmSync(worktreeDir, { recursive: true, force: true });
-  execFileSync("git", ["worktree", "add", "--detach", worktreeDir, sha], { cwd: repoRoot, stdio: "pipe" });
-
-  const headNm = join(repoRoot, "node_modules");
   const tmpNm = join(worktreeDir, "node_modules");
-  const warnings = [];
   let linked = false;
-  if (existsSync(headNm) && !existsSync(tmpNm)) {
-    symlinkSync(headNm, tmpNm, process.platform === "win32" ? "junction" : "dir");
-    linked = true;
-  }
-  const hHash = sha256File(join(repoRoot, "package-lock.json"));
-  const rHash = sha256File(join(worktreeDir, "package-lock.json"));
-  if (hHash && rHash && hHash !== rHash) {
-    warnings.push(
-      `package-lock.json differs between HEAD (${hHash.slice(0, 8)}) and ${ref} (${rHash.slice(0, 8)}); junctioned HEAD node_modules may skew results.`
-    );
-  }
   let cleaned = false;
   const cleanup = () => {
     if (cleaned) return;
@@ -168,5 +140,36 @@ export function createCompareWorktree(repoRoot, ref, { tmpBase = os.tmpdir() } =
     ignoreErr(() => existsSync(worktreeDir) && rmSync(worktreeDir, { recursive: true, force: true }));
     ignoreErr(() => existsSync(lockPath) && rmSync(lockPath, { force: true }));
   };
-  return { sha, worktreeDir, warnings, cleanup };
+
+  try {
+    writeFileSync(
+      lockPath,
+      JSON.stringify({
+        pid: process.pid,
+        repoRoot: normPath(repoRoot),
+        gitCommonDir: gitCommonDir(repoRoot) ?? `${normPath(repoRoot)}/.git`,
+        createdAt: Date.now()
+      }),
+      "utf8"
+    );
+    execFileSync("git", ["worktree", "add", "--detach", worktreeDir, sha], { cwd: repoRoot, stdio: "pipe" });
+
+    const headNm = join(repoRoot, "node_modules");
+    if (existsSync(headNm) && !existsSync(tmpNm)) {
+      symlinkSync(headNm, tmpNm, process.platform === "win32" ? "junction" : "dir");
+      linked = true;
+    }
+    const warnings = [];
+    const hHash = sha256File(join(repoRoot, "package-lock.json"));
+    const rHash = sha256File(join(worktreeDir, "package-lock.json"));
+    if (hHash && rHash && hHash !== rHash) {
+      warnings.push(
+        `package-lock.json differs between HEAD (${hHash.slice(0, 8)}) and ${ref} (${rHash.slice(0, 8)}); junctioned HEAD node_modules may skew results.`
+      );
+    }
+    return { sha, worktreeDir, warnings, cleanup };
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
 }

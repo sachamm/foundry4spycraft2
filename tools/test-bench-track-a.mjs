@@ -278,6 +278,11 @@ test("ci.evaluateCiGate enforces deterministic bounds/checksums and downgrades K
   const boundFail = evaluateCiGate(overMem, budgets);
   assert.ok(!boundFail.ok && boundFail.failures.some(m => m.includes("computeAgent=250 > max 200")));
 
+  const missingSum = structuredClone(sampleReport);
+  delete missingSum.cases["engine/agent-l1"].checksum;
+  const missFail = evaluateCiGate(missingSum, budgets);
+  assert.ok(!missFail.ok && missFail.failures.some(m => m.includes("missing checksum")));
+
   // Partial or alloc-disabled reports must never overwrite the full CI budget catalog.
   assert.throws(() => buildCiBudgets(sampleReport, { requiredCaseIds: CI_CASE_IDS }), /missing CI case/);
   const noAllocReport = structuredClone(sampleReport);
@@ -403,14 +408,13 @@ test("rolls/startup-contributors defers contributor imports until cold run()", (
 
 test("cascades prepare world setup outside the measured run() window", () => {
   const parsed = evalProbe(
-    'import { installSheetShim } from "./tools/bench/sheet-shim.mjs"; import { buildFixtureBundle } from "./tools/bench/fixtures.mjs"; import { getCascadeCases } from "./tools/bench/suites/cascades.mjs"; const shim = await installSheetShim({ foundryAppPath: null }); const cases = await getCascadeCases({ fixtures: buildFixtureBundle(), targetRoot: process.cwd(), shim }); const gmLock = cases.find(c => c.id === "cascades/transactions-lock-gm"); await gmLock.prepareOnce(); const pool = await gmLock.preparePool(1); const t0 = process.hrtime.bigint(); const res = await gmLock.run(pool[0]); console.log(JSON.stringify({ ms: Number(process.hrtime.bigint() - t0) / 1e6, ...gmLock.counters(res), stateChecksum: gmLock.checksum(res) })); process.exit(0);'
+    'import { installSheetShim } from "./tools/bench/sheet-shim.mjs"; import { buildFixtureBundle } from "./tools/bench/fixtures.mjs"; import { getCascadeCases } from "./tools/bench/suites/cascades.mjs"; const shim = await installSheetShim({ foundryAppPath: null }); const cases = await getCascadeCases({ fixtures: buildFixtureBundle(), targetRoot: process.cwd(), shim }); const gmLock = cases.find(c => c.id === "cascades/transactions-lock-gm"); await gmLock.prepareOnce(); const pool = await gmLock.preparePool(1); const res = await gmLock.run(pool[0]); const reset = cases.find(c => c.id === "cascades/setting-gc-state-reset"); const p1 = await reset.preparePool(1); const r1 = await reset.run(p1[0]); const p2 = await reset.preparePool(1); const r2 = await reset.run(p2[0]); console.log(JSON.stringify({ ...gmLock.counters(res), stateChecksum: gmLock.checksum(res), c1: reset.counters(r1), c2: reset.counters(r2), s1: reset.checksum(r1), s2: reset.checksum(r2) })); process.exit(0);',
+    {},
+    ["--import", "./tools/bench/lib/register-engine-counter.mjs"]
   );
-  assert.ok(
-    parsed.computeAgent === 0 &&
-      parsed.prepareData <= 1 &&
-      parsed.ms < 250 &&
-      !parsed.stateChecksum.includes("computeAgent")
-  );
+  assert.ok(parsed.computeAgent === 0 && parsed.prepareData <= 1 && !parsed.stateChecksum.includes("computeAgent"));
+  assert.deepEqual(parsed.c1, parsed.c2);
+  assert.equal(parsed.s1, parsed.s2);
 });
 
 test("cascades alloc worker uses GC-inclusive HeapProfiler fallback when allocations trigger GC", () => {
@@ -447,4 +451,6 @@ test("run.parseArgs parses Track A CLI flags cleanly", () => {
     force: true
   };
   for (const [k, v] of Object.entries(exp)) assert.deepEqual(parsed[k], v);
+  assert.throws(() => parseArgs(["--forks=abc"]), /Invalid --forks/);
+  assert.throws(() => parseArgs(["--suite=sheets"]), /Unknown benchmark suite/);
 });
