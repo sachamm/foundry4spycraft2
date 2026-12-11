@@ -1,12 +1,11 @@
 /**
- * A player's spend on their own secret roll (p.61) is left on the card as a request; the lead GC's client makes it,
- * because only that client may see the result. It waits while an opponents' error decision is open (p.62), and a
- * card closed or replaced first takes nothing. Each request is taken off the card before it is made, so a redraw
- * while it runs never spends it twice.
+ * A player's spend on their own secret roll (p.61), or on a roll whose error the opponents are still deciding (p.62),
+ * is left on the card as a request; the lead GC's client makes it, because only that client may see a secret result.
+ * It waits while that decision is open, and a card closed or replaced first takes nothing. Each request is taken off
+ * the card before it is made, so a redraw while it runs never spends it twice.
  */
 import { isLeadGM } from "../writers.mjs";
-import { errorDecisionPending } from "../rules/outcomes.mjs";
-import { secretBoostInput, secretBoostRequests } from "../rules/narration.mjs";
+import { errorDecisionOpen, secretBoostInput, secretBoostRequests } from "../rules/narration.mjs";
 import { hiddenMissSettled } from "../rules/damage-application.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -59,7 +58,9 @@ async function drain(message, game) {
     const check = message?.flags?.spycraft2;
     const request = secretBoostRequests(check).find(entry => !tried.has(entry.id));
     if (!request) return made;
-    if (!check.resolved && !check.superseded && errorDecisionPending(check)) return made;
+    // Held, not dropped, while the GC still has a decision open on the roll: the opponents' error (p.62) or an NPC's
+    // defense. Each settles with a card update, which runs this again.
+    if (!check.resolved && !check.superseded && (errorDecisionOpen(check) || check.npcDefensePending)) return made;
     tried.add(request.id);
     const actor = globalThis.fromUuidSync?.(check.actorUuid),
       author = message.author?.id ?? message.user?.id ?? message.author ?? null;
@@ -69,15 +70,15 @@ async function drain(message, game) {
     } catch {
       return made;
     }
-    // The spend runs with the GC's authority: only the card's own roller, owning its character, on a secret card,
-    // with the dialog's own choices (pools are looked up on that character alone), and under the limits a player's
-    // own boost meets (a settled hidden miss, p.61). boostCheck itself refuses damage that has started and damage
+    // The spend runs with the GC's authority: only the card's own roller, owning their agent, with the dialog's own
+    // choices (pools are looked up on that character alone), and under the limits a player's own boost meets (a
+    // settled hidden miss, p.61). boostCheck itself refuses damage that has started and damage
     // no die may boost.
     const user = game.users?.get?.(request.userId),
       roller = !!request.userId && request.userId === author,
       mine =
-        message.blind === true &&
         roller &&
+        actor?.type === "agent" &&
         !!user &&
         actor?.testUserPermission?.(user, "OWNER") === true &&
         poolsOwnedBy(actor, request.input) &&

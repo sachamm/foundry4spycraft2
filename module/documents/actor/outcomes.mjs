@@ -57,6 +57,7 @@ import {
   reopenBlocked,
   secretBoostInput,
   secretBoostRefusal,
+  errorDecisionOpen,
   secretPlayerView
 } from "../../rules/narration.mjs";
 import { rerollEligibility } from "../../rules/limited-uses.mjs";
@@ -111,13 +112,13 @@ export const ActorOutcomes = Base =>
     /** Spend action dice on a recorded result, preserving the original roll and its cap. */
     async boostCheck(message, options = {}) {
       /** Why this result cannot be boosted now, or null. Checked before the dialog and again under the lock. */
-      const blocked = () => {
+      const blocked = ({ waitForError = false } = {}) => {
         if (!this.isOwner) return loc`You must own the actor spending action dice.`;
         const check = message.flags?.spycraft2;
         if (!check || check.actorUuid !== this.uuid) return loc`Choose a logged roll made by this actor.`;
         if (message.blind && !game.user?.isGM) return loc`The GC resolves secret results.`;
         if (hiddenMissSettled(check) && !game.user?.isGM) return hiddenMissBoostReason();
-        if (errorDecisionPending(check) && !game.user?.isGM)
+        if (errorDecisionPending(check) && !game.user?.isGM && !waitForError)
           return loc`The GC must finish the opponents' error decision before this result can be boosted.`;
         if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
           return loc`Action dice cannot boost electrical or explosive damage (p.338).`;
@@ -134,13 +135,16 @@ export const ActorOutcomes = Base =>
       // A player's own secret roll (p.61): the spend is sent to the GC's client, which makes it as soon as no
       // opponents' error decision is open. Every press looks the same to the player, whatever the hidden result.
       const secret = message.blind && !game.user?.isGM;
+      // A player's boost pressed while the opponents still decide on the roll's error (p.62) is not refused: it waits
+      // on the card the same way and is made once the GC settles the decision.
+      const queued = !secret && !game.user?.isGM && errorDecisionOpen(message.flags?.spycraft2);
       let input = options;
-      if (secret) {
+      if (secret || queued) {
+        const reason = secretBoostRefusal(this, message) ?? (queued ? blocked({ waitForError: true }) : null);
+        if (reason) return refuseStep(reason);
         if (!Object.keys(input).length || input.askOptions) {
-          const reason = secretBoostRefusal(this, message);
-          if (reason) return refuseStep(reason);
           // Built from the card as the roller may see it: a settled outcome must not change the funding offered.
-          const view = secretPlayerView(message),
+          const view = secret ? secretPlayerView(message) : message,
             check = view.flags.spycraft2,
             pools = availableCheckBonusPools(this.actionDiceFundingSystem, view, this.usagePeriods);
           const given = { ...input };
@@ -1491,7 +1495,8 @@ export const ActorOutcomes = Base =>
     }
 
     /**
-     * Leave a spend on the roller's own secret card for the GC's client to make (applySecretBoosts). Nothing is paid
+     * Leave a spend on the roller's own card for the GC's client to make (applySecretBoosts): a secret roll, or one
+     * whose error decision is still open. Nothing is paid
      * here; the dice are spent when it is applied, and a request that cannot be applied costs nothing.
      */
     async requestSecretBoost(message, input = {}) {
@@ -1499,7 +1504,8 @@ export const ActorOutcomes = Base =>
       if (reason) return refuse(reason);
       const count = Number(input.count ?? 1);
       if (!Number.isInteger(count) || count < 1) return refuse(loc`Choose at least one action die.`);
-      const id = globalThis.foundry?.utils?.randomID?.() ?? `secret-${Date.now()}`,
+      const id =
+          globalThis.foundry?.utils?.randomID?.() ?? `boost-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         request = {
           input: secretBoostInput({ ...input, count }),
           userId: game.user?.id ?? "",
@@ -1509,7 +1515,9 @@ export const ActorOutcomes = Base =>
         };
       await message.update({ [`flags.spycraft2.secretBoostRequests.${id}`]: request });
       ui.notifications?.info?.(
-        loc`Sent to the GC: the dice are spent and rolled as soon as the GC's table applies it.`
+        message.blind
+          ? loc`Sent to the GC: the dice are spent and rolled as soon as the GC's table applies it.`
+          : loc`Waiting for the GC's error decision: the dice are spent and rolled once it is settled.`
       );
       return { requested: id };
     }
