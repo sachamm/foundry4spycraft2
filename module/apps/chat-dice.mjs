@@ -54,6 +54,9 @@ const button = (className, text, label, tooltip) => {
   return node;
 };
 
+/** Where the open state of the folded dice row is kept, per browser. */
+const DICE_OPEN_KEY = "spycraft2.chatDiceOpen";
+
 const chatInput = () => currentInput;
 const inputText = view => view?.state.doc.textContent.trim() ?? "";
 
@@ -127,12 +130,26 @@ async function sendRoll(edge = "") {
   writeFormula(view);
 }
 
+/**
+ * The Dice button tells what is shown: the row is open when chosen open or while a roll is being built. While dice
+ * are picked the button is off, since the row cannot fold away from under them.
+ */
+function syncFold(root) {
+  const more = root.querySelector(".sc2-chat-dice-more");
+  if (!more) return;
+  const building = root.classList.contains("sc2-chat-dice-building");
+  more.setAttribute("aria-expanded", String(building || root.classList.contains("sc2-chat-dice-open")));
+  more.disabled = building;
+}
+
 function refreshBar() {
   if (!bar) return;
   const value = bar.querySelector(".sc2-chat-dice-modifier output");
   value.textContent = modifierLabel(state.modifier);
   bar.querySelector("[data-step='-1']").disabled = state.modifier <= -MODIFIER_LIMIT;
   bar.querySelector("[data-step='1']").disabled = state.modifier >= MODIFIER_LIMIT;
+  bar.classList.toggle("sc2-chat-dice-building", state.dice.size > 0);
+  syncFold(bar);
   const send = bar.querySelector(".sc2-chat-dice-send");
   send.disabled = !state.dice.size;
   send.dataset.tooltip = state.dice.size
@@ -204,8 +221,37 @@ function buildBar() {
   // the pointer before the click lands.
   keepChatFocus(quick);
   keepChatFocus(send);
-  top.append(quick, modifier, send);
+  // In a short window (styles/chat-dice.css, under 800px high) the dice row folds away behind this button, so the
+  // chat log keeps its height (UX1-18). The choice to keep it open is remembered on this computer.
+  const more = button(
+    "sc2-action sc2-chat-dice-more",
+    loc`Dice`,
+    loc`Show or hide the dice buttons`,
+    loc`Shows the d4 to d100 buttons. In a short window they fold away to leave room for the chat log.`
+  );
+  keepChatFocus(more);
+  more.setAttribute("aria-controls", "sc2-chat-dice-dice");
+  more.addEventListener("click", () => {
+    const open = !root.classList.contains("sc2-chat-dice-open");
+    root.classList.toggle("sc2-chat-dice-open", open);
+    syncFold(root);
+    try {
+      globalThis.localStorage?.setItem(DICE_OPEN_KEY, open ? "1" : "");
+    } catch {
+      // Storage may be unavailable; the fold still works for this session.
+    }
+  });
+  let remembered;
+  try {
+    remembered = !!globalThis.localStorage?.getItem(DICE_OPEN_KEY);
+  } catch {
+    remembered = false;
+  }
+  root.classList.toggle("sc2-chat-dice-open", remembered);
+  syncFold(root);
+  top.append(quick, modifier, send, more);
   const dice = make("div", "sc2-chat-dice-dice");
+  dice.id = "sc2-chat-dice-dice";
   for (const faces of CHAT_DICE) {
     const die = button(
       "sc2-action",
