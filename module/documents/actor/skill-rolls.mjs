@@ -422,7 +422,8 @@ export const ActorSkillRolls = Base =>
         // A quick roll refused for a missing answer opens the dialog on that check too, with the question in view
         // (XP9-04).
         // Only the gear question is such an answer: any other refusal stays a refusal.
-        const quickAsks = options.quick && (input.gearStatus ?? "unknown") === "unknown" && !!gearMark(check);
+        // A remembered "No" counts too: the gear may be in hand by now, and the dialog is where to say so.
+        const quickAsks = options.quick && input.gearStatus !== "available" && !!gearMark(check);
         if ((!askedHere && !quickAsks) || options.reopened || !globalThis.document?.body) return refused;
         return this.rollSkill(key, ability, {
           ...options,

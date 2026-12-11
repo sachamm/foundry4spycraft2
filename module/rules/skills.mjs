@@ -201,7 +201,10 @@ const MEDICAL = Object.freeze({ combatInSight: false, complexTaskNearby: false, 
  */
 function focusNote(skill, { focus, applicableFocus, missingFocus, listed = [] }) {
   if (!skill?.focus) return "";
-  const named = String(focus ?? "").trim() || listed.includes(applicableFocus) ? applicableFocus : "";
+  const typed = String(focus ?? "").trim();
+  let named = "";
+  if (typed) named = applicableFocus || typed;
+  else if (Array.isArray(listed) && listed.includes(applicableFocus)) named = applicableFocus;
   if (!missingFocus) return named ? loc`Focus: ${named}. ` : "";
   return named ? loc`Without the ${named} focus: half ranks. ` : loc`No focus named: half ranks. `;
 }
