@@ -1,6 +1,10 @@
 import { checkCandidates, errorDecisionPending, rollEvidence } from "./outcomes.mjs";
 import { loc } from "../i18n.mjs";
 import { automaticSkillSuccessSources } from "./class-checks.mjs";
+import { spendOrderApplying, spendOrderOpen } from "./action-dice.mjs";
+
+/** A standing spend order not yet settled: still waiting for the DC, or being applied by the GC now. */
+const spendOrderWaiting = check => spendOrderOpen(check) || spendOrderApplying(check);
 
 /**
  * A plain skill check or attack stays open until the GC narrates its outcome (p.61: action dice can be spent on it
@@ -145,6 +149,7 @@ const CARD_STATE_KEYS = new Set([
   "postedKeys",
   "secretBoostRequests",
   "criticalRequest",
+  "spendOrderState",
   "resourceLock",
   "happy",
   "resolved",
@@ -221,7 +226,13 @@ export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisi
 export function narrateReady(check, actor) {
   if (!check || !actor || !narratedCard(check) || check.checkKind !== "skill") return false;
   if (check.resolved || check.superseded) return false;
-  if (!markedHappy(check) || secretBoostRequests(check).length || errorDecisionOpen(check) || criticalAsked(check))
+  if (
+    !markedHappy(check) ||
+    secretBoostRequests(check).length ||
+    errorDecisionOpen(check) ||
+    criticalAsked(check) ||
+    spendOrderWaiting(check)
+  )
     return false;
   // A compulsory class bonus die still to spend holds the card; once the pool is spent out it no longer does.
   if ((check.requiredBonusPoolId && !check.requiredBonusSpent) || check.takedown) return false;
@@ -273,7 +284,7 @@ export function openRolls(
       what: plainText(check.baseFlavor) || (check.checkKind === "attack" ? loc`Attack` : loc`Skill check`),
       blind: !!message.blind,
       happy: markedHappy(check),
-      waiting: secretBoostRequests(check).length > 0,
+      waiting: secretBoostRequests(check).length > 0 || spendOrderWaiting(check),
       critical: criticalAsked(check),
       ready: narrateReady(check, actorOf(check.actorUuid))
     });
