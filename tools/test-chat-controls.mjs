@@ -1222,7 +1222,7 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
 });
 
-test("a secret roll's roller can spend action dice on it and mark it done, and sees nothing else", () => {
+test("a secret roll's roller can spend action dice on it and mark it done, and sees nothing else", async () => {
   actor = makeActor();
   const html = new Element("li"),
     msg = message({}, { blind: true });
@@ -1254,6 +1254,34 @@ test("a secret roll's roller can spend action dice on it and mark it done, and s
     { npcDefensePending: true }
   ])
     assert.deepEqual(rowFor(patch), before, JSON.stringify(patch));
+  // The GC can let a waiting spend through by declining the error, with no other payment.
+  {
+    const gc = { isGM: true },
+      erred = message(
+        { naturalDie: 1, error: 1, secretBoostRequests: { r: { input: { count: 1 }, at: 1 } } },
+        { blind: true }
+      );
+    const updates = [];
+    erred.update = async data => updates.push(data);
+    const ids = msg =>
+      rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user: gc }).map(c => c.id);
+    const decline = rollPipeline
+      .chatControls({ message: erred, check: erred.flags.spycraft2, actor, user: gc })
+      .find(c => c.id === "secretErrorDeclineControl");
+    assert.equal(decline.label, "Decline the error");
+    await decline.run();
+    assert.deepEqual(updates, [{ "flags.spycraft2.errorActivationDeclined": true }]);
+    // Not without a waiting spend, not once declined, and never for the player.
+    assert.ok(!ids(message({ naturalDie: 1, error: 1 }, { blind: true })).includes("secretErrorDeclineControl"));
+    erred.flags.spycraft2.errorActivationDeclined = true;
+    assert.ok(!ids(erred).includes("secretErrorDeclineControl"));
+    delete erred.flags.spycraft2.errorActivationDeclined;
+    assert.ok(
+      !rollPipeline
+        .chatControls({ message: erred, check: erred.flags.spycraft2, actor, user: { isGM: false } })
+        .some(c => c.id === "secretErrorDeclineControl")
+    );
+  }
   // A secret roll no die can change is closed by the GC.
   const fixed = new Element("li");
   renderCheckControls(message({ actionDiceAllowed: false, checkMethod: "take10" }, { blind: true }), fixed);

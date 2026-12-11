@@ -256,6 +256,24 @@ const damageStarted = message =>
     m => m.flags?.spycraft2?.checkKind === "damage" && m.flags.spycraft2.sourceAttack?.uuid === message?.uuid
   ) || message?.flags?.spycraft2?.damageApplicationStarted === true;
 
+// A player's spend on their secret roll waits while the opponents may still activate its error (p.62). The GC, who
+// sees the roll, says they decline it here; the waiting spend is then made, with no other payment needed.
+core("secretErrorDeclineControl", 9129, ctx => {
+  const { message, check } = ctx;
+  if (!message?.blind || !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
+  if (check.resolved || check.superseded || !secretBoostRequests(check).length || !errorDecisionPending(check))
+    return null;
+  return [
+    {
+      label: loc`Decline the error`,
+      run: () => message.update({ "flags.spycraft2.errorActivationDeclined": true }),
+      placement: "card",
+      gcStep: true,
+      hint: loc`Opponents do not activate this error; the roller's waiting spend is made`
+    }
+  ];
+});
+
 core("criticalControl", 9130, ctx => {
   const { message, check, actor } = ctx;
   if (actor.type === "agent" && !(ctx.user ?? globalThis.game?.user)?.isGM) return null;
