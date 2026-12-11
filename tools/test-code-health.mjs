@@ -143,7 +143,8 @@ test("actor document mixins open no dialogs of their own (B-207)", () => {
 test("faults stay plain Error, not Refusal (B-200)", () => {
   // Broken installs, schema and migration defects, lock and call-order contracts, failed or unconfirmed saves,
   // corrupt chains, unknown dispatcher actions and wrapped failures must reach the error notice once isRefusal stops
-  // counting plain Error, so the script that converts refusals must not turn them into Refusal.
+  // counting plain Error, so the script that converts refusals must not turn them into Refusal. Only faults written as
+  // a loc`…` literal can be pinned here; a plain string or a concatenated message is reported as not found.
   const faults = [
     "No record shape is declared for",
     "No list shape is declared for",
@@ -224,7 +225,13 @@ test("faults stay plain Error, not Refusal (B-200)", () => {
     "The Power Stance Count did not settle.",
     "Initiative Count did not settle.",
     "A unique Safe House declaration identifier is required.",
-    "The correction changed during saving."
+    "The correction changed during saving.",
+    "Review the Initiative roll results",
+    "The saved Safe House declaration is incomplete",
+    "The target damage history changed during saving",
+    "The Striking final attack did not post its result",
+    "Lightning Reflexes Initiative requires asynchronous rolling",
+    "The target’s derived Wisdom changed during saving."
   ];
   const texts = sources.map(file => [file, read(file)]);
   const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -254,5 +261,5 @@ test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
     "New rule refusals in module/rules/ must throw Refusal (only 4 API-contract/system-fault Errors remain)."
   );
   const totalPlain = count(sources);
-  assert.equal(totalPlain, 406, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+  assert.equal(totalPlain, 268, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
 });

@@ -405,7 +405,7 @@ export async function takeStrikingAttack(actor, input = {}) {
         // The reaction answers with its own record of the attack, not the chat card alone.
         settle: async () => {
           const recorded = currentStrikingAttack(actor, source(actor, proof));
-          if (!recorded) throw new Refusal(loc`The Striking final attack did not post its result.`);
+          if (!recorded) throw new Error(loc`The Striking final attack did not post its result.`);
           try {
             await writeState(actor, id, row => ({ ...row, state: "posted", messageUuid: recorded.root.uuid }));
           } catch {

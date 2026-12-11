@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { classFeatureLevels } from "../rules/class-features.mjs";
 import { completeCharacterTarget } from "./character-target.mjs";
 import { standardAttackContextContent, standardAttackContextInput } from "./standard-attack-context.mjs";
@@ -47,10 +48,10 @@ export async function declareTwoWeapon(actor, options = {}) {
     if (!input) return null;
   }
   return queueResources([actor], async () => {
-    if (!actor.isOwner) throw new Error(loc`You must own the character.`);
+    if (!actor.isOwner) throw new Refusal(loc`You must own the character.`);
     const combat = expertiseCombatContext(actor);
     if (JSON.stringify(combat) !== expected)
-      throw new Error(loc`The Initiative Count changed. Declare the two-weapon choice again.`);
+      throw new Refusal(loc`The Initiative Count changed. Declare the two-weapon choice again.`);
     const extraAttacks =
       typeof input.extraAttacks === "string" && input.extraAttacks.trim()
         ? Number(input.extraAttacks)
@@ -67,14 +68,14 @@ export async function declareTwoWeapon(actor, options = {}) {
       !isMap(history) ||
       (actor.flags?.spycraft2?.twoWeaponReviews !== undefined && !isMap(actor.flags.spycraft2.twoWeaponReviews))
     )
-      throw new Error(loc`The GC must review the saved two-weapon declaration history.`);
+      throw new Refusal(loc`The GC must review the saved two-weapon declaration history.`);
     if (
       Object.hasOwn(history, key) ||
       Object.values(actor.flags?.spycraft2?.twoWeaponReviews ?? {}).some(
         r => r?.combatRound === key || r?.blockedRounds?.includes(key)
       )
     )
-      throw new Error(loc`A two-weapon declaration has already been logged for this combat round.`);
+      throw new Refusal(loc`A two-weapon declaration has already been logged for this combat round.`);
     const record = {
         ...plan,
         id: foundry.utils.randomID(),
@@ -95,7 +96,7 @@ export async function declareTwoWeapon(actor, options = {}) {
     } catch (error) {
       if (!settled()) throw error;
     }
-    if (!settled()) throw new Error(loc`The two-weapon declaration needs GC review.`);
+    if (!settled()) throw new Refusal(loc`The two-weapon declaration needs GC review.`);
     const state = twoWeaponStyleState(actor.system);
     try {
       await ChatMessage.create({
@@ -119,7 +120,7 @@ export async function declareTwoWeapon(actor, options = {}) {
   });
 }
 export async function reviewTwoWeapon(actor, options = {}) {
-  if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only an owning GC can review a two-weapon tradeoff.`);
+  if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`Only an owning GC can review a two-weapon tradeoff.`);
   const snapshot = () =>
       JSON.stringify({
         record: actor.system.twoWeaponStyle,
@@ -139,10 +140,10 @@ export async function reviewTwoWeapon(actor, options = {}) {
     if (!input) return null;
   }
   return queueResources([actor], async () => {
-    if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only an owning GC can clear this record.`);
-    if (snapshot() !== before) throw new Error(loc`The tradeoff or Count changed. Review it again.`);
+    if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`Only an owning GC can clear this record.`);
+    if (snapshot() !== before) throw new Refusal(loc`The tradeoff or Count changed. Review it again.`);
     if (typeof input.resolution !== "string" || !input.resolution.trim() || input.resolution.length > 500)
-      throw new Error(loc`Confirm the GC resolution before clearing a tradeoff.`);
+      throw new Refusal(loc`Confirm the GC resolution before clearing a tradeoff.`);
     const id = foundry.utils.randomID(),
       previous = structuredClone(actor.system.twoWeaponStyle ?? null),
       combat = expertiseCombatContext(actor),
@@ -196,7 +197,7 @@ export async function reviewTwoWeapon(actor, options = {}) {
     } catch (error) {
       if (!settled()) throw error;
     }
-    if (!settled()) throw new Error(loc`The two-weapon review needs confirmation of its saved history.`);
+    if (!settled()) throw new Refusal(loc`The two-weapon review needs confirmation of its saved history.`);
     return audit;
   });
 }
@@ -206,7 +207,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
   const state = twoWeaponStyleState({ ...actor.system, twoWeaponCombatContext: expertiseCombatContext(actor) });
   if (state.needsReview) throw new Error(state.reason);
   if (state.suspended) throw new Error(state.suspensionLabel);
-  if (options.disarm) throw new Error(loc`A final attack cannot combine with a Disarm action.`);
+  if (options.disarm) throw new Refusal(loc`A final attack cannot combine with a Disarm action.`);
   for (const key of [
     "oneInAMillion",
     "millionDollarSkill",
@@ -217,7 +218,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
     "additionalCost"
   ])
     if (options[key])
-      throw new Error(
+      throw new Refusal(
         loc`Resolve combined class declarations through their normal attack controls, then ask the GC to update this final-attack counter.`
       );
   const before = JSON.stringify({ record: actor.system.twoWeaponStyle, combat: expertiseCombatContext(actor) });
@@ -240,7 +241,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
     if (!input) return null;
   }
   if (JSON.stringify({ record: actor.system.twoWeaponStyle, combat: expertiseCombatContext(actor) }) !== before)
-    throw new Error(loc`The declaration or Initiative Count changed. Review the final attack again.`);
+    throw new Refusal(loc`The declaration or Initiative Count changed. Review the final attack again.`);
   const attackOptions = await completeCharacterTarget(actor, actor.items.get(input.weaponId)?.system, {
     ...standardAttackContextInput(input),
     attackAction: "standard",
@@ -251,7 +252,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
     weapon = actor.items.get(plan.weaponId),
     preview = actor.weaponAttack(weapon, attackOptions);
   if (preview.ranged && !Number.isFinite(attackOptions.distanceFeet))
-    throw new Error(loc`Enter the target distance for the final ranged attack.`);
+    throw new Refusal(loc`Enter the target distance for the final ranged attack.`);
   if (preview.blocked || (preview.firearm && preview.fireMode !== "single"))
     throw new Error(preview.reason || loc`A final Standard Attack requires Single-Shot mode.`);
   const signature = JSON.stringify(preview),
@@ -263,9 +264,9 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
     // The style's uses are counted per declaration, not per round or combat.
     reservedEpoch: () => plan.declarationId,
     check() {
-      if (!actor.isOwner) throw new Error(loc`You must own the character.`);
+      if (!actor.isOwner) throw new Refusal(loc`You must own the character.`);
       const fresh = twoWeaponFinalAttackPlan(actor.system, expertiseCombatContext(actor), actor.items, input);
-      if (JSON.stringify(fresh) !== JSON.stringify(plan)) throw new Error(loc`The final attack declaration changed.`);
+      if (JSON.stringify(fresh) !== JSON.stringify(plan)) throw new Refusal(loc`The final attack declaration changed.`);
     },
     changed: () =>
       JSON.stringify(actor.system.twoWeaponStyle) !== JSON.stringify(JSON.parse(before).record) ||
@@ -281,7 +282,7 @@ export async function takeTwoWeaponFinalAttack(actor, options = {}) {
           twoWeaponFinalAttack: card,
           validateFinalAttack: validate
         });
-        if (!message) throw new Error(loc`The final attack was cancelled before posting.`);
+        if (!message) throw new Refusal(loc`The final attack was cancelled before posting.`);
         return message;
       } catch (error) {
         const message = posted();

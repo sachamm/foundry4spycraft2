@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { tripActiveCombatantId } from "./counter-trip.mjs";
 import { queueResources } from "../services/transactions.mjs";
@@ -46,10 +47,10 @@ function source(actor, proof) {
         started: true
       })
   )
-    throw Error(loc`The critical Trip opportunity changed.`);
+    throw new Refusal(loc`The critical Trip opportunity changed.`);
   const use = row.acting.flags.spycraft2.tripFinalUse;
   if (!["reserved", "posted"].includes(use?.state) || use?.id !== proof.id || stable(use.proof) !== stable(proof))
-    throw Error(loc`This critical Trip final attack is not reserved for that source.`);
+    throw new Refusal(loc`This critical Trip final attack is not reserved for that source.`);
   return { ...row, use };
 }
 function currentTiming(actor, proof) {
@@ -61,7 +62,7 @@ function currentTiming(actor, proof) {
     c.combatantId !== proof.combat.combatantId ||
     (proof.activeCombatantId ? tripActiveCombatantId(actor) !== proof.activeCombatantId : c.turn !== c.ownTurnIndex)
   )
-    throw Error(loc`Take the earned Trip final attack immediately during its original Initiative Count.`);
+    throw new Refusal(loc`Take the earned Trip final attack immediately during its original Initiative Count.`);
 }
 export function validateTripFinalAttackProof(
   actor,
@@ -77,7 +78,7 @@ export function validateTripFinalAttackProof(
     attackContext?.disarm?.active ||
     (attackContext?.targetActorUuid || attackContext?.characterTarget?.actorUuid) !== proof.opponentUuid
   )
-    throw Error(loc`The Trip final attack must use its weapon and logged opponent as a Standard Attack.`);
+    throw new Refusal(loc`The Trip final attack must use its weapon and logged opponent as a Standard Attack.`);
   if (rerollOf) {
     const roots = [...game.messages].filter(
       m =>
@@ -87,7 +88,7 @@ export function validateTripFinalAttackProof(
         stable(m.flags.spycraft2.finalAttack) === stable(proof)
     );
     if (roots.length !== 1 || (row.use.messageUuid && row.use.messageUuid !== roots[0].uuid))
-      throw Error(loc`The original reserved Trip attack root needs GC review.`);
+      throw new Refusal(loc`The original reserved Trip attack root needs GC review.`);
     let m = message(rerollOf),
       c = m?.flags?.spycraft2;
     const seen = new Set();
@@ -98,7 +99,7 @@ export function validateTripFinalAttackProof(
       c.superseded ||
       stable(c.finalAttack) !== stable(proof)
     )
-      throw Error(loc`Replace the owned unresolved Trip final attack.`);
+      throw new Refusal(loc`Replace the owned unresolved Trip final attack.`);
     while (m && !seen.has(m.uuid)) {
       seen.add(m.uuid);
       c = m.flags?.spycraft2;
@@ -109,15 +110,15 @@ export function validateTripFinalAttackProof(
       }
       m = message(c.rerollOf);
     }
-    throw Error(loc`This replacement does not descend from the reserved Trip final attack.`);
+    throw new Refusal(loc`This replacement does not descend from the reserved Trip final attack.`);
   }
   if (!lease || leases.get(lease)?.actor !== actor || leases.get(lease)?.id !== proof.id)
-    throw Error(loc`Use the earned Trip final-attack control to reserve its opportunity.`);
+    throw new Refusal(loc`Use the earned Trip final-attack control to reserve its opportunity.`);
   currentTiming(actor, proof);
   if (!finalWeaponReady([...actor.items].find(w => w.uuid === proof.weaponUuid)))
-    throw Error(loc`The Trip final-attack weapon is no longer readied.`);
+    throw new Refusal(loc`The Trip final-attack weapon is no longer readied.`);
   if (!attackCharacterTargetChoices().some(a => a.uuid === proof.opponentUuid))
-    throw Error(loc`The Trip opponent is no longer observed.`);
+    throw new Refusal(loc`The Trip opponent is no longer observed.`);
 }
 /** The settled critical Trips that earned this agent a final attack. */
 export function tripFinalAttackCandidates(actor) {
@@ -180,13 +181,13 @@ export async function takeTripFinalAttack(actor, input = {}) {
     if (!input) return null;
   }
   if (input.immediateConfirmed !== true)
-    throw Error(loc`Confirm the final attack immediately follows the Trip against the original opponent.`);
+    throw new Refusal(loc`Confirm the final attack immediately follows the Trip against the original opponent.`);
   const row = tripFinalSource(actor, message(input.sourceMessage)),
     s = row.settlement,
     used = row.acting.flags.spycraft2.tripFinalUse;
   if (used) {
     if (used.state === "closed")
-      throw Error(loc`This Trip final attack is reserved or interrupted; the GC closed its unused opportunity.`);
+      throw new Refusal(loc`This Trip final attack is reserved or interrupted; the GC closed its unused opportunity.`);
     source(actor, used.proof);
     const posted = [...game.messages].find(
       m =>
@@ -197,17 +198,17 @@ export async function takeTripFinalAttack(actor, input = {}) {
     );
     if (posted) {
       if (stable(posted.flags.spycraft2.finalAttack) !== stable(used.proof))
-        throw Error(loc`The posted Trip attack proof changed; ask the GC to review it.`);
+        throw new Refusal(loc`The posted Trip attack proof changed; ask the GC to review it.`);
       return posted;
     }
-    throw Error(
+    throw new Refusal(
       loc`This Trip final attack is reserved or interrupted; the GC must review its existing cards before another roll.`
     );
   }
   const weapon = actor.items.get(input.weaponId);
-  if (!finalWeaponReady(weapon)) throw Error(loc`Choose an owned readied weapon.`);
+  if (!finalWeaponReady(weapon)) throw new Refusal(loc`Choose an owned readied weapon.`);
   const target = attackCharacterTargetChoices().find(a => a.uuid === s.defenderUuid);
-  if (!target) throw Error(loc`The original Trip opponent is no longer observed.`);
+  if (!target) throw new Refusal(loc`The original Trip opponent is no longer observed.`);
   const clock = row.acting.flags.spycraft2.tripAttack.combat,
     proof = {
       version: 1,
@@ -247,7 +248,7 @@ export async function takeTripFinalAttack(actor, input = {}) {
     // The Trip card is marked as answered, under a lease the attack roll checks, before the attack posts.
     reserve: () => {
       if (row.acting.flags.spycraft2.tripFinalUse)
-        throw Error(loc`This critical Trip opportunity was already reserved.`);
+        throw new Refusal(loc`This critical Trip opportunity was already reserved.`);
       tripFinalSource(actor, row.acting);
       currentTiming(actor, proof);
       const lease = {};
@@ -288,7 +289,7 @@ export async function takeTripFinalAttack(actor, input = {}) {
 }
 export async function reviewTripFinalAttack(actor, input = {}) {
   if (!actor.isOwner || game.user.isGM !== true)
-    throw Error(loc`The owning GC reviews interrupted Trip final attacks.`);
+    throw new Refusal(loc`The owning GC reviews interrupted Trip final attacks.`);
   if (!Object.hasOwn(input, "sourceMessage")) {
     const esc = foundry.utils.escapeHTML,
       ms = [...game.messages].filter(
@@ -323,15 +324,17 @@ export async function reviewTripFinalAttack(actor, input = {}) {
     if (!input) return null;
   }
   if (input.confirmed !== true)
-    throw Error(loc`The owning GC must confirm that no client is still executing this interrupted Trip final attack.`);
+    throw new Refusal(
+      loc`The owning GC must confirm that no client is still executing this interrupted Trip final attack.`
+    );
   const row = tripFinalSource(actor, message(input.sourceMessage)),
     use = row.acting.flags.spycraft2.tripFinalUse;
-  if (!use || active.has(use.id)) throw Error(loc`Choose an interrupted, inactive Trip final attack.`);
+  if (!use || active.has(use.id)) throw new Refusal(loc`Choose an interrupted, inactive Trip final attack.`);
   return queueResources(
     [actor],
     async () => {
       const current = tripFinalSource(actor, row.acting).acting.flags.spycraft2.tripFinalUse;
-      if (current?.id !== use.id || active.has(use.id)) throw Error(loc`The interrupted Trip attempt changed.`);
+      if (current?.id !== use.id || active.has(use.id)) throw new Refusal(loc`The interrupted Trip attempt changed.`);
       const posted = [...game.messages].filter(
         m =>
           m.flags?.spycraft2?.actorUuid === actor.uuid &&
@@ -339,17 +342,17 @@ export async function reviewTripFinalAttack(actor, input = {}) {
           m.flags.spycraft2.finalAttack.id === use.id &&
           !m.flags.spycraft2.rerollOf
       );
-      if (posted.length > 1) throw Error(loc`Multiple Trip attack cards require GC review.`);
+      if (posted.length > 1) throw new Refusal(loc`Multiple Trip attack cards require GC review.`);
       if (posted[0]) {
         if (stable(posted[0].flags.spycraft2.finalAttack) !== stable(use.proof))
-          throw Error(loc`The posted Trip final attack does not match its reserved proof.`);
+          throw new Refusal(loc`The posted Trip final attack does not match its reserved proof.`);
         await row.acting.update({
           "flags.spycraft2.tripFinalUse": { ...use, state: "posted", messageUuid: posted[0].uuid }
         });
         return { messageUuid: posted[0].uuid };
       }
       if (input.closeUnused !== true)
-        throw Error(
+        throw new Refusal(
           loc`No posted attack is proven. Explicitly close this unused opportunity after reviewing its resource history; no new roll was authorized.`
         );
       await row.acting.update({ "flags.spycraft2.tripFinalUse": { ...use, state: "closed", gcReviewed: true } });

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { toolShedSource, toolShedPlan, toolShedKitState } from "../rules/tool-shed.mjs";
 import { attributeActionBlock } from "../rules/attributes.mjs";
@@ -7,7 +8,7 @@ import { formDialog, raw } from "./dialog-kit.mjs";
 export async function useToolShed(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const source = toolShedSource({ ...actor.system, usagePeriods: actor.usagePeriods });
-  if (!source) throw new Error(loc`An active Tool Shed selection is required.`);
+  if (!source) throw new Refusal(loc`An active Tool Shed selection is required.`);
   const pack = game.packs.get("spycraft2.kits");
   if (!pack) throw new Error(loc`The kit catalog is unavailable.`);
   let input = options;
@@ -55,7 +56,7 @@ export async function useToolShed(actor, options = {}) {
             attributeActionBlock(actor.system, { kind: "gear", ability: "wis" }) || restraintActionBlock(actor.system);
           if (block) throw new Error(block);
           if (JSON.stringify(toolShedSource(state())) !== JSON.stringify(source))
-            throw new Error(loc`The Tool Shed source or mission changed before this grant completed.`);
+            throw new Refusal(loc`The Tool Shed source or mission changed before this grant completed.`);
         };
       guard();
       const plan = toolShedPlan(state(), kit, { ...input, id, at: game.time?.worldTime ?? 0 }),
@@ -67,7 +68,8 @@ export async function useToolShed(actor, options = {}) {
         guard();
         await actor.update({ ["system.classGearGrants." + id]: { ...plan.record, itemId: item.id } });
         guard();
-        if (!toolShedKitState(state(), item).valid) throw new Error(loc`The introduced kit does not match its grant.`);
+        if (!toolShedKitState(state(), item).valid)
+          throw new Refusal(loc`The introduced kit does not match its grant.`);
         await ChatMessage.create({
           speaker: ChatMessage.getSpeaker({ actor }),
           content: loc`Tool Shed: ${esc(item.name)} found at ${esc(plan.record.home)} after the declared one-hour action. Initially left at home; lost at mission end. No action die, Reserve or gear pick spent.`,

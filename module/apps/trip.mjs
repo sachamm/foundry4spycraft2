@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { responseOwnSize } from "../rules/trip.mjs";
@@ -44,10 +45,10 @@ export function tripDefenseContent(key, actor) {
 export function tripDefenseTargetInput(input, actor, { key, check } = {}) {
   if (key !== "acrobatics" || check?.id !== "resist-trip") return {};
   const uuid = input.tripOpponentUuid ?? "";
-  if (typeof uuid !== "string") throw Error(loc`Choose the Trip attacker.`);
+  if (typeof uuid !== "string") throw new Refusal(loc`Choose the Trip attacker.`);
   if (!uuid) return { tripOpponentUuid: "", tripOpponentSize: null };
   const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor.uuid);
-  if (!target) throw Error(loc`Choose a currently observed other character as the Trip attacker.`);
+  if (!target) throw new Refusal(loc`Choose a currently observed other character as the Trip attacker.`);
   return {
     tripOpponentUuid: target.uuid,
     tripOpponentName: target.name,
@@ -58,7 +59,7 @@ export function validateTripDefenseTarget(actor, proof) {
   if (proof?.version !== 3) return;
   const target = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
   if (!target || responseOwnSize(target.system) !== proof.opponentSize)
-    throw Error(loc`The Trip attacker or current Size changed before posting.`);
+    throw new Refusal(loc`The Trip attacker or current Size changed before posting.`);
 }
 
 // Roll pipeline: how this rule takes part in a roll (see module/rules/roll-pipeline.mjs).
