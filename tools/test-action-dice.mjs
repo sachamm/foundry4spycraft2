@@ -170,6 +170,28 @@ test("failed message update refunds the action die; queued double-clicks cannot 
   assert.equal(results.filter(Boolean).length, 1);
 });
 
+test("the boost dialog holds nothing: another spend on the character goes ahead while it is open", async () => {
+  const { registerActorPrompts } = await import("../module/documents/actor/prompts.mjs");
+  const { queueResources } = await import("../module/services/transactions.mjs");
+  globalThis.foundry ??= { utils: { escapeHTML: text => text } };
+  const actor = new SpycraftActor(),
+    msg = message();
+  let other = null;
+  registerActorPrompts({
+    "outcomes.boostCheck": async () => {
+      // Under the old order the character's queue was held here, so this spend waited for the dialog to close.
+      other = await Promise.race([
+        queueResources([actor], async () => "other spend"),
+        new Promise(resolve => setTimeout(() => resolve("blocked"), 200))
+      ]);
+      return { count: 1 };
+    }
+  });
+  const result = await actor.boostCheck(msg);
+  assert.equal(other, "other spend");
+  assert.equal(result.effectiveTotal, 45);
+});
+
 test("RAW p.62: opponents decide error activation before boosting; activated critical failures cannot be boosted", () => {
   const error = { ...check, naturalDie: 1, error: 1 };
   assert.equal(actionDieBoostPlan(system(), error).blocked, true);

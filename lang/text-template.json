@@ -258,7 +258,7 @@
    "ARequestedPossessionChangedReviewIts_1oc2lcz": "A requested Possession changed. Review its current source and request approval again.",
    "ARerollMustRetainItsOriginal_1gacjem": "A reroll must retain its original check's declared DC.",
    "AResolvedStandardAttackMissWithout_17g3zxn": "A resolved Standard Attack miss without an error permits one immediate final attack with the same weapon against the same opponent. This uses the shared final-attack allowance; it does not spend an action die.",
-   "AResourceTransactionIsInProgress_1twzffh": "{0}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.",
+   "AResourceTransactionIsInProgress_0ahumy3": "{0}: a resource transaction is in progress. Try again in a moment.",
    "ARestraintSourceChangedAgain_0ky3q99": "A restraint source changed again.",
    "ARestraintSourceWasRemovedMeanwhile_0ufqo98": "A restraint source was removed meanwhile.",
    "ARollContributorMustBeAn_1kwqtug": "A roll contributor must be an object.",

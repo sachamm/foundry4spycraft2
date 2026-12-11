@@ -128,6 +128,41 @@ async function refreshActor(actor) {
   if (!actor.isOwner) throw new Error(loc`Ownership changed while starting this resource transaction.`);
   return actor;
 }
+/** Lock tokens this client is creating right now: held already, though the server has not confirmed them yet. */
+const creating = new Set();
+const holdsHere = (actor, scope, token) =>
+  !!token && (held.get(lockKey(actor, scope)) === token || creating.has(token));
+/** Asks the client that took a lock whether it is still working under it. */
+export const HOLDS_LOCK_QUERY = "spycraft2.holdsLock";
+const HOLDER_TIMEOUT_MS = 3000;
+/**
+ * A lock nobody is working under any more, so it can be removed without asking the GC. That is true when:
+ * - it is bookkeeping that started long ago (see `abandonedBackgroundLock`);
+ * - the user who took it is no longer connected (closed the browser, lost the connection);
+ * - that user is connected but their client no longer holds it (it reloaded mid-step);
+ * - that client does not answer and the lock is older than BACKGROUND_LOCK_STALE_MS.
+ * No choice is made while a lock is held (dialogs come first), so a live lock lasts moments and its client answers.
+ */
+export async function abandonedLock(item, actor, scope = RESOURCE_LOCK_ID, now = Date.now()) {
+  const lock = item?.flags?.spycraft2?.resourceLock;
+  if (!lock?.token || holdsHere(actor, scope, lock.token)) return false;
+  if (abandonedBackgroundLock(item, actor, scope, now)) return true;
+  const game = globalThis.game,
+    user = game?.users?.get?.(lock.userId);
+  if (!user?.active) return true;
+  if (user.isSelf || user.id === game?.user?.id) return true;
+  if (typeof user.query !== "function") return false;
+  try {
+    const answer = await user.query(
+      HOLDS_LOCK_QUERY,
+      { actorUuid: actor.uuid, scope, token: lock.token },
+      { timeout: HOLDER_TIMEOUT_MS }
+    );
+    return answer === false;
+  } catch {
+    return Number.isFinite(lock.started) && now - lock.started >= BACKGROUND_LOCK_STALE_MS;
+  }
+}
 /**
  * A bookkeeping lock nobody is working under any more. Bookkeeping (see `background` on queueResources) only
  * recomputes derived values and finishes in moments, so one that is still there well after it started was left by a
@@ -157,7 +192,7 @@ function clearAbandonedLock(actor, scope) {
     .catch(() => {})
     .then(async () => {
       const stored = (await readActor(actor)).items.get(scope);
-      if (!isResourceLock(stored) || !abandonedBackgroundLock(stored, actor, scope)) return false;
+      if (!isResourceLock(stored) || !(await abandonedLock(stored, actor, scope))) return false;
       await actor.deleteEmbeddedDocuments("Item", [scope], { render: false });
       return true;
     });
@@ -194,6 +229,11 @@ export function registerLockRecovery() {
       return false;
     return clearAbandonedLock(actor, scope);
   };
+  // Another client asks whether this one still works under a lock it took.
+  CONFIG.queries[HOLDS_LOCK_QUERY] = async ({ actorUuid, scope, token } = {}) => {
+    if (typeof actorUuid !== "string" || typeof token !== "string") return true;
+    return held.get(`${actorUuid}:${scope}`) === token || creating.has(token);
+  };
 }
 /** Pauses before a held lock is reported, in milliseconds. */
 const LOCK_RETRY_MS = [100, 250, 500];
@@ -209,7 +249,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
   if (!actor.isOwner) throw new Error(loc`You must own each character whose resources are being used.`);
   let existing = actor.items.get(scope);
   // Once the clearing client confirms the removal, go on to create the lock: the server still admits only one.
-  if (existing && isResourceLock(existing) && abandonedBackgroundLock(existing, actor, scope))
+  if (existing && isResourceLock(existing) && (await abandonedLock(existing, actor, scope)))
     if (await requestLockClear(actor, scope)) existing = null;
   // Most transactions finish in well under a second, so wait a little before telling anyone (above all a player
   // who only opened a sheet) that one is in progress.
@@ -221,7 +261,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
   if (existing) {
     if (isResourceLock(existing))
       throw new ResourceLockedError(
-        loc`${characterName(actor)}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
+        loc`${characterName(actor)}: a resource transaction is in progress. Try again in a moment.`
       );
     throw new Error(loc`${characterName(actor)}: the reserved resource-document ID is already used by another item.`);
   }
@@ -236,7 +276,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
     }
     if (!answer.unreachable)
       throw new ResourceLockedError(
-        loc`${characterName(actor)}: a resource transaction is in progress. Retry after it finishes; the GC can recover an interrupted transaction.`
+        loc`${characterName(actor)}: a resource transaction is in progress. Try again in a moment.`
       );
   }
   const token = foundry.utils.randomID(),
@@ -257,25 +297,30 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
       }
     };
   let docs;
-  // Two clients can both see no lock and both ask for it; the server admits one. The other waits for that
-  // transaction to end and asks once more, so a GC with a second GM connected is not stopped half way.
-  for (let attempt = 0; ; attempt++)
-    try {
-      docs = await withoutExpectedServerError(new RegExp(`_id \\[${scope}\\] already exists`), () =>
-        actor.createEmbeddedDocuments("Item", [data], { keepId: true, render: false })
-      );
-      break;
-    } catch (error) {
-      if (!/already exists/.test(String(error?.message ?? error))) throw error;
-      if (attempt >= 1 || !(await lockCleared(actor, scope)))
-        throw new ResourceLockedError(
-          loc`${characterName(actor)}: another client started a resource transaction. Retry after it finishes.`
+  creating.add(token);
+  try {
+    // Two clients can both see no lock and both ask for it; the server admits one. The other waits for that
+    // transaction to end and asks once more, so a GC with a second GM connected is not stopped half way.
+    for (let attempt = 0; ; attempt++)
+      try {
+        docs = await withoutExpectedServerError(new RegExp(`_id \\[${scope}\\] already exists`), () =>
+          actor.createEmbeddedDocuments("Item", [data], { keepId: true, render: false })
         );
-    }
-  const lock = docs[0];
-  if (docs.length !== 1 || lock.id !== scope || lock.flags.spycraft2.resourceLock.token !== token)
-    throw new Error(loc`The server did not create the expected resource transaction lock.`);
-  held.set(lockKey(actor, scope), token);
+        break;
+      } catch (error) {
+        if (!/already exists/.test(String(error?.message ?? error))) throw error;
+        if (attempt >= 1 || !(await lockCleared(actor, scope)))
+          throw new ResourceLockedError(
+            loc`${characterName(actor)}: another client started a resource transaction. Retry after it finishes.`
+          );
+      }
+    const lock = docs[0];
+    if (docs.length !== 1 || lock.id !== scope || lock.flags.spycraft2.resourceLock.token !== token)
+      throw new Error(loc`The server did not create the expected resource transaction lock.`);
+    held.set(lockKey(actor, scope), token);
+  } finally {
+    creating.delete(token);
+  }
   return token;
 }
 async function release(actor, token, scope = RESOURCE_LOCK_ID) {
