@@ -448,7 +448,14 @@ export function soleOpponent(actor, combat = globalThis.game?.combat) {
   const measured = standing
     .map(row => {
       try {
-        return { row, feet: distanceFeet(tokenBox(own.token, grid), tokenBox(row.token, grid)) };
+        // Measured as the attack dialog measures: the scene's square and its diagonal rule.
+        return {
+          row,
+          feet: distanceFeet(tokenBox(own.token, grid), tokenBox(row.token, grid), {
+            square: grid.distance,
+            diagonal: diagonalRule()
+          })
+        };
       } catch {
         return null;
       }

@@ -358,6 +358,12 @@ test("an attack with no target marked suggests the adjacent opponent, else the o
     assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 1, 0, -1), row("b", 4, 0, -1)])), "Actor.a");
     // Nobody adjacent: the one clearly nearest is suggested (B-504).
     assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 3, 0, -1), row("b", 6, 2, -1)])), "Actor.a");
+    // The scene's diagonal rule decides who is nearer: alternating diagonals make (4, 4) 30 ft. against 25 ft.
+    globalThis.CONST = { GRID_DIAGONALS: { EQUIDISTANT: 0, EXACT: 1, ALTERNATING_1: 4 } };
+    canvas.grid.diagonals = 4;
+    assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 4, 4, -1), row("b", 5, 0, -1)])), "Actor.b");
+    canvas.grid.diagonals = 0;
+    assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 4, 4, -1), row("b", 5, 0, -1)])), "Actor.a");
     // Two equally near: no guess.
     assert.equal(soleOpponent(hero.actor, fight([hero, row("a", 3, 0, -1), row("b", 0, 3, -1)])), null);
     // Two adjacent: no guess.

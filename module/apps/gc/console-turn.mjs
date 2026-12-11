@@ -544,7 +544,13 @@ export function waitingDamageInFight(fight) {
     const recorded = (source && Object.hasOwn(source, "rollCombat") ? source : check).rollCombat;
     if (recorded?.id !== fight.id) continue;
     const target = pendingOn(message);
-    if (target) waiting.push({ card: message, target, amount: Math.max(0, Math.trunc(check.effectiveTotal ?? 0)) });
+    // What the card will apply: after a cover review that let some through, the remainder, as its own button says.
+    if (target)
+      waiting.push({
+        card: message,
+        target,
+        amount: coverOutcomeOf(message)?.amount ?? Math.max(0, Math.trunc(check.effectiveTotal ?? check.rawTotal ?? 0))
+      });
   }
   return waiting;
 }
