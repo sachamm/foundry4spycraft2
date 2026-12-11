@@ -939,3 +939,16 @@
 .spycraft2.sheet.agent.edit-mode .skills-table tr.class-at-level td.skill-totals {
   background: linear-gradient(var(--sc2-class), var(--sc2-class)), var(--sc2-surface);
 }
+
+/* The pin keeps a narrow column of its own at the end of the skill's cell, so it never wraps under the name and the
+   rows stay one line high (XP3-05). */
+.spycraft2.sheet.agent .skills-table tbody th:has(> .sc2-pin-skill) {
+  position: relative;
+  padding-right: 32px;
+}
+.spycraft2.sheet.agent .skills-table tbody th > .sc2-pin-skill {
+  position: absolute;
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+}

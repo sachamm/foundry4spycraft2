@@ -112,3 +112,19 @@ test("every check whose tags name gear gets a gear mark in the skill dialog list
     for (const check of skill.checks ?? [])
       assert.equal(Boolean(gearMark(check)), /\bGear\b/.test(check.tags ?? ""), `${key}.${check.id}: ${check.tags}`);
 });
+
+test("one attack leads the Play tab: the first ready weapon, and none once End turn is the main step (UX1-10)", async () => {
+  const { primaryAttackId } = await import("../module/apps/fight-presence.mjs");
+  const row = (id, system = {}, extra = {}) => ({ item: { id, system: { equipped: true, ...system } }, ...extra });
+  const rows = [
+    row("stowed", { equipped: false }),
+    row("dropped", { carried: false }),
+    row("jammed", {}, { attackUnavailable: "Jammed." }),
+    row("pistol"),
+    row("rifle")
+  ];
+  assert.equal(primaryAttackId(rows), "pistol");
+  assert.equal(primaryAttackId(rows, { endTurnPrimary: true }), "");
+  assert.equal(primaryAttackId([row("knife", { equipped: false })]), "");
+  assert.equal(primaryAttackId(undefined), "");
+});
