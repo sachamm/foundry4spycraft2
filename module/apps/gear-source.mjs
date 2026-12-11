@@ -38,7 +38,8 @@ export function gearSourceChoices(item, { gearPicks = {} } = {}) {
     });
   // A feat's free item is a weapon, armor or gear, never a vehicle (the vehicle sheet offers Wealth and GC only).
   for (const [source, feat] of Object.entries(FEAT_SOURCES))
-    if (sources[source] && item.type !== "vehicle") choices.push({ action: source, label: feat, update: { "system.possessionSource": source } });
+    if (sources[source] && item.type !== "vehicle")
+      choices.push({ action: source, label: feat, update: { "system.possessionSource": source } });
   if (sources.gcGrant)
     choices.push({ action: "gcGrant", label: loc`GC grant`, update: { "system.possessionSource": "gcGrant" } });
   return choices;
