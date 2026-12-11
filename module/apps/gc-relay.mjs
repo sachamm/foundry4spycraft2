@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 /**
  * Requests a player's client hands to the GC's.
@@ -53,7 +54,7 @@ export async function handleRelay({ action, data, userId } = {}, { user: sender 
     const handler = actions.get(action),
       user = sender?.id ? game.users.get(sender.id) : null;
     if (!user || user.id !== userId)
-      throw new Error(
+      throw new Refusal(
         loc`The request's player does not match its sender. Send the request again from your own client.`
       );
     if (!handler || !user) throw new Error(loc`The GC's client does not know this request.`);
@@ -361,7 +362,7 @@ export async function askGC(action, data = {}, { timeout = askTimeoutSeconds() *
   }
   // Foundry lets a player send a request to another user only with the "Query users" permission.
   if (globalThis.CONST?.USER_PERMISSIONS?.QUERY_USER && game.user.can?.("QUERY_USER") === false)
-    throw new Error(
+    throw new Refusal(
       loc`Your user role cannot send requests to the GC. The GC can allow "Query users" for players in Foundry's permission settings.`
     );
   let answer;
@@ -464,7 +465,7 @@ registerRelay("markCard", {
         }
     }
     if (!user.isGM && !actor?.testUserPermission(user, "OWNER") && !damaged?.testUserPermission?.(user, "OWNER"))
-      throw new Error(loc`Only the character's own player can mark that card.`);
+      throw new Refusal(loc`Only the character's own player can mark that card.`);
     if (key === "damageApplicationStarted") return markDamageApplicationStart(message, value);
     await message.update(markUpdate(message, key, value, entryId));
     if (key === "incomingDefense" && check.defenseResponsePending?.targetUuid === value.targetUuid)
@@ -490,19 +491,19 @@ registerRelay("unmarkDamage", {
     // A card from before marks were keyed: its newest record for that target comes off the old array.
     if (legacyTargetUuid) {
       const rest = withoutLegacyDamageMark(message?.flags?.spycraft2, legacyTargetUuid);
-      if (!rest) throw new Error(loc`That card has no such damage mark.`);
+      if (!rest) throw new Refusal(loc`That card has no such damage mark.`);
       const target = await fromUuid(legacyTargetUuid);
       if (!user.isGM && !target?.testUserPermission?.(user, "OWNER"))
-        throw new Error(loc`Only the character's own player can clear that mark.`);
+        throw new Refusal(loc`Only the character's own player can clear that mark.`);
       await message.update({ "flags.spycraft2.damageApplied": rest });
       return true;
     }
     const entry = message?.flags?.spycraft2?.damageAppliedBy?.[entryId];
     if (!entry || typeof entryId !== "string" || !ENTRY_ID.test(entryId))
-      throw new Error(loc`That card has no such damage mark.`);
+      throw new Refusal(loc`That card has no such damage mark.`);
     const target = typeof entry.targetUuid === "string" ? await fromUuid(entry.targetUuid) : null;
     if (!user.isGM && !target?.testUserPermission?.(user, "OWNER"))
-      throw new Error(loc`Only the character's own player can clear that mark.`);
+      throw new Refusal(loc`Only the character's own player can clear that mark.`);
     await message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.damageAppliedBy.${entryId}`)]));
     return true;
   }

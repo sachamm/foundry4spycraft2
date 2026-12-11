@@ -3,7 +3,7 @@ import { characterName } from "../rules/token-numbers.mjs";
 import { replacementEntry } from "../rules/record-patch.mjs";
 /** Hazards in play: exposing a character to a contagion or a fire, the saves they call for and what follows. */
 import { esc } from "../html.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../rules/campaign-combat.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import {
@@ -197,7 +197,7 @@ export async function writeHazards(actor, hazards) {
 /** Take lethal damage off vitality, then wounds, where the character tracks them. Returns what was lost. */
 export async function sufferLethal(actor, amount, hitContext = {}) {
   if (!owned(actor)) return null;
-  if (!Number.isSafeInteger(amount) || amount < 0) throw Error(loc`Enter nonnegative whole lethal damage.`);
+  if (!Number.isSafeInteger(amount) || amount < 0) throw new Refusal(loc`Enter nonnegative whole lethal damage.`);
   const context = typedHitContext(hitContext);
   if (actor.type === "npc" && !npcIsSpecial(actor)) {
     const result = amount
@@ -248,11 +248,11 @@ export async function sufferBruise(actor, hitContext = {}, originalSource = unde
     originalSource === undefined ? current : originalSource
   );
   if (originalSource !== undefined && JSON.stringify(originalSource) !== JSON.stringify(current))
-    throw Error(
+    throw new Refusal(
       loc`Bruising resistance changed after the original save. The GC must apply the verified original bruising outcome.`
     );
   if (context.critical && plan.net)
-    throw Error(loc`The GC must review this critical hit's bruising before applying its subdual save.`);
+    throw new Refusal(loc`The GC must review this critical hit's bruising before applying its subdual save.`);
   if (!plan.net) return loc`Subdual resistance prevents the one bruising point; no subdual save is required.`;
   if (actor.type === "agent") {
     const record = await applyAccumulatedDamage(actor, {

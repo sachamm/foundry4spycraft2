@@ -109,7 +109,7 @@ async function save(actor, message, record) {
     if (!sameValues(currentResult(actor, message), record)) throw error;
   }
   if (!sameValues(currentResult(actor, message), record))
-    throw new Refusal(loc`The falling result was not logged. Ask the GC to review it before retrying.`);
+    throw new Error(loc`The falling result was not logged. Ask the GC to review it before retrying.`);
 }
 
 /** The result lives on the actor before any chat cards post. Retrying a post never rolls the impact again. */

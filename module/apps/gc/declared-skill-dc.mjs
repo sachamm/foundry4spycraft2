@@ -1,3 +1,4 @@
+import { Refusal } from "../../error-notices.mjs";
 import { fieldsMarkup, raw } from "../dialog-kit.mjs";
 import {
   declaredDCRecord,
@@ -21,7 +22,7 @@ import { loc } from "../../i18n.mjs";
 const recordOf = message => message?.flags?.spycraft2?.declaredDC;
 const markers = actor => actor?.flags?.spycraft2?.declaredDCs ?? {};
 const requireGC = () => {
-  if (!game.user?.isGM) throw Error(loc`The GC declares and pays for a skill DC.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC declares and pays for a skill DC.`);
 };
 const periods = () => {
   const p = readSetting("usagePeriods", {});
@@ -79,7 +80,7 @@ async function ready(actor, message, dice, note = "") {
     };
   declaredDCResult(next);
   if (markers(actor)[r.id]?.state !== "available")
-    throw Error(loc`The DC declaration was already claimed or cancelled.`);
+    throw new Refusal(loc`The DC declaration was already claimed or cancelled.`);
   await writeRecord(message, next, { content: sourceContent(next) });
   return next;
 }
@@ -140,7 +141,8 @@ export async function declareSkillDC(input = {}) {
     };
   }
   const actor = input.actor;
-  if (!actor?.isOwner || !["agent", "npc"].includes(actor.type)) throw Error(loc`Choose a character owned by the GC.`);
+  if (!actor?.isOwner || !["agent", "npc"].includes(actor.type))
+    throw new Refusal(loc`Choose a character owned by the GC.`);
   const skill = CONFIG.SPYCRAFT.skills?.[input.skillKey],
     kind = input.kind ?? "skill",
     checkId = input.checkId ?? "";
@@ -149,12 +151,12 @@ export async function declareSkillDC(input = {}) {
     (kind === "skill" && checkId && !(skill.checks ?? []).some(c => c.id === checkId)) ||
     (kind === "knowledge" && checkId)
   )
-    throw Error(loc`Choose a skill or named check for this declaration.`);
+    throw new Refusal(loc`Choose a skill or named check for this declaration.`);
   return queueResources([actor], async () => {
     requireGC();
     const scope = { actorUuid: actor.uuid, checkKind: kind, skillKey: input.skillKey, checkId };
     if (liveMarkers(actor, scope).length)
-      throw Error(loc`Finish or undo the existing DC declaration for this character and check.`);
+      throw new Refusal(loc`Finish or undo the existing DC declaration for this character and check.`);
     const p = periods(),
       pool = gcDiceStatus(),
       r = declaredDCRecord({
@@ -168,7 +170,8 @@ export async function declareSkillDC(input = {}) {
         policy: campaignSkillDCPolicy(actor.system.campaignEffects),
         ...p
       });
-    if (!pool.current || pool.value < r.count) throw Error(loc`Initialize enough GC dice for this declaration first.`);
+    if (!pool.current || pool.value < r.count)
+      throw new Refusal(loc`Initialize enough GC dice for this declaration first.`);
     const message = await ChatMessage.create({
       speaker: { alias: loc`Declared skill DC` },
       content: sourceContent(r),
@@ -200,7 +203,7 @@ export async function declareSkillDC(input = {}) {
               isDramaticScene() !== r.explodeLow ||
               !sameValues(campaignSkillDCPolicy(actor.system.campaignEffects), r.policy)
             )
-              throw Error(loc`The session, scene or campaign DC changed before these dice could roll.`);
+              throw new Refusal(loc`The session, scene or campaign DC changed before these dice could roll.`);
             await writeRecord(message, { ...r, state: "rolling", paymentId: payment.id });
             const dice = [],
               objects = [];
@@ -212,7 +215,7 @@ export async function declareSkillDC(input = {}) {
                 started = true;
                 const die = await new Roll("1d12").evaluate();
                 if (!Number.isSafeInteger(die.total) || die.total < 1 || die.total > 12)
-                  throw Error(loc`The d12 result is unavailable. Review this interrupted DC delivery.`);
+                  throw new Refusal(loc`The d12 result is unavailable. Review this interrupted DC delivery.`);
                 rolls.push(die.total);
                 objects.push(die);
                 await writeRecord(message, { ...recordOf(message), dice: structuredClone(dice) }, { rolls: objects });
@@ -221,7 +224,7 @@ export async function declareSkillDC(input = {}) {
                   break;
                 }
               }
-              if (!complete) throw Error(loc`Recover the interrupted DC explosion sequence before continuing.`);
+              if (!complete) throw new Refusal(loc`Recover the interrupted DC explosion sequence before continuing.`);
             }
             await writeRecord(message, { ...recordOf(message), state: "rolled" });
             return await ready(actor, message, dice);
@@ -255,7 +258,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
   requireGC();
   const initial = recordOf(message);
   if (!actor?.isOwner || initial?.actorUuid !== actor.uuid || initial.state === "cancelled")
-    throw Error(loc`Choose the character and interrupted DC declaration.`);
+    throw new Refusal(loc`Choose the character and interrupted DC declaration.`);
   if (input.note === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Recover declared DC dice` },
@@ -280,7 +283,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         pool = gcDiceStatus(),
         payment = pool.settlementReview;
       if (!sameValues(initial, r) || !String(input.note ?? "").trim())
-        throw Error(loc`Review the unchanged declaration, dice and recovery note.`);
+        throw new Refusal(loc`Review the unchanged declaration, dice and recovery note.`);
       if (r.state === "ready" && !payment?.needsReview) {
         await receipt(actor, message);
         return r;
@@ -290,7 +293,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         pool.session !== r.session ||
         (payment?.needsReview && (payment.messageUuid !== message.uuid || (r.paymentId && payment.id !== r.paymentId)))
       )
-        throw Error(loc`Review the original session and held payment before recovering this DC.`);
+        throw new Refusal(loc`Review the original session and held payment before recovering this DC.`);
       if (r.state === "reserved") {
         if (payment?.needsReview && payment.messageUuid === message.uuid)
           await reviewGCDiceSettlement({ value: payment.before, resolution: input.note });
@@ -303,7 +306,9 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
         return null;
       }
       if (!payment?.needsReview)
-        throw Error(loc`The interrupted DC payment is missing or already changed; review the GC's action dice first.`);
+        throw new Refusal(
+          loc`The interrupted DC payment is missing or already changed; review the GC's action dice first.`
+        );
       const dice = Array.isArray(input.dice)
         ? input.dice
         : String(input.dice ?? "")
@@ -312,7 +317,7 @@ export async function recoverDeclaredDC(actor, message, input = {}) {
             .map(line => line.split(",").map(n => Number(n.trim())));
       for (const [index, saved] of r.dice.entries())
         if (!Array.isArray(dice[index]) || saved.some((value, at) => dice[index][at] !== value))
-          throw Error(loc`Recovery must retain every saved DC die result in its original order.`);
+          throw new Refusal(loc`Recovery must retain every saved DC die result in its original order.`);
       const result = await ready(actor, message, dice, String(input.note).trim());
       await reviewGCDiceSettlement({ value: pool.value, resolution: input.note });
       await receipt(actor, message);
@@ -341,10 +346,10 @@ async function withDeclaredDC(ctx, next) {
   await queueResources([actor], async () => {
     const rows = liveMarkers(actor, scope);
     if (rows.length !== 1 || rows[0][1].state !== "available")
-      throw Error(loc`The pending DC declaration needs GC review before another check.`);
+      throw new Refusal(loc`The pending DC declaration needs GC review before another check.`);
     const [id, marker] = rows[0];
     if (marker.private && !game.user?.isGM)
-      throw Error(loc`The GC must roll this check against its private declared DC.`);
+      throw new Refusal(loc`The GC must roll this check against its private declared DC.`);
     const source = await fromUuid(marker.sourceUuid),
       r = recordOf(source);
     if (
@@ -353,11 +358,13 @@ async function withDeclaredDC(ctx, next) {
       !declaredDCScope(r, scope) ||
       !sameValues(periods(), { scene: r.scene, session: r.session })
     )
-      throw Error(loc`The declared DC is missing or belongs to another scene or session. Ask the GC to review it.`);
-    if (r.state !== "ready") throw Error(loc`Finish the GC's declared DC dice before rolling this check.`);
+      throw new Refusal(
+        loc`The declared DC is missing or belongs to another scene or session. Ask the GC to review it.`
+      );
+    if (r.state !== "ready") throw new Refusal(loc`Finish the GC's declared DC dice before rolling this check.`);
     const held = gcDiceStatus().settlementReview;
     if (held?.needsReview && held.messageUuid === source.uuid)
-      throw Error(loc`Recover this declared DC's held GC payment before rolling its check.`);
+      throw new Refusal(loc`Recover this declared DC's held GC payment before rolling its check.`);
     proof = declaredDCProof(r, { sourceUuid: source.uuid, claimId: foundry.utils.randomID() });
     await writeMarker(actor, id, { ...marker, state: "claimed", claimId: proof.claimId });
     leases.set(lease, { actor, proof, started: false });
@@ -367,7 +374,7 @@ async function withDeclaredDC(ctx, next) {
     queueResources([actor], async () => {
       const marker = markers(actor)[proof.id];
       if (marker?.claimId !== proof.claimId)
-        throw Error(loc`The declared DC claim changed; ask the GC to review its check.`);
+        throw new Refusal(loc`The declared DC claim changed; ask the GC to review its check.`);
       await writeMarker(actor, proof.id, {
         ...marker,
         state: message ? "used" : leases.get(lease)?.started ? "needsReview" : "available",
@@ -398,25 +405,25 @@ export async function validateDeclaredDC(ctx) {
   declaredDCOutcome({ ...scopeOf(ctx), effectiveTotal: 0, declaredSkillDC: proof });
   const marker = markers(ctx.actor)[proof.id];
   if (marker?.claimId !== proof.claimId || !["claimed", "used"].includes(marker.state))
-    throw Error(loc`This declared DC was not reserved for this check.`);
+    throw new Refusal(loc`This declared DC was not reserved for this check.`);
   if (ctx.options.rerollOf) {
     const original = await fromUuid(ctx.options.rerollOf);
     if (
       original?.flags?.spycraft2?.actorUuid !== ctx.actor.uuid ||
       !sameValues(original.flags.spycraft2.declaredSkillDC, proof)
     )
-      throw Error(loc`A reroll must retain its original check's declared DC.`);
+      throw new Refusal(loc`A reroll must retain its original check's declared DC.`);
     return;
   }
   const lease = leases.get(ctx.options.declaredDCLease);
   if (lease?.actor !== ctx.actor || !sameValues(lease.proof, proof))
-    throw Error(loc`Reserve the declared DC through the original check workflow.`);
+    throw new Refusal(loc`Reserve the declared DC through the original check workflow.`);
   const source = await fromUuid(proof.sourceUuid);
   const held = gcDiceStatus().settlementReview;
   if (held?.needsReview && held.messageUuid === source?.uuid)
-    throw Error(loc`Recover this declared DC's held GC payment before rolling its check.`);
+    throw new Refusal(loc`Recover this declared DC's held GC payment before rolling its check.`);
   if (!sameValues(declaredDCProof(recordOf(source), proof), proof))
-    throw Error(loc`The declared DC changed before this check could post.`);
+    throw new Refusal(loc`The declared DC changed before this check could post.`);
   lease.started = true;
 }
 
@@ -435,7 +442,7 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
   const r = recordOf(message),
     initial = structuredClone(markers(actor)[r?.id]);
   if (!actor?.isOwner || r?.actorUuid !== actor.uuid || !["claimed", "needsReview"].includes(initial?.state))
-    throw Error(loc`Choose this character's interrupted declared-DC check.`);
+    throw new Refusal(loc`Choose this character's interrupted declared-DC check.`);
   if (input.note === undefined) {
     input = await systemDialog.input({
       window: { title: loc`Review declared-DC check` },
@@ -473,11 +480,11 @@ export async function reviewDeclaredDCClaim(actor, message, input = {}) {
         !String(input.note ?? "").trim() ||
         !["posted", "unrolled", "consumed"].includes(input.outcome)
       )
-        throw Error(loc`Review the unchanged DC claim and record the outcome.`);
+        throw new Refusal(loc`Review the unchanged DC claim and record the outcome.`);
       if (input.outcome === "posted" && !posted)
-        throw Error(loc`No matching posted check was found; review the result.`);
+        throw new Refusal(loc`No matching posted check was found; review the result.`);
       if (input.outcome === "unrolled" && posted)
-        throw Error(loc`This check already posted; its DC cannot be released for another roll.`);
+        throw new Refusal(loc`This check already posted; its DC cannot be released for another roll.`);
       await writeMarker(actor, r.id, {
         ...marker,
         state: input.outcome === "unrolled" ? "available" : "used",

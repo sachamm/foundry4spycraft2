@@ -1851,7 +1851,7 @@ hazardSaveResolvers.set("thresholdSave", async (actor, message, save, succeeded,
         source: loc`Failed stress damage save`
       });
       if (!application)
-        throw new Refusal(loc`Shaken was not logged. Review ownership and the stress event before retrying.`);
+        throw new Error(loc`Shaken was not logged. Review ownership and the stress event before retrying.`);
       return post(actor, [loc`${esc(characterName(actor))} fails the stress save: Shaken grade ${grade} logged.`]);
     }
     if (actor.type === "npc" && (save.stressTier === 5 || save.failureOutcome === "Drained")) {

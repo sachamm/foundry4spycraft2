@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
@@ -33,13 +34,13 @@ export function feintTargetInput(input, actor) {
   const uuid = input.feintOpponentUuid ?? "";
   if (!uuid) return {};
   const target = attackCharacterTargetChoices().find(a => a.uuid === uuid && a.uuid !== actor.uuid);
-  if (!target) throw Error(loc`Choose a currently observed opposing character for Feint.`);
+  if (!target) throw new Refusal(loc`Choose a currently observed opposing character for Feint.`);
   return { feintOpponentUuid: target.uuid, feintOpponentName: target.name };
 }
 export function validateFeintTarget(actor, proof) {
   if (!proof?.opponentUuid) return;
   const target = attackCharacterTargetChoices().find(a => a.uuid === proof.opponentUuid && a.uuid !== actor.uuid);
-  if (!target || target.name !== proof.opponentName) throw Error(loc`The Feint opponent changed before posting.`);
+  if (!target || target.name !== proof.opponentName) throw new Refusal(loc`The Feint opponent changed before posting.`);
   const victim = proof.role === "attacker" ? target : actor;
   for (const row of victim.system.feintHistory ?? []) {
     if (
@@ -48,9 +49,9 @@ export function validateFeintTarget(actor, proof) {
       typeof row.combatId !== "string" ||
       !Number.isSafeInteger(row.round)
     )
-      throw Error(loc`Review the successful Feint history.`);
+      throw new Refusal(loc`Review the successful Feint history.`);
     if (row.combatId === proof.combat.id && row.round === proof.combat.round)
-      throw Error(loc`This character has already been targeted by a successful Feint this round.`);
+      throw new Refusal(loc`This character has already been targeted by a successful Feint this round.`);
   }
 }
 

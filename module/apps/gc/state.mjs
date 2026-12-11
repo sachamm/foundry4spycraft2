@@ -1,4 +1,5 @@
 /** World state for the Game Control tools: the mission record, campaign qualities, scene state, organizations and Dramatic Conflicts. */
+import { Refusal } from "../../error-notices.mjs";
 import { renderOpenSheet } from "../../services/refresh.mjs";
 import { defaultMission, threatLevel, threatBonusActionDice, missionBaseXP } from "../../rules/gc/mission.mjs";
 import { activeQualities, campaignEffects } from "../../rules/gc/campaign.mjs";
@@ -132,7 +133,7 @@ const read = (key, fallback) => {
   }
 };
 export const requireGC = () => {
-  if (!game.user?.isGM) throw new Error(loc`Only the GC can do this.`);
+  if (!game.user?.isGM) throw new Refusal(loc`Only the GC can do this.`);
 };
 
 /** A record ended before the "ended" flag existed is inactive with a fixed Threat Level: it reads as ended. */

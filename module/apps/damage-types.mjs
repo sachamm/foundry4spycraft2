@@ -192,7 +192,7 @@ async function sufferSubdual(actor, amount, source, defenses = {}, hitContext = 
     criticalHit: context.critical,
     confirmed: true
   });
-  if (!record) throw new Refusal(loc`The typed subdual event was not logged. Review the damage before continuing.`);
+  if (!record) throw new Error(loc`The typed subdual event was not logged. Review the damage before continuing.`);
   return {
     line: loc`${record.newDamage} subdual damage logged; roll any Fortitude save it calls for from the sheet.`,
     net: record.newDamage
@@ -215,7 +215,7 @@ async function sufferTypedLethal(
   amount = resistance.net;
   const loss = await sufferLethal(actor, amount, hitContext);
   if (!loss)
-    throw new Refusal(
+    throw new Error(
       loc`Typed lethal damage was not logged. Review the character's health and ownership before continuing.`
     );
   const lines = [
