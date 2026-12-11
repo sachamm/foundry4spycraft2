@@ -69,6 +69,7 @@ import { countNoun, loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
+import { setConditionStatus } from "../../rules/condition-status.mjs";
 
 let lastCardFeedback = null;
 const feedbackTurn = combat => (combat?.started ? `${combat.id}:${combat.round}:${combat.combatant?.id}` : "");
@@ -429,6 +430,16 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       actingDamageSave: guard((event, target) => {
         const acting = actingCombatant(target);
         return acting && npcDamageSaveWithUndo(acting.actor);
+      }),
+      actingClearCondition: guard((event, target) => {
+        const acting = actingCombatant(target),
+          id = target.dataset.condition,
+          actor = acting?.actor;
+        if (!actor || !id || !actor.statuses?.has(id)) return null;
+        const name = target.textContent.split(" · ")[0].trim() || id;
+        return withUndo([actor], loc`Remove ${name}: ${combatantName(acting)}`, () =>
+          setConditionStatus(actor, id, false, { label: name })
+        );
       }),
       actingDelay: guard((event, target) => {
         const acting = actingCombatant(target);

@@ -86,3 +86,20 @@ export function renamedFromAny(tokenName, oldNames = [], newName) {
   }
   return null;
 }
+
+/**
+ * The bars a token placed for an NPC leaves out: an NPC that keeps no vitality or wounds (a standard NPC rolls Damage
+ * saves instead) would show two bars reading 0 / 0, so its new token shows none (XG1-16). Null when nothing changes.
+ * The prototype is left as it is, so an NPC later given a pool (promoted) shows its bars on the next token placed.
+ * @param {object} actor   the token's actor
+ * @param {object} source  the token's creation data
+ */
+export function poollessNpcBars(actor, source = {}) {
+  if (actor?.type !== "npc") return null;
+  const system = actor.system ?? {};
+  if ((system.vitality?.max ?? 0) > 0 || (system.wounds?.max ?? 0) > 0) return null;
+  const out = {};
+  for (const bar of ["bar1", "bar2"])
+    if (["vitality", "wounds"].includes(source[bar]?.attribute)) out[bar] = { attribute: null };
+  return Object.keys(out).length ? out : null;
+}

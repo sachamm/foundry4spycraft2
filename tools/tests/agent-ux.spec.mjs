@@ -62,6 +62,30 @@ test("forte fields retain usable width in a narrow Training column and contact g
   await expect(page.getByRole("combobox", { name: "Contact grade" })).toBeVisible();
 });
 
+test("the Dossier folds its rare and GC-ruled fields, opening the fold once one holds a value (NP1-12)", async ({
+  page
+}) => {
+  const render = correctionsSet =>
+    createEnvironment().render("systems/spycraft2/templates/actor/agent-training.hbs", {
+      editMode: true,
+      system: { relinquishedInterests: correctionsSet ? 1 : 0, skillFortes: [], contacts: [] },
+      correctionsSet
+    });
+  for (const set of [false, true]) {
+    await page.setContent(`<style>${css}</style><div class="spycraft2 sheet agent edit-mode">${render(set)}</div>`);
+    const fold = page.locator("details.sc2-corrections");
+    await expect(fold).toHaveCount(1);
+    expect(await fold.evaluate(el => el.open)).toBe(set);
+    // All three rare fields sit inside it, none outside.
+    for (const name of [
+      "system.relinquishedInterests",
+      "system.crossroadsTitle",
+      "system.startingIntelligenceModifier"
+    ])
+      expect(await page.locator(`[name="${name}"]`).evaluate(el => !!el.closest("details.sc2-corrections"))).toBe(true);
+  }
+});
+
 test("compact Play keeps its turn pane beside a scrolling rail", async ({ page }) => {
   await page.setContent(`<style>${css}*{box-sizing:border-box}.application{width:640px;height:650px;display:flex;flex-direction:column}.window-content{flex:1;min-height:0}.window-header{height:40px}</style>
     <div class="application spycraft2 sheet agent play-mode"><header class="window-header">Agent</header><form class="window-content">
@@ -351,6 +375,32 @@ test("Called Shot coverage follows a known target and preserves manual declarati
   await page.locator('[name="calledShot"]').selectOption("partial");
   await expect(page.locator('[name="calledShot"]')).toHaveValue("partial");
   await expect(page.locator("[data-called-shot-armor]")).toBeHidden();
+});
+
+test("in Edit the setup list follows the action dice in the page order too; in Play it scrolls above them (B-506)", async ({
+  page
+}) => {
+  const render = editMode =>
+    createEnvironment().render("systems/spycraft2/templates/actor/agent-rail.hbs", {
+      actor: { name: "Agent" },
+      system: { actionDice: { die: 4, value: 2 }, defense: {}, initiative: {}, vitality: {}, wounds: {} },
+      editable: true,
+      editMode,
+      setupGuide: { next: { text: "Choose a talent", tab: "dossier", order: 1 }, count: 3, steps: [] }
+    });
+  for (const editMode of [true, false]) {
+    await page.setContent(`<form class="spycraft2">${render(editMode)}</form>`);
+    const order = await page.evaluate(() => {
+      const tail = document.querySelector(".rail-tail"),
+        dice = document.querySelector(".rail-block.action-dice");
+      return {
+        afterDice: !!(dice.compareDocumentPosition(tail) & Node.DOCUMENT_POSITION_FOLLOWING),
+        inScroll: !!tail.closest(".rail-scroll")
+      };
+    });
+    expect(order).toEqual({ afterDice: editMode, inScroll: !editMode });
+    await expect(page.locator(".rail-tail")).toHaveCount(1);
+  }
 });
 
 for (const theme of ["light", "dark"])
@@ -1047,6 +1097,24 @@ test("a restored chat control is scrolled into view", async ({ page }) => {
   }, uiModuleUrl("module/apps/focus-return.mjs"));
   await expect(page.getByRole("button")).toBeFocused();
   await expect(page.getByRole("button")).toBeInViewport();
+});
+
+test("a card step redrawn while its dialog was open takes the focus back, not the card frame (NP7-02)", async ({
+  page
+}) => {
+  await page.setContent(
+    '<ol id="chat-log"><li data-message-id="attack"><button data-roll-control="resolveAttack" class="sc2-primary-action">Resolve</button><button data-roll-control="targetCheckDefense">Check Defense for Nora</button></li></ol>'
+  );
+  await page.evaluate(async url => {
+    const { describe, restore } = await import(url);
+    const record = describe(document.querySelector('[data-roll-control="targetCheckDefense"]'));
+    // The Defense reaches the card, which is drawn again with the step relabelled.
+    document.querySelector("li").innerHTML =
+      '<button data-roll-control="resolveAttack" class="sc2-primary-action">Resolve</button><button data-roll-control="targetCheckDefense">Defense 15 sent · Check again</button>';
+    document.body.focus();
+    restore(record, document);
+  }, uiModuleUrl("module/apps/focus-return.mjs"));
+  await expect(page.getByRole("button", { name: "Defense 15 sent · Check again" })).toBeFocused();
 });
 
 test("a new dialog or another window cancels a delayed focus repair", async ({ page }) => {
