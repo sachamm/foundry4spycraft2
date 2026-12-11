@@ -46,6 +46,8 @@ const makeActor = (overrides = {}) => ({
       "boostCheck",
       "boostWithGenerous",
       "finishCheck",
+      "markCheckHappy",
+      "reopenCheck",
       "rerollCheck",
       "confirmCheckOutcome",
       "activateCritical",
@@ -231,12 +233,12 @@ test("an open check offers boosting and resolution, in one row under the card", 
     "card:Spend action dice…",
     "card:Generous teammate die",
     "card:Compare with an opposing check",
-    "card:Finish"
+    "card:Done with this roll"
   ]);
   assert.deepEqual(labels(message({ generousBoost: { id: "g" } })), [
     "card:Spend action dice…",
     "card:Compare with an opposing check",
-    "card:Finish"
+    "card:Done with this roll"
   ]);
   assert.deepEqual(labels(message({ actionDiceAllowed: false })), [
     "card:Compare with an opposing check",
@@ -283,7 +285,7 @@ test("confirmation, critical activation and a required bonus die appear in their
     "card:Generous teammate die",
     "card:Compare with an opposing check",
     "card:Confirm result",
-    "card:Finish"
+    "card:Done with this roll"
   ]);
   // Once the critical is activated, or the required die is spent, those buttons go.
   const after = labels(
@@ -404,18 +406,18 @@ test("the chat hook lays buttons out by placement and runs them once per click",
   assert.equal(row.className, "spycraft2 roll-controls");
   assert.deepEqual(
     row.children.map(b => b.textContent),
-    ["Spend action dice…", "Generous teammate die", "Compare with an opposing check", "Finish"]
+    ["Spend action dice…", "Generous teammate die", "Compare with an opposing check", "Done with this roll"]
   );
   assert.deepEqual(
     row.children.map(b => b.dataset.rollControl),
     ["boostControl", "generousControl", "opposedCheckControl", "finishControl"]
   );
   const finish = row.children[3];
-  // Its accessible name starts with the visible label, then says what Finish does.
-  assert.match(finish.attributes?.["aria-label"] ?? "", /^Finish: Close this card/);
-  assert.equal(finish.textContent, "Finish");
+  // Its accessible name starts with the visible label, then says what the button does.
+  assert.match(finish.attributes?.["aria-label"] ?? "", /^Done with this roll: Tell the GC/);
+  assert.equal(finish.textContent, "Done with this roll");
   await finish.listeners.click();
-  assert.deepEqual(actor.calls, [["finishCheck", msg]]);
+  assert.deepEqual(actor.calls, [["markCheckHappy", msg, true]]);
   assert.equal(finish.disabled, false);
 
   // Body placement goes inside the message content, not under the card.
@@ -473,7 +475,7 @@ test("one-click boost, Generous and NPC cards: only buttons that can work are sh
   game.actors = [pointman];
   // An NPC has no action dice of its own.
   actor = makeActor({ type: "npc" });
-  assert.deepEqual(labels(message({})), ["card:Compare with an opposing check", "card:Finish"]);
+  assert.deepEqual(labels(message({})), ["card:Compare with an opposing check", "card:Done with this roll"]);
 });
 
 test("the GC spends the session pool from an NPC's card; the NPC's own threat is not offered to agents' wallets", () => {
@@ -524,14 +526,15 @@ test("the GC spends the session pool from an NPC's card; the NPC's own threat is
 test("an attack waiting to be resolved does not offer to close its outcome", () => {
   actor = makeActor();
   const attack = { checkKind: "attack" };
-  assert.equal(labels(message(attack)).includes("card:Finish"), false);
+  const done = "card:Done with this roll";
+  assert.equal(labels(message(attack)).includes(done), false);
   assert.equal(
-    labels(message({ ...attack, attackResolution: { hit: true }, successConfirmed: true })).includes("card:Finish"),
+    labels(message({ ...attack, attackResolution: { hit: true }, successConfirmed: true })).includes(done),
     true
   );
   // Strafe has no single Defense to resolve against.
   assert.equal(
-    labels(message({ ...attack, attackContext: { fireAction: { action: "strafe" } } })).includes("card:Finish"),
+    labels(message({ ...attack, attackContext: { fireAction: { action: "strafe" } } })).includes(done),
     true
   );
 });
@@ -574,7 +577,7 @@ test("button text is translated by contributor id and falls back to the contribu
         user: game.user,
         checkKind: "skill"
       })
-      .map(c => [c.id, c.label])
+      .map(c => [c.labelKey?.split(".").at(-1) ?? c.id, c.label])
   );
   // A button whose text depends on the check (which critical, which dice) is written with loc in the source instead.
   const varies = new Set(["criticalControl", "boostControl", "gcNpcDiceControl"]);
@@ -1123,4 +1126,95 @@ test("the player's next-step key explains that a checked Defense waits on the at
   } finally {
     Object.assign(globalThis, previous);
   }
+});
+
+test("a roll stays open until the GC narrates it: the roller marks it done, the GC narrates and can reopen it", async () => {
+  const { happyMark } = await import("../module/rules/narration.mjs");
+  actor = makeActor();
+  const gc = { isGM: true },
+    done = patch => message({ ...patch, happy: happyMark(message(patch).flags.spycraft2) });
+  // The roller: a done mark that can be taken back, never a close.
+  assert.equal(labels(message({})).at(-1), "card:Done with this roll");
+  assert.equal(labels(done({})).at(-1), "card:Not done yet");
+  // A boost or reroll after the mark takes it away by itself.
+  const changed = done({});
+  changed.flags.spycraft2.effectiveTotal = 19;
+  assert.equal(labels(changed).at(-1), "card:Done with this roll");
+  // The GC narrates; once the roller is done, narrating leads the row.
+  assert.equal(labels(message({}), gc).at(-1), "card:Narrate");
+  const ready = done({});
+  const { cardStepControls } = await import("../module/apps/chat-controls.mjs");
+  const step = msg =>
+    cardStepControls(
+      rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user: gc }),
+      msg.flags.spycraft2
+    );
+  const narrate = step(ready).find(c => c.id === "finishControl");
+  assert.equal(narrate.label, "Narrate");
+  assert.equal(narrate.emphasis, "primary");
+  // One primary step per row: while another step leads (rolling a hit's damage), Narrate waits its turn.
+  const row = cardStepControls([
+    { id: "attackResolutionControl", label: "Roll damage", emphasis: "primary" },
+    { ...narrate, emphasis: "quiet", leadsWhenFree: true }
+  ]);
+  assert.deepEqual(
+    row.map(c => c.emphasis),
+    ["primary", "quiet"]
+  );
+  // A narrated roll: the GC can open it again, the roller cannot.
+  const { postedKeys } = await import("../module/rules/narration.mjs");
+  const narrated = { resolved: true, narrated: true, postedKeys: postedKeys(message({}).flags.spycraft2) };
+  assert.deepEqual(labels(message(narrated), gc), ["card:Reopen"]);
+  // Dice spent on it before it was narrated leave it reopenable.
+  const boosted = {
+    ...narrated,
+    boostTotal: 5,
+    boostSpent: 1,
+    effectiveTotal: 19,
+    lastBoostPayment: { id: "p" },
+    lastBoostDice: [5],
+    gcBoosts: [3],
+    happy: "x"
+  };
+  assert.deepEqual(labels(message(boosted), gc), ["card:Reopen"]);
+  assert.deepEqual(labels(message(narrated)), []);
+  // Only a card closed with Narrate, and only while nothing was settled from its result.
+  assert.deepEqual(labels(message({ resolved: true }), gc), []);
+  for (const settled of [
+    { superseded: true },
+    { attackResolution: { hit: true } },
+    { opposed: { outcome: "won", total: 12 } },
+    { successConfirmed: true },
+    { criticalSuccess: true },
+    { betterLuckRefunded: true },
+    { checkKind: "attack", damageApplicationStarted: true },
+    { feintSettlement: { id: "f" } },
+    { tripSettlement: { id: "t" } },
+    // Whatever a rule calls what it wrote after the roll was posted, it counts as settled from it.
+    { unnerving: { grade: 1 } },
+    { strutPoolId: "strut" },
+    { directedSettlement: { id: "d" } },
+    { cheapShotRecovery: true },
+    // A card posted before its fields were recorded is never reopened.
+    { postedKeys: undefined }
+  ])
+    assert.deepEqual(labels(message({ ...narrated, ...settled }), gc), [], JSON.stringify(settled));
+  // Another card that names this one (the other side of an opposed comparison, say) has used its result.
+  const { usedElsewhere } = await import("../module/rules/narration.mjs");
+  const others = new Map([
+    ["other", { id: "other", flags: { spycraft2: { opposed: { messageUuid: "ChatMessage.msg", outcome: "won" } } } }]
+  ]);
+  assert.equal(usedElsewhere({ id: "msg", uuid: "ChatMessage.msg" }, others), true);
+  assert.equal(usedElsewhere({ id: "lone", uuid: "ChatMessage.lone" }, others), false);
+  // The card a reroll replaced names its replacement; that is no use of the replacement's result.
+  const replaced = new Map([
+    [
+      "old",
+      { id: "old", flags: { spycraft2: { superseded: "ChatMessage.new", bonusTransferredTo: "ChatMessage.new" } } }
+    ]
+  ]);
+  assert.equal(usedElsewhere({ id: "new", uuid: "ChatMessage.new" }, replaced), false);
+  // A result no die can change keeps the roller's Finish, and is not reopened.
+  assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
+  assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
 });

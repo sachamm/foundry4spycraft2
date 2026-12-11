@@ -1,0 +1,118 @@
+import { rollEvidence } from "./outcomes.mjs";
+import { loc } from "../i18n.mjs";
+
+/**
+ * A plain skill check or attack stays open until the GC narrates its outcome (p.61: action dice can be spent on it
+ * until then). The roller marks it as done instead of closing it. Cards with a step of their own after closing (gear
+ * acquisition, a damage save, a restraint escape) keep the roller's Finish, and so does a result no die can change
+ * (taken 10 or 20, or one that allows no action dice).
+ */
+export const narratedCard = check =>
+  ["skill", "attack"].includes(check?.checkKind) &&
+  check.actionDiceAllowed !== false &&
+  (check.checkMethod ?? "roll") === "roll" &&
+  !check.gearAttempt &&
+  !check.damageSave &&
+  !check.restraintEscape;
+
+/**
+ * The roller's done mark records the result it was given for, so a boost or reroll afterwards takes it away by
+ * itself: the GC never sees "done" on a result the roller has not looked at.
+ */
+export const happyMark = check => rollEvidence(check);
+export const markedHappy = check => typeof check?.happy === "string" && check.happy === rollEvidence(check);
+
+/**
+ * The fields a check had when it was posted (rolls.mjs records them as `postedKeys`). Anything a rule writes on the
+ * card afterwards is treated as settled from its result, whatever the rule calls it, unless it is one of the card's
+ * own action-die or narration fields below. Unknown means settled: a missed name keeps the card narrated rather than
+ * letting a boost change a result something depends on.
+ */
+export const postedKeys = check =>
+  Object.keys(check ?? {}).filter(key => check[key] !== null && check[key] !== undefined && check[key] !== false);
+
+/** What spending action dice on the card, and the done / narrate / reopen steps, write on it. */
+const CARD_STATE_KEYS = new Set([
+  // A boost (actionDieBoostResult, boostCheck, paid and Generous boosts, a GC die on an NPC card).
+  "added",
+  "replaced",
+  "boostTotal",
+  "boostSpent",
+  "boostCap",
+  "wellRoundedBoosts",
+  "betterLuckRefunds",
+  "effectiveTotal",
+  "capped",
+  "potentialTriumph",
+  "triumphed",
+  "lastBoostPayment",
+  "lastBoostDice",
+  "bonusBoosts",
+  "requiredBonusSpent",
+  "generousBoost",
+  "gcBoosts",
+  "errorActivationDeclined",
+  "flawlessSearch",
+  "automaticSkillSuccess",
+  // The card's own state.
+  "postedKeys",
+  "resourceLock",
+  "happy",
+  "resolved",
+  "narrated"
+]);
+
+/** The first field written on the card after it was posted that is not its own action-die or narration state. */
+const laterField = check => {
+  if (!Array.isArray(check.postedKeys)) return "postedKeys";
+  const posted = new Set(check.postedKeys);
+  return postedKeys(check).find(key => !posted.has(key) && !CARD_STATE_KEYS.has(key)) ?? null;
+};
+
+/** Another card that names this one (an opposed comparison, a Feint or trip, a directed benefit...) uses its result. */
+export const usedElsewhere = (message, messages = globalThis.game?.messages ?? []) => {
+  const ids = [message?.uuid, message?.id].filter(Boolean);
+  if (!ids.length) return false;
+  // A Foundry Collection and a Map both list their cards through values().
+  const list =
+    typeof messages?.values === "function" ? [...messages.values()] : Array.isArray(messages) ? messages : [];
+  for (const other of list) {
+    if (other === message || (other.id && other.id === message.id)) continue;
+    const flags = other.flags?.spycraft2;
+    // A card this one replaced names it only as its replacement (superseded, bonusTransferredTo): nothing depends on
+    // that, and a replaced card settles nothing further.
+    if (!flags || flags.superseded) continue;
+    const text = JSON.stringify(flags);
+    if (ids.some(id => text.includes(id))) return true;
+  }
+  return false;
+};
+
+/**
+ * Why the GC cannot open a narrated card again, or null. Only a card the GC closed with Narrate qualifies, and only
+ * while nothing has been settled from its result: a hit or miss, an opposed comparison, a confirmed threat or error,
+ * an activated critical, a Better Luck refund, damage, any field a rule wrote on the card after it was posted, or
+ * another card that refers to it. Opening such a card would let a boost change a result that something already
+ * depends on. An attack records its hit or miss before it is narrated, so in practice only attacks with no single
+ * Defense to resolve (a strafe) can be reopened.
+ * @param {object} check
+ * @param {ChatMessage} [message]  when given, other chat cards are searched for a reference to this one
+ */
+export function reopenBlocked(check, message = null) {
+  if (!check?.resolved || !check.narrated || check.superseded || !narratedCard(check))
+    return loc`Only a result the GC narrated can be reopened.`;
+  if (
+    check.attackResolution ||
+    check.opposed?.outcome ||
+    typeof check.successConfirmed === "boolean" ||
+    check.criticalSuccess ||
+    check.criticalFailure ||
+    check.betterLuckRefunded ||
+    check.damageApplicationStarted ||
+    check.coverDamageFrozen ||
+    laterField(check) ||
+    (message && usedElsewhere(message))
+  )
+    return loc`Something has already been settled from this result, so it stays narrated.`;
+  return null;
+}
