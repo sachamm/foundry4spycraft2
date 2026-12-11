@@ -1249,12 +1249,12 @@ test("a boost waiting on the error decision is shown to its roller and the GC, a
       })
       .find(c => c.id === "withdrawBoostControl");
     assert.equal(takeBack.label, "Take back waiting spend");
-    // A secret card's row carries it too, between the spend and the done mark.
+    // Not on a secret card: how long a spend waits there would show the hidden result.
     const secretRow = new Element("li");
     renderCheckControls(message({ secretBoostRequests: requests }, { blind: true }), secretRow);
     assert.deepEqual(
       secretRow.children[0].children.map(b => b.textContent),
-      ["Spend action dice…", "Take back waiting spend", "Done with this roll"]
+      ["Spend action dice…", "Done with this roll"]
     );
     // Someone else's waiting spend is not theirs to see.
     game.user = { id: "other", isGM: false };

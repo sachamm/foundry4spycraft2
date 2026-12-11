@@ -1529,8 +1529,10 @@ export const ActorOutcomes = Base =>
      * client has already taken off the card to make is not stopped by this.
      */
     async withdrawWaitingBoosts(message) {
-      const userId = game.user?.id;
-      const mine = secretBoostRequests(message.flags?.spycraft2).filter(request => request.userId === userId);
+      const userId = game.user?.id,
+        check = message.flags?.spycraft2;
+      if (!check || check.actorUuid !== this.uuid) return refuse(loc`Choose a logged roll made by this actor.`);
+      const mine = secretBoostRequests(check).filter(request => request.userId === userId);
       if (!mine.length) return refuse(loc`You have no spend waiting on this roll.`);
       await message.update(
         Object.fromEntries(mine.map(request => deletionEntry(`flags.spycraft2.secretBoostRequests.${request.id}`)))

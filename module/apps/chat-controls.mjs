@@ -487,11 +487,12 @@ function happyControl(ctx) {
   ];
 }
 
-// The roller can take back their own spends still waiting on the card: nothing has been paid for them yet.
+// The roller can take back their own spends still waiting on the card: nothing has been paid for them yet. Not on a
+// secret roll: how long a spend waits there depends on the hidden result, so a button that stayed would show it.
 core("withdrawBoostControl", 9141, ctx => {
   const { message, actor, check } = ctx;
   const user = ctx.user ?? globalThis.game?.user;
-  if (!message?.isAuthor || user?.isGM || check.resolved || check.superseded) return null;
+  if (!message?.isAuthor || message.blind || user?.isGM || check.resolved || check.superseded) return null;
   const mine = secretBoostRequests(check).filter(request => request.userId === user?.id);
   if (!mine.length) return null;
   return [
