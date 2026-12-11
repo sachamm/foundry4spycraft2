@@ -3476,6 +3476,16 @@ test("an attack waiting for this agent's Defense stays listed for the sheet unti
   attack.flags.spycraft2.incomingDefense = { targetUuid: mine.uuid, total: 14 };
   assert.deepEqual(list(), [], "gone once the Defense is sent");
   delete attack.flags.spycraft2.incomingDefense;
+  // However much chat follows, an open attack stays listed.
+  const chatter = Array.from({ length: 40 }, (_, i) => card(`chat${i}`, { checkKind: "skill" }));
+  assert.equal(waitingDefenseChecks(mine, { user: player, messages: [attack, ...chatter] }).length, 1);
+  // A blind attack, or one whispered to others, stays secret.
+  attack.blind = true;
+  assert.deepEqual(list(), [], "a blind attack is not shown");
+  attack.blind = false;
+  attack.whisper = ["gc"];
+  assert.deepEqual(list(), [], "a whispered attack is not shown");
+  attack.whisper = [];
   attack.flags.spycraft2.attackResolution = { hit: true };
   assert.deepEqual(list(), [], "gone once the attack is settled");
 });

@@ -110,9 +110,16 @@ export function waitingDefenseChecks(
 ) {
   if (!actor?.uuid || actor.type !== "agent" || !actor.isOwner || user?.isGM) return [];
   const waiting = [];
-  for (const message of [...(messages ?? [])].slice(-30).reverse()) {
+  // Every open attack counts, however much chat came after it; in a running fight, only that fight's attacks do.
+  const combat = globalThis.game?.combat;
+  const fightStart = combat?.started ? Number(combat._stats?.createdTime) || 0 : 0;
+  for (const message of [...(messages ?? [])].reverse()) {
     const check = message?.flags?.spycraft2;
     if (check?.checkKind !== "attack" || check.attackContext?.targetActorUuid !== actor.uuid) continue;
+    if (fightStart && (message.timestamp ?? 0) < fightStart) break;
+    // A blind or whispered attack this player cannot see stays secret, as the incoming-attack notice does.
+    const whisper = [...(message.whisper ?? [])];
+    if (message.blind || message.visible === false || (whisper.length && !whisper.includes(user?.id))) continue;
     if (check.resolved || check.superseded || check.attackResolution) continue;
     if (check.incomingDefense?.targetUuid === actor.uuid) continue;
     let control;
