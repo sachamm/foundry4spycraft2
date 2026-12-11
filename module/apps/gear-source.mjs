@@ -13,13 +13,16 @@ import { FEAT_SOURCES, possessionSourceOptions } from "../rules/favored-gear.mjs
 
 const PICK_CATEGORIES = ["E", "G", "R", "S", "T", "V", "W"];
 
+/** The item types that carry a gear source. */
+export const GEAR_TYPES = Object.freeze(["weapon", "armor", "gear", "vehicle"]);
+
 /**
  * The buttons offered for a new item, each with the update it writes; empty when nothing needs asking (not an
  * agent's gear, or the item already has a source). Feat sources appear only for feats the agent has.
  */
 export function gearSourceChoices(item, { gearPicks = {} } = {}) {
   const actor = item?.actor ?? item?.parent;
-  if (actor?.type !== "agent") return [];
+  if (actor?.type !== "agent" || !GEAR_TYPES.includes(item.type)) return [];
   if (gearSourceKind(item, [...(actor.items ?? [])]) !== "unclassified") return [];
   const sources = possessionSourceOptions(item, {
     wealth: true,

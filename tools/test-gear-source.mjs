@@ -46,6 +46,8 @@ test("the gear-source question is skipped where nothing needs asking", () => {
   assert.deepEqual(gearSourceChoices(newItem(agentWith(), { pick: "E" }), { gearPicks }), []);
   assert.deepEqual(gearSourceChoices(newItem(agentWith(), { common: true }), { gearPicks }), []);
   assert.deepEqual(gearSourceChoices(null), []);
+  // Only gear types carry a source: a feat or a class added the same way is never asked.
+  assert.deepEqual(gearSourceChoices(newItem(agentWith(), {}, "feat"), { gearPicks }), []);
   // No mission pick button where the item has no pick category.
   assert.ok(!actions(gearSourceChoices(newItem(agentWith(), { gearCategory: "" }), { gearPicks })).includes("pick"));
 });

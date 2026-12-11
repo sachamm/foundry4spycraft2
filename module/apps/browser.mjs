@@ -118,9 +118,9 @@ globalThis.document?.addEventListener?.("pointerdown", () => (lastPress = Date.n
   passive: true
 });
 
-/** New gear is asked where it comes from once, with a button per source (NP1-03). */
+/** New gear is asked where it comes from once, with a button per source (NP1-03); other items are not asked. */
 async function promptAddedGearSource(item) {
-  if (!["weapon", "armor", "gear", "vehicle"].includes(item?.type)) return false;
+  if (!item) return false;
   const { promptGearSource } = await import("./gear-source.mjs");
   return promptGearSource(item);
 }
@@ -1152,9 +1152,9 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         await promptAddedGearSource(made[0]);
         return this.render();
       }
+      ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
       if (made?.length) await promptAddedGearSource(made[0]);
     }
-    ui.notifications.info(game.i18n.format("SPYCRAFT.Browser.Added", { name: doc.name, actor: this.actor.name }));
     // A talent or specialty is a single choice, so the browser closes once it is made.
     if (["origin", "feat"].includes(doc.type)) return this.closeAfterAdd();
     this.render();

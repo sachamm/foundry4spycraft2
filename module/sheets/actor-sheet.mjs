@@ -3023,8 +3023,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       const { promptItemChoice } = await import("../apps/item-choices.mjs");
       await promptItemChoice(added);
     }
-    // New gear is asked where it comes from once, with a button per source (NP1-03).
-    if (added && ["weapon", "armor", "gear", "vehicle"].includes(item.type)) {
+    // New gear is asked where it comes from once, with a button per source (NP1-03). A reorder on this sheet returned
+    // at the top; the `added !== item` check also keeps a sort result (the dropped item itself) from being asked.
+    if (added && added !== item) {
       const { promptGearSource } = await import("../apps/gear-source.mjs");
       await promptGearSource(added);
     }
