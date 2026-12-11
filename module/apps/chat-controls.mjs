@@ -17,7 +17,13 @@ import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { automaticSkillSuccessSources, cunningPlanCheck, manualAdjustmentSource } from "../rules/class-checks.mjs";
 import { rerollEligibility } from "../rules/limited-uses.mjs";
 import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
-import { markedHappy, narratedCard, reopenBlocked } from "../rules/narration.mjs";
+import {
+  markedHappy,
+  narratedCard,
+  reopenBlocked,
+  SECRET_ROLL_CONTROLS,
+  secretBoostWait
+} from "../rules/narration.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan } from "../rules/action-dice.mjs";
 import { criticalFundingReason } from "../rules/critical-effects.mjs";
@@ -308,6 +314,8 @@ core("criticalControl", 9130, ctx => {
 // Electrical and explosive damage cannot be boosted (p.338).
 const UNBOOSTED_DAMAGE = new Set(["electrical", "explosive"]);
 // A player's boost of a miss settled against a hidden Defense is over (p.61); the GC may still correct the card.
+/** A player looking at their own secret roll: only its spend and done controls, and nothing that names its result. */
+const secretView = ({ message, user }) => !!message?.blind && !(user ?? globalThis.game?.user)?.isGM;
 const boostEnded = ({ check, user }) => hiddenMissSettled(check) && !(user ?? globalThis.game?.user)?.isGM;
 // An attack whose damage has started is fixed (its result can no longer change), so it offers no boost either.
 const attackDamageStarted = ({ actor, check, message }) =>
@@ -332,7 +340,8 @@ const spendsActionDice = ({ actor, check, user, message }) =>
 
 core("quickBoostControl", 9135, ctx => {
   const { message, check, actor } = ctx;
-  if (!open(ctx) || !spendsActionDice(ctx)) return null;
+  // A secret roll keeps to the dialog: a one-click button that came and went would hint at the hidden result.
+  if (!open(ctx) || !spendsActionDice(ctx) || secretView(ctx)) return null;
   const quick = quickBoost(actor, check);
   if (!quick) return null;
   return card(loc`Spend 1 action die (+${quick.rolls ?? 1}d${quick.die})`, () =>
@@ -350,12 +359,14 @@ core("boostControl", 9140, ctx => {
       {
         label: loc`Spend action dice…`,
         placement: "card",
-        disabled: loc`The GC must finish the opponents' error decision before this result can be boosted.`,
+        disabled: secretView(ctx)
+          ? secretBoostWait()
+          : loc`The GC must finish the opponents' error decision before this result can be boosted.`,
         run: () => null
       }
     ];
   // With a one-click spend beside it, the full dialog is that button's "more" half; alone, it is the spend button.
-  if (quickBoost(actor, ctx.check))
+  if (!secretView(ctx) && quickBoost(actor, ctx.check))
     return [
       {
         label: "▾",
@@ -459,6 +470,8 @@ core("finishControl", 9180, ctx => {
       }
     ];
   }
+  // Any other secret roll is closed by the GC, who sees it.
+  if (secretView(ctx)) return null;
   // An attack with no hit or miss recorded is closed only once the player says so: Finish cannot be undone here.
   const unresolved = ctx.check.checkKind === "attack" && !ctx.check.attackResolution;
   // A player's damage card still waiting to be applied asks too: closing it drops the GC's waiting step.
@@ -699,6 +712,14 @@ export function renderCheckControls(message, html) {
       note.textContent = loc`Secret check: the rules keep this result from you. It went to the GC, who tells you the outcome.`;
       (html.querySelector(".message-content") ?? html).append(note);
     }
+    // The roller can still spend action dice on it and say they are done (p.61), without seeing the result.
+    const actor = message.isAuthor ? fromUuidSync(check.actorUuid) : null;
+    const secret = actor?.isOwner
+      ? rollPipeline
+          .chatControls({ message, check, actor, user: game.user, checkKind: check.checkKind })
+          .filter(control => SECRET_ROLL_CONTROLS.has(control.id))
+      : [];
+    if (secret.length) html.append(row(cardStepControls(secret, check)));
     return;
   }
   // Posted in another language: show this viewer the record's notes in their own.

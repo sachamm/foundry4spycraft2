@@ -430,10 +430,7 @@ test("the chat hook lays buttons out by placement and runs them once per click",
     ["Complete acquisition record"]
   );
 
-  // Hidden results and other people's characters get nothing.
-  const blind = new Element("li");
-  renderCheckControls(message({}, { blind: true }), blind);
-  assert.equal(blind.children.length, 0);
+  // Other people's characters get nothing (a secret roll's own controls are tested below).
   actor = makeActor({ isOwner: false });
   const foreign = new Element("li");
   renderCheckControls(message({}), foreign);
@@ -1217,4 +1214,34 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   // A result no die can change keeps the roller's Finish, and is not reopened.
   assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
   assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
+});
+
+test("a secret roll's roller can spend action dice on it and mark it done, and sees nothing else", () => {
+  actor = makeActor();
+  const html = new Element("li"),
+    msg = message({}, { blind: true });
+  renderCheckControls(msg, html);
+  // The note says where the result went; the row holds only the spend dialog and the done mark.
+  assert.match(html.content.children[0].textContent, /Secret check/);
+  assert.deepEqual(
+    html.children[0].children.map(b => b.textContent),
+    ["Spend action dice…", "Done with this roll"]
+  );
+  // An opponents' error decision still comes first (p.62), but the wait does not say so: it would give the roll away.
+  const waiting = new Element("li");
+  renderCheckControls(message({ naturalDie: 1, error: 1 }, { blind: true }), waiting);
+  const [spend] = waiting.children[0].children;
+  assert.equal(spend.textContent, "Spend action dice…");
+  assert.equal(spend.disabled, true);
+  assert.match(JSON.stringify(spend.attributes ?? {}), /still settling this secret roll/);
+  assert.doesNotMatch(JSON.stringify(spend.attributes ?? {}), /error/i);
+  // A secret roll no die can change is closed by the GC.
+  const fixed = new Element("li");
+  renderCheckControls(message({ actionDiceAllowed: false, checkMethod: "take10" }, { blind: true }), fixed);
+  assert.equal(fixed.children.length, 0);
+  // Someone else's secret roll shows nothing at all.
+  const other = new Element("li");
+  renderCheckControls(message({}, { blind: true, isAuthor: false }), other);
+  assert.equal(other.children.length, 0);
+  assert.equal(other.content, undefined);
 });

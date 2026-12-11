@@ -51,7 +51,7 @@ import {
   checkFlavor,
   rollEvidence
 } from "../../rules/outcomes.mjs";
-import { happyMark, narratedCard, reopenBlocked } from "../../rules/narration.mjs";
+import { happyMark, narratedCard, reopenBlocked, secretBoostWait } from "../../rules/narration.mjs";
 import { rerollEligibility } from "../../rules/limited-uses.mjs";
 import { betterLuckSettlement, betterLuckNote } from "../../rules/better-luck.mjs";
 import { actionDieBoostPlan, actionDieBoostResult, generousBoostPlan } from "../../rules/action-dice.mjs";
@@ -108,10 +108,13 @@ export const ActorOutcomes = Base =>
         if (!this.isOwner) return loc`You must own the actor spending action dice.`;
         const check = message.flags?.spycraft2;
         if (!check || check.actorUuid !== this.uuid) return loc`Choose a logged roll made by this actor.`;
-        if (message.blind && !game.user?.isGM) return loc`The GC resolves secret results.`;
+        // A secret roll can be boosted by its roller (p.61), who sees only the dice they add, never the result.
+        const secret = message.blind && !game.user?.isGM;
         if (hiddenMissSettled(check) && !game.user?.isGM) return hiddenMissBoostReason();
         if (errorDecisionPending(check) && !game.user?.isGM)
-          return loc`The GC must finish the opponents' error decision before this result can be boosted.`;
+          return secret
+            ? secretBoostWait()
+            : loc`The GC must finish the opponents' error decision before this result can be boosted.`;
         if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
           return loc`Action dice cannot boost electrical or explosive damage (p.338).`;
         const shaken = shakenRules(this.actionDiceFundingSystem);
@@ -342,7 +345,7 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      return queueResources([this], work, { messages: [message] }).then(async result => {
+      return queueResources([this], work, { messages: [message], allowSecret: true }).then(async result => {
         if (result) await actorWorkflow("recheckBoostedAttack", message);
         return result;
       });

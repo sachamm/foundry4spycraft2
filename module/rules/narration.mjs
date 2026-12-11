@@ -16,6 +16,13 @@ export const narratedCard = check =>
   !check.restraintEscape;
 
 /**
+ * A secret roll's roller may spend action dice on it (p.61) and mark it done, and sees nothing else: not the result,
+ * and not why a spend has to wait (an opponents' error decision would give the natural roll away).
+ */
+export const SECRET_ROLL_CONTROLS = new Set(["boostControl", "finishControl"]);
+export const secretBoostWait = () => loc`The GC is still settling this secret roll. Try again once they have.`;
+
+/**
  * The roller's done mark records the result it was given for, so a boost or reroll afterwards takes it away by
  * itself: the GC never sees "done" on a result the roller has not looked at.
  */

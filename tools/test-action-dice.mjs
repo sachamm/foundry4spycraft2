@@ -448,3 +448,35 @@ test("a roller marks a result done without closing it; only the GC narrates and 
     game.user = priorUser;
   }
 });
+
+test("a player boosts their own secret roll, and a wait on it does not say why", async () => {
+  const actor = new SpycraftActor(),
+    msg = message();
+  msg.blind = true;
+  const priorUser = game.user;
+  game.user = { isGM: false };
+  try {
+    await actor.boostCheck(msg, { count: 1 });
+    assert.equal(actor.system.actionDice.value, 4);
+    assert.equal(msg.flags.spycraft2.boostTotal, 5);
+    // An opponents' error decision still comes first (p.62); the refusal names no error.
+    const notified = [];
+    const warn = ui.notifications.warn;
+    ui.notifications.warn = text => notified.push(text);
+    const erred = message({ naturalDie: 1, error: 1, boostSpent: 0, rawTotal: 5, effectiveTotal: 5 });
+    erred.blind = true;
+    try {
+      assert.equal(await actor.boostCheck(erred, { count: 1 }), null);
+    } finally {
+      ui.notifications.warn = warn;
+    }
+    assert.equal(actor.system.actionDice.value, 4);
+    assert.ok(
+      notified.some(text => /still settling this secret roll/.test(text)),
+      JSON.stringify(notified)
+    );
+    assert.ok(!notified.some(text => /error/i.test(text)));
+  } finally {
+    game.user = priorUser;
+  }
+});
