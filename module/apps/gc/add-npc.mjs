@@ -324,7 +324,10 @@ export async function addNpcToScene({ uuid = null } = {}) {
     loc`Click the spot on the map for the NPC. Right-drag moves the view; Esc places it at the centre of the view.`
   );
   // A newer placement or a scene change replaced this one while it waited: nothing is placed.
-  if (picked === PICK_CANCELLED) return null;
+  if (picked === PICK_CANCELLED) {
+    ui.notifications.info(loc`Nothing was placed: the map changed or another NPC placement started.`);
+    return null;
+  }
   // The dialog does not block the map: the scene it was opened for must still be the one in view.
   const scene = canvas?.scene;
   if (!scene || scene.id !== sceneId)
