@@ -57,7 +57,7 @@ export async function applyNpcPackage(actor, data, packageId, expectedStamp) {
     "system.biography": plan.biography,
     "flags.spycraft2.npcPackage": plan.receipt
   });
-  if (!updated) throw new Error(loc`The NPC update was canceled. The package was not applied.`);
+  if (!updated) throw new Refusal(loc`The NPC update was canceled. The package was not applied.`);
   return plan;
 }
 

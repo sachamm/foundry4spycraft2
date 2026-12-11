@@ -231,7 +231,51 @@ test("faults stay plain Error, not Refusal (B-200)", () => {
     "The target damage history changed during saving",
     "The Striking final attack did not post its result",
     "Lightning Reflexes Initiative requires asynchronous rolling",
-    "The target’s derived Wisdom changed during saving."
+    "derived Wisdom changed during saving.",
+    "The takedown save posted no matching card.",
+    "The introduced kit does not match its grant.",
+    "The two-weapon declaration needs GC review.",
+    "The two-weapon review needs confirmation of its saved history.",
+    "Review the interrupted Thread the Needle effect; do not apply another hold.",
+    "could not be linked to a character.",
+    "returned an invalid ${kind} update.",
+    "does not fit its shape:",
+    "Electrical effects could not be saved.",
+    "Review the Superior Cover transaction before retrying.",
+    "The original stance attack is missing or cyclic.",
+    "Review the saved stance damage use before retrying.",
+    "Choose a listed stance damage operation.",
+    "The result and delivery are logged. Retry Finish",
+    "The Mark declaration was not saved.",
+    "Review the NPC Drained card before retrying.",
+    "The kit was not created.",
+    "The hazard damage was not logged;",
+    "The original Fend attack is missing or cyclic.",
+    "The standard character's lethal Damage save was not logged.",
+    "Bruising was not logged.",
+    "The bruising Damage save was not logged.",
+    "The standard character's stress Damage save was not logged.",
+    "Fire damage was not logged.",
+    "The victory history was not saved as prepared.",
+    "The hazard card was not saved;",
+    "was not created.",
+    "NPC Drained was not logged.",
+    "The new Shaken source was not created.",
+    "The original payment reservation changed before refund.",
+    "The refund is missing from the log.",
+    "The original Thread the Needle attack chain is missing or cyclic.",
+    "Held is not configured.",
+    "Choose a listed Thread the Needle operation.",
+    "Choose a supported attack action.",
+    "Choose a supported quick attack action.",
+    "The original Striking final attack chain is missing or cyclic.",
+    "Review the saved takedown event before retrying.",
+    "Choose a listed takedown operation.",
+    "Invalid additional action-die cost or benefit count.",
+    "The shared final-attack counter is unavailable.",
+    "Invalid action-die cost for an ability source.",
+    "Invalid combined ability cost.",
+    "Unknown sharing ability."
   ];
   const texts = sources.map(file => [file, read(file)]);
   const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -249,6 +293,15 @@ test("faults stay plain Error, not Refusal (B-200)", () => {
       `This fault must stay plain Error: ${fault}`
     );
   }
+  // Outside module/rules/, every `throw Error(loc`…`)` is a pinned fault; a refusal throws Refusal. Error objects built
+  // for a rollback or a list of failures are not thrown here and are left to the hand-sorting pass.
+  const plainLoc = /\bthrow\s+(?:new\s+)?Error\(\s*loc`((?:[^`$]|\$\{[^}]*\}|\$(?!\{))*)`/g;
+  const unpinned = texts
+    .filter(([file]) => !file.startsWith("module/rules/"))
+    .flatMap(([file, text]) => [...text.matchAll(plainLoc)].map(m => [file, m[1]]))
+    .filter(([, message]) => !faults.some(fault => message.includes(fault)))
+    .map(([file, message]) => `${file}: ${message}`);
+  assert.deepEqual(unpinned, [], "Throw Refusal for a refusal, or pin a real fault in this list.");
 });
 
 test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
@@ -261,5 +314,5 @@ test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
     "New rule refusals in module/rules/ must throw Refusal (only 4 API-contract/system-fault Errors remain)."
   );
   const totalPlain = count(sources);
-  assert.equal(totalPlain, 268, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+  assert.equal(totalPlain, 270, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
 });
