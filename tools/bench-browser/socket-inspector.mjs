@@ -6,6 +6,7 @@
  */
 
 export const SOCKET_IO_RE = /^4([23])(\d*)(\[[\s\S]*\])$/;
+const QUIET_KEEPALIVE_EVENTS = new Set(["userActivity", "time", "getUserActivity"]);
 
 export function splitPollingFrames(payload) {
   if (typeof payload !== "string" || !payload.length) return [];
@@ -44,8 +45,9 @@ export function parseSocketIoPacket(raw) {
 }
 
 /** Create an inspectable Socket.IO v4 / Engine.IO telemetry & ACK accumulator. */
-export function createSocketInspectorState({ onAck = null } = {}) {
+export function createSocketInspectorState({ onAck = null, onEvent = null } = {}) {
   const inFlightAcks = new Map();
+  let activityCount = 0;
   const makeEmpty = () => ({
     sentFrames: 0,
     receivedFrames: 0,
@@ -69,14 +71,23 @@ export function createSocketInspectorState({ onAck = null } = {}) {
       const bucket = (stats.byEvent[pkt.key] ??= { count: 0, bytes: 0 });
       bucket.count += 1;
       bucket.bytes += pkt.bytes;
+      const isKeepalive = QUIET_KEEPALIVE_EVENTS.has(pkt.event);
+      if (!isKeepalive) activityCount += 1;
       if (pkt.ackId && direction === "sent") inFlightAcks.set(pkt.ackId, pkt.key);
+      if (direction === "received" && !isKeepalive) {
+        onEvent?.(pkt);
+      }
     } else if (pkt.type === "ack") {
       const bucket = (stats.byEvent.ack ??= { count: 0, bytes: 0 });
       bucket.count += 1;
       bucket.bytes += pkt.bytes;
       if (direction === "received") {
+        const ackKey = pkt.ackId ? inFlightAcks.get(pkt.ackId) : null;
         if (pkt.ackId) inFlightAcks.delete(pkt.ackId);
-        onAck?.(pkt);
+        if (!QUIET_KEEPALIVE_EVENTS.has(ackKey)) {
+          activityCount += 1;
+          onAck?.(pkt);
+        }
       }
     }
     return pkt;
@@ -86,6 +97,9 @@ export function createSocketInspectorState({ onAck = null } = {}) {
     inFlightAcks,
     get inFlightCount() {
       return inFlightAcks.size;
+    },
+    get activityCount() {
+      return activityCount;
     },
     get statsRaw() {
       return stats;
@@ -111,17 +125,20 @@ export async function attachSocketInspector(cdpSession, page) {
   await cdp.send("Network.enable");
   await cdp.send("Page.enable").catch(() => {});
 
+  const scheduleBrowserPaint = () => {
+    page
+      ?.evaluate?.(() => {
+        const b = globalThis.__sc2Bench;
+        if (!b) return;
+        if (typeof b.schedulePaint === "function") b.schedulePaint();
+        else b.touchPaint?.();
+      })
+      .catch(() => {});
+  };
+
   const state = createSocketInspectorState({
-    onAck: () => {
-      page
-        ?.evaluate?.(() => {
-          const b = globalThis.__sc2Bench;
-          if (!b) return;
-          if (typeof b.schedulePaint === "function") b.schedulePaint();
-          else b.touchPaint?.();
-        })
-        .catch(() => {});
-    }
+    onAck: scheduleBrowserPaint,
+    onEvent: scheduleBrowserPaint
   });
   const pollingReqIds = new Map();
 
@@ -183,6 +200,9 @@ export async function attachSocketInspector(cdpSession, page) {
     get inFlightCount() {
       return state.inFlightCount;
     },
+    get activityCount() {
+      return state.activityCount;
+    },
     reset: opts => state.reset(opts),
     async drainAndReset({ timeoutMs = 5000 } = {}) {
       const deadline = Date.now() + timeoutMs;
@@ -211,16 +231,55 @@ export async function attachSocketInspector(cdpSession, page) {
 }
 
 /**
- * Settle barrier: waits for 0 in-flight ACKs, macrotasks + afterPaint, and `quietMs`
- * quiescence without render/prepare events, then reports `lastPaintedTs - startTs`.
+ * Capture a browser + socket baseline anchor right before triggering an action
+ * so `waitForSettle({ anchor, requireActivity: true })` never resolves before work begins.
+ */
+export async function captureSettleAnchor(page, inspector) {
+  const browserState = await page.evaluate(() => ({
+    now: performance.now(),
+    eventSeq: globalThis.__sc2Bench?.eventSeq ?? 0
+  }));
+  return {
+    startTs: browserState.now,
+    eventSeq: browserState.eventSeq,
+    socketActivity: inspector?.activityCount ?? 0
+  };
+}
+
+/**
+ * Settle barrier: waits for optional `expectedCondition`, optional observed activity
+ * (`requireActivity`), 0 in-flight ACKs, macrotasks + afterPaint, and `quietMs` quiescence
+ * without render/prepare/socket events, then reports `lastPaintedTs - startTs`.
  */
 export async function waitForSettle(
   page,
   inspector,
-  { startTs = 0, quietMs = 100, timeoutMs = 30000, throwOnTimeout = true } = {}
+  {
+    startTs = 0,
+    anchor = null,
+    quietMs = 100,
+    timeoutMs = 30000,
+    throwOnTimeout = true,
+    requireActivity = false,
+    expectedCondition = null,
+    expectedArgs = undefined
+  } = {}
 ) {
+  const effStartTs = anchor?.startTs ?? startTs ?? 0;
+  const effEventSeq = anchor?.eventSeq ?? null;
+  const effSocketActivity = anchor?.socketActivity ?? null;
+  let conditionMet = !expectedCondition;
+  let sawActivity = !requireActivity;
   const deadline = Date.now() + timeoutMs;
+
   while (Date.now() < deadline) {
+    if (!conditionMet) {
+      conditionMet = await page.evaluate(expectedCondition, expectedArgs).catch(() => false);
+      if (!conditionMet) {
+        await page.waitForTimeout(25);
+        continue;
+      }
+    }
     if (inspector.inFlightCount === 0) {
       const state = await page.evaluate(async q => {
         await new Promise(r => setTimeout(r, 0));
@@ -228,12 +287,19 @@ export async function waitForSettle(
         const now = performance.now();
         const lastEvent = globalThis.__sc2Bench?.lastEventTs ?? 0;
         const lastPaint = globalThis.__sc2Bench?.lastPaintedTs ?? lastEvent;
+        const eventSeq = globalThis.__sc2Bench?.eventSeq ?? 0;
         const paintPending = Boolean(globalThis.__sc2Bench?.paintPending);
-        return { now, lastEvent, lastPaint, paintPending, quietFor: now - Math.max(lastEvent, lastPaint), q };
+        return { now, lastEvent, lastPaint, eventSeq, paintPending, quietFor: now - Math.max(lastEvent, lastPaint), q };
       }, quietMs);
-      if (inspector.inFlightCount === 0 && !state.paintPending && state.quietFor >= quietMs) {
+      if (requireActivity) {
+        const socketAdvanced = effSocketActivity !== null && (inspector.activityCount ?? 0) > effSocketActivity;
+        const seqAdvanced = effEventSeq !== null && state.eventSeq > effEventSeq;
+        const tsAdvanced = state.lastEvent > effStartTs || state.lastPaint > effStartTs;
+        sawActivity = socketAdvanced || seqAdvanced || tsAdvanced;
+      }
+      if (inspector.inFlightCount === 0 && !state.paintPending && sawActivity && state.quietFor >= quietMs) {
         return {
-          elapsedMs: Math.max(0, state.lastPaint - startTs),
+          elapsedMs: Math.max(0, state.lastPaint - effStartTs),
           lastPaintedTs: state.lastPaint,
           timedOut: false
         };
@@ -244,11 +310,13 @@ export async function waitForSettle(
   if (throwOnTimeout) {
     const pending = inspector.snapshot?.().pendingAcks ?? [];
     const detail = pending.length ? ` pending=[${pending.join(", ")}]` : "";
-    throw new Error(`waitForSettle timed out after ${timeoutMs}ms (inFlightAcks=${inspector.inFlightCount}${detail}).`);
+    throw new Error(
+      `waitForSettle timed out after ${timeoutMs}ms (inFlightAcks=${inspector.inFlightCount}, sawActivity=${sawActivity}, conditionMet=${conditionMet}${detail}).`
+    );
   }
   const fallbackTs = await page.evaluate(() => globalThis.__sc2Bench?.lastPaintedTs ?? performance.now());
   return {
-    elapsedMs: Math.max(0, fallbackTs - startTs),
+    elapsedMs: Math.max(0, fallbackTs - effStartTs),
     lastPaintedTs: fallbackTs,
     timedOut: true
   };

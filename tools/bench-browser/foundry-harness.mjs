@@ -21,6 +21,7 @@ import {
 
 export const DEFAULT_WORLD_ID = "spycraft2-bench";
 export const BENCH_PROBE_MODULE_ID = "spycraft2-bench-probe";
+export const BENCH_DATA_SENTINEL = ".spycraft2-bench-data.json";
 
 const SOFTWARE_WEBGL_RE = /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render driver|microsoft basic render/i;
 
@@ -52,8 +53,8 @@ export function discoverFoundryAppPath(explicit, { allowAutoDiscover = true } = 
   return null;
 }
 
-/** Locate Foundry VTT user data directory from explicit path, FOUNDRY_DATA_PATH, or standard OS locations. */
-export function discoverFoundryDataPath(explicit = null) {
+/** Locate all candidate Foundry VTT user data directories containing Config/license.json. */
+export function discoverFoundryDataPaths(explicit = null) {
   const home = homedir();
   const preferred = explicit ?? process.env.FOUNDRY_DATA_PATH ?? null;
   const candidates = [
@@ -64,11 +65,49 @@ export function discoverFoundryDataPath(explicit = null) {
     join(home, "Library", "Application Support", "FoundryVTT")
   ].filter(Boolean);
 
+  const found = [];
+  const seen = new Set();
   for (const candidate of candidates) {
     const abs = resolve(candidate);
-    if (existsSync(join(abs, "Config", "license.json"))) return abs;
+    if (seen.has(abs)) continue;
+    seen.add(abs);
+    if (existsSync(join(abs, "Config", "license.json"))) found.push(abs);
   }
-  return null;
+  return found;
+}
+
+/** Locate Foundry VTT user data directory from explicit path, FOUNDRY_DATA_PATH, or standard OS locations. */
+export function discoverFoundryDataPath(explicit = null) {
+  return discoverFoundryDataPaths(explicit)[0] ?? null;
+}
+
+/**
+ * Guard against destructively staging or overwriting a live/non-benchmark Foundry data directory.
+ * Requires `dataDir` to avoid all live Foundry user data paths and either be empty, named
+ * `.bench-foundry-data`, or carry the `.spycraft2-bench-data.json` sentinel file.
+ */
+export function assertSafeBenchDataDir(dataDir) {
+  const abs = resolve(dataDir);
+  for (const liveDir of discoverFoundryDataPaths()) {
+    if (abs === resolve(liveDir)) {
+      throw new Error(`Refusing to overwrite live Foundry user data directory via --foundry-data: ${dataDir}`);
+    }
+  }
+  const sentinelPath = join(abs, BENCH_DATA_SENTINEL);
+  if (!existsSync(sentinelPath)) {
+    if (existsSync(abs) && readdirSync(abs).length > 0 && basename(abs) !== ".bench-foundry-data") {
+      throw new Error(
+        `Refusing to stage or overwrite non-benchmark Foundry data directory (missing ${BENCH_DATA_SENTINEL} sentinel): ${dataDir}`
+      );
+    }
+    mkdirSync(abs, { recursive: true });
+    writeFileSync(
+      sentinelPath,
+      `${JSON.stringify({ benchmarkDataDir: true, createdAt: new Date().toISOString() }, null, 2)}\n`,
+      "utf8"
+    );
+  }
+  return abs;
 }
 
 /** Read Foundry release metadata (version, generation) from Foundry app package.json. */
@@ -93,6 +132,7 @@ export function formatFoundryCliArgs({ dataPath, port, worldId, extra = [] }) {
 
 /** Ensure Config/license.json exists inside the isolated .bench-foundry-data folder. */
 export function ensureFoundryLicense({ dataDir, licenseSourcePath = null }) {
+  assertSafeBenchDataDir(dataDir);
   const configDir = join(dataDir, "Config");
   const targetLicense = join(configDir, "license.json");
   mkdirSync(configDir, { recursive: true });
@@ -132,6 +172,7 @@ export async function removeDirWithRetry(dirPath, { attempts = 8, delayMs = 200 
 
 /** Stage spycraft2 system into .bench-foundry-data/Data/systems/spycraft2/ in dev or bundle mode. */
 export async function stageSystem({ repoRoot, dataDir, mode = "dev" }) {
+  assertSafeBenchDataDir(dataDir);
   if (mode !== "dev" && mode !== "bundle") {
     throw new Error(`Invalid system staging mode "${mode}". Expected "dev" or "bundle".`);
   }
@@ -167,6 +208,7 @@ export async function stageSystem({ repoRoot, dataDir, mode = "dev" }) {
 
 /** Stage the local-only spycraft2-bench-probe module into .bench-foundry-data/Data/modules/. */
 export async function stageBenchProbe({ repoRoot, dataDir }) {
+  assertSafeBenchDataDir(dataDir);
   const probeSrc = join(repoRoot, "tools", "bench-browser", "bench-probe");
   const probeDst = join(dataDir, "Data", "modules", BENCH_PROBE_MODULE_ID);
   await removeDirWithRetry(probeDst);

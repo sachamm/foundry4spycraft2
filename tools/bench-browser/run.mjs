@@ -13,7 +13,7 @@ import { chromium } from "@playwright/test";
 
 import { buildEnvelope, checkEnvCompatibility } from "../bench/lib/stats.mjs";
 import { createB1Server } from "./b1-server.mjs";
-import { discoverFoundryAppPath, discoverFoundryDataPath, isSnapshotCurrent } from "./foundry-harness.mjs";
+import { assertSafeBenchDataDir, discoverFoundryAppPath, isSnapshotCurrent } from "./foundry-harness.mjs";
 import { buildBrowserCiBudgets, evaluateBrowserCiGate, loadBrowserCiBudgets, saveBrowserCiBudgets } from "./lib/ci.mjs";
 import { compareBrowserBaselineCase, formatBrowserSummaryTable, padRow, runBrowserCompare } from "./lib/compare.mjs";
 import {
@@ -327,7 +327,7 @@ async function main() {
         "  --latency=<ms>           HTTP RTT latency (ms) in B2 Scenario 1",
         "  --foundry-app=<path>     Foundry resources/app directory override (also FOUNDRY_APP_PATH)",
         "  --foundry-data=<path>    Isolated data directory override (default: .bench-foundry-data)",
-        "  --foundry-url=<url>      Attach interactive B2 scenarios to an already-running Foundry",
+        "  --foundry-url=<url>      Attach interactive B2 scenarios to an already-running Foundry (mutates live world)",
         "  --allow-mutation         Allow destructive B2 writes on non-seeded --foundry-url worlds",
         "  --idle-ms=<n>            Idle measurement window in gpu mode (default: 10000)",
         "  --allow-software-webgl   Allow gpu suite under SwiftShader/software WebGL",
@@ -397,9 +397,8 @@ async function main() {
       throw new Error("Foundry v14 installation not found. Install Foundry VTT or pass --foundry-app=<path>.");
     }
     const dataDir = opts.foundryData ?? join(REPO_ROOT, ".bench-foundry-data");
-    const liveDataDir = discoverFoundryDataPath();
-    if (!opts.foundryUrl && liveDataDir && resolve(dataDir) === resolve(liveDataDir)) {
-      throw new Error(`Refusing to overwrite live Foundry user data directory via --foundry-data: ${dataDir}`);
+    if (!opts.foundryUrl) {
+      assertSafeBenchDataDir(dataDir);
     }
     const needsSeed = opts.seed || !isSnapshotCurrent({ repoRoot: REPO_ROOT, foundryAppPath, dataDir });
 
@@ -442,7 +441,7 @@ async function main() {
           foundryMode: "local-foundry-v14",
           bundleMode: reportedBundleMode,
           throttle: opts.throttle,
-          latencyMs: opts.latency ?? (includesWorldLoad ? "matrix" : 0),
+          latencyMs: includesWorldLoad ? (opts.latency ?? "matrix") : 0,
           gitSha: git.gitSha,
           dirty: git.dirty
         },

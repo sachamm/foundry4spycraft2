@@ -16,6 +16,8 @@ import { compareCaseMetrics } from "./bench/lib/stats.mjs";
 import { createB1Server } from "./bench-browser/b1-server.mjs";
 import { wrapAppClassPrototype } from "./bench-browser/bench-probe/probe.mjs";
 import {
+  assertSafeBenchDataDir,
+  BENCH_DATA_SENTINEL,
   buildFoundryStorageState,
   discoverFoundryAppPath,
   discoverFoundryDataPath,
@@ -46,6 +48,7 @@ import {
 import { parseArgs } from "./bench-browser/run.mjs";
 import {
   attachSocketInspector,
+  captureSettleAnchor,
   createSocketInspectorState,
   parseSocketIoPacket,
   splitPollingFrames,
@@ -585,7 +588,7 @@ test("socket-inspector clears stale ACKs on drain timeout or navigation and wait
 
     await assert.rejects(
       () => waitForSettle(fakePage, inspector, { timeoutMs: 25 }),
-      /waitForSettle timed out after 25ms \(inFlightAcks=1 pending=\[99:modifyDocument:Actor\]\)/
+      /waitForSettle timed out after 25ms \(inFlightAcks=1, sawActivity=true, conditionMet=true pending=\[99:modifyDocument:Actor\]\)/
     );
 
     const optOut = await waitForSettle(fakePage, inspector, { timeoutMs: 10, throwOnTimeout: false });
@@ -625,7 +628,7 @@ test("wrapAppClassPrototype prevents super-call double counting and tracks rejec
     }
   }
 
-  const prevSc2 = globalThis.__SC2_BENCH__;
+  const prevSc2 = globalThis.__sc2Bench;
   wrapAppClassPrototype(BaseSheet.prototype, "BaseSheet");
   wrapAppClassPrototype(SubSheet.prototype, "SubSheet");
   try {
@@ -642,8 +645,8 @@ test("wrapAppClassPrototype prevents super-call double counting and tracks rejec
     assert.equal(stats.byClass.SubSheet._renderHTML.calls, 1);
     assert.equal(stats.byClass.BaseSheet, undefined);
   } finally {
-    if (prevSc2 === undefined) delete globalThis.__SC2_BENCH__;
-    else globalThis.__SC2_BENCH__ = prevSc2;
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
   }
 });
 
@@ -671,7 +674,7 @@ test("installSc2BenchInPage schedulePaint defers lastPaintedTs until frame post-
   const prevPerf = globalThis.performance;
   const prevRaf = globalThis.requestAnimationFrame;
   const prevMC = globalThis.MessageChannel;
-  const prevSc2 = globalThis.__SC2_BENCH__;
+  const prevSc2 = globalThis.__sc2Bench;
 
   let now = 100;
   let rafQueue = [];
@@ -711,8 +714,8 @@ test("installSc2BenchInPage schedulePaint defers lastPaintedTs until frame post-
     globalThis.performance = prevPerf;
     globalThis.requestAnimationFrame = prevRaf;
     globalThis.MessageChannel = prevMC;
-    if (prevSc2 === undefined) delete globalThis.__SC2_BENCH__;
-    else globalThis.__SC2_BENCH__ = prevSc2;
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
   }
 });
 
@@ -757,4 +760,80 @@ test("compareBrowserBaselineCase supports signed idle deltas and rejects mismatc
   assert.equal(compareBrowserBaselineCase(baseIdle, improved).verdict, "improvement");
   assert.equal(compareBrowserBaselineCase(baseIdle, noisy).verdict, "unchanged");
   assert.equal(compareBrowserBaselineCase(baseIdle, shortWindow).verdict, "invalid-checksum");
+  const warmZero = { regime: "warm", timing: { median: 0, iqr: 0 }, samples: { rawByFork: [[0]] }, checksum: "w" };
+  const warmCmp = compareBrowserBaselineCase(warmZero, warmZero);
+  assert.equal(warmCmp.floorMs, undefined);
+});
+
+test("assertSafeBenchDataDir rejects populated custom dirs lacking sentinel and permits benchmark dirs", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sc2-safe-dir-"));
+  const customLive = join(dir, "live-foundry");
+  const benchCustom = join(dir, "custom-bench");
+  const namedBench = join(dir, ".bench-foundry-data");
+  mkdirSync(join(customLive, "Config"), { recursive: true });
+  writeFileSync(join(customLive, "Config", "options.json"), "{}\n", "utf8");
+  mkdirSync(join(namedBench, "Data"), { recursive: true });
+
+  try {
+    assert.throws(
+      () => assertSafeBenchDataDir(customLive),
+      /Refusing to stage or overwrite non-benchmark Foundry data directory/
+    );
+    assert.equal(assertSafeBenchDataDir(benchCustom), resolve(benchCustom));
+    assert.equal(existsSync(join(benchCustom, BENCH_DATA_SENTINEL)), true);
+    assert.equal(assertSafeBenchDataDir(namedBench), resolve(namedBench));
+    assert.equal(existsSync(join(namedBench, BENCH_DATA_SENTINEL)), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("waitForSettle requireActivity waits past stale idle windows until broadcast/activity arrives", async () => {
+  const prevPerf = globalThis.performance;
+  const prevSc2 = globalThis.__sc2Bench;
+  let now = 500;
+  let eventCount = 0;
+  globalThis.performance = { now: () => now, mark: () => {} };
+  const state = createSocketInspectorState({
+    onEvent: () => {
+      eventCount += 1;
+      now += 15;
+      globalThis.__sc2Bench.touchPaint();
+    }
+  });
+  globalThis.__sc2Bench = {
+    lastEventTs: 100,
+    lastPaintedTs: 100,
+    eventSeq: 1,
+    paintPending: false,
+    touchPaint() {
+      this.eventSeq += 1;
+      this.lastEventTs = now;
+      this.lastPaintedTs = now;
+    },
+    afterPaint: async () => {}
+  };
+  const fakePage = {
+    evaluate: (fn, arg) => Promise.resolve(fn(arg)),
+    waitForTimeout: async () => {
+      now += 10;
+      if (now === 520) {
+        state.recordPacket("received", '42["modifyDocument",{"type":"ChatMessage"}]');
+      }
+    }
+  };
+  try {
+    const anchor = await captureSettleAnchor(fakePage, state);
+    assert.equal(anchor.startTs, 500);
+    now = 510;
+    const res = await waitForSettle(fakePage, state, { anchor, quietMs: 25, timeoutMs: 500, requireActivity: true });
+    assert.equal(eventCount, 1);
+    assert.equal(res.timedOut, false);
+    assert.equal(res.lastPaintedTs, 535);
+    assert.equal(res.elapsedMs, 35);
+  } finally {
+    globalThis.performance = prevPerf;
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
+  }
 });

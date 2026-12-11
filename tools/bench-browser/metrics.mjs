@@ -121,6 +121,7 @@ export function installSc2BenchInPage() {
     rafState.id = requestAnimationFrame(rafTick);
   };
 
+  let eventSeq = 0;
   let paintGeneration = 0;
   let paintPending = false;
   const flushScheduledPaint = () => {
@@ -144,12 +145,16 @@ export function installSc2BenchInPage() {
     installed: true,
     lastPaintedTs: performance.now(),
     lastEventTs: performance.now(),
+    get eventSeq() {
+      return eventSeq;
+    },
     get paintPending() {
       return paintPending;
     },
     afterPaint,
     touchPaint() {
       const now = performance.now();
+      eventSeq += 1;
       api.lastPaintedTs = now;
       api.lastEventTs = now;
       return now;
@@ -168,6 +173,7 @@ export function installSc2BenchInPage() {
     },
     touchActivity() {
       const now = performance.now();
+      eventSeq += 1;
       api.lastEventTs = now;
       return now;
     },

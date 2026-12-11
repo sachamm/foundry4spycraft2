@@ -80,11 +80,7 @@ export function compareBrowserBaselineCase(baseCase, currCase) {
     };
   }
 
-  const isSignedIdle =
-    currCase?.regime === "idle" ||
-    baseCase?.regime === "idle" ||
-    (baseCase?.timing?.median ?? 1) <= 0 ||
-    (currCase?.timing?.median ?? 1) <= 0;
+  const isSignedIdle = currCase?.regime === "idle" || baseCase?.regime === "idle";
   if (isSignedIdle) {
     const medA = baseCase?.timing?.median ?? 0;
     const medB = currCase?.timing?.median ?? 0;
