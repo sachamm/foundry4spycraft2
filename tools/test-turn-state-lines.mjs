@@ -90,3 +90,25 @@ test("planning every check with no answers, as the skill dialog's error-range li
     globalThis.ui = before;
   }
 });
+
+test("every base class has one plain line for a new player; expert classes have none (NP1-01)", async () => {
+  const { classRole } = await import("../module/rules/class-roles.mjs");
+  const { readFile } = await import("node:fs/promises");
+  const data = JSON.parse(await readFile(new URL("../src/data/classes.json", import.meta.url), "utf8"));
+  const rows = Array.isArray(data) ? data : Object.values(data)[0];
+  const base = rows.filter(row => !row.expert).map(row => row.name);
+  assert.equal(base.length, 12);
+  for (const name of base) {
+    const line = classRole(name);
+    assert.ok(line && line.length <= 70, `${name}: ${line}`);
+  }
+  for (const row of rows.filter(entry => entry.expert)) assert.equal(classRole(row.name), "");
+});
+
+test("every check whose tags name gear gets a gear mark in the skill dialog list (B-500)", async () => {
+  const { gearMark } = await import("../module/rules/skill-check-order.mjs");
+  const { SPYCRAFT: cfg } = await import("../module/config.mjs");
+  for (const [key, skill] of Object.entries(cfg.skills))
+    for (const check of skill.checks ?? [])
+      assert.equal(Boolean(gearMark(check)), /\bGear\b/.test(check.tags ?? ""), `${key}.${check.id}: ${check.tags}`);
+});

@@ -201,14 +201,16 @@ export function enhanceSkillDialog(_event, dialog, checks = [], { keepCheck = fa
     // Only a change to the refusal line itself counts: other redraws of the form leave the focus where it is.
     const about = node => node === refusal || node?.parentNode === refusal;
     if (!changes.some(change => about(change.target) || [...change.addedNodes].some(about))) return;
+    // The refusal that answers the press spends it, whatever it says: a later redraw within the window never moves
+    // the keyboard (B-506).
+    if (!refusal?.textContent) return;
+    attemptedAt = 0;
     const gear = root.querySelector('[name="gearStatus"]');
     const section = gear?.closest("details");
-    if (!refusal?.textContent || !gear || gear.disabled || gear.value !== "unknown") return;
+    if (!gear || gear.disabled || gear.value !== "unknown") return;
     // The line is the focus warning: that one keeps the keyboard on the focus list.
-    // That press is then spent: a later change of the focus list never sends the keyboard to the gear question.
-    if (refusal.textContent.trim() === focusWarning()) return void (attemptedAt = 0);
+    if (refusal.textContent.trim() === focusWarning()) return;
     if (!section || section.hidden || section.dataset.gearOpened !== "1") return;
-    attemptedAt = 0;
     section.open = true;
     gear.scrollIntoView?.({ block: "center" });
     gear.focus({ preventScroll: true });

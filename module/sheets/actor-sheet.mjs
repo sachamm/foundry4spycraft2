@@ -2573,6 +2573,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       context.endTurnTip = tip ? `${tip}. ${unused}` : unused;
     }
     context.outsideFightLine = outsideFightLine(actor);
+    // The point-buy scale, for the Cost header's tooltip: costs do not rise evenly, so the whole scale is shown.
+    context.abilityCostScale = (cfg.tables?.abilityScores ?? [])
+      .filter(row => Number.isFinite(row.cost) && row.score >= 8)
+      .map(row => `${row.score}: ${row.cost}`)
+      .join(", ");
     // How to move is said where the turn is played, not only in a tooltip: drag the token.
     context.moveLine =
       actionsOpen &&

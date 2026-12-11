@@ -38,6 +38,7 @@ import {
   applyDamageLabel,
   reportText,
   attackOutcome,
+  byHandText,
   criticalDamageDefaults,
   damageProfile,
   drForAttack,
@@ -2718,13 +2719,28 @@ function damageConcerns(message, inputs, user) {
   ];
 }
 
+/**
+ * What the GC is asked to allow states the figure as rolled (DR and saves come after), and repeats any Defense or
+ * cover the player set by hand on the attack, so the GC need not open the attack card to see it.
+ */
+export function damageRequestNote(message) {
+  try {
+    const uuid = message?.flags?.spycraft2?.sourceAttack?.uuid,
+      attack = uuid ? globalThis.fromUuidSync?.(uuid)?.flags?.spycraft2 : null;
+    const byHand = attack ? byHandText(attack) : "";
+    return byHand ? `<br>${esc(byHand)}` : "";
+  } catch {
+    return "";
+  }
+}
+
 registerRelay("applyDamage", {
   concerns: ({ messageId, input = {} }, user) => damageConcerns(game.messages.get(messageId), [input], user),
   async describe({ messageId, input = {} }, user) {
     const message = game.messages.get(messageId),
       target = input.targetUuid ? await fromUuid(input.targetUuid) : null;
     if (!message || !target) throw new Error(loc`The damage card or its target is no longer there.`);
-    return loc`${esc(user.name)} applies ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")} damage to ${esc(tokenName(target))}${input.critical === true ? loc` (a critical hit)` : ""}. Allow it?`;
+    return `${loc`${esc(user.name)} applies ${esc(Number(input.damage) || 0)} ${esc(input.kind ?? "lethal")} damage, before DR and saves, to ${esc(tokenName(target))}${input.critical === true ? loc` (a critical hit)` : ""}. Allow it?`}${damageRequestNote(message)}`;
   },
   async run({ messageId, input = {} }) {
     const message = game.messages.get(messageId);
@@ -2755,7 +2771,7 @@ registerRelay("applyDamageMany", {
         `${target ? esc(tokenName(target)) : esc(loc`Unavailable target`)}: ${esc(Number(input?.damage) || 0)} ${esc(input?.kind ?? "lethal")}${input?.critical === true ? loc` (a critical hit)` : ""}`
       );
     }
-    return `${loc`${esc(user.name)} applies damage to ${inputs.length} targets. Allow it?`}<br>${rows.join("<br>")}`;
+    return `${loc`${esc(user.name)} applies damage to ${inputs.length} targets (figures before DR and saves). Allow it?`}<br>${rows.join("<br>")}${damageRequestNote(message)}`;
   },
   async run({ messageId, inputs = [] }) {
     const message = game.messages.get(messageId);
