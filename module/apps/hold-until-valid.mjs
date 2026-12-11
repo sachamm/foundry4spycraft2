@@ -161,7 +161,8 @@ export function holdUntilValid(root, validate = () => null) {
       check()
         .finally(() => (checking = false))
         .then(ok => {
-          if (!ok) return;
+          // A refused press puts the keyboard on the field the reason names, when it names one.
+          if (!ok) return void marked?.focus?.();
           clicked = button;
           clickedAt = Date.now();
           // Pressed again on the next task: a click started while Enter's own click is still being dispatched is
