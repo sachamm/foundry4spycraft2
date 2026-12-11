@@ -143,6 +143,30 @@ export function checkGuidance(check, { afterCover, closedTarget } = {}) {
 
 const TONE_ICONS = { good: "fa-check", bad: "fa-xmark", pending: "fa-hourglass-half", neutral: "fa-flag-checkered" };
 
+/**
+ * The attack card's comparison line, as its parts: the attack modifier and the Defense. A shot into cover names both
+ * figures, the same way before and after the cover review.
+ */
+export function attackComparison(check) {
+  const natural = check.rawNaturalDie ?? check.naturalDie;
+  const modifier = Number.isFinite(natural) && Number.isFinite(check.rawTotal) ? check.rawTotal - natural : null;
+  // A shot into cover names both figures, the same way before and after the cover review: the review records the
+  // Defense without the cover, the first resolution with it.
+  const resolved = check.attackResolution,
+    during = Number(resolved?.cover?.bonus) || 0,
+    after = resolved && !resolved.cover && resolved.hitsCover ? Number(check.coverAwaiting?.basis?.coverBonus) || 0 : 0,
+    base = Number.isFinite(resolved?.defense) ? resolved.defense - during : null,
+    bonus = during || after;
+  return [
+    Number.isFinite(modifier) ? loc`Attack modifier ${modifier >= 0 ? "+" : ""}${modifier}` : "",
+    Number.isFinite(base) && !resolved.defenseHidden
+      ? bonus > 0
+        ? loc`Defense ${base}, ${base + bonus} with cover`
+        : loc`Defense ${base}`
+      : ""
+  ].filter(Boolean);
+}
+
 export function renderCheckGuidance(message, check, html, user, { closedTarget } = {}) {
   if (message.isContentVisible === false || (message.blind && !user.isGM)) return;
   const manages = message.isAuthor || user.isGM;
@@ -220,17 +244,10 @@ export function renderCheckGuidance(message, check, html, user, { closedTarget }
   title.append(" ", hint);
   box.append(title);
   if (check.checkKind === "attack") {
-    const natural = check.rawNaturalDie ?? check.naturalDie;
-    const modifier = Number.isFinite(natural) && Number.isFinite(check.rawTotal) ? check.rawTotal - natural : null;
-    const comparison = document.createElement("p");
-    comparison.className = "hint sc2-attack-comparison";
-    const parts = [
-      Number.isFinite(modifier) ? loc`Attack modifier ${modifier >= 0 ? "+" : ""}${modifier}` : "",
-      Number.isFinite(check.attackResolution?.defense) && !check.attackResolution.defenseHidden
-        ? loc`Defense ${check.attackResolution.defense}`
-        : ""
-    ].filter(Boolean);
+    const parts = attackComparison(check);
     if (parts.length) {
+      const comparison = document.createElement("p");
+      comparison.className = "hint sc2-attack-comparison";
       comparison.textContent = parts.join(" · ");
       box.append(comparison);
     }
