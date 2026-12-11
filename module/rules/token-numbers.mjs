@@ -72,9 +72,16 @@ export function numberedName(name, thing) {
   return number ? `${name} ${number}` : name;
 }
 
+/** An agent's code name, the one name the table uses for that agent on cards, buttons and rows (XG2-10). */
+export function codeName(actor) {
+  const code = actor?.type === "agent" ? actor.system?.codename : "";
+  return typeof code === "string" ? code.trim() : "";
+}
+
 /** One character label for notices, dialogs and cards, including before the canvas finishes reloading. */
 export function characterName(actor) {
   if (!actor) return "";
+  if (codeName(actor)) return codeName(actor);
   const scene = globalThis.canvas?.scene ?? globalThis.game?.scenes?.viewed ?? globalThis.game?.scenes?.active;
   const token =
     actor.token ??
@@ -85,6 +92,7 @@ export function characterName(actor) {
 
 /** A combatant's name as the table sees it in every list and card: with its token number when the name is shared. */
 export function combatantName(combatant) {
+  if (codeName(combatant?.actor)) return codeName(combatant.actor);
   return numberedName(combatant?.name ?? "", combatant?.token ?? combatant);
 }
 

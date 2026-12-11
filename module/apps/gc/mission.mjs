@@ -542,7 +542,7 @@ export function missionRecordHtml(mission, { xp = null, team = [] } = {}) {
     xp === null ? "" : `<p>${esc(loc`Base XP earned: ${xp}.`)}</p>`,
     list(
       loc`Team`,
-      team.map(actor => esc(actor.name))
+      team.map(actor => esc(characterName(actor)))
     ),
     list(
       loc`Objectives`,
