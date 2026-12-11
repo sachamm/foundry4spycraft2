@@ -50,47 +50,58 @@ export function installSc2BenchInPage() {
   const loafs = [];
   const events = [];
   const rafState = { active: false, id: 0, lastTs: 0, gt16_7ms: 0, gt33_3ms: 0, gt50ms: 0, frames: 0, maxGapMs: 0 };
+  let loafObserver = null;
+  let eventObserver = null;
+
+  const pushLoafEntries = entries => {
+    for (const entry of entries) {
+      loafs.push({
+        startTime: entry.startTime,
+        duration: entry.duration,
+        blockingDuration: entry.blockingDuration ?? 0,
+        styleAndLayoutStart: entry.styleAndLayoutStart ?? 0,
+        scripts: (entry.scripts ?? []).map(s => ({
+          sourceURL: s.sourceURL ?? "",
+          invoker: s.invoker ?? "",
+          forcedStyleAndLayoutDuration: s.forcedStyleAndLayoutDuration ?? 0
+        }))
+      });
+    }
+  };
+
+  const pushEventEntries = entries => {
+    for (const entry of entries) {
+      if (!(entry.interactionId > 0)) continue;
+      const processingStart = entry.processingStart ?? entry.startTime;
+      const processingEnd = entry.processingEnd ?? processingStart;
+      events.push({
+        name: entry.name,
+        interactionId: entry.interactionId,
+        startTime: entry.startTime,
+        duration: entry.duration,
+        inputDelay: Math.max(0, processingStart - entry.startTime),
+        processingDuration: Math.max(0, processingEnd - processingStart),
+        presentationDelay: Math.max(0, entry.startTime + entry.duration - processingEnd)
+      });
+    }
+  };
+
+  const flushObservers = () => {
+    if (typeof loafObserver?.takeRecords === "function") pushLoafEntries(loafObserver.takeRecords());
+    if (typeof eventObserver?.takeRecords === "function") pushEventEntries(eventObserver.takeRecords());
+  };
 
   if (typeof PerformanceObserver === "function") {
     const supported = PerformanceObserver.supportedEntryTypes ?? [];
     if (supported.includes("long-animation-frame")) {
       try {
-        const loafObserver = new PerformanceObserver(list => {
-          for (const entry of list.getEntries()) {
-            loafs.push({
-              startTime: entry.startTime,
-              duration: entry.duration,
-              blockingDuration: entry.blockingDuration ?? 0,
-              styleAndLayoutStart: entry.styleAndLayoutStart ?? 0,
-              scripts: (entry.scripts ?? []).map(s => ({
-                sourceURL: s.sourceURL ?? "",
-                invoker: s.invoker ?? "",
-                forcedStyleAndLayoutDuration: s.forcedStyleAndLayoutDuration ?? 0
-              }))
-            });
-          }
-        });
+        loafObserver = new PerformanceObserver(list => pushLoafEntries(list.getEntries()));
         loafObserver.observe({ type: "long-animation-frame", buffered: true });
       } catch {}
     }
     if (supported.includes("event")) {
       try {
-        const eventObserver = new PerformanceObserver(list => {
-          for (const entry of list.getEntries()) {
-            if (!(entry.interactionId > 0)) continue;
-            const processingStart = entry.processingStart ?? entry.startTime;
-            const processingEnd = entry.processingEnd ?? processingStart;
-            events.push({
-              name: entry.name,
-              interactionId: entry.interactionId,
-              startTime: entry.startTime,
-              duration: entry.duration,
-              inputDelay: Math.max(0, processingStart - entry.startTime),
-              processingDuration: Math.max(0, processingEnd - processingStart),
-              presentationDelay: Math.max(0, entry.startTime + entry.duration - processingEnd)
-            });
-          }
-        });
+        eventObserver = new PerformanceObserver(list => pushEventEntries(list.getEntries()));
         eventObserver.observe({ type: "event", durationThreshold: 16, buffered: true });
       } catch {}
     }
@@ -149,21 +160,26 @@ export function installSc2BenchInPage() {
       };
     },
     beginWindow({ trackRaf = false } = {}) {
+      flushObservers();
       const state = { loafIdx: loafs.length, eventIdx: events.length, startTs: performance.now(), trackRaf };
       if (trackRaf) api.startRaf();
       return state;
     },
     endWindow(win) {
+      const endTs = performance.now();
       const raf = win?.trackRaf ? api.stopRaf() : null;
-      const winLoafs = loafs.slice(win?.loafIdx ?? 0);
-      const winEvents = events.slice(win?.eventIdx ?? 0);
+      flushObservers();
+      const startTs = win?.startTs ?? 0;
+      const inRange = entry => entry.startTime >= startTs && entry.startTime <= endTs;
+      const winLoafs = loafs.slice(win?.loafIdx ?? 0).filter(inRange);
+      const winEvents = events.slice(win?.eventIdx ?? 0).filter(inRange);
       const loafBlockingMs = winLoafs.reduce((s, e) => s + (e.blockingDuration ?? 0), 0);
       const loafFslMs = winLoafs.reduce(
         (s, e) => s + (e.scripts ?? []).reduce((a, sc) => a + (sc.forcedStyleAndLayoutDuration ?? 0), 0),
         0
       );
       return {
-        elapsedMs: performance.now() - (win?.startTs ?? 0),
+        elapsedMs: endTs - (win?.startTs ?? 0),
         lastPaintedTs: api.lastPaintedTs,
         loafCount: winLoafs.length,
         loafMaxMs: winLoafs.reduce((m, e) => Math.max(m, e.duration ?? 0), 0),

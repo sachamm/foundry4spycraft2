@@ -3,7 +3,7 @@
  * Runs under `npm test` (including Node 22 CI without Chromium or Foundry installed).
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,6 +11,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { evaluateCiGate } from "./bench/lib/ci.mjs";
+import { compareCaseMetrics } from "./bench/lib/stats.mjs";
 import { createB1Server } from "./bench-browser/b1-server.mjs";
 import {
   BROWSER_CI_CASE_IDS,
@@ -19,7 +20,8 @@ import {
   loadBrowserCiBudgets,
   saveBrowserCiBudgets
 } from "./bench-browser/lib/ci.mjs";
-import { diffCdpMetrics, isRepoModuleUrl, parseTraceResults } from "./bench-browser/metrics.mjs";
+import { aggregateForkCase } from "./bench-browser/lib/compare.mjs";
+import { diffCdpMetrics, installSc2BenchInPage, isRepoModuleUrl, parseTraceResults } from "./bench-browser/metrics.mjs";
 import { parseArgs } from "./bench-browser/run.mjs";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -228,5 +230,116 @@ test("B1 static HTTP server serves repo ESM modules and blocks directory travers
     assert.ok(travStatus === 403 || travStatus === 404);
   } finally {
     await srv.close();
+  }
+});
+
+test("B1 static HTTP server serves bench-browser harness from harnessRoot when repoRoot predates Track B", async () => {
+  const baselineRoot = mkdtempSync(join(tmpdir(), "sc2-b1-baseline-"));
+  try {
+    mkdirSync(join(baselineRoot, "tools", "lib"), { recursive: true });
+    mkdirSync(join(baselineRoot, "module"), { recursive: true });
+    cpSync(join(REPO_ROOT, "tools", "lib", "system-css.mjs"), join(baselineRoot, "tools", "lib", "system-css.mjs"));
+    cpSync(join(REPO_ROOT, "system.json"), join(baselineRoot, "system.json"));
+    cpSync(join(REPO_ROOT, "styles"), join(baselineRoot, "styles"), { recursive: true });
+    writeFileSync(join(baselineRoot, "module", "marker.mjs"), "export const BASELINE = true;\n");
+
+    const srv = await createB1Server({
+      repoRoot: baselineRoot,
+      harnessRoot: REPO_ROOT,
+      foundryAppPath: null
+    });
+    try {
+      const shimRes = await fetch(`${srv.baseUrl}/tools/bench-browser/b1-shim.mjs`);
+      assert.equal(shimRes.status, 200);
+      assert.match(await shimRes.text(), /BrowserCollection/);
+
+      const modRes = await fetch(`${srv.baseUrl}/module/marker.mjs`);
+      assert.equal(modRes.status, 200);
+      assert.match(await modRes.text(), /BASELINE = true/);
+    } finally {
+      await srv.close();
+    }
+  } finally {
+    rmSync(baselineRoot, { recursive: true, force: true });
+  }
+});
+
+test("aggregateForkCase recomputes timing across pooled comparison forks instead of keeping only final fork", () => {
+  const base = aggregateForkCase({ checksum: "chk-1", timing: { median: 10, madPct: 0 } }, [
+    [10],
+    [10],
+    [10],
+    [10],
+    [10]
+  ]);
+  const head = aggregateForkCase({ checksum: "chk-1", timing: { median: 10.1, madPct: 0 } }, [
+    [20],
+    [20],
+    [20],
+    [20],
+    [10.1]
+  ]);
+  assert.equal(head.timing.median, 20);
+  const cmp = compareCaseMetrics(base, head, { mode: "compare" });
+  assert.equal(cmp.medianB, 20);
+  assert.equal(cmp.pctDelta, 100);
+  assert.equal(cmp.verdict, "regression");
+});
+
+test("installSc2BenchInPage filters late pre-window observer entries and drains takeRecords at endWindow", () => {
+  const prevPerf = globalThis.performance;
+  const prevPO = globalThis.PerformanceObserver;
+  const prevSc2 = globalThis.__sc2Bench;
+
+  let now = 100;
+  const callbacks = {};
+  const queued = { "long-animation-frame": [], event: [] };
+
+  class FakePerformanceObserver {
+    static supportedEntryTypes = ["long-animation-frame", "event"];
+    constructor(cb) {
+      this._cb = cb;
+      this._type = null;
+    }
+    observe({ type }) {
+      this._type = type;
+      callbacks[type] = entries => this._cb({ getEntries: () => entries });
+    }
+    takeRecords() {
+      const out = queued[this._type] ?? [];
+      queued[this._type] = [];
+      return out;
+    }
+  }
+
+  globalThis.PerformanceObserver = FakePerformanceObserver;
+  globalThis.performance = {
+    now: () => now,
+    mark: () => {}
+  };
+
+  try {
+    const api = installSc2BenchInPage();
+    now = 200;
+    const win = api.beginWindow();
+    // Simulate late delivery of a pre-window LoAF and pre-window event after beginWindow()
+    callbacks["long-animation-frame"]([{ startTime: 150, duration: 90, blockingDuration: 40, scripts: [] }]);
+    callbacks.event([{ name: "click", interactionId: 1, startTime: 160, duration: 24 }]);
+
+    // Simulate in-window LoAF + buffered event still sitting in observer takeRecords() queue
+    callbacks["long-animation-frame"]([{ startTime: 210, duration: 55, blockingDuration: 5, scripts: [] }]);
+    queued.event.push({ name: "keydown", interactionId: 2, startTime: 215, duration: 32 });
+
+    now = 240;
+    const res = api.endWindow(win);
+    assert.equal(res.loafCount, 1);
+    assert.equal(res.loafMaxMs, 55);
+    assert.equal(res.eventCount, 1);
+    assert.equal(res.events[0].name, "keydown");
+  } finally {
+    globalThis.performance = prevPerf;
+    globalThis.PerformanceObserver = prevPO;
+    if (prevSc2 === undefined) delete globalThis.__sc2Bench;
+    else globalThis.__sc2Bench = prevSc2;
   }
 });

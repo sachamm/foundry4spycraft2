@@ -3,7 +3,7 @@
  * sharing Track A's `createCompareWorktree` and `compareCaseMetrics`.
  */
 import { createCompareWorktree } from "../../bench/lib/compare.mjs";
-import { compareCaseMetrics } from "../../bench/lib/stats.mjs";
+import { compareCaseMetrics, summarizeSamples } from "../../bench/lib/stats.mjs";
 
 export const padRow = cols => cols.map(([v, w, right]) => String(v)[right ? "padStart" : "padEnd"](w)).join(" ");
 
@@ -53,6 +53,15 @@ export function formatBrowserSummaryTable(report) {
   return lines.join("\n");
 }
 
+export function aggregateForkCase(sampleCase, byFork) {
+  const flat = byFork.flat().filter(Number.isFinite);
+  return {
+    ...sampleCase,
+    timing: summarizeSamples(flat),
+    samples: { ...(sampleCase.samples ?? {}), rawByFork: byFork }
+  };
+}
+
 /** Interleaved A/B comparison across `ref` and `HEAD` for Mode B1 browser cases. */
 export async function runBrowserCompare({ repoRoot, ref, forks = 5, runCasesForRoot, onWriteReport }) {
   const worktree = createCompareWorktree(repoRoot, ref);
@@ -98,8 +107,8 @@ export async function runBrowserCompare({ repoRoot, ref, forks = 5, runCasesForR
 
     for (const [id, row] of acc.entries()) {
       if (!row.A.length || !row.B.length) continue;
-      const caseA = { ...row.sampleA, samples: { ...row.sampleA.samples, rawByFork: row.A } };
-      const caseB = { ...row.sampleB, samples: { ...row.sampleB.samples, rawByFork: row.B } };
+      const caseA = aggregateForkCase(row.sampleA, row.A);
+      const caseB = aggregateForkCase(row.sampleB, row.B);
       const cmp = compareCaseMetrics(caseA, caseB, { mode: "compare" });
       comparisons[id] = { base: caseA, head: caseB, comparison: cmp };
       if (cmp.verdict === "regression") regressions += 1;

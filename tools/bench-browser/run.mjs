@@ -226,6 +226,7 @@ export async function executeB1ForRoot(
   const foundryPath = discoverFoundryAppPath(foundryApp);
   const server = await createB1Server({
     repoRoot: targetRoot,
+    harnessRoot: REPO_ROOT,
     foundryAppPath: foundryPath,
     fixtures
   });

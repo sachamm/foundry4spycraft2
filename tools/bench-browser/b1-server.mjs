@@ -49,7 +49,12 @@ function listHbsTemplates(dir, rootDir) {
   return out;
 }
 
-export async function createB1Server({ repoRoot, foundryAppPath = null, fixtures = null } = {}) {
+export async function createB1Server({
+  repoRoot,
+  harnessRoot = repoRoot,
+  foundryAppPath = null,
+  fixtures = null
+} = {}) {
   const fsMod = await import("node:fs");
   globalThis.__sc2Fs = fsMod;
 
@@ -58,7 +63,10 @@ export async function createB1Server({ repoRoot, foundryAppPath = null, fixtures
 
   const foundryCssPath = foundryAppPath ? join(foundryAppPath, "public", "css", "foundry2.css") : null;
   const hasFoundryCss = Boolean(foundryCssPath && existsSync(foundryCssPath));
-  const handlebarsPath = join(repoRoot, "node_modules", "handlebars", "dist", "handlebars.min.js");
+  const targetHandlebars = join(repoRoot, "node_modules", "handlebars", "dist", "handlebars.min.js");
+  const handlebarsPath = existsSync(targetHandlebars)
+    ? targetHandlebars
+    : join(harnessRoot, "node_modules", "handlebars", "dist", "handlebars.min.js");
 
   const templateList = listHbsTemplates(join(repoRoot, "templates"), repoRoot);
   const fixturesJson = fixtures ? JSON.stringify(fixtures) : null;
@@ -168,7 +176,8 @@ export async function createB1Server({ repoRoot, foundryAppPath = null, fixtures
       const rel = pathname.startsWith("/systems/spycraft2/")
         ? pathname.slice("/systems/spycraft2/".length)
         : pathname.replace(/^\/+/, "");
-      const filePath = safeResolve(repoRoot, rel);
+      const fileRoot = rel.startsWith("tools/bench-browser/") ? harnessRoot : repoRoot;
+      const filePath = safeResolve(fileRoot, rel);
       if (!filePath) return send(res, 403, "text/plain; charset=utf-8", "403 Forbidden");
       if (!existsSync(filePath) || !statSync(filePath).isFile()) {
         return send(res, 404, "text/plain; charset=utf-8", "404 Not Found");
