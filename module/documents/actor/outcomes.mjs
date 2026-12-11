@@ -57,6 +57,7 @@ import {
   reopenBlocked,
   secretBoostInput,
   secretBoostRefusal,
+  secretBoostRequests,
   errorDecisionOpen,
   secretPlayerView
 } from "../../rules/narration.mjs";
@@ -70,6 +71,7 @@ import { hiddenMissBoostReason, hiddenMissSettled } from "../../rules/damage-app
 import { same } from "../../rules/equal.mjs";
 import { weaponErrorState } from "../../rules/weapon-use.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
+import { deletionEntry } from "../../rules/record-patch.mjs";
 
 /** The ready-made attack effects for the critical activation dialog: Table 5.4 for errors, p.329 for threats. */
 export function criticalPresetContent(check) {
@@ -118,7 +120,7 @@ export const ActorOutcomes = Base =>
         if (!check || check.actorUuid !== this.uuid) return loc`Choose a logged roll made by this actor.`;
         if (message.blind && !game.user?.isGM) return loc`The GC resolves secret results.`;
         if (hiddenMissSettled(check) && !game.user?.isGM) return hiddenMissBoostReason();
-        if (errorDecisionPending(check) && !game.user?.isGM && !waitForError)
+        if (errorDecisionOpen(check) && !game.user?.isGM && !waitForError)
           return loc`The GC must finish the opponents' error decision before this result can be boosted.`;
         if (check.checkKind === "damage" && ["electrical", "explosive"].includes(check.damageProfile?.type))
           return loc`Action dice cannot boost electrical or explosive damage (p.338).`;
@@ -1520,6 +1522,22 @@ export const ActorOutcomes = Base =>
           : loc`Waiting for the GC's error decision: the dice are spent and rolled once it is settled.`
       );
       return { requested: id };
+    }
+
+    /**
+     * The roller takes back their own spends still waiting on this card. Nothing was paid for them; a spend the GC's
+     * client has already taken off the card to make is not stopped by this.
+     */
+    async withdrawWaitingBoosts(message) {
+      const userId = game.user?.id,
+        check = message.flags?.spycraft2;
+      if (!check || check.actorUuid !== this.uuid) return refuse(loc`Choose a logged roll made by this actor.`);
+      const mine = secretBoostRequests(check).filter(request => request.userId === userId);
+      if (!mine.length) return refuse(loc`You have no spend waiting on this roll.`);
+      await message.update(
+        Object.fromEntries(mine.map(request => deletionEntry(`flags.spycraft2.secretBoostRequests.${request.id}`)))
+      );
+      return true;
     }
 
     /**

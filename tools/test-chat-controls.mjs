@@ -47,6 +47,7 @@ const makeActor = (overrides = {}) => ({
       "boostWithGenerous",
       "finishCheck",
       "markCheckHappy",
+      "withdrawWaitingBoosts",
       "reopenCheck",
       "rerollCheck",
       "confirmCheckOutcome",
@@ -1238,6 +1239,23 @@ test("a boost waiting on the error decision is shown to its roller and the GC, a
     const html = new Element("li");
     renderCheckControls(message({ naturalDie: 1, error: 1, secretBoostRequests: requests }), html);
     assert.ok(html.content.children.some(n => /Your spend of 2 action dice waits for the GC/.test(n.textContent)));
+    // ...and can take it back.
+    const takeBack = rollPipeline
+      .chatControls({
+        message: message({ naturalDie: 1, error: 1, secretBoostRequests: requests }),
+        check: { ...message({ naturalDie: 1, error: 1, secretBoostRequests: requests }).flags.spycraft2 },
+        actor,
+        user: game.user
+      })
+      .find(c => c.id === "withdrawBoostControl");
+    assert.equal(takeBack.label, "Take back waiting spend");
+    // Not on a secret card: how long a spend waits there would show the hidden result.
+    const secretRow = new Element("li");
+    renderCheckControls(message({ secretBoostRequests: requests }, { blind: true }), secretRow);
+    assert.deepEqual(
+      secretRow.children[0].children.map(b => b.textContent),
+      ["Spend action dice…", "Done with this roll"]
+    );
     // Someone else's waiting spend is not theirs to see.
     game.user = { id: "other", isGM: false };
     const other = new Element("li");
@@ -1246,6 +1264,12 @@ test("a boost waiting on the error decision is shown to its roller and the GC, a
       other
     );
     assert.ok(!(other.content?.children ?? []).some(n => /waits/.test(n.textContent)));
+    const notMine = message({ naturalDie: 1, error: 1, secretBoostRequests: requests }, { isAuthor: false });
+    assert.ok(
+      !rollPipeline
+        .chatControls({ message: notMine, check: notMine.flags.spycraft2, actor, user: game.user })
+        .some(c => c.id === "withdrawBoostControl")
+    );
     // The GC sees the request and can decline the error on an ordinary card as well as a secret one.
     game.user = { id: "gc", isGM: true };
     const gcView = new Element("li");

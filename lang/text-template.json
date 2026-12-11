@@ -1582,6 +1582,7 @@
    "CancelItAndRestorePreviousCounters_0gysuat": "Cancel it and restore previous counters",
    "CancelPendingRefresh_0g0wawj": "Cancel pending Refresh",
    "CancelTheAcquisitionKeepTheReviewed_09qjug8": "Cancel the acquisition; keep the reviewed final balances",
+   "CancelTheActionDiceYouAsked_0vo1f36": "Cancel the action dice you asked to spend here; nothing has been paid for them yet",
    "CancelTheBenefit_1gtkzq7": "Cancel the benefit",
    "CancelTheEvent_1agtars": "Cancel the event",
    "CancelThisAwardInTheMission_15blykv": "Cancel this award in the mission XP ledger",
@@ -9768,6 +9769,7 @@
    "TakeAim_1qcc45j": "Take Aim",
    "TakeBackALoggedEvent_1px4u90": "Take back a logged event",
    "TakeBackTheMarkTheGC_04kz8ey": "Take back the mark: the GC sees this roll as still in play",
+   "TakeBackWaitingSpend_1m6zbu6": "Take back waiting spend",
    "TakeCheapShotDuringYourInitiative_1j2vs2f": "Take Cheap Shot during your Initiative Count in a started combat.",
    "TakeFlankingOffBeforeTheAttack_1kytse5": "Take flanking off before the attack is resolved.",
    "TakeFreeActionAndAcceptFull_0fcj9ja": "Take free action and accept full-round penalty",
@@ -12975,6 +12977,7 @@
    "YouDoNotHavePermissionTo_1i1ttzd": "You do not have permission to create actors; ask the GC to place this vehicle.",
    "YouDoNotOwnThatCharacter_1hxvts4": "You do not own that character.",
    "YouGC_020m4dx": "You / GC:",
+   "YouHaveNoSpendWaitingOn_12b65pe": "You have no spend waiting on this roll.",
    "YouHave_0o1i0u0": "{0} (you have {1})",
    "YouMustOwnEachCharacterWhose_00820rg": "You must own each character whose resources are being used.",
    "YouMustOwnTheActorSpending_1o8tble": "You must own the actor spending action dice.",
@@ -13025,6 +13028,8 @@
    "YourTurn_0vjxaph": "Your turn",
    "YourTurn_0ztqszb": "Your turn: {0}.",
    "YourUserRoleCannotSendRequests_0jztx2f": "Your user role cannot send requests to the GC. The GC can allow \"Query users\" for players in Foundry's permission settings.",
+   "YourWaitingBoostHitAProblem_0fy3fls": "Your waiting boost hit a problem. Check your action dice with the GC before trying again.",
+   "YourWaitingBoostWasNotMade_17sk9wm": "Your waiting boost was not made. No action dice were spent.",
    "YourWaitingCardIsNotShown_0hq91oc": "Your waiting card is not shown in the chat log. Open the chat log and scroll to it."
   }
  }
