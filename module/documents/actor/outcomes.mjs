@@ -1483,7 +1483,11 @@ export const ActorOutcomes = Base =>
             "flags.spycraft2.resolved": true,
             // Closed by the GC's Narrate: only such a card can be reopened.
             ...(options.narrate === true && narratedCard(current) && game.user?.isGM
-              ? { "flags.spycraft2.narrated": true }
+              ? {
+                  "flags.spycraft2.narrated": true,
+                  // Why a card closed by itself (module/apps/auto-close.mjs), in the same write.
+                  ...(typeof options.closedBy === "string" ? { "flags.spycraft2.closedBy": options.closedBy } : {})
+                }
               : {}),
             ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {}),
             flavor: checkFlavor({ ...current, resolved: true })
@@ -1577,6 +1581,9 @@ export const ActorOutcomes = Base =>
             "flags.spycraft2.resolved": false,
             "flags.spycraft2.narrated": false,
             "flags.spycraft2.happy": null,
+            "flags.spycraft2.closedBy": null,
+            // Opened again on purpose: it no longer closes by itself.
+            "flags.spycraft2.keptOpen": true,
             flavor: checkFlavor({ ...current, resolved: false })
           });
           return true;

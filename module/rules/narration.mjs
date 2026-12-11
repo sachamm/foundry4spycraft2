@@ -152,6 +152,8 @@ const CARD_STATE_KEYS = new Set([
   "spendOrderState",
   "resourceLock",
   "happy",
+  "closedBy",
+  "keptOpen",
   "resolved",
   "narrated"
 ]);
@@ -221,13 +223,14 @@ export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisi
  * A card the GC can narrate along with others, with no question left to ask: a skill check its roller has marked done,
  * with no spend waiting, no error decision open and no threat, error, Triumph or class-feature outcome still to
  * confirm. Attacks are left to their own card, where hit, damage and criticals are settled. The roller's actor is
- * needed: a card whose actor is gone cannot be narrated in bulk.
+ * needed: a card whose actor is gone cannot be narrated in bulk. `marked: false` asks the same of a card whose roller
+ * has not marked it (a card closing by itself, module/apps/auto-close.mjs).
  */
-export function narrateReady(check, actor) {
+export function narrateReady(check, actor, { marked = true } = {}) {
   if (!check || !actor || !narratedCard(check) || check.checkKind !== "skill") return false;
   if (check.resolved || check.superseded) return false;
   if (
-    !markedHappy(check) ||
+    (marked && !markedHappy(check)) ||
     secretBoostRequests(check).length ||
     errorDecisionOpen(check) ||
     criticalAsked(check) ||
