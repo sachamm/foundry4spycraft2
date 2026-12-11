@@ -193,6 +193,11 @@ function clearAbandonedLock(actor, scope) {
     .then(async () => {
       const stored = (await readActor(actor)).items.get(scope);
       if (!isResourceLock(stored) || !(await abandonedLock(stored, actor, scope))) return false;
+      // Asking the holder takes a moment, in which it can finish and take a new lock under the same id: remove only
+      // the lock that was judged abandoned.
+      const token = stored.flags.spycraft2.resourceLock.token,
+        current = (await readActor(actor)).items.get(scope);
+      if (current?.flags?.spycraft2?.resourceLock?.token !== token) return false;
       await actor.deleteEmbeddedDocuments("Item", [scope], { render: false });
       return true;
     });

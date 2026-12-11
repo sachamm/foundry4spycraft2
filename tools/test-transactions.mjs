@@ -257,6 +257,21 @@ test("an action's lock clears itself once its client is gone or no longer holds 
     stored.flags.spycraft2.resourceLock.started = Date.now() - BACKGROUND_LOCK_STALE_MS - 1;
     quiet.updateSource(records.get(quiet.uuid));
     assert.equal(await runNativeResourceTransaction([quiet], async () => "paid"), "paid");
+    // While its holder is being asked, it finishes and takes a new lock: the new one is not removed.
+    const turnover = new NativeActor("turnover");
+    leave(turnover, "reloaded");
+    let asked = 0;
+    users.reloaded.query = async (name, { token }) => {
+      if (token !== "old") return true;
+      // The clearing client asks again before removing it; the holder moves on while that answer is on its way.
+      if (++asked === 2) records.get(turnover.uuid).items[0].flags.spycraft2.resourceLock.token = "new";
+      return false;
+    };
+    await assert.rejects(
+      runNativeResourceTransaction([turnover], async () => true),
+      ResourceBusyError
+    );
+    assert.equal(records.get(turnover.uuid).items[0].flags.spycraft2.resourceLock.token, "new");
   } finally {
     game.users = prior;
   }
