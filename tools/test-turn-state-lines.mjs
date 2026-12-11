@@ -55,3 +55,38 @@ test("End turn leads when the turn is used up, the agent cannot act, or a readie
   assert.equal(endTurnState({ ...base, readyNow: true }).endTurnPrimary, true);
   assert.equal(endTurnState({ ...base, canEndTurn: false, ownTurn: false }).endTurnPrimary, false);
 });
+
+test("planning every check with no answers, as the skill dialog's error-range line does, notifies nothing (B-500)", async () => {
+  const { resolveSkillCheck } = await import("../module/rules/skills.mjs");
+  const { SPYCRAFT: cfg } = await import("../module/config.mjs");
+  const before = globalThis.ui,
+    calls = [];
+  const note = kind => message => calls.push([kind, message]);
+  globalThis.ui = {
+    notifications: { warn: note("warn"), error: note("error"), info: note("info"), notify: note("notify") }
+  };
+  try {
+    const skillTotals = Object.fromEntries(
+      Object.keys(cfg.skills).map(key => [
+        key,
+        { ranks: 0, cap: 4, threat: 20, totals: [{ ability: "int", total: 0 }] }
+      ])
+    );
+    const system = { classLevels: {}, actionDice: { value: 0 }, activeFeatNames: [], skillTotals };
+    let planned = 0;
+    for (const [key, skill] of Object.entries(cfg.skills))
+      for (const check of skill.checks ?? [])
+        for (const focus of ["", "Any"]) {
+          try {
+            resolveSkillCheck(system, key, check, { check: check.id, method: "roll", focus, gearItem: null });
+          } catch {
+            // A plan that needs an answer throws; the dialog falls back to the printed range.
+          }
+          planned += 1;
+        }
+    assert.ok(planned > 100, `planned ${planned} checks`);
+    assert.deepEqual(calls, []);
+  } finally {
+    globalThis.ui = before;
+  }
+});

@@ -14,7 +14,7 @@ export const needsGear = check => /\bGear Only\b/.test(check?.tags ?? "");
  */
 export function gearMark(check) {
   const tags = check?.tags ?? "";
-  if (!/\bGear\b/.test(tags)) return null;
+  if (!/\bGear(?: Only)?(?: \(|,|$)/.test(tags)) return null;
   const named = /\bGear(?: Only)? \(([^)]*)\)/.exec(tags)?.[1]?.trim() ?? "";
   return { only: needsGear(check), kit: /^Per\b/i.test(named) ? "" : named };
 }

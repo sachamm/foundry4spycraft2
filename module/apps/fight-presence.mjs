@@ -8,8 +8,9 @@ export function outsideFightLine(actor) {
   try {
     const combat = globalThis.game?.combat;
     if (!combat || !actor || globalThis.game?.user?.isGM) return "";
-    // An unlinked token's actor has its own uuid: the world actor's id names it too.
-    const worldId = actor.isToken ? actor.token?.actorId : actor.id;
+    // The world actor's sheet counts a combatant made from it (an unlinked token has its own actor); a token's own sheet
+    // counts only its own combatant, so a sibling copy in the fight does not hide the line.
+    const worldId = actor.isToken ? null : actor.id;
     if (
       [...(combat.combatants ?? [])].some(
         row => row.actor?.uuid === actor.uuid || (worldId && (row.actorId ?? row.actor?.id) === worldId)
