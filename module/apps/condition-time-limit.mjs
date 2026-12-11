@@ -85,10 +85,10 @@ async function askTimeLimit(effect) {
       { action: "keep", label: loc`Until removed` }
     ]
   });
-  const update = roundsDuration(choice);
   // Lifted or changed meanwhile: nothing to time.
-  if (!update || !effect.parent?.effects?.has?.(effect.id)) return;
-  await effect.update(update);
+  if (!effect.parent?.effects?.has?.(effect.id)) return;
+  // "Until removed" is written down too, so a copy restored by Undo does not ask again.
+  await effect.update(roundsDuration(choice) ?? { "flags.spycraft2.untimed": true });
 }
 
 /** Register the hook. Call during `init`. */
