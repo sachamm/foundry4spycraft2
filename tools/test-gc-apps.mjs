@@ -4325,3 +4325,21 @@ test("long objective samples are cut at a word for the list, keeping the whole t
   assert.ok(long.startsWith(cut.slice(0, -1)), "cut at a word boundary of the original");
   assert.equal(long[cut.length - 1], " ", "the cut falls on a space, not mid-word");
 });
+
+test("the Console names an attack waiting on the target player's Defense as the card does", async () => {
+  const { pendingAttackOf } = await import("../module/apps/gc/console-turn.mjs");
+  const previous = game.messages;
+  const combatant = { tokenId: "t1", actor: { id: "guard" }, combat: { id: "f1", round: 1 } };
+  const card = flags => ({
+    speaker: { token: "t1" },
+    flags: { spycraft2: { checkKind: "attack", rollCombat: { id: "f1", round: 1 }, ...flags } }
+  });
+  try {
+    game.messages = [card({ defenseResponsePending: { state: "waiting" } })];
+    assert.equal(pendingAttackOf(combatant), "defense");
+    game.messages = [card({ defenseResponsePending: { state: "answered" } })];
+    assert.equal(pendingAttackOf(combatant), "resolve");
+  } finally {
+    game.messages = previous;
+  }
+});

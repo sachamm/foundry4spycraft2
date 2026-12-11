@@ -222,9 +222,11 @@ export function actingBlock(combat) {
       ? ""
       : pending === "cover"
         ? loc`Waiting for GC: review cover on the attack card.`
-        : pending === "resolve"
-          ? loc`Attack waiting for Resolve on its card.`
-          : "",
+        : pending === "defense"
+          ? loc`Waiting for the target's player to check Defense on the attack card.`
+          : pending === "resolve"
+            ? loc`Attack waiting for Resolve on its card.`
+            : "",
     // Who acts after this one, so the GC can look ahead without scrolling to the order.
     next: nextUp(combat),
     outcomes: ACTING_OUTCOMES.map(([step, label]) => ({
@@ -435,6 +437,17 @@ export function pendingAttackOf(combatant) {
     )
   )
     return "cover";
+  // The target's player is checking Defense from the card: the same state the card and the next-step key name.
+  if (
+    cards.some(
+      card =>
+        live(card) &&
+        !card.flags.spycraft2.resolved &&
+        !card.flags.spycraft2.attackResolution &&
+        card.flags.spycraft2.defenseResponsePending?.state === "waiting"
+    )
+  )
+    return "defense";
   if (
     cards.some(
       card =>
