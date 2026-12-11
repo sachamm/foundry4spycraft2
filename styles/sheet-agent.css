@@ -944,24 +944,24 @@
    rows stay one line high (XP3-05). */
 .spycraft2.sheet.agent .skills-table tbody th:has(> .sc2-pin-skill) {
   position: relative;
-  padding-right: 32px;
+  padding-right: calc(var(--sc2-control-compact) + var(--sc2-space-1));
 }
 .spycraft2.sheet.agent .skills-table tbody th > .sc2-pin-skill {
   position: absolute;
   top: 50%;
-  right: 2px;
+  right: var(--sc2-space-hair);
   transform: translateY(-50%);
 }
 
 /* Play's reference figures fold at the end of the tab, closed until opened, like a combat tool group (XP1-31). */
 .spycraft2.sheet.agent .play-reference {
   margin-top: var(--sc2-space-2);
-  padding: 0 10px;
+  padding: 0 var(--sc2-space-2);
   border: 1px solid var(--sc2-rule);
 }
 .spycraft2.sheet.agent .play-reference > summary {
-  min-height: 44px;
-  padding: 8px 0;
+  min-height: var(--sc2-control-touch);
+  padding: var(--sc2-space-2) 0;
   font-weight: 700;
   line-height: 1.3;
 }
