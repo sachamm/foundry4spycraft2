@@ -37,17 +37,10 @@
   </section>
   {{!-- Play reads the turn, weapons and combat tools first, then the reference figures and the abilities; the markup
   follows the reading order, so the keyboard does too (UX1-10, XP1-31). --}}
-  <div class="cols main-reference">
-    {{#if editMode}}
-    {{> "systems/spycraft2/templates/actor/play/reference-abilities.hbs"}}
-
-    {{> "systems/spycraft2/templates/actor/play/reference-combat.hbs"}}
-    {{else}}
-    {{> "systems/spycraft2/templates/actor/play/reference-combat.hbs"}}
-
-    {{> "systems/spycraft2/templates/actor/play/reference-abilities.hbs"}}
-    {{/if}}
-  </div>
+  {{#if editMode}}{{> "systems/spycraft2/templates/actor/play/reference.hbs"}}{{else}}<details class="play-reference play-only" data-key="play-reference">
+    <summary>{{localize "SPYCRAFT.Play.Reference"}} <small class="muted">{{localize "SPYCRAFT.Play.ReferenceHint"}}</small></summary>
+    {{> "systems/spycraft2/templates/actor/play/reference.hbs"}}
+  </details>{{/if}}
 
   {{#if @root.editMode}}<details class="misc-mods edit-only">
     <summary>{{localize "SPYCRAFT.MiscModifiers"}}</summary>
