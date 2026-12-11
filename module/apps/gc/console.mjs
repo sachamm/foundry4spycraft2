@@ -69,6 +69,7 @@ import { countNoun, loc } from "../../i18n.mjs";
 import { pendingRequests } from "../gc-relay.mjs";
 import { isLeadGM } from "../../writers.mjs";
 import { appliedDamageEntries } from "../../rules/damage-application.mjs";
+import { narratedCard, openRolls } from "../../rules/narration.mjs";
 
 let lastCardFeedback = null;
 const feedbackTurn = combat => (combat?.started ? `${combat.id}:${combat.round}:${combat.combatant?.id}` : "");
@@ -469,6 +470,15 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
         return pressActorCard(acting, "button.sc2-primary-action[data-roll-control]");
       }),
       mobAttack: guard((event, target) => turn.mobAttackDialog(game.combat, target.dataset.key)),
+      // An open roll's card is brought into view in the chat log.
+      showOpenRoll: guard((event, target) => {
+        globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
+        const card = document.querySelector(`#chat [data-message-id="${CSS.escape(target.dataset.messageId ?? "")}"]`);
+        card?.scrollIntoView?.({ block: "nearest" });
+        return !!card;
+      }),
+      // Every roll its player has marked done, and that asks nothing more, is narrated at once.
+      narrateDoneRolls: guard(() => narrateDoneRolls()),
       openGlossary: guard(() => openGlossary()),
       openSystemSettings: guard(() => game.settings.sheet?.render?.(true)),
       consoleView: guard((event, target) => rememberView(target.dataset.view, viewState())),
@@ -1005,6 +1015,10 @@ export function consoleContext() {
       ])
     ),
     checklist,
+    // Skill and attack cards the GC has not narrated yet, so none is forgotten in a busy chat log.
+    openRolls: (rows => ({ rows, ready: rows.filter(row => row.ready).length }))(
+      game.user?.isGM ? openRolls(game.messages ?? []) : []
+    ),
     status: {
       // Player requests waiting for this GC's Allow, so none sits unseen in a busy chat log.
       requests: game.user?.isGM ? pendingRequests() : 0,
@@ -1259,6 +1273,18 @@ function refreshSoon() {
 const inFight = actor =>
   !!actor && [...(game.combat?.combatants ?? [])].some(combatant => combatant.actor?.uuid === actor.uuid);
 
+/** Narrate every open roll whose player has marked it done and that asks nothing more of the GC. */
+export async function narrateDoneRolls(messages = game.messages ?? []) {
+  let narrated = 0;
+  for (const row of openRolls(messages, { limit: Infinity }).filter(entry => entry.ready)) {
+    const message = messages.get?.(row.id) ?? [...messages].find(entry => entry.id === row.id);
+    const actor = globalThis.fromUuidSync?.(message?.flags?.spycraft2?.actorUuid);
+    if (actor && (await actor.finishCheck(message, { narrate: true }))) narrated++;
+  }
+  ui.notifications?.info?.(countNoun(narrated, loc`Narrated 1 roll.`, loc`Narrated ${narrated} rolls.`));
+  return narrated;
+}
+
 /** Register before Foundry constructs its sidebar applications. */
 export function registerGCConsoleTab() {
   for (const hook of ["createCombat", "deleteCombat"]) Hooks.on(hook, refreshSoon);
@@ -1288,6 +1314,9 @@ export function registerGCConsoleTab() {
     if (!acting) return false;
     return speaker.token ? acting.tokenId === speaker.token : !!speaker.actor && acting.actorId === speaker.actor;
   };
+  // A roll card opened, marked done or narrated changes the Open rolls list.
+  for (const hook of ["createChatMessage", "updateChatMessage", "deleteChatMessage"])
+    Hooks.on(hook, message => game.user?.isGM && narratedCard(message?.flags?.spycraft2) && refreshSoon());
   for (const hook of ["createChatMessage", "updateChatMessage", "deleteChatMessage"])
     Hooks.on(hook, (message, changed) => {
       if (!game.user?.isGM || !game.combat?.started || !aboutFight(message)) return;

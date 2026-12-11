@@ -826,3 +826,8 @@
   max-width: 18ch;
   overflow-wrap: anywhere;
 }
+/* Open rolls: the roll's name opens its card; its state tags sit beside it. */
+.gc-console-body .gc-open-rolls .gc-open-roll {
+  flex: 1 1 auto;
+  text-align: start;
+}

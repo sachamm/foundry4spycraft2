@@ -192,7 +192,7 @@ const spend = await import("../module/apps/gc/spend.mjs");
 const combat = await import("../module/apps/gc/combat.mjs");
 const conflicts = await import("../module/apps/gc/conflicts.mjs");
 const tables = await import("../module/apps/gc/tables.mjs");
-const { consoleContext, consoleSections, GCConsole, registerGCConsoleTab, openGCConsole } =
+const { consoleContext, consoleSections, GCConsole, registerGCConsoleTab, openGCConsole, narrateDoneRolls } =
   await import("../module/apps/gc/console.mjs");
 const { initializeGCDice, gcDiceStatus } = await import("../module/services/gc-dice.mjs");
 const { missionSettlementDefaults } = await import("../module/apps/gc/mission-defaults.mjs");
@@ -2374,6 +2374,67 @@ test("console context summarises everything without throwing", async () => {
   assert.ok(Array.isArray(context.conflicts));
   if (process.env.GC_CONTEXT_OUT)
     (await import("node:fs")).writeFileSync(process.env.GC_CONTEXT_OUT, JSON.stringify(context));
+});
+
+test("the console lists open rolls and narrates the ones their players marked done", async () => {
+  const { happyMark } = await import("../module/rules/narration.mjs");
+  const prior = { messages: game.messages, fromUuidSync: globalThis.fromUuidSync };
+  const narrated = [];
+  const actor = {
+    finishCheck: async (message, options) => {
+      narrated.push([message.id, options.narrate]);
+      return true;
+    }
+  };
+  const base = {
+    checkKind: "skill",
+    actorUuid: "Actor.a",
+    rawTotal: 12,
+    effectiveTotal: 12,
+    naturalDie: 10,
+    threat: 20,
+    error: 1,
+    baseFlavor: "<b>Bluff</b> check"
+  };
+  const card = (id, patch = {}, extra = {}) => ({
+    id,
+    speaker: { alias: "Ada" },
+    flags: { spycraft2: { ...base, ...patch } },
+    ...extra
+  });
+  const marked = (id, patch = {}, extra = {}) => {
+    const message = card(id, patch, extra);
+    message.flags.spycraft2.happy = happyMark(message.flags.spycraft2);
+    return message;
+  };
+  const messages = [
+    card("narrated", { resolved: true }),
+    card("open"),
+    marked("done"),
+    // Marked done, but still asking something: a spend waiting, a threat to confirm, or an attack's own steps.
+    marked("waiting", { secretBoostRequests: { r: { input: { count: 1 }, userId: "p", at: 1 } } }),
+    marked("threat", { naturalDie: 20 }),
+    marked("attack", { checkKind: "attack" }),
+    card("secret", {}, { blind: true })
+  ];
+  try {
+    game.messages = messages;
+    globalThis.fromUuidSync = () => actor;
+    const { rows, ready } = consoleContext().openRolls;
+    assert.deepEqual(
+      rows.map(row => row.id),
+      ["secret", "attack", "threat", "waiting", "done", "open"]
+    );
+    assert.equal(rows.find(row => row.id === "done").what, "Bluff check");
+    assert.equal(rows.find(row => row.id === "secret").blind, true);
+    assert.equal(rows.find(row => row.id === "waiting").waiting, true);
+    assert.equal(ready, 1);
+    assert.equal(await narrateDoneRolls(messages), 1);
+    assert.deepEqual(narrated, [["done", true]]);
+  } finally {
+    game.messages = prior.messages;
+    globalThis.fromUuidSync = prior.fromUuidSync;
+  }
 });
 
 test("removing a mission row leaves an Undo note that puts it back in its place", async () => {

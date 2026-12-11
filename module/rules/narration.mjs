@@ -1,4 +1,4 @@
-import { errorDecisionPending, rollEvidence } from "./outcomes.mjs";
+import { checkCandidates, errorDecisionPending, rollEvidence } from "./outcomes.mjs";
 import { loc } from "../i18n.mjs";
 
 /**
@@ -199,3 +199,47 @@ export function reopenBlocked(check, message = null) {
  * been activated as a critical failure the decision is over: a spend is then judged as usual, not held.
  */
 export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisionPending(check ?? {});
+
+/**
+ * A card the GC can narrate along with others, with no question left to ask: a skill check its roller has marked done,
+ * with no spend waiting, no error decision open and no threat, error or Triumph still to confirm. Attacks are left to
+ * their own card, where hit, damage and criticals are settled.
+ */
+export function narrateReady(check) {
+  if (!narratedCard(check) || check.checkKind !== "skill" || check.resolved || check.superseded) return false;
+  if (!markedHappy(check) || secretBoostRequests(check).length || errorDecisionOpen(check)) return false;
+  if (check.requiredBonusPoolId || check.takedown) return false;
+  const candidates = checkCandidates(check);
+  return typeof check.successConfirmed === "boolean" || !(candidates.error || candidates.threat || candidates.triumph);
+}
+
+const plainText = html =>
+  String(html ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/**
+ * The GC's list of rolls still open for narration, newest first: who rolled, what, and where each one stands. Only the
+ * newest cards are looked at, so a long log costs no more than a short one.
+ */
+export function openRolls(messages, { limit = 12, scan = 300 } = {}) {
+  const rows = [],
+    all = [...(messages ?? [])];
+  for (let index = all.length - 1; index >= Math.max(0, all.length - scan); index--) {
+    const message = all[index];
+    const check = message?.flags?.spycraft2;
+    if (!check?.actorUuid || !narratedCard(check) || check.resolved || check.superseded) continue;
+    rows.push({
+      id: message.id,
+      name: message.speaker?.alias ?? message.alias ?? "",
+      what: plainText(check.baseFlavor) || (check.checkKind === "attack" ? loc`Attack` : loc`Skill check`),
+      blind: !!message.blind,
+      happy: markedHappy(check),
+      waiting: secretBoostRequests(check).length > 0,
+      ready: narrateReady(check)
+    });
+    if (rows.length >= limit) break;
+  }
+  return rows;
+}
