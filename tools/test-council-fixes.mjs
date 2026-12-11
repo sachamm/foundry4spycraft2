@@ -1,7 +1,6 @@
 // Fixes from the second live UI/UX council review (2026-11-22).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { recordedAttackDistance } from "../module/rules/cqb.mjs";
 import {
   agentTokenDefaults,
@@ -16,6 +15,11 @@ import { combatMovementPlan } from "../module/rules/combat-movement.mjs";
 import { quickAttackHasTarget } from "../module/apps/remembered-choices.mjs";
 import { attackResolutionNote } from "../module/rules/damage-application.mjs";
 import { rememberedPlacement, rememberSheetPlacement } from "../module/sheets/sheet-placement.mjs";
+import { createEnvironment, SYSTEM_PATH } from "./lib/hbs-harness.mjs";
+
+/** The skill dialog's options as they render, from the real template. */
+const renderSkillOptions = context =>
+  createEnvironment().render(`${SYSTEM_PATH}templates/rolls/skill-options.hbs`, context);
 
 test("a damage roll reuses the distance its attack card recorded", () => {
   assert.equal(recordedAttackDistance({ attackContext: { distanceFeet: 25 } }), 25);
@@ -943,12 +947,15 @@ test("the console window counts as moved only past two pixels, or when a size st
 });
 
 test("a skill with named focuses asks for the focus on the dialog's first view", async () => {
-  const template = await readFile(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
-  // The choice is a select outside the fold, and the fold holds the free field only for other skills.
-  const select = template.indexOf('<select name="focus"');
-  const fold = template.indexOf("SPYCRAFT.RollDialog.Skill.FocusSection");
+  // The choice is a select outside the fold; the fold holds the free field only for skills with no focus list.
+  const listed = renderSkillOptions({ focusListId: "f", ownedFocuses: ["A"], focusDefault: "A" });
+  const select = listed.indexOf('<select name="focus"'),
+    fold = listed.indexOf("<details>");
   assert.ok(select > 0 && select < fold);
-  assert.match(template, /\{\{#unless focusListId\}\}<label>[^\n]*<input name="focus"/);
+  assert.doesNotMatch(listed, /<input name="focus"/);
+  const free = renderSkillOptions({});
+  assert.doesNotMatch(free, /<select name="focus"/);
+  assert.ok(free.indexOf('<input name="focus"') > free.indexOf("<details>"));
   // A sole focus is the only default, and it is always one of the options, so the list never falls to a first row.
   const { ownedFocusChoice } = await import("../module/rolls/dialogs/skill.mjs");
   CONFIG.SPYCRAFT ??= {};
@@ -972,38 +979,80 @@ test("a skill with named focuses asks for the focus on the dialog's first view",
 });
 
 test("a renamed token's combatant is prepared again before the tracker is redrawn", async () => {
-  const source = await readFile(new URL("../module/apps/token-links.mjs", import.meta.url), "utf8");
-  assert.ok(source.indexOf("token.combatant.reset?.()") < source.indexOf("ui.combat?.render()"));
-  assert.ok(source.indexOf("token.combatant.reset?.()") > 0);
+  const hooks = {},
+    order = [];
+  const before = { Hooks: globalThis.Hooks, ui: globalThis.ui, game: globalThis.game };
+  globalThis.Hooks = { on: (name, fn) => (hooks[name] ??= []).push(fn), once() {}, callAll: () => order.push("relay") };
+  globalThis.ui = { combat: { render: () => order.push("render") } };
+  globalThis.game = { ...globalThis.game, settings: { register() {} } };
+  try {
+    const { installTokenLinks } = await import("../module/apps/token-links.mjs");
+    installTokenLinks();
+    const token = { combatant: { reset: () => order.push("reset") } };
+    for (const fn of hooks.updateToken ?? []) fn(token, { name: "Orlov" });
+    assert.deepEqual(order.slice(0, 2), ["reset", "render"]);
+    // Not for a change that leaves the name alone, or a token with no combatant.
+    order.length = 0;
+    for (const fn of hooks.updateToken ?? []) fn(token, { x: 100 });
+    for (const fn of hooks.updateToken ?? []) fn({ combatant: null }, { name: "Orlov" });
+    assert.deepEqual(order, []);
+  } finally {
+    Object.assign(globalThis, before);
+  }
 });
 
-test("a tool used from the console search keeps the focus", async () => {
-  const source = await readFile(new URL("../module/apps/tool-search.mjs", import.meta.url), "utf8");
-  assert.match(source, /used\.focus\?\.\(\{ preventScroll: true \}\)/);
-  assert.match(source, /active === root\.ownerDocument\.body/);
+test("a tool used from the console search keeps the focus only when the redraw dropped it", async () => {
+  const { keepsUsedFocus } = await import("../module/apps/tool-search.mjs");
+  const body = { tagName: "BODY" },
+    search = { tagName: "INPUT" },
+    neighbour = { tagName: "BUTTON" },
+    field = { tagName: "INPUT" };
+  const doc = { body, activeElement: body };
+  const root = { ownerDocument: doc, contains: node => node === neighbour || node === used };
+  const used = { isConnected: true, closest: () => null };
+  for (const active of [null, body, search, neighbour]) {
+    doc.activeElement = active;
+    assert.equal(keepsUsedFocus(used, root, search), true);
+  }
+  // A tool that moved the focus on purpose, one already focused, one gone or hidden: left alone.
+  doc.activeElement = field;
+  assert.equal(keepsUsedFocus(used, root, search), false);
+  doc.activeElement = used;
+  assert.equal(keepsUsedFocus(used, root, search), false);
+  doc.activeElement = body;
+  assert.equal(keepsUsedFocus({ ...used, isConnected: false }, root, search), false);
+  assert.equal(keepsUsedFocus({ ...used, closest: () => ({}) }, root, search), false);
 });
 
-test("the console's view switch stays above a running fight", async () => {
-  const source = await readFile(new URL("../templates/apps/gc-console.hbs", import.meta.url), "utf8");
-  const views = source.indexOf('class="gc-views"'),
-    fight = source.indexOf('{{#if combat}}{{> "systems/spycraft2/templates/apps/gc-console-combat.hbs"}}{{/if}}');
+test("the console's view switch stays above a running fight", () => {
+  const html = createEnvironment().render(`${SYSTEM_PATH}templates/apps/gc-console.hbs`, {
+    combat: { started: true, round: 1 },
+    views: [{ id: "play", label: "Play" }]
+  });
+  const views = html.indexOf('class="gc-views"'),
+    fight = html.indexOf('data-section="combat"');
   assert.ok(views > 0 && fight > views);
 });
 
-test("a focus the agent lacks shows its cost on the option itself", async () => {
-  const source = await readFile(new URL("../templates/rolls/skill-options.hbs", import.meta.url), "utf8");
-  assert.match(
-    source,
-    /otherFocuses\}\}<option value="\{\{this\}\}">\{\{localize "SPYCRAFT\.RollDialog\.Skill\.FocusOtherOption"/
-  );
-  const strings = JSON.parse(await readFile(new URL("../lang/en.json", import.meta.url), "utf8"));
-  assert.match(JSON.stringify(strings), /"FocusOtherOption":"\{name\} \(half ranks\)"/);
+test("a focus the agent lacks shows its cost on the option itself", () => {
+  const html = renderSkillOptions({ focusListId: "f", ownedFocuses: ["A"], otherFocuses: ["B"] });
+  assert.match(html, /<option value="B">B \(half ranks\)<\/option>/);
 });
 
 test("a cover save reports whether it held, for the review to set the outcome", async () => {
-  const source = await readFile(new URL("../module/apps/cover-interception.mjs", import.meta.url), "utf8");
-  assert.match(source, /report\.passed = roll\.total >= dc/);
-  assert.match(source, /outcome\.value = report\.passed \? "held" : "penetrated"/);
-  // Everything owed is named in one refusal.
-  assert.match(source, /if \(owed\.length\) return \{ reason: owed\.join\(" "\), field \}/);
+  const { coverSaveOutcome, coverReviewOwed } = await import("../module/apps/cover-interception.mjs");
+  assert.equal(coverSaveOutcome(true), "held");
+  assert.equal(coverSaveOutcome(false), "penetrated");
+  // Everything owed is named in one refusal, with the first control owed; direct hits are not reviewed.
+  const rows = [{ index: 1 }, { index: 2 }, { index: 3 }];
+  const owed = coverReviewOwed(rows, 1, { result3: "penetrated", remaining3: " " });
+  assert.equal(owed.field, "result2");
+  assert.match(owed.reason, /Shot 2: choose/);
+  assert.match(owed.reason, /Shot 3 penetrated: enter the damage/);
+  assert.match(owed.reason, /Tick the box/);
+  assert.doesNotMatch(owed.reason, /Shot 1/);
+  assert.equal(
+    coverReviewOwed(rows, 1, { result2: "held", result3: "penetrated", remaining3: "0", confirmed: true }),
+    null
+  );
 });

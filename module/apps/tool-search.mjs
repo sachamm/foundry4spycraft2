@@ -20,6 +20,20 @@ export const searchMatches = (text, query) =>
  * a tool this surface does not have lives. `options.before` is the element the search box goes in front of, when that
  * is not the first section.
  */
+/**
+ * Whether a tool used from the search takes the focus back once the search clears: only when the redraw dropped the
+ * focus (on the page, the search field or a neighbouring button), not when the tool moved it on purpose.
+ */
+export function keepsUsedFocus(used, root, search) {
+  const active = root.ownerDocument?.activeElement;
+  const lost =
+    !active ||
+    active === root.ownerDocument.body ||
+    active === search ||
+    (active.tagName === "BUTTON" && root.contains(active));
+  return !!used?.isConnected && active !== used && lost && !used.closest("[hidden]");
+}
+
 export function installToolSearch(root, selector, caption = loc`Find a tool`, state = {}, options = {}) {
   if (!root || root.querySelector(".sc2-tool-search")) return;
   const sections = [...root.querySelectorAll(selector)];
@@ -109,14 +123,7 @@ export function installToolSearch(root, selector, caption = loc`Find a tool`, st
       // The tool just used keeps the focus, so a second press of Space or Enter repeats it and not its neighbour.
       // Focus a tool moved on purpose (a field, a dialog) is left where the tool put it; a redraw only drops it on
       // the page or on a neighbouring button.
-      const active = root.ownerDocument?.activeElement;
-      const lost =
-        !active ||
-        active === root.ownerDocument.body ||
-        active === search ||
-        (active.tagName === "BUTTON" && root.contains(active));
-      if (used?.isConnected && active !== used && lost && !used.closest("[hidden]"))
-        used.focus?.({ preventScroll: true });
+      if (keepsUsedFocus(used, root, search)) used.focus?.({ preventScroll: true });
     });
   });
   search.addEventListener("keydown", event => {

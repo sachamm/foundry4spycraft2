@@ -1423,6 +1423,8 @@ export function registerGCConsoleTab() {
   // Only a change the console shows: a flag-only write (a card's bookkeeping, a remembered choice) is not redrawn.
   Hooks.on("updateActor", (actor, changed) => {
     if (inFight(actor) && (changed?.system || changed?.name || changed?.img)) refreshSoon();
+    // An NPC on the Antagonists list renamed outside a fight: its row follows the new name (XG6-02).
+    else if (changed?.name && game.user?.isGM && mission.antagonistRecorded(actor)) refreshSoon();
   });
   // A placed NPC renamed on the map: its Antagonists row follows the new name (XG6-02).
   Hooks.on("updateToken", (_token, changed) => {
