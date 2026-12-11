@@ -2,7 +2,7 @@ import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** What happens to a check after it is posted: boosts, confirmation, criticals, rerolls and resolution. */
-import { refuse, refuseStep, refuseOrThrow, refuseStepOrThrow } from "../../error-notices.mjs";
+import { Refusal, refuse, refuseStep, refuseOrThrow, refuseStepOrThrow } from "../../error-notices.mjs";
 import { validateAttributeDamageProof } from "../../rules/attribute-damage.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { validateDamageSaveRoll } from "../../rules/damage-saves.mjs";
@@ -115,10 +115,13 @@ export const ActorOutcomes = Base =>
       };
       // Every choice is made before the character is locked, so a dialog left open never blocks anyone else's spend.
       // A choice made in a dialog was made against the result as it stood then; it must still stand under the lock.
-      let prepared = null;
+      let prepared = null,
+        preparedShaken = null;
       let input = options;
       if (!Object.keys(input).length || input.askOptions) {
         prepared = rollEvidence(message.flags?.spycraft2 ?? {});
+        // The dialog shows the Shaken surcharge as it is now; a different one later must be seen before it is paid.
+        preparedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
         assertDamageNotStarted(this, message);
         const reason = blocked();
         if (reason) return refuseStep(reason);
@@ -159,6 +162,8 @@ export const ActorOutcomes = Base =>
         if (prepared !== null && expected !== prepared)
           throw new Error(loc`This result changed while the boost was being prepared. Review the current result.`);
         const currentShaken = shakenRules(this.actionDiceFundingSystem);
+        if (preparedShaken !== null && JSON.stringify(currentShaken) !== preparedShaken)
+          throw new Refusal(loc`The Shaken grade changed while preparing this boost. Review it again.`);
         const plan = input.bonusPoolId
           ? checkBonusBoostPlan(this.actionDiceFundingSystem, message, {
               ...input,
