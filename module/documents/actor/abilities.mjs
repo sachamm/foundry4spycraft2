@@ -2,7 +2,7 @@ import { actorPrompt } from "./prompts.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Limited-use class and feat abilities, analysis tasks, temporary feats and assistants. */
-import { refuse, refuseStep, refuseStepOrThrow, Refusal } from "../../error-notices.mjs";
+import { refuse, refuseStep, refuseStepOrThrow } from "../../error-notices.mjs";
 import { ruleName } from "../../rules/rule-name.mjs";
 import { shareFeats, restoreShareCard, recoverShare, withdrawShare } from "./shared-feats.mjs";
 import { improvisedMasterySpec } from "../../rules/improvised-weapons.mjs";
@@ -111,20 +111,20 @@ export const ActorAbilities = Base =>
     }
 
     async reviewLimitedUseCounter(id, options = {}) {
-      if (!game.user?.isGM || !this.isOwner) throw new Refusal(loc`Only an owning GC can correct a saved use counter.`);
+      if (!game.user?.isGM || !this.isOwner) throw new Error(loc`Only an owning GC can correct a saved use counter.`);
       const candidate = this.counterReviewSpec(id),
         spec = candidate ? { ...candidate } : null,
         before = JSON.stringify(this.system.resourceUses?.[id]),
         epoch = String(this.usagePeriods[spec?.period] ?? "initial");
       if (spec?.combatScoped && !this.participatingCombat?.started)
-        throw new Refusal(loc`Start the character’s combat before reviewing its current combat or round allowance.`);
+        throw new Error(loc`Start the character’s combat before reviewing its current combat or round allowance.`);
       if (
         !spec ||
         (!spec.manualReviewable && !resourceStatus(spec, this.system.resourceUses, this.usagePeriods).counterReview)
       )
         return refuse(loc`This saved counter does not need review.`);
       if (!Number.isSafeInteger(spec.limit) || spec.limit < 0)
-        throw new Refusal(loc`Correct this ability’s source/limit before reviewing its use count.`);
+        throw new Error(loc`Correct this ability’s source/limit before reviewing its use count.`);
       let input = options;
       if (!Object.hasOwn(input, "used")) {
         const esc = foundry.utils.escapeHTML;
@@ -138,10 +138,10 @@ export const ActorAbilities = Base =>
             ? Number(input.used)
             : NaN;
       return queueResources([this], async () => {
-        if (!game.user?.isGM || !this.isOwner) throw new Refusal(loc`Only an owning GC can correct this counter.`);
+        if (!game.user?.isGM || !this.isOwner) throw new Error(loc`Only an owning GC can correct this counter.`);
         const fresh = this.counterReviewSpec(id);
         if (fresh?.combatScoped && !this.participatingCombat?.started)
-          throw new Refusal(loc`The combat ended during review; the saved history was retained.`);
+          throw new Error(loc`The combat ended during review; the saved history was retained.`);
         if (
           !fresh ||
           fresh.limit !== spec.limit ||
@@ -149,9 +149,7 @@ export const ActorAbilities = Base =>
           String(this.usagePeriods[fresh.period] ?? "initial") !== epoch ||
           JSON.stringify(this.system.resourceUses?.[id]) !== before
         )
-          throw new Refusal(
-            loc`This source, period or counter changed during review. Review its current history again.`
-          );
+          throw new Error(loc`This source, period or counter changed during review. Review its current history again.`);
         const currentStatus = resourceStatus(fresh, this.system.resourceUses, this.usagePeriods);
         if (!currentStatus.counterReview && used === currentStatus.used) return false;
         const plan = resourceCounterReviewPlan(fresh, this.system.resourceUses, this.usagePeriods, {
@@ -199,9 +197,9 @@ export const ActorAbilities = Base =>
       if (!this.isOwner) return null;
       let spec = resolveUseSpec(this.system.limitedUses, id);
       if (options.tableResolved && !game.user?.isGM)
-        throw new Refusal(loc`Only the GC can record a use resolved outside its normal roll control.`);
+        throw Error(loc`Only the GC can record a use resolved outside its normal roll control.`);
       if (spec?.workflow !== "manual" && !options.tableResolved) spec = null;
-      if (!spec) throw new Refusal(loc`Choose an available manual class ability.`);
+      if (!spec) throw new Error(loc`Choose an available manual class ability.`);
       let input = options;
       if (options.tableResolved && !input.confirmed) {
         const esc = foundry.utils.escapeHTML;
@@ -291,7 +289,7 @@ export const ActorAbilities = Base =>
 
     async useFeatFreeAction(source, options = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
-      if (!Object.hasOwn(FREE_ACTION_FEATS, source)) throw new Refusal(loc`Choose a supported free-action feat.`);
+      if (!Object.hasOwn(FREE_ACTION_FEATS, source)) throw new Error(loc`Choose a supported free-action feat.`);
       let input = options;
       const esc = foundry.utils.escapeHTML;
       const round = ROUND_ACTION_FEATS[source];
@@ -310,7 +308,7 @@ export const ActorAbilities = Base =>
         async () => {
           const fresh = plan();
           if (JSON.stringify(fresh) !== JSON.stringify(expected))
-            throw new Refusal(loc`The free-action source, combat or declaration changed.`);
+            throw new Error(loc`The free-action source, combat or declaration changed.`);
           const receiptId = foundry.utils.randomID();
           try {
             return await ChatMessage.create({
@@ -365,16 +363,16 @@ export const ActorAbilities = Base =>
     ) {
       const expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
       const work = async () => {
-        if (!this.isOwner) throw new Refusal(loc`You must own this actor.`);
+        if (!this.isOwner) throw new Error(loc`You must own this actor.`);
         if (this.system.drainedState?.needsReview)
-          throw new Refusal(loc`The GC must review the changed Drained build before using an ability.`);
+          throw Error(loc`The GC must review the changed Drained build before using an ability.`);
         const mastery =
           workflow === "improvisedSearch" ? improvisedMasterySpec(this.system, this.participatingCombat?.id) : null;
         const spec = resolveUseSpec(this.system.limitedUses, id) ?? (mastery?.id === id ? mastery : null);
         if (!spec || spec.workflow !== workflow)
-          throw new Refusal(loc`Use this ability through its appropriate roll control.`);
+          throw new Error(loc`Use this ability through its appropriate roll control.`);
         if (spec.combatScoped && !this.participatingCombat?.started)
-          throw new Refusal(loc`Start this character's combat before spending its combat or round allowance.`);
+          throw new Error(loc`Start this character's combat before spending its combat or round allowance.`);
         if (
           !Number.isSafeInteger(additionalCost) ||
           additionalCost < 0 ||
@@ -383,56 +381,56 @@ export const ActorAbilities = Base =>
           additionalBenefitCount > additionalCost ||
           (additionalCost > 0 && additionalBenefitCount === 0)
         )
-          throw new Refusal(loc`Invalid additional action-die cost or benefit count.`);
+          throw new Error(loc`Invalid additional action-die cost or benefit count.`);
         if (workflow === "brightIdea") {
           const source = brightIdeaPoolStatus(this.system, this.usagePeriods).sources.find(s => s.id === id);
           if (!source || source.used === null)
-            throw new Refusal(loc`Review this Bright Idea source and its saved use count before rolling.`);
+            throw new Error(loc`Review this Bright Idea source and its saved use count before rolling.`);
           const migration = brightIdeaMigrationPlan(this.system, this.usagePeriods, undefined, {
             at: Date.now(),
             reviewedBy: loc`single-source automatic migration`
           });
           if (migration) await this.update(migration.updates);
         }
-        if (!Array.isArray(additionalUses)) throw new Refusal(loc`Choose distinct additional ability sources.`);
+        if (!Array.isArray(additionalUses)) throw new Error(loc`Choose distinct additional ability sources.`);
         const requestedUses = [...additionalUses];
         if (spec.sharedSourceId && !requestedUses.some(row => row.id === spec.sharedSourceId))
           requestedUses.push({ id: spec.sharedSourceId, workflow: spec.workflow });
         if (new Set([id, ...requestedUses.map(s => s.id)]).size !== requestedUses.length + 1)
-          throw new Refusal(loc`Choose distinct additional ability sources.`);
+          throw new Error(loc`Choose distinct additional ability sources.`);
         const specs = [
           { ...spec, cost: spec.cost + additionalCost },
           ...requestedUses.map(request => {
             const extra = resolveUseSpec(this.system.limitedUses, request.id);
             if (!extra || extra.workflow !== request.workflow || extra.workflow === "brightIdea")
-              throw new Refusal(loc`An additional ability no longer qualifies for this check.`);
+              throw new Error(loc`An additional ability no longer qualifies for this check.`);
             return spec.sharedSourceId === extra.id ? { ...extra, manualScope: undefined } : extra;
           })
         ];
         if (FINAL_ATTACK_WORKFLOWS.has(workflow)) {
           const shared = this.system.limitedUses.find(s => s.id === "finalAttackRound");
           if (!shared || shared.workflow !== "finalAttackRound")
-            throw new Refusal(loc`The shared final-attack counter is unavailable. Reload before attacking.`);
+            throw new Error(loc`The shared final-attack counter is unavailable. Reload before attacking.`);
           if (specs.some(s => s.id === shared.id))
-            throw new Refusal(loc`Do not select the shared final-attack counter as an additional source.`);
+            throw new Error(loc`Do not select the shared final-attack counter as an additional source.`);
           specs.push({ ...shared });
         }
         if (specs.some(s => !Number.isSafeInteger(s.cost) || s.cost < 0))
-          throw new Refusal(loc`Invalid action-die cost for an ability source.`);
+          throw new Error(loc`Invalid action-die cost for an ability source.`);
         const benefitCount =
           Number(spec.cost > 0) + specs.slice(1).filter(s => s.cost > 0).length + additionalBenefitCount;
         const cost = specs.reduce((n, s) => n + s.cost, 0);
-        if (!Number.isSafeInteger(cost) || cost < 0) throw new Refusal(loc`Invalid combined ability cost.`);
+        if (!Number.isSafeInteger(cost) || cost < 0) throw new Error(loc`Invalid combined ability cost.`);
         const npc = this.type === "npc",
           npcShaken = npc ? shakenRules(this.actionDiceFundingSystem) : null;
-        if (npc && !game.user?.isGM) throw new Refusal(loc`Only the GC records an NPC's limited-use ability.`);
+        if (npc && !game.user?.isGM) throw Error(loc`Only the GC records an NPC's limited-use ability.`);
         if (npc && cost && (npcShaken.needsReview || npcShaken.spendingForbidden))
-          throw new Refusal(loc`Review this NPC's Shaken state before spending GC dice.`);
+          throw Error(loc`Review this NPC's Shaken state before spending GC dice.`);
         const npcCost = cost + (npcShaken?.extraDice ?? 0) * benefitCount;
         if (npc && (allocations !== undefined || bonusPoolId))
-          throw new Refusal(loc`NPC ability costs use the GC action-die pool.`);
+          throw Error(loc`NPC ability costs use the GC action-die pool.`);
         if (allocations !== undefined && workflow === "eagleEye")
-          throw new Refusal(loc`Eagle Eye must retain one selected benefit die source; split only its surcharge.`);
+          throw new Error(loc`Eagle Eye must retain one selected benefit die source; split only its surcharge.`);
         if (
           !npc &&
           (allocations !== undefined ||
@@ -628,7 +626,7 @@ export const ActorAbilities = Base =>
           const scene = String(this.usagePeriods.scene ?? "initial"),
             guard = () => {
               if (JSON.stringify(shakenRules(this.actionDiceFundingSystem)) !== expectedShaken)
-                throw new Refusal(loc`The Shaken condition changed while resolving Eagle Eye.`);
+                throw new Error(loc`The Shaken condition changed while resolving Eagle Eye.`);
               const blocked = attributeActionBlock(this.system, { kind: "mentalAbility" });
               if (blocked) throw new Error(blocked);
               if (
@@ -636,7 +634,7 @@ export const ActorAbilities = Base =>
                 String(this.usagePeriods.scene ?? "initial") !== scene ||
                 status.epoch !== scene
               )
-                throw new Refusal(loc`Eagle Eye source or scene changed.`);
+                throw new Error(loc`Eagle Eye source or scene changed.`);
             };
           guard();
           const plan = eagleEyeDiePlan({ ...this.system, actionDice: payment.system.actionDice }),
@@ -730,7 +728,7 @@ export const ActorAbilities = Base =>
       const source = intelTemporaryFeatSource(this.system, ability);
       if (!source) return refuse(loc`This Intel-phase feat grant has not been earned.`);
       const pack = game.packs?.get("spycraft2.feats");
-      if (!pack) throw new Refusal(loc`The system feat compendium is unavailable.`);
+      if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
       if (!input.featIds) {
         const index = await pack.getIndex({ fields: ["system.tree"] }),
@@ -755,9 +753,9 @@ export const ActorAbilities = Base =>
         ability,
         async () => {
           const fresh = intelTemporaryFeatSource(this.system, ability);
-          if (!fresh) throw new Refusal(loc`This temporary-feat source changed.`);
+          if (!fresh) throw new Error(loc`This temporary-feat source changed.`);
           if (!Array.isArray(input.featIds) || input.featIds.length !== fresh.count)
-            throw new Refusal(loc`Choose exactly ${fresh.count} ${countNoun(fresh.count, loc`feat`, loc`feats`)}.`);
+            throw new Error(loc`Choose exactly ${fresh.count} ${countNoun(fresh.count, loc`feat`, loc`feats`)}.`);
           const feats = [];
           for (const id of input.featIds) feats.push(await pack.getDocument(id));
           const epoch = String(this.usagePeriods.mission ?? "initial"),
@@ -777,14 +775,14 @@ export const ActorAbilities = Base =>
               current.count !== fresh.count ||
               String(this.usagePeriods.mission ?? "initial") !== epoch
             )
-              throw new Refusal(loc`This temporary-feat source or mission changed.`);
+              throw new Error(loc`This temporary-feat source or mission changed.`);
           };
           try {
             for (const entry of data) {
               guard();
               const eligible = this.checkPrerequisites(entry.system.prerequisites, { temporary: true });
               if (!eligible.ok)
-                throw new Refusal(loc`Temporary feat prerequisites not met: ${eligible.unmet.join("; ")}.`);
+                throw new Error(loc`Temporary feat prerequisites not met: ${eligible.unmet.join("; ")}.`);
               const candidate = { ...entry, id: "__intelCandidate__" },
                 items = [...this.items, candidate],
                 active = new Set(
@@ -794,7 +792,7 @@ export const ActorAbilities = Base =>
               if (choice.pending.length || choice.warnings.length)
                 throw new Error([...choice.pending, ...choice.warnings].join("; "));
               const [item] = await this.createEmbeddedDocuments("Item", [entry]);
-              if (!item) throw new Refusal(loc`Temporary feat creation failed.`);
+              if (!item) throw new Error(loc`Temporary feat creation failed.`);
               created.push(item);
             }
             guard();
@@ -868,7 +866,7 @@ export const ActorAbilities = Base =>
             !this.system.featStatus?.[feat.id]?.ok ||
             String(this.usagePeriods.mission ?? "initial") !== epoch
           )
-            throw new Refusal(loc`The temporary focus source or mission changed.`);
+            throw new Error(loc`The temporary focus source or mission changed.`);
         };
         guard();
         const system = this.system.toObject?.() ?? foundry.utils.deepClone(this.system);
@@ -922,7 +920,7 @@ export const ActorAbilities = Base =>
       if (this.type !== "agent" || !this.isOwner) return null;
       if (!knowItAllSource(this.system)) return refuse(loc`Know It All has not been earned.`);
       const pack = game.packs?.get("spycraft2.feats");
-      if (!pack) throw new Refusal(loc`The system feat compendium is unavailable.`);
+      if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
       const interactive = !input.featIds,
         esc = foundry.utils.escapeHTML;
@@ -946,7 +944,7 @@ export const ActorAbilities = Base =>
         const selected = [];
         for (const id of input.featIds) selected.push(await pack.getDocument(id));
         if (selected.some(f => !f || f.type !== "feat" || f.system.tree !== "advancedSkill"))
-          throw new Refusal(loc`Choose Advanced Skill feats.`);
+          throw new Error(loc`Choose Advanced Skill feats.`);
         const descriptors = selected.map(f => knowItAllChoiceOptions(this.system, f, CONFIG.SPYCRAFT));
         if (descriptors.some(d => d.kind !== "none")) {
           const fields = descriptors
@@ -998,9 +996,9 @@ export const ActorAbilities = Base =>
                 (this.system.resourceUses?.knowItAll?.used ?? 0) > source.limit ||
                 String(this.usagePeriods.mission ?? "initial") !== epoch
               )
-                throw new Refusal(loc`Know It All source or mission changed.`);
+                throw new Error(loc`Know It All source or mission changed.`);
               if (checkTurn && combat?.started && combat.combatant?.actor?.uuid !== this.uuid)
-                throw new Refusal(loc`Take this free action during this character’s initiative.`);
+                throw new Error(loc`Take this free action during this character’s initiative.`);
             };
           guard();
           const feats = [];
@@ -1018,7 +1016,7 @@ export const ActorAbilities = Base =>
               guard();
               const eligible = this.checkPrerequisites(entry.system.prerequisites, { temporary: true });
               if (!eligible.ok)
-                throw new Refusal(loc`Temporary feat prerequisites not met: ${eligible.unmet.join("; ")}.`);
+                throw new Error(loc`Temporary feat prerequisites not met: ${eligible.unmet.join("; ")}.`);
               const candidate = { ...entry, id: "__knowItAllCandidate__" },
                 items = [...this.items, candidate],
                 active = new Set(
@@ -1032,14 +1030,14 @@ export const ActorAbilities = Base =>
                 Object.values(entry.system.trainingSkills ?? {}).reduce((n, v) => n + v, 0) < 5 &&
                 !this.system.activeFeatNames?.includes("I Can Swim")
               )
-                throw new Refusal(loc`Unspent Training points require I Can Swim.`);
+                throw new Error(loc`Unspent Training points require I Can Swim.`);
               for (const [key, points] of Object.entries(entry.system.trainingSkills ?? {})) {
                 const skill = this.system.skillTotals?.[key];
                 if (!skill || !Number.isFinite(skill.maxRanks) || skill.ranks + points > skill.maxRanks)
-                  throw new Refusal(loc`Training exceeds the current rank limit for ${key}.`);
+                  throw new Error(loc`Training exceeds the current rank limit for ${key}.`);
               }
               const [item] = await this.createEmbeddedDocuments("Item", [entry]);
-              if (!item) throw new Refusal(loc`Temporary feat creation failed.`);
+              if (!item) throw new Error(loc`Temporary feat creation failed.`);
               created.push(item);
             }
             guard(false);
@@ -1082,7 +1080,7 @@ export const ActorAbilities = Base =>
       if (this.type !== "agent" || !this.isOwner) return null;
       if (!anyTimeAnyPlaceSource(this.system)) return refuse(loc`Any Time, Any Place has not been earned.`);
       const pack = game.packs?.get("spycraft2.feats");
-      if (!pack) throw new Refusal(loc`The system feat compendium is unavailable.`);
+      if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
       if (!input.featId) {
         const index = await pack.getIndex({ fields: ["system.tree"] }),
@@ -1108,9 +1106,9 @@ export const ActorAbilities = Base =>
               used > source.limit ||
               String(this.usagePeriods.mission ?? "initial") !== epoch
             )
-              throw new Refusal(loc`The Terrain-feat source or mission changed.`);
+              throw new Error(loc`The Terrain-feat source or mission changed.`);
             if (checkTurn && combat?.started && combat.combatant?.actor?.uuid !== this.uuid)
-              throw new Refusal(loc`Take this free action during this character’s initiative.`);
+              throw new Error(loc`Take this free action during this character’s initiative.`);
           };
           guard();
           const feat = await pack.getDocument(input.featId);
@@ -1118,11 +1116,11 @@ export const ActorAbilities = Base =>
           const data = anyTimeAnyPlacePlan(this.system, [...this.items], feat, { epoch, sourceActorUuid: this.uuid }),
             eligible = this.checkPrerequisites(data.system.prerequisites, { temporary: true });
           if (!eligible.ok)
-            throw new Refusal(loc`Temporary Terrain feat prerequisites not met: ${eligible.unmet.join("; ")}.`);
+            throw new Error(loc`Temporary Terrain feat prerequisites not met: ${eligible.unmet.join("; ")}.`);
           let created;
           try {
             [created] = await this.createEmbeddedDocuments("Item", [data]);
-            if (!created) throw new Refusal(loc`Temporary Terrain feat creation failed.`);
+            if (!created) throw new Error(loc`Temporary Terrain feat creation failed.`);
             guard(false);
             await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor: this }),
@@ -1191,7 +1189,7 @@ export const ActorAbilities = Base =>
         "mentalLeap",
         async () => {
           const incapacity = attributeActionBlock(this.system, { kind: "mentalAbility" });
-          if (incapacity) throw new Refusal(loc`This character cannot currently activate Mental Leap: ${incapacity}`);
+          if (incapacity) throw new Error(loc`This character cannot currently activate Mental Leap: ${incapacity}`);
           const session = String(this.usagePeriods.session ?? "initial"),
             before = foundry.utils.deepClone(this.system.mentalLeaps ?? []),
             record = mentalLeapRecord(
@@ -1206,7 +1204,7 @@ export const ActorAbilities = Base =>
               (this.system.resourceUses?.mentalLeap?.used ?? 0) > now.limit ||
               String(this.usagePeriods.session ?? "initial") !== session
             )
-              throw new Refusal(loc`Mental Leap source, allowance or session changed.`);
+              throw new Error(loc`Mental Leap source, allowance or session changed.`);
           };
           guard();
           try {
@@ -1262,7 +1260,7 @@ export const ActorAbilities = Base =>
         if (incapacity) throw new Error(incapacity);
         const before = foundry.utils.deepClone(this.system.mentalLeaps ?? []),
           index = before.findIndex(r => r.id === input.id);
-        if (index < 0) throw new Refusal(loc`This Mental Leap record is unavailable.`);
+        if (index < 0) throw new Error(loc`This Mental Leap record is unavailable.`);
         const ended = endMentalLeapPlan({ ...this.system, ...this.attributeRuleContext }, before[index], {
             ...input,
             combat: this.mentalLeapCombatContext()
@@ -1311,7 +1309,7 @@ export const ActorAbilities = Base =>
 
     async recordAdrenalineWoundLoss(options = {}) {
       if (this.type !== "agent" || !this.isOwner || !game.user?.isGM)
-        throw new Refusal(loc`The GC records an owned Stuntman’s final wound-loss event.`);
+        throw new Error(loc`The GC records an owned Stuntman’s final wound-loss event.`);
       const state = () =>
           JSON.stringify({
             wounds: this.system.wounds.value,
@@ -1323,7 +1321,7 @@ export const ActorAbilities = Base =>
           }),
         expected = state();
       if (!adrenalineSource(this.system))
-        throw new Refusal(loc`This character does not have the Adrenaline Junkie core ability.`);
+        throw new Error(loc`This character does not have the Adrenaline Junkie core ability.`);
       let input = options;
       if (!Object.keys(input).length) {
         input = await actorPrompt("abilities.recordAdrenalineWoundLoss", this);
@@ -1341,7 +1339,7 @@ export const ActorAbilities = Base =>
       }
       const key = woundEventKey(input.eventRef);
       return queueResources([this], async () => {
-        if (!game.user?.isGM) throw new Refusal(loc`Only the GC may record this wound loss.`);
+        if (!game.user?.isGM) throw new Error(loc`Only the GC may record this wound loss.`);
         const existing = recordedWoundEvent(this.flags?.spycraft2?.woundEvents?.[key], {
           ...input,
           opponentAttack: input.opponentAttack ?? false,
@@ -1352,7 +1350,7 @@ export const ActorAbilities = Base =>
           return existing;
         }
         if (state() !== expected)
-          throw new Refusal(loc`Wounds, source, allowance or usage period changed. Review the event again.`);
+          throw new Error(loc`Wounds, source, allowance or usage period changed. Review the event again.`);
         const spec = adrenalineSource(this.system),
           status = resourceStatus(spec, this.system.resourceUses, this.usagePeriods),
           id = foundry.utils.randomID(),
@@ -1401,7 +1399,7 @@ export const ActorAbilities = Base =>
 
     async useStrut(message, options = {}) {
       if (this.type !== "agent" || !this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
-      if (message.blind && !game.user?.isGM) throw new Refusal(loc`The GC resolves secret Strut results.`);
+      if (message.blind && !game.user?.isGM) throw new Error(loc`The GC resolves secret Strut results.`);
       const expected = rollEvidence(message.flags.spycraft2),
         combat = this.mentalLeapCombatContext(),
         signature = JSON.stringify(combat),
@@ -1425,8 +1423,8 @@ export const ActorAbilities = Base =>
             rollEvidence(message.flags.spycraft2) !== expected ||
             JSON.stringify(this.mentalLeapCombatContext()) !== signature
           )
-            throw new Refusal(loc`The attack or initiative changed. Review the current Strut action.`);
-          if (message.blind && !game.user?.isGM) throw new Refusal(loc`The GC resolves secret Strut results.`);
+            throw new Error(loc`The attack or initiative changed. Review the current Strut action.`);
+          if (message.blind && !game.user?.isGM) throw new Error(loc`The GC resolves secret Strut results.`);
           const gain = plan(),
             id = foundry.utils.randomID(),
             pool = strutPool(
@@ -1506,15 +1504,15 @@ export const ActorAbilities = Base =>
           if (blocked) throw new Error(blocked);
           const combat = this.participatingCombat;
           if (combat?.started && combat.combatant?.actor?.uuid !== this.uuid)
-            throw new Refusal(loc`Take this free action during this character’s initiative.`);
+            throw new Error(loc`Take this free action during this character’s initiative.`);
           if (
             JSON.stringify(["scene", "session", "mission"].map(k => String(this.usagePeriods[k] ?? "initial"))) !==
             expected
           )
-            throw new Refusal(loc`The scene, session or mission changed while confirming Master Plan.`);
+            throw new Error(loc`The scene, session or mission changed while confirming Master Plan.`);
           const gain = masterPlanGainPlan(this.system);
           if (gain.intelligenceModifier !== initial.intelligenceModifier || gain.die !== initial.die)
-            throw new Refusal(
+            throw new Error(
               loc`The Intelligence modifier or gained die type changed; confirm the current Master Plan benefit.`
             );
           const id = foundry.utils.randomID(),
@@ -1622,7 +1620,7 @@ export const ActorAbilities = Base =>
               String(this.usagePeriods.scene ?? "initial") !== scene ||
               sceneSequence(this.usagePeriods) !== sequence
             )
-              throw new Refusal(loc`The assistant source or usage period changed.`);
+              throw new Error(loc`The assistant source or usage period changed.`);
           };
           guard();
           try {
@@ -1685,7 +1683,7 @@ export const ActorAbilities = Base =>
         };
       }
       return queueResources([this], async () => {
-        if (!this.isOwner) throw new Refusal(loc`Ownership changed before group withdrawal.`);
+        if (!this.isOwner) throw new Error(loc`Ownership changed before group withdrawal.`);
         const before = foundry.utils.deepClone(this.system.assistantGroups ?? []),
           index = before.findIndex(g => g.id === groupId),
           next = assistantWithdrawalPlan(this.system, before[index], input),
@@ -1733,10 +1731,10 @@ export const ActorAbilities = Base =>
         };
       }
       return queueResources([this], async () => {
-        if (!this.isOwner) throw new Refusal(loc`Ownership changed before this purchase.`);
+        if (!this.isOwner) throw new Error(loc`Ownership changed before this purchase.`);
         const combat = this.participatingCombat;
         if (combat?.started && combat.combatant?.actor?.uuid !== this.uuid)
-          throw new Refusal(loc`Take this free action during this character’s initiative.`);
+          throw new Error(loc`Take this free action during this character’s initiative.`);
         const current = this.system.toObject?.() ?? foundry.utils.deepClone(this.system);
         current.usagePeriods = this.usagePeriods;
         Object.assign(current, this.attributeRuleContext);
@@ -1781,7 +1779,7 @@ export const ActorAbilities = Base =>
               String(this.usagePeriods.session ?? "initial") !== session ||
               plan.updates.some(u => !this.system.featStatus?.[u._id]?.ok)
             )
-              throw new Refusal(loc`The level, period or deferred skill source changed during the purchase.`);
+              throw new Error(loc`The level, period or deferred skill source changed during the purchase.`);
           };
         try {
           if (plan.updates.length) await this.updateEmbeddedDocuments("Item", plan.updates);
@@ -1825,7 +1823,7 @@ export const ActorAbilities = Base =>
       if (this.type !== "agent" || !this.isOwner) return null;
       if (!everydayGeniusSource(this.system)) return refuse(loc`Everyday Genius is not currently available.`);
       const pack = game.packs?.get("spycraft2.feats");
-      if (!pack) throw new Refusal(loc`The system feat compendium is unavailable.`);
+      if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
       const esc = foundry.utils.escapeHTML;
       if (!input.featId) {
@@ -1852,9 +1850,9 @@ export const ActorAbilities = Base =>
               String(this.usagePeriods.mission ?? "initial") !== mission ||
               String(this.usagePeriods.session ?? "initial") !== session
             )
-              throw new Refusal(loc`Everyday Genius source, allowance or period changed.`);
+              throw new Error(loc`Everyday Genius source, allowance or period changed.`);
             if (checkTurn && combat?.started && combat.combatant?.actor?.uuid !== this.uuid)
-              throw new Refusal(loc`Take this full action during this character’s initiative.`);
+              throw new Error(loc`Take this full action during this character’s initiative.`);
           };
           guard();
           const feat = await pack.getDocument(input.featId);
@@ -1865,11 +1863,11 @@ export const ActorAbilities = Base =>
             }),
             eligible = this.checkPrerequisites(data.system.prerequisites, { temporary: true });
           if (!eligible.ok)
-            throw new Refusal(loc`Temporary Basic Skill prerequisites not met: ${eligible.unmet.join("; ")}.`);
+            throw new Error(loc`Temporary Basic Skill prerequisites not met: ${eligible.unmet.join("; ")}.`);
           let created;
           try {
             [created] = await this.createEmbeddedDocuments("Item", [data]);
-            if (!created) throw new Refusal(loc`Temporary Basic Skill feat creation failed.`);
+            if (!created) throw new Error(loc`Temporary Basic Skill feat creation failed.`);
             guard(false);
             await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor: this }),
@@ -1908,7 +1906,7 @@ export const ActorAbilities = Base =>
     async useRenaissanceMan(options = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
       const pack = game.packs?.get("spycraft2.feats");
-      if (!pack) throw new Refusal(loc`The system feat compendium is unavailable.`);
+      if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
       if (!input.featId) {
         const index = await pack.getIndex({ fields: ["system.tree"] }),
@@ -1928,11 +1926,11 @@ export const ActorAbilities = Base =>
           const data = renaissanceManPlan(this.system, this.items, feat, { epoch, sourceActorUuid: this.uuid });
           const eligible = this.checkPrerequisites(data.system.prerequisites, { temporary: true });
           if (!eligible.ok)
-            throw new Refusal(loc`This temporary feat's prerequisites are not met: ${eligible.unmet.join("; ")}.`);
+            throw new Error(loc`This temporary feat's prerequisites are not met: ${eligible.unmet.join("; ")}.`);
           let created;
           try {
             [created] = await this.createEmbeddedDocuments("Item", [data]);
-            if (!created) throw new Refusal(loc`The temporary feat was not created.`);
+            if (!created) throw new Error(loc`The temporary feat was not created.`);
             await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor: this }),
               content: loc`Renaissance Man: free action; gained ${foundry.utils.escapeHTML(created.name)} until the end of this mission.`,
@@ -1966,10 +1964,10 @@ export const ActorAbilities = Base =>
     }
 
     async shareTemporaryFeats(ability, options = {}) {
-      if (!this.isOwner) throw new Refusal(loc`You must own the source actor.`);
+      if (!this.isOwner) throw new Error(loc`You must own the source actor.`);
       let input = options;
       const definition = SHARE_ABILITIES[ability];
-      if (!definition) throw new Refusal(loc`Unknown sharing ability.`);
+      if (!definition) throw new Error(loc`Unknown sharing ability.`);
       const prior = this.system.temporaryShares?.[ability];
       if (
         !input.featIds &&

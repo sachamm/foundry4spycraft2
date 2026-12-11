@@ -3,7 +3,7 @@ import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /** Action dice: spending, healing and refresh, awards, mission XP and starting dice. */
 import { deletionEntry, recordReplacementPatch } from "../../rules/record-patch.mjs";
-import { refuse, refuseStep, Refusal } from "../../error-notices.mjs";
+import { refuse, refuseStep } from "../../error-notices.mjs";
 import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import { crossroadsMissionXPPolicy } from "../../rules/crossroads-xp.mjs";
 import { undoHook } from "../undo-hook.mjs";
@@ -535,7 +535,7 @@ export const ActorActionDice = Base =>
         1,
         async payment => {
           if (roundSignature() !== expectedRound)
-            throw new Refusal(
+            throw new Error(
               loc`The Defense declaration belongs to an earlier combat round. Confirm the current round start.`
             );
           const now = context(),
@@ -547,10 +547,10 @@ export const ActorActionDice = Base =>
           if (fresh.blocked) throw new Error(fresh.reason);
           const roll = await new Roll(fresh.formula).evaluate();
           if (JSON.stringify(shakenRules(this.actionDiceFundingSystem)) !== expectedShaken)
-            throw new Refusal(loc`The Shaken condition changed while resolving Defense.`);
+            throw new Error(loc`The Shaken condition changed while resolving Defense.`);
           const rounds = Math.max(0, Math.trunc(roll.total));
           if (!Number.isSafeInteger(rounds) || !Number.isSafeInteger(now.combat.round + rounds))
-            throw new Refusal(loc`Review the rolled Defense duration before applying it.`);
+            throw new Error(loc`Review the rolled Defense duration before applying it.`);
           const before = structuredClone(this.system.defenseBoost ?? null),
             receiptId =
               globalThis.foundry?.utils?.randomID?.() ??
@@ -641,7 +641,7 @@ export const ActorActionDice = Base =>
     async refundActionDicePayment(payment) {
       if (payment.payments) {
         if (!paymentRecordMatches(this, payment) || payment.state !== "reserved")
-          throw new Refusal(loc`Review the original payment reservation before refunding.`);
+          throw new Error(loc`Review the original payment reservation before refunding.`);
         const patch = multipartRefundPatch(this.actionDiceFundingSystem, payment),
           expected = patch["flags.spycraft2.actionDiePayments." + payment.id];
         try {
@@ -667,7 +667,7 @@ export const ActorActionDice = Base =>
     }
 
     async reviewActionDiceSettlement(options = {}) {
-      if (!game.user?.isGM) throw new Refusal(loc`Only the GC may review an interrupted action-die settlement.`);
+      if (!game.user?.isGM) throw new Error(loc`Only the GC may review an interrupted action-die settlement.`);
       if (this.type !== "agent" || !this.isOwner) return null;
       const saved = getActionDieSettlementReview(this);
       if (!saved?.needsReview) return null;
@@ -682,7 +682,7 @@ export const ActorActionDice = Base =>
             ? "system.bonusActionDice." + source.bonusPoolId + ".remaining"
             : "system.actionDice.value")
       )
-        throw new Refusal(loc`Review the saved payment source before reconciling action dice.`);
+        throw new Error(loc`Review the saved payment source before reconciling action dice.`);
       const state = () => {
           const r = getActionDieSettlementReview(this),
             p = r?.payment,
@@ -710,9 +710,9 @@ export const ActorActionDice = Base =>
         if (!input) return null;
       }
       return queueResources([this], async () => {
-        if (!game.user?.isGM) throw new Refusal(loc`Only the GC may review an interrupted action-die settlement.`);
+        if (!game.user?.isGM) throw new Error(loc`Only the GC may review an interrupted action-die settlement.`);
         if (JSON.stringify(state()) !== expected)
-          throw new Refusal(loc`Health, dice or the saved review changed. Review the current values again.`);
+          throw new Error(loc`Health, dice or the saved review changed. Review the current values again.`);
         const review = getActionDieSettlementReview(this),
           p = review.payment,
           pool = p.bonusPoolId ? this.system.bonusActionDice?.[p.bonusPoolId] : null,
@@ -723,14 +723,14 @@ export const ActorActionDice = Base =>
           !Number.isSafeInteger(balance) ||
           balance < 0
         )
-          throw new Refusal(loc`Enter the corrected whole-die balance and record the resolution.`);
+          throw new Error(loc`Enter the corrected whole-die balance and record the resolution.`);
         if (p.bonusPoolId && (actionDicePoolFingerprint(pool) !== p.poolFingerprint || balance > pool.granted))
-          throw new Refusal(loc`The original bonus grant changed or the confirmed balance exceeds its grant.`);
+          throw new Error(loc`The original bonus grant changed or the confirmed balance exceeds its grant.`);
         const useUpdates = {};
         if (input.restoreLimitedUses === true) {
           const rows = review.limitedUseSettlement;
           if (!Array.isArray(rows) || !rows.length || new Set(rows.map(r => r.id)).size !== rows.length)
-            throw new Refusal(loc`Review the limited-use sources.`);
+            throw new Error(loc`Review the limited-use sources.`);
           for (const row of rows) {
             const valid = v => v && typeof v.epoch === "string" && Number.isSafeInteger(v.used) && v.used >= 0;
             if (
@@ -741,7 +741,7 @@ export const ActorActionDice = Base =>
               (row.before?.epoch === row.reserved.epoch && row.before.used !== row.reserved.used - 1) ||
               JSON.stringify(this.system.resourceUses?.[row.id]) !== JSON.stringify(row.reserved)
             )
-              throw new Refusal(
+              throw new Error(
                 loc`The limited-use source changed or its saved restoration is invalid. Review its current count.`
               );
             Object.assign(
@@ -843,7 +843,7 @@ export const ActorActionDice = Base =>
 
     /** Caller must already hold this actor's resource transaction. */
     async payActionDiceLocked(count, perform, { bonusPoolId = "" } = {}) {
-      if (!this.isOwner) throw new Refusal(loc`You must own the actor spending action dice.`);
+      if (!this.isOwner) throw new Error(loc`You must own the actor spending action dice.`);
       const payment = actionDicePaymentPlan(this.actionDiceFundingSystem, {
         count,
         bonusPoolId,
@@ -905,14 +905,14 @@ export const ActorActionDice = Base =>
     }
 
     async awardActionDice(options = {}) {
-      if (!game.user?.isGM) throw new Refusal(loc`Only the GC can award action dice.`);
+      if (!game.user?.isGM) throw new Error(loc`Only the GC can award action dice.`);
       if (this.type !== "agent" || !this.isOwner) return null;
       if (this.system.companionOf?.feat === "Personal Lieutenant")
-        throw new Refusal(loc`Personal Lieutenant cannot receive additional action dice.`);
+        throw new Error(loc`Personal Lieutenant cannot receive additional action dice.`);
       if (this.flags?.spycraft2?.missionXPReview?.needsReview)
-        throw new Refusal(loc`Review the interrupted mission XP settlement before recording more awards.`);
+        throw new Error(loc`Review the interrupted mission XP settlement before recording more awards.`);
       if (this.flags?.spycraft2?.actionDieAwardReview?.needsReview)
-        throw new Refusal(loc`Review the interrupted award before adding another award.`);
+        throw new Error(loc`Review the interrupted award before adding another award.`);
       let input = options;
       if (!Object.keys(input).length) {
         input = await actorPrompt("action-dice.awardActionDice", this);
@@ -921,9 +921,9 @@ export const ActorActionDice = Base =>
       return queueResources([this], () =>
         withGCDicePool(async pool => {
           if (this.flags?.spycraft2?.missionXPReview?.needsReview)
-            throw new Refusal(loc`Review the interrupted mission XP settlement before recording more awards.`);
+            throw new Error(loc`Review the interrupted mission XP settlement before recording more awards.`);
           if (!game.user?.isGM || this.flags?.spycraft2?.actionDieAwardReview?.needsReview)
-            throw new Refusal(loc`Only the GC may award dice after resolving any interrupted award.`);
+            throw new Error(loc`Only the GC may award dice after resolving any interrupted award.`);
           const id = foundry.utils.randomID(),
             periods = this.usagePeriods,
             plan = actionDieAwardPlan(this.system, {
@@ -936,7 +936,7 @@ export const ActorActionDice = Base =>
               at: Date.now()
             }),
             value = pool.value + plan.gcGain;
-          if (!Number.isSafeInteger(value)) throw new Refusal(loc`The GC balance exceeds a safe whole number.`);
+          if (!Number.isSafeInteger(value)) throw new Error(loc`The GC balance exceeds a safe whole number.`);
           const beforeLedger = structuredClone(this.system.actionDieAwards?.[plan.key] ?? null),
             beforeBalance = this.system.actionDice.value,
             next = { ...pool, value, lastReason: loc`Player action-die award: ${characterName(this)}` },
@@ -1045,7 +1045,7 @@ export const ActorActionDice = Base =>
     }
 
     async reviewActionDieAward(options = {}) {
-      if (!game.user?.isGM) throw new Refusal(loc`Only the GC may review an interrupted award.`);
+      if (!game.user?.isGM) throw new Error(loc`Only the GC may review an interrupted award.`);
       if (this.type !== "agent" || !this.isOwner) return null;
       const saved = this.flags?.spycraft2?.actionDieAwardReview;
       if (!saved?.needsReview) return null;
@@ -1061,7 +1061,7 @@ export const ActorActionDice = Base =>
         !Number.isSafeInteger(tx.afterLedger.count) ||
         tx.afterLedger.count < 1
       )
-        throw new Refusal(loc`Review the saved award source before reconciling it.`);
+        throw new Error(loc`Review the saved award source before reconciling it.`);
       const state = () => ({
           review: this.flags?.spycraft2?.actionDieAwardReview,
           player: this.system.actionDice.value,
@@ -1083,9 +1083,9 @@ export const ActorActionDice = Base =>
       return queueResources([this], () =>
         withGCDicePool(
           async pool => {
-            if (!game.user?.isGM) throw new Refusal(loc`Only the GC may review an interrupted award.`);
+            if (!game.user?.isGM) throw new Error(loc`Only the GC may review an interrupted award.`);
             if (JSON.stringify(state()) !== expected)
-              throw new Refusal(loc`The award or balances changed. Review the current values again.`);
+              throw new Error(loc`The award or balances changed. Review the current values again.`);
             const number = v => (typeof v === "string" && !v.trim() ? NaN : Number(v)),
               playerBalance = number(input.playerBalance),
               gcBalance = number(input.gcBalance);
@@ -1095,10 +1095,10 @@ export const ActorActionDice = Base =>
               typeof input.resolution !== "string" ||
               !input.resolution.trim()
             )
-              throw new Refusal(loc`Choose the award disposition, whole-die balances and resolution.`);
+              throw new Error(loc`Choose the award disposition, whole-die balances and resolution.`);
             const current = this.system.actionDieAwards?.[key] ?? null;
             if (!same(current, tx.beforeLedger) && !same(current, tx.afterLedger))
-              throw new Refusal(
+              throw new Error(
                 loc`The mission award ledger changed; review its other entries before restoring this award.`
               );
             await this.update({
@@ -1138,17 +1138,16 @@ export const ActorActionDice = Base =>
 
     async settleMissionXP(options = {}) {
       if (this.flags?.spycraft2?.missionXPReview?.needsReview)
-        throw new Refusal(loc`Review the interrupted mission XP settlement before settling again.`);
+        throw new Error(loc`Review the interrupted mission XP settlement before settling again.`);
       if (this.flags?.spycraft2?.actionDieAwardReview?.needsReview)
-        throw new Refusal(loc`Review the interrupted award before settling mission XP.`);
-      if (!game.user?.isGM) throw new Refusal(loc`Only the GC can settle mission XP.`);
+        throw new Error(loc`Review the interrupted award before settling mission XP.`);
+      if (!game.user?.isGM) throw new Error(loc`Only the GC can settle mission XP.`);
       if (this.type !== "agent" || !this.isOwner) return null;
       const existingMissionKey = encodeURIComponent(String(this.usagePeriods.mission ?? "initial")).replaceAll(
         ".",
         "%2E"
       );
-      if (this.system.missionXPRewards?.[existingMissionKey])
-        throw new Refusal(loc`This mission’s XP was already settled.`);
+      if (this.system.missionXPRewards?.[existingMissionKey]) throw Error(loc`This mission’s XP was already settled.`);
       const settlementContext = () => {
           const mission = String(this.usagePeriods.mission ?? "initial"),
             key = encodeURIComponent(mission).replaceAll(".", "%2E");
@@ -1180,7 +1179,7 @@ export const ActorActionDice = Base =>
         // The mission's figures are read again: a dialog left open while the record changed shows old ones.
         const now = actorWorkflow("missionSettlementDefaults");
         if (now.baseXP !== offered.baseXP || now.threatLevel !== offered.threatLevel)
-          throw new Refusal(
+          throw new Error(
             loc`The mission's figures changed while this dialog was open (base XP ${offered.baseXP} → ${now.baseXP}, Threat Level ${offered.threatLevel ?? "—"} → ${now.threatLevel ?? "—"}). Open the settlement again.`
           );
       }
@@ -1192,13 +1191,13 @@ export const ActorActionDice = Base =>
 
     #settleMissionXP(input, settlementContext, expectedContext) {
       return queueResources([this], async () => {
-        if (!game.user?.isGM) throw new Refusal(loc`Only the GC can settle mission XP.`);
+        if (!game.user?.isGM) throw new Error(loc`Only the GC can settle mission XP.`);
         if (this.flags?.spycraft2?.missionXPReview?.needsReview)
-          throw new Refusal(loc`Review the interrupted mission XP settlement before settling again.`);
+          throw new Error(loc`Review the interrupted mission XP settlement before settling again.`);
         if (this.flags?.spycraft2?.actionDieAwardReview?.needsReview)
-          throw new Refusal(loc`Review the interrupted award before settling mission XP.`);
+          throw new Error(loc`Review the interrupted award before settling mission XP.`);
         if (settlementContext() !== expectedContext)
-          throw new Refusal(
+          throw new Error(
             loc`Mission, level, XP or award counts changed while settlement was being prepared. Review the current mission.`
           );
         const mission = this.usagePeriods.mission ?? "initial",
@@ -1296,7 +1295,7 @@ export const ActorActionDice = Base =>
     }
 
     async reviewMissionXP(options = {}) {
-      if (!game.user?.isGM) throw new Refusal(loc`Only the GC may review an interrupted XP settlement.`);
+      if (!game.user?.isGM) throw new Error(loc`Only the GC may review an interrupted XP settlement.`);
       if (this.type !== "agent" || !this.isOwner) return null;
       const saved = this.flags?.spycraft2?.missionXPReview;
       if (!saved?.needsReview) return null;
@@ -1311,7 +1310,7 @@ export const ActorActionDice = Base =>
         !Number.isSafeInteger(tx.record.totalXP) ||
         tx.record.totalXP < 0
       )
-        throw new Refusal(loc`Review the saved mission XP source before reconciling it.`);
+        throw new Error(loc`Review the saved mission XP source before reconciling it.`);
       const r = tx.record,
         whole = v => Number.isSafeInteger(v) && v >= 0,
         baseBonus = 25 * Math.min(r.awardedDice, r.level),
@@ -1330,7 +1329,7 @@ export const ActorActionDice = Base =>
         r.totalXP !== r.coreXP + (r.triumphXP ?? 0) + (r.crossroadsXP ?? 0) + r.additionalXP ||
         r.source !== "p.440 (user-confirmed)"
       )
-        throw new Refusal(loc`The saved mission XP formula is invalid; review its source before restoring it.`);
+        throw new Error(loc`The saved mission XP formula is invalid; review its source before restoring it.`);
       const state = () => ({
           review: this.flags?.spycraft2?.missionXPReview,
           xp: this.system.xp,
@@ -1348,9 +1347,9 @@ export const ActorActionDice = Base =>
         };
       }
       return queueResources([this], async () => {
-        if (!game.user?.isGM) throw new Refusal(loc`Only the GC may review an interrupted XP settlement.`);
+        if (!game.user?.isGM) throw new Error(loc`Only the GC may review an interrupted XP settlement.`);
         if (JSON.stringify(state()) !== expected)
-          throw new Refusal(loc`XP or the saved mission settlement changed. Review the current values.`);
+          throw new Error(loc`XP or the saved mission settlement changed. Review the current values.`);
         const xp = typeof input.xp === "string" && !input.xp.trim() ? NaN : Number(input.xp);
         if (
           typeof input.retainSettlement !== "boolean" ||
@@ -1359,10 +1358,10 @@ export const ActorActionDice = Base =>
           typeof input.resolution !== "string" ||
           !input.resolution.trim()
         )
-          throw new Refusal(loc`Enter the whole XP balance, settlement disposition and resolution.`);
+          throw new Error(loc`Enter the whole XP balance, settlement disposition and resolution.`);
         const current = this.system.missionXPRewards?.[key] ?? null;
         if (current !== null && !same(current, tx.record))
-          throw new Refusal(loc`The mission reward changed; preserve it for review.`);
+          throw new Error(loc`The mission reward changed; preserve it for review.`);
         const completed = {
             ...saved,
             needsReview: false,
@@ -1392,9 +1391,7 @@ export const ActorActionDice = Base =>
     }
 
     resetActionDice() {
-      throw new Refusal(
-        loc`Starting action dice refresh when the GC starts a new session. Use the new-session control.`
-      );
+      throw new Error(loc`Starting action dice refresh when the GC starts a new session. Use the new-session control.`);
     }
 
     recoverResourceTransaction() {
