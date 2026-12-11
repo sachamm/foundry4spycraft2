@@ -1,5 +1,5 @@
 import { queueRuleState } from "../module/apps/rule-resource-scope.mjs";
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import {
   RESOURCE_LOCK_ID,
@@ -16,7 +16,15 @@ import {
   recoverResourceTransaction,
   periodResourceActors,
   registerLockRecovery,
-  CLEAR_LOCK_QUERY
+  CLEAR_LOCK_QUERY,
+  HOLDS_LOCK_QUERY,
+  LOCK_QUIET_MS,
+  LOCK_OFFLINE_QUIET_MS,
+  LOCK_FRESH_MS,
+  LOCK_BEAT_MS,
+  LOCK_WRITE,
+  installLockFence,
+  lockClock
 } from "../module/services/transactions.mjs";
 const records = new Map(),
   warnings = [];
@@ -70,6 +78,16 @@ class NativeActor {
     this.source.items = this.source.items.filter(i => !ids.includes(i._id));
     this.items = new Map(this.source.items.map(i => [i._id, { ...i, id: i._id }]));
     return ids;
+  }
+  async updateEmbeddedDocuments(type, updates) {
+    const stored = records.get(this.uuid);
+    return updates.map(({ _id, ...changes }) => {
+      const item = stored.items.find(i => i._id === _id);
+      if (!item) throw Error(`Item ${_id} does not exist`);
+      const beat = changes["flags.spycraft2.resourceLock.beat"];
+      if (beat !== undefined) item.flags.spycraft2.resourceLock.beat = beat;
+      return { ...copy(item), id: item._id };
+    });
   }
   async update(data) {
     const stored = records.get(this.uuid);
@@ -159,53 +177,162 @@ test("a lock another client took a moment earlier is waited out and asked for on
   assert.equal(result, "done");
   assert.equal(records.get(actor.uuid).items.length, 0);
 });
-test("a bookkeeping lock left by a closed client is cleared by the next transaction; an action's lock is not", async () => {
+test("a bookkeeping lock left by a closed client is cleared by the next transaction", async () => {
   reset();
-  const actor = new NativeActor("a");
-  const leave = (resourceLock, target = actor) => {
+  const prior = game.users;
+  // The client that took these locks is still connected and says it holds them.
+  game.users = { get: id => ({ id, name: id, active: true, query: async () => true }) };
+  try {
+    const actor = new NativeActor("a");
+    const leave = (resourceLock, target = actor) => {
+      const item = {
+        ...lock("old"),
+        flags: { spycraft2: { resourceLock: { token: "old", userId: "gone", ...resourceLock } } }
+      };
+      records.get(target.uuid).items.push(copy(item));
+      target.updateSource(records.get(target.uuid));
+    };
+    // Bookkeeping marks its lock, so a later transaction can tell it apart.
+    let seen;
+    await runNativeResourceTransaction(
+      [actor],
+      async () => (seen = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock),
+      { background: true }
+    );
+    assert.equal(seen.background, true);
+    await runNativeResourceTransaction(
+      [actor],
+      async () => (seen = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock)
+    );
+    assert.equal(seen.background, undefined);
+    // Abandoned bookkeeping: the spend goes through and no lock is left.
+    leave({ background: true, started: Date.now() - BACKGROUND_LOCK_STALE_MS - 1 });
+    assert.equal(
+      await runNativeResourceTransaction([actor], () => payLockedActionDice(actor, 1, async () => "paid")),
+      "paid"
+    );
+    assert.equal(records.get(actor.uuid).items.length, 0);
+    // Bookkeeping that only just started is still running somewhere: wait for it.
+    const fresh = new NativeActor("b");
+    leave({ background: true, started: Date.now() }, fresh);
+    await assert.rejects(
+      runNativeResourceTransaction([fresh], async () => true),
+      ResourceBusyError
+    );
+    assert.equal(abandonedBackgroundLock({ flags: {} }, actor), false);
+  } finally {
+    game.users = prior;
+  }
+});
+test("an action's lock clears itself once nobody has marked it for a while; never while its client works", async () => {
+  reset();
+  const prior = game.users,
+    clock = lockClock.now;
+  let now = 1_000_000;
+  lockClock.now = () => now;
+  const leave = (target, userId) => {
     const item = {
       ...lock("old"),
-      flags: { spycraft2: { resourceLock: { token: "old", userId: "gone", ...resourceLock } } }
+      flags: { spycraft2: { resourceLock: { token: "old", userId, started: 5 } } }
     };
     records.get(target.uuid).items.push(copy(item));
     target.updateSource(records.get(target.uuid));
   };
-  // Bookkeeping marks its lock, so a later transaction can tell it apart.
-  let seen;
-  await runNativeResourceTransaction(
-    [actor],
-    async () => (seen = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock),
-    { background: true }
-  );
-  assert.equal(seen.background, true);
-  await runNativeResourceTransaction(
-    [actor],
-    async () => (seen = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock)
-  );
-  assert.equal(seen.background, undefined);
-  // Abandoned bookkeeping: the spend goes through and no lock is left.
-  leave({ background: true, started: Date.now() - BACKGROUND_LOCK_STALE_MS - 1 });
-  assert.equal(
-    await runNativeResourceTransaction([actor], () => payLockedActionDice(actor, 1, async () => "paid")),
-    "paid"
-  );
-  assert.equal(records.get(actor.uuid).items.length, 0);
-  // Bookkeeping that only just started is still running somewhere: wait for it.
-  const fresh = new NativeActor("b");
-  leave({ background: true, started: Date.now() }, fresh);
-  await assert.rejects(
-    runNativeResourceTransaction([fresh], async () => true),
-    ResourceBusyError
-  );
-  // A lock taken for someone's own action stays for the GC, however old.
-  const acting = new NativeActor("c");
-  leave({ started: Date.now() - 10 * BACKGROUND_LOCK_STALE_MS }, acting);
-  await assert.rejects(
-    runNativeResourceTransaction([acting], async () => true),
-    ResourceBusyError
-  );
-  assert.equal(records.get(acting.uuid).items.length, 1);
-  assert.equal(abandonedBackgroundLock({ flags: {} }, actor), false);
+  const busyNow = target =>
+    assert.rejects(
+      runNativeResourceTransaction([target], async () => true),
+      ResourceBusyError
+    );
+  const users = {
+    offline: { id: "offline", active: false },
+    reloaded: { id: "reloaded", active: true, query: async () => false },
+    working: { id: "working", active: true, query: async () => true },
+    silent: {
+      id: "silent",
+      active: true,
+      query: async () => {
+        throw Error("timed out");
+      }
+    },
+    owner: { id: "owner", active: true, isSelf: true }
+  };
+  try {
+    game.users = { get: id => users[id] };
+    // However old its own timestamp says it is (another machine's clock), a lock first seen now is kept.
+    const reloaded = new NativeActor("reloaded");
+    leave(reloaded, "reloaded");
+    await busyNow(reloaded);
+    // Its client reloaded mid-step: nobody marks it, and after the quiet time the next spend goes through.
+    now += LOCK_QUIET_MS;
+    assert.equal(await runNativeResourceTransaction([reloaded], async () => "paid"), "paid");
+    assert.equal(records.get(reloaded.uuid).items.length, 0);
+    // The user who took it disconnected: not at once, since their connection may come back.
+    const gone = new NativeActor("gone");
+    leave(gone, "offline");
+    await busyNow(gone);
+    now += LOCK_OFFLINE_QUIET_MS;
+    assert.equal(await runNativeResourceTransaction([gone], async () => "paid"), "paid");
+    // A client still working under it (a dialog open) keeps it: it marks the lock, and says it is still its own.
+    const busy = new NativeActor("busy");
+    leave(busy, "working");
+    await busyNow(busy);
+    now += LOCK_QUIET_MS - 1;
+    records.get(busy.uuid).items[0].flags.spycraft2.resourceLock.beat = 42;
+    busy.updateSource(records.get(busy.uuid));
+    await busyNow(busy);
+    now += LOCK_QUIET_MS;
+    await busyNow(busy);
+    assert.equal(records.get(busy.uuid).items.length, 1);
+    // A client that does not answer, or this account in another browser, is given up on only after the quiet time.
+    for (const [id, userId] of [
+      ["quiet", "silent"],
+      ["twin", "owner"]
+    ]) {
+      const target = new NativeActor(id);
+      leave(target, userId);
+      await busyNow(target);
+      now += LOCK_QUIET_MS;
+      assert.equal(await runNativeResourceTransaction([target], async () => "paid"), "paid", id);
+    }
+    // While the clearing client checks it, the holder marks it again: the lock is kept.
+    const marked = new NativeActor("marked");
+    leave(marked, "reloaded");
+    await busyNow(marked);
+    now += LOCK_QUIET_MS;
+    let asked = 0;
+    users.reloaded.query = async () => {
+      if (++asked === 2) records.get(marked.uuid).items[0].flags.spycraft2.resourceLock.beat = 99;
+      return false;
+    };
+    await busyNow(marked);
+    assert.equal(records.get(marked.uuid).items.length, 1);
+  } finally {
+    game.users = prior;
+    lockClock.now = clock;
+  }
+});
+test("a client answers that it holds a lock while it works under it, and not once it is done", async () => {
+  reset();
+  const prior = globalThis.CONFIG;
+  try {
+    globalThis.CONFIG = { queries: {} };
+    registerLockRecovery();
+    const ask = CONFIG.queries[HOLDS_LOCK_QUERY],
+      actor = new NativeActor("holder");
+    let during;
+    const taken = await runNativeResourceTransaction([actor], async () => {
+      const token = records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token;
+      during = [
+        await ask({ actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID, token }),
+        await ask({ actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID, token: "someone-else" })
+      ];
+      return token;
+    });
+    assert.deepEqual(during, [true, false]);
+    assert.equal(await ask({ actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID, token: taken }), false);
+  } finally {
+    globalThis.CONFIG = prior;
+  }
 });
 test("two clients that both still see an abandoned bookkeeping lock cannot both spend the same die", async () => {
   reset();
@@ -241,6 +368,116 @@ test("two clients that both still see an abandoned bookkeeping lock cannot both 
   assert.equal(performed, 1);
   assert.equal(records.get("Actor.a").system.actionDice.value, 0);
   assert.equal(records.get("Actor.a").items.length, 0);
+});
+test("a client whose lock was given up on while it was away spends nothing when it comes back", async () => {
+  reset();
+  const actor = new NativeActor("away");
+  let performed = false;
+  await assert.rejects(
+    runNativeResourceTransaction([actor], async () => {
+      // While this client was suspended, another cleared its lock and took a new one.
+      records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token = "someone-else";
+      return payLockedActionDice(actor, 1, async () => {
+        performed = true;
+      });
+    }),
+    ResourceBusyError
+  );
+  assert.equal(performed, false);
+  assert.equal(records.get(actor.uuid).system.actionDice.value, 1);
+  // It leaves the other client's lock alone.
+  assert.equal(records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token, "someone-else");
+});
+test("a client back from a long pause writes nothing under a lock it lost, whatever the step writes", async () => {
+  reset();
+  // Stands in for Foundry's database backend: every create, update and delete a client sends passes through it.
+  const backend = {
+    sent: [],
+    async update(type, operation) {
+      this.sent.push(operation);
+      return [];
+    }
+  };
+  installLockFence(backend);
+  installLockFence(backend);
+  const actor = new NativeActor("paused"),
+    clock = lockClock.now;
+  let now = 1_000_000;
+  lockClock.now = () => now;
+  try {
+    await assert.rejects(
+      runNativeResourceTransaction([actor], async () => {
+        // A step that is not an action-die payment (a GC-dice or rule-state write, say) sat suspended past the quiet
+        // time, and another client gave the lock up and took its own.
+        now += LOCK_QUIET_MS + 1;
+        records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token = "someone-else";
+        await backend.update("Actor", { updates: [{ _id: actor.id }] });
+      }),
+      ResourceBusyError
+    );
+    assert.deepEqual(backend.sent, []);
+    assert.equal(records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token, "someone-else");
+    records.get(actor.uuid).items = [];
+    actor.updateSource(records.get(actor.uuid));
+    // A lock confirmed a moment ago writes with no extra read; an older one that is still ours writes after one read.
+    await runNativeResourceTransaction([actor], async () => {
+      const before = reads;
+      await backend.update("Actor", { updates: [] });
+      assert.equal(reads, before);
+      now += LOCK_FRESH_MS;
+      await backend.update("Actor", { updates: [] });
+      assert.equal(reads, before + 1);
+      // Confirmed again just now, so the next write needs no read.
+      await backend.update("Actor", { updates: [] });
+      assert.equal(reads, before + 1);
+      // The lock's own writes never wait on the fence.
+      now += LOCK_FRESH_MS;
+      await backend.update("Item", { [LOCK_WRITE]: true });
+      assert.equal(reads, before + 1);
+    });
+    assert.equal(backend.sent.length, 4);
+    // With no lock held, writes pass straight through.
+    const before = reads;
+    now += LOCK_QUIET_MS;
+    await backend.update("Actor", { updates: [] });
+    assert.equal(reads, before);
+  } finally {
+    lockClock.now = clock;
+  }
+});
+test("a late mark that lands on another client's lock does not count as confirming this client's own", async () => {
+  reset();
+  const backend = {
+    sent: [],
+    async update(type, operation) {
+      this.sent.push(operation);
+      return [];
+    }
+  };
+  installLockFence(backend);
+  const actor = new NativeActor("resumed"),
+    clock = lockClock.now;
+  let now = 2_000_000;
+  lockClock.now = () => now;
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    await assert.rejects(
+      runNativeResourceTransaction([actor], async () => {
+        // Back from a long pause: the lock was given up on and another client holds a new one under the same id.
+        now += LOCK_QUIET_MS + 1;
+        records.get(actor.uuid).items[0].flags.spycraft2.resourceLock.token = "someone-else";
+        // The overdue mark fires first and lands on that other lock.
+        mock.timers.tick(LOCK_BEAT_MS);
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        await backend.update("Actor", { updates: [] });
+      }),
+      ResourceBusyError
+    );
+    assert.deepEqual(backend.sent, []);
+  } finally {
+    mock.timers.reset();
+    lockClock.now = clock;
+  }
 });
 test("a stale client refreshes the committed server balance before validating payment", async () => {
   reset();
