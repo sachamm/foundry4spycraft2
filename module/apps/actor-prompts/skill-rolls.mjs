@@ -8,7 +8,7 @@ import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
 import { rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
-import { enhanceSkillDialog } from "../skill-dialog-ux.mjs";
+import { enhanceSkillDialog, focusGearQuestion } from "../skill-dialog-ux.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
 
 registerActorPrompts({
@@ -28,7 +28,16 @@ registerActorPrompts({
         const chosen = !!options.initialCheck || !!rememberedChoices(memoryKey)?.check;
         enhanceSkillDialog(event, dialog, checks, { keepCheck: chosen });
         // A dialog reopened after a refusal comes back as it was sent, with every section that holds an entry open.
-        if (options.draft) restoreDraft(dialog?.element ?? event?.target, options.draft);
+        if (options.draft) {
+          const root = dialog?.element ?? event?.target;
+          restoreDraft(root, options.draft);
+          // Still unanswered, the gear question is what the refusal was about: it takes the keyboard (XP9-04).
+          if (focusGearQuestion(root))
+            globalThis.requestAnimationFrame?.(() => {
+              const gear = root.querySelector?.('[name="gearStatus"]');
+              if (gear && root.ownerDocument?.activeElement !== gear) focusGearQuestion(root);
+            });
+        }
       },
       content: rollPipeline.dialog({
         dialog: "skill",
