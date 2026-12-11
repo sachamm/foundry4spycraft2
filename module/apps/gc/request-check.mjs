@@ -71,7 +71,7 @@ export async function requestSkillCheck() {
           agents
             .map(
               actor =>
-                `<label><input type="checkbox" name="agent-${esc(actor.id)}" checked /> ${esc(actor.name)}</label>`
+                `<label><input type="checkbox" name="agent-${esc(actor.id)}" checked /> ${esc(characterName(actor))}</label>`
             )
             .join("")
         ),

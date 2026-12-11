@@ -80,7 +80,7 @@ export function npcChoices(preferActor = null) {
     add(token.actor, loc`${token.name ?? token.actor?.name} · selected`);
   const inFight = rows.size > 0;
   for (const actor of game.actors ?? [])
-    add(actor, inFight ? loc`${characterName(actor)} (not in this fight)` : actor.name);
+    add(actor, inFight ? loc`${characterName(actor)} (not in this fight)` : characterName(actor));
   return [...rows.values()];
 }
 

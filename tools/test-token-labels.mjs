@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { characterName } from "../module/rules/token-numbers.mjs";
+import { characterName, combatantName } from "../module/rules/token-numbers.mjs";
 import {
   tokenNumber,
   numberedName,
@@ -8,6 +8,21 @@ import {
   numberedTokenClass,
   installTokenNumbers
 } from "../module/apps/token-labels.mjs";
+
+test("an agent with a code name is called by it on cards, buttons and rows (XG2-10)", () => {
+  const vector = {
+    type: "agent",
+    name: "Inez Duarte",
+    system: { codename: " Vector " },
+    token: { name: "Vector (Inez Duarte)", flags: {} }
+  };
+  assert.equal(characterName(vector), "Vector");
+  assert.equal(combatantName({ name: "Vector (Inez Duarte)", actor: vector }), "Vector");
+  // No code name, or not an agent: the token's name as before.
+  const plain = { ...vector, system: { codename: "" } };
+  assert.equal(characterName(plain), "Vector (Inez Duarte)");
+  assert.equal(characterName({ ...vector, type: "npc" }), "Vector (Inez Duarte)");
+});
 
 test("character labels keep the scene name and number before and after canvas load", () => {
   const before = { canvas: globalThis.canvas, game: globalThis.game };
