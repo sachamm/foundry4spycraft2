@@ -1,4 +1,4 @@
-import { rollEvidence } from "./outcomes.mjs";
+import { errorDecisionPending, rollEvidence } from "./outcomes.mjs";
 import { loc } from "../i18n.mjs";
 
 /**
@@ -34,7 +34,9 @@ const HIDDEN_DECISIONS = Object.freeze({
   errorConfirmed: false,
   threatConfirmed: false,
   attackResolution: null,
-  opposed: null
+  opposed: null,
+  criticalActivation: null,
+  errorActivationDeclined: false
 });
 
 export function secretPlayerView(message) {
@@ -191,3 +193,9 @@ export function reopenBlocked(check, message = null) {
     return loc`Something has already been settled from this result, so it stays narrated.`;
   return null;
 }
+
+/**
+ * The opponents are still deciding on this roll's error (p.62), so a player's spend waits for them. Once the error has
+ * been activated as a critical failure the decision is over: a spend is then judged as usual, not held.
+ */
+export const errorDecisionOpen = check => !check?.criticalFailure && errorDecisionPending(check ?? {});

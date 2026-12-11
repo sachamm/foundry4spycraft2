@@ -546,6 +546,22 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       assert.equal(seen[0].check.criticalFailure, false);
       assert.equal(seen[0].check.successConfirmed, null);
       assert.deepEqual(seen[0].pools, seen[1].pools);
+      // On an open card during the error decision the dialog is the same judged-later one: it checks only the dice
+      // held, less those already waiting, so the press is never refused for the error it waits on.
+      const pending = message({
+        naturalDie: 1,
+        error: 1,
+        boostSpent: 0,
+        secretBoostRequests: { w: { input: { count: 2 }, userId: "player", at: 1 } }
+      });
+      Object.assign(pending, { isAuthor: true, id: "pending", author: { id: "player" } });
+      await actor.boostCheck(pending);
+      const asked = seen.at(-1);
+      assert.equal(asked.secret, true);
+      const { waitingBoostRefusal } = await import("../module/apps/actor-prompts/outcomes.mjs");
+      const held = actor.system.actionDice.value;
+      assert.equal(waitingBoostRefusal(actor, pending, { count: held - 2 }), null);
+      assert.match(waitingBoostRefusal(actor, pending, { count: held - 1 }), /Not enough action dice/);
       game.user = gc;
     }
     // A request is run with the GC's authority, so one written by hand is checked: a secret card, its own roller
@@ -563,7 +579,6 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       return card;
     };
     for (const card of [
-      crafted({ blind: false }),
       crafted({}, { userId: "stranger" }),
       crafted({ author: { id: "stranger" } }, { userId: "stranger" }),
       // A pool is looked up on the card's own character only: one it does not have funds nothing.
@@ -624,6 +639,47 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
     }
     assert.deepEqual(whispers.at(-1).whisper, ["player"]);
     assert.doesNotMatch(whispers.at(-1).content, /No action dice were spent/);
+
+    // On an open card a player's boost pressed during the opponents' error decision (p.62) waits there too, and is
+    // made once the GC settles it.
+    {
+      const open = message({ naturalDie: 1, error: 1, boostSpent: 0, rawTotal: 5, effectiveTotal: 5 });
+      Object.assign(open, { isAuthor: true, id: "open-error", author: { id: "player" }, update: msg.update });
+      game.user = player;
+      const was = actor.system.actionDice.value;
+      assert.ok((await actor.boostCheck(open, { count: 1 })).requested);
+      game.user = gc;
+      assert.equal(await applySecretBoosts(open), 0);
+      assert.equal(actor.system.actionDice.value, was);
+      open.flags.spycraft2.errorActivationDeclined = true;
+      assert.equal(await applySecretBoosts(open), 1);
+      assert.equal(actor.system.actionDice.value, was - 1);
+      // An error already activated as a critical failure has no decision left to wait on: the spend is not queued.
+      const activated = message({ naturalDie: 1, error: 1, boostSpent: 0, criticalFailure: true });
+      Object.assign(activated, { isAuthor: true, id: "activated", author: { id: "player" }, update: msg.update });
+      game.user = player;
+      const answer = await actor.boostCheck(activated, { count: 1 });
+      assert.ok(!answer?.requested);
+      assert.equal(activated.flags.spycraft2.secretBoostRequests, undefined);
+      game.user = gc;
+      // Held, not dropped, while an NPC's defense is still open.
+      const defended = crafted({});
+      defended.flags.spycraft2.npcDefensePending = true;
+      assert.equal(await applySecretBoosts(defended), 0);
+      assert.equal(Object.keys(defended.flags.spycraft2.secretBoostRequests).length, 1);
+    }
+    // Only an agent's spend is made this way: a request on another kind of character funds nothing.
+    {
+      const type = actor.type;
+      actor.type = "npc";
+      try {
+        const npcCard = crafted({});
+        assert.equal(await applySecretBoosts(npcCard), 0);
+        assert.deepEqual(npcCard.flags.spycraft2.secretBoostRequests, {});
+      } finally {
+        actor.type = type;
+      }
+    }
 
     // Only the lead GC's client makes spends.
     game.user = player;

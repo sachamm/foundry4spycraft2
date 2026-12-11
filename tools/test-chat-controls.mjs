@@ -145,12 +145,13 @@ test("a thrown critical damage roll retains its activation and source control fo
   assert.ok(controls().find(c => c.key === "rollDamage"));
 });
 
-test("a player sees why an error awaits the GC, rather than a decline checkbox", () => {
+test("a player's boost during an error decision is offered and waits for the GC, with no decline checkbox", () => {
   actor = makeActor({ system: { actionDice: { value: 3, die: 4 }, activeFeatNames: [] } });
   const msg = message({ errorConfirmed: true, naturalDie: 1, error: 1, effectiveTotal: 3 });
   const controls = user => rollPipeline.chatControls({ message: msg, check: msg.flags.spycraft2, actor, user });
   const boost = controls({ isGM: false }).find(c => c.label === "Spend action dice…");
-  assert.match(boost.disabled, /GC must finish/);
+  assert.equal(boost.disabled, undefined);
+  assert.match(boost.hint, /opponents first decide/);
   assert.equal(
     controls({ isGM: false }).some(c => c.label === "Generous teammate die"),
     false
@@ -1138,7 +1139,13 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   changed.flags.spycraft2.effectiveTotal = 19;
   assert.equal(labels(changed).at(-1), "card:Done with this roll");
   // What the GC decides from the result does not: on a secret roll the mark must not show that anything happened.
-  for (const decision of [{ successConfirmed: true }, { criticalFailure: true }, { attackResolution: { hit: true } }]) {
+  for (const decision of [
+    { successConfirmed: true },
+    { criticalFailure: true },
+    { attackResolution: { hit: true } },
+    { errorActivationDeclined: true },
+    { criticalActivation: { jinx: { id: "x" } } }
+  ]) {
     const decided = done({});
     Object.assign(decided.flags.spycraft2, decision);
     assert.equal(labels(decided).at(-1), "card:Not done yet", JSON.stringify(decision));
@@ -1220,6 +1227,39 @@ test("a roll stays open until the GC narrates it: the roller marks it done, the 
   // A result no die can change keeps the roller's Finish, and is not reopened.
   assert.equal(labels(message({ actionDiceAllowed: false, checkMethod: "take10" })).at(-1), "card:Finish");
   assert.deepEqual(labels(message({ ...narrated, checkMethod: "take10" }), gc), []);
+});
+
+test("a boost waiting on the error decision is shown to its roller and the GC, and the GC can let it through", () => {
+  actor = makeActor();
+  const prior = game.user;
+  const requests = { r: { input: { count: 2 }, userId: "player", at: 1 } };
+  try {
+    game.user = { id: "player", isGM: false };
+    const html = new Element("li");
+    renderCheckControls(message({ naturalDie: 1, error: 1, secretBoostRequests: requests }), html);
+    assert.ok(html.content.children.some(n => /Your spend of 2 action dice waits for the GC/.test(n.textContent)));
+    // Someone else's waiting spend is not theirs to see.
+    game.user = { id: "other", isGM: false };
+    const other = new Element("li");
+    renderCheckControls(
+      message({ naturalDie: 1, error: 1, secretBoostRequests: requests }, { isAuthor: false }),
+      other
+    );
+    assert.ok(!(other.content?.children ?? []).some(n => /waits/.test(n.textContent)));
+    // The GC sees the request and can decline the error on an ordinary card as well as a secret one.
+    game.user = { id: "gc", isGM: true };
+    const gcView = new Element("li");
+    const card = message({ naturalDie: 1, error: 1, secretBoostRequests: requests });
+    renderCheckControls(card, gcView);
+    assert.ok(gcView.content.children.some(n => /asked to spend 2 action dice on this roll/.test(n.textContent)));
+    assert.ok(
+      rollPipeline
+        .chatControls({ message: card, check: card.flags.spycraft2, actor, user: game.user })
+        .some(c => c.id === "secretErrorDeclineControl")
+    );
+  } finally {
+    game.user = prior;
+  }
 });
 
 test("a secret roll's roller can spend action dice on it and mark it done, and sees nothing else", async () => {
