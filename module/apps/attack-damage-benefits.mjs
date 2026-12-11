@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { validateRecordedMeleeArmorPiercing } from "../rules/melee-armor-piercing.mjs";
 import { validRecordedMeleeTrick } from "../rules/melee-tricks.mjs";
 import { bullseyeDamageSourceFacts } from "../rules/bullseye.mjs";
@@ -17,7 +18,7 @@ const message = id =>
 export function attackDamageUseRows(system) {
   const rows = system.attackDamageUses ?? [],
     seen = new Set();
-  if (!Array.isArray(rows)) throw Error(loc`Review the attack damage bonus uses.`);
+  if (!Array.isArray(rows)) throw new Refusal(loc`Review the attack damage bonus uses.`);
   for (const r of rows) {
     if (
       r?.version !== 1 ||
@@ -36,7 +37,7 @@ export function attackDamageUseRows(system) {
       !r.sourceEvidence ||
       (r.receiptUuid != null && (typeof r.receiptUuid !== "string" || !r.receiptUuid))
     )
-      throw Error(loc`Review the attack damage bonus uses.`);
+      throw new Refusal(loc`Review the attack damage bonus uses.`);
     seen.add(r.rootAttackUuid);
   }
   return rows;
@@ -57,14 +58,14 @@ function attackRoot(actor, attack, proof) {
     seen.add(current.uuid);
     const c = current.flags?.spycraft2;
     if (c?.actorUuid !== actor.uuid || c.checkKind !== "attack" || stable(damageDeclaration(c)) !== stable(proof))
-      throw Error(loc`The original earned attack bonus changed.`);
+      throw new Refusal(loc`The original earned attack bonus changed.`);
     if (!c.rerollOf) return current.uuid;
     const previous = message(c.rerollOf);
     if (previous?.flags?.spycraft2?.superseded !== current.uuid || previous.flags.spycraft2.weaponUuid !== c.weaponUuid)
-      throw Error(loc`Use the actually adopted original attack replacement chain.`);
+      throw new Refusal(loc`Use the actually adopted original attack replacement chain.`);
     current = previous;
   }
-  throw Error(loc`The original attack chain is missing or cyclic.`);
+  throw new Error(loc`The original attack chain is missing or cyclic.`);
 }
 /** Historical facts authorize bookkeeping, never a new roll or a substitute Item. */
 function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } = {}) {
@@ -95,7 +96,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
     (!validRecordedMeleeTrick(declaredTrick, c?.attackContext) ||
       (trade && declaredTrick.targetUuid !== trade.targetUuid))
   )
-    throw Error(loc`The original zero-bonus melee trick declaration or target changed.`);
+    throw new Refusal(loc`The original zero-bonus melee trick declaration or target changed.`);
   if (
     c?.actorUuid !== actor.uuid ||
     c.checkKind !== "attack" ||
@@ -118,7 +119,9 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
         (p.firearm && c.attackContext.fireMode !== "single") ||
         (c.attackContext.fireMode ?? null) !== p.fireMode))
   )
-    throw Error(loc`Choose a resolved successful logged attack with this exact weapon and its earned damage bonus.`);
+    throw new Refusal(
+      loc`Choose a resolved successful logged attack with this exact weapon and its earned damage bonus.`
+    );
   const named =
     c.attackContext.characterTarget?.source === "gcManual" ? c.attackContext.characterTarget.name : p.manualTargetName;
   if (
@@ -129,7 +132,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
       p.targetConfirmed !== true ||
       named !== p.manualTargetName)
   )
-    throw Error(loc`Review the GC-confirmed target name.`);
+    throw new Refusal(loc`Review the GC-confirmed target name.`);
   if (
     trick &&
     stable({
@@ -139,7 +142,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
     }) !==
       stable({ targetUuid: p.targetUuid, manualTargetName: p.manualTargetName, targetConfirmed: p.targetConfirmed })
   )
-    throw Error(loc`Use the same target for the melee trick and attack damage.`);
+    throw new Refusal(loc`Use the same target for the melee trick and attack damage.`);
   const actualTarget =
     c.attackContext.targetActorUuid ||
     c.attackContext.characterTarget?.actorUuid ||
@@ -148,7 +151,7 @@ function recordedAttackDamageFacts(actor, attack, { targetUuid, impaleDefense } 
     c.finalAttack?.targetUuid ||
     (p.manualTargetName ? "manual:" + named : null);
   if (actualTarget !== p.targetUuid || (targetUuid && targetUuid !== p.targetUuid))
-    throw Error(loc`Use the attack’s target.`);
+    throw new Refusal(loc`Use the attack’s target.`);
   const rootAttackUuid = attackRoot(actor, attack, damageDeclaration(c));
   // Impale's bonus comes from the GC-confirmed Defense, which is recorded with the damage.
   const impale =
@@ -189,10 +192,10 @@ export function attackDamageBenefitSource(actor, attack, item, { targetUuid, his
     c = attack.flags.spycraft2,
     p = attackTradeoffProof(c) ?? c.attackContext.meleeTrick,
     profile = c.attackContext.meleeTrick ?? (p.source === "Bullseye" ? p : null);
-  if (item?.uuid !== c.weaponUuid) throw Error(loc`Choose the attack’s exact weapon.`);
+  if (item?.uuid !== c.weaponUuid) throw new Refusal(loc`Choose the attack’s exact weapon.`);
   const owned = actor.items?.get?.(item.id) ?? values(actor.items).find(i => i.id === item.id);
   if (!owned || owned.uuid !== c.weaponUuid || owned.type !== "weapon" || p.weaponId !== owned.id)
-    throw Error(loc`Use the owned weapon and operating proficiency of the attack.`);
+    throw new Refusal(loc`Use the owned weapon and operating proficiency of the attack.`);
   const training = ownedWeaponTraining(actor, p, {
     checkKind: "attack",
     weaponUuid: c.weaponUuid,
@@ -206,7 +209,7 @@ export function attackDamageBenefitSource(actor, attack, item, { targetUuid, his
         weaponSourceIdentity({ ...owned.system, id: owned.id }, { operatingProficiency: training.operatingProficiency })
       )
     )
-      throw Error(loc`The attack weapon identity or operating proficiency changed.`);
+      throw new Refusal(loc`The attack weapon identity or operating proficiency changed.`);
     if (!historical) {
       const ammo = owned.system.loadedAmmoId
           ? (actor.items?.get?.(owned.system.loadedAmmoId) ??
@@ -217,7 +220,7 @@ export function attackDamageBenefitSource(actor, attack, item, { targetUuid, his
         stable(profile.damageSource) !==
         stable(bullseyeDamageSourceFacts({ ...owned.system, name: owned.name }, ammunition))
       )
-        throw Error(
+        throw new Refusal(
           loc`The attack weapon or ammunition damage profile changed. Use the original shot’s configuration.`
         );
     }
@@ -242,7 +245,7 @@ export const impaleHit = attack => attack?.flags?.spycraft2?.attackContext?.mele
 export function makeAttackDamageProof(actor, item, attackUuid, { targetUuid, impaleDefense } = {}) {
   const attack = message(attackUuid);
   if (impaleHit(attack) && impaleDefense === undefined)
-    throw Error(loc`Enter the target’s Defense against the Impale attack to roll its damage.`);
+    throw new Refusal(loc`Enter the target’s Defense against the Impale attack to roll its damage.`);
   return {
     ...attackDamageBenefitSource(actor, attack, item, { targetUuid, impaleDefense }),
     reservationId: foundry.utils.randomID()
@@ -264,7 +267,7 @@ function validateSource(actor, proof, { historical = false } = {}) {
     }),
     { reservationId, ...facts } = proof;
   if (typeof reservationId !== "string" || !reservationId || stable(expected) !== stable(facts))
-    throw Error(loc`The original logged attack bonus hit, target or damage source changed.`);
+    throw new Refusal(loc`The original logged attack bonus hit, target or damage source changed.`);
   return expected;
 }
 function originalDamage(actor, proof, rerollOf) {
@@ -277,7 +280,7 @@ function originalDamage(actor, proof, rerollOf) {
     c.superseded ||
     stable(c.attackDamageBenefit) !== stable(proof)
   )
-    throw Error(loc`Use the original damage card to replace its attack bonus die.`);
+    throw new Refusal(loc`Use the original damage card to replace its attack bonus die.`);
   const use = attackDamageUseRows(actor.system).find(
       r => r.rootAttackUuid === proof.rootAttackUuid && r.reservationId === proof.reservationId
     ),
@@ -294,14 +297,14 @@ function originalDamage(actor, proof, rerollOf) {
       break;
     current = previous;
   }
-  throw Error(loc`This damage card did not use that attack bonus.`);
+  throw new Refusal(loc`This damage card did not use that attack bonus.`);
 }
 /** A melee-trick sneak die exists only inside the damage of its own recorded hit. */
 export function validateTrickSneakSource(proof, sneakAttack) {
   const rows = (sneakAttack?.sources ?? []).filter(s => s.source === "Between the Ribs");
   if (!rows.length) return;
   if (rows.length !== 1 || rows[0].dice !== 1 || proof?.sneakDice !== 1 || proof.sneakSource !== "Between the Ribs")
-    throw Error(loc`Between the Ribs sneak attack damage requires its exact logged knife hit.`);
+    throw new Refusal(loc`Between the Ribs sneak attack damage requires its exact logged knife hit.`);
 }
 export function validateAttackDamageProof(
   actor,
@@ -310,15 +313,15 @@ export function validateAttackDamageProof(
 ) {
   if (!proof) return;
   if (checkKind !== "damage" || weaponUuid !== proof.weaponUuid)
-    throw Error(loc`The attack bonus must augment its exact weapon’s damage.`);
+    throw new Refusal(loc`The attack bonus must augment its exact weapon’s damage.`);
   if (proof.operatingProficiency && weaponProficiency !== proof.operatingProficiency)
-    throw Error(loc`Use the shot’s original operating proficiency for its damage.`);
+    throw new Refusal(loc`Use the shot’s original operating proficiency for its damage.`);
   if (
     proof.grantedQuality &&
     (!/\bTKD\b/.test(weaponQualities ?? "") ||
       (rerollOf && message(rerollOf)?.flags?.spycraft2?.weaponQualities !== weaponQualities))
   )
-    throw Error(loc`The earned takedown quality must remain on this exact logged damage result.`);
+    throw new Refusal(loc`The earned takedown quality must remain on this exact logged damage result.`);
   if (rerollOf) {
     originalDamage(actor, proof, rerollOf);
     validateSource(actor, proof, { historical: true });
@@ -331,7 +334,7 @@ export function validateAttackDamageProof(
       r => r.rootAttackUuid === proof.rootAttackUuid && r.reservationId === proof.reservationId && !r.receiptUuid
     )
   )
-    throw Error(loc`Reserve this damage bonus through the original hit.`);
+    throw new Refusal(loc`Reserve this damage bonus through the original hit.`);
 }
 export const withAttackDamageBenefit = reservedDamageUse({
   field: "system.attackDamageUses",
@@ -348,8 +351,9 @@ export const withAttackDamageBenefit = reservedDamageUse({
 });
 export async function reviewAttackDamageBenefit(actor, { reservationId, confirmed = false } = {}) {
   if (!game.user.isGM || !actor.isOwner || confirmed !== true)
-    throw Error(loc`The GC must confirm the interrupted attack damage bonus was reviewed.`);
-  if (active.has(actor.uuid + ":" + reservationId)) throw Error(loc`This client is still executing that damage roll.`);
+    throw new Refusal(loc`The GC must confirm the interrupted attack damage bonus was reviewed.`);
+  if (active.has(actor.uuid + ":" + reservationId))
+    throw new Refusal(loc`This client is still executing that damage roll.`);
   return queueRuleState(actor, async () => {
     const rows = attackDamageUseRows(actor.system),
       use = rows.find(r => r.reservationId === reservationId && !r.receiptUuid);
@@ -360,14 +364,14 @@ export async function reviewAttackDamageBenefit(actor, { reservationId, confirme
         m.flags.spycraft2.checkKind === "damage" &&
         m.flags.spycraft2.attackDamageBenefit?.reservationId === reservationId
     );
-    if (posted.length > 1) throw Error(loc`Multiple damage cards require manual GC review.`);
+    if (posted.length > 1) throw new Refusal(loc`Multiple damage cards require manual GC review.`);
     const receipt = posted[0];
     if (receipt) validateRecordedMeleeArmorPiercing(receipt.flags.spycraft2);
     if (
       receipt?.flags.spycraft2.attackDamageBenefit.grantedQuality &&
       !/\bTKD\b/.test(receipt.flags.spycraft2.weaponQualities ?? "")
     )
-      throw Error(loc`The posted damage lost its earned takedown quality.`);
+      throw new Refusal(loc`The posted damage lost its earned takedown quality.`);
     if (receipt) {
       const { reservationId: nonce, ...facts } = receipt.flags.spycraft2.attackDamageBenefit,
         expected = recordedAttackDamageFacts(actor, message(use.attackUuid), {
@@ -375,14 +379,14 @@ export async function reviewAttackDamageBenefit(actor, { reservationId, confirme
           impaleDefense: facts.impale?.defense
         });
       if (nonce !== use.reservationId || stable(expected) !== stable(facts))
-        throw Error(loc`The posted damage bonus or original logged hit changed.`);
+        throw new Refusal(loc`The posted damage bonus or original logged hit changed.`);
     }
     if (
       receipt &&
       (receipt.flags.spycraft2.attackDamageBenefit.rootAttackUuid !== use.rootAttackUuid ||
         receipt.flags.spycraft2.attackDamageBenefit.sourceEvidence !== use.sourceEvidence)
     )
-      throw Error(loc`The posted damage does not match its interrupted logged attack bonus hit.`);
+      throw new Refusal(loc`The posted damage does not match its interrupted logged attack bonus hit.`);
     await actor.update({
       "system.attackDamageUses": receipt
         ? rows.map(r => (r.reservationId === reservationId ? { ...r, receiptUuid: receipt.uuid } : r))

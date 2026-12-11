@@ -1,5 +1,5 @@
 import { fieldsMarkup, optionsMarkup, raw } from "./dialog-kit.mjs";
-import { refuseOrThrow } from "../error-notices.mjs";
+import { refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { stanceMovementSummary, stanceMovementSystem } from "./stance-movement.mjs";
 import { combatMovementPlan, combatMovementRules } from "../rules/combat-movement.mjs";
 import { loc } from "../i18n.mjs";
@@ -134,9 +134,9 @@ export async function checkCombatMovement(actor, input = {}) {
       })
     });
   if (!input) return null;
-  if (!actor.isOwner) throw new Error(loc`You must own the character.`);
+  if (!actor.isOwner) throw new Refusal(loc`You must own the character.`);
   if (wireFu !== (campaignFallingDamageDivisor(actor, currentCampaignRules().effects) === 2))
-    throw Error(loc`The Wire Fu campaign quality changed. Review the movement route again.`);
+    throw new Refusal(loc`The Wire Fu campaign quality changed. Review the movement route again.`);
   let plan;
   try {
     plan = planFrom(input);

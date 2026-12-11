@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { withUndo } from "./undo.mjs";
@@ -6,15 +7,15 @@ import { COUNTER_PERIODS, manualUsePeriods, validateCounterDefinition } from "..
 import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 const requireGC = actor => {
-  if (!game.user?.isGM || !actor?.isOwner) throw Error(loc`Only an owning GC can configure ability counters.`);
+  if (!game.user?.isGM || !actor?.isOwner) throw new Refusal(loc`Only an owning GC can configure ability counters.`);
 };
 
 export async function configureAbilityCounter(actor, id = "", options = {}) {
   requireGC(actor);
   if (id && !/^[A-Za-z0-9_-]+$/.test(id))
-    throw Error(loc`This imported counter has an invalid identifier. Correct its definition before use.`);
+    throw new Refusal(loc`This imported counter has an invalid identifier. Correct its definition before use.`);
   const existing = actor.system.manualUseDefinitions?.find(row => row.id === id);
-  if (id && !existing) throw Error(loc`This counter definition no longer exists.`);
+  if (id && !existing) throw new Refusal(loc`This counter definition no longer exists.`);
   let input = options;
   if (!Object.hasOwn(input, "name")) {
     const row = existing ?? { limit: 1, cost: 0, period: "session" };
@@ -68,7 +69,7 @@ export async function configureAbilityCounter(actor, id = "", options = {}) {
   return queueResources([actor], async () => {
     requireGC(actor);
     if (JSON.stringify(actor.system.manualUseDefinitions?.find(row => row.id === id)) !== JSON.stringify(existing))
-      throw Error(loc`This counter changed while it was being edited.`);
+      throw new Refusal(loc`This counter changed while it was being edited.`);
     const definitions = [
       ...(actor.system.manualUseDefinitions ?? []).filter(row => row.id !== definition.id),
       definition
@@ -82,7 +83,7 @@ export async function configureAbilityCounter(actor, id = "", options = {}) {
           row.itemId === definition.itemId
       )
     )
-      throw Error(loc`This benefit already has a counter. Edit its existing definition.`);
+      throw new Refusal(loc`This benefit already has a counter. Edit its existing definition.`);
     const patch = { "system.manualUseDefinitions": definitions };
     // Changing a reset policy carries already-spent uses forward; editing a definition is never a refill.
     if (existing && existing.period !== definition.period) {
@@ -91,12 +92,13 @@ export async function configureAbilityCounter(actor, id = "", options = {}) {
         ...manualUsePeriods({ ...actor.system, manualUseDefinitions: definitions })
       };
       const period = definition.period === "custom" ? `custom:${definition.id}` : definition.period;
-      if (period === "day" && !periods.day) throw Error(loc`Set a campaign date before choosing daily replenishment.`);
+      if (period === "day" && !periods.day)
+        throw new Refusal(loc`Set a campaign date before choosing daily replenishment.`);
       const prefix = `customUse_${id}`;
       for (const [key, record] of Object.entries(actor.system.resourceUses ?? {}))
         if (key === prefix || key.startsWith(`${prefix}__scope_`)) {
           if (!record || !Number.isSafeInteger(record.used) || record.used < 0)
-            throw Error(loc`Correct this counter's saved history before changing its period.`);
+            throw new Refusal(loc`Correct this counter's saved history before changing its period.`);
           patch[`system.resourceUses.${key}`] = { ...record, epoch: String(periods[period] ?? "initial") };
         }
     }
@@ -108,11 +110,11 @@ export async function configureAbilityCounter(actor, id = "", options = {}) {
 export async function resetCustomAbilityPeriod(actor, id, options = {}) {
   requireGC(actor);
   if (!/^[A-Za-z0-9_-]+$/.test(id))
-    throw Error(loc`This imported counter has an invalid identifier. Correct its definition before use.`);
+    throw new Refusal(loc`This imported counter has an invalid identifier. Correct its definition before use.`);
   const definition = actor.system.manualUseDefinitions?.find(row => row.id === id);
   const previousEpoch = actor.system.manualUsePeriods?.[id] ?? "initial";
   if (definition?.period !== "custom")
-    throw Error(loc`Only a custom-period counter can be reset here. Other periods follow their own boundaries.`);
+    throw new Refusal(loc`Only a custom-period counter can be reset here. Other periods follow their own boundaries.`);
   let input = options;
   if (!input.reason) {
     input = await systemDialog.input({
@@ -122,13 +124,13 @@ export async function resetCustomAbilityPeriod(actor, id, options = {}) {
     });
     if (!input) return null;
   }
-  if (!String(input.reason ?? "").trim()) throw Error(loc`Record the reason this custom period ended.`);
+  if (!String(input.reason ?? "").trim()) throw new Refusal(loc`Record the reason this custom period ended.`);
   return queueResources([actor], async () => {
     requireGC(actor);
     if ((actor.system.manualUsePeriods?.[id] ?? "initial") !== previousEpoch)
-      throw Error(loc`This custom period already changed. Review it before starting another.`);
+      throw new Refusal(loc`This custom period already changed. Review it before starting another.`);
     if (JSON.stringify(actor.system.manualUseDefinitions?.find(row => row.id === id)) !== JSON.stringify(definition))
-      throw Error(loc`The counter definition changed before the reset.`);
+      throw new Refusal(loc`The counter definition changed before the reset.`);
     return withUndo([actor], loc`New custom period for ${definition.name}: ${String(input.reason).trim()}`, () =>
       actor.update({ [`system.manualUsePeriods.${id}`]: foundry.utils.randomID() })
     );

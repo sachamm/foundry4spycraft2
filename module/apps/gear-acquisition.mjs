@@ -6,7 +6,7 @@ export {
   reviewFavoredGearSession,
   recordFavoredGearLevelChoices
 } from "./favored-gear-session.mjs";
-import { refuse, refuseStep } from "../error-notices.mjs";
+import { refuse, refuseStep, Refusal } from "../error-notices.mjs";
 import { requestBenefitContext } from "../rules/requests.mjs";
 import { gearCheckPlan } from "../rules/gear-checks.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -423,7 +423,7 @@ export async function rollGearAcquisition(actor, options = {}) {
       f => typeof f.bonusPoolId !== "string" || !owned(f.actor) || !Number.isSafeInteger(f.count) || f.count < 1
     )
   )
-    throw new Error(
+    throw new Refusal(
       loc`Choose owned funders and positive whole-number contributions. Ask the GC to resolve other players’ contributions.`
     );
   const byActor = new Map();
@@ -431,7 +431,7 @@ export async function rollGearAcquisition(actor, options = {}) {
     const sources = byActor.get(row.actor.uuid) ?? new Map(),
       prior = sources.get(row.bonusPoolId);
     const count = (prior?.count ?? 0) + row.count;
-    if (!Number.isSafeInteger(count)) throw new Error(loc`The Request contribution is unsafe.`);
+    if (!Number.isSafeInteger(count)) throw new Refusal(loc`The Request contribution is unsafe.`);
     sources.set(row.bonusPoolId, { ...row, count });
     byActor.set(row.actor.uuid, sources);
   }
@@ -441,9 +441,9 @@ export async function rollGearAcquisition(actor, options = {}) {
     })),
     funding = groups.flatMap(g => g.sources);
   if (funding.some(f => f.actor.uuid !== actor.uuid) && !input.teammatesConfirmed)
-    throw new Error(loc`Other Request funders must be teammates.`);
+    throw new Refusal(loc`Other Request funders must be teammates.`);
   if (funding.reduce((n, f) => n + f.count, 0) !== requestedCost)
-    throw new Error(
+    throw new Refusal(
       loc`Request contributions must total the base cost after waivers plus Shaken surcharge. A Common Item check has no Request action-die cost.`
     );
   return crossQueued(
@@ -452,14 +452,14 @@ export async function rollGearAcquisition(actor, options = {}) {
     async () => {
       requireSettledReserve(actor);
       if (JSON.stringify(shakenRules(actor.actionDiceFundingSystem)) !== expectedShaken)
-        throw new Error(loc`The requester’s Shaken condition changed. Confirm the Request and its cost again.`);
+        throw new Refusal(loc`The requester’s Shaken condition changed. Confirm the Request and its cost again.`);
       for (const f of funding) {
         const source = actionDiceFundingContext(f.actor.actionDiceFundingSystem, {
           bonusPoolId: f.bonusPoolId,
           periods: f.actor.usagePeriods
         });
         if (source.blocked) throw new Error(source.reason);
-        if (source.balance < f.count) throw new Error(loc`A funder no longer has enough action dice.`);
+        if (source.balance < f.count) throw new Refusal(loc`A funder no longer has enough action dice.`);
         const payer = actionDicePaymentPlan(f.actor.actionDiceFundingSystem, {
           count: f.count,
           bonusPoolId: f.bonusPoolId,
@@ -477,7 +477,7 @@ export async function rollGearAcquisition(actor, options = {}) {
         before = structuredClone(currentReserves(actor.system) ?? plan.record),
         id = foundry.utils.randomID();
       if (plan.cost !== requestedCost)
-        throw new Error(loc`The Request cost changed before payment. Review its funding again.`);
+        throw new Refusal(loc`The Request cost changed before payment. Review its funding again.`);
       const abilityId = plan.abilityId ?? plan.requestAbility,
         beforeUse = abilityId ? structuredClone(actor.system.resourceUses?.[abilityId]) : null;
       const immediateDelivery = plan.automatic && plan.delivery.formula === "0";
@@ -565,7 +565,7 @@ export async function rollGearAcquisition(actor, options = {}) {
               JSON.stringify(plan.requestBenefit) ||
               !reserveReservationMatches(actor, reservation))
           )
-            throw new Error(loc`The Request benefit source, period or reserved use changed before posting.`);
+            throw new Refusal(loc`The Request benefit source, period or reserved use changed before posting.`);
         };
         const post = async () => {
           try {
@@ -629,7 +629,7 @@ export async function rollGearAcquisition(actor, options = {}) {
                                 (!reserveReservationMatches(actor, reservation) ||
                                   String(actor.usagePeriods.session ?? "initial") !== plan.abilityRecord.epoch)))
                           )
-                            throw new Error(
+                            throw new Refusal(
                               loc`The home Gear check bonus, allowance or its feat sources changed before posting.`
                             );
                         }
@@ -684,7 +684,7 @@ export async function rollGearAcquisition(actor, options = {}) {
               : await group.actor.payActionDiceLocked(group.sources[0].count, perform, {
                   bonusPoolId: group.sources[0].bonusPoolId
                 });
-          if (!started) throw new Error(loc`Request funding changed before payment.`);
+          if (!started) throw new Refusal(loc`Request funding changed before payment.`);
           return result;
         };
         message = await pay(0);
@@ -756,13 +756,13 @@ function validateAcquisitionReceipt(actor, message, record, receipt) {
     !check.resolved ||
     check.superseded
   )
-    throw new Error(loc`The acquisition result changed or has an invalid card. Ask the GC to review it.`);
+    throw new Refusal(loc`The acquisition result changed or has an invalid card. Ask the GC to review it.`);
   if (receipt.finalTotal !== check.effectiveTotal)
-    throw new Error(loc`The final acquisition result changed. Ask the GC to review it.`);
+    throw new Refusal(loc`The final acquisition result changed. Ask the GC to review it.`);
 }
 function deliveryBounds(spec) {
   const match = spec.formula.match(/^(\d+)d(\d+)$/);
-  if (!match) throw Error(loc`Review the delivery dice formula.`);
+  if (!match) throw new Refusal(loc`Review the delivery dice formula.`);
   return { minimum: Number(match[1]), maximum: Number(match[1]) * Number(match[2]) };
 }
 function validateDeliveryAttachment(message, receipt, spec) {
@@ -771,9 +771,9 @@ function validateDeliveryAttachment(message, receipt, spec) {
     !Array.isArray(receipt.baseRolls) ||
     !same(rollSummaries(message).slice(0, receipt.baseRolls.length), receipt.baseRolls)
   )
-    throw Error(loc`The acquisition's original dice changed. The GC must review the delivery evidence.`);
+    throw new Refusal(loc`The acquisition's original dice changed. The GC must review the delivery evidence.`);
   if (!spec) {
-    if (evidence !== null) throw Error(loc`This acquisition must not have delivery dice.`);
+    if (evidence !== null) throw new Refusal(loc`This acquisition must not have delivery dice.`);
     return;
   }
   const bounds = deliveryBounds(spec),
@@ -795,14 +795,14 @@ function validateDeliveryAttachment(message, receipt, spec) {
         !evidence.reviewerId)) ||
     receipt.next.delivery.total !== Math.ceil(evidence.rawTotal * (receipt.before.deliveryMultiplier ?? 1))
   )
-    throw Error(loc`The delivery dice or reviewed result do not match the delivery time.`);
+    throw new Refusal(loc`The delivery dice or reviewed result do not match the delivery time.`);
 }
 function validateSettlement(actor, message, record, attempt, receipt) {
   validateAcquisitionReceipt(actor, message, record, receipt);
   const check = message.flags.spycraft2,
     id = check.gearAttempt.id;
   if (receipt.version === 2 && receipt.stage !== "complete")
-    throw Error(loc`Complete the interrupted delivery before claiming this acquisition.`);
+    throw new Refusal(loc`Complete the interrupted delivery before claiming this acquisition.`);
   const result = acquisitionOutcome(receipt.before, receipt.finalTotal),
     next = receipt.next;
   if (
@@ -816,7 +816,7 @@ function validateSettlement(actor, message, record, attempt, receipt) {
     check.gearAttempt.success !== result.success ||
     !same(check.gearAttempt.delivery, next.delivery)
   )
-    throw new Error(loc`The acquisition settlement needs GC review.`);
+    throw new Refusal(loc`The acquisition settlement needs GC review.`);
   const spec = result.success && receipt.before.kind === "request" ? DELIVERY[receipt.before.location] : null;
   if (
     spec
@@ -826,22 +826,22 @@ function validateSettlement(actor, message, record, attempt, receipt) {
         next.delivery.total < 1
       : next.delivery !== null
   )
-    throw new Error(loc`The delivery needs GC review.`);
+    throw new Refusal(loc`The delivery needs GC review.`);
   if (receipt.version === 2) validateDeliveryAttachment(message, receipt, spec);
   if (attempt.settlementId === receipt.id) {
     if (!same({ ...attempt, claimedItemId: next.claimedItemId }, next))
-      throw new Error(loc`The actor acquisition outcome changed after settlement.`);
+      throw new Refusal(loc`The actor acquisition outcome changed after settlement.`);
     return true;
   }
   if (!same(attempt, receipt.before))
-    throw new Error(loc`The acquisition record changed before settlement. Preserve it for GC review.`);
+    throw new Refusal(loc`The acquisition record changed before settlement. Preserve it for GC review.`);
   return false;
 }
 async function completeDelivery(actor, message, record, attempt, receipt, { fresh, options }) {
   validateAcquisitionReceipt(actor, message, record, receipt);
   const result = acquisitionOutcome(receipt.before, receipt.finalTotal);
   if (!same(attempt, receipt.before))
-    throw Error(loc`The acquisition record changed before settlement. Preserve it for GC review.`);
+    throw new Refusal(loc`The acquisition record changed before settlement. Preserve it for GC review.`);
   if (
     receipt.version !== 2 ||
     receipt.stage !== "rolling" ||
@@ -849,7 +849,7 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
     message.flags.spycraft2.successConfirmed !== result.success ||
     message.flags.spycraft2.gearAttempt.success !== result.success
   )
-    throw Error(loc`The interrupted acquisition no longer matches its frozen result. Ask the GC to review it.`);
+    throw new Refusal(loc`The interrupted acquisition no longer matches its frozen result. Ask the GC to review it.`);
   const spec = result.success && attempt.kind === "request" ? DELIVERY[attempt.location] : null,
     key = deliveryKey(actor, message, receipt);
   let pending = pendingDeliveries.get(key);
@@ -861,11 +861,11 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
       !options.note.trim() ||
       options.note.length > 500
     )
-      throw Error(loc`Only the GC records the delivery result, with a review note.`);
+      throw new Refusal(loc`Only the GC records the delivery result, with a review note.`);
     const value = Number(options.deliveryTotal),
       bounds = deliveryBounds(spec);
     if (!Number.isSafeInteger(value) || value < bounds.minimum || value > bounds.maximum)
-      throw Error(loc`Record a delivery total from ${bounds.minimum} to ${bounds.maximum}.`);
+      throw new Refusal(loc`Record a delivery total from ${bounds.minimum} to ${bounds.maximum}.`);
     pending = {
       roll: await new Roll(String(value)).evaluate(),
       origin: "reviewed",
@@ -875,7 +875,8 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
     pendingDeliveries.set(key, pending);
   } else if (spec && !pending) {
     if (!fresh) {
-      if (!game.user?.isGM) throw Error(loc`The interrupted delivery roll needs GC review; do not roll it again.`);
+      if (!game.user?.isGM)
+        throw new Refusal(loc`The interrupted delivery roll needs GC review; do not roll it again.`);
       const bounds = deliveryBounds(spec);
       const input = await systemDialog.input({
         window: { title: loc`Review interrupted delivery` },
@@ -902,7 +903,7 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
   validateAcquisitionReceipt(actor, message, record, receipt);
   const latest = currentReserves(actor.system);
   if (!latest || latest.epoch !== receipt.epoch || !same(latest.attempts?.[receipt.attemptId], receipt.before))
-    throw Error(loc`The acquisition record changed before settlement. Preserve it for GC review.`);
+    throw new Refusal(loc`The acquisition record changed before settlement. Preserve it for GC review.`);
   if (spec) {
     const bounds = deliveryBounds(spec),
       value = pending.roll.total,
@@ -915,7 +916,7 @@ async function completeDelivery(actor, message, record, attempt, receipt, { fres
       multiplier <= 0 ||
       pending.roll.formula !== (pending.origin === "rolled" ? spec.formula : String(value))
     )
-      throw Error(loc`Review the delivery dice and positive time multiplier before completing this acquisition.`);
+      throw new Refusal(loc`Review the delivery dice and positive time multiplier before completing this acquisition.`);
   }
   const delivery = spec
     ? {
@@ -967,21 +968,23 @@ export function finishGearAcquisition(actor, message, options = {}) {
     async () => {
       requireSettledReserve(actor);
       if (!owned(actor) || message.flags?.spycraft2?.actorUuid !== actor.uuid)
-        throw new Error(loc`The acquisition ownership changed.`);
+        throw new Refusal(loc`The acquisition ownership changed.`);
       if (actor.system.companionOf?.feat === "Personal Lieutenant")
-        throw new Error(
+        throw new Refusal(
           loc`Personal Lieutenant: the GC must review this old delivery and supply equipment through the owner.`
         );
-      if (message.blind && !game.user?.isGM) throw new Error(loc`The GC resolves secret acquisitions.`);
+      if (message.blind && !game.user?.isGM) throw new Refusal(loc`The GC resolves secret acquisitions.`);
       const check = message.flags.spycraft2,
         record = currentReserves(actor.system),
         id = check.gearAttempt?.id,
         attempt = record?.attempts?.[id];
       if (attempt?.automaticSource && !same(attempt.automaticSource, check.requestBenefit))
-        throw Error(loc`The automatic Request's saved source differs from its card. Review the original acquisition.`);
+        throw new Refusal(
+          loc`The automatic Request's saved source differs from its card. Review the original acquisition.`
+        );
       if (!attempt || attempt.epoch !== record.epoch || check.gearAttempt.epoch !== record.epoch)
-        throw new Error(loc`This acquisition belongs to an earlier mission or has no reserve transaction.`);
-      if (check.superseded) throw new Error(loc`Resolve the replacement acquisition check instead.`);
+        throw new Refusal(loc`This acquisition belongs to an earlier mission or has no reserve transaction.`);
+      if (check.superseded) throw new Refusal(loc`Resolve the replacement acquisition check instead.`);
       let receipt = check.gearAttempt.settlement,
         fresh = false;
       if (!receipt) {
@@ -1080,7 +1083,7 @@ export async function claimGearAcquisition(actor, options = {}) {
   }
   const initial = currentReserves(actor.system)?.attempts?.[input.attemptId];
   if (!initial || initial.epoch !== missionEpoch(actor.system))
-    throw new Error(loc`Choose an acquisition from this mission.`);
+    throw new Refusal(loc`Choose an acquisition from this mission.`);
   if (!input.itemData) {
     const packs = ["spycraft2.weapons", "spycraft2.armor", "spycraft2.kits"]
       .map(id => game.packs.get(id))
@@ -1105,7 +1108,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       input.itemData = doc.toObject();
       delete input.itemData._id;
     } else if (matches.length)
-      throw new Error(
+      throw new Refusal(
         loc`The named catalog item does not match the requested category, Caliber or Common Item status.`
       );
     else {
@@ -1123,7 +1126,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       });
       if (!spec) return null;
       if (!Number.isFinite(Number(spec.weight)) || Number(spec.weight) < 0 || !spec.description?.trim())
-        throw new Error(loc`Enter valid quantity, weight and specifications.`);
+        throw new Refusal(loc`Enter valid quantity, weight and specifications.`);
       input.itemData = {
         name: initial.name,
         type: "gear",
@@ -1146,20 +1149,20 @@ export async function claimGearAcquisition(actor, options = {}) {
     const record = currentReserves(actor.system),
       attempt = record?.attempts?.[input.attemptId];
     if (!attempt?.success || attempt.epoch !== record.epoch || attempt.claimedItemId)
-      throw new Error(loc`This acquisition did not succeed or was already claimed.`);
+      throw new Refusal(loc`This acquisition did not succeed or was already claimed.`);
     if (attempt.kind === "request" && !input.delivered)
-      throw new Error(loc`Confirm the Request delivery has arrived before claiming.`);
+      throw new Refusal(loc`Confirm the Request delivery has arrived before claiming.`);
     const data = structuredClone(input.itemData);
     if (attempt.politicalPowerRating != null && Number(data.system?.powerRating) !== attempt.politicalPowerRating)
-      throw Error(loc`Claim the original Political Resource with its Power Rating 6.`);
+      throw new Refusal(loc`Claim the original Political Resource with its Power Rating 6.`);
     delete data._id;
     if (
       !["weapon", "armor", "gear"].includes(data.type) ||
       data.name?.trim().toLowerCase() !== attempt.name.toLowerCase()
     )
-      throw new Error(loc`Claim the exact item requested before the roll.`);
+      throw new Refusal(loc`Claim the exact item requested before the roll.`);
     if (attempt.kind === "common" && (!data.system?.common || data.system.caliber > 0))
-      throw new Error(loc`A Gear check can only acquire a Common Item.`);
+      throw new Refusal(loc`A Gear check can only acquire a Common Item.`);
     if (data.type === "gear" && data.system?.kitGrade) {
       if (
         !Number.isSafeInteger(data.system.kitGrade) ||
@@ -1167,13 +1170,13 @@ export async function claimGearAcquisition(actor, options = {}) {
         data.system.kitGrade > 3 ||
         data.system.caliber < data.system.kitGrade
       )
-        throw new Error(loc`The kit’s Caliber must support its valid grade.`);
+        throw new Refusal(loc`The kit’s Caliber must support its valid grade.`);
       if (attempt.kind === "request") data.system.gearCategory = attempt.category;
       if (data.system.kitNonPortable) {
         data.system.kitLocation = String(input.kitLocation ?? data.system.kitLocation ?? "").trim();
         data.system.carried = false;
         if (!data.system.kitLocation)
-          throw new Error(loc`Choose the non-portable kit’s fixed location before introducing it.`);
+          throw new Refusal(loc`Choose the non-portable kit’s fixed location before introducing it.`);
       }
     }
     if (
@@ -1181,7 +1184,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       (equipmentCategory(data) !== attempt.category ||
         data.system?.caliber !== (attempt.itemCaliber ?? attempt.caliber))
     )
-      throw new Error(loc`The claimed item must match the requested equipment category and Caliber.`);
+      throw new Refusal(loc`The claimed item must match the requested equipment category and Caliber.`);
     const bundle = Number(data.system.bundleSize ?? 1),
       quantity = Number(data.system.quantity ?? bundle);
     if (
@@ -1190,7 +1193,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       quantity !== bundle ||
       (data.system.pickCount != null && data.system.pickCount !== 1)
     )
-      throw new Error(
+      throw new Refusal(
         loc`One acquisition grants one source-listed bundle; its quantity and pick count cannot be increased after the check.`
       );
     const featBonus =
@@ -1212,7 +1215,7 @@ export async function claimGearAcquisition(actor, options = {}) {
       i => i.system.reserveAcquisition?.epoch === record.epoch && i.system.reserveAcquisition?.attemptId === attempt.id
     );
     if (existing.length > 1)
-      throw new Error(
+      throw new Refusal(
         loc`Multiple items reference this acquisition. The GC must review them before introducing anything else.`
       );
     let docs = existing;

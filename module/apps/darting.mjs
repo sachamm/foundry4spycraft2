@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { completeCharacterTarget } from "./character-target.mjs";
 import { dartingDeclarationPlan, dartingFinalAttackPlan, FINAL_ATTACK_TRADEOFFS } from "../rules/darting.mjs";
 import { dartingStyleState } from "../rules/darting-state.mjs";
@@ -74,7 +75,7 @@ export async function declareDarting(actor, options = {}) {
   }
   return queueResources([actor], async () => {
     if (!actor.isOwner || snapshot(actor) !== before)
-      throw new Error(loc`Ownership, declaration or Initiative Count changed. Open the declaration again.`);
+      throw new Refusal(loc`Ownership, declaration or Initiative Count changed. Open the declaration again.`);
     const combat = expertiseCombatContext(actor),
       extraAttacks =
         typeof input.extraAttacks === "string" && input.extraAttacks.trim()
@@ -86,9 +87,9 @@ export async function declareDarting(actor, options = {}) {
         actor.flags?.spycraft2?.dartingDeclarations === undefined ? {} : actor.flags.spycraft2.dartingDeclarations,
       reviews = actor.flags?.spycraft2?.dartingReviews === undefined ? {} : actor.flags.spycraft2.dartingReviews;
     if (!map(history) || !map(reviews))
-      throw new Error(loc`The GC must review the saved Darting Weapon declaration history.`);
+      throw new Refusal(loc`The GC must review the saved Darting Weapon declaration history.`);
     if (Object.hasOwn(history, key) || Object.values(reviews).some(r => r?.blockedRounds?.includes(key)))
-      throw new Error(loc`A Darting Weapon declaration has already been logged for this combat round.`);
+      throw new Refusal(loc`A Darting Weapon declaration has already been logged for this combat round.`);
     const record = { ...plan, id: foundry.utils.randomID() },
       patch = {
         "system.dartingStyle": record,
@@ -136,7 +137,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
     if (!input) return null;
   }
   if (snapshot(actor) !== before)
-    throw new Error(loc`The declaration or Initiative Count changed. Review the final attack again.`);
+    throw new Refusal(loc`The declaration or Initiative Count changed. Review the final attack again.`);
   const attackOptions = await completeCharacterTarget(
     actor,
     actor.items.get(input.weaponId)?.system,
@@ -147,7 +148,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
     weapon = actor.items.get(plan.weaponId),
     preview = actor.weaponAttack(weapon, attackOptions);
   if (preview.ranged && !Number.isFinite(attackOptions.distanceFeet))
-    throw new Error(loc`Enter the target distance for the final hurled attack.`);
+    throw new Refusal(loc`Enter the target distance for the final hurled attack.`);
   if (preview.blocked) throw new Error(preview.reason || loc`This final attack is blocked.`);
   const signature = JSON.stringify(preview),
     receipt = {
@@ -161,7 +162,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
     receipt: status => ({ ...receipt, sequence: status.used + 1 }),
     check: () => {
       if (!actor.isOwner || snapshot(actor) !== before)
-        throw new Error(loc`The Darting Weapon declaration or ownership changed.`);
+        throw new Refusal(loc`The Darting Weapon declaration or ownership changed.`);
     },
     changed: () => {
       const fresh = dartingFinalAttackPlan(actor.system, expertiseCombatContext(actor), actor.items, input),
@@ -179,7 +180,7 @@ export async function takeDartingFinalAttack(actor, options = {}) {
 }
 export async function reviewDarting(actor, options = {}) {
   if (!game.user.isGM || !actor.isOwner)
-    throw new Error(loc`Only an owning GC can review the Darting Weapon tradeoff.`);
+    throw new Refusal(loc`Only an owning GC can review the Darting Weapon tradeoff.`);
   const capture = () =>
       JSON.stringify({
         source: snapshot(actor),
@@ -198,9 +199,9 @@ export async function reviewDarting(actor, options = {}) {
   }
   return queueResources([actor], async () => {
     if (!game.user.isGM || !actor.isOwner || capture() !== before)
-      throw new Error(loc`The Darting Weapon review source or ownership changed.`);
+      throw new Refusal(loc`The Darting Weapon review source or ownership changed.`);
     if (typeof input.resolution !== "string" || !input.resolution.trim() || input.resolution.length > 500)
-      throw new Error(loc`Confirm the GC resolution.`);
+      throw new Refusal(loc`Confirm the GC resolution.`);
     const old = structuredClone(actor.system.dartingStyle ?? null),
       c = expertiseCombatContext(actor),
       history = actor.flags?.spycraft2?.dartingDeclarations,

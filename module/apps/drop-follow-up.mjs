@@ -1,4 +1,5 @@
 /** The Cleave Basics and Snap Shot controls on the Main tab (see module/rules/drop-follow-up.mjs). */
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { finalAttackOptions, finalWeaponReady, limitedFinalAttack } from "./final-attack.mjs";
 export { reviewTriggeredAttacks } from "./final-attack.mjs";
@@ -81,7 +82,7 @@ export async function takeDropFollowUp(actor, key, options = {}) {
       message.isContentVisible === false ||
       (message.blind && !game.user.isGM)
     )
-      throw new Error(loc`Choose your visible logged hit from this combat.`);
+      throw new Refusal(loc`Choose your visible logged hit from this combat.`);
     const plan = dropFollowUpPlan(actor.system, now, message.flags?.spycraft2, {
       ...input,
       key,
@@ -92,14 +93,14 @@ export async function takeDropFollowUp(actor, key, options = {}) {
       triggerUsed(message.uuid, posted()) ||
       triggerClaimUsed(actor.flags?.spycraft2?.triggeredAttacks, key, message.uuid, reservationId, actor.uuid)
     )
-      throw new Error(loc`That hit already earned its extra attack.`);
+      throw new Refusal(loc`That hit already earned its extra attack.`);
     return { message, plan };
   };
   if (JSON.stringify(expertiseCombatContext(actor)) !== clock)
-    throw new Error(loc`The Initiative Count changed. Review the attack again.`);
+    throw new Refusal(loc`The Initiative Count changed. Review the attack again.`);
   const original = event(),
     item = actor.items.find(i => i.uuid === original.plan.weaponUuid);
-  if (!finalWeaponReady(item)) throw new Error(loc`${d.name} uses the same weapon, which must still be readied.`);
+  if (!finalWeaponReady(item)) throw new Refusal(loc`${d.name} uses the same weapon, which must still be readied.`);
   const preview = actor.weaponAttack(item, opts);
   if (preview.blocked || preview.ranged !== d.ranged || (preview.ranged && !Number.isFinite(opts.distanceFeet)))
     throw new Error(preview.reason || loc`Enter the measured distance for the ranged attack.`);
@@ -119,7 +120,7 @@ export async function takeDropFollowUp(actor, key, options = {}) {
     receipt,
     check() {
       if (!actor.isOwner || JSON.stringify(expertiseCombatContext(actor)) !== clock)
-        throw new Error(loc`The Initiative Count or ownership changed.`);
+        throw new Refusal(loc`The Initiative Count or ownership changed.`);
     },
     changed() {
       const fresh = event(),

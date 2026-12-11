@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { standardAttackContextInput } from "./standard-attack-context.mjs";
 import { loc } from "../i18n.mjs";
@@ -19,7 +20,7 @@ export function finalAttackOptions(input) {
     "additionalCost"
   ])
     if (input[key])
-      throw new Error(
+      throw new Refusal(
         loc`This resolves one final Standard Attack. Combined class declarations use their own controls and the GC's count check; nothing else can be combined.`
       );
   return { ...standardAttackContextInput(input), attackAction: "standard", freeFinalAttack: true };
@@ -28,7 +29,7 @@ export const finalWeaponReady = w =>
   w?.type === "weapon" && w.system.equipped === true && w.system.carried !== false && !w.system.reserve;
 
 export async function reviewTriggeredAttacks(actor, input = {}) {
-  if (!actor?.isOwner || !game.user?.isGM) throw new Error(loc`The owning GC reviews extra-attack claims.`);
+  if (!actor?.isOwner || !game.user?.isGM) throw new Refusal(loc`The owning GC reviews extra-attack claims.`);
   const records = actor.flags?.spycraft2?.triggeredAttacks ?? {};
   if (!Object.keys(records).length) return null;
   if (!Object.hasOwn(input, "key")) {
@@ -75,23 +76,23 @@ export async function reviewTriggeredAttacks(actor, input = {}) {
     });
     if (!input) return null;
   }
-  if (!Object.hasOwn(records, input.key)) throw new Error(loc`Choose an existing extra-attack claim.`);
+  if (!Object.hasOwn(records, input.key)) throw new Refusal(loc`Choose an existing extra-attack claim.`);
   const expected = structuredClone(records[input.key]);
   return queueResources([actor], async () => {
     if (!actor.isOwner || !game.user?.isGM || !same(actor.flags?.spycraft2?.triggeredAttacks?.[input.key], expected))
-      throw new Error(loc`The extra-attack claim or permissions changed. Review it again.`);
+      throw new Refusal(loc`The extra-attack claim or permissions changed. Review it again.`);
     if (typeof input.note !== "string" || !input.note.trim() || !["consumed", "unused"].includes(input.resolution))
-      throw new Error(loc`Choose the attack outcome and add a review note.`);
+      throw new Refusal(loc`Choose the attack outcome and add a review note.`);
     if (
       !expected?.id ||
       !expected.source ||
       !expected.triggerMessageUuid ||
       input.key !== triggerClaimKey(expected.source, expected.triggerMessageUuid)
     )
-      throw new Error(loc`The extra-attack claim is malformed. Repair its original source before reviewing it.`);
+      throw new Refusal(loc`The extra-attack claim is malformed. Repair its original source before reviewing it.`);
     const posted = postedReceipt(actor, "finalAttack", expected.id);
     if (input.resolution === "unused" && posted)
-      throw new Error(loc`The extra attack has a posted result and cannot be released as unused.`);
+      throw new Refusal(loc`The extra attack has a posted result and cannot be released as unused.`);
     const record = {
       ...expected,
       version: 1,
@@ -132,7 +133,7 @@ async function postClaimedFinalAttack(actor, weaponId, options, receipt, validat
       finalAttack: receipt,
       validateFinalAttack: validate
     });
-    if (!message) throw new Error(loc`The final attack was cancelled before posting.`);
+    if (!message) throw new Refusal(loc`The final attack was cancelled before posting.`);
     const recorded = posted();
     if (!message.uuid || !recorded || recorded.uuid !== message.uuid)
       throw new Error(loc`The final attack did not post a logged result.`);

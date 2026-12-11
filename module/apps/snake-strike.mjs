@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Recording a Snake Strike from the Main tab (see module/rules/snake-strike.mjs). */
 import { snakeStrikePlan } from "../rules/snake-strike.mjs";
@@ -36,7 +37,7 @@ export async function declareSnakeStrike(actor, options = {}) {
   const combat = actor.participatingCombat,
     weapon = actor.items.get(input.weaponId),
     target = targets.find(a => a.uuid === input.targetUuid);
-  if (!weapon || !target) throw new Error(loc`Choose the opponent and the weapon you draw.`);
+  if (!weapon || !target) throw new Refusal(loc`Choose the opponent and the weapon you draw.`);
   const record = {
     ...snakeStrikePlan(actor.system, combat ? { id: combat.id, started: combat.started, round: combat.round } : null, {
       targetUuid: target.uuid,

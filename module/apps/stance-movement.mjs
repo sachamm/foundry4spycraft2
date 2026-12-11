@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { stanceMovementState, stanceMovementReviewPlan } from "../rules/stance-movement.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
@@ -11,7 +12,8 @@ export function stanceMovementSummary(actor) {
   return stanceMovementState(stanceMovementSystem(actor), actor.mentalLeapCombatContext?.() ?? null);
 }
 export async function reviewStanceMovement(actor, input = {}) {
-  if (actor.type !== "agent" || !actor.isOwner) throw Error(loc`Only an owner may review this agent’s round movement.`);
+  if (actor.type !== "agent" || !actor.isOwner)
+    throw new Refusal(loc`Only an owner may review this agent’s round movement.`);
   if (!Object.hasOwn(input, "roundMovementFeet")) {
     const state = stanceMovementSummary(actor);
     input = await foundry.applications.api.DialogV2.input({

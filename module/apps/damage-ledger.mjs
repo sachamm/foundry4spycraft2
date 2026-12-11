@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { SUBDUAL_ATTACK_KINDS, subdualDefenseSourceSnapshot } from "../rules/subdual-defense.mjs";
 import {
@@ -17,7 +18,7 @@ import { same } from "../rules/equal.mjs";
 const whole = value => {
   if (typeof value === "number") return value;
   if (typeof value === "string" && /^(0|[1-9]\d*)$/.test(value)) return Number(value);
-  throw new Error(loc`Enter a nonnegative whole damage total.`);
+  throw new Refusal(loc`Enter a nonnegative whole damage total.`);
 };
 const owned = actor => actor?.type === "agent" && actor.isOwner === true;
 async function commit(actor, patch, proved) {
@@ -62,7 +63,7 @@ export async function reviewDamageLedger(actor, options = {}) {
   if (input.confirmed !== true) return null;
   return queueResources([actor], async () => {
     if (!owned(actor) || !game.user.isGM)
-      throw new Error(loc`Only the owning GC may initialize or correct accumulated totals.`);
+      throw new Refusal(loc`Only the owning GC may initialize or correct accumulated totals.`);
     const id = foundry.utils.randomID(),
       plan = reviewDamageLedgerPlan(
         damageLedgerSnapshot(actor),
@@ -172,7 +173,7 @@ export async function applyAccumulatedDamage(actor, options = {}) {
     if (!input) return null;
   }
   return queueResources([actor], async () => {
-    if (!owned(actor)) throw new Error(loc`Ownership changed before damage was logged.`);
+    if (!owned(actor)) throw new Refusal(loc`Ownership changed before damage was logged.`);
     const id = foundry.utils.randomID(),
       plan = damageLedgerEventPlan(
         actor.system,
@@ -197,11 +198,13 @@ export async function applyAccumulatedDamage(actor, options = {}) {
       plan.record.request.damageMode === "fireStressBeforeDefenses" &&
       fireStressDefenseSourceSnapshot(actor.system) !== fireDefenseBefore
     )
-      throw new Error(
+      throw new Refusal(
         loc`Firefighter Training or prepared stress resistance changed while fire stress was being logged. Review the amount again.`
       );
     if (plan.record.defenseContext?.kind === "stress" && stressDefenseSourceSnapshot(actor.system) !== defenseBefore)
-      throw new Error(loc`Prepared stress resistance changed while damage was being logged. Review the amount again.`);
+      throw new Refusal(
+        loc`Prepared stress resistance changed while damage was being logged. Review the amount again.`
+      );
     if (
       plan.record.defenseContext?.kind === "subdual" &&
       subdualDefenseSourceSnapshot(
@@ -211,7 +214,7 @@ export async function applyAccumulatedDamage(actor, options = {}) {
         plan.record.defenseContext.typedDamageType
       ) !== subdualBefore[plan.record.defenseContext.attackKind]
     )
-      throw new Error(loc`Prepared subdual defenses changed while damage was being logged. Review the amount again.`);
+      throw new Refusal(loc`Prepared subdual defenses changed while damage was being logged. Review the amount again.`);
     await commit(
       actor,
       { "system.accumulatedDamage": plan.ledger, ["flags.spycraft2.damageEvents." + id]: plan.record },

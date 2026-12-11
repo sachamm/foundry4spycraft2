@@ -12,7 +12,7 @@ import {
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
-import { decline } from "../error-notices.mjs";
+import { decline, Refusal } from "../error-notices.mjs";
 const leases = new WeakMap(),
   active = new Map(),
   key = (a, id) => a.uuid + ":" + id;
@@ -23,11 +23,11 @@ async function write(actor, rows) {
     if (stable(actor.flags?.spycraft2?.drivingStanceUses) !== stable(rows)) throw e;
   }
   if (stable(actor.flags?.spycraft2?.drivingStanceUses) !== stable(rows))
-    throw Error(loc`Review the saved Driving Stance outcome before retrying.`);
+    throw new Error(loc`Review the saved Driving Stance outcome before retrying.`);
 }
 const find = (actor, p) => {
   const r = drivingRows(actor).find(r => r.id === p?.outcomeId);
-  if (!r || stable(r.proof) !== stable(p)) throw Error(loc`The Driving Stance outcome reservation changed.`);
+  if (!r || stable(r.proof) !== stable(p)) throw new Refusal(loc`The Driving Stance outcome reservation changed.`);
   return r;
 };
 export function validateDrivingDamageProof(
@@ -47,19 +47,19 @@ export function validateDrivingDamageProof(
     Object.keys(data ?? {}).length ||
     weaponUuid
   )
-    throw Error(loc`Roll only the reserved Driving Stance 1d4 subdual component, without weapon bonuses.`);
+    throw new Refusal(loc`Roll only the reserved Driving Stance 1d4 subdual component, without weapon bonuses.`);
   if (rerollOf) {
     const m = currentDrivingReceipt(actor, row),
       c = m?.flags?.spycraft2;
     if (!row.receiptUuid || m?.uuid !== rerollOf || c.resolved || c.superseded)
-      throw Error(loc`Use the current owned unresolved Driving Stance damage for its replacement.`);
+      throw new Refusal(loc`Use the current owned unresolved Driving Stance damage for its replacement.`);
     return;
   }
   if (drivingPenalty(actor) !== proof.damagePenalty)
-    throw Error(loc`The damage condition changed before the Driving Stance roll posted.`);
+    throw new Refusal(loc`The damage condition changed before the Driving Stance roll posted.`);
   const held = lease && leases.get(lease);
   if (row.receiptUuid || held?.actor !== actor || held.id !== row.id)
-    throw Error(loc`Reserve the blocked Driving Stance outcome through its hit.`);
+    throw new Refusal(loc`Reserve the blocked Driving Stance outcome through its hit.`);
 }
 function factsFor(actor, reference, input) {
   const facts = drivingFacts(actor, reference, input),
@@ -77,18 +77,19 @@ export async function settleDrivingStance(actor, reference, input = {}) {
   const facts = factsFor(actor, reference, input),
     reserved = await queueRuleState(actor, async () => {
       if (stable(factsFor(actor, reference, input)) !== stable(facts))
-        throw Error(loc`The Driving Stance outcome changed before reservation.`);
+        throw new Refusal(loc`The Driving Stance outcome changed before reservation.`);
       const rows = drivingRows(actor),
         prior = rows.find(r => r.proof.rootAttackUuid === facts.rootAttackUuid);
       if (prior) {
         const { outcomeId, ...old } = prior.proof;
-        if (stable(old) !== stable(facts)) throw Error(loc`This hit already has a different Driving Stance outcome.`);
+        if (stable(old) !== stable(facts))
+          throw new Refusal(loc`This hit already has a different Driving Stance outcome.`);
         if (prior.receiptUuid) {
           const m = currentDrivingReceipt(actor, prior);
-          if (!m) throw Error(loc`Review the missing original Driving Stance card.`);
+          if (!m) throw new Refusal(loc`Review the missing original Driving Stance card.`);
           return { existing: m };
         }
-        throw Error(loc`This hit has an interrupted Driving Stance outcome awaiting GC review.`);
+        throw new Refusal(loc`This hit has an interrupted Driving Stance outcome awaiting GC review.`);
       }
       const id = foundry.utils.randomID(),
         row = { version: 1, id, proof: { ...facts, outcomeId: id }, receiptUuid: null };
@@ -106,7 +107,7 @@ export async function settleDrivingStance(actor, reference, input = {}) {
       const rows = drivingRows(actor),
         current = find(actor, p);
       if (current.receiptUuid && current.receiptUuid !== receipt?.uuid)
-        throw Error(loc`The original Driving Stance card changed.`);
+        throw new Refusal(loc`The original Driving Stance card changed.`);
       await write(
         actor,
         receipt
@@ -147,7 +148,7 @@ export async function settleDrivingStance(actor, reference, input = {}) {
         }
       });
     const posted = currentDrivingReceipt(actor, find(actor, p));
-    if (receipt && !posted) throw Error(loc`The Driving Stance outcome posted no matching card.`);
+    if (receipt && !posted) throw new Refusal(loc`The Driving Stance outcome posted no matching card.`);
     await stamp(posted);
     return posted ?? receipt;
   } catch (error) {
@@ -171,12 +172,13 @@ export async function settleDrivingStance(actor, reference, input = {}) {
 }
 export async function reviewDrivingStance(actor, { outcomeId } = {}) {
   if (!actor.isOwner || game.user.isGM !== true)
-    throw Error(loc`The owning GC must inspect all clients and posted Driving Stance cards.`);
-  if (active.has(key(actor, outcomeId))) throw Error(loc`This client is still recording that Driving Stance outcome.`);
+    throw new Refusal(loc`The owning GC must inspect all clients and posted Driving Stance cards.`);
+  if (active.has(key(actor, outcomeId)))
+    throw new Refusal(loc`This client is still recording that Driving Stance outcome.`);
   return queueRuleState(actor, async () => {
     const rows = drivingRows(actor),
       row = rows.find(r => r.id === outcomeId && !r.receiptUuid);
-    if (!row) throw Error(loc`Choose an interrupted Driving Stance outcome.`);
+    if (!row) throw new Refusal(loc`Choose an interrupted Driving Stance outcome.`);
     validateDrivingSource(actor, row.proof);
     const receipt = currentDrivingReceipt(actor, row);
     await write(
@@ -249,7 +251,7 @@ export async function manageDrivingStance(actor, input = {}) {
   if (input.operation) {
     const [k, id] = input.operation.split("|");
     if (k === "review") return reviewDrivingStance(actor, { outcomeId: id });
-    if (k !== "hit") throw Error(loc`Choose a listed Driving Stance hit.`);
+    if (k !== "hit") throw new Error(loc`Choose a listed Driving Stance hit.`);
     input = { ...input, sourceMessage: id };
   }
   return settleDrivingStance(actor, input.sourceMessage, { ...input, follow: input.follow === true });

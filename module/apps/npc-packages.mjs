@@ -1,5 +1,5 @@
 /** Preview and explicitly apply a package; no mission/TL hook changes inventories. */
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { loc } from "../i18n.mjs";
 import { computeNpcProfile } from "../rules/npcs.mjs";
@@ -46,10 +46,10 @@ export function npcPackagePreview(plan) {
 
 /** A single v14 document update keeps item replacement and its XP profile together. */
 export async function applyNpcPackage(actor, data, packageId, expectedStamp) {
-  if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only the GC may apply NPC packages.`);
+  if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`Only the GC may apply NPC packages.`);
   const snapshot = actor.toObject();
   if (npcPackageStamp(snapshot, tlFor(actor)) !== expectedStamp)
-    throw new Error(loc`The NPC or mission Threat Level changed. Preview the package again.`);
+    throw new Refusal(loc`The NPC or mission Threat Level changed. Preview the package again.`);
   const plan = planNpcPackage(snapshot, data, packageId, { threatLevel: tlFor(actor) });
   const updated = await actor.update({
     items: foundry.data.operators.ForcedReplacement.create(plan.items),
@@ -68,7 +68,7 @@ export async function manageNpcPackages(actor, { editBands = false, data = null 
   try {
     data ??= await loadNpcPackages();
     const role = data.roles[actor.flags?.spycraft2?.npcTemplate];
-    if (!role) throw new Error(loc`This actor is not one of the core NPC templates.`);
+    if (!role) throw new Refusal(loc`This actor is not one of the core NPC templates.`);
     const snapshot = actor.toObject(),
       stamp = npcPackageStamp(snapshot, tlFor(actor));
     const bands = npcPackageBands(role, snapshot.flags?.spycraft2?.npcPackageBands);
@@ -93,7 +93,7 @@ export async function manageNpcPackages(actor, { editBands = false, data = null 
       );
       npcPackageBands(role, overrides);
       if (npcPackageStamp(actor.toObject(), tlFor(actor)) !== stamp)
-        throw new Error(loc`The NPC changed. Open the bands again.`);
+        throw new Refusal(loc`The NPC changed. Open the bands again.`);
       await actor.update({ "flags.spycraft2.npcPackageBands": overrides });
       return overrides;
     }

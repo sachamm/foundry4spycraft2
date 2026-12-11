@@ -3,7 +3,7 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
 /** Running NPCs at the table: skill checks, standard-NPC Damage saves and disposition (pp.331–332, 452, 457–458). */
 import { withUndo } from "../undo.mjs";
 import { esc } from "../../html.mjs";
-import { refuse, refuseOrThrow } from "../../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { messageModeOption } from "../../rolls/message-mode.mjs";
 import { TABLES, SKILLS } from "../../rules/tables.mjs";
 import { stepLookup } from "../../rules/formula.mjs";
@@ -366,7 +366,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
   const [skillKey, chosenCheck] = typeof input.key === "string" ? input.key.split("/") : [],
     skill = SKILLS.find(entry => entry.key === skillKey);
   if (!skill) return refuse(loc`Choose a skill.`);
-  if (input.key.split("/").length > 2) throw Error(loc`Choose one listed skill and named check.`);
+  if (input.key.split("/").length > 2) throw new Refusal(loc`Choose one listed skill and named check.`);
   const namedCheck = context.drainedRecovery
     ? drainedRecoveryCheck(context.drainedRecovery)
     : context.combatPersuasion
@@ -377,11 +377,11 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           ? null
           : (npcNamedChecks(skill, actor.system)[0] ?? null);
   if ((chosenCheck && !namedCheck) || (context.combatPersuasion && chosenCheck && chosenCheck !== "persuasion"))
-    throw Error(loc`Choose a valid named check for this skill and combat attempt.`);
+    throw new Refusal(loc`Choose a valid named check for this skill and combat attempt.`);
   if (context.combatPersuasion && (skill.key !== "impress" || (input.ability && input.ability !== "cha")))
     return refuse(loc`Combat persuasion requires Impress/Persuasion with Charisma.`);
   if (context.drainedRecovery && (skill.key !== "resolve" || input.ability !== "wis"))
-    throw Error(loc`Use the reserved Resolve (Wis) recovery check.`);
+    throw new Refusal(loc`Use the reserved Resolve (Wis) recovery check.`);
   if (
     actor.system.npcType === "animal" &&
     graded &&
@@ -413,9 +413,9 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
     null;
   if (plan.cap !== null) plan.cap = Math.max(0, plan.cap + action.capAdjustment);
   if (action.rollMode === "blindroll" && !game.user.isGM)
-    throw Error(loc`The GC rolls this passive or secret NPC check.`);
+    throw new Refusal(loc`The GC rolls this passive or secret NPC check.`);
   if (sourceSnapshot?.sources.length > 1 && input.grappleAllSourcesConfirmed !== true)
-    throw Error(loc`Confirm that all current restraint sources belong to this same grapple before rolling.`);
+    throw new Refusal(loc`Confirm that all current restraint sources belong to this same grapple before rolling.`);
   // Qualities: Fearless, Meek and Strong-Minded by the kind of check, the rest by the boxes ticked.
   const quality = npcSkillQualityPlan(actor.system.qualityEffects ?? { skillOptions: [] }, {
     riderCharisma: Number(input.riderCharisma) || 0,
@@ -436,13 +436,13 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
   quality.modifier = quality.rows.reduce((n, row) => n + row.value, 0);
   if (featBonus) quality.rows.push({ label: loc`Feats`, value: featBonus });
   if (input.surprise === true && !["blend", "sneak"].includes(skill.key))
-    throw Error(loc`Choose Blend/Stealth or Sneak/Hide for the confirmed surprise check.`);
+    throw new Refusal(loc`Choose Blend/Stealth or Sneak/Hide for the confirmed surprise check.`);
   if (
     input.surprise === true &&
     namedCheck &&
     !((skill.key === "blend" && namedCheck.id === "stealth") || (skill.key === "sneak" && namedCheck.id === "hide"))
   )
-    throw Error(loc`The selected named check does not determine surprise with Blend/Stealth or Sneak/Hide.`);
+    throw new Refusal(loc`The selected named check does not determine surprise with Blend/Stealth or Sneak/Hide.`);
   const checkId =
       namedCheck?.id ??
       (context.combatPersuasion
@@ -616,19 +616,21 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
           (sourceSnapshot && JSON.stringify(restraintSourceSnapshot(actor)) !== JSON.stringify(sourceSnapshot)) ||
           (graded && JSON.stringify(npcSkillPlan(actor, skill.key)) !== JSON.stringify(originalSkill))
         )
-          throw Error(
+          throw new Refusal(
             loc`The NPC's check category, conditions, skill bonus or grapple sources changed before posting.`
           );
         if (JSON.stringify(namedPenaltyRows()) !== JSON.stringify(namedPenalties))
-          throw Error(loc`The NPC's armor or encumbrance changed before posting this named skill check.`);
+          throw new Refusal(loc`The NPC's armor or encumbrance changed before posting this named skill check.`);
         if (JSON.stringify(grapplePlan()) !== JSON.stringify(grapple))
-          throw Error(loc`Grapple benefits or the conversion weapon changed before posting this NPC check.`);
+          throw new Refusal(loc`Grapple benefits or the conversion weapon changed before posting this NPC check.`);
         if (
           context.drainedRecovery &&
           JSON.stringify(drainedNpcCheckOptions(actor.system, context.drainedRecovery, input, checkError)) !==
             JSON.stringify(recoveryPlan)
         )
-          throw Error(loc`The recovery method, conditions or campaign rules changed. Review the original attempt.`);
+          throw new Refusal(
+            loc`The recovery method, conditions or campaign rules changed. Review the original attempt.`
+          );
         const live = campaignSkillChecks(actor.system, skill.key, { id: checkId }, input);
         if (
           JSON.stringify(live.evidence) !== JSON.stringify(campaignChecks.evidence) ||
@@ -638,7 +640,7 @@ export async function rollNpcSkill(actor, input = null, context = {}) {
             dispositionSkillPlan(actor.system, skill.key, namedCheck ?? { id: checkId }, targetContext()).evidence
           ) !== JSON.stringify(disposition.evidence)
         )
-          throw Error(
+          throw new Refusal(
             loc`The named check, campaign modifiers, Shaken or target disposition changed before posting this NPC skill check.`
           );
       },

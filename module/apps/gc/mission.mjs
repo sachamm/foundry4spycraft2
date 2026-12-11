@@ -5,7 +5,7 @@ import { esc } from "../../html.mjs";
 import { crossroadsXPContext } from "./mission-defaults.mjs";
 import { crossroadsMissionXPPolicy } from "../../rules/crossroads-xp.mjs";
 import { settleFavoredGearSession } from "../favored-gear-session.mjs";
-import { refuse, decline, refuseOrThrow } from "../../error-notices.mjs";
+import { refuse, decline, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import {
   threatLevel,
   threatBonusActionDice,
@@ -1195,7 +1195,7 @@ async function saveComplication(input, mission) {
         const device = resolveDevice(input.security, Number(input.pr));
         const xp = device.xp ?? (input.deviceXP === "" || input.deviceXP === null ? null : Number(input.deviceXP));
         if (!Number.isFinite(xp))
-          throw new Error(loc`${device.name}: its XP is printed as “${device.xpPrinted}”; enter the XP by hand.`);
+          throw new Refusal(loc`${device.name}: its XP is printed as “${device.xpPrinted}”; enter the XP by hand.`);
         return updateMission(m => ({
           security: [
             ...m.security,
@@ -1333,7 +1333,7 @@ export async function recordInfraction() {
   try {
     const policy = currentCampaignEffects();
     if (policy.conflicts.some(c => c.key === "gearRules"))
-      throw Error(loc`Resolve the campaign's conflicting affiliation rules first.`);
+      throw new Refusal(loc`Resolve the campaign's conflicting affiliation rules first.`);
     currency = campaignStandingCurrency(actor.system, policy.effects, input.currency);
   } catch (error) {
     return refuseOrThrow(error);
@@ -1585,7 +1585,7 @@ export async function awardStanding() {
   try {
     const policy = currentCampaignEffects();
     if (policy.conflicts.some(c => c.key === "gearRules"))
-      throw Error(loc`Resolve the campaign's conflicting affiliation rules first.`);
+      throw new Refusal(loc`Resolve the campaign's conflicting affiliation rules first.`);
     for (const actor of due) {
       const currency = campaignStandingCurrency(actor.system, policy.effects, input.currency);
       plans.set(actor.id, { currency, amount: standing[currency] });

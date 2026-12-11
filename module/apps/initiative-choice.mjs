@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 /** Preserve Foundry's Roll API while letting Lightning Reflexes choose either complete Initiative roll (p.174). */
@@ -15,7 +16,7 @@ export function preferredInitiativeRoll(first, { validate = () => {}, actorUuid 
       await second.evaluate(options);
       validate();
       const rolls = [first, second];
-      if (rolls.some(r => !Number.isFinite(r.total))) throw new Error(loc`Review the Initiative roll results.`);
+      if (rolls.some(r => !Number.isFinite(r.total))) throw new Refusal(loc`Review the Initiative roll results.`);
       // The higher result starts selected, and closing the dialog keeps it: a higher Count is almost always wanted.
       const best = rolls[1].total > rolls[0].total ? 1 : 0;
       const input = await formDialog({
@@ -40,7 +41,7 @@ export function preferredInitiativeRoll(first, { validate = () => {}, actorUuid 
         input === null || input === undefined
           ? best
           : [0, 1].find(i => input.chosen === i || input.chosen === String(i));
-      if (index === undefined) throw new Error(loc`Choose one of the two original Initiative results.`);
+      if (index === undefined) throw new Refusal(loc`Choose one of the two original Initiative results.`);
       validate();
       selected = rolls[index];
       audit = {
@@ -57,7 +58,7 @@ export function preferredInitiativeRoll(first, { validate = () => {}, actorUuid 
       if (key === "evaluate") return evaluate;
       if (key === "evaluateSync")
         return () => {
-          throw new Error(
+          throw new Refusal(
             loc`Lightning Reflexes Initiative requires asynchronous rolling and a preferred-result choice.`
           );
         };

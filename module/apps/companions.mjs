@@ -1,7 +1,7 @@
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Companions on the owner's sheet: creating an Animal Partner or Personal Lieutenant, and a companion's death. */
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import {
   ANIMAL_PARTNER,
   PERSONAL_LIEUTENANT,
@@ -225,7 +225,7 @@ export async function reviewCompanionCreation(owner) {
       !same(owner.flags?.spycraft2?.companionCreation, original) ||
       (original.replacementOf && !same(losses(owner)[companionLossKey(original.replacementOf)], replacement))
     )
-      throw Error(loc`The creation or replacement record changed. Reopen the review.`);
+      throw new Refusal(loc`The creation or replacement record changed. Reopen the review.`);
     const actorUuid = String(input.actorUuid ?? "").trim(),
       actor = actorUuid ? fromUuidSync(actorUuid) : null,
       candidates = [...(game.actors ?? [])].filter(
@@ -244,7 +244,7 @@ export async function reviewCompanionCreation(owner) {
           actor.flags?.spycraft2?.companionCreation?.id !== original.id
         : input.notCreated !== true || candidates.length > 0)
     )
-      throw Error(loc`Verify this attempt's companion, or confirm that none exists, and record the reason.`);
+      throw new Refusal(loc`Verify this attempt's companion, or confirm that none exists, and record the reason.`);
     const next = {
         ...original,
         state: actor ? "created" : "cancelled",
@@ -315,7 +315,8 @@ export async function reviewLieutenantHistory(actor) {
   const owner = fromUuidSync(String(input.ownerUuid).trim());
   if (!owner || owner.type !== "agent") return refuse(loc`Choose the owner character before recording this history.`);
   return queueResources([actor, owner], async () => {
-    if (!same(actor.system.companionOf, original)) throw Error(loc`The companion link changed. Reopen the review.`);
+    if (!same(actor.system.companionOf, original))
+      throw new Refusal(loc`The companion link changed. Reopen the review.`);
     const acquired = Number(input.ownerLevelAtAcquisition),
       note = String(input.note ?? "").trim();
     if (
@@ -325,7 +326,7 @@ export async function reviewLieutenantHistory(actor) {
       !note ||
       !owner.system.activeFeatNames?.includes(PERSONAL_LIEUTENANT)
     )
-      throw Error(loc`Verify the owner's active feat, its original Career Level and the correction reason.`);
+      throw new Refusal(loc`Verify the owner's active feat, its original Career Level and the correction reason.`);
     const next = {
       ...original,
       ownerUuid: owner.uuid,
@@ -370,7 +371,9 @@ export async function recordCompanionDeath(owner, companionUuid) {
     });
     await owner.update({ [lossPath(companionUuid)]: record });
     if (owner.system[record.resource] !== record.before || mission() !== record.mission)
-      throw Error(loc`The balance or mission changed while recording this loss. The GC must review the saved intent.`);
+      throw new Refusal(
+        loc`The balance or mission changed while recording this loss. The GC must review the saved intent.`
+      );
     const charged = { ...record, state: "charged" };
     try {
       await owner.update({ [`system.${record.resource}`]: record.after, [lossPath(companionUuid)]: charged });
@@ -431,7 +434,7 @@ export async function reviewCompanionLoss(owner, companionUuid) {
       !same(losses(owner)[companionLossKey(companionUuid)], original) ||
       owner.system[original.resource] !== beforeBalance
     )
-      throw Error(loc`The loss or balance changed. Reopen the review and verify the present outcome.`);
+      throw new Refusal(loc`The loss or balance changed. Reopen the review and verify the present outcome.`);
     const plan = reviewCompanionLossPlan(original, {
       ...input,
       balance: Number(input.balance),

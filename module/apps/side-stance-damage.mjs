@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { sideStanceAttackRoot } from "./side-stance.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
@@ -13,7 +14,7 @@ const message = id =>
 export function sideDamageUseRows(system) {
   const rows = system.sideStanceDamageUses ?? [],
     seen = new Set();
-  if (!Array.isArray(rows)) throw Error(loc`Review the Side Stance damage uses.`);
+  if (!Array.isArray(rows)) throw new Refusal(loc`Review the Side Stance damage uses.`);
   for (const r of rows) {
     if (
       r?.version !== 1 ||
@@ -32,7 +33,7 @@ export function sideDamageUseRows(system) {
       !r.sourceEvidence ||
       (r.receiptUuid != null && (typeof r.receiptUuid !== "string" || !r.receiptUuid))
     )
-      throw Error(loc`Review the Side Stance damage uses.`);
+      throw new Refusal(loc`Review the Side Stance damage uses.`);
     seen.add(r.rootAttackUuid);
   }
   return rows;
@@ -55,7 +56,7 @@ export function sideStanceDamageSource(actor, attack, item, { targetUuid } = {})
     !c.weaponUuid ||
     item?.uuid !== c.weaponUuid
   )
-    throw Error(
+    throw new Refusal(
       loc`Side Stance damage needs a ranged Standard Attack with this weapon that hit and logged its Side Stance die. Roll that attack from the weapon first.`
     );
   const owned = actor.items?.get?.(item.id) ?? values(actor.items).find(i => i.id === item.id);
@@ -66,7 +67,7 @@ export function sideStanceDamageSource(actor, attack, item, { targetUuid } = {})
     owned.system.proficiency !== c.weaponProficiency ||
     item.system.proficiency !== c.weaponProficiency
   )
-    throw Error(loc`Use the owned weapon and operating proficiency of the Side Stance attack.`);
+    throw new Refusal(loc`Use the owned weapon and operating proficiency of the Side Stance attack.`);
   const actualTarget =
     c.attackContext.targetActorUuid ||
     c.attackContext.characterTarget?.actorUuid ||
@@ -74,7 +75,7 @@ export function sideStanceDamageSource(actor, attack, item, { targetUuid } = {})
     c.finalAttack?.opponentUuid ||
     c.finalAttack?.targetUuid;
   if (actualTarget !== p.targetUuid || (targetUuid && targetUuid !== p.targetUuid))
-    throw Error(loc`Use the Side Stance attack’s target.`);
+    throw new Refusal(loc`Use the Side Stance attack’s target.`);
   const rootAttackUuid = sideStanceAttackRoot(actor, p, attack);
   return {
     version: 1,
@@ -119,7 +120,7 @@ function validateSource(actor, proof) {
   const expected = sideStanceDamageSource(actor, attack, item, { targetUuid: proof.targetUuid }),
     { reservationId, ...facts } = proof;
   if (typeof reservationId !== "string" || !reservationId || stable(expected) !== stable(facts))
-    throw Error(loc`The original Side Stance hit, target or damage source changed.`);
+    throw new Refusal(loc`The original Side Stance hit, target or damage source changed.`);
   return expected;
 }
 function originalDamage(actor, proof, rerollOf) {
@@ -132,7 +133,7 @@ function originalDamage(actor, proof, rerollOf) {
     c.superseded ||
     stable(c.sideStanceDamage) !== stable(proof)
   )
-    throw Error(loc`Use the original damage card to replace its Side Stance die.`);
+    throw new Refusal(loc`Use the original damage card to replace its Side Stance die.`);
   const use = sideDamageUseRows(actor.system).find(
       r => r.rootAttackUuid === proof.rootAttackUuid && r.reservationId === proof.reservationId
     ),
@@ -149,7 +150,7 @@ function originalDamage(actor, proof, rerollOf) {
       break;
     current = previous;
   }
-  throw Error(loc`This damage card did not use that Side Stance.`);
+  throw new Refusal(loc`This damage card did not use that Side Stance.`);
 }
 export function validateSideStanceDamageProof(
   actor,
@@ -163,7 +164,7 @@ export function validateSideStanceDamageProof(
     sneakAttack?.active !== true ||
     !sneakAttack.sources?.some(s => s.source === "Side Stance" && s.dice === 1)
   )
-    throw Error(loc`Side Stance must augment this attack’s combined sneak damage.`);
+    throw new Refusal(loc`Side Stance must augment this attack’s combined sneak damage.`);
   validateSource(actor, proof);
   if (rerollOf) {
     originalDamage(actor, proof, rerollOf);
@@ -175,7 +176,7 @@ export function validateSideStanceDamageProof(
       r => r.rootAttackUuid === proof.rootAttackUuid && r.reservationId === proof.reservationId && !r.receiptUuid
     )
   )
-    throw Error(loc`Reserve this Side Stance damage use through the original hit.`);
+    throw new Refusal(loc`Reserve this Side Stance damage use through the original hit.`);
 }
 export const withSideStanceDamage = reservedDamageUse({
   field: "system.sideStanceDamageUses",
@@ -192,8 +193,9 @@ export const withSideStanceDamage = reservedDamageUse({
 });
 export async function reviewSideStanceDamage(actor, { reservationId, confirmed = false } = {}) {
   if (!game.user.isGM || !actor.isOwner || confirmed !== true)
-    throw Error(loc`The GC must confirm the interrupted Side Stance damage was reviewed.`);
-  if (active.has(actor.uuid + ":" + reservationId)) throw Error(loc`This client is still executing that damage roll.`);
+    throw new Refusal(loc`The GC must confirm the interrupted Side Stance damage was reviewed.`);
+  if (active.has(actor.uuid + ":" + reservationId))
+    throw new Refusal(loc`This client is still executing that damage roll.`);
   return queueRuleState(actor, async () => {
     const rows = sideDamageUseRows(actor.system),
       use = rows.find(r => r.reservationId === reservationId && !r.receiptUuid);
@@ -204,14 +206,14 @@ export async function reviewSideStanceDamage(actor, { reservationId, confirmed =
         m.flags.spycraft2.checkKind === "damage" &&
         m.flags.spycraft2.sideStanceDamage?.reservationId === reservationId
     );
-    if (posted.length > 1) throw Error(loc`Multiple damage cards require manual GC review.`);
+    if (posted.length > 1) throw new Refusal(loc`Multiple damage cards require manual GC review.`);
     const receipt = posted[0];
     if (
       receipt &&
       (receipt.flags.spycraft2.sideStanceDamage.rootAttackUuid !== use.rootAttackUuid ||
         receipt.flags.spycraft2.sideStanceDamage.sourceEvidence !== use.sourceEvidence)
     )
-      throw Error(loc`The posted damage does not match its interrupted Side Stance hit.`);
+      throw new Refusal(loc`The posted damage does not match its interrupted Side Stance hit.`);
     await actor.update({
       "system.sideStanceDamageUses": receipt
         ? rows.map(r => (r.reservationId === reservationId ? { ...r, receiptUuid: receipt.uuid } : r))

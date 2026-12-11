@@ -140,6 +140,110 @@ test("actor document mixins open no dialogs of their own (B-207)", () => {
   assert.deepEqual(opening, []);
 });
 
+test("faults stay plain Error, not Refusal (B-200)", () => {
+  // Broken installs, schema and migration defects, lock and call-order contracts, failed or unconfirmed saves,
+  // corrupt chains, unknown dispatcher actions and wrapped failures must reach the error notice once isRefusal stops
+  // counting plain Error, so the script that converts refusals must not turn them into Refusal.
+  const faults = [
+    "No record shape is declared for",
+    "No list shape is declared for",
+    "A migration needs a whole-number version",
+    "Two migrations share a version.",
+    "The resource transaction service is unavailable.",
+    "Cannot refresh",
+    "The server did not create the expected resource transaction lock.",
+    "Ambiguous world setting",
+    "the reserved resource-document ID is already used by another item.",
+    "Acquire the rule-state lock before",
+    "Sample Scenes compendium is unavailable.",
+    "Sample Scenes compendium is incomplete.",
+    "Sample scene identifier is missing.",
+    "GC Tables compendium is unavailable.",
+    "GC Tables compendium is incomplete.",
+    "review starting dice before starting a session.",
+    "The interrupted extra-attack claim needs GC review.",
+    "The extra-attack claim was not saved.",
+    "Review the starting-dice record source.",
+    "Unknown usage period.",
+    "Unknown counted unarmed trick.",
+    "This bonus-pool identifier already exists.",
+    "The shared feat's delivery could not be confirmed.",
+    "Temporary feat creation failed.",
+    "Temporary Terrain feat creation failed.",
+    "Temporary Basic Skill feat creation failed.",
+    "The temporary feat was not created.",
+    "The Challenge card could not be saved completely.",
+    "The saved task does not match the intended progress.",
+    "The review could not be cleared.",
+    "The final payment is missing from the log.",
+    "The saved cash grant needs review.",
+    "Review the vitality source before retrying.",
+    "The original attack chain is missing or cyclic.",
+    "Choose a supported task action.",
+    "Choose a listed Cheap Shot operation.",
+    "The critical injury record did not settle.",
+    "The standard character's subdual Damage save was not logged.",
+    "The system feat compendium is unavailable.",
+    "The kit catalog is unavailable.",
+    "Verify the damage-ledger card before retrying this event.",
+    "Review the damage-settlement card before retrying.",
+    "Review the Drained card before retrying.",
+    "Review the saved Driving Stance outcome before retrying.",
+    "Choose a listed Driving Stance hit.",
+    "Review the Darting Weapon declaration before retrying.",
+    "Review the saved Darting Weapon recovery before retrying.",
+    "The falling result was not logged.",
+    "The original exposure card needs review before retrying.",
+    "Review whether this exposure was applied before retrying.",
+    "Review the original teaching history before resuming.",
+    "Review whether this observer received the teaching benefit.",
+    "Review the posted save and its event binding before retrying.",
+    "The typed subdual event was not logged.",
+    "Typed lethal damage was not logged.",
+    "Shaken was not logged.",
+    "This electrical condition is not configured.",
+    "The electrical condition was not applied.",
+    "Review the nausea duration roll.",
+    "The electrical Count loss was not queued.",
+    "Open the Falling tool after the system is ready.",
+    "The final attack did not post a logged result.",
+    "The GC's client does not know this request.",
+    "A relayed request cannot come from a GC.",
+    "That card cannot be marked this way.",
+    "The Personal Stash Gear check did not post a card.",
+    "Hazard effects are logged.",
+    "The hazard card is still pending.",
+    "The hazard could not reserve its resolution.",
+    "The acquired item was not uniquely introduced.",
+    "The completed Fend movement needs its original card reviewed.",
+    "The d12 result is unavailable.",
+    "Recover the interrupted DC explosion sequence",
+    "Review the interrupted exploding Defense die",
+    "Review the interrupted exploding die before completing",
+    "NPC packages could not be loaded.",
+    "The Power Stance Count did not settle.",
+    "Initiative Count did not settle.",
+    "A unique Safe House declaration identifier is required.",
+    "The correction changed during saving."
+  ];
+  const texts = sources.map(file => [file, read(file)]);
+  const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const fault of faults) {
+    // The constructor that opens the same loc`…` literal as the message (a ${…} may come before it).
+    const thrown = new RegExp(
+      `\\b(Refusal|Error)\\(\\s*loc\`(?:[^\`$]|\\$\\{[^}]*\\}|\\$(?!\\{))*?${escape(fault)}`,
+      "g"
+    );
+    const hits = texts.flatMap(([file, text]) => [...text.matchAll(thrown)].map(m => ({ file, kind: m[1] })));
+    assert.ok(hits.length, `Fault message not found in a throw: ${fault}`);
+    assert.deepEqual(
+      hits.filter(h => h.kind === "Refusal").map(h => h.file),
+      [],
+      `This fault must stay plain Error: ${fault}`
+    );
+  }
+});
+
 test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
   const plainError = /(?<![A-Za-z0-9_$.])(?:new\s+)?Error\(/g;
   const count = list => list.reduce((sum, file) => sum + (read(file).match(plainError)?.length ?? 0), 0);
@@ -150,5 +254,5 @@ test("rule refusals throw Refusal rather than plain Error (B-200)", () => {
     "New rule refusals in module/rules/ must throw Refusal (only 4 API-contract/system-fault Errors remain)."
   );
   const totalPlain = count(sources);
-  assert.equal(totalPlain, 1460, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
+  assert.equal(totalPlain, 406, "Use Refusal for rule refusals, or lower this cap when more modules migrate.");
 });

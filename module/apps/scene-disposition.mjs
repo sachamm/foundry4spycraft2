@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
@@ -27,7 +28,7 @@ const candidates = () =>
 /** GC records a successful disposition-changing source; the source's success is adjudicated separately. */
 export async function manageSceneDisposition(actor, options = {}) {
   if (!game.user?.isGM || !actor?.isOwner || !usesSceneDisposition(actor.type, actor.system))
-    throw Error(loc`The owning GC manages temporary PC and villain disposition effects.`);
+    throw new Refusal(loc`The owning GC manages temporary PC and villain disposition effects.`);
   const start = context(actor),
     before = structuredClone(start.record),
     scene = start.scene,
@@ -111,7 +112,7 @@ export async function manageSceneDisposition(actor, options = {}) {
       current.scene !== scene ||
       !sameValues(current.record, before)
     )
-      throw Error(loc`The scene, target role or disposition record changed. Reopen the review.`);
+      throw new Refusal(loc`The scene, target role or disposition record changed. Reopen the review.`);
     let record;
     if (input.action === "end")
       record = endSceneDispositionSource(current.record, {
@@ -121,7 +122,7 @@ export async function manageSceneDisposition(actor, options = {}) {
       });
     else if (input.action === "record" || input.action === undefined) {
       if (!candidates().some(a => a.uuid === input.actingActorUuid))
-        throw Error(loc`Choose an acting character for these disposition effects.`);
+        throw new Refusal(loc`Choose an acting character for these disposition effects.`);
       record = sceneDispositionChange(current.record, {
         ...input,
         id,
@@ -132,7 +133,7 @@ export async function manageSceneDisposition(actor, options = {}) {
         durationSeconds:
           input.durationSeconds === "" || input.durationSeconds == null ? null : Number(input.durationSeconds)
       });
-    } else throw Error(loc`Choose whether to record or end a disposition source.`);
+    } else throw new Refusal(loc`Choose whether to record or end a disposition source.`);
     const changed = record.entries.find(row => row.id === (input.action === "end" ? input.endId : id)),
       result = sceneDispositionState(record, { ...current, actingActorUuid: changed.actingActorUuid }),
       name = candidates().find(a => a.uuid === changed.actingActorUuid)?.name ?? changed.actingActorUuid;

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
 import { wellFundedPlan } from "../rules/well-funded.mjs";
 import { loc } from "../i18n.mjs";
@@ -23,7 +24,7 @@ export async function useWellFunded(actor, options = {}) {
     expected = wellFundedPlan(state(), input),
     guard = () => {
       if (JSON.stringify(wellFundedPlan(state(), input)) !== JSON.stringify(expected))
-        throw new Error(loc`The Well-Funded source, Wealth or mission changed before this grant completed.`);
+        throw new Refusal(loc`The Well-Funded source, Wealth or mission changed before this grant completed.`);
     };
   return actor.useLimitedAbility(
     "wellFunded",

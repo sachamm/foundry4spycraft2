@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /**
  * Autofire Mastery, p.180: once per round per opponent, when the character hits an opponent with a ranged attack,
@@ -43,7 +44,7 @@ rollPipeline.register({
         hint: loc`Autofire Mastery: teammates +2 against this opponent`,
         run: () => {
           if (autofireMasteryUsed(game.messages, actor.uuid, target, check.rollCombat))
-            throw new Error(loc`Autofire Mastery was already used against this opponent this round.`);
+            throw new Refusal(loc`Autofire Mastery was already used against this opponent this round.`);
           const name = fromUuidSync(target)?.name ?? loc`the opponent`;
           return ChatMessage.create({
             speaker: ChatMessage.getSpeaker({ actor }),

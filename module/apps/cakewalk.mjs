@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { cakewalkSelectionPlan, cakewalkSelectionState, cakewalkMission } from "../rules/cakewalk.mjs";
 import { SKILLS } from "../rules/tables.mjs";
@@ -63,7 +64,7 @@ export async function selectCakewalkSkills(actor, options = {}) {
   }
   return queueResources([actor], async () => {
     if (!actor.isOwner || !sameValues(snapshot(), expected))
-      throw Error(loc`The character, mission or prior Cakewalk choices changed. Review the current selection.`);
+      throw new Refusal(loc`The character, mission or prior Cakewalk choices changed. Review the current selection.`);
     const record = cakewalkSelectionPlan(system(), input, { isGM: game.user.isGM });
     try {
       await actor.update(recordReplacementPatch("system.cakewalkSkills", record, actor.system.cakewalkSkills));

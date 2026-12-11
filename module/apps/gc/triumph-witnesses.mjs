@@ -1,6 +1,6 @@
 import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
-import { refuse } from "../../error-notices.mjs";
+import { refuse, Refusal } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { withUndo } from "../undo.mjs";
 import { sufferStress } from "../hazards.mjs";
@@ -69,7 +69,7 @@ export async function shakeTriumphWitnesses(message) {
         const lines = [];
         // Checked again now: another card or another GC may have settled the same Triumph or the same witness since.
         if (game.messages?.get(message.id)?.flags?.spycraft2?.triumphWitnesses)
-          throw Error(loc`This Triumph's witnesses have already been settled.`);
+          throw new Refusal(loc`This Triumph's witnesses have already been settled.`);
         for (const row of triumphWitnessPlan(
           plan.map(entry => entry.actor),
           check.actorUuid,

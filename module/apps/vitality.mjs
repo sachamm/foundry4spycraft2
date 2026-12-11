@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import {
   vitalitySource,
@@ -32,7 +33,7 @@ async function commit(actor, patch, proof) {
 function restoreRoll(record) {
   const roll = Roll.fromJSON(JSON.stringify(record.rollData));
   if (roll._evaluated !== true || roll.formula !== record.formula || roll.total !== record.value)
-    throw new Error(loc`Review the stored vitality roll data.`);
+    throw new Refusal(loc`Review the stored vitality roll data.`);
   return roll;
 }
 async function postStoredRoll(actor, record, roll) {
@@ -43,7 +44,7 @@ async function postStoredRoll(actor, record, roll) {
         m.flags.spycraft2.vitalityRoll.levelId === record.id
     );
   if (candidates.some(m => !same(m.flags.spycraft2.vitalityRoll, tag)))
-    throw new Error(loc`Review the conflicting vitality chat card.`);
+    throw new Refusal(loc`Review the conflicting vitality chat card.`);
   let message = candidates.find(m => m.id === record.messageId) ?? candidates[0];
   if (!message) {
     const sourceRoll = roll ?? restoreRoll(record);
@@ -60,7 +61,7 @@ async function postStoredRoll(actor, record, roll) {
   }
   const current = actor.flags?.spycraft2?.vitalityRolls?.[record.id];
   if (!current || current.value !== record.value || current.classId !== record.classId)
-    throw new Error(loc`The stored vitality card changed before its chat binding.`);
+    throw new Refusal(loc`The stored vitality card changed before its chat binding.`);
   if (current.messageId !== message.id)
     await commit(
       actor,
@@ -84,7 +85,7 @@ async function ensureLevelId(actor, source) {
 export async function rollCareerVitality(actor, index) {
   if (!owned(actor) || !validIndex(actor, index)) return null;
   return queueResources([actor], async () => {
-    if (!owned(actor)) throw new Error(loc`You must own the character before rolling vitality.`);
+    if (!owned(actor)) throw new Refusal(loc`You must own the character before rolling vitality.`);
     let source = vitalitySource(actor, index, { allowInvalidValue: true });
     const fixed = campaignVitalityDie(source.die, currentCampaignRules().effects);
     if (fixed !== null) return { total: fixed, fixed: true, levelId: source.levelId };
@@ -104,7 +105,7 @@ export async function rollCareerVitality(actor, index) {
       source.reviewId ||
       (source.levelId && actor.flags?.spycraft2?.vitalityRolls?.[source.levelId])
     )
-      throw new Error(loc`The current vitality value disagrees with its history. Review it before continuing.`);
+      throw new Refusal(loc`The current vitality value disagrees with its history. Review it before continuing.`);
     const kept = !source.levelId && keptVitalityRoll(actor, source);
     if (kept) {
       // A GC review of that roll is kept with it: the corrected value comes back, not the superseded die.
@@ -136,18 +137,18 @@ export async function rollCareerVitality(actor, index) {
     let record, roll;
     if (pending) {
       if (pending.source !== expected)
-        throw new Error(loc`Review the pending raw vitality result after its class/level context changed.`);
+        throw new Refusal(loc`Review the pending raw vitality result after its class/level context changed.`);
       record = pending.record;
       roll = restoreRoll(record);
     } else {
       roll = await new Roll(`1d${source.die}`).evaluate();
       if (!owned(actor) || vitalitySourceEvidence(vitalitySource(actor, index)) !== expected)
-        throw new Error(loc`The vitality class/level source changed during the roll.`);
+        throw new Refusal(loc`The vitality class/level source changed during the roll.`);
       record = vitalityRollRecord(actor, source, roll, game.time.worldTime);
       cache()[key] = { source: expected, record };
     }
     if (!owned(actor) || vitalitySourceEvidence(vitalitySource(actor, index)) !== expected)
-      throw new Error(loc`The vitality source changed before its result was logged.`);
+      throw new Refusal(loc`The vitality source changed before its result was logged.`);
     const progression = cloneProgression(actor);
     progression[index].vitality = record.value;
     await commit(
@@ -200,7 +201,7 @@ export async function reviewCareerVitality(actor, index, options = {}) {
   }
   return queueResources([actor], async () => {
     if (!owned(actor) || vitalitySourceEvidence(reviewSource()) !== expected)
-      throw new Error(loc`The vitality source changed before review. Open it again.`);
+      throw new Refusal(loc`The vitality source changed before review. Open it again.`);
     const parsed =
       typeof input.value === "number"
         ? input.value

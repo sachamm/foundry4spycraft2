@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { validRecordedMeleeTrick } from "../rules/melee-tricks.mjs";
 import { fendTiming, fendMovementPlan, validFendTiming, sameFendTiming, stableFend as stable } from "../rules/fend.mjs";
@@ -36,7 +37,7 @@ export function fendSource(actor, reference) {
     !validRecordedMeleeTrick(p, c.attackContext) ||
     c.attackContext.disarm?.active === true
   )
-    throw Error(loc`Choose your readable, finished Standard Attack declared with Fend, hit or miss.`);
+    throw new Refusal(loc`Choose your readable, finished Standard Attack declared with Fend, hit or miss.`);
   const initial = stable(declaration(c)),
     seen = new Set();
   let root = m;
@@ -49,11 +50,11 @@ export function fendSource(actor, reference) {
       x?.actorUuid !== actor.uuid ||
       stable(declaration(x)) !== initial
     )
-      throw Error(loc`The original Fend attack or its declaration changed.`);
+      throw new Refusal(loc`The original Fend attack or its declaration changed.`);
     if (!x.rerollOf) break;
     const previous = message(x.rerollOf);
     if (previous?.flags?.spycraft2?.superseded !== root.uuid)
-      throw Error(loc`Use the actually adopted original Fend attack replacement.`);
+      throw new Refusal(loc`Use the actually adopted original Fend attack replacement.`);
     root = previous;
   }
   if (!root || root.flags.spycraft2.rerollOf) throw Error(loc`The original Fend attack is missing or cyclic.`);
@@ -64,7 +65,7 @@ export function fendSource(actor, reference) {
         c.rollCombat?.combatantId !== p.timing.combat.combatantId
       : c.rollCombat != null
   )
-    throw Error(loc`The Fend declaration and attack combat source disagree.`);
+    throw new Refusal(loc`The Fend declaration and attack combat source disagree.`);
   return {
     message: m,
     facts: {
@@ -84,7 +85,7 @@ export function fendSource(actor, reference) {
 export function fendRows(actor) {
   const rows = actor.flags?.spycraft2?.fendMovements ?? [],
     roots = new Set();
-  if (!Array.isArray(rows)) throw Error(loc`Review the completed Fend movement history.`);
+  if (!Array.isArray(rows)) throw new Refusal(loc`Review the completed Fend movement history.`);
   for (const r of rows) {
     const p = r?.proof,
       m = p?.movement,
@@ -118,7 +119,7 @@ export function fendRows(actor) {
       m.movementCompleted !== true ||
       (r.receiptUuid != null && (typeof r.receiptUuid !== "string" || !r.receiptUuid))
     )
-      throw Error(loc`Review the saved Fend source,5 ft. movement and completed round total.`);
+      throw new Refusal(loc`Review the saved Fend source,5 ft. movement and completed round total.`);
     roots.add(p.rootAttackUuid);
   }
   return rows;
@@ -130,7 +131,7 @@ function posted(actor, row) {
       m.flags.spycraft2.checkKind === "fendMovement" &&
       m.flags.spycraft2.fendMovement?.id === row.id
   );
-  if (all.length > 1) throw Error(loc`Review duplicate Fend movement cards.`);
+  if (all.length > 1) throw new Refusal(loc`Review duplicate Fend movement cards.`);
   const m = all[0];
   if (
     m &&
@@ -142,12 +143,12 @@ function posted(actor, row) {
       stable(m.flags.spycraft2.fendMovement) !== stable({ id: row.id, ...row.proof }) ||
       (row.receiptUuid && row.receiptUuid !== m.uuid))
   )
-    throw Error(loc`The original Fend movement card changed.`);
+    throw new Refusal(loc`The original Fend movement card changed.`);
   return m ?? null;
 }
 async function recordReceipt(actor, row) {
   let m = posted(actor, row);
-  if (!m && row.receiptUuid) throw Error(loc`Review the missing original Fend movement card; do not move again.`);
+  if (!m && row.receiptUuid) throw new Refusal(loc`Review the missing original Fend movement card; do not move again.`);
   if (!m)
     try {
       m = await ChatMessage.create({
@@ -169,7 +170,7 @@ async function recordReceipt(actor, row) {
       if (!m) throw e;
     }
   if (!m || posted(actor, row)?.uuid !== m.uuid)
-    throw Error(loc`The completed Fend movement needs its original card reviewed.`);
+    throw new Error(loc`The completed Fend movement needs its original card reviewed.`);
   if (row.receiptUuid !== m.uuid) {
     const rows = fendRows(actor);
     await actor.update({
@@ -251,13 +252,14 @@ export async function recordFendMovement(actor, input = {}) {
     actor,
     async () => {
       const fresh = fendSource(actor, source.message);
-      if (stable(fresh.facts) !== expected) throw Error(loc`The Fend attack changed while recording its movement.`);
+      if (stable(fresh.facts) !== expected)
+        throw new Refusal(loc`The Fend attack changed while recording its movement.`);
       const rows = fendRows(actor),
         prior = rows.find(r => r.proof.rootAttackUuid === fresh.facts.rootAttackUuid);
       if (prior) {
         const { movement, ...facts } = prior.proof;
         if (stable(facts) !== expected)
-          throw Error(loc`This original attack already has a different completed Fend source.`);
+          throw new Refusal(loc`This original attack already has a different completed Fend source.`);
         return recordReceipt(actor, prior);
       }
       const movement = fendMovementPlan(actor.system, {

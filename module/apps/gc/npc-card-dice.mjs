@@ -1,3 +1,4 @@
+import { Refusal } from "../../error-notices.mjs";
 import { fieldsMarkup, raw } from "../dialog-kit.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 /**
@@ -172,10 +173,10 @@ function criticalRefusal(check, actor) {
 /** Pay for an NPC's confirmed threat from the GC pool and record the critical on its card. */
 export async function gcActivateThreat(message, actor, options = {}) {
   if (!game.user?.isGM || actor?.type !== "npc" || !actor.isOwner || message.flags?.spycraft2?.actorUuid !== actor.uuid)
-    throw Error(loc`The GC activates the NPC's own confirmed threat.`);
+    throw new Refusal(loc`The GC activates the NPC's own confirmed threat.`);
   assertDamageNotStarted(actor, message, { allowCover: true });
   if (message.flags?.spycraft2?.npcDefensePending)
-    throw Error(loc`Finish the NPC Defense decision before activating a critical hit.`);
+    throw new Refusal(loc`Finish the NPC Defense decision before activating a critical hit.`);
   const check = message.flags.spycraft2;
   let input = options;
   if (!Object.keys(input).length) {
@@ -407,7 +408,7 @@ registerRelay("activatePlayerCritical", {
       check.resolved ||
       check.superseded
     )
-      throw Error(loc`This character's critical request changed. Review its current card before asking again.`);
+      throw new Refusal(loc`This character's critical request changed. Review its current card before asking again.`);
     if (criticalReviews.has(message.uuid)) return criticalReviews.get(message.uuid);
     const work = (async () => {
       try {
@@ -501,7 +502,7 @@ async function requestActors(data, user) {
   const actor = check?.actorUuid ? await fromUuid(check.actorUuid) : null;
   const payer = opponentCriticalPayer(check, user);
   if (actor?.type !== "npc" || !payer || payer.uuid !== data.payerUuid)
-    throw new Error(loc`This NPC's error is no longer waiting for an opponent to activate it.`);
+    throw new Refusal(loc`This NPC's error is no longer waiting for an opponent to activate it.`);
   return { actor, payer, message };
 }
 

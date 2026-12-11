@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { same } from "../rules/equal.mjs";
@@ -11,7 +12,7 @@ const records = actor => actor?.flags?.spycraft2?.hazardResolutions ?? {};
 const owned = actor => actor?.isOwner === true;
 const keyOf = message => {
   if (typeof message?.id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(message.id))
-    throw Error(loc`This hazard needs its original saved chat card before applying effects.`);
+    throw new Refusal(loc`This hazard needs its original saved chat card before applying effects.`);
   return message.id;
 };
 const evidence = (message, { policy = true } = {}) => {
@@ -38,7 +39,7 @@ const requireOriginal = (actor, message, row) => {
     row.messageUuid !== (message.uuid ?? message.id) ||
     !same(row.evidence, evidence(message, { policy: row.version >= 2 }))
   )
-    throw Error(loc`The original hazard save or ownership changed. Preserve the effects for GC review.`);
+    throw new Refusal(loc`The original hazard save or ownership changed. Preserve the effects for GC review.`);
 };
 async function commit(actor, key, next, old) {
   try {
@@ -52,7 +53,9 @@ async function commit(actor, key, next, old) {
 async function closeCard(message) {
   await markCard(message, "hazardSave.resolved", true, { quiet: true });
   if (message.flags?.spycraft2?.hazardSave?.resolved !== true)
-    throw Error(loc`Hazard effects are logged. Apply this result again to repair its card without repeating effects.`);
+    throw new Error(
+      loc`Hazard effects are logged. Apply this result again to repair its card without repeating effects.`
+    );
 }
 
 /** Reserve the entire effect before any condition, damage or secondary dice. Helpers take their own brief locks. */
@@ -72,30 +75,34 @@ export async function beginHazardResolution(actor, message) {
         typeof check.successConfirmed !== "boolean" ||
         !Number.isFinite(check.effectiveTotal)
       )
-        throw Error(loc`Finish and confirm the original hazard save before applying effects.`);
+        throw new Refusal(loc`Finish and confirm the original hazard save before applying effects.`);
       if (old && old.state !== "released") {
         requireOriginal(actor, message, old);
         if (old.state !== "complete")
-          throw Error(
+          throw new Refusal(
             loc`This hazard already started. The GC must review its effects and dice; do not apply it again.`
           );
         lease = { key, row: old, alreadyComplete: true };
         return;
       }
       if (Object.values(records(actor)).some(r => r.state === "started"))
-        throw Error(loc`Finish or review this character's pending hazard before applying another save.`);
+        throw new Refusal(loc`Finish or review this character's pending hazard before applying another save.`);
       if (
         Object.values(actor.system?.hazards?.acidSources ?? {}).some(
           source => source.roundAttempt?.state === "applying"
         )
       )
-        throw Error(loc`Finish or review this character's interrupted acid round before applying another hazard save.`);
+        throw new Refusal(
+          loc`Finish or review this character's interrupted acid round before applying another hazard save.`
+        );
       if (
         Object.values(actor.flags?.spycraft2?.damageApplications ?? {}).some(r =>
           ["applying", "needsReview", "undoing"].includes(r.state)
         )
       )
-        throw Error(loc`Finish or review this character's pending damage application before applying a hazard save.`);
+        throw new Refusal(
+          loc`Finish or review this character's pending damage application before applying a hazard save.`
+        );
       const row = {
         version: 2,
         actorUuid: actor.uuid,
@@ -110,7 +117,7 @@ export async function beginHazardResolution(actor, message) {
     },
     { messages: [message] }
   );
-  if (!lease) throw Error(loc`The hazard could not reserve its resolution. No effects were applied.`);
+  if (!lease) throw new Error(loc`The hazard could not reserve its resolution. No effects were applied.`);
   return lease;
 }
 
@@ -121,14 +128,14 @@ export async function finishHazardResolution(actor, message, lease) {
       const row = records(actor)[lease.key];
       requireOriginal(actor, message, row ?? {});
       if (row.attempt !== lease.row.attempt || !["started", "complete"].includes(row.state))
-        throw Error(loc`The hazard card changed. The GC must review its effects.`);
+        throw new Refusal(loc`The hazard card changed. The GC must review its effects.`);
       if (row.state !== "complete") await commit(actor, lease.key, { ...row, state: "complete" }, row);
       await closeCard(message);
     },
     { messages: [message] }
   );
   if (records(actor)[lease.key]?.state !== "complete" || message.flags?.spycraft2?.hazardSave?.resolved !== true)
-    throw Error(loc`The hazard card is still pending. Review its effects before applying anything again.`);
+    throw new Error(loc`The hazard card is still pending. Review its effects before applying anything again.`);
   return lease.row.evidence.succeeded;
 }
 
@@ -144,7 +151,7 @@ export async function reviewHazardResolution(actor, message, options = {}) {
   if (sourceMissing) {
     const proof = expected.evidence;
     if (!proof || !proof.save || expected.actorUuid !== actor.uuid)
-      throw Error(loc`This interrupted hazard lacks readable original evidence. Preserve it for GC correction.`);
+      throw new Refusal(loc`This interrupted hazard lacks readable original evidence. Preserve it for GC correction.`);
     message = {
       id: key,
       uuid: expected.messageUuid,
@@ -198,16 +205,16 @@ export async function reviewHazardResolution(actor, message, options = {}) {
     input.note.length > 500 ||
     (input.decision === "release" && (input.noEffects !== true || input.noDice !== true))
   )
-    throw Error(
+    throw new Refusal(
       loc`Record a GC note. Releasing an interrupted hazard requires confirmation of both no effects and no dice.`
     );
   return queueResources(
     [actor],
     async () => {
       if (!owned(actor) || !game.user?.isGM || !game.user.id || !same(records(actor)[key], expected))
-        throw Error(loc`The hazard card or GC ownership changed during review.`);
+        throw new Refusal(loc`The hazard card or GC ownership changed during review.`);
       if (sourceMissing && game.messages?.get?.(key))
-        throw Error(loc`The source card is available again. Review that original card instead.`);
+        throw new Refusal(loc`The source card is available again. Review that original card instead.`);
       requireOriginal(actor, message, expected);
       const next = {
         ...expected,

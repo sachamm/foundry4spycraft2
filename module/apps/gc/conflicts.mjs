@@ -1,6 +1,6 @@
 /** Dramatic Conflict tracker (pp.363–388): the GC runs each Conflict round through a short series of dialogs. */
 import { esc } from "../../html.mjs";
-import { refuse, decline, refuseOrThrow } from "../../error-notices.mjs";
+import { refuse, decline, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import {
   CONFLICT_TYPES,
   startConflict,
@@ -656,7 +656,7 @@ async function crashOnce(id, start = null) {
     if (await drainChainCrash(conflict)) conflict = getConflicts()[id];
     if (!conflict || conflict.winner || conflict.pendingCrash || (start.expect && !stillAt(conflict, start.expect)))
       return { conflict: conflict ?? null, ran: false };
-    if (!["predator", "prey"].includes(start.side)) throw new Error(loc`Choose Predator or Prey.`);
+    if (!["predator", "prey"].includes(start.side)) throw new Refusal(loc`Choose Predator or Prey.`);
     const before = structuredClone(conflict),
       crashId = foundry.utils.randomID();
     conflict = {
@@ -1036,8 +1036,8 @@ export async function answerCrashQuery(
   { user } = {}
 ) {
   try {
-    if (!user?.isGM) throw new Error(loc`Only a GC can resolve a conflict's crash.`);
-    if (game.users?.activeGM?.id !== game.user?.id) throw new Error(loc`Another GC now leads. Try again.`);
+    if (!user?.isGM) throw new Refusal(loc`Only a GC can resolve a conflict's crash.`);
+    if (game.users?.activeGM?.id !== game.user?.id) throw new Refusal(loc`Another GC now leads. Try again.`);
     return {
       value: await queuedCrash(queueKey(String(id)), () =>
         leadWork(String(id), {

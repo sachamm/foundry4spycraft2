@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { silverVictoryPlan, silverVictoryRecordValid } from "../rules/silver-tongue.mjs";
 import {
   attributeDamageState,
@@ -26,7 +27,7 @@ const stable = v =>
   now = () => game.time?.worldTime ?? 0;
 function requireGC(...participants) {
   if (!game.user?.isGM || participants.some(a => !a || a.type !== "agent" || !a.isOwner))
-    throw new Error(loc`Only the owning GC can settle these agent attribute effects.`);
+    throw new Refusal(loc`Only the owning GC can settle these agent attribute effects.`);
 }
 function history(actor) {
   const records = actor.flags?.spycraft2?.silverTongueVictories ?? {};
@@ -36,18 +37,18 @@ function history(actor) {
     Array.isArray(records) ||
     Object.entries(records).some(([key, r]) => !silverVictoryRecordValid(r, key) || r.sourceActorUuid !== actor.uuid)
   )
-    throw new Error(loc`Review the saved Silver Tongue victory history.`);
+    throw new Refusal(loc`Review the saved Silver Tongue victory history.`);
   return records;
 }
 function getRecord(actor, id) {
   const r = history(actor)[id];
-  if (!r) throw new Error(loc`Choose a saved Silver Tongue victory.`);
+  if (!r) throw new Refusal(loc`Choose a saved Silver Tongue victory.`);
   return structuredClone(r);
 }
 function targetActor(uuid) {
   const target = actors().find(a => a.uuid === uuid);
   if (!target || target.type !== "agent")
-    throw new Error(loc`Choose an available agent target. Generic NPC profile damage remains separate.`);
+    throw new Refusal(loc`Choose an available agent target. Generic NPC profile damage remains separate.`);
   return target;
 }
 async function saveRecord(actor, record) {
@@ -68,7 +69,7 @@ async function saveDamage(actor, record) {
     if (!same(attributeDamageState(actor.system).record, record)) throw error;
   }
   if (!same(attributeDamageState(actor.system).record, record))
-    throw new Error(loc`The target damage history changed during saving.`);
+    throw new Refusal(loc`The target damage history changed during saving.`);
 }
 function currentDamage(actor) {
   const d = attributeDamageState(actor.system);
@@ -77,11 +78,11 @@ function currentDamage(actor) {
 }
 async function finishCancellation(source, target, record) {
   requireGC(source, target);
-  if (!same(history(source)[record.id], record)) throw new Error(loc`The correction changed before saving.`);
+  if (!same(history(source)[record.id], record)) throw new Refusal(loc`The correction changed before saving.`);
   const damage = currentDamage(target),
     existing = damage.record.events.find(e => e.id === record.event.id);
   if (existing && !same(existing, record.event))
-    throw new Error(loc`The target’s logged source differs from the accepted victory; review its history.`);
+    throw new Refusal(loc`The target’s logged source differs from the accepted victory; review its history.`);
   if (existing) {
     const correction = attributeDamageCorrectionPlan(state(target), {
       id: "Silver Tongue correction:" + record.event.id,
@@ -105,28 +106,29 @@ async function finishPending(source, target, record) {
     existing = damage.record.events.find(e => e.id === record.event.id);
   if (existing) {
     if (!same(existing, record.event))
-      throw new Error(loc`The target’s logged source differs from the accepted victory; review its history.`);
+      throw new Refusal(loc`The target’s logged source differs from the accepted victory; review its history.`);
   } else {
     if (
       (state(target).usagePeriods?.mission ?? "initial") !== record.missionId ||
       !same(damage.record, JSON.parse(record.beforeRecord)) ||
       target.system.abilities?.wis?.value !== record.event.before
     )
-      throw new Error(
+      throw new Refusal(
         loc`The target’s Wisdom, mission or damage history changed before application. Review the pending victory; no damage was guessed.`
       );
     const after = structuredClone(damage.record);
     after.events.push(structuredClone(record.event));
     if (attributeDamageState({ attributeDamage: after }).needsReview)
-      throw new Error(loc`The prepared target damage requires review.`);
+      throw new Refusal(loc`The prepared target damage requires review.`);
     await saveDamage(target, after);
     if (target.system.abilities?.wis?.value !== record.event.before - record.event.amount)
-      throw new Error(
+      throw new Refusal(
         loc`The target’s derived Wisdom changed during saving. Review the saved event before completing this victory.`
       );
   }
   requireGC(source, target);
-  if (!same(history(source)[record.id], record)) throw new Error(loc`The pending victory changed during application.`);
+  if (!same(history(source)[record.id], record))
+    throw new Refusal(loc`The pending victory changed during application.`);
   const settled = { ...record, status: "settled", completedAt: now(), settledBy: game.user.id };
   await saveRecord(source, settled);
   return settled;
@@ -224,10 +226,10 @@ export async function correctSilverTongueVictory(source, id, options = {}) {
     !input.reason.trim() ||
     input.reason.trim().length > 200
   )
-    throw new Error(loc`Confirm and explain the erroneous victory.`);
+    throw new Refusal(loc`Confirm and explain the erroneous victory.`);
   return queueResources([source, target], async () => {
     requireGC(source, target);
-    if (!same(getRecord(source, id), original)) throw new Error(loc`The victory changed during correction.`);
+    if (!same(getRecord(source, id), original)) throw new Refusal(loc`The victory changed during correction.`);
     const cancelling = {
       ...original,
       status: "cancelling",
@@ -262,14 +264,14 @@ export async function recoverSilverTongueAtMissionEnd(actor, options = {}) {
   return queueResources([actor, ...sources], async () => {
     requireGC(actor, ...sources);
     if ((state(actor).usagePeriods?.mission ?? "initial") !== missionId)
-      throw new Error(loc`The mission changed during recovery.`);
+      throw new Refusal(loc`The mission changed during recovery.`);
     for (const source of sources)
       if (
         Object.values(history(source)).some(
           r => r.targetActorUuid === actor.uuid && ["pending", "cancelling"].includes(r.status)
         )
       )
-        throw new Error(loc`Resolve the pending Silver Tongue victory before mission-end recovery.`);
+        throw new Refusal(loc`Resolve the pending Silver Tongue victory before mission-end recovery.`);
     const d = currentDamage(actor);
     if (
       d.events.some(
@@ -279,7 +281,7 @@ export async function recoverSilverTongueAtMissionEnd(actor, options = {}) {
           (e.ability !== "wis" || !e.source.startsWith("Silver Tongue: Actor."))
       )
     )
-      throw new Error(loc`Other temporary attribute damage needs its own source-specific recovery review first.`);
+      throw new Refusal(loc`Other temporary attribute damage needs its own source-specific recovery review first.`);
     const id = "attributeMissionEnd_" + encodeURIComponent(missionId).replaceAll(".", "%2E"),
       p = attributeMissionRecoveryPlan(state(actor), { id, missionId, confirmed: true, worldTime: now() });
     await saveDamage(actor, p.record);

@@ -4,7 +4,7 @@ import { rollEvidence } from "../rules/outcomes.mjs";
 import { setConditionStatus } from "../rules/condition-status.mjs";
 import { attackDamageUseRows, reviewAttackDamageBenefit, attackTradeoffProof } from "./attack-damage-benefits.mjs";
 import { loc } from "../i18n.mjs";
-import { decline } from "../error-notices.mjs";
+import { decline, Refusal } from "../error-notices.mjs";
 const miss = c => {
   const p = attackTradeoffProof(c);
   return (
@@ -22,12 +22,12 @@ const miss = c => {
 };
 export async function settleMeleeTradeoffMiss(actor, message) {
   if (!actor.isOwner || message?.flags?.spycraft2?.actorUuid !== actor.uuid || (message.blind && !game.user.isGM))
-    throw Error(loc`Choose your own resolved attack-tradeoff miss; the GC resolves secret results.`);
+    throw new Refusal(loc`Choose your own resolved attack-tradeoff miss; the GC resolves secret results.`);
   return queueResources(
     [actor],
     async () => {
       const c = message.flags.spycraft2;
-      if (!miss(c)) throw Error(loc`Confirm and resolve the attack miss first.`);
+      if (!miss(c)) throw new Refusal(loc`Confirm and resolve the attack miss first.`);
       if (c.meleeTradeoffSettlement) return c.meleeTradeoffSettlement;
       const evidence = rollEvidence(c);
       await setConditionStatus(actor, "flat-footed", true, {
@@ -36,7 +36,7 @@ export async function settleMeleeTradeoffMiss(actor, message) {
         operationId: message.uuid
       });
       if (rollEvidence(message.flags.spycraft2) !== evidence)
-        throw Error(loc`The attack miss changed during settlement. Review its condition.`);
+        throw new Refusal(loc`The attack miss changed during settlement. Review its condition.`);
       const settlement = {
         version: 1,
         source: attackTradeoffProof(c).source,
@@ -94,10 +94,10 @@ export async function manageMeleeTradeoff(actor, input = {}) {
     if (!input) return null;
   }
   if (input.confirmed !== true || typeof input.operation !== "string")
-    throw Error(loc`Confirm the outcome or interrupted damage review.`);
+    throw new Refusal(loc`Confirm the outcome or interrupted damage review.`);
   if (input.operation.startsWith("miss:"))
     return settleMeleeTradeoffMiss(actor, await fromUuid(input.operation.slice(5)));
   if (input.operation.startsWith("damage:"))
     return reviewAttackDamageBenefit(actor, { reservationId: input.operation.slice(7), confirmed: true });
-  throw Error(loc`Choose a logged attack outcome.`);
+  throw new Refusal(loc`Choose a logged attack outcome.`);
 }

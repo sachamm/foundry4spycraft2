@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   criticalInjuryRollPlan,
@@ -48,13 +49,13 @@ function existingMessage(a, r) {
     const saved = m.flags.spycraft2.criticalInjuryRoll;
     validateCriticalInjuryRecord(saved);
     if (["id", "source", "die", "damage", "formula", "rollJSON"].some(k => saved[k] !== r[k]))
-      throw new Error(loc`The injury card and saved original result disagree. The GC must review them.`);
+      throw new Refusal(loc`The injury card and saved original result disagree. The GC must review them.`);
   }
   return matches[0];
 }
 async function deliver(a, r) {
   const { result } = validateCriticalInjuryRecord(r);
-  if (!result) throw new Error(loc`The GC must recover the original injury die; this event cannot be rolled again.`);
+  if (!result) throw new Refusal(loc`The GC must recover the original injury die; this event cannot be rolled again.`);
   const existing = existingMessage(a, r);
   if (existing) return existing;
   const esc = foundry.utils.escapeHTML,
@@ -253,13 +254,13 @@ export async function rollCriticalInjury(actor, options = {}) {
   }
   const damage = typeof input.damage === "string" && input.damage.trim() ? Number(input.damage) : input.damage;
   return queueResources([actor], async () => {
-    if (!actor.isOwner) throw new Error(loc`You must own the injured character.`);
+    if (!actor.isOwner) throw new Refusal(loc`You must own the injured character.`);
     const plan = criticalInjuryRollPlan(actor.system, { ...input, damage }),
       previous = saved(actor, plan.id);
     if (previous) {
       const old = validateCriticalInjuryRecord(previous).plan;
       if (old.id !== plan.id || old.damage !== plan.damage || old.source !== plan.source)
-        throw new Error(loc`This event reference already belongs to a different injury.`);
+        throw new Refusal(loc`This event reference already belongs to a different injury.`);
       return deliver(actor, previous);
     }
     const pending = { ...plan, state: "awaitingRoll" };
@@ -279,17 +280,17 @@ export async function rollCriticalInjury(actor, options = {}) {
 }
 export async function reviewCriticalInjury(actor, id, options = {}) {
   if (!game.user.isGM || !actor.isOwner)
-    throw new Error(loc`Only an owning GC can review an original critical injury roll.`);
+    throw new Refusal(loc`Only an owning GC can review an original critical injury roll.`);
   const before = saved(actor, id),
     snapshot = JSON.stringify(before),
     { plan } = validateCriticalInjuryRecord(before);
-  if (plan.id !== id) throw new Error(loc`The saved injury reference disagrees with its history entry.`);
+  if (plan.id !== id) throw new Refusal(loc`The saved injury reference disagrees with its history entry.`);
   let input = options;
   if (before.state === "rolled")
     return queueResources([actor], () => {
-      if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only an owning GC can show the original injury.`);
+      if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`Only an owning GC can show the original injury.`);
       if (JSON.stringify(saved(actor, id)) !== snapshot)
-        throw new Error(loc`The saved injury changed. Review it again.`);
+        throw new Refusal(loc`The saved injury changed. Review it again.`);
       return deliver(actor, saved(actor, id));
     });
   if (!Object.hasOwn(input, "dieResult")) {
@@ -316,15 +317,16 @@ export async function reviewCriticalInjury(actor, id, options = {}) {
   const dieResult =
     typeof input.dieResult === "string" && input.dieResult.trim() ? Number(input.dieResult) : input.dieResult;
   return queueResources([actor], async () => {
-    if (!game.user.isGM || !actor.isOwner) throw new Error(loc`Only an owning GC can recover this result.`);
-    if (JSON.stringify(saved(actor, id)) !== snapshot) throw new Error(loc`The saved injury changed. Review it again.`);
+    if (!game.user.isGM || !actor.isOwner) throw new Refusal(loc`Only an owning GC can recover this result.`);
+    if (JSON.stringify(saved(actor, id)) !== snapshot)
+      throw new Refusal(loc`The saved injury changed. Review it again.`);
     if (
       input.confirmed !== true ||
       typeof input.resolution !== "string" ||
       !input.resolution.trim() ||
       input.resolution.length > 500
     )
-      throw new Error(loc`Confirm the original result and recovery evidence.`);
+      throw new Refusal(loc`Confirm the original result and recovery evidence.`);
     const result = criticalInjuryResult(plan, dieResult),
       record = {
         ...before,

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import {
   drainedApplicationPlan,
@@ -28,7 +29,7 @@ const own = actor => actor?.isOwner && actor.type === "agent";
 const ownRecovery = actor => own(actor) || (actor?.isOwner && actor.type === "npc" && game.user.isGM);
 function requireGC(actor, recovery = false) {
   if (!(recovery ? ownRecovery(actor) : own(actor)) || !game.user.isGM)
-    throw Error(loc`An owning GC must review Drained character choices.`);
+    throw new Refusal(loc`An owning GC must review Drained character choices.`);
 }
 const proof = actor => ({
   record: structuredClone(recordOf(actor)),
@@ -38,7 +39,7 @@ const proof = actor => ({
 });
 function unchanged(actor, expected) {
   if (!sameValues(proof(actor), expected))
-    throw Error(loc`The build, effects or Drained history changed. Reopen the review.`);
+    throw new Refusal(loc`The build, effects or Drained history changed. Reopen the review.`);
 }
 function narrowSnapshot(actor) {
   const value = snapshot(actor);
@@ -57,7 +58,7 @@ async function write(actor, record, title, { undo = true } = {}) {
   } catch (error) {
     if (!sameValues(recordOf(actor), record)) throw error;
   }
-  if (!sameValues(recordOf(actor), record)) throw Error(loc`Review the Drained card before retrying.`);
+  if (!sameValues(recordOf(actor), record)) throw new Error(loc`Review the Drained card before retrying.`);
   if (previousLevels && !record.levels) await actor.syncGrantedFeats?.();
   if (undo) {
     const entry = undoEntry(actor, before, narrowSnapshot(actor));
@@ -215,14 +216,14 @@ export async function rollDrainedRecovery(actor, options = {}) {
   if (!ownRecovery(actor)) return null;
   if (DRAINED_RECOVERY_MODE === "Passive") requireGC(actor, true);
   if (game.settings.get("spycraft2", "mission")?.active)
-    throw Error(loc`End the active mission before rolling Drained recovery.`);
+    throw new Refusal(loc`End the active mission before rolling Drained recovery.`);
   const mission = missionOf(actor),
     expected = proof(actor),
     old = expected.record?.recoveries?.[mission];
   if (old) {
     const message = recoveryMessage(actor, old);
     if (message) return message;
-    throw Error(
+    throw new Refusal(
       loc`This mission's recovery dice may already exist. The GC must review the original attempt; do not roll again.`
     );
   }
@@ -238,7 +239,7 @@ export async function rollDrainedRecovery(actor, options = {}) {
   if (!input) return null;
   let recovery;
   const reserved = await queueResources([actor], async () => {
-    if (!ownRecovery(actor) || missionOf(actor) !== mission) throw Error(loc`Ownership or the mission changed.`);
+    if (!ownRecovery(actor) || missionOf(actor) !== mission) throw new Refusal(loc`Ownership or the mission changed.`);
     unchanged(actor, expected);
     const next = beginDrainedRecovery(actor.system, itemsOf(actor), recordOf(actor), {
       mission,
@@ -347,9 +348,9 @@ export async function settleDrainedRecoveryCheck(actor, options = {}) {
     unchanged(actor, expected);
     const record = recordOf(actor),
       recovery = record?.recoveries?.[mission];
-    if (!recovery) throw Error(loc`Roll the original mission-end recovery check first.`);
+    if (!recovery) throw new Refusal(loc`Roll the original mission-end recovery check first.`);
     const message = recoveryMessage(actor, recovery);
-    if (!message) throw Error(loc`The GC must review this interrupted recovery attempt's result.`);
+    if (!message) throw new Refusal(loc`The GC must review this interrupted recovery attempt's result.`);
     const next = settleDrainedRecovery(actor.system, itemsOf(actor), record, mission, message, now(), {
       ...review,
       reviewer: game.user.id
@@ -408,14 +409,16 @@ export async function reviewDrainedRecovery(actor, options = {}) {
         (recovery.messageUuid ? await globalThis.fromUuid?.(recovery.messageUuid) : null),
       check = original?.flags?.spycraft2;
     if (input.mode === "unused" && original)
-      throw Error(loc`The original recovery roll exists. Keep its dice instead of releasing this attempt.`);
+      throw new Refusal(loc`The original recovery roll exists. Keep its dice instead of releasing this attempt.`);
     if (
       check?.resolved === true &&
       typeof check.successConfirmed === "boolean" &&
       input.mode !== "unused" &&
       (input.mode === "success") !== check.successConfirmed
     )
-      throw Error(loc`This review disagrees with the finished original recovery result. Correct that result first.`);
+      throw new Refusal(
+        loc`This review disagrees with the finished original recovery result. Correct that result first.`
+      );
     const next = reviewDrainedRecoveryPlan(actor.system, itemsOf(actor), recordOf(actor), mission, {
       ...input,
       reviewer: game.user.id,

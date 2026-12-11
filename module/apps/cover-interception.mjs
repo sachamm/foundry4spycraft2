@@ -15,13 +15,13 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { holdUntilValid, optionsMarkup, raw } from "./dialog-kit.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
-import { refuse } from "../error-notices.mjs";
+import { refuse, Refusal } from "../error-notices.mjs";
 import { numberedName } from "./token-labels.mjs";
 import { npcIsSpecial } from "../rules/gc/npc-state.mjs";
 
 const checkOf = message => message?.flags?.spycraft2;
 const requireGC = () => {
-  if (!game.user?.isGM) throw Error(loc`The GC reviews cover and its Damage saves.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC reviews cover and its Damage saves.`);
 };
 
 /** The GC's one-press ruling on a shot only its cover stopped: no contact record, damage roll or save. */
@@ -53,7 +53,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
     initial = interceptedBasis(message, attacker, resolution);
   if (!initial) return null;
   if (check.criticalSuccess || check.criticalFailure)
-    throw Error(loc`Review the already activated critical before changing this attack to cover.`);
+    throw new Refusal(loc`Review the already activated critical before changing this attack to cover.`);
   if (initial.directHits === 0 && !input) {
     // The characters on this scene can be the cover, never the attacker or the protected target; the world's whole
     // cast is not listed.
@@ -143,7 +143,7 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
       coverActor.uuid === resolution.targetUuid ||
       coverActor.uuid === attacker.uuid)
   )
-    throw Error(loc`Choose the cover, separate from attacker and protected target.`);
+    throw new Refusal(loc`Choose the cover, separate from attacker and protected target.`);
   let criticalTarget = null,
     criticalName = resolution.targetName,
     criticalRole = null;
@@ -202,9 +202,9 @@ export async function prepareCoverAttack(message, attacker, resolution, { npcDef
     async () => {
       check = checkOf(message);
       if (!sameValues(check, original) || check.resolved || check.superseded)
-        throw Error(loc`The attack changed while its cover contact was being confirmed.`);
+        throw new Refusal(loc`The attack changed while its cover contact was being confirmed.`);
       if ((attacker.flags?.spycraft2?.attackDamageHits?.[message.id]?.slots ?? []).some(r => r.state !== "cancelled"))
-        throw Error(loc`Keep this attack's original damage; the GC must review its existing history.`);
+        throw new Refusal(loc`Keep this attack's original damage; the GC must review its existing history.`);
       await message.update({
         "flags.spycraft2.coverAwaiting": pending,
         "flags.spycraft2.successConfirmed": null,
@@ -270,7 +270,7 @@ export async function originalCoverDamage(message, attacker) {
           !Number.isSafeInteger(c.effectiveTotal) ||
           c.damageApplicationStarted
         )
-          throw Error(
+          throw new Refusal(
             loc`Finish or recover each original damage card before reviewing cover saves. Do not roll replacement damage.`
           );
         rows.push({
@@ -283,7 +283,7 @@ export async function originalCoverDamage(message, attacker) {
       for (const row of rows) {
         const card = await fromUuid(row.damageUuid);
         if (JSON.stringify(checkOf(card)) !== row.sourceEvidence)
-          throw Error(loc`A damage card changed before its cover-save review.`);
+          throw new Refusal(loc`A damage card changed before its cover-save review.`);
         await card.update({ "flags.spycraft2.coverDamageFrozen": pending.id });
       }
       return rows;
@@ -337,7 +337,7 @@ export function coverReviewOwed(rows, directHits, values) {
 export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }, report = {}) {
   requireGC();
   if (!Number.isSafeInteger(bonus) || !Number.isSafeInteger(dc) || dc < 1)
-    throw Error(loc`Enter a whole cover save bonus and a positive whole DC, including the agreed adjustments.`);
+    throw new Refusal(loc`Enter a whole cover save bonus and a positive whole DC, including the agreed adjustments.`);
   const valid = async () => {
     const damage = checkOf(await fromUuid(row.damageUuid));
     if (
@@ -348,7 +348,7 @@ export async function rollCoverSaveInReview(message, pending, row, { bonus, dc }
       damage.coverDamageFrozen !== pending.id ||
       damage.damageApplicationStarted
     )
-      throw Error(loc`The original damage or cover review changed. Reopen the review before rolling a save.`);
+      throw new Refusal(loc`The original damage or cover review changed. Reopen the review before rolling a save.`);
   };
   await valid();
   const roll = await new Roll("1d20 + @bonus", { bonus }).evaluate();
@@ -432,7 +432,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
             let next = null;
             try {
               if (!bonus?.value?.trim() || !dc?.value?.trim())
-                throw Error(loc`Enter the cover save bonus and DC first.`);
+                throw new Refusal(loc`Enter the cover save bonus and DC first.`);
               const report = {};
               const summary = await rollCoverSaveInReview(
                 message,
@@ -593,7 +593,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
   }));
   const record = coverInterceptionPlan(pending.basis, rows, { id: pending.id, confirmed: input.confirmed === true });
   if (coveredAttackOutcome(record).needsCoverReview.length)
-    throw Error(loc`Finish every intercepted shot's cover-save review.`);
+    throw new Refusal(loc`Finish every intercepted shot's cover-save review.`);
   await queueResources(
     [attacker],
     async () => {
@@ -601,7 +601,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
         !sameValues(checkOf(message).coverAwaiting, pending) ||
         checkOf(message).coverInterception?.state === "complete"
       )
-        throw Error(loc`This cover review changed or already finished.`);
+        throw new Refusal(loc`This cover review changed or already finished.`);
       for (const row of originals) {
         const c = checkOf(await fromUuid(row.damageUuid));
         if (
@@ -609,7 +609,7 @@ export async function reviewCoverSaves(message, attacker, { input } = {}) {
           c.coverDamageFrozen !== pending.id ||
           c.damageApplicationStarted
         )
-          throw Error(loc`Keep the original frozen damage cards for this cover review.`);
+          throw new Refusal(loc`Keep the original frozen damage cards for this cover review.`);
       }
       await message.update({
         "flags.spycraft2.coverInterception": { state: "reviewed", record, reviewerId: game.user.id }

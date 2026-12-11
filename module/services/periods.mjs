@@ -26,7 +26,7 @@ const snapshot = (actor, field) => {
 };
 function flagPatch(actor, field, state) {
   if (!["sessionDiceReset", "startingDiceCreation"].includes(field))
-    throw new Refusal(loc`Review the starting-dice record source.`);
+    throw new Error(loc`Review the starting-dice record source.`);
   if (!state.present) return { ...Object.fromEntries([deletionEntry("flags.spycraft2." + field)]) };
   const path = "flags.spycraft2." + field,
     patch = { [path]: clone(state.value) },
@@ -106,7 +106,7 @@ async function markReview(journal, error) {
 }
 export async function startUsagePeriod(period) {
   if (!game.user?.isGM) throw new Refusal(loc`Only the GC can start a new usage period.`);
-  if (!["scene", "session", "mission", "round"].includes(period)) throw new Refusal(loc`Unknown usage period.`);
+  if (!["scene", "session", "mission", "round"].includes(period)) throw new Error(loc`Unknown usage period.`);
   if (getUsagePeriodReview().needsReview)
     throw new Refusal(loc`Review the interrupted start before starting another scene or session.`);
   const actors = tracked(),

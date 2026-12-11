@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 /** Fortunate on the Main tab: the GC grants the requested d4 and its match (see module/rules/fortunate.mjs). */
@@ -7,7 +8,7 @@ import { restraintActionBlock } from "../rules/restraints.mjs";
 import { loc } from "../i18n.mjs";
 
 export async function grantFortunate(actor, options = {}) {
-  if (!game.user?.isGM) throw new Error(loc`The GC grants a Fortunate die when the player asks for it.`);
+  if (!game.user?.isGM) throw new Refusal(loc`The GC grants a Fortunate die when the player asks for it.`);
   let input = options;
   if (!Object.hasOwn(input, "match")) {
     input = await foundry.applications.api.DialogV2.input({
@@ -29,10 +30,10 @@ export async function grantFortunate(actor, options = {}) {
     });
     if (!input) return null;
   }
-  if (!FORTUNATE_MATCH.includes(input.match)) throw new Error(loc`Choose who gains the matching die.`);
+  if (!FORTUNATE_MATCH.includes(input.match)) throw new Refusal(loc`Choose who gains the matching die.`);
   const opponentName = typeof input.opponentName === "string" ? input.opponentName.trim().slice(0, 200) : "";
   if (input.match === "gc" && !gcDiceStatus().current)
-    throw new Error(loc`Set up the GC action dice for this session first.`);
+    throw new Refusal(loc`Set up the GC action dice for this session first.`);
   const blocked = restraintActionBlock(actor.system, { free: true });
   if (blocked) throw new Error(blocked);
   return actor.useLimitedAbility(

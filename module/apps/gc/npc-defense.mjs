@@ -1,3 +1,4 @@
+import { Refusal } from "../../error-notices.mjs";
 import { fieldsMarkup, raw } from "../dialog-kit.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 import { npcDefensePlan, npcDefenseResult } from "../../rules/gc/npc-defense.mjs";
@@ -19,7 +20,7 @@ const hasReceipt = message =>
   [...(game.messages ?? [])].some(m => m.flags?.spycraft2?.undo?.gcDefenseDeliveryUuid === message.uuid);
 const requireGC = actor => {
   if (!game.user?.isGM || actor?.type !== "npc" || !actor.isOwner)
-    throw Error(loc`The owning GC boosts an NPC's Defense.`);
+    throw new Refusal(loc`The owning GC boosts an NPC's Defense.`);
 };
 export { writeDelivery as writeNpcDefenseDelivery };
 
@@ -34,7 +35,7 @@ export async function deliverNpcDefenseDie(actor, message, record, { beforeRoll,
         try {
           const paid = gcDiceStatus().settlementReview;
           if (paid?.session !== record.session)
-            throw Error(loc`The GC session changed before this Defense die could be rolled.`);
+            throw new Refusal(loc`The GC session changed before this Defense die could be rolled.`);
           await beforeRoll();
           await writeDelivery(message, { ...record, state: "rolling", paymentId: paid.id });
           const rolls = [],
@@ -51,7 +52,7 @@ export async function deliverNpcDefenseDie(actor, message, record, { beforeRoll,
               return await apply(rolls);
             }
           }
-          throw Error(loc`Review the interrupted exploding Defense die before continuing.`);
+          throw new Error(loc`Review the interrupted exploding Defense die before continuing.`);
         } catch (cause) {
           const error = cause instanceof Error ? cause : new Error(String(cause));
           if (started) error.actionDiceSettlementReview = true;
@@ -115,7 +116,7 @@ async function applyResult(actor, message, rolls, { recovering = false, note = "
     live = actor.toObject().system.defenseBoost ?? null;
   if (record.state === "complete") return record;
   if (!sameValues(live, record.beforeRecord) && live?.actionDiceReceiptId !== record.id)
-    throw Error(loc`The NPC's Defense state changed. Review both sources before completing this boost.`);
+    throw new Refusal(loc`The NPC's Defense state changed. Review both sources before completing this boost.`);
   if (!recovering) {
     const combat = game.combats?.get?.(record.combatId);
     if (
@@ -124,7 +125,7 @@ async function applyResult(actor, message, rolls, { recovering = false, note = "
       isDramaticScene() !== record.explodeLow ||
       gcDieType(spendProfile(actor)) !== record.die
     )
-      throw Error(loc`The combat round, dramatic scene or NPC die changed during the roll. Recover the boost.`);
+      throw new Refusal(loc`The combat round, dramatic scene or NPC die changed during the roll. Recover the boost.`);
     npcDefensePlan(actor.system, combat, {
       die: record.die,
       balance: 1,
@@ -157,7 +158,7 @@ export async function boostNpcDefense(actor, input = {}) {
     [...(game.combats ?? [])].filter(c => c.started && [...c.combatants].some(t => t.actor?.uuid === actor.uuid));
   if (input.atStartOfRound !== true) {
     const available = combatsForActor();
-    if (!available.length) throw Error(loc`The NPC must participate in a started combat to boost Defense.`);
+    if (!available.length) throw new Refusal(loc`The NPC must participate in a started combat to boost Defense.`);
     const active = activeDefenseBoost({
       ...actor.system,
       combatContext: available.find(c => c.id === actor.system.defenseBoost?.combatId)
@@ -199,10 +200,10 @@ export async function boostNpcDefense(actor, input = {}) {
           m => recordOf(m)?.actorUuid === actor.uuid && ["reserved", "rolling", "rolled"].includes(recordOf(m).state)
         )
       )
-        throw Error(loc`Recover the NPC's interrupted Defense delivery before spending or rolling again.`);
+        throw new Refusal(loc`Recover the NPC's interrupted Defense delivery before spending or rolling again.`);
       const combats = combatsForActor(),
         combat = input.combatId ? combats.find(c => c.id === input.combatId) : combats.length === 1 ? combats[0] : null;
-      if (!combat) throw Error(loc`Choose the NPC's single active combat before boosting Defense.`);
+      if (!combat) throw new Refusal(loc`Choose the NPC's single active combat before boosting Defense.`);
       const status = gcDiceStatus(),
         plan = npcDefensePlan(actor.system, combat, {
           die: gcDieType(spendProfile(actor)),
@@ -244,7 +245,7 @@ export async function boostNpcDefense(actor, input = {}) {
             try {
               const paid = gcDiceStatus().settlementReview;
               if (paid?.session !== record.session)
-                throw Error(loc`The GC session changed before this Defense die could be rolled.`);
+                throw new Refusal(loc`The GC session changed before this Defense die could be rolled.`);
               const currentCombat = game.combats?.get?.(record.combatId);
               if (
                 !currentCombat?.started ||
@@ -253,7 +254,9 @@ export async function boostNpcDefense(actor, input = {}) {
                 gcDieType(spendProfile(actor)) !== record.die ||
                 !sameValues(actor.toObject().system.defenseBoost ?? null, record.beforeRecord)
               )
-                throw Error(loc`The NPC, combat round or dramatic scene changed before this die could be rolled.`);
+                throw new Refusal(
+                  loc`The NPC, combat round or dramatic scene changed before this die could be rolled.`
+                );
               npcDefensePlan(actor.system, currentCombat, {
                 die: record.die,
                 balance: 1,
@@ -276,7 +279,7 @@ export async function boostNpcDefense(actor, input = {}) {
                   return await applyResult(actor, message, rolls);
                 }
               }
-              throw Error(loc`Review the interrupted exploding die before completing this Defense boost.`);
+              throw new Error(loc`Review the interrupted exploding die before completing this Defense boost.`);
             } catch (cause) {
               const error = cause instanceof Error ? cause : new Error(String(cause));
               if (rolling) error.actionDiceSettlementReview = true;
@@ -313,9 +316,9 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
   requireGC(actor);
   const initial = recordOf(message);
   if (initial?.kind === "postHit" && handlers.kind !== "postHit")
-    throw Error(loc`Use this attack's post-hit Defense recovery.`);
+    throw new Refusal(loc`Use this attack's post-hit Defense recovery.`);
   if (!initial || initial.actorUuid !== actor.uuid || initial.state === "cancelled")
-    throw Error(loc`Choose this NPC's interrupted Defense delivery.`);
+    throw new Refusal(loc`Choose this NPC's interrupted Defense delivery.`);
   const recoveryHelp =
     initial.kind === "postHit"
       ? loc`Use this die's natural results, explosions included, in order. Recovery changes only the saved attack's Defense: no roll, no new payment, the GC payment spent.`
@@ -340,7 +343,7 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
         const pool = gcDiceStatus(),
           paid = pool.settlementReview;
         if (!String(input.note ?? "").trim() || !sameValues(initial, recordOf(message)))
-          throw Error(loc`Confirm the unchanged, unrolled reservation before releasing it.`);
+          throw new Refusal(loc`Confirm the unchanged, unrolled reservation before releasing it.`);
         if (paid?.needsReview) {
           if (
             paid.messageUuid !== message.uuid ||
@@ -348,7 +351,7 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
             paid.session !== pool.session ||
             pool.value !== paid.before - 1
           )
-            throw Error(loc`Review the other held GC payment before releasing this reservation.`);
+            throw new Refusal(loc`Review the other held GC payment before releasing this reservation.`);
           await reviewGCDiceSettlement({ value: paid.before, resolution: input.note });
         }
         await writeDelivery(message, {
@@ -368,12 +371,12 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
         !["rolling", "rolled", "complete"].includes(record.state) ||
         (record.rolls ?? []).some((value, idx) => value !== rolls[idx])
       )
-        throw Error(loc`Review the current delivery and preserve every saved natural result.`);
+        throw new Refusal(loc`Review the current delivery and preserve every saved natural result.`);
       (handlers.validate ?? npcDefenseResult)(record, rolls);
       const pool = gcDiceStatus(),
         payment = pool.settlementReview;
       if (pool.session !== record.session)
-        throw Error(loc`The original GC session changed. Review the old payment separately.`);
+        throw new Refusal(loc`The original GC session changed. Review the old payment separately.`);
       if (
         payment?.needsReview &&
         (payment.id !== record.paymentId ||
@@ -381,9 +384,9 @@ export async function recoverNpcDefense(actor, message, input = {}, handlers = {
           payment.count !== 1 ||
           pool.value !== payment.before - 1)
       )
-        throw Error(loc`The held GC payment does not match this Defense delivery.`);
+        throw new Refusal(loc`The held GC payment does not match this Defense delivery.`);
       if (!payment?.needsReview && record.state !== "complete")
-        throw Error(loc`Review the missing or changed GC payment before completing this delivery.`);
+        throw new Refusal(loc`Review the missing or changed GC payment before completing this delivery.`);
       const result = await (handlers.apply ?? applyResult)(actor, message, rolls, {
         recovering: true,
         note: String(input.note).trim()

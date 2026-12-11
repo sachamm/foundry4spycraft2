@@ -6,7 +6,7 @@ import { queueResources } from "../services/transactions.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 import { rollTotal } from "./hazards.mjs";
 import { withUndo } from "./undo.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { esc } from "../html.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 
@@ -17,7 +17,7 @@ const validId = id =>
 const active = new Map();
 const measured = value => (String(value ?? "").trim() === "" ? NaN : Number(value));
 const gc = actor => {
-  if (!game.user?.isGM || !actor?.isOwner) throw Error(loc`The owning GC records disease transmission.`);
+  if (!game.user?.isGM || !actor?.isOwner) throw new Refusal(loc`The owning GC records disease transmission.`);
 };
 const person = actor => actor?.isOwner && ["agent", "npc"].includes(actor.type);
 const entryOf = (actor, id) => hazardState(actor.system).contagions[id];
@@ -35,7 +35,7 @@ async function saveEvent(card, event) {
     if (!sameValues(card.flags?.spycraft2?.contagionTransmission, event)) throw error;
   }
   if (!sameValues(card.flags?.spycraft2?.contagionTransmission, event))
-    throw Error(loc`The original exposure card needs review before retrying.`);
+    throw new Error(loc`The original exposure card needs review before retrying.`);
 }
 async function loadEvent(source, id) {
   const index = records(source)[id];
@@ -43,12 +43,12 @@ async function loadEvent(source, id) {
   // Read the journal again under the character lock before resuming another GC client's work.
   if (card?.constructor.database?.get) {
     const fresh = await card.constructor.database.get(card.constructor, { query: { _id: card.id } });
-    if (fresh.length !== 1) throw Error(loc`The original exposure card is unavailable.`);
+    if (fresh.length !== 1) throw new Refusal(loc`The original exposure card is unavailable.`);
     card.updateSource(fresh[0].toObject());
   }
   const event = card?.flags?.spycraft2?.contagionTransmission;
   if (!card?.author?.isGM || event?.sourceUuid !== source.uuid || event.id !== id)
-    throw Error(loc`Resume only an original exposure declared by a GC.`);
+    throw new Refusal(loc`Resume only an original exposure declared by a GC.`);
   return { card, event };
 }
 
@@ -77,9 +77,9 @@ export function transmitContagion(source, contagionId, input = {}) {
 async function startTransmission(source, contagionId, input) {
   gc(source);
   const entry = entryOf(source, contagionId);
-  if (!contagiousDisease(entry)) throw Error(loc`Choose an active contagious disease.`);
+  if (!contagiousDisease(entry)) throw new Refusal(loc`Choose an active contagious disease.`);
   if (Object.values(records(source)).some(record => record.contagionId === contagionId && record.state !== "completed"))
-    throw Error(loc`Resume the interrupted exposure before declaring another one.`);
+    throw new Refusal(loc`Resume the interrupted exposure before declaring another one.`);
   const expected = structuredClone(entry);
   if (!input.targetUuid) {
     const rows = targetRows(source);
@@ -123,14 +123,16 @@ async function startTransmission(source, contagionId, input) {
     input = { ...input, distanceFeet: measured(input.distanceFeet), rounds: measured(input.rounds) };
   }
   const target = await fromUuid(input.targetUuid);
-  if (!person(target) || target.uuid === source.uuid) throw Error(loc`Choose another character the GC can change.`);
+  if (!person(target) || target.uuid === source.uuid)
+    throw new Refusal(loc`Choose another character the GC can change.`);
   const planned = transmissionPlan(expected, input);
   return queueResources([source, target], async () => {
     gc(source);
     if (!person(target) || !sameValues(entryOf(source, contagionId), expected))
-      throw Error(loc`The disease or recipient changed. Review the exposure again.`);
+      throw new Refusal(loc`The disease or recipient changed. Review the exposure again.`);
     const id = input.exposureId ?? foundry.utils.randomID();
-    if (!validId(id) || records(source)[id]) throw Error(loc`Choose a new exposure, or resume its original history.`);
+    if (!validId(id) || records(source)[id])
+      throw new Refusal(loc`Choose a new exposure, or resume its original history.`);
     const event = {
       version: 1,
       id,
@@ -164,7 +166,7 @@ async function startTransmission(source, contagionId, input) {
       if (!card) throw error;
     }
     if (!card.author?.isGM || !sameValues(card.flags?.spycraft2?.contagionTransmission, event))
-      throw Error(loc`The original exposure card changed. Review its history before continuing.`);
+      throw new Refusal(loc`The original exposure card changed. Review its history before continuing.`);
     return finishTransmission(source, target, event, card);
   });
 }
@@ -173,15 +175,15 @@ async function startTransmission(source, contagionId, input) {
 export async function resumeContagionTransmission(source, id) {
   try {
     gc(source);
-    if (!validId(id) || !records(source)[id]) throw Error(loc`That exposure history is unavailable.`);
+    if (!validId(id) || !records(source)[id]) throw new Refusal(loc`That exposure history is unavailable.`);
     const original = await loadEvent(source, id);
     const target = await fromUuid(original.event.targetUuid);
-    if (!person(target)) throw Error(loc`The original recipient is unavailable; review this exposure's history.`);
+    if (!person(target)) throw new Refusal(loc`The original recipient is unavailable; review this exposure's history.`);
     return await queueResources([source, target], async () => {
       gc(source);
       const { card, event } = await loadEvent(source, id);
       if (event?.targetUuid !== target.uuid)
-        throw Error(loc`The original recipient changed. Review the exposure history.`);
+        throw new Refusal(loc`The original recipient changed. Review the exposure history.`);
       return finishTransmission(source, target, event, card);
     });
   } catch (error) {
@@ -195,7 +197,7 @@ export async function resumeContagionTransmission(source, id) {
 export async function discardContagionTransmission(source, id, options = {}) {
   try {
     gc(source);
-    if (!validId(id) || !records(source)[id]) throw Error(loc`That exposure history is unavailable.`);
+    if (!validId(id) || !records(source)[id]) throw new Refusal(loc`That exposure history is unavailable.`);
     const expected = structuredClone(records(source)[id]);
     let note = options.note;
     if (typeof note !== "string" || !note.trim()) {
@@ -212,9 +214,9 @@ export async function discardContagionTransmission(source, id, options = {}) {
       gc(source);
       const { card, event } = await loadEvent(source, id);
       if (event.state === "completed") return event;
-      if (!sameValues(event, expected)) throw Error(loc`This exposure changed. Review its current history.`);
+      if (!sameValues(event, expected)) throw new Refusal(loc`This exposure changed. Review its current history.`);
       if (target && exposures(target)[id])
-        throw Error(loc`This exposure was applied. Resume it, then use its Undo note.`);
+        throw new Refusal(loc`This exposure was applied. Resume it, then use its Undo note.`);
       const cancelled = { ...event, state: "completed", cancelled: true, note: note.trim() };
       await card.update({ content: "<p>" + esc(loc`Exposure cancelled before application: ${note.trim()}`) + "</p>" });
       await saveEvent(card, cancelled);
@@ -231,11 +233,11 @@ async function finishTransmission(source, target, original, card) {
   if (original.state === "completed") {
     return original;
   }
-  if (!person(target)) throw Error(loc`The GC must own the exposure's recipient.`);
+  if (!person(target)) throw new Refusal(loc`The GC must own the exposure's recipient.`);
   let event = structuredClone(original);
   const applied = exposures(target)[event.id];
   if (applied && (applied.sourceUuid !== source.uuid || applied.contagionId !== event.contagionId))
-    throw Error(loc`This exposure id has a different history. Ask the GC to review it.`);
+    throw new Refusal(loc`This exposure id has a different history. Ask the GC to review it.`);
   if (!applied && !event.onset) {
     const trial = exposurePlan(hazardState(target.system), event.contagion, {
       id: event.entryId,
@@ -275,7 +277,7 @@ async function finishTransmission(source, target, original, card) {
         if (!sameValues(exposures(target)[event.id], marker)) throw error;
       }
       if (!sameValues(exposures(target)[event.id], marker))
-        throw Error(loc`Review whether this exposure was applied before retrying.`);
+        throw new Error(loc`Review whether this exposure was applied before retrying.`);
     } else event = { ...event, targetEntryId: applied.entryId };
     const roll = event.onset?.rollData ? Roll.fromJSON(JSON.stringify(event.onset.rollData)) : null;
     const result = {

@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { renderOpenSheet } from "../services/refresh.mjs";
@@ -151,9 +152,9 @@ export function reconcileShakenInitiative(actor) {
   );
 }
 export async function reviewShakenInitiative(actor, combatId, combatantId, options = {}) {
-  if (!game.user.isGM) throw new Error(loc`Only the GC can review an existing Initiative Count.`);
+  if (!game.user.isGM) throw new Refusal(loc`Only the GC can review an existing Initiative Count.`);
   const c = game.combats.get(combatId)?.combatants.get(combatantId);
-  if (!c || c.actor?.uuid !== actor.uuid) throw new Error(loc`Choose this character’s tracked combatant.`);
+  if (!c || c.actor?.uuid !== actor.uuid) throw new Refusal(loc`Choose this character’s tracked combatant.`);
   if (c.group && Number.isFinite(c.group.initiative)) throw new Error(planFor(c).reason);
   const expected = shakenInitiativeEvidence(c);
   let input = options;
@@ -192,19 +193,19 @@ export async function reviewShakenInitiative(actor, combatId, combatantId, optio
         ? true
         : undefined;
   if (input.incomingSelfInflicted !== undefined && input.incomingSelfInflicted !== "" && selfInflicted === undefined)
-    throw new Error(loc`Choose the cause of the missing Count loss.`);
+    throw new Refusal(loc`Choose the cause of the missing Count loss.`);
   if (
     included === null ||
     typeof input.resolution !== "string" ||
     !input.resolution.trim() ||
     input.resolution.length > 500
   )
-    throw new Error(loc`Choose the included penalty and record a review note.`);
+    throw new Refusal(loc`Choose the included penalty and record a review note.`);
   return queueResources(
     [actor],
     async () => {
       if (shakenInitiativeEvidence(c) !== expected)
-        throw new Error(loc`The Count, Shaken sources or saved record changed. Review them again.`);
+        throw new Refusal(loc`The Count, Shaken sources or saved record changed. Review them again.`);
       const plan = reviewedShakenInitiativePlan(
         system(actor),
         { initiative: c.initiative, record: record(c) },
@@ -233,7 +234,7 @@ export function guardShakenInitiativeUpdate(c, changed, options = {}) {
   const own = options.spycraft2ShakenInitiative;
   if (own) {
     if (shakenInitiativeEvidence(c) !== own.expected)
-      throw new Error(loc`The Count or Shaken sources changed before their update.`);
+      throw new Refusal(loc`The Count or Shaken sources changed before their update.`);
     changed["flags.spycraft2.shakenInitiative"] = own.marker;
     return;
   }
@@ -258,7 +259,7 @@ export const shakenCombatantClass = Base =>
   class extends Base {
     getInitiativeRoll(formula) {
       if (this.actor && shakenRules(system(this.actor)).needsReview)
-        throw new Error(loc`Review the Shaken sources before rolling Initiative.`);
+        throw new Refusal(loc`Review the Shaken sources before rolling Initiative.`);
       const roll = super.getInitiativeRoll(formula);
       if (!this.actor?.system.activeFeatNames?.includes("Lightning Reflexes")) return roll;
       const evidence = () =>
@@ -282,7 +283,7 @@ export const shakenCombatantClass = Base =>
             !this.actor?.system.activeFeatNames?.includes("Lightning Reflexes") ||
             evidence() !== expected
           )
-            throw new Error(loc`The character, Initiative Count or condition changed. Confirm Initiative again.`);
+            throw new Refusal(loc`The character, Initiative Count or condition changed. Confirm Initiative again.`);
         }
       });
     }
@@ -333,9 +334,9 @@ export function installShakenInitiativeHooks() {
 /** Already inside the Actor transaction: another Count loss must retain the actual Shaken component. */
 export function assertShakenInitiativeCountReady(c) {
   if (!c?.actor || !Number.isFinite(c.initiative))
-    throw new Error(loc`Choose a character with an existing numeric Initiative Count.`);
+    throw new Refusal(loc`Choose a character with an existing numeric Initiative Count.`);
   if (c.group && Number.isFinite(c.group.initiative))
-    throw new Error(loc`An individual Count loss in a shared Initiative group needs GC adjudication.`);
+    throw new Refusal(loc`An individual Count loss in a shared Initiative group needs GC adjudication.`);
   const current = planFor(c);
   if (current.needsReview || current.delta)
     throw new Error(

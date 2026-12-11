@@ -5,6 +5,6 @@ export function registerFallingDamageHandler(fn) {
   handler = fn;
 }
 export function recordFallingLanding(actor, input) {
-  if (!handler) throw Error(loc`Open the Falling tool after the system is ready.`);
+  if (!handler) throw new Error(loc`Open the Falling tool after the system is ready.`);
   return handler(actor, input);
 }

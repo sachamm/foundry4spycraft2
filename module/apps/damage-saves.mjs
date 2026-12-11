@@ -1,3 +1,4 @@
+import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { damageLedgerSnapshot } from "../rules/accumulated-damage.mjs";
 import {
@@ -18,7 +19,7 @@ export async function rollPendingDamageSave(actor, options = {}) {
   if (!record) return null;
   const existing = currentDamageSaveMessage(actor, record, game.messages ?? []);
   if (existing) {
-    if (existing.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret save.`);
+    if (existing.blind && !game.user.isGM) throw new Refusal(loc`The GC resolves this secret save.`);
     // A save still open on its card: go to the card, where it is settled, rather than describe it in a dialog.
     if (options.confirmed !== true && !existing.flags?.spycraft2?.resolved) {
       const card = [
@@ -86,16 +87,16 @@ export async function rollPendingDamageSave(actor, options = {}) {
     if (!input) return null;
   }
   return queueResources([actor], async () => {
-    if (!actor.isOwner) throw new Error(loc`Ownership changed before the damage save.`);
+    if (!actor.isOwner) throw new Refusal(loc`Ownership changed before the damage save.`);
     const current = pendingDamageSave(actor, options.eventId);
-    if (!current || current.id !== record.id) throw new Error(loc`The pending damage save changed.`);
+    if (!current || current.id !== record.id) throw new Refusal(loc`The pending damage save changed.`);
     const already = currentDamageSaveMessage(actor, current, game.messages ?? []);
     if (already) {
-      if (already.blind && !game.user.isGM) throw new Error(loc`The GC resolves this secret save.`);
+      if (already.blind && !game.user.isGM) throw new Refusal(loc`The GC resolves this secret save.`);
       return already;
     }
     if (!same(damageLedgerSnapshot(actor), expected))
-      throw new Error(loc`The damage ledger changed while the save was prepared.`);
+      throw new Refusal(loc`The damage ledger changed while the save was prepared.`);
     const source = damageSaveSourceSnapshot(actor, record.save.key),
       validate = () => {
         if (
@@ -103,13 +104,13 @@ export async function rollPendingDamageSave(actor, options = {}) {
           !same(damageLedgerSnapshot(actor), expected) ||
           damageSaveSourceSnapshot(actor, record.save.key) !== source
         )
-          throw new Error(loc`The pending event or current save context changed. Review it before rolling.`);
+          throw new Refusal(loc`The pending event or current save context changed. Review it before rolling.`);
       };
     const roots = () =>
       [...(game.messages ?? [])].filter(m => damageSaveMessageMatches(m, actor, record) && !m.flags.spycraft2.rerollOf);
     let root;
     const prior = roots();
-    if (prior.length > 1) throw new Error(loc`Multiple original damage saves require GC review.`);
+    if (prior.length > 1) throw new Refusal(loc`Multiple original damage saves require GC review.`);
     root = prior[0];
     if (!root) {
       const context = damageSaveContext(record, foundry.utils.randomID(), game.time.worldTime);
@@ -127,9 +128,9 @@ export async function rollPendingDamageSave(actor, options = {}) {
       if (!root) return null;
     }
     if (!damageSaveMessageMatches(root, actor, record))
-      throw new Error(loc`The save has no matching damage-event card.`);
+      throw new Refusal(loc`The save has no matching damage-event card.`);
     if (!actor.isOwner || !same(damageLedgerSnapshot(actor), expected))
-      throw new Error(loc`The damage event changed after the save was posted. Preserve that result for review.`);
+      throw new Refusal(loc`The damage event changed after the save was posted. Preserve that result for review.`);
     const updated = { ...record, saveMessageId: root.id, saveReceiptId: root.flags.spycraft2.damageSave.receiptId };
     try {
       await actor.update({ ["flags.spycraft2.damageEvents." + record.id]: updated });

@@ -24,7 +24,7 @@ import { systemDialog } from "./dialog-theme.mjs";
 import { askGC, gcAvailable, markCard, registerRelay, requesterConcern } from "./gc-relay.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { campaignMedicineDC } from "../rules/campaign-rules.mjs";
-import { refuse, refuseOrThrow } from "../error-notices.mjs";
+import { refuse, refuseOrThrow, Refusal } from "../error-notices.mjs";
 import { withUndo } from "./undo.mjs";
 
 const isSpecial = actor => actor.type === "agent" || (actor.type === "npc" && npcIsSpecial(actor));
@@ -283,7 +283,7 @@ registerRelay("applyHealing", {
   concerns: ({ messageId }, user) => [requesterConcern(game.messages.get(messageId), user)],
   async describe({ kind, patientUuid }, user) {
     const patient = patientUuid ? await fromUuid(patientUuid) : null;
-    if (!patient) throw new Error(loc`The patient is no longer there.`);
+    if (!patient) throw new Refusal(loc`The patient is no longer there.`);
     return kind === "stabilize"
       ? loc`${esc(user.name)} stabilizes ${esc(patient.name)}. Allow it?`
       : loc`${esc(user.name)} applies First Aid to ${esc(patient.name)}. Allow it?`;
@@ -291,10 +291,10 @@ registerRelay("applyHealing", {
   async run({ messageId, kind, patientUuid }) {
     const message = game.messages.get(messageId),
       patient = patientUuid ? await fromUuid(patientUuid) : null;
-    if (!message || !patient) throw new Error(loc`The check or its patient is no longer there.`);
+    if (!message || !patient) throw new Refusal(loc`The check or its patient is no longer there.`);
     const done =
       kind === "stabilize" ? await applyStabilize(message, { patient }) : await applyFirstAid(message, { patient });
-    if (done !== true) throw new Error(loc`The GC’s client did not apply the healing; the GC sees why.`);
+    if (done !== true) throw new Refusal(loc`The GC’s client did not apply the healing; the GC sees why.`);
     return true;
   }
 });
