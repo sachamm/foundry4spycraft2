@@ -153,6 +153,7 @@ const CARD_STATE_KEYS = new Set([
   "resourceLock",
   "happy",
   "closedBy",
+  "keptOpen",
   "resolved",
   "narrated"
 ]);

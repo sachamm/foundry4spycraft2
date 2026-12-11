@@ -750,18 +750,37 @@ test("open skill checks close by themselves when the character rolls again or th
     assert.equal(await actor.reopenCheck(plain), true);
     assert.equal(plain.flags.spycraft2.resolved, false);
     assert.equal(plain.flags.spycraft2.closedBy, null);
-    // The end of the character's turn closes the rest that ask nothing.
+    // A roll posted while a close is still waiting its turn is not swept up by it.
+    const first = closeOpenRolls({ actorUuid: "Actor.test", except: fresh, reason: "newRoll" });
+    const later = card("later");
+    game.messages.push(later);
+    assert.equal(await first, 0);
+    assert.notEqual(later.flags.spycraft2.resolved, true);
+    // The end of the character's turn closes the rest that ask nothing; the card the GC reopened stays open.
     assert.equal(await closeOpenRolls({ actorUuid: "Actor.test", reason: "turn" }), 2);
     assert.equal(fresh.flags.spycraft2.closedBy, "turn");
+    assert.equal(later.flags.spycraft2.closedBy, "turn");
+    assert.equal(plain.flags.spycraft2.resolved, false);
     // Whose turn ended: the combatant before the update, and nobody when the turn did not move.
     const combat = {
       started: true,
-      combatant: { id: "b" },
-      previous: { combatantId: "a" },
+      round: 1,
+      turn: 1,
+      previous: { combatantId: "a", round: 1, turn: 0 },
       combatants: new Map([["a", { actor: { uuid: "Actor.test" } }]])
     };
     assert.equal(turnEnded(combat, { turn: 1 }), "Actor.test");
-    assert.equal(turnEnded(combat, { turn: 1 }, { spycraft2TurnFrom: "b" }), null);
+    // Stepping back a turn ends nobody's.
+    assert.equal(turnEnded(combat, { turn: 1 }, { spycraft2TurnFrom: { combatantId: "a", round: 1, turn: 2 } }), null);
+    // A lone combatant's turn ends when the round advances.
+    assert.equal(
+      turnEnded(
+        { ...combat, round: 2, turn: 0 },
+        { round: 2 },
+        { spycraft2TurnFrom: { combatantId: "a", round: 1, turn: 0 } }
+      ),
+      "Actor.test"
+    );
     assert.equal(turnEnded(combat, { active: true }), null);
     assert.equal(turnEnded({ ...combat, started: false }, { turn: 1 }), null);
   } finally {
