@@ -62,6 +62,43 @@ export function aggregateForkCase(sampleCase, byFork) {
   };
 }
 
+/**
+ * Compare a browser baseline case vs current case, supporting signed idle-overhead
+ * CPU deltas (where baseline median may be <= 0) as well as standard ratio cases.
+ */
+export function compareBrowserBaselineCase(baseCase, currCase) {
+  const baseChecksum = baseCase?.checksum ?? null;
+  const currChecksum = currCase?.checksum ?? null;
+  if ((baseChecksum || currChecksum) && baseChecksum !== currChecksum) {
+    return {
+      medianA: baseCase?.timing?.median ?? 0,
+      medianB: currCase?.timing?.median ?? 0,
+      absDelta: (currCase?.timing?.median ?? 0) - (baseCase?.timing?.median ?? 0),
+      pctDelta: 0,
+      checksumMismatch: true,
+      verdict: "invalid-checksum"
+    };
+  }
+
+  const isSignedIdle =
+    currCase?.regime === "idle" ||
+    baseCase?.regime === "idle" ||
+    (baseCase?.timing?.median ?? 1) <= 0 ||
+    (currCase?.timing?.median ?? 1) <= 0;
+  if (isSignedIdle) {
+    const medA = baseCase?.timing?.median ?? 0;
+    const medB = currCase?.timing?.median ?? 0;
+    const absDelta = medB - medA;
+    const pctDelta = medA > 0 ? (absDelta / medA) * 100 : null;
+    const windowMs = Math.max(100, currCase?.idleWindowMs ?? baseCase?.idleWindowMs ?? 10000);
+    const floorMs = Math.max(5, windowMs * 0.0005, 2 * (baseCase?.timing?.iqr ?? 0));
+    const verdict = absDelta > floorMs ? "regression" : absDelta < -floorMs ? "improvement" : "unchanged";
+    return { medianA: medA, medianB: medB, absDelta, pctDelta, floorMs, checksumMismatch: false, verdict };
+  }
+
+  return compareCaseMetrics(baseCase, currCase, { mode: "baseline" });
+}
+
 /** Interleaved A/B comparison across `ref` and `HEAD` for Mode B1 browser cases. */
 export async function runBrowserCompare({
   repoRoot,

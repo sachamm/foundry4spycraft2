@@ -11,11 +11,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { chromium } from "@playwright/test";
 
-import { buildEnvelope, checkEnvCompatibility, compareCaseMetrics } from "../bench/lib/stats.mjs";
+import { buildEnvelope, checkEnvCompatibility } from "../bench/lib/stats.mjs";
 import { createB1Server } from "./b1-server.mjs";
 import { discoverFoundryAppPath, discoverFoundryDataPath, isSnapshotCurrent } from "./foundry-harness.mjs";
 import { buildBrowserCiBudgets, evaluateBrowserCiGate, loadBrowserCiBudgets, saveBrowserCiBudgets } from "./lib/ci.mjs";
-import { formatBrowserSummaryTable, padRow, runBrowserCompare } from "./lib/compare.mjs";
+import { compareBrowserBaselineCase, formatBrowserSummaryTable, padRow, runBrowserCompare } from "./lib/compare.mjs";
 import {
   CHROMIUM_LAUNCH_ARGS,
   createCdpSession,
@@ -196,15 +196,18 @@ function printBaselineComparison(baselinePath, report, { force = false, json = f
   for (const [id, currCase] of Object.entries(report.cases ?? {})) {
     const baseCase = base.cases?.[id];
     if (!baseCase) continue;
-    const cmp = compareCaseMetrics(baseCase, currCase, { mode: "baseline" });
+    const cmp = compareBrowserBaselineCase(baseCase, currCase);
     if (cmp.verdict === "regression" || cmp.verdict === "invalid-checksum") failures += 1;
     if (!json) {
+      const deltaLabel = Number.isFinite(cmp.pctDelta)
+        ? `${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`
+        : `${cmp.absDelta >= 0 ? "+" : ""}${cmp.absDelta.toFixed(1)}ms`;
       console.log(
         padRow([
           [id, 32],
           [cmp.medianA.toFixed(2), 10, 1],
           [cmp.medianB.toFixed(2), 10, 1],
-          [`${cmp.pctDelta >= 0 ? "+" : ""}${cmp.pctDelta.toFixed(1)}%`, 8, 1],
+          [deltaLabel, 8, 1],
           [cmp.verdict, 16, 1]
         ])
       );

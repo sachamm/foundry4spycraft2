@@ -56,13 +56,13 @@ function buildSeedPayload() {
         name: "Tactical Cover",
         icon: "icons/svg/shield.svg",
         disabled: false,
-        changes: [{ key: "system.defense.misc", mode: 2, value: "2", priority: 20 }]
+        changes: [{ key: "system.misc.defense", mode: 2, value: "2", priority: 20 }]
       },
       {
         name: "Fatigued State",
         icon: "icons/svg/downgrade.svg",
         disabled: false,
-        changes: [{ key: "system.saves.fort.misc", mode: 2, value: "-1", priority: 20 }]
+        changes: [{ key: "system.misc.fort", mode: 2, value: "-1", priority: 20 }]
       }
     ];
     agentTemplates.push({
@@ -174,7 +174,9 @@ export async function seedBenchmarkWorld({
         const createdAgents = await ActorCtor.createDocuments(agentsData);
         const { drainedApplicationPlan, drainedChoiceRows } =
           await import("/systems/spycraft2/module/rules/drained.mjs");
-        for (const agent of createdAgents) {
+        for (let idx = 0; idx < createdAgents.length; idx++) {
+          const agent = createdAgents[idx];
+          const baseMisc = payload.agentTemplates[idx]?.system?.misc ?? {};
           const createdItems = [...agent.items];
           const selectionLevel = Math.max(1, (agent.system?.progression?.length ?? 20) - 1);
           const retained = drainedChoiceRows(agent.system, createdItems, selectionLevel)
@@ -198,6 +200,14 @@ export async function seedBenchmarkWorld({
           ) {
             throw new Error(
               `Failed to seed active Drained state on ${agent.name}: ${JSON.stringify(agent.system?.drainedState)}`
+            );
+          }
+          if (
+            (agent.system?.misc?.defense ?? 0) !== (baseMisc.defense ?? 0) + 2 ||
+            (agent.system?.misc?.fort ?? 0) !== (baseMisc.fort ?? 0) - 1
+          ) {
+            throw new Error(
+              `Failed to apply ActiveEffect modifiers on ${agent.name}: ${JSON.stringify(agent.system?.misc)}`
             );
           }
         }

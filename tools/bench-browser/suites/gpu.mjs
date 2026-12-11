@@ -60,6 +60,12 @@ async function measureWindow(page, cdp, durationMs, { trace = false } = {}) {
     globalThis.__gpuWin = globalThis.__sc2Bench.beginWindow({ trackRaf: true });
   });
 
+  await new Promise(r => setTimeout(r, durationMs));
+
+  const win = await page.evaluate(() => globalThis.__sc2Bench.endWindow(globalThis.__gpuWin));
+  const after = await cdp.snapshotMetrics({ gc: true });
+
+  // Collect optional GPU trace in a separate diagnostic pass so tracing overhead never skews CDP/rAF deltas.
   let traceSummary = null;
   if (trace) {
     traceSummary = parseTraceResults(
@@ -70,14 +76,8 @@ async function measureWindow(page, cdp, durationMs, { trace = false } = {}) {
       }),
       { includeGpu: true }
     );
-  } else {
-    await page.evaluate(() => globalThis.__sc2Bench.markStart("sc2:start"));
-    await new Promise(r => setTimeout(r, durationMs));
-    await page.evaluate(() => globalThis.__sc2Bench.markEnd("sc2:end"));
   }
 
-  const win = await page.evaluate(() => globalThis.__sc2Bench.endWindow(globalThis.__gpuWin));
-  const after = await cdp.snapshotMetrics({ gc: true });
   return {
     durationMs,
     cdp: diffCdpMetrics(before, after),

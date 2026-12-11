@@ -35,7 +35,7 @@ import {
   loadBrowserCiBudgets,
   saveBrowserCiBudgets
 } from "./bench-browser/lib/ci.mjs";
-import { aggregateForkCase } from "./bench-browser/lib/compare.mjs";
+import { aggregateForkCase, compareBrowserBaselineCase } from "./bench-browser/lib/compare.mjs";
 import {
   diffCdpMetrics,
   installSc2BenchInPage,
@@ -744,4 +744,17 @@ test("validateCaseFilter rejects misspelled B2 and GPU scenario IDs and accepts 
     /Unknown Mode B2 case ID\(s\): b2\/agent-shet/
   );
   assert.throws(() => validateCaseFilter(["gpu/bad"], GPU_CASE_IDS, "GPU"), /Unknown GPU case ID\(s\): gpu\/bad/);
+});
+
+test("compareBrowserBaselineCase supports signed idle deltas and rejects mismatched idleWindowMs checksums", () => {
+  const baseIdle = { regime: "idle", idleWindowMs: 10000, timing: { median: -1.5, iqr: 1.0 }, checksum: "idle-10000" };
+  const regressed = { regime: "idle", idleWindowMs: 10000, timing: { median: 10.5, iqr: 1.0 }, checksum: "idle-10000" };
+  const improved = { regime: "idle", idleWindowMs: 10000, timing: { median: -12.0, iqr: 1.0 }, checksum: "idle-10000" };
+  const noisy = { regime: "idle", idleWindowMs: 10000, timing: { median: 0.5, iqr: 1.0 }, checksum: "idle-10000" };
+  const shortWindow = { regime: "idle", idleWindowMs: 100, timing: { median: -2.0, iqr: 0.5 }, checksum: "idle-100" };
+
+  assert.equal(compareBrowserBaselineCase(baseIdle, regressed).verdict, "regression");
+  assert.equal(compareBrowserBaselineCase(baseIdle, improved).verdict, "improvement");
+  assert.equal(compareBrowserBaselineCase(baseIdle, noisy).verdict, "unchanged");
+  assert.equal(compareBrowserBaselineCase(baseIdle, shortWindow).verdict, "invalid-checksum");
 });

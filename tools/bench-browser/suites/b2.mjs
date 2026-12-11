@@ -71,6 +71,146 @@ async function browserNow(page) {
   return page.evaluate(() => performance.now());
 }
 
+async function runWorldLoadCell({ foundryAppPath, dataDir, worldId, mode, latencyMs, throttle, captureTrace = false }) {
+  await restoreWorldSnapshot(dataDir, worldId);
+  const server = await startFoundryServer({ foundryAppPath, dataDir, worldId });
+  let browser = null;
+
+  try {
+    browser = await launchChromiumForFoundry(chromium, { headed: false, gpu: false });
+    const chromiumVersion = browser.version();
+    const { context, page, cdp } = await createFoundryClientContext(browser, {
+      baseUrl: server.url,
+      noCanvas: true,
+      disableCache: true,
+      latencyMs
+    });
+    await cdp.setCpuThrottling(throttle);
+    const inspector = await attachSocketInspector(cdp.cdp, page);
+
+    if (captureTrace) {
+      await context.addInitScript(() => {
+        if (globalThis.location?.pathname === "/game") {
+          performance.mark("sc2:start");
+        }
+      });
+      await cdp.collectGarbage();
+      const traceSummary = parseTraceResults(
+        await runWithTrace(cdp, TRACE_CATEGORIES_B1, async () => {
+          await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
+          await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 60000 });
+          await page.evaluate(() => {
+            if (!performance.getEntriesByName("sc2:start", "mark").length) {
+              performance.mark("sc2:start");
+            }
+            performance.mark("sc2:end");
+          });
+        })
+      );
+      await context.close();
+      return { chromium: chromiumVersion, trace: traceSummary };
+    }
+
+    // Track HTTP resource load counts & bytes strictly for /game navigation (excluding /join and Socket.IO).
+    const httpMetrics = { requests: 0, encodedBytes: 0 };
+    const gameRequestIds = new Set();
+    let trackingGameLoad = false;
+    const onReqForHttp = ({ requestId, request }) => {
+      const url = request?.url ?? "";
+      if (url.includes("/socket.io/") || url.startsWith("data:") || url.startsWith("blob:")) return;
+      try {
+        const pathname = new URL(url, server.url).pathname;
+        if (pathname === "/game") trackingGameLoad = true;
+        if (!trackingGameLoad || pathname === "/join") return;
+        gameRequestIds.add(requestId);
+        httpMetrics.requests += 1;
+      } catch {
+        // ignore malformed request URLs
+      }
+    };
+    const onFinishedForHttp = ev => {
+      if (!gameRequestIds.has(ev.requestId)) return;
+      gameRequestIds.delete(ev.requestId);
+      httpMetrics.encodedBytes += ev.encodedDataLength ?? 0;
+    };
+    cdp.cdp.on("Network.requestWillBeSent", onReqForHttp);
+    cdp.cdp.on("Network.loadingFinished", onFinishedForHttp);
+
+    await cdp.collectGarbage();
+    await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
+    const settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 60000 });
+
+    const afterCdp = await cdp.snapshotMetrics({ gc: true });
+    const probe = await readProbeSnapshot(page);
+
+    const navTiming = await page.evaluate(() => {
+      const nav = performance.getEntriesByType("navigation")[0];
+      const chatItems = document.querySelectorAll("#chat-log li.chat-message, .chat-log li.chat-message").length;
+      return {
+        domContentLoadedMs: nav?.domContentLoadedEventEnd ?? 0,
+        loadEventEndMs: nav?.loadEventEnd ?? 0,
+        renderedChatCards: chatItems,
+        totalChatMessages: globalThis.game?.messages?.size ?? 0
+      };
+    });
+
+    const loadSocket = inspector.snapshot();
+    trackingGameLoad = false;
+    cdp.cdp.off("Network.requestWillBeSent", onReqForHttp);
+    cdp.cdp.off("Network.loadingFinished", onFinishedForHttp);
+
+    // ChatLog scroll-up renderBatch measurement for older persisted cards.
+    await inspector.drainAndReset();
+    await resetProbeCounters(page);
+    const scrollStartTs = await browserNow(page);
+    await page.evaluate(async () => {
+      const chatLog = globalThis.ui?.chat;
+      const ol = document.querySelector("#chat-log, .chat-log");
+      if (ol) {
+        ol.scrollTop = 0;
+        ol.dispatchEvent(new Event("scroll", { bubbles: true }));
+      }
+      if (typeof chatLog?.renderBatch === "function") {
+        await chatLog.renderBatch(50);
+      }
+      await globalThis.__sc2Bench?.afterPaint?.();
+    });
+    const scrollSettled = await waitForSettle(page, inspector, { startTs: scrollStartTs, quietMs: 100 });
+    const renderedAfterScroll = await page.evaluate(
+      () => document.querySelectorAll("#chat-log li.chat-message, .chat-log li.chat-message").length
+    );
+
+    const loadMs = settled.elapsedMs;
+    const cell = {
+      mode,
+      latencyMs,
+      settleMs: Number(loadMs.toFixed(2)),
+      scrollRenderBatchMs: Number(scrollSettled.elapsedMs.toFixed(2)),
+      httpRequests: httpMetrics.requests,
+      httpEncodedBytes: httpMetrics.encodedBytes,
+      navTiming,
+      renderedAfterScroll,
+      lifecycleMs: probe?.lifecycleMs ?? {},
+      hooks: probe?.hooks ?? {},
+      probe: {
+        prepareDataCount: probe?.prepareDataCount ?? 0,
+        prepareDataMs: Number((probe?.prepareDataMs ?? 0).toFixed(2)),
+        enrichCalls: probe?.enrichCalls ?? 0,
+        enrichMs: Number((probe?.enrichMs ?? 0).toFixed(2))
+      },
+      cdp: afterCdp,
+      socket: loadSocket,
+      scrollSocket: inspector.snapshot()
+    };
+
+    await context.close();
+    return { chromium: chromiumVersion, cell, loadMs, scrollMs: scrollSettled.elapsedMs };
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    await server.stop().catch(() => {});
+  }
+}
+
 /**
  * Scenario 1: World Load & ChatLog Hydration (cold context, cache disabled, 2x2 matrix:
  * dev vs bundle x 0ms vs 80ms HTTP RTT + scroll-up renderBatch).
@@ -93,156 +233,53 @@ export async function runWorldLoadScenario({
   const allScrollTimes = [];
   let representativeTrace = null;
   let chromiumVersion = null;
+  let lastStagedMode = null;
 
   for (const mode of modes) {
     await stageSystem({ repoRoot, dataDir, mode });
     await stageBenchProbe({ repoRoot, dataDir });
+    lastStagedMode = mode;
 
     for (const latencyMs of latencies) {
-      await restoreWorldSnapshot(dataDir, worldId);
-      const server = await startFoundryServer({ foundryAppPath, dataDir, worldId });
-      let browser = null;
       const key = `${mode}-${latencyMs}ms`;
-
-      try {
-        browser = await launchChromiumForFoundry(chromium, { headed: false, gpu: false });
-        chromiumVersion ??= browser.version();
-        const { context, page, cdp } = await createFoundryClientContext(browser, {
-          baseUrl: server.url,
-          noCanvas: true,
-          disableCache: true,
-          latencyMs
-        });
-        await cdp.setCpuThrottling(throttle);
-        const inspector = await attachSocketInspector(cdp.cdp, page);
-
-        // Track HTTP resource load counts & bytes strictly for /game navigation (excluding /join and Socket.IO).
-        const httpMetrics = { requests: 0, encodedBytes: 0 };
-        const gameRequestIds = new Set();
-        let trackingGameLoad = false;
-        const onReqForHttp = ({ requestId, request }) => {
-          const url = request?.url ?? "";
-          if (url.includes("/socket.io/") || url.startsWith("data:") || url.startsWith("blob:")) return;
-          try {
-            const pathname = new URL(url, server.url).pathname;
-            if (pathname === "/game") trackingGameLoad = true;
-            if (!trackingGameLoad || pathname === "/join") return;
-            gameRequestIds.add(requestId);
-            httpMetrics.requests += 1;
-          } catch {
-            // ignore malformed request URLs
-          }
-        };
-        const onFinishedForHttp = ev => {
-          if (!gameRequestIds.has(ev.requestId)) return;
-          gameRequestIds.delete(ev.requestId);
-          httpMetrics.encodedBytes += ev.encodedDataLength ?? 0;
-        };
-        cdp.cdp.on("Network.requestWillBeSent", onReqForHttp);
-        cdp.cdp.on("Network.loadingFinished", onFinishedForHttp);
-
-        await cdp.collectGarbage();
-
-        let settled;
-        if (trace && !representativeTrace && mode === modes[0] && latencyMs === latencies[0]) {
-          await context.addInitScript(() => {
-            if (globalThis.location?.pathname === "/game") {
-              performance.mark("sc2:start");
-            }
-          });
-          representativeTrace = parseTraceResults(
-            await runWithTrace(cdp, TRACE_CATEGORIES_B1, async () => {
-              await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
-              settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 60000 });
-              await page.evaluate(() => {
-                if (!performance.getEntriesByName("sc2:start", "mark").length) {
-                  performance.mark("sc2:start");
-                }
-                performance.mark("sc2:end");
-              });
-            })
-          );
-        } else {
-          await joinWorldAsUser(page, { baseUrl: server.url, username: "GC" });
-          settled = await waitForSettle(page, inspector, { startTs: 0, quietMs: 100, timeoutMs: 60000 });
-        }
-
-        const afterCdp = await cdp.snapshotMetrics({ gc: true });
-        const probe = await readProbeSnapshot(page);
-
-        const navTiming = await page.evaluate(() => {
-          const nav = performance.getEntriesByType("navigation")[0];
-          const chatItems = document.querySelectorAll("#chat-log li.chat-message, .chat-log li.chat-message").length;
-          return {
-            domContentLoadedMs: nav?.domContentLoadedEventEnd ?? 0,
-            loadEventEndMs: nav?.loadEventEnd ?? 0,
-            renderedChatCards: chatItems,
-            totalChatMessages: globalThis.game?.messages?.size ?? 0
-          };
-        });
-
-        const loadSocket = inspector.snapshot();
-        trackingGameLoad = false;
-        cdp.cdp.off("Network.requestWillBeSent", onReqForHttp);
-        cdp.cdp.off("Network.loadingFinished", onFinishedForHttp);
-
-        // ChatLog scroll-up renderBatch measurement for older persisted cards.
-        await inspector.drainAndReset();
-        await resetProbeCounters(page);
-        const scrollStartTs = await browserNow(page);
-        await page.evaluate(async () => {
-          const chatLog = globalThis.ui?.chat;
-          const ol = document.querySelector("#chat-log, .chat-log");
-          if (ol) {
-            ol.scrollTop = 0;
-            ol.dispatchEvent(new Event("scroll", { bubbles: true }));
-          }
-          if (typeof chatLog?.renderBatch === "function") {
-            await chatLog.renderBatch(50);
-          }
-          await globalThis.__sc2Bench?.afterPaint?.();
-        });
-        const scrollSettled = await waitForSettle(page, inspector, { startTs: scrollStartTs, quietMs: 100 });
-        const renderedAfterScroll = await page.evaluate(
-          () => document.querySelectorAll("#chat-log li.chat-message, .chat-log li.chat-message").length
-        );
-
-        const loadMs = settled.elapsedMs;
-        allLoadTimes.push(loadMs);
-        allScrollTimes.push(scrollSettled.elapsedMs);
-
-        matrix[key] = {
-          mode,
-          latencyMs,
-          settleMs: Number(loadMs.toFixed(2)),
-          scrollRenderBatchMs: Number(scrollSettled.elapsedMs.toFixed(2)),
-          httpRequests: httpMetrics.requests,
-          httpEncodedBytes: httpMetrics.encodedBytes,
-          navTiming,
-          renderedAfterScroll,
-          lifecycleMs: probe?.lifecycleMs ?? {},
-          hooks: probe?.hooks ?? {},
-          probe: {
-            prepareDataCount: probe?.prepareDataCount ?? 0,
-            prepareDataMs: Number((probe?.prepareDataMs ?? 0).toFixed(2)),
-            enrichCalls: probe?.enrichCalls ?? 0,
-            enrichMs: Number((probe?.enrichMs ?? 0).toFixed(2))
-          },
-          cdp: afterCdp,
-          socket: loadSocket,
-          scrollSocket: inspector.snapshot()
-        };
-
-        await context.close();
-      } finally {
-        if (browser) await browser.close().catch(() => {});
-        await server.stop().catch(() => {});
-      }
+      const res = await runWorldLoadCell({
+        foundryAppPath,
+        dataDir,
+        worldId,
+        mode,
+        latencyMs,
+        throttle,
+        captureTrace: false
+      });
+      chromiumVersion ??= res.chromium;
+      matrix[key] = res.cell;
+      allLoadTimes.push(res.loadMs);
+      allScrollTimes.push(res.scrollMs);
     }
   }
 
+  // Separate-pass --trace on a fresh restored snapshot so timing matrix cells stay completely untraced.
+  if (trace) {
+    const traceMode = modes[0];
+    if (lastStagedMode !== traceMode) {
+      await stageSystem({ repoRoot, dataDir, mode: traceMode });
+      await stageBenchProbe({ repoRoot, dataDir });
+      lastStagedMode = traceMode;
+    }
+    const traceRes = await runWorldLoadCell({
+      foundryAppPath,
+      dataDir,
+      worldId,
+      mode: traceMode,
+      latencyMs: latencies[0],
+      throttle,
+      captureTrace: true
+    });
+    representativeTrace = traceRes.trace;
+  }
+
   // Leave system staged as dev cleanly for Scenarios 2-5.
-  if (modes.includes("dev") && modes.at(-1) !== "dev") {
+  if (modes.includes("dev") && lastStagedMode !== "dev") {
     await stageSystem({ repoRoot, dataDir, mode: "dev" });
     await stageBenchProbe({ repoRoot, dataDir });
   }
