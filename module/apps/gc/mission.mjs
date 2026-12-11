@@ -1008,7 +1008,7 @@ export async function addAntagonist({ uuid = "", another = false, dropped = null
     actorName: actor
       ? actor.uuid === edit?.uuid && edit?.actorName
         ? edit.actorName
-        : actor.name
+        : placedName(actor)
       : keep
         ? (edit.actorName ?? null)
         : null,
@@ -1033,6 +1033,9 @@ export async function addAntagonist({ uuid = "", another = false, dropped = null
   ui.notifications.info(loc`Added ${antagonist.name}.`);
   return addAntagonist({ another: true });
 }
+
+/** The name an NPC goes by on the map: its token's for a placed copy, else the actor's. */
+export const placedName = actor => actor?.token?.name || actor?.name || "";
 
 /** The key an NPC's type is listed under: an unlinked token's base actor, so its copies count once (p.398). */
 const typeKeyOf = actor => (actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid);
@@ -1086,7 +1089,7 @@ export async function recordAntagonist(actor, { encountered = false } = {}) {
     uuid: actor.uuid,
     typeKey: typeKeyOf(actor),
     name: actor.name,
-    actorName: actor.name,
+    actorName: placedName(actor),
     xp: Number.isFinite(actor.system.npcBuild?.xp) ? actor.system.npcBuild.xp : 0,
     type: ["special", "villain"].includes(actor.system.npcType) ? "special" : "standard",
     full: false,

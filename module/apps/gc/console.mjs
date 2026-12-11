@@ -816,17 +816,14 @@ function nextRow(root, focus) {
 }
 
 /**
- * The pressed step's own button in the first-session list after a redraw: an enabled copy inside the list, the one
- * in the same place among the copies when there are several (B-506).
- */
-/**
  * An antagonist row's name: the one recorded, or, when the placed copy it was recorded from has since been renamed,
  * that new name with the recorded one after it ("Captain Orlov (Commando)"), so the GC finds the named NPC (XG6-02).
- * Only a change from the actor's name at recording counts: a name the GC typed for the row is kept as it is.
+ * Only a change from the actor's name at recording counts, so a name the GC typed for the row shows as typed until
+ * the NPC itself is renamed. A placed copy's name is its token's.
  */
 export function antagonistLabel(entry, actor) {
   const recorded = String(entry?.name ?? "");
-  const now = String(actor?.name ?? "").trim();
+  const now = String(mission.placedName(actor) ?? "").trim();
   const then = String(entry?.actorName ?? "").trim();
   const renamed = !!now && !!then && now !== then && now !== recorded;
   return renamed && recorded ? `${now} (${recorded})` : recorded || now;
@@ -842,6 +839,10 @@ function recordedActor(uuid) {
   }
 }
 
+/**
+ * The pressed step's own button in the first-session list after a redraw: an enabled copy inside the list, the one
+ * in the same place among the copies when there are several (B-506).
+ */
 export function checklistCopy(same, nth = 0) {
   const usable = same.filter(copy => !copy.disabled);
   const inList = usable.filter(copy => copy.closest?.(".gc-checklist, .gc-checklist-next"));
@@ -1349,6 +1350,10 @@ export function registerGCConsoleTab() {
   // Only a change the console shows: a flag-only write (a card's bookkeeping, a remembered choice) is not redrawn.
   Hooks.on("updateActor", (actor, changed) => {
     if (inFight(actor) && (changed?.system || changed?.name || changed?.img)) refreshSoon();
+  });
+  // A placed NPC renamed on the map: its Antagonists row follows the new name (XG6-02).
+  Hooks.on("updateToken", (_token, changed) => {
+    if (game.user?.isGM && "name" in (changed ?? {})) refreshSoon();
   });
   for (const hook of ["createActiveEffect", "deleteActiveEffect"])
     Hooks.on(hook, effect => {

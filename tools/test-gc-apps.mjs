@@ -4367,6 +4367,8 @@ test("an antagonist row recorded from a placed copy follows its new name, with t
   const typed = { name: "Captain Orlov", actorName: "Commando" };
   assert.equal(antagonistLabel(typed, { name: "Commando" }), "Captain Orlov");
   assert.equal(antagonistLabel(typed, { name: "Major Orlov" }), "Major Orlov (Captain Orlov)");
+  // A placed copy goes by its token's name.
+  assert.equal(antagonistLabel(row, { name: "Commando", token: { name: "Orlov" } }), "Orlov (Commando)");
   // A row recorded before the actor's name was kept shows its own name.
   assert.equal(antagonistLabel({ name: "Captain Orlov" }, { name: "Commando" }), "Captain Orlov");
 });

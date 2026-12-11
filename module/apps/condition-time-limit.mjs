@@ -87,7 +87,8 @@ async function askTimeLimit(effect) {
   });
   // Lifted or changed meanwhile: nothing to time.
   if (!effect.parent?.effects?.has?.(effect.id)) return;
-  // "Until removed" is written down too, so a copy restored by Undo does not ask again.
+  // "Until removed", or the window closed without a choice, is written down too: the flag makes timeLimitAsked pass
+  // the effect over, so a copy restored by Undo does not ask again.
   await effect.update(roundsDuration(choice) ?? { "flags.spycraft2.untimed": true });
 }
 
