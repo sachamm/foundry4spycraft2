@@ -213,20 +213,31 @@ export function narrateReady(check) {
   return typeof check.successConfirmed === "boolean" || !(candidates.error || candidates.threat || candidates.triumph);
 }
 
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 const plainText = html =>
   String(html ?? "")
     .replace(/<[^>]*>/g, " ")
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name) => {
+      if (name[0] !== "#") return ENTITIES[name.toLowerCase()] ?? entity;
+      const code = name[1].toLowerCase() === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity;
+    })
     .replace(/\s+/g, " ")
     .trim();
 
 /**
  * The GC's list of rolls still open for narration, newest first: who rolled, what, and where each one stands. Only the
- * newest cards are looked at, so a long log costs no more than a short one.
+ * newest cards are looked at; only those are copied out of the log.
  */
 export function openRolls(messages, { limit = 12, scan = 300 } = {}) {
   const rows = [],
-    all = [...(messages ?? [])];
-  for (let index = all.length - 1; index >= Math.max(0, all.length - scan); index--) {
+    list = Array.isArray(messages?.contents)
+      ? messages.contents
+      : Array.isArray(messages)
+        ? messages
+        : [...(messages ?? [])],
+    all = list.slice(-scan);
+  for (let index = all.length - 1; index >= 0; index--) {
     const message = all[index];
     const check = message?.flags?.spycraft2;
     if (!check?.actorUuid || !narratedCard(check) || check.resolved || check.superseded) continue;

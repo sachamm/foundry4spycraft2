@@ -471,12 +471,7 @@ export class GCConsole extends HandlebarsApplicationMixin(AbstractSidebarTab) {
       }),
       mobAttack: guard((event, target) => turn.mobAttackDialog(game.combat, target.dataset.key)),
       // An open roll's card is brought into view in the chat log.
-      showOpenRoll: guard((event, target) => {
-        globalThis.ui?.sidebar?.changeTab?.("chat", "primary");
-        const card = document.querySelector(`#chat [data-message-id="${CSS.escape(target.dataset.messageId ?? "")}"]`);
-        card?.scrollIntoView?.({ block: "nearest" });
-        return !!card;
-      }),
+      showOpenRoll: guard((event, target) => showOpenRoll(target.dataset.messageId)),
       // Every roll its player has marked done, and that asks nothing more, is narrated at once.
       narrateDoneRolls: guard(() => narrateDoneRolls()),
       openGlossary: guard(() => openGlossary()),
@@ -1275,14 +1270,56 @@ const inFight = actor =>
 
 /** Narrate every open roll whose player has marked it done and that asks nothing more of the GC. */
 export async function narrateDoneRolls(messages = game.messages ?? []) {
-  let narrated = 0;
-  for (const row of openRolls(messages, { limit: Infinity }).filter(entry => entry.ready)) {
-    const message = messages.get?.(row.id) ?? [...messages].find(entry => entry.id === row.id);
-    const actor = globalThis.fromUuidSync?.(message?.flags?.spycraft2?.actorUuid);
-    if (actor && (await actor.finishCheck(message, { narrate: true }))) narrated++;
+  // A second press while the first is still writing would narrate the same cards twice.
+  if (narrating) return 0;
+  narrating = true;
+  let narrated = 0,
+    failed = 0;
+  try {
+    for (const row of openRolls(messages, { limit: Infinity }).filter(entry => entry.ready)) {
+      const message = messages.get?.(row.id) ?? [...messages].find(entry => entry.id === row.id);
+      const actor = globalThis.fromUuidSync?.(message?.flags?.spycraft2?.actorUuid);
+      try {
+        if (actor && (await actor.finishCheck(message, { narrate: true }))) narrated++;
+        else failed++;
+      } catch (error) {
+        console.error(error);
+        failed++;
+      }
+    }
+  } finally {
+    narrating = false;
   }
   ui.notifications?.info?.(countNoun(narrated, loc`Narrated 1 roll.`, loc`Narrated ${narrated} rolls.`));
+  if (failed)
+    ui.notifications?.warn?.(
+      countNoun(
+        failed,
+        loc`1 roll could not be narrated; open its card.`,
+        loc`${failed} rolls could not be narrated; open their cards.`
+      )
+    );
   return narrated;
+}
+let narrating = false;
+
+/**
+ * Bring an open roll's card into view. The chat log only holds its newest cards, so an older one opens in its own
+ * window instead of doing nothing.
+ */
+export async function showOpenRoll(messageId) {
+  const message = game.messages?.get?.(messageId);
+  if (!message) return false;
+  const sidebar = globalThis.ui?.sidebar;
+  if (sidebar?.expanded === false) sidebar.toggleExpanded?.(true);
+  sidebar?.changeTab?.("chat", "primary");
+  const card = globalThis.document?.querySelector?.(`#chat [data-message-id="${CSS.escape(message.id)}"]`);
+  if (card) {
+    card.scrollIntoView?.({ block: "nearest" });
+    return true;
+  }
+  await new foundry.applications.sidebar.apps.ChatPopout({ message }).render({ force: true });
+  return true;
 }
 
 /** Register before Foundry constructs its sidebar applications. */

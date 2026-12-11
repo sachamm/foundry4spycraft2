@@ -2437,6 +2437,105 @@ test("the console lists open rolls and narrates the ones their players marked do
   }
 });
 
+test("open rolls read entities, honour the scan bound, and a failed narration is reported, not fatal", async () => {
+  const { happyMark, openRolls } = await import("../module/rules/narration.mjs");
+  const prior = { messages: game.messages, fromUuidSync: globalThis.fromUuidSync, warn: ui.notifications?.warn };
+  const base = {
+    checkKind: "skill",
+    actorUuid: "Actor.a",
+    rawTotal: 12,
+    effectiveTotal: 12,
+    naturalDie: 10,
+    threat: 20,
+    error: 1
+  };
+  const marked = (id, patch = {}) => {
+    const message = { id, speaker: { alias: "Ada" }, flags: { spycraft2: { ...base, ...patch } } };
+    message.flags.spycraft2.happy = happyMark(message.flags.spycraft2);
+    return message;
+  };
+  const messages = [
+    marked("old"),
+    marked("pool", { requiredBonusPoolId: "pool" }),
+    marked("confirmed", { naturalDie: 20, successConfirmed: true, baseFlavor: "Search &amp; Seize&#33;" }),
+    marked("broken")
+  ];
+  assert.deepEqual(
+    openRolls(messages, { scan: 3 }).map(row => row.id),
+    ["broken", "confirmed", "pool"],
+    "only the newest cards are scanned"
+  );
+  const rows = openRolls(messages);
+  assert.equal(rows.find(row => row.id === "confirmed").what, "Search & Seize!");
+  assert.equal(rows.find(row => row.id === "confirmed").ready, true, "a confirmed threat asks nothing more");
+  assert.equal(rows.find(row => row.id === "pool").ready, false);
+  const warned = [];
+  try {
+    game.messages = messages;
+    ui.notifications.warn = text => warned.push(text);
+    globalThis.fromUuidSync = () => ({
+      finishCheck: async message => {
+        if (message.id === "broken") throw new Error("write refused");
+        return true;
+      }
+    });
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+      assert.equal(await narrateDoneRolls(messages), 2, "the others are still narrated");
+    } finally {
+      console.error = quiet;
+    }
+    assert.equal(warned.length, 1);
+  } finally {
+    game.messages = prior.messages;
+    globalThis.fromUuidSync = prior.fromUuidSync;
+    ui.notifications.warn = prior.warn;
+  }
+});
+
+test("showing an open roll that the chat log no longer holds opens it in its own window", async () => {
+  const { showOpenRoll } = await import("../module/apps/gc/console.mjs");
+  const message = { id: "gone" };
+  const prior = {
+    messages: game.messages,
+    apps: foundry.applications.sidebar?.apps,
+    sidebar: ui.sidebar,
+    document: globalThis.document,
+    CSS: globalThis.CSS
+  };
+  const opened = [];
+  const steps = [];
+  try {
+    game.messages = { get: id => (id === "gone" ? message : undefined) };
+    foundry.applications.sidebar ??= {};
+    foundry.applications.sidebar.apps = {
+      ...prior.apps,
+      ChatPopout: class {
+        constructor(options) {
+          this.options = options;
+        }
+        async render() {
+          opened.push(this.options.message.id);
+        }
+      }
+    };
+    ui.sidebar = { expanded: false, toggleExpanded: () => steps.push("expand"), changeTab: tab => steps.push(tab) };
+    globalThis.document = { querySelector: () => null };
+    globalThis.CSS ??= { escape: text => text };
+    assert.equal(await showOpenRoll("gone"), true);
+    assert.deepEqual(opened, ["gone"]);
+    assert.deepEqual(steps, ["expand", "chat"]);
+    assert.equal(await showOpenRoll("missing"), false);
+  } finally {
+    game.messages = prior.messages;
+    foundry.applications.sidebar.apps = prior.apps;
+    ui.sidebar = prior.sidebar;
+    globalThis.document = prior.document;
+    globalThis.CSS = prior.CSS;
+  }
+});
+
 test("removing a mission row leaves an Undo note that puts it back in its place", async () => {
   const before = state.getMission().objectives;
   assert.ok(before.length, "the test world has objectives");
