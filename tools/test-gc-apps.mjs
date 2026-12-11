@@ -2877,8 +2877,81 @@ test("only an attacked agent's owner is offered the opponent critical-miss reque
     const { targetResponseControls } = await import("../module/apps/target-response.mjs");
     const controls = targetResponseControls({ message: { uuid: "ChatMessage.error" }, check, user: { id: "owner" } });
     assert.equal(controls[0].key, "opponentCritical");
+    assert.equal(controls[0].label, "Ask the GC to activate this critical miss");
+    assert.match(controls[0].hint, /your own action dice/);
   } finally {
     globalThis.fromUuidSync = previous;
+  }
+});
+
+test("an asked critical miss shows as asked and cannot be sent twice while the GC reviews it", async () => {
+  const { askOpponentCritical, opponentCriticalControls } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const relay = await import("../module/apps/gc-relay.mjs");
+  const previous = { fromUuidSync: globalThis.fromUuidSync, game: globalThis.game, document: globalThis.document };
+  const payer = { uuid: "Actor.player", type: "agent", testUserPermission: user => user.id === "owner" };
+  const attacker = { uuid: "Actor.npc", type: "npc", name: "Guard", isOwner: false };
+  globalThis.fromUuidSync = uuid => (uuid === payer.uuid ? payer : uuid === attacker.uuid ? attacker : null);
+  const copies = [0, 1].map(() => ({
+    disabled: false,
+    textContent: "Ask the GC to activate this critical miss",
+    setAttribute() {}
+  }));
+  globalThis.document = { querySelectorAll: () => copies };
+  const redrawn = [];
+  const previousUi = globalThis.ui,
+    previousFoundry = globalThis.foundry;
+  globalThis.ui = { ...previousUi, chat: { updateMessage: () => redrawn.push("log") } };
+  const popout = { message: { id: "error" }, rendered: true, render: () => redrawn.push("popout") };
+  globalThis.foundry = {
+    ...previousFoundry,
+    applications: { ...previousFoundry?.applications, instances: new Map([["p", popout]]) }
+  };
+  let answer;
+  const sent = [];
+  globalThis.game = {
+    ...previous.game,
+    user: { id: "owner", isGM: false, can: () => true },
+    users: {
+      activeGM: {
+        query: (_name, data) => {
+          sent.push(data.action);
+          return new Promise(resolve => (answer = resolve));
+        }
+      }
+    }
+  };
+  const check = { checkKind: "attack", actorUuid: attacker.uuid, errorConfirmed: true };
+  check.attackResolution = { targetUuid: payer.uuid };
+  const message = { id: "error", uuid: "ChatMessage.error", flags: { spycraft2: check } };
+  try {
+    const first = askOpponentCritical(message, attacker, payer, "Ask the GC to activate this critical miss");
+    assert.ok(
+      copies.every(copy => copy.disabled && copy.textContent.startsWith("Asked the GC")),
+      "every copy says asked"
+    );
+    const [asked] = opponentCriticalControls({ actor: attacker, check, message, user: { id: "owner" } });
+    assert.match(asked.label, /^Asked the GC/);
+    assert.ok(asked.disabled, "a redrawn copy stays disabled while the GC reviews");
+    assert.equal(await askOpponentCritical(message, attacker, payer), null, "a second press sends nothing");
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(sent.length, 1);
+    answer?.({ ok: true, value: null });
+    await first.catch(() => null);
+    assert.deepEqual(redrawn, ["log", "popout"], "every copy is drawn again, with its action, once the GC answers");
+    // The GC's mark on the card keeps it asked after a reload, until it runs out.
+    check.opponentCriticalAsk = { userId: "owner", payerUuid: payer.uuid, expiresAt: Date.now() + 60000 };
+    const [reloaded] = opponentCriticalControls({ actor: attacker, check, message, user: { id: "owner" } });
+    assert.match(reloaded.label, /^Asked the GC/);
+    assert.ok(reloaded.disabled);
+    assert.equal(await askOpponentCritical(message, attacker, payer), null, "nothing is sent while it is marked");
+    check.opponentCriticalAsk.expiresAt = Date.now() - 1;
+    const [lapsed] = opponentCriticalControls({ actor: attacker, check, message, user: { id: "owner" } });
+    assert.equal(lapsed.label, "Ask the GC to activate this critical miss");
+  } finally {
+    globalThis.ui = previousUi;
+    globalThis.foundry = previousFoundry;
+    Object.assign(globalThis, previous);
+    void relay;
   }
 });
 
