@@ -83,7 +83,11 @@ const fieldSections = {
                 note: loc`Choose Threaten (Intimidate/Wis) or Resist Threaten (Resolve/Wis) above: opposed, Hearing and Language tags, no taking 10/20. The GC rules the outcome.`
               },
               { text: "threatenOpponentName", label: loc`Opposing character name`, maxlength: 200 },
-              { check: "threatenOpponentConfirmed", label: loc`The named character is my opponent` },
+              {
+                check: "threatenOpponentConfirmed",
+                label: loc`The named character is my opponent`,
+                required: "check=threaten|resist-threaten"
+              },
               {
                 select: "threatenWeaponId",
                 label: loc`Held/readied ranged weapon for CQB benefits`,

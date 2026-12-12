@@ -151,8 +151,8 @@ registerActorPrompts({
         }
         <label>${loc`Donor`} <select name="donorId">${donors.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>
         <label>${loc`Funding from the donor`} <select name="funding"><option value="">${loc`Ordinary action dice`}</option>${pools}</select></label>
-        <label><input type="checkbox" name="teammate" /> ${loc`Donor is a teammate`}</label>
-        <label><input type="checkbox" name="perceivedAtRoll" /> ${loc`The acting character could see or hear the donor when this roll was made`}</label>
+        <label><input type="checkbox" name="teammate" data-sc2-required /> ${loc`Donor is a teammate`}</label>
+        <label><input type="checkbox" name="perceivedAtRoll" data-sc2-required /> ${loc`The acting character could see or hear the donor when this roll was made`}</label>
         ${game.user?.isGM && errorDecisionPending(message.flags.spycraft2) ? `<label><input type="checkbox" name="errorDeclined" /> ${loc`Opponents declined error activation before this boost`}</label>` : ""}
         <label><input type="checkbox" name="calculating" /> ${loc`Use the donor’s Calculating if applicable`}</label>
         <p>${loc`Only one Generous die may benefit a roll. The donor uses their own die and modifiers. The GC can resolve donations from other players’ actors.`}</p></div>`
@@ -581,7 +581,11 @@ registerActorPrompts({
             `<label>${loc`GC response`} <select name="outcome"><option value="provided">${loc`Hint provided`}</option><option value="refused">${loc`Hint refused`}</option></select></label>`
           ),
           raw(`<label>${loc`Hint / refusal note`} <textarea name="text"></textarea></label>`),
-          { check: "minuteConfirmed", label: loc`The agent spends one minute (required for Intuition)` }
+          {
+            check: "minuteConfirmed",
+            label: loc`The agent spends one minute (required for Intuition)`,
+            required: "source=hintIntuition"
+          }
         ]
       })
     }),

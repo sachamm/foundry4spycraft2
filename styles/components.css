@@ -906,14 +906,23 @@
   margin: 12px 0;
 }
 .spycraft2 .sc2-next-setup button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
   white-space: normal;
   text-align: left;
-  height: calc(2 * var(--sc2-control));
+  height: auto;
   min-height: calc(2 * var(--sc2-control));
+  padding: 6px 10px;
+}
+.spycraft2 .sc2-next-setup .sc2-next-setup-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .spycraft2 .sc2-next-setup button.sc2-over {
   border-color: var(--sc2-danger);

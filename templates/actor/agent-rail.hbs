@@ -30,10 +30,10 @@
   {{!-- The next build step sits at the top of the rail, so it is in view on a small screen. --}}
   {{#if setupGuide.next}}{{#if editable}}{{#if @root.editMode}}<div class="sc2-next-setup edit-only">
     <span class="sc2-caption">{{playLabels.nextSetup}}</span>
-    {{#with setupGuide.next}}<button type="button" class="sc2-primary-action{{#if error}} sc2-over{{/if}}" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}>{{text}}</button>{{/with}}
+    {{#with setupGuide.next}}<button type="button" class="sc2-primary-action{{#if error}} sc2-over{{/if}}" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}><span class="sc2-next-setup-text">{{text}}</span></button>{{/with}}
   </div>{{/if}}{{/if}}{{else if track.ready}}{{#if editable}}{{#if @root.editMode}}<div class="sc2-next-setup edit-only">
     <span class="sc2-caption">{{playLabels.nextSetup}}</span>
-    <button type="button" class="sc2-primary-action" data-action="toggleEditMode" data-tooltip="{{localize 'SPYCRAFT.Rail.DoneHint'}}">{{localize "SPYCRAFT.Track.OpenPlay"}}</button>
+    <button type="button" class="sc2-primary-action" data-action="toggleEditMode" data-tooltip="{{localize 'SPYCRAFT.Rail.DoneHint'}}"><span class="sc2-next-setup-text">{{localize "SPYCRAFT.Track.OpenPlay"}}</span></button>
     {{#if offMap}}<p class="hint">{{localize "SPYCRAFT.Track.OffMapHint" name=actor.name}}</p>{{/if}}
   </div>{{/if}}{{/if}}{{/if}}
   {{#if offMap}}{{#unless @root.editMode}}<p class="hint sc2-off-map">{{localize "SPYCRAFT.Track.OffMapHint" name=actor.name}}</p>{{/unless}}{{/if}}

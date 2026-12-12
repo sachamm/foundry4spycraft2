@@ -33,6 +33,7 @@ export function followUpContext(id, { actor, item, options } = {}) {
     is: { [id]: true },
     cqbRange: actor?.system?.cqbRange ?? 30,
     underbarrel: id === "launcherDamage" && ["underbarrel", "optionalUnderbarrel"].includes(mount),
+    underbarrelRequired: id === "launcherDamage" && mount === "underbarrel",
     tripodOrVehicle: id === "launcherDamage" && mount === "tripodOrVehicle",
     knownDistance: hasKnown ? Number(known) : "",
     distanceFromMap:
