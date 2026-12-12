@@ -279,3 +279,107 @@ export function checkBreakdown(check) {
   );
   return { die, rows, total: check.rawTotal };
 }
+
+/** CQB range breakdown (base 30 ft., campaign rule override, Marksmanship Supremacy). */
+export function cqbRangeBreakdown(system) {
+  const total = num(system.cqbRange);
+  const campaignRange = system.campaignEffects?.cqbRange;
+  const hasCampaign = Number.isFinite(campaignRange) && campaignRange >= 0;
+  const base = hasCampaign ? campaignRange : 30;
+  const baseLabel = hasCampaign ? loc`Campaign rule` : loc`Base`;
+  const feats = Array.isArray(system.activeFeatNames) ? system.activeFeatNames : [];
+  const supremacy = feats.includes("Marksmanship Supremacy") ? Math.max(0, 60 - base) : 0;
+  const parts = breakdownRows([{ label: loc`Marksmanship Supremacy`, value: supremacy }], total - base);
+  return { base, baseLabel, parts, total };
+}
+
+/** Stress (WIS) or Subdual (CON) damage threshold breakdown. */
+export function thresholdBreakdown(system, kind) {
+  const isStress = kind === "stress";
+  const ability = isStress ? "wis" : "con";
+  const target = isStress ? "stressThreshold" : "subdualThreshold";
+  const total = num(isStress ? system.stressThreshold : system.subdualThreshold);
+  const base = num(system.abilities?.[ability]?.value);
+  const parts = breakdownRows([...recorded(system, target)], total - base);
+  return { base, baseLabel: ability.toUpperCase(), parts, total };
+}
+
+/** Flat-footed Defense breakdown derived from total Defense and Uncanny Dodge grade. */
+export function flatFootedDefenseBreakdown(system, flatFootedTotal) {
+  const defense = system.defense ?? {};
+  const total = num(defense.total);
+  const grade = num(system.uncannyDodge?.grade);
+  const target = Number.isFinite(Number(flatFootedTotal)) ? Number(flatFootedTotal) : total;
+  if (grade >= 5) {
+    return {
+      base: total,
+      parts: [],
+      note: loc`Uncanny Dodge V retains full Defense`,
+      total: target
+    };
+  }
+  const dodgeStillCounted = Math.max(0, num(defense.dodgeBonuses) - num(defense.dodgeLost));
+  const dexterityLost = grade < 1 ? Math.max(0, num(defense.dexterity)) : 0;
+  const parts = breakdownRows(
+    [
+      { label: loc`Dodge bonuses lost`, value: -dodgeStillCounted },
+      { label: loc`DEX lost`, value: -dexterityLost }
+    ],
+    target - total
+  );
+  return {
+    base: total,
+    parts,
+    note: grade >= 1 ? loc`Uncanny Dodge retains DEX` : "",
+    total: target
+  };
+}
+
+/** Mission gear pick slot breakdown (class picks, origin/feat bonuses, misc, losses, spent). */
+export function gearPickBreakdown(system, key, pick = {}) {
+  const available = num(pick.available);
+  const spent = num(pick.spent);
+  const remaining = Number.isFinite(Number(pick.remaining)) ? Number(pick.remaining) : available - spent;
+  if (key === "CHA") {
+    const chaMod = Math.max(0, num(system.abilities?.cha?.mod));
+    const parts = breakdownRows([], available - chaMod);
+    return { base: chaMod, baseLabel: loc`CHA modifier`, parts, available, spent, remaining };
+  }
+  const classGranted = num(pick.classGranted);
+  const chaLoss = num(system.gearPickLosses?.[key]);
+  const restrictionLoss = num(system.gearRestrictionLosses?.[key]);
+  const parts = breakdownRows(
+    [
+      ...recorded(system, `gear.${key}`),
+      { label: loc`Misc`, value: system.misc?.[`gear${key}`] },
+      { label: loc`Charisma losses`, value: -chaLoss },
+      { label: loc`Gear restrictions`, value: -restrictionLoss }
+    ],
+    available - classGranted
+  );
+  return { base: classGranted, baseLabel: loc`Class`, parts, available, spent, remaining };
+}
+
+/** Total Wealth points breakdown (Class/base, CHA modifier, origin/feat bonuses, campaign, misc). */
+export function wealthBreakdown(system) {
+  const wealth = system.wealth ?? {};
+  const total = num(wealth.total);
+  const allocated = num(wealth.allocated);
+  const remaining = Number.isFinite(Number(wealth.remaining)) ? Number(wealth.remaining) : total - allocated;
+  const cha = Math.max(0, num(system.abilities?.cha?.mod));
+  const campaign = num(system.campaignEffects?.startingWealth);
+  const miscWealth = num(system.misc?.wealth);
+  const rec = recorded(system, "wealth");
+  const knownNonBase = cha + campaign + miscWealth + sum(rec);
+  const base = Math.max(0, total - knownNonBase);
+  const parts = breakdownRows(
+    [
+      { label: loc`CHA`, value: cha },
+      ...rec,
+      { label: loc`Campaign`, value: campaign },
+      { label: loc`Misc`, value: miscWealth }
+    ],
+    total - base
+  );
+  return { base, parts, total, allocated, remaining };
+}
