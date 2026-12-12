@@ -20,7 +20,21 @@ const pc = () => ({
 });
 const item = actor => ({ documentName: "Item", type: "gear", parent: actor, system: {} });
 
-test("delegation is default-off and independent of trust and relay approval", () => {
+test("delegation is default-on for owned PCs and can be disabled to restrict approvals to the GC", () => {
+  const prevSettings = globalThis.game.settings;
+  try {
+    globalThis.game.settings = {
+      get: () => {
+        throw new Error("unregistered");
+      }
+    };
+    assert.equal(canApprove(pc(), owner), true);
+    assert.equal(canApprove(item(pc()), owner), true);
+    assert.equal(canApprove(item(pc()), outsider), false);
+  } finally {
+    globalThis.game.settings = prevSettings;
+  }
+
   enabled = false;
   assert.equal(canApprove(pc(), owner), false);
   assert.equal(canApprove(item(pc()), owner), false);

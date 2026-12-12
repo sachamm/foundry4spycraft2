@@ -21,7 +21,7 @@ export function canApprove(document, user = globalThis.game?.user) {
     user?.id &&
     actor?.type === "agent" &&
     actor.testUserPermission?.(user, "OWNER") === true &&
-    readSetting("ownerApprovals", false) === true
+    readSetting("ownerApprovals", true) === true
   );
 }
 
