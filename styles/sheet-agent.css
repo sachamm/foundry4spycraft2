@@ -989,3 +989,10 @@
   background: transparent;
   box-shadow: none;
 }
+
+.spycraft2.sheet.agent .gear-section > summary[data-expand-actions] > h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sc2-space-2);
+  width: calc(100% - var(--sc2-space-4));
+}

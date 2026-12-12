@@ -1,20 +1,18 @@
-{{!-- A gear section heading with Browse and Add. Hash: title, type, browse, add (translation keys and item type). --}}
-{{#if collapsible}}<summary><h3>{{localize title}}</h3></summary>
-<p class="controls">
-{{else}}
+{{!-- A gear heading with banner actions. Hash: title, type, browse, add, collapsible. --}}
+{{#if collapsible}}<summary data-expand-actions>{{/if}}
 <h3 aria-label="{{localize title}}">{{localize title}}
-<span class="controls">
+  <span class="controls">
+    <button type="button" class="sc2-action" data-action="browse" data-type="{{type}}">
+      <i class="fa-solid fa-book-open" aria-hidden="true"></i> {{localize browse}}
+    </button>
+    <button type="button" class="sc2-action" data-action="createItem" data-type="{{type}}">
+      <i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize add}}
+    </button>
+  </span>
+</h3>
+{{#if collapsible}}</summary>{{/if}}
+{{#if (sc2eq type "gear")}}
+<p><button type="button" class="sc2-action" data-action="createItem" data-type="gear" data-common="true">
+  {{localize "SPYCRAFT.Template.ActorPartsGearHeading.AddCustomCommonItem"}}
+</button></p>
 {{/if}}
-<button type="button" class="sc2-action"
-
-  data-action="browse"
-
-  data-type="{{type}}"><i class="fa-solid fa-book-open" aria-hidden="true"></i> {{localize browse}}</button>
- <button type="button" class="sc2-action"
-  data-action="createItem"
-  data-type="{{type}}"><i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize add}}</button>
-{{#if collapsible}}</p>{{else}}</span></h3>{{/if}}
-{{#if (sc2eq type "gear")}}<p><button type="button" class="sc2-action"
-  data-action="createItem"
-  data-type="gear" data-common="true">{{localize "SPYCRAFT.Template.ActorPartsGearHeading.AddCustomCommonItem"}}</button>
-</p>{{/if}}
