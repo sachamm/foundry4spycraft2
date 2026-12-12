@@ -8,6 +8,7 @@
  * This module is pure: it reads the derived system data and knows nothing about Foundry.
  */
 import { loc } from "../i18n.mjs";
+import { derivedMovementReasons } from "./derived-movement.mjs";
 
 const num = value => (Number.isFinite(Number(value)) ? Number(value) : 0);
 const sum = rows => rows.reduce((total, row) => total + row.value, 0);
@@ -84,6 +85,91 @@ export function initiativeBreakdown(system) {
     ],
     system.initiative?.total
   );
+}
+
+const speedReasonLabel = key =>
+  ({
+    encumbrance: loc`Overloaded`,
+    attributeCollapse: loc`Attribute collapse`,
+    unconscious: loc`Unconscious`,
+    dead: loc`Dead`,
+    dazed: loc`Dazed`,
+    stunned: loc`Stunned`,
+    paralyzed: loc`Paralyzed`,
+    bound: loc`Bound`,
+    sleeping: loc`Sleeping`,
+    held: loc`Held`,
+    pinned: loc`Pinned`,
+    exhausted: loc`Exhausted`,
+    entangled: loc`Entangled`,
+    blinded: loc`Blinded`,
+    crouched: loc`Crouched`
+  })[key] ?? key;
+
+/**
+ * Every factor behind an agent's displayed Speed: base 30, origin/class/feat/Fleet modifiers, armor, encumbrance,
+ * Cheap Shot penalties, misc, and active movement conditions (immobility, halving, or multiple-halving GC review).
+ */
+export function speedBreakdown(system) {
+  const base = 30;
+  const loadLabel = system.encumbrance?.load ? loc`${system.encumbrance.load} load` : loc`Encumbrance`;
+  const parts = breakdownRows([
+    ...recorded(system, "speed"),
+    { label: loc`Armor`, value: system.armor?.speed },
+    { label: loadLabel, value: system.encumbrance?.speed },
+    { label: loc`Cheap Shot`, value: system.cheapShotSpeedPenalty },
+    misc(system, "speed")
+  ]);
+  const rawOrdinary = base + sum(parts);
+  const armorSpeed = num(system.armor?.speed);
+  const computedOrdinary = Number.isFinite(Number(system.fleetSpeed?.baseSpeed))
+    ? Math.max(
+        0,
+        Number(system.fleetSpeed.baseSpeed) +
+          num(system.cheapShotSpeedPenalty) +
+          Math.min(0, armorSpeed) +
+          num(system.encumbrance?.speed) +
+          num(system.misc?.speed)
+      )
+    : Math.max(0, rawOrdinary);
+  const ordinary = computedOrdinary;
+  if (rawOrdinary < 0 && ordinary === 0) parts.push({ label: loc`Minimum 0`, value: -rawOrdinary });
+  else if (ordinary !== rawOrdinary) parts.push({ label: loc`Other modifiers`, value: ordinary - rawOrdinary });
+
+  const { immobile, incapacitatedForMovement, immobileReasons, halvingReasons } = derivedMovementReasons(system);
+  if (immobileReasons.length > 0 || incapacitatedForMovement || system.incapacitatedForMovement || immobile) {
+    const reasonText = immobileReasons.length ? immobileReasons.map(speedReasonLabel).join(", ") : loc`Immobile`;
+    return {
+      base,
+      parts,
+      movement: { kind: "immobile", label: loc`${reasonText} (immobile)`, delta: -ordinary },
+      total: 0
+    };
+  }
+  if (system.conditionSpeedReview) {
+    const reasonText = halvingReasons.length
+      ? halvingReasons.map(speedReasonLabel).join(", ")
+      : loc`Multiple conditions`;
+    return {
+      base,
+      parts,
+      movement: { kind: "review", label: loc`Halved by ${reasonText} (GC ruling needed)`, delta: null },
+      total: null
+    };
+  }
+  if (halvingReasons.length === 1) {
+    const total = Number.isFinite(Number(system.speed)) ? Number(system.speed) : Math.floor(ordinary * 0.5);
+    const reasonText = speedReasonLabel(halvingReasons[0]);
+    return {
+      base,
+      parts,
+      movement: { kind: "halved", label: loc`${reasonText} (halved)`, delta: total - ordinary },
+      total
+    };
+  }
+  const total = Number.isFinite(Number(system.speed)) ? Number(system.speed) : ordinary;
+  if (total !== ordinary) parts.push({ label: loc`Other modifiers`, value: total - ordinary });
+  return { base, parts, movement: null, total };
 }
 
 export function knowledgeBreakdown(system) {

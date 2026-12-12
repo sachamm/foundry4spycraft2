@@ -4,8 +4,10 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { buildPacks } from "./lib/pack-docs.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
+import { derivedMovementPlan } from "../module/rules/derived-movement.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
 import { weaponAttack, weaponDamage } from "../module/rules/gear.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
@@ -23,6 +25,7 @@ import {
   npcSkillTip,
   saveTip,
   skillTip,
+  speedTip,
   weaponAttackTip
 } from "../module/sheets/bonus-tips.mjs";
 import { tipHtml, tipLines } from "../module/handlebars-helpers.mjs";
@@ -324,4 +327,96 @@ test("a knuckle weapon's damage names Strength, grip and unarmed feats apart", (
     { label: "STR", value: 2 },
     { label: "Unarmed feats", value: 1 }
   ]);
+});
+
+test("speed tooltip reconciles every factor for sample agents, penalties, halving and immobility", () => {
+  const sumSpeedRows = rows =>
+    rows
+      .filter(row => row[2] !== "plain total" && typeof row[1] === "number")
+      .reduce((total, [, value]) => total + value, 0);
+
+  for (const { name, system } of agents) {
+    const rows = agentBonusTips(system).speed;
+    const closing = rows.at(-1);
+    assert.equal(closing[0], "Total", `${name} speed total label`);
+    assert.equal(closing[1], system.speed, `${name} speed total value`);
+    assert.equal(sumSpeedRows(rows), system.speed, `${name} speed sum: ${JSON.stringify(rows)}`);
+  }
+
+  // Modifiers + armor + encumbrance + Cheap Shot + misc
+  const baseSys = {
+    bonusSources: { speed: [{ source: "Agile", value: 5 }] },
+    armor: { speed: -5 },
+    encumbrance: { load: "Heavy", speed: -10, immobile: false },
+    cheapShotSpeedPenalty: -5,
+    misc: { speed: 10 }
+  };
+  const normal = { ...baseSys, ...derivedMovementPlan(baseSys, 25) };
+  const normalRows = speedTip(normal);
+  assert.deepEqual(normalRows, [
+    ["Base", 30, "plain"],
+    ["Agile", 5],
+    ["Armor", -5],
+    ["Heavy load", -10],
+    ["Cheap Shot", -5],
+    ["Misc", 10],
+    ["Total", 25, "plain total"]
+  ]);
+  assert.equal(sumSpeedRows(normalRows), 25);
+
+  // Single halving condition (rounded down)
+  const exhausted = {
+    ...baseSys,
+    mentalLeapState: { exhausted: true }
+  };
+  Object.assign(exhausted, derivedMovementPlan(exhausted, 25));
+  const halvedRows = speedTip(exhausted);
+  assert.equal(exhausted.speed, 12);
+  assert.equal(halvedRows.at(-2)[0], "Exhausted (halved)");
+  assert.equal(halvedRows.at(-2)[1], -13);
+  assert.deepEqual(halvedRows.at(-1), ["Total", 12, "plain total"]);
+  assert.equal(sumSpeedRows(halvedRows), 12);
+
+  // Multiple halving conditions -> GC ruling (?)
+  const multiHalved = {
+    ...baseSys,
+    mentalLeapState: { exhausted: true },
+    conditionContext: { blinded: true }
+  };
+  Object.assign(multiHalved, derivedMovementPlan(multiHalved, 25));
+  const reviewRows = speedTip(multiHalved);
+  assert.equal(multiHalved.conditionSpeedReview, true);
+  assert.equal(multiHalved.speed, null);
+  assert.equal(reviewRows.at(-2)[0], "Halved by Exhausted, Blinded (GC ruling needed)");
+  assert.deepEqual(reviewRows.at(-1), ["Total", "?", "plain total"]);
+
+  // Immobile / incapacitated -> 0 with reason
+  const paralyzed = {
+    ...baseSys,
+    conditionContext: { paralyzed: true }
+  };
+  Object.assign(paralyzed, derivedMovementPlan(paralyzed, 25));
+  const immobileRows = speedTip(paralyzed);
+  assert.equal(paralyzed.speed, 0);
+  assert.deepEqual(immobileRows.at(-2), ["Paralyzed (immobile)", -25]);
+  assert.deepEqual(immobileRows.at(-1), ["Total", 0, "plain total"]);
+  assert.equal(sumSpeedRows(immobileRows), 0);
+
+  // Overloaded encumbrance -> 0 with reason
+  const overloaded = {
+    bonusSources: {},
+    encumbrance: { load: "Overloaded", speed: 0, immobile: true }
+  };
+  Object.assign(overloaded, derivedMovementPlan(overloaded, 30));
+  const overloadedRows = speedTip(overloaded);
+  assert.equal(overloaded.speed, 0);
+  assert.deepEqual(overloadedRows.at(-2), ["Overloaded (immobile)", -30]);
+  assert.deepEqual(overloadedRows.at(-1), ["Total", 0, "plain total"]);
+  assert.equal(sumSpeedRows(overloadedRows), 0);
+});
+
+test("agent rail places speed tooltip and keyboard focus on the full Speed field container", () => {
+  const rail = readFileSync(new URL("../templates/actor/agent-rail.hbs", import.meta.url), "utf8");
+  assert.match(rail, /<div class="sc2-field" tabindex="0" \{\{sc2tip tips\.speed\}\}>/);
+  assert.doesNotMatch(rail, /<b class="sc2-value" \{\{sc2tip tips\.speed\}\}>/);
 });

@@ -1792,14 +1792,6 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ],
         "defense"
       ),
-      speed: tip(
-        [
-          [game.i18n.localize("SPYCRAFT.Base"), 30],
-          [armorLabel, sys.armor?.speed],
-          [miscLabel, misc.speed]
-        ],
-        "speed"
-      ),
       vitality: tip(
         [
           [game.i18n.localize("SPYCRAFT.VitalityDice"), sys.vitalityBreakdown?.dice ?? 0],
