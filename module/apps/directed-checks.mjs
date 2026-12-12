@@ -113,10 +113,16 @@ export async function startDirectedCheck(input = {}) {
         }
       },
       fields: [
-        { select: "skillCheck", label: loc`Teaching check`, blank: loc`Choose a check`, options: choices },
+        {
+          select: "skillCheck",
+          label: loc`Teaching check`,
+          blank: loc`Choose a check`,
+          ...(choices.length === 1 ? { selected: choices[0][0] } : {}),
+          options: choices
+        },
         { text: "task", label: loc`Exact task being taught`, required: true, maxlength: 300 },
         { text: "focus", label: loc`Focus, when required`, maxlength: 100 },
-        { check: "confirmed", label: loc`Teaching takes ten times the ordinary check time` },
+        { check: "confirmed", label: loc`Teaching takes ten times the ordinary check time`, required: true },
         {
           note: loc`The GC rolls in secret. After resolving the check, confirm who watched throughout without taking other actions.`
         }
@@ -342,7 +348,11 @@ export function directedBenefitContent(actor, key) {
           { note: loc`Leave clear for the ordinary +2 synergy.` }
         ]
       : []),
-    { check: "directedTaskConfirmed", label: loc`This is the identical task, check and focus that was taught` }
+    {
+      check: "directedTaskConfirmed",
+      label: loc`This is the identical task, check and focus that was taught`,
+      required: "directedBenefitId!="
+    }
   ];
   return `<details><summary>${esc(loc`Directed-check benefit`)}</summary>${fields.map(fieldMarkup).join("")}</details>`;
 }

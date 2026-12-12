@@ -10,8 +10,8 @@
     {{#if is.launcherDamage}}<p>{{localize "SPYCRAFT.RollDialog.FollowUp.LauncherIntro"}}</p>{{/if}}
     {{#if is.cqbDamageDistance}}<p>{{localize "SPYCRAFT.RollDialog.FollowUp.CqbIntro"}}</p>{{/if}}
     {{sc2slot 10 20}}
-    {{#if is.mortarDamage}}<label><input name="mortarSpaceConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.FollowUp.MortarSpace"}}</label>{{/if}}
-    {{#if underbarrel}}<label><input type="checkbox" name="underbarrelMountConfirmed" /> {{localize "SPYCRAFT.RollDialog.FollowUp.Underbarrel"}}</label>{{/if}}
+    {{#if is.mortarDamage}}<label><input name="mortarSpaceConfirmed" type="checkbox" data-sc2-required /> {{localize "SPYCRAFT.RollDialog.FollowUp.MortarSpace"}}</label>{{/if}}
+    {{#if underbarrel}}<label><input type="checkbox" name="underbarrelMountConfirmed"{{#if underbarrelRequired}} data-sc2-required{{/if}} /> {{localize "SPYCRAFT.RollDialog.FollowUp.Underbarrel"}}</label>{{/if}}
     {{#if is.cqbDamageDistance}}<label>{{localize "SPYCRAFT.RollDialog.FollowUp.TargetDistance"}} <input name="distanceFeet" type="number" min="0" step="any" required autofocus value="{{knownDistance}}" /></label>{{/if}}
     {{sc2slot 20 30}}
     {{#if tripodOrVehicle}}

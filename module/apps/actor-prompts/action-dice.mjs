@@ -36,9 +36,9 @@ registerActorPrompts({
       rejectClose: false,
       content: `<div class="spycraft2-roll-options">${actor.actionDiceFundingControl()}${actor.actionDiceSurchargeControl()}<p>${loc`Payment occurs only when you complete Refresh.`}</p>
         <label>${loc`Step`} <select name="phase"><option value="start" ${waiting ? "" : "selected"}>${loc`Begin Refresh`}</option><option value="complete" ${waiting ? "selected" : ""}>${loc`Complete at next initiative`}</option><option value="targeted">${loc`Record an attack during the wait`}</option><option value="cancel">${loc`Cancel pending Refresh`}</option></select></label>
-        <label><input type="checkbox" name="forfeitActions" /> ${loc`Beginning: forfeit this round’s chance to act`}</label>
-        <label><input type="checkbox" name="atStartOfInitiative" /> ${loc`Completing: this is the start of my next initiative`}</label>
-        <label><input type="checkbox" name="notTargeted" /> ${loc`Completing: no attack targeted me since Refresh began, including misses`}</label>
+        <label><input type="checkbox" name="forfeitActions" data-sc2-required="phase=start" /> ${loc`Beginning: forfeit this round’s chance to act`}</label>
+        <label><input type="checkbox" name="atStartOfInitiative" data-sc2-required="phase=complete" /> ${loc`Completing: this is the start of my next initiative`}</label>
+        <label><input type="checkbox" name="notTargeted" data-sc2-required="phase=complete" /> ${loc`Completing: no attack targeted me since Refresh began, including misses`}</label>
         <label>${loc`Recover`} <select name="resource"><option value="vitality">${loc`One action die’s result in vitality`}</option><option value="wounds">${loc`2 wounds`}</option></select></label>
         <p>${loc`Start with no conditions; this completes at the start of your next Initiative. The GC confirms timing and any attacks targeted, including ones made off-system.`}</p></div>`
     }),
