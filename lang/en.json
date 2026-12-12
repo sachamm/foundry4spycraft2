@@ -519,6 +519,8 @@
   "Skill": {
    "GCOverrideHint": "The GC ticks this to make a skill a class skill by exception.",
    "HelpSummary": "How skill points are spent",
+   "UnpinNamed": "Remove {name} from the Play tab",
+   "UnpinHint": "Remove this untrained skill from the Play tab",
    "PinNamed": "Show {name} on the Play tab",
    "PinHint": "Show this untrained skill on the Play tab",
    "Label": "Skill",

@@ -1300,3 +1300,33 @@ test("agent sheet tabs preserve minimum click target height and readable text at
     expect(await page.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   }
 });
+
+test("skill pins visibly distinguish saved selection after sheet enhancement", async ({ page }) => {
+  const context = {
+    tab: {},
+    system: {},
+    skills: [false, true].map((pinned, index) => ({
+      key: `skill${index}`,
+      name: `Skill ${index}`,
+      ranks: 0,
+      pinned,
+      abilityLabel: "WIS",
+      totals: [],
+      threatLabel: "20",
+      capLabel: "None"
+    }))
+  };
+  const html = createEnvironment().render("systems/spycraft2/templates/actor/agent-skills.hbs", context);
+  await page.setContent(`<style>${css}</style><div class="spycraft2 application sheet agent play-mode">${html}</div>`);
+  await page.evaluate(async url => {
+    const { enhanceTooltips } = await import(url);
+    enhanceTooltips(document.querySelector(".spycraft2"));
+  }, uiModuleUrl("module/apps/ui-tooltips.mjs"));
+  const pins = page.locator(".sc2-pin-skill");
+  await expect(pins.nth(0)).toHaveAttribute("aria-pressed", "false");
+  await expect(pins.nth(1)).toHaveAttribute("aria-pressed", "true");
+  const backgrounds = await pins.evaluateAll(list => list.map(el => getComputedStyle(el).backgroundColor));
+  expect(backgrounds[0]).not.toBe(backgrounds[1]);
+  await expect(pins.nth(1)).toHaveAccessibleName("Remove Skill 1 from the Play tab");
+  await expect(pins.nth(1).locator(".sc2-button-icon")).toHaveClass(/fa-thumbtack/);
+});

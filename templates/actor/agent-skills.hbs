@@ -43,8 +43,10 @@
       <tr data-skill-name="{{name}} {{abilityLabel}}" data-trained="{{#if ranks}}true{{else}}false{{/if}}" class="{{#if isClass}}class-skill{{/if}} {{#if classAtLevel}}class-at-level{{/if}}">
         <th><button type="button" class="sc2-action" data-action="rollSkill" data-skill="{{key}}" aria-label="{{rollLabel}}">{{name}}</button>{{#if focus}}<span class="sc2-focus-mark" data-tooltip="{{localize 'SPYCRAFT.Skill.FocusHint'}}" aria-label="{{localize 'SPYCRAFT.Skill.FocusHint'}}" tabindex="0">*</span>{{/if}} <span class="muted">{{abilityLabel}}</span>{{#unless ranks}}<button type="button"
           class="sc2-action sc2-pin-skill" data-action="pinPlaySkill" data-skill="{{key}}" data-sc2-display="icon"
-          aria-pressed="{{#if pinned}}true{{else}}false{{/if}}" aria-label="{{localize 'SPYCRAFT.Skill.PinNamed' name=name}}"
-          data-tooltip="{{localize 'SPYCRAFT.Skill.PinHint'}}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>{{/unless}}</th>
+          aria-pressed="{{#if pinned}}true{{else}}false{{/if}}"
+          aria-label="{{#if pinned}}{{localize 'SPYCRAFT.Skill.UnpinNamed' name=name}}{{else}}{{localize 'SPYCRAFT.Skill.PinNamed' name=name}}{{/if}}"
+          data-tooltip="{{#if pinned}}{{localize 'SPYCRAFT.Skill.UnpinHint'}}{{else}}{{localize 'SPYCRAFT.Skill.PinHint'}}{{/if}}">
+          <i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>{{/unless}}</th>
         <td class="edit-only"{{#unless @root.isGM}} data-tooltip="{{localize 'SPYCRAFT.Skill.GCOverrideHint'}}"{{/unless}}><input type="checkbox" name="system.skills.{{key}}.classSkill" {{checked classOverride}}{{#unless @root.isGM}} disabled{{/unless}} aria-label="{{localize 'SPYCRAFT.Action.ClassSkillOf' name=name}}" /></td>
         <td class="edit-only skill-points">{{#if ../skillLevel}}<input type="number" name="skillpts.{{key}}" value="{{points}}" class="w-2" min="0"{{#unless (sc2lt historicalRanks purchaseMaxRanks)}} data-full="true"{{/unless}} aria-label="{{localize 'SPYCRAFT.Action.SkillPointsIn' name=name}}{{#unless classAtLevel}} ({{localize 'SPYCRAFT.Skill.CrossClassCost'}}){{/unless}}" />{{#unless classAtLevel}}<span class="sc2-cost" aria-hidden="true" data-tooltip="{{localize 'SPYCRAFT.Skill.CrossClassCost'}}">×2</span>{{/unless}}{{/if}}</td>
         <td class="skill-ranks{{#if overMax}} bad{{/if}}"><span {{#if ../skillLevel}}data-tooltip="{{localize 'SPYCRAFT.Skill.RanksAtLevel' level=../skillLevel ranks=historicalRanks max=purchaseMaxRanks}}"{{/if}}>{{ranks}} / {{maxRanks}}</span></td>
