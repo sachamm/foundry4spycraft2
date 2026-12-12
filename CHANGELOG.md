@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 — 2026-12-12
+
+- Action-die spending no longer holds up other rolls while a dialog is open. Rolls stay open for player boosts and
+  GC narration; the GC Console lists open rolls, and players can ask to reopen one. Secret rolls accept the
+  roller's boosts, and skill checks can spend up to a chosen number of dice when needed.
+- The Play tab puts weapons and skills before attributes, skill pins show their selected state, and short chat
+  windows tuck the dice row behind a Dice button. Cards and GC rows follow character code names and renames.
+- Gear sections collapse from their banners. Browse and Add remain visible and open the section when used;
+  carried weight and load appear below Gear and above Vehicles.
+- Skill dialogs remember gear and focus choices. Attack and damage cards improve pending-Defense guidance,
+  critical-request costs, keyboard focus and the steps between a hit and its damage.
+- Maintainers have Node, browser, Foundry and GPU benchmark tools for repeatable performance checks.
 
 - Grapple movement happens on the scene. The opening winner's card, and Move, Throw and Escape Hold, have a button
   that lights the legal squares; drag the token onto one, or click it (a throw is always a click). Walls, occupied
