@@ -1330,3 +1330,53 @@ test("skill pins visibly distinguish saved selection after sheet enhancement", a
   await expect(pins.nth(1)).toHaveAccessibleName("Remove Skill 1 from the Play tab");
   await expect(pins.nth(1).locator(".sc2-button-icon")).toHaveClass(/fa-thumbtack/);
 });
+
+for (const theme of ["light", "dark"])
+  for (const width of [1280, 1366])
+    test(`gear sections collapse and retain their state in ${theme} at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 768 });
+      const html = createEnvironment().render("systems/spycraft2/templates/actor/agent-gear.hbs", {
+        tab: { cssClass: "active" },
+        system: { encumbrance: { weight: 27, load: "light" }, dr: { melee: 1, other: 0 } }
+      });
+      const memoryUrl = `data:text/javascript;base64,${Buffer.from(readFileSync(new URL("../../module/apps/disclosure-memory.mjs", import.meta.url), "utf8")).toString("base64")}`;
+      await page.setContent(
+        `<style>${css}</style><body class="theme-${theme}"><form class="spycraft2 sheet agent application">${html}</form></body>`
+      );
+      await page.evaluate(async url => {
+        window.gearState = {};
+        window.rememberGear = (await import(url)).rememberDisclosures;
+        window.rememberGear(document.querySelector("form"), window.gearState);
+      }, memoryUrl);
+      const keys = await page.locator(".gear > details").evaluateAll(nodes => nodes.map(n => n.dataset.key));
+      expect(keys).toEqual([
+        "gearLoadout",
+        "gearWeapons",
+        "gearArmor",
+        "gearItems",
+        "gearLoad",
+        "gearVehicles",
+        "gearPlanning"
+      ]);
+      await expect(page.locator('[data-key="gearLoad"]')).toContainText("27");
+      await expect(page.locator('[data-key="gearPlanning"]')).not.toContainText("27");
+      for (const key of keys.slice(0, -1)) {
+        const section = page.locator(`[data-key="${key}"]`);
+        await section.locator(":scope > summary").click();
+        await expect(section).not.toHaveAttribute("open");
+      }
+      await page.waitForFunction(() => window.gearState.gearItems === false);
+      await page.evaluate(markup => {
+        document.querySelector("form").innerHTML = markup;
+        window.rememberGear(document.querySelector("form"), window.gearState);
+      }, html);
+      const gear = page.locator('[data-key="gearItems"]');
+      await expect(gear).not.toHaveAttribute("open");
+      await gear.locator(":scope > summary").focus();
+      await page.keyboard.press("Enter");
+      await expect(gear).toHaveAttribute("open");
+      await expect(gear.locator('[data-action="browse"]')).toBeVisible();
+      await gear.locator('[data-action="browse"]').click();
+      await expect(gear).toHaveAttribute("open");
+      await expect(gear.locator('[data-action="createItem"]').first()).toBeVisible();
+    });
