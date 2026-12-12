@@ -1362,7 +1362,7 @@ for (const theme of ["light", "dark"])
       await expect(page.locator('[data-key="gearPlanning"]')).not.toContainText("27");
       for (const key of keys.slice(0, -1)) {
         const section = page.locator(`[data-key="${key}"]`);
-        await section.locator(":scope > summary").click();
+        await section.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
         await expect(section).not.toHaveAttribute("open");
       }
       await page.waitForFunction(() => window.gearState.gearItems === false);
@@ -1375,8 +1375,65 @@ for (const theme of ["light", "dark"])
       await gear.locator(":scope > summary").focus();
       await page.keyboard.press("Enter");
       await expect(gear).toHaveAttribute("open");
-      await expect(gear.locator('[data-action="browse"]')).toBeVisible();
-      await gear.locator('[data-action="browse"]').click();
-      await expect(gear).toHaveAttribute("open");
-      await expect(gear.locator('[data-action="createItem"]').first()).toBeVisible();
+      // Emulate the application's delegated action listener, including an immediate redraw.
+      await page.evaluate(markup => {
+        window.bannerActions = [];
+        document.querySelector("form").addEventListener("click", event => {
+          const button = event.target.closest("summary button[data-action]");
+          if (!button) return;
+          const section = button.closest("details");
+          window.bannerActions.push({
+            key: section.dataset.key,
+            action: button.dataset.action,
+            type: button.dataset.type,
+            open: section.open
+          });
+          document.querySelector("form").innerHTML = markup;
+          window.rememberGear(document.querySelector("form"), window.gearState);
+        });
+      }, html);
+      let actions = 0;
+      for (const [key, type] of [
+        ["gearWeapons", "weapon"],
+        ["gearArmor", "armor"],
+        ["gearItems", "gear"],
+        ["gearVehicles", "vehicle"]
+      ]) {
+        const section = page.locator(`[data-key="${key}"]`);
+        if (await section.evaluate(node => node.open))
+          await section.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
+        const browse = section.locator('summary [data-action="browse"]');
+        const add = section.locator('summary [data-action="createItem"]');
+        await expect(browse).toBeVisible();
+        await expect(add).toBeVisible();
+        const bannerBox = await section.locator("summary").boundingBox();
+        const buttonBox = await add.boundingBox();
+        expect(buttonBox.x + buttonBox.width).toBeLessThanOrEqual(bannerBox.x + bannerBox.width);
+        expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(bannerBox.y + bannerBox.height);
+        await browse.click();
+        await expect(section).toHaveAttribute("open");
+        expect(await page.evaluate(() => window.bannerActions.at(-1))).toEqual({
+          key,
+          type,
+          action: "browse",
+          open: true
+        });
+        await section.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
+        await expect(section).not.toHaveAttribute("open");
+        await add.focus();
+        await page.keyboard.press("Space");
+        await expect(section).toHaveAttribute("open");
+        expect(await page.evaluate(() => window.bannerActions.at(-1))).toEqual({
+          key,
+          type,
+          action: "createItem",
+          open: true
+        });
+        // Reusing the same banner action while expanded must not collapse it or dispatch twice.
+        await browse.focus();
+        await page.keyboard.press("Enter");
+        await expect(section).toHaveAttribute("open");
+        actions += 3;
+        expect(await page.evaluate(() => window.bannerActions.length)).toBe(actions);
+      }
     });
