@@ -685,3 +685,26 @@ test("Play folds the reference figures closed at the end of the tab; Edit shows 
   assert.doesNotMatch(edit, /play-reference/);
   assert.match(edit, /class="cols main-reference"/);
 });
+
+test("skill pin actions persist the selected skill and preserve other pins", async () => {
+  const saved = ["notice"];
+  const actor = {
+    getFlag(scope, key) {
+      assert.equal(scope, "spycraft2");
+      assert.equal(key, "playSkills");
+      return [...saved];
+    },
+    async setFlag(scope, key, values) {
+      assert.equal(scope, "spycraft2");
+      assert.equal(key, "playSkills");
+      saved.splice(0, saved.length, ...values);
+    }
+  };
+  const sheet = new SpycraftAgentSheet(actor);
+  const action = SpycraftAgentSheet.DEFAULT_OPTIONS.actions.pinPlaySkill;
+  const target = { dataset: { skill: "athletics" } };
+  await action.call(sheet, {}, target);
+  assert.deepEqual(saved, ["notice", "athletics"]);
+  await action.call(sheet, {}, target);
+  assert.deepEqual(saved, ["notice"]);
+});

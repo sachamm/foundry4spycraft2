@@ -60,6 +60,7 @@ export const VERB_ICONS = {
   extendTimer: "fa-plus",
   enterIdentity: "fa-masks-theater",
   leaveIdentity: "fa-right-from-bracket",
+  pinPlaySkill: "fa-thumbtack",
   pinTool: "fa-thumbtack"
 };
 
