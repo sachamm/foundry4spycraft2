@@ -253,14 +253,18 @@ export function cheapShotTrickContent(actor) {
     raw(`</summary>`),
     { check: "declareCheapShot", label: loc`Apply Cheap Shot to this Standard Attack (attack−4, error+1)` },
     raw(
-      `<label>${loc`Same opponent`} <select name="cheapShotTargetUuid"><option value="">${loc`Choose opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
+      `<label>${loc`Same opponent`} <select name="cheapShotTargetUuid"><option value="">${loc`Choose opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${targets.length === 1 ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`
     ),
     {
       select: "cheapShotChoice",
       label: loc`Chosen weakness`,
       optionsHtml: raw(CHEAP_SHOT_CHOICES.map(k => `<option value="${k}">${k.toUpperCase()}</option>`).join(""))
     },
-    { check: "cheapShotEligibleConfirmed", label: loc`The opponent has suffered no successful Cheap Shot this scene` },
+    {
+      check: "cheapShotEligibleConfirmed",
+      label: loc`The opponent has suffered no successful Cheap Shot this scene`,
+      required: "declareCheapShot=on"
+    },
     {
       note: loc`May accompany a final Standard Attack (p.329); it never creates an additional attack opportunity. Flail Basics grants +2 gear only on a qualifying melee check.`
     },
@@ -366,7 +370,8 @@ export function meleeTrickContent(actor, input = {}) {
     { note: loc`A full-action trick needs a full-action Standard Attack with the readied weapon.` },
     {
       check: "meleeTrickOnlyConfirmed",
-      label: loc`This is the only Melee/Unarmed Combat feat trick applied to this action`
+      label: loc`This is the only Melee/Unarmed Combat feat trick applied to this action`,
+      required: "meleeTrick!="
     },
     tricks.some(([key]) => key === "spearCharge") && {
       fieldset: loc`Spear Charge movement (only for Spear Charge)`,

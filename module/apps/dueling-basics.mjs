@@ -23,7 +23,7 @@ export async function declareDuelingBasics(actor, options = {}) {
           options: [["", loc`None: +1 dodge against all attacks`]],
           optionsHtml: raw(choices.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join(""))
         },
-        { check: "confirmed", label: loc`Aware of the chosen opponent` }
+        { check: "confirmed", label: loc`Aware of the chosen opponent`, required: true }
       ]
     });
     if (!input) return null;

@@ -71,11 +71,12 @@ export async function takeCombatInstincts(actor, options = {}) {
         },
         { select: "weaponId", label: loc`Your readied weapon`, optionsHtml: raw(weapons) },
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
-        { check: "adjacentConfirmed", label: loc`That opponent is adjacent` },
-        { check: "notFlatFootedConfirmed", label: loc`Not flat-footed when that attack missed` },
+        { check: "adjacentConfirmed", label: loc`That opponent is adjacent`, required: true },
+        { check: "notFlatFootedConfirmed", label: loc`Not flat-footed when that attack missed`, required: true },
         {
           check: "immediateConfirmed",
-          label: loc`This is the immediate reaction to that miss against that same opponent`
+          label: loc`This is the immediate reaction to that miss against that same opponent`,
+          required: true
         },
         raw(
           game.user.isGM

@@ -10,7 +10,8 @@ export async function rollCheapShot(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   let input = options;
   if (!Object.hasOwn(input, "cheapShotChoice")) {
-    const esc = foundry.utils.escapeHTML;
+    const esc = foundry.utils.escapeHTML,
+      opponents = attackCharacterTargetChoices().filter(a => a.uuid !== actor.uuid);
     input = await formDialog({
       title: loc`Cheap Shot Standard Attack`,
       intro:
@@ -33,9 +34,11 @@ export async function rollCheapShot(actor, options = {}) {
           label: loc`Opponent`,
           options: [["", loc`Choose opponent`]],
           optionsHtml: raw(
-            attackCharacterTargetChoices()
-              .filter(a => a.uuid !== actor.uuid)
-              .map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`)
+            opponents
+              .map(
+                a =>
+                  `<option value="${esc(a.uuid)}"${opponents.length === 1 ? " selected" : ""}>${esc(a.name)}</option>`
+              )
               .join("")
           )
         },
@@ -45,7 +48,11 @@ export async function rollCheapShot(actor, options = {}) {
           optionsHtml: raw(CHEAP_SHOT_CHOICES.map(k => `<option value="${k}">${k.toUpperCase()}</option>`).join(""))
         },
         raw(standardAttackContextContent(actor, { includeCheapShot: false, includeCharacterTarget: false })),
-        { check: "eligibleConfirmed", label: loc`The target has suffered no successful Cheap Shot this scene` }
+        {
+          check: "eligibleConfirmed",
+          label: loc`The target has suffered no successful Cheap Shot this scene`,
+          required: true
+        }
       ]
     });
     if (!input) return null;
