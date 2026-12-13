@@ -1722,7 +1722,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ? loc`Approval requested`
         : game.user.isGM
           ? loc`Review Possession approvals`
-          : loc`Request Possession approval`,
+          : canApprove(actor)
+            ? loc`Confirm GC approval`
+            : loc`Request Possession approval`,
       possessionApprovalStatus: gearApprovalWaiting(actor)
         ? loc`Waiting for the GC's approval.`
         : loc`These Possessions need GC approval before play.`,
@@ -1807,14 +1809,6 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         [loc`Total`, sys.defense.total, "plain total"]
       ],
       flatFootedDefense: flatFootedDefenseTip(sys, context.flatFootedDefense),
-      speed: tip(
-        [
-          [game.i18n.localize("SPYCRAFT.Base"), 30],
-          [armorLabel, sys.armor?.speed],
-          [miscLabel, misc.speed]
-        ],
-        "speed"
-      ),
       vitality: [
         ...tip(
           [
@@ -2663,6 +2657,22 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       .sort(compareByName)
       .map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
     context.safeHouseSource = safeHouseSource(sys);
+    context.safeHouseMissionUse = uses.find(s => s.id === "safeHouseMission") ?? null;
+    context.safeHouseSceneUse = uses.find(s => s.id === "safeHouseScene") ?? null;
+    context.safeHouseSpent = !!(
+      context.safeHouseMissionUse?.counterReview ||
+      context.safeHouseSceneUse?.counterReview ||
+      context.safeHouseMissionUse?.remaining === 0 ||
+      context.safeHouseSceneUse?.remaining === 0
+    );
+    context.safeHouseSpentTooltip =
+      context.safeHouseMissionUse?.counterReview || context.safeHouseSceneUse?.counterReview
+        ? loc`Saved use history needs GC review.`
+        : context.safeHouseMissionUse?.remaining === 0
+          ? context.safeHouseMissionUse.spentTooltip
+          : context.safeHouseSceneUse?.remaining === 0
+            ? context.safeHouseSceneUse.spentTooltip
+            : "";
     context.safeHouses = safeHouseRows(sys, cfg);
     context.careerAgentReward = {
       active: sys.activeFeatNames?.includes("Career Agent"),
@@ -2670,8 +2680,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       review: getCareerAgentReview(this.actor)
     };
     context.wellFundedActive = sys.activeFeatNames?.includes("Well-Funded");
+    context.wellFundedUse = uses.find(s => s.id === "wellFunded") ?? null;
     context.wellFundedCash = wellFundedCashHistory(sys);
     context.toolShedSource = toolShedSource(sys);
+    context.toolShedUse = uses.find(s => s.id === "toolShed") ?? null;
+    context.personalStashUse = uses.find(s => s.id === "personalStash") ?? null;
     context.gear = byType("gear")
       .sort(compareByName)
       .map(g => ({

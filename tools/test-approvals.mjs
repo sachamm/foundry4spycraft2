@@ -5,7 +5,8 @@ import {
   canApprove,
   creationApprovals,
   approvalHistory,
-  ITEM_APPROVALS
+  ITEM_APPROVALS,
+  pinOwnerApprovalsDefault
 } from "../module/approvals.mjs";
 const owner = { id: "owner", name: "Owner", isGM: false };
 const outsider = { id: "other", name: "Other", isGM: false };
@@ -20,7 +21,21 @@ const pc = () => ({
 });
 const item = actor => ({ documentName: "Item", type: "gear", parent: actor, system: {} });
 
-test("delegation is default-off and independent of trust and relay approval", () => {
+test("delegation is on for new worlds, stays off in worlds from earlier versions, and fails closed", () => {
+  const prevSettings = globalThis.game.settings;
+  try {
+    globalThis.game.settings = {
+      get: () => {
+        throw new Error("unregistered");
+      }
+    };
+    assert.equal(canApprove(pc(), owner), false);
+    assert.equal(canApprove(item(pc()), owner), false);
+    assert.equal(canApprove(item(pc()), outsider), false);
+  } finally {
+    globalThis.game.settings = prevSettings;
+  }
+
   enabled = false;
   assert.equal(canApprove(pc(), owner), false);
   assert.equal(canApprove(item(pc()), owner), false);
@@ -117,4 +132,45 @@ test("players cannot forge the approver record and persisted records remain read
   assert.doesNotThrow(() =>
     approvalUpdate({ ...item(pc()), system: { possessionApproved: true } }, { name: "Renamed" }, owner)
   );
+});
+
+test("the owner approvals default is pinned once: on for a new world, off for a world from an earlier version", async () => {
+  const world = (schemaVersion, stored = null) => {
+    const writes = [];
+    return {
+      writes,
+      settings: {
+        storage: new Map([["world", { getSetting: key => (key === "spycraft2.ownerApprovals" ? stored : null) }]]),
+        get: (_scope, key) => (key === "schemaVersion" ? schemaVersion : undefined),
+        set: async (scope, key, value) => writes.push([scope, key, value])
+      }
+    };
+  };
+  const fresh = world(0);
+  assert.equal(await pinOwnerApprovalsDefault(fresh.settings), true);
+  assert.deepEqual(fresh.writes, [["spycraft2", "ownerApprovals", true]]);
+  const upgraded = world(8);
+  assert.equal(await pinOwnerApprovalsDefault(upgraded.settings), false);
+  assert.deepEqual(upgraded.writes, [["spycraft2", "ownerApprovals", false]]);
+  const chosen = world(8, { key: "spycraft2.ownerApprovals", value: true });
+  assert.equal(await pinOwnerApprovalsDefault(chosen.settings), null);
+  assert.deepEqual(chosen.writes, []);
+});
+
+test("an earlier world whose GC has not started yet keeps owner approvals off", () => {
+  const saved = globalThis.game.settings;
+  const settings = (schemaVersion, stored) => ({
+    storage: new Map([["world", { getSetting: key => (key === "spycraft2.ownerApprovals" ? stored : null) }]]),
+    get: (_scope, key) => (key === "schemaVersion" ? schemaVersion : true)
+  });
+  try {
+    globalThis.game.settings = settings(8, null);
+    assert.equal(canApprove(pc(), owner), false);
+    globalThis.game.settings = settings(0, null);
+    assert.equal(canApprove(pc(), owner), true);
+    globalThis.game.settings = settings(8, { key: "spycraft2.ownerApprovals", value: true });
+    assert.equal(canApprove(pc(), owner), true);
+  } finally {
+    globalThis.game.settings = saved;
+  }
 });

@@ -8,7 +8,7 @@
     {{#if counterReviewHint}}<span class="hint">{{counterReviewHint}}</span>{{/if}}
     {{#if reference}}<small>{{reference}}</small>{{/if}}
     {{#if manual}}
-<button type="button" class="sc2-action" data-action="useLimitedAbility" {{#if counterReview}}disabled data-tooltip="{{localize 'SPYCRAFT.AbilityCounters.Review'}}"{{else}}{{#unless hideCount}}{{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}}{{/unless}}{{/if}} data-resource="{{id}}">
+<button type="button" class="sc2-action" data-action="useLimitedAbility" {{#if counterReview}}disabled data-tooltip="{{localize 'SPYCRAFT.AbilityCounters.Review'}}"{{else}}{{#unless hideCount}}{{#unless remaining}}disabled data-tooltip="{{#if spentTooltip}}{{spentTooltip}}{{else}}{{localize 'SPYCRAFT.Uses.Spent' period=period}}{{/if}}"{{/unless}}{{/unless}}{{/if}} data-resource="{{id}}">
 {{recordLabel}}
 </button>
 {{else}}
