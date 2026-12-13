@@ -156,3 +156,21 @@ test("the owner approvals default is pinned once: on for a new world, off for a 
   assert.equal(await pinOwnerApprovalsDefault(chosen.settings), null);
   assert.deepEqual(chosen.writes, []);
 });
+
+test("an earlier world whose GC has not started yet keeps owner approvals off", () => {
+  const saved = globalThis.game.settings;
+  const settings = (schemaVersion, stored) => ({
+    storage: new Map([["world", { getSetting: key => (key === "spycraft2.ownerApprovals" ? stored : null) }]]),
+    get: (_scope, key) => (key === "schemaVersion" ? schemaVersion : true)
+  });
+  try {
+    globalThis.game.settings = settings(8, null);
+    assert.equal(canApprove(pc(), owner), false);
+    globalThis.game.settings = settings(0, null);
+    assert.equal(canApprove(pc(), owner), true);
+    globalThis.game.settings = settings(8, { key: "spycraft2.ownerApprovals", value: true });
+    assert.equal(canApprove(pc(), owner), true);
+  } finally {
+    globalThis.game.settings = saved;
+  }
+});

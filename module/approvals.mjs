@@ -21,8 +21,19 @@ export function canApprove(document, user = globalThis.game?.user) {
     user?.id &&
     actor?.type === "agent" &&
     actor.testUserPermission?.(user, "OWNER") === true &&
-    readSetting("ownerApprovals", false) === true
+    ownerApprovalsEnabled()
   );
+}
+
+/**
+ * The setting as it applies now. Until a GC's start writes it (pinOwnerApprovalsDefault), a world from an earlier
+ * version keeps the old default, off, even though the registered default is on.
+ */
+function ownerApprovalsEnabled(settings = globalThis.game?.settings) {
+  if (readSetting("ownerApprovals", false) !== true) return false;
+  const world = settings?.storage?.get?.("world");
+  if (typeof world?.getSetting !== "function" || world.getSetting("spycraft2.ownerApprovals")) return true;
+  return !(Number(readSetting("schemaVersion", 0)) > 0);
 }
 
 /**
