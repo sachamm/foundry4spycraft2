@@ -13,7 +13,7 @@ export function disarmResponseContent(actor, weaponId = "") {
         note: loc`Roll the opposed Standard Attack for the readied weapon an incoming Disarm targets; Sure Grip gives +3 gear. The GC settles the rest.`
       },
       raw(
-        `<label>${loc`Weapon being disarmed`} <select name="weaponId"><option value="">${loc`Choose the targeted weapon`}</option>${state.weapons.map(w => `<option value="${esc(w.id)}"${w.id === weaponId ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>`
+        `<label>${loc`Weapon being disarmed`} <select name="weaponId"><option value="">${loc`Choose the targeted weapon`}</option>${state.weapons.map(w => `<option value="${esc(w.id)}"${w.id === weaponId || (!weaponId && state.weapons.length === 1) ? " selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>`
       ),
       { text: "opponentLabel", label: loc`Attacker / weapon`, maxlength: 160, required: true },
       raw(
@@ -31,7 +31,7 @@ export function disarmResponseContent(actor, weaponId = "") {
         label: loc`The attacker possesses the appropriate weapon proficiency (otherwise the Proficiency tag adds +2 error to both participants’ checks)`
       },
       { check: "lineOfSightConfirmed", label: loc`The attacker has line of sight to me`, required: true },
-      { check: "rangeConfirmed", label: loc`Within attacker’s Reach or CQB Range` }
+      { check: "rangeConfirmed", label: loc`Within attacker’s Reach or CQB Range`, required: true }
     ]
   });
 }

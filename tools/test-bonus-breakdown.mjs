@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { buildPacks } from "./lib/pack-docs.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { derivedMovementPlan } from "../module/rules/derived-movement.mjs";
+import { flatFootedDefense } from "../module/sheets/agent-ux.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
 import { weaponAttack, weaponDamage } from "../module/rules/gear.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
@@ -16,16 +17,24 @@ import {
   breakdownRows,
   checkBreakdown,
   expandRow,
+  gearPickBreakdown,
   skillCheckBreakdown,
   weaponAttackBreakdown
 } from "../module/rules/bonus-breakdown.mjs";
 import {
   abilityTip,
   agentBonusTips,
+  cqbRangeTip,
+  encumbranceTip,
+  flatFootedDefenseTip,
+  gearPickTip,
+  maxRanksTip,
   npcSkillTip,
   saveTip,
+  skillPointsTip,
   skillTip,
   speedTip,
+  thresholdTip,
   weaponAttackTip
 } from "../module/sheets/bonus-tips.mjs";
 import { tipHtml, tipLines } from "../module/handlebars-helpers.mjs";
@@ -419,4 +428,174 @@ test("agent rail places speed tooltip and keyboard focus on the full Speed field
   const rail = readFileSync(new URL("../templates/actor/agent-rail.hbs", import.meta.url), "utf8");
   assert.match(rail, /<div class="sc2-field" tabindex="0" \{\{sc2tip tips\.speed\}\}>/);
   assert.doesNotMatch(rail, /<b class="sc2-value" \{\{sc2tip tips\.speed\}\}>/);
+});
+
+test("computed agent sheet hover breakdowns reconcile for every sample agent and edge case", () => {
+  const sumNumeric = rows =>
+    rows
+      .filter(row => !/total/.test(row[2] ?? "") && typeof row[1] === "number")
+      .reduce((total, [, value]) => total + value, 0);
+
+  for (const { name, system } of agents) {
+    const tips = agentBonusTips(system);
+
+    // Stress & Subdual thresholds
+    assert.equal(tips.stressThreshold.at(-1)[1], system.stressThreshold, `${name} stressThreshold total`);
+    assert.equal(sumNumeric(tips.stressThreshold), system.stressThreshold, `${name} stressThreshold sum`);
+    assert.equal(tips.subdualThreshold.at(-1)[1], system.subdualThreshold, `${name} subdualThreshold total`);
+    assert.equal(sumNumeric(tips.subdualThreshold), system.subdualThreshold, `${name} subdualThreshold sum`);
+
+    // CQB range
+    assert.equal(tips.cqbRange.at(-1)[1], `${system.cqbRange} ft.`, `${name} cqbRange total`);
+
+    // Flat-footed Defense
+    const ff = flatFootedDefense(system);
+    const ffRows = flatFootedDefenseTip(system, ff);
+    assert.equal(ffRows.at(-1)[1], ff, `${name} flatFootedDefense total`);
+    assert.equal(sumNumeric(ffRows), ff, `${name} flatFootedDefense sum`);
+
+    // Wealth
+    const wealthRows = tips.wealth;
+    const wealthTotalRow = wealthRows.find(row => row[2] === "plain total");
+    assert.equal(wealthTotalRow[1], system.wealth.total, `${name} wealth total`);
+    assert.equal(sumNumeric(wealthRows), system.wealth.total, `${name} wealth sum`);
+
+    // Gear picks
+    for (const [key, pick] of Object.entries(system.gearPicks ?? {})) {
+      const rows = gearPickTip(system, key, SPYCRAFT.gearPicks[key] ?? key, pick);
+      const availRow = rows.find(row => row[2] === "plain total");
+      assert.equal(availRow[1], pick.available, `${name} gearPick ${key} available`);
+      assert.equal(sumNumeric(rows), pick.available, `${name} gearPick ${key} sum`);
+    }
+
+    // Encumbrance & Carry
+    assert.equal(tips.encumbrance.at(-1)[1], system.encumbrance.load, `${name} encumbrance load`);
+    assert.equal(tips.carry[0][1], system.abilities.str.value, `${name} carry STR`);
+  }
+
+  // CQB range with Marksmanship Supremacy
+  assert.deepEqual(cqbRangeTip({ cqbRange: 60, activeFeatNames: ["Marksmanship Supremacy"] }), [
+    ["Base", "30 ft.", "plain"],
+    ["Marksmanship Supremacy", 30],
+    ["Total", "60 ft.", "plain total"]
+  ]);
+
+  // Flat-footed Defense with Uncanny Dodge V
+  const ud5 = flatFootedDefenseTip(
+    { defense: { total: 17, dexterity: 3, dodgeBonuses: 2 }, uncannyDodge: { grade: 5 } },
+    17
+  );
+  assert.equal(ud5.at(-2)[0], "Uncanny Dodge V retains full Defense");
+  assert.deepEqual(ud5.at(-1), ["Total", 17, "plain total"]);
+
+  // Threshold with bonus
+  const stressRows = thresholdTip(
+    {
+      stressThreshold: 16,
+      abilities: { wis: { value: 14 } },
+      bonusSources: { stressThreshold: [{ source: "Iron Will", value: 2 }] }
+    },
+    "stress"
+  );
+  assert.equal(sumNumeric(stressRows), 16);
+  assert.deepEqual(stressRows.at(-1), ["Total", 16, "plain total"]);
+
+  // Encumbrance with penalties
+  const heavyRows = encumbranceTip({
+    encumbrance: { weight: 120, load: "Heavy", defense: -3, check: -4, speed: -10, immobile: false },
+    carry: { light: 43, medium: 86, heavy: 130, extreme: 175 }
+  });
+  assert.ok(heavyRows.some(([label, value]) => label === "Defense" && value === -3));
+  assert.ok(heavyRows.some(([label, value]) => label === "Check penalty" && value === -4));
+  assert.ok(heavyRows.some(([label, value]) => label === "Speed" && value === -10));
+  assert.deepEqual(heavyRows.at(-1), ["Load", "Heavy", "plain total"]);
+
+  // Skill points and max ranks
+  const spRows = skillPointsTip(
+    {
+      level: 1,
+      className: "Faceman",
+      intelligenceModifier: 2,
+      classGrantPoints: 0,
+      available: 32,
+      spent: 20,
+      remaining: 12
+    },
+    6
+  );
+  assert.ok(spRows.some(([label, value]) => label === "Level 1 multiplier" && value === "×4"));
+  assert.deepEqual(
+    spRows.find(row => row[2] === "plain total"),
+    ["Available", 32, "plain total"]
+  );
+
+  // A per-level total below 1 is raised to 1; the tip shows that adjustment so the rows reconcile.
+  const lowIntRows = skillPointsTip(
+    {
+      level: 2,
+      className: "Soldier",
+      intelligenceModifier: -4,
+      classGrantPoints: 0,
+      available: 1,
+      spent: 0,
+      remaining: 1
+    },
+    4
+  );
+  assert.ok(lowIntRows.some(([label, value]) => label === "Minimum 1 per level" && value === 1));
+  assert.equal(sumNumeric(lowIntRows), 1);
+  assert.ok(!lowIntRows.some(([label]) => label === "Other modifiers"));
+
+  const mrRows = maxRanksTip({ level: 4, maxRanks: 7 });
+  assert.deepEqual(mrRows, [
+    ["Career Level", 4, "plain"],
+    ["Base", 3],
+    ["Max ranks", 7, "plain total"]
+  ]);
+});
+
+test("gear pick breakdown counts only a Gear Restriction in force, not stored loss selections", () => {
+  // A leftover selection with no restriction in force: applyGearRestrictions() leaves `restricted` unset.
+  const leftover = gearPickBreakdown({ gearRestrictionLosses: { V: 1 } }, "V", {
+    classGranted: 1,
+    available: 1,
+    spent: 0
+  });
+  assert.deepEqual(leftover.parts, []);
+  const applied = gearPickBreakdown({ gearRestrictionLosses: { V: 1 } }, "V", {
+    classGranted: 1,
+    available: 0,
+    spent: 0,
+    restricted: 1
+  });
+  assert.deepEqual(
+    applied.parts.map(row => [row.label, row.value]),
+    [["Gear restrictions", -1]]
+  );
+});
+
+test("agent sheet templates expose keyboard-focusable breakdown tooltips on computed fields without raw title attributes", () => {
+  const files = [
+    "../templates/actor/agent-rail.hbs",
+    "../templates/actor/play/reference-combat.hbs",
+    "../templates/actor/agent-gear.hbs",
+    "../templates/actor/agent-skills.hbs"
+  ];
+  for (const rel of files) {
+    const html = readFileSync(new URL(rel, import.meta.url), "utf8");
+    const stripped = html.replace(/\{\{[^}]*\}\}/g, "");
+    assert.doesNotMatch(stripped, /\btitle="/, `${rel} must use data-tooltip rather than raw title`);
+  }
+  const combat = readFileSync(new URL("../templates/actor/play/reference-combat.hbs", import.meta.url), "utf8");
+  assert.match(combat, /<div class="stat" tabindex="0" \{\{sc2tip tips\.cqbRange\}\}>/);
+  assert.match(combat, /<div class="stat" tabindex="0" \{\{sc2tip tips\.bab\}\}>/);
+  assert.match(combat, /<div class="stat" tabindex="0" \{\{sc2tip tips\.stressThreshold\}\}>/);
+  assert.match(combat, /<div class="stat" tabindex="0" \{\{sc2tip tips\.subdualThreshold\}\}>/);
+  assert.match(combat, /<div class="carry muted" tabindex="0" \{\{sc2tip tips\.carry\}\}>/);
+
+  const gear = readFileSync(new URL("../templates/actor/agent-gear.hbs", import.meta.url), "utf8");
+  assert.match(gear, /tabindex="0" \{\{sc2tip tips\.encumbrance\}\}/);
+  assert.match(gear, /tabindex="0" \{\{sc2tip tips\.wealth\}\}/);
+  assert.match(gear, /tabindex="0" \{\{sc2tip tips\.request\}\}/);
+  assert.match(gear, /tabindex="0" \{\{sc2tip tips\.gearCheck\}\}/);
 });

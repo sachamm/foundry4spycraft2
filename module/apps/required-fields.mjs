@@ -94,10 +94,6 @@ export function markRequiredFields(root) {
     const label = box.closest("label");
     if (!box.dataset.sc2RequiredMarked) {
       box.dataset.sc2RequiredMarked = "true";
-      if (!box.checked && !box.disabled) {
-        box.checked = true;
-        box.dispatchEvent?.(new Event("change", { bubbles: true }));
-      }
       label?.classList.add("sc2-required");
       if (label) label.append(" ", tagFor(label));
     }
@@ -125,6 +121,15 @@ function followRules(root) {
       const holds = rulesHold(box.dataset.sc2RequiredWhen ?? box.dataset.sc2Required, name => controlValue(form, name));
       // A box inside a part of the form hidden for another option is not asked for either.
       const needed = holds && !box.closest("[hidden]");
+      // Tick a required box the first time its rule actually holds (including when a hidden/disabled section becomes
+      // active); once defaulted, an explicit untick stays unticked so validation still refuses submission.
+      if (needed && !box.disabled && box.matches?.(REQUIRED_BOX) && !box.dataset.sc2RequiredDefaulted) {
+        box.dataset.sc2RequiredDefaulted = "true";
+        if (!box.checked) {
+          box.checked = true;
+          box.dispatchEvent?.(new Event("change", { bubbles: true }));
+        }
+      }
       box.required = needed;
       const tag = box.closest("label")?.querySelector(".sc2-required-tag");
       if (tag) tag.hidden = !holds;

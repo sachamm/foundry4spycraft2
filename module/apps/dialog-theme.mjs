@@ -300,7 +300,12 @@ export function tableTrusted() {
 export function trustConfirmations(element, { asGC = false } = {}) {
   const boxes = [...(element.querySelectorAll?.('input[type="checkbox"][name$="Confirmed"]') ?? [])].filter(
     // A box that states a choice rather than confirms a check (data-sc2-choice) is never ticked for anyone.
-    box => !box.checked && !box.disabled && !box.hasAttribute?.("data-sc2-choice")
+    // A box marked data-sc2-required is owned by required-fields.mjs and ticks itself when its rule holds.
+    box =>
+      !box.checked &&
+      !box.disabled &&
+      !box.hasAttribute?.("data-sc2-choice") &&
+      !box.hasAttribute?.("data-sc2-required")
   );
   for (const box of boxes) {
     box.checked = true;

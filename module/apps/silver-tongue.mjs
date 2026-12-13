@@ -156,10 +156,10 @@ export async function settleSilverTongueVictory(source, options = {}) {
             note: loc`After winning a seduction Conflict, deal 1 temporary Wisdom damage to the foe, never below 6 (p.205). Reuse its ID on retries; this doesn't end the Conflict.`
           },
           raw(
-            `<label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}">${esc(a.name)}</option>`).join("")}</select></label>`
+            `<label>${loc`Opponent`} <select name="targetActorUuid"><option value="">${loc`Choose the opponent`}</option>${targets.map(a => `<option value="${esc(a.uuid)}"${targets.length === 1 ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>`
           ),
           { text: "conflictId", label: loc`Stable seduction Conflict ID`, maxlength: 200, required: true },
-          { check: "sourceAtVictoryConfirmed", label: loc`Silver Tongue was active at that victory` }
+          { check: "sourceAtVictoryConfirmed", label: loc`Silver Tongue was active at that victory`, required: true }
         ]
       })
     });

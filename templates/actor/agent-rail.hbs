@@ -30,10 +30,10 @@
   {{!-- The next build step sits at the top of the rail, so it is in view on a small screen. --}}
   {{#if setupGuide.next}}{{#if editable}}{{#if @root.editMode}}<div class="sc2-next-setup edit-only">
     <span class="sc2-caption">{{playLabels.nextSetup}}</span>
-    {{#with setupGuide.next}}<button type="button" class="sc2-primary-action{{#if error}} sc2-over{{/if}}" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}>{{text}}</button>{{/with}}
+    {{#with setupGuide.next}}<button type="button" class="sc2-primary-action{{#if error}} sc2-over{{/if}}" data-action="setupTask" data-tab="{{tab}}" {{#if field}}data-field="{{field}}" {{/if}}data-order="{{order}}" {{#if skillLevel}}data-skill-level="{{skillLevel}}"{{/if}} {{#if browse}}data-type="{{browse.type}}" data-origin-type="{{browse.originType}}"{{/if}}><span class="sc2-next-setup-text">{{text}}</span></button>{{/with}}
   </div>{{/if}}{{/if}}{{else if track.ready}}{{#if editable}}{{#if @root.editMode}}<div class="sc2-next-setup edit-only">
     <span class="sc2-caption">{{playLabels.nextSetup}}</span>
-    <button type="button" class="sc2-primary-action" data-action="toggleEditMode" data-tooltip="{{localize 'SPYCRAFT.Rail.DoneHint'}}">{{localize "SPYCRAFT.Track.OpenPlay"}}</button>
+    <button type="button" class="sc2-primary-action" data-action="toggleEditMode" data-tooltip="{{localize 'SPYCRAFT.Rail.DoneHint'}}"><span class="sc2-next-setup-text">{{localize "SPYCRAFT.Track.OpenPlay"}}</span></button>
     {{#if offMap}}<p class="hint">{{localize "SPYCRAFT.Track.OffMapHint" name=actor.name}}</p>{{/if}}
   </div>{{/if}}{{/if}}{{/if}}
   {{#if offMap}}{{#unless @root.editMode}}<p class="hint sc2-off-map">{{localize "SPYCRAFT.Track.OffMapHint" name=actor.name}}</p>{{/unless}}{{/if}}
@@ -78,9 +78,9 @@
     <div class="sc2-field" tabindex="0" {{sc2tip tips.speed}}><span class="sc2-caption">{{localize "SPYCRAFT.Speed"}}</span><b class="sc2-value">{{#if system.conditionSpeedReview}}?{{else}}{{system.speed}}{{/if}}</b></div>
     <p
       class="rail-defense-note"
-     
-        data-tooltip="{{localize 'SPYCRAFT.Rail.DefenseNote'}}">{{localize "SPYCRAFT.Rail.FlatFooted" value=flatFootedDefense}}</p>
-      <p class="rail-defense-note" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Rail.DamageReduction" melee=damageReduction.byAttack.meleeWeapon unarmed=damageReduction.byAttack.unarmed hurled=damageReduction.byAttack.hurledWeapon ranged=damageReduction.byAttack.rangedWeapon other=damageReduction.byAttack.other}}</p>
+      tabindex="0"
+      {{sc2tip tips.flatFootedDefense}}>{{localize "SPYCRAFT.Rail.FlatFooted" value=flatFootedDefense}}</p>
+      <p class="rail-defense-note" tabindex="0" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Rail.DamageReduction" melee=damageReduction.byAttack.meleeWeapon unarmed=damageReduction.byAttack.unarmed hurled=damageReduction.byAttack.hurledWeapon ranged=damageReduction.byAttack.rangedWeapon other=damageReduction.byAttack.other}}</p>
     {{#each saves}}<button type="button" class="sc2-field stat sc2-stat-action" data-action="rollSave" data-save="{{key}}" aria-label="{{localize 'SPYCRAFT.Rail.RollStatValue' name=label value=(sc2signed total)}}" {{sc2tip tip}}><span class="sc2-caption"{{#if (sc2eq key "fort")}} data-short="{{localize 'SPYCRAFT.Rail.FortitudeShort'}}"{{/if}}>{{label}}</span><b class="sc2-value">{{sc2signed total}}</b></button>{{/each}}
   </div>
 

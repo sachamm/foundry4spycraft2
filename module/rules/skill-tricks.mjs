@@ -118,7 +118,8 @@ rollPipeline.register({
                   },
                   owned.some(([k]) => k === "mudInYourEye") && {
                     check: "skillTrickOnceConfirmed",
-                    label: loc`Mud in Your Eye: not yet used against this opponent this combat`
+                    label: loc`Mud in Your Eye: not yet used against this opponent this combat`,
+                    required: "skillTrick=mudInYourEye"
                   }
                 ]
               }

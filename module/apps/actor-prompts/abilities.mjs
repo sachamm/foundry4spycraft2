@@ -109,7 +109,7 @@ registerActorPrompts({
               ? `<label>${loc`Action`} <select name="action">${Object.entries(QUICK_DRAW_ACTIONS)
                   .map(([id, name]) => `<option value="${id}">${esc(name)}</option>`)
                   .join("")}</select></label>`
-              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" /> ${loc`This is one non-attack half action`}</label><label><input type="checkbox" name="purelyMentalConfirmed" data-sc2-choice /> ${loc`This action is purely mental`}</label>`
+              : `<input type="hidden" name="action" value="nonAttackHalfAction" /><label><input type="checkbox" name="nonAttackHalfActionConfirmed" data-sc2-required /> ${loc`This is one non-attack half action`}</label><label><input type="checkbox" name="purelyMentalConfirmed" data-sc2-choice /> ${loc`This action is purely mental`}</label>`
           ),
           raw(
             `<label>${loc`Action, weapons and circumstances`} <textarea name="description" maxlength="1000" required></textarea></label>`
@@ -300,7 +300,7 @@ registerActorPrompts({
           raw(
             `<label>${loc`Attribute`} <select name="ability"><option value="dex">${loc`Dexterity`}</option><option value="int">${loc`Intelligence`}</option><option value="wis">${loc`Wisdom`}</option></select></label>`
           ),
-          { check: "confirmed", label: loc`Activate Mental Leap now` },
+          { check: "confirmed", label: loc`Activate Mental Leap now`, required: true },
           { note: loc`Must be activated on your initiative if in combat.`, className: "hint" }
         ]
       })
@@ -379,10 +379,11 @@ registerActorPrompts({
           },
           raw(`<label>${loc`Current city`} <input name="city" type="text" /></label>`),
           { number: "population", label: loc`City population`, min: 10000, step: 1 },
-          { check: "quickContactConfirmed", label: loc`A method of quick contact is available` },
+          { check: "quickContactConfirmed", label: loc`A method of quick contact is available`, required: true },
           {
             check: "nonCombatConfirmed",
-            label: loc`The requested help is non-combat work within their skills/equipment`
+            label: loc`The requested help is non-combat work within their skills/equipment`,
+            required: true
           },
           raw(
             source.kitGrade
