@@ -16,7 +16,13 @@ import { planAmmunitionStockpile } from "../apps/ammunition-planner.mjs";
 import { ammunitionConfiguration, compatibleAmmunition } from "../rules/ammunition.mjs";
 import { ammunitionState } from "../rules/ammunition-use.mjs";
 import { FIRE_MODES, FIREARM_CATEGORIES, weaponFireModes } from "../rules/firearms.mjs";
-import { equipmentCategory, armorSlot } from "../rules/gear.mjs";
+import {
+  equipmentCategory,
+  armorSlot,
+  gearSourceKind,
+  wealthPossessionIneligible,
+  wealthPossessionIneligibleWarning
+} from "../rules/gear.mjs";
 import { pickCategory } from "../rules/mission-gear.mjs";
 import { describe as describePrereq } from "../rules/prerequisites.mjs";
 import { humanizeTemplate, renderTemplate } from "../rules/formula.mjs";
@@ -328,17 +334,25 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         context.campaignBonusHint = loc`This extra item uses no paid mission pick. Its source must supply an unused bonus pick in the same gear category.`;
       }
       if (item.type === "vehicle")
-        context.vehiclePossessionSources = {
+        context.vehiclePossessionSources = possessionSourceOptions(item, {
           "": loc`Unclassified — not a Possession`,
           wealth: loc`Wealth Possessions allowance`,
           gcGrant: loc`Additional GC-granted Possession`
-        };
+        });
       if (
         context.vehiclePossessionSources &&
         sys.possessionSource &&
         !Object.hasOwn(context.vehiclePossessionSources, sys.possessionSource)
       )
         context.vehiclePossessionSources[sys.possessionSource] = loc`${sys.possessionSource} — review source`;
+      if (sys.possessionSource === "wealth" && wealthPossessionIneligible(item))
+        context.wealthPossessionWarning = wealthPossessionIneligibleWarning(item);
+      if (
+        item.type === "gear" &&
+        item.flags?.spycraft2?.sampleAmmunition &&
+        gearSourceKind(item, [...(item.actor?.items ?? [])]) === "included"
+      )
+        context.includedAmmunitionNote = loc`Included weapon ammunition stockpile: requires no Possession, mission pick or Common Item.`;
     }
     if (item.type === "armor" && item.actor) {
       const adjusted = armorTrainingAdjustments(item, item.actor.system.armorTraining, armorSlot(item));

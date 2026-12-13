@@ -9,6 +9,7 @@
     {{#if system.pick}}<label>{{localize "SPYCRAFT.Template.ItemItemGear.MissionPicksPaid"}} <input type="number" min="1" name="system.pickCount" value="{{system.pickCount}}" class="w-2" /></label>{{/if}}
     {{#if system.missionCaliberGrant}}<p>{{localize "SPYCRAFT.Template.ItemItemGear.MissionCaliberException"}} {{#if system.missionCaliberGrant.name}}{{system.missionCaliberGrant.name}}{{else}}{{localize "SPYCRAFT.Template.ItemItemGear.RecordedHigherCaliberPick"}}{{/if}} · {{localize "SPYCRAFT.Template.ItemItemGear.Mission"}} {{system.missionCaliberGrant.epoch}}{{localize "SPYCRAFT.Template.ItemItemGear.ItsOrdinaryMissionPickRemainsCharged"}}</p>{{/if}}
     {{#if system.classGearGrant}}<p>{{localize "SPYCRAFT.Template.ItemItemGear.ImprovisedCommonItemMission"}} {{system.classGearGrant.epoch}}{{localize "SPYCRAFT.Template.ItemItemGear.OneMissionUseWasSpentNo"}}</p>{{/if}}
+    {{#if includedAmmunitionNote}}<p class="wide muted">{{includedAmmunitionNote}}</p>{{/if}}
     {{> "systems/spycraft2/templates/item/parts/acquisition.hbs"}}
     <label><input type="checkbox" name="system.equipped" {{checked system.equipped}} /> {{localize "SPYCRAFT.Equipped"}}</label>
     {{#unless system.kitNonPortable}}<label><input type="checkbox" name="system.carried" {{checked system.carried}} /> {{localize "SPYCRAFT.Template.ItemItemGear.Carried"}}</label>{{/unless}}
