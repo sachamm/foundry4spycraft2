@@ -8,11 +8,11 @@
     <button type="button" class="sc2-action" data-action="createItem" data-type="{{type}}">
       <i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize add}}
     </button>
+    {{#if (sc2eq type "gear")}}
+    <button type="button" class="sc2-action" data-action="createItem" data-type="gear" data-common="true">
+      <i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ActorPartsGearHeading.AddCustomCommonItem"}}
+    </button>
+    {{/if}}
   </span>
 </h3>
 {{#if collapsible}}</summary>{{/if}}
-{{#if (sc2eq type "gear")}}
-<p><button type="button" class="sc2-action" data-action="createItem" data-type="gear" data-common="true">
-  {{localize "SPYCRAFT.Template.ActorPartsGearHeading.AddCustomCommonItem"}}
-</button></p>
-{{/if}}

@@ -1441,6 +1441,7 @@ for (const theme of ["light", "dark"])
             key: section.dataset.key,
             action: button.dataset.action,
             type: button.dataset.type,
+            ...(button.dataset.common ? { common: button.dataset.common } : {}),
             open: section.open
           });
           document.querySelector("form").innerHTML = markup;
@@ -1458,7 +1459,7 @@ for (const theme of ["light", "dark"])
         if (await section.evaluate(node => node.open))
           await section.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
         const browse = section.locator('summary [data-action="browse"]');
-        const add = section.locator('summary [data-action="createItem"]');
+        const add = section.locator('summary [data-action="createItem"]:not([data-common="true"])');
         await expect(browse).toBeVisible();
         await expect(add).toBeVisible();
         const bannerBox = await section.locator("summary").boundingBox();
@@ -1490,5 +1491,53 @@ for (const theme of ["light", "dark"])
         await expect(section).toHaveAttribute("open");
         actions += 3;
         expect(await page.evaluate(() => window.bannerActions.length)).toBe(actions);
+        if (key === "gearItems") {
+          await expect(section.locator(':scope > p [data-common="true"]')).toHaveCount(0);
+          const addCommon = section.locator('summary .controls [data-action="createItem"][data-common="true"]');
+          await expect(addCommon).toBeVisible();
+          const commonBox = await addCommon.boundingBox();
+          const gearBannerBox = await section.locator("summary").boundingBox();
+          expect(commonBox.x + commonBox.width).toBeLessThanOrEqual(gearBannerBox.x + gearBannerBox.width);
+          expect(commonBox.y + commonBox.height).toBeLessThanOrEqual(gearBannerBox.y + gearBannerBox.height);
+          // Clicking Add custom Common Item while open keeps the disclosure open and dispatches the action.
+          await addCommon.click();
+          await expect(section).toHaveAttribute("open");
+          expect(await page.evaluate(() => window.bannerActions.at(-1))).toEqual({
+            key,
+            type,
+            action: "createItem",
+            common: "true",
+            open: true
+          });
+          // Clicking Add custom Common Item while collapsed expands the section and dispatches the action.
+          await section.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
+          await expect(section).not.toHaveAttribute("open");
+          await addCommon.click();
+          await expect(section).toHaveAttribute("open");
+          expect(await page.evaluate(() => window.bannerActions.at(-1))).toEqual({
+            key,
+            type,
+            action: "createItem",
+            common: "true",
+            open: true
+          });
+          actions += 2;
+          expect(await page.evaluate(() => window.bannerActions.length)).toBe(actions);
+        }
       }
+      // At a narrow sheet width, the Gear banner buttons wrap cleanly inside the summary without breaking toggle.
+      await page.setViewportSize({ width: 480, height: 768 });
+      const narrowGear = page.locator('[data-key="gearItems"]');
+      const narrowBannerBox = await narrowGear.locator("summary").boundingBox();
+      for (const btn of await narrowGear.locator("summary .controls button").all()) {
+        const box = await btn.boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(narrowBannerBox.x);
+        expect(box.y).toBeGreaterThanOrEqual(narrowBannerBox.y);
+        expect(box.x + box.width).toBeLessThanOrEqual(narrowBannerBox.x + narrowBannerBox.width + 1);
+        expect(box.y + box.height).toBeLessThanOrEqual(narrowBannerBox.y + narrowBannerBox.height + 1);
+      }
+      await narrowGear.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
+      await expect(narrowGear).not.toHaveAttribute("open");
+      await narrowGear.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
+      await expect(narrowGear).toHaveAttribute("open");
     });

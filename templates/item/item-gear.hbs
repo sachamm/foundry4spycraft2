@@ -41,11 +41,15 @@
     {{#if hasDamageSave}}<p>
       <button type="button" class="sc2-action sc2-text-action" data-action="damageSave"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ItemItemGear.DamageSave"}}</button>
       · {{localize "SPYCRAFT.Template.ItemItemGear.FailedSaves"}} <input name="system.failedSaves" type="number" min="0" value="{{system.failedSaves}}" class="w-2" />
-      · <strong class="{{#unless (sc2eq breakState.state 'intact')}}bad{{/unless}}">{{breakState.state}}</strong>
-      {{#if repair}}· <button type="button" class="sc2-action sc2-text-action" data-action="repair"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ItemItemGear.Repair"}}</button> <span class="muted">({{repair.skillKey}} {{localize "SPYCRAFT.Template.ItemItemGear.VsDC"}} {{repair.dc}})</span>{{/if}}
+      · <strong class="{{#unless (sc2eq breakState.state 'intact')}}bad{{/unless}}" tabindex="0" {{sc2tip tips.breakState}}>{{breakState.state}}</strong>
+      {{#if repair}}· <button type="button" class="sc2-action sc2-text-action" data-action="repair">
+        <i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ItemItemGear.Repair"}}
+      </button> <span class="muted" tabindex="0" {{sc2tip tips.repair}}>({{repair.skillKey}} {{localize "SPYCRAFT.Template.ItemItemGear.VsDC"}} {{repair.dc}})</span>{{/if}}
     </p>{{/if}}
     {{#if battery}}<p>
-      {{localize "SPYCRAFT.Template.ItemItemGear.Battery2"}} <strong class="{{#if battery.dry}}bad{{/if}}">{{#if battery.dry}}{{localize "SPYCRAFT.Template.ItemItemGear.Dry"}}{{else}}{{battery.remainingLabel}} {{localize "SPYCRAFT.Template.ItemItemGear.Of"}} {{battery.capacity}} {{battery.unit}} {{localize "SPYCRAFT.Template.ItemItemGear.Left"}}{{/if}}</strong>{{#if battery.depleted}}{{#unless battery.dry}} <span class="bad">{{localize "SPYCRAFT.Template.ItemItemGear.PastBatteryLife"}} ({{battery.depletedUses}} {{localize "SPYCRAFT.Template.ItemItemGear.UsesSince"}}</span>{{/unless}}{{/if}}
+      {{localize "SPYCRAFT.Template.ItemItemGear.Battery2"}}
+      <strong class="{{#if battery.dry}}bad{{/if}}" tabindex="0" {{sc2tip tips.battery}}>{{#if battery.dry}}{{localize "SPYCRAFT.Template.ItemItemGear.Dry"}}{{else}}{{battery.remainingLabel}} {{localize "SPYCRAFT.Template.ItemItemGear.Of"}} {{battery.capacity}} {{battery.unit}} {{localize "SPYCRAFT.Template.ItemItemGear.Left"}}{{/if}}</strong>
+      {{#if battery.depleted}}{{#unless battery.dry}} <span class="bad">{{localize "SPYCRAFT.Template.ItemItemGear.PastBatteryLife"}} ({{battery.depletedUses}} {{localize "SPYCRAFT.Template.ItemItemGear.UsesSince"}}</span>{{/unless}}{{/if}}
       · <button type="button" class="sc2-action sc2-text-action" data-action="useBattery"><i class="fa-solid fa-battery-half" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ItemItemGear.Use"}}</button> · <button type="button" class="sc2-action sc2-text-action" data-action="recharge"><i class="fa-solid fa-plug" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ItemItemGear.Recharge"}}</button>
     </p>{{/if}}
     {{#if hasSignal}}<p><button type="button" class="sc2-action sc2-text-action" data-action="signal"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ItemItemGear.SignalReceptionDC"}}</button> <span class="muted">{{localize "SPYCRAFT.Template.ItemItemGear.PR"}} {{system.powerRating}}, {{system.effectRange}} {{localize "SPYCRAFT.Template.ItemItemGear.Increments"}}</span></p>{{/if}}

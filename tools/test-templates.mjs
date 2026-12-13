@@ -275,3 +275,31 @@ test("Gear displays the weapon error and its recovery beside the attack", () => 
   assert.match(html, /role="status"[^>]*>Jammed/);
   assert.match(html, /data-action="clearWeaponError"[^>]*>Clear jam/);
 });
+
+test("Gear heading places Add custom Common Item inside banner controls for gear only", () => {
+  const env = createEnvironment();
+  const gearHtml = env.render("systems/spycraft2/templates/actor/parts/gear-heading.hbs", {
+    title: "SPYCRAFT.Gear",
+    collapsible: true,
+    type: "gear",
+    browse: "SPYCRAFT.Template.ActorAgentGear.BrowseGear",
+    add: "SPYCRAFT.Template.ActorAgentGear.AddGear"
+  });
+  const summaryMatch = gearHtml.match(/<summary data-expand-actions>([\s\S]*?)<\/summary>/);
+  assert.ok(summaryMatch, "collapsible gear heading renders inside <summary data-expand-actions>");
+  const controlsMatch = summaryMatch[1].match(/<span class="controls">([\s\S]*?)<\/span>/);
+  assert.ok(controlsMatch, 'gear banner renders <span class="controls"> inside <summary>');
+  assert.match(controlsMatch[1], /data-action="browse"[^>]*data-type="gear"/);
+  assert.match(controlsMatch[1], /data-action="createItem"[^>]*data-type="gear"(?![^>]*data-common)/);
+  assert.match(controlsMatch[1], /data-action="createItem"[^>]*data-type="gear"[^>]*data-common="true"/);
+  assert.doesNotMatch(gearHtml, /<\/summary>[\s\S]*data-common="true"/);
+
+  const weaponHtml = env.render("systems/spycraft2/templates/actor/parts/gear-heading.hbs", {
+    title: "SPYCRAFT.Weapons",
+    collapsible: true,
+    type: "weapon",
+    browse: "SPYCRAFT.Template.ActorAgentGear.BrowseWeapons",
+    add: "SPYCRAFT.Template.ActorAgentGear.AddWeapon"
+  });
+  assert.doesNotMatch(weaponHtml, /data-common="true"/);
+});
