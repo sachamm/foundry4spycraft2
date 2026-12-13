@@ -29,12 +29,14 @@ import {
   flatFootedDefenseTip,
   gearPickTip,
   maxRanksTip,
+  npcSheetTips,
   npcSkillTip,
   saveTip,
   skillPointsTip,
   skillTip,
   speedTip,
   thresholdTip,
+  vehicleSheetTips,
   weaponAttackTip
 } from "../module/sheets/bonus-tips.mjs";
 import { tipHtml, tipLines } from "../module/handlebars-helpers.mjs";
@@ -598,4 +600,121 @@ test("agent sheet templates expose keyboard-focusable breakdown tooltips on comp
   assert.match(gear, /tabindex="0" \{\{sc2tip tips\.wealth\}\}/);
   assert.match(gear, /tabindex="0" \{\{sc2tip tips\.request\}\}/);
   assert.match(gear, /tabindex="0" \{\{sc2tip tips\.gearCheck\}\}/);
+});
+
+test("NPC and Vehicle sheet breakdown tooltips reconcile computed values", () => {
+  const sumNumeric = rows =>
+    rows
+      .filter(row => !/total/.test(row[2] ?? "") && typeof row[1] === "number")
+      .reduce((total, [, value]) => total + value, 0);
+
+  const npcSystem = {
+    npcProfile: { enabled: true },
+    usesMissionThreatLevel: true,
+    effectiveThreatLevel: 5,
+    threatLevel: 4,
+    bab: 4,
+    size: "Medium",
+    sizeModifier: 0,
+    abilities: { dex: { mod: 2 } },
+    defense: { bonus: 3, dexterity: 2, dodgeLost: 0, total: 17 },
+    defenseExtras: { misc: 1, dodge: 1 },
+    initiative: { bonus: 2, total: 2 },
+    shakenRules: { initiativePenalty: -2 },
+    damageSave: 3,
+    damageSaveAdjust: 1,
+    featEffects: { damageSaveHealth: { applied: 2 }, vitality: 5, wounds: 2 },
+    vitality: { value: 20, max: 35 },
+    wounds: { value: 10, max: 14 },
+    npcBuild: {
+      effectiveLevel: 6,
+      xp: 25,
+      missionXP: 50,
+      multiplier: 2,
+      stats: { resilience: 3 },
+      breakdown: [
+        { label: "Attack IV", xp: 10 },
+        { label: "Defense III", xp: 15 }
+      ]
+    }
+  };
+  const dmgState = { bonus: 6, nextDC: 17, stateLabel: "Active", track: { accumulated: 14, failures: 0 } };
+  const npcTips = npcSheetTips(npcSystem, dmgState, { special: false, healthChip: "damage track Active" });
+
+  assert.equal(npcTips.defense.at(-1)[1], 17);
+  assert.equal(sumNumeric(npcTips.defense), 17);
+  assert.equal(npcTips.initiative.at(-1)[1], 2);
+  assert.equal(sumNumeric(npcTips.initiative), 2);
+  assert.equal(npcTips.damageSave.at(-1)[1], 6);
+  assert.equal(sumNumeric(npcTips.damageSave), 6);
+  assert.equal(npcTips.nextDC.at(-1)[1], 17);
+  assert.equal(sumNumeric(npcTips.nextDC), 17);
+  assert.equal(npcTips.threatLevel.at(-1)[1], 6);
+  assert.equal(sumNumeric(npcTips.threatLevel), 6);
+  assert.equal(npcTips.xp.find(row => row[2] === "plain total")[1], 25);
+  assert.equal(sumNumeric(npcTips.xp), 25);
+  assert.equal(npcTips.vitality.at(-1)[1], 35);
+  assert.equal(sumNumeric(npcTips.vitality), 35);
+  assert.equal(npcTips.wounds.at(-1)[1], 14);
+  assert.equal(sumNumeric(npcTips.wounds), 14);
+
+  const vehicleSystem = {
+    defenseNow: {
+      total: 14,
+      rows: [
+        { label: "Base", value: 10 },
+        { label: "Driver DEX", value: 2 },
+        { label: "Speed", value: 2 }
+      ]
+    },
+    upgraded: { damageSave: 8, fuelHours: 4 },
+    damageSaveNow: 12,
+    crewSave: { bonus: 2 },
+    accelerationTurning: "4/2",
+    mph: "60/120",
+    condition: { acceleration: 3, turning: 2, cruiseMph: 50, topMph: 100, immobilized: false },
+    fuel: { capacity: 14, remaining: 9 },
+    damage: { fuelHours: 2 },
+    fuelUsed: 3
+  };
+  const vehTips = vehicleSheetTips(vehicleSystem);
+  assert.equal(vehTips.defense.at(-1)[1], 14);
+  assert.equal(sumNumeric(vehTips.defense), 14);
+  assert.equal(vehTips.damageSave.at(-1)[1], 12);
+  assert.equal(sumNumeric(vehTips.damageSave), 12);
+  assert.ok(vehTips.damageSave.some(([label, value]) => label === "Rugged" && value === 2));
+  assert.ok(vehTips.damageSave.some(([label, value]) => label === "Crew Chase feats" && value === 2));
+  assert.equal(vehTips.acceleration.at(-1)[1], 3);
+  assert.equal(vehTips.turning.at(-1)[1], 2);
+  assert.equal(vehTips.mph.at(-1)[1], "50/100");
+  assert.equal(vehTips.fuel.at(-1)[1], "9 hr");
+});
+
+test("NPC and Vehicle templates expose keyboard-focusable breakdown tooltips without raw title attributes", () => {
+  const files = [
+    "../templates/actor/npc-sheet.hbs",
+    "../templates/actor/npc-graded-play.hbs",
+    "../templates/actor/npc-builder.hbs",
+    "../templates/actor/vehicle-sheet.hbs"
+  ];
+  for (const rel of files) {
+    const html = readFileSync(new URL(rel, import.meta.url), "utf8");
+    const stripped = html.replace(/\{\{[^}]*\}\}/g, "");
+    assert.doesNotMatch(stripped, /\btitle="/, `${rel} must use data-tooltip rather than raw title`);
+  }
+  const npc = readFileSync(new URL("../templates/actor/npc-sheet.hbs", import.meta.url), "utf8");
+  assert.match(npc, /tabindex="0" \{\{sc2tip tips\.defense\}\}/);
+  assert.match(npc, /tabindex="0" \{\{sc2tip tips\.initiative\}\}/);
+  assert.match(npc, /tabindex="0" \{\{sc2tip tips\.damageSave\}\}/);
+  assert.match(npc, /tabindex="0" \{\{sc2tip tips\.nextDC\}\}/);
+
+  const graded = readFileSync(new URL("../templates/actor/npc-graded-play.hbs", import.meta.url), "utf8");
+  assert.match(graded, /tabindex="0" \{\{sc2tip tips\.resilience\}\}/);
+  assert.match(graded, /tabindex="0" \{\{sc2tip tips\.vitality\}\}/);
+  assert.match(graded, /tabindex="0" \{\{sc2tip tips\.wounds\}\}/);
+
+  const vehicle = readFileSync(new URL("../templates/actor/vehicle-sheet.hbs", import.meta.url), "utf8");
+  assert.match(vehicle, /tabindex="0" \{\{sc2tip tips\.defense\}\}/);
+  assert.match(vehicle, /tabindex="0" \{\{sc2tip tips\.damageSave\}\}/);
+  assert.match(vehicle, /tabindex="0" \{\{sc2tip tips\.fuel\}\}/);
 });

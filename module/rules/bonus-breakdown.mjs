@@ -471,3 +471,77 @@ export function wealthBreakdown(system) {
   );
   return { base, parts, total, allocated, remaining };
 }
+
+/** NPC Defense breakdown (base 10, graded/manual bonus, DEX, Size, action-die boost, vulnerable dodge loss, armor/extras). */
+export function npcDefenseBreakdown(system) {
+  const defense = system.defense ?? {};
+  const total = num(defense.total);
+  const graded = system.npcProfile?.enabled === true;
+  const dex = Number.isFinite(Number(defense.dexterity)) ? Number(defense.dexterity) : num(system.abilities?.dex?.mod);
+  const parts = breakdownRows(
+    [
+      { label: graded ? loc`Graded Defense` : loc`Defense bonus`, value: defense.bonus, keep: true },
+      { label: "DEX", value: dex, keep: true },
+      { label: loc`Size`, value: system.sizeModifier },
+      { label: loc`Action die boost`, value: system.actionDieDefense?.bonus },
+      { label: loc`Vulnerable: dodge bonuses lost`, value: -num(defense.dodgeLost) },
+      { label: loc`Other`, value: system.defenseExtras?.misc },
+      { label: loc`Dodge`, value: system.defenseExtras?.dodge }
+    ],
+    total - 10
+  );
+  return { base: 10, parts, total };
+}
+
+/** NPC Initiative breakdown (graded/manual bonus, DEX, Shaken, Drunk, Undermined). */
+export function npcInitiativeBreakdown(system) {
+  const init = system.initiative ?? {};
+  const total = num(init.total);
+  const graded = system.npcProfile?.enabled === true;
+  return breakdownRows(
+    [
+      { label: graded ? loc`Graded Initiative` : loc`Initiative bonus`, value: init.bonus, keep: true },
+      attribute(system, "dex"),
+      { label: loc`Shaken`, value: system.shakenRules?.initiativePenalty },
+      { label: loc`Drunk`, value: system.conditionContext?.drunk === true ? -2 : 0 },
+      { label: loc`Undermined`, value: -num(system.underminedState?.penalty) }
+    ],
+    total
+  );
+}
+
+/** Standard NPC Damage Save bonus breakdown. */
+export function npcDamageSaveBreakdown(system, state = {}) {
+  const total = num(state.bonus);
+  const graded = system.npcProfile?.enabled === true;
+  const base = Number.isFinite(Number(system.damageSave)) ? Number(system.damageSave) : 0;
+  return breakdownRows(
+    [
+      { label: graded ? loc`Health grade` : loc`Damage save`, value: base, keep: true },
+      { label: loc`Adjustment`, value: system.damageSaveAdjust },
+      { label: loc`Health feats/effects`, value: system.featEffects?.damageSaveHealth?.applied }
+    ],
+    total
+  );
+}
+
+/** Vehicle Damage Save breakdown (base/upgraded save, Rugged quality, crew Chase feats). */
+export function vehicleDamageSaveBreakdown(system) {
+  if (!Number.isFinite(Number(system.damageSaveNow))) return null;
+  const total = Number(system.damageSaveNow);
+  const base = Number.isFinite(Number(system.upgraded?.damageSave))
+    ? Number(system.upgraded.damageSave)
+    : Number.isFinite(Number(system.damageSave))
+      ? Number(system.damageSave)
+      : total;
+  const crew = num(system.crewSave?.bonus);
+  const rugged = total - base - crew;
+  const parts = breakdownRows(
+    [
+      { label: loc`Rugged`, value: rugged },
+      { label: loc`Crew Chase feats`, value: crew }
+    ],
+    total - base
+  );
+  return { base, parts, total };
+}

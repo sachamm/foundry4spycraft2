@@ -29,6 +29,7 @@ import {
   flatFootedDefenseTip,
   gearPickTip,
   maxRanksTip,
+  npcSheetTips,
   npcSkillTip,
   saveTip,
   skillPointsTip,
@@ -3830,6 +3831,13 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     const context = await super._prepareContext(options);
     const sys = this.actor.system;
     this._editMode ??= npcNeedsSetup(this.actor);
+    const damage = (state => ({ ...state, stateLabel: damageStateLabel(state.track.state) }))(
+      damageSaveState(this.actor)
+    );
+    const special = npcIsSpecial(this.actor);
+    const healthChip = special
+      ? loc`vitality ${sys.vitality?.value ?? 0}/${sys.vitality?.max ?? 0} · wounds ${sys.wounds?.value ?? 0}/${sys.wounds?.max ?? 0}`
+      : loc`damage track ${damage.stateLabel}`;
     Object.assign(context, {
       actor: this.actor,
       // Prefix for element ids: a token's copy of an actor shares the actor's id, but not the sheet's.
@@ -3936,17 +3944,16 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
         : null,
       npc: this._npcContext(),
       manualRoles: { "": loc`None`, minion: loc`Minion`, henchman: loc`Henchman`, mastermind: loc`Mastermind` },
-      healthChip: npcIsSpecial(this.actor)
-        ? loc`vitality ${sys.vitality?.value ?? 0}/${sys.vitality?.max ?? 0} · wounds ${sys.wounds?.value ?? 0}/${sys.wounds?.max ?? 0}`
-        : loc`damage track ${damageStateLabel(damageSaveState(this.actor).track.state)}`,
+      healthChip,
+      tips: npcSheetTips(sys, damage, { special, healthChip }),
       // The conditions set on the token or the actor, by their Spycraft names.
       conditionStamps: [...(this.actor.statuses ?? [])]
         .map(id => CONFIG.statusEffects?.find(effect => effect.id === id)?.name)
         .filter(Boolean)
         .map(name => game.i18n.localize(name)),
       gcPlay: {
-        damage: (state => ({ ...state, stateLabel: damageStateLabel(state.track.state) }))(damageSaveState(this.actor)),
-        special: npcIsSpecial(this.actor),
+        damage,
+        special,
         sceneDisposition: usesSceneDisposition(this.actor.type, sys),
         sceneDispositionLabel: loc`Scene disposition effects`,
         dispositions: dispositionRows(this.actor),

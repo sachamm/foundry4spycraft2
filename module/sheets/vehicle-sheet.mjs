@@ -32,6 +32,7 @@ import { HAZARD_GROUPS, hazardOptions } from "../rules/vehicle-environment.mjs";
 import { hasQuality, parseQualities } from "../rules/vehicle-play-rules.mjs";
 import { getMission, teamActors } from "../apps/gc/state.mjs";
 import { loc } from "../i18n.mjs";
+import { vehicleSheetTips } from "./bonus-tips.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ActorSheetV2 } = foundry.applications.sheets;
@@ -193,6 +194,7 @@ export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(S
     Object.assign(context, {
       actor,
       system,
+      tips: vehicleSheetTips(system),
       editable: this.isEditable,
       // One box per failed damage save up to destruction; the box where the vehicle breaks is marked.
       conditionTrack: Array.from(

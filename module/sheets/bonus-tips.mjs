@@ -17,11 +17,15 @@ import {
   gearPickBreakdown,
   initiativeBreakdown,
   knowledgeBreakdown,
+  npcDamageSaveBreakdown,
+  npcDefenseBreakdown,
+  npcInitiativeBreakdown,
   requestBreakdown,
   saveBreakdown,
   skillBreakdown,
   speedBreakdown,
   thresholdBreakdown,
+  vehicleDamageSaveBreakdown,
   wealthBreakdown,
   weaponAttackBreakdown
 } from "../rules/bonus-breakdown.mjs";
@@ -265,6 +269,157 @@ export function agentBonusTips(system) {
     carry: carryTip(system),
     encumbrance: encumbranceTip(system),
     wealth: wealthTip(system)
+  };
+}
+
+/** All computed breakdown tooltips for an NPC sheet (play, graded play, and builder). */
+export function npcSheetTips(system, damageState = null, { special = false, healthChip = "" } = {}) {
+  const graded = system.npcProfile?.enabled === true;
+  const def = npcDefenseBreakdown(system);
+  const initRows = npcInitiativeBreakdown(system);
+  const effectiveTL = Number(system.effectiveThreatLevel ?? system.threatLevel) || 0;
+  const buildTL = Number(system.npcBuild?.effectiveLevel);
+  const tlRows = [
+    [system.usesMissionThreatLevel ? loc`Mission Threat Level` : loc`NPC Threat Level`, effectiveTL, "plain"]
+  ];
+  if (graded && Number.isFinite(buildTL) && buildTL !== effectiveTL) {
+    tlRows.push([loc`Tier adjustment`, buildTL - effectiveTL]);
+    tlRows.push([loc`Effective TL`, buildTL, "plain total"]);
+  } else {
+    tlRows.push([loc`Total`, effectiveTL, "plain total"]);
+  }
+
+  const dmgRows = damageState ? bonusTip(npcDamageSaveBreakdown(system, damageState), damageState.bonus) : [];
+  const accumulated = Number(damageState?.track?.accumulated) || 0;
+  const nextDCRows = damageState
+    ? [
+        [loc`Next Damage save DC`],
+        [loc`Base`, 10, "plain"],
+        [loc`Half of ${accumulated} damage taken`, Math.floor(accumulated / 2)],
+        [loc`Next DC`, Number(damageState.nextDC) || 10, "plain total"]
+      ]
+    : [];
+
+  const xpBreakdown = Array.isArray(system.npcBuild?.breakdown) ? system.npcBuild.breakdown : [];
+  const xpRows = graded
+    ? [
+        ...xpBreakdown.map(row => [row.label, row.xp]),
+        [loc`Total`, Number(system.npcBuild?.xp) || 0, "plain total"],
+        ...(Number.isFinite(Number(system.npcBuild?.missionXP))
+          ? [[loc`Mission XP: ${system.npcBuild.missionXP} (×${system.npcBuild.multiplier ?? 1})`, null, "plain"]]
+          : [])
+      ]
+    : [];
+
+  const vitMax = Number(system.vitality?.max) || 0;
+  const wndMax = Number(system.wounds?.max) || 0;
+  const vitFeat = Number(system.featEffects?.vitality) || 0;
+  const wndFeat = Number(system.featEffects?.wounds) || 0;
+  const vitalityRows = [
+    [graded ? loc`Health grade` : loc`Base`, vitMax - vitFeat, "plain"],
+    ...(vitFeat ? [[loc`Feats/effects`, vitFeat]] : []),
+    [loc`Total`, vitMax, "plain total"]
+  ];
+  const woundsRows = [
+    [graded ? loc`Health grade` : loc`Base`, wndMax - wndFeat, "plain"],
+    ...(system.size && system.size !== "Medium" ? [[loc`Size: ${system.size}`, null, "plain"]] : []),
+    ...(wndFeat ? [[loc`Feats/effects`, wndFeat]] : []),
+    [loc`Total`, wndMax, "plain total"]
+  ];
+  const healthRows = special
+    ? [
+        [loc`Vitality`, `${system.vitality?.value ?? 0} / ${vitMax}`, "plain"],
+        [loc`Wounds`, `${system.wounds?.value ?? 0} / ${wndMax}`, "plain"]
+      ]
+    : damageState
+      ? [
+          [loc`Damage save`, damageState.bonus],
+          [loc`Damage taken`, accumulated, "plain"],
+          [loc`Next DC`, Number(damageState.nextDC) || 10, "plain"],
+          [loc`State`, healthChip || damageState.stateLabel || "", "plain total"]
+        ]
+      : [];
+
+  return {
+    threatLevel: tlRows,
+    bab: [
+      [loc`Added to weapon attacks along with Strength or Dexterity.`],
+      [graded ? loc`Attack grade` : loc`Base attack bonus`, Number(system.bab) || 0],
+      [loc`Total`, Number(system.bab) || 0, "total"]
+    ],
+    defense: [
+      [loc`Base`, def.base, "plain"],
+      ...def.parts.map(row => [row.label, row.value]),
+      [loc`Total`, def.total, "plain total"]
+    ],
+    initiative: bonusTip(initRows, system.initiative?.total),
+    resilience: graded
+      ? [
+          [loc`Base bonus for all three saves before attribute modifiers.`],
+          [loc`Resilience grade`, Number(system.npcBuild?.stats?.resilience) || 0],
+          [loc`Total`, Number(system.npcBuild?.stats?.resilience) || 0, "total"]
+        ]
+      : [],
+    damageSave: dmgRows,
+    nextDC: nextDCRows,
+    xp: xpRows,
+    vitality: vitalityRows,
+    wounds: woundsRows,
+    health: healthRows
+  };
+}
+
+/** Computed calculation breakdown tooltips for a Vehicle sheet. */
+export function vehicleSheetTips(system) {
+  const defenseRows = system.defenseNow
+    ? [
+        ...(system.defenseNow.rows ?? []).map((row, idx) => [row.label, row.value, idx === 0 ? "plain" : undefined]),
+        [loc`Total`, system.defenseNow.total, "plain total"]
+      ]
+    : [];
+
+  const ds = vehicleDamageSaveBreakdown(system);
+  const damageSaveRows = ds
+    ? [[loc`Base`, ds.base, "plain"], ...ds.parts.map(row => [row.label, row.value]), [loc`Total`, ds.total, "total"]]
+    : [];
+
+  const cond = system.condition ?? {};
+  const accelRows = [
+    ...(system.accelerationTurning ? [[loc`Printed Accel/Turn`, system.accelerationTurning, "plain"]] : []),
+    ...(cond.immobilized ? [[loc`Immobilized`, null, "plain"]] : []),
+    ...(cond.acceleration != null ? [[loc`Current Acceleration`, cond.acceleration, "plain total"]] : [])
+  ];
+  const turnRows = [
+    ...(system.accelerationTurning ? [[loc`Printed Accel/Turn`, system.accelerationTurning, "plain"]] : []),
+    ...(cond.immobilized ? [[loc`Immobilized`, null, "plain"]] : []),
+    ...(cond.turning != null ? [[loc`Current Turning`, cond.turning, "plain total"]] : [])
+  ];
+  const mphRows = [
+    ...(system.mph ? [[loc`Printed MPH`, system.mph, "plain"]] : []),
+    ...(cond.immobilized ? [[loc`Immobilized`, null, "plain"]] : []),
+    ...(cond.cruiseMph != null
+      ? [[loc`Current Cruise / Top MPH`, `${cond.cruiseMph}/${cond.topMph}`, "plain total"]]
+      : [])
+  ];
+
+  const fuel = system.fuel;
+  const fuelRows = fuel
+    ? [
+        [loc`Capacity`, `${fuel.capacity} hr`, "plain"],
+        ...(Number(system.upgraded?.fuelHours) ? [[loc`Upgrades`, Number(system.upgraded.fuelHours)]] : []),
+        ...(Number(system.damage?.fuelHours) ? [[loc`Lost to damage`, -Number(system.damage.fuelHours)]] : []),
+        ...(Number(system.fuelUsed) ? [[loc`Used`, -Number(system.fuelUsed)]] : []),
+        [loc`Remaining`, `${fuel.remaining} hr`, "plain total"]
+      ]
+    : [];
+
+  return {
+    defense: defenseRows,
+    damageSave: damageSaveRows,
+    acceleration: accelRows,
+    turning: turnRows,
+    mph: mphRows,
+    fuel: fuelRows
   };
 }
 
