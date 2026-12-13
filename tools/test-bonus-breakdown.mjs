@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import Handlebars from "handlebars";
 import { buildPacks } from "./lib/pack-docs.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { derivedMovementPlan } from "../module/rules/derived-movement.mjs";
@@ -12,13 +13,16 @@ import { flatFootedDefense } from "../module/sheets/agent-ux.mjs";
 import { SPYCRAFT } from "../module/config.mjs";
 import { weaponAttack, weaponDamage } from "../module/rules/gear.mjs";
 import { resolveSkillCheck } from "../module/rules/skills.mjs";
+import { fuelState } from "../module/rules/vehicle-play-rules.mjs";
 import {
   abilityBreakdown,
   breakdownRows,
   checkBreakdown,
   expandRow,
   gearPickBreakdown,
+  npcDefenseBreakdown,
   skillCheckBreakdown,
+  vehicleDamageSaveBreakdown,
   weaponAttackBreakdown
 } from "../module/rules/bonus-breakdown.mjs";
 import {
@@ -39,7 +43,7 @@ import {
   vehicleSheetTips,
   weaponAttackTip
 } from "../module/sheets/bonus-tips.mjs";
-import { tipHtml, tipLines } from "../module/handlebars-helpers.mjs";
+import { registerSystemHelpers, tipHtml, tipLines } from "../module/handlebars-helpers.mjs";
 import { breakdownTipRows } from "../module/rolls/chat-breakdown.mjs";
 
 const sum = rows => rows.reduce((total, row) => total + row.value, 0);
@@ -649,8 +653,10 @@ test("NPC and Vehicle sheet breakdown tooltips reconcile computed values", () =>
   assert.equal(sumNumeric(npcTips.damageSave), 6);
   assert.equal(npcTips.nextDC.at(-1)[1], 17);
   assert.equal(sumNumeric(npcTips.nextDC), 17);
-  assert.equal(npcTips.threatLevel.at(-1)[1], 6);
-  assert.equal(sumNumeric(npcTips.threatLevel), 6);
+  assert.equal(npcTips.threatLevel.at(-1)[1], 5);
+  assert.equal(sumNumeric(npcTips.threatLevel), 5);
+  assert.equal(npcTips.effectiveThreatLevel.at(-1)[1], 6);
+  assert.equal(sumNumeric(npcTips.effectiveThreatLevel), 6);
   assert.equal(npcTips.xp.find(row => row[2] === "plain total")[1], 25);
   assert.equal(sumNumeric(npcTips.xp), 25);
   assert.equal(npcTips.vitality.at(-1)[1], 35);
@@ -658,6 +664,25 @@ test("NPC and Vehicle sheet breakdown tooltips reconcile computed values", () =>
   assert.equal(npcTips.wounds.at(-1)[1], 14);
   assert.equal(sumNumeric(npcTips.wounds), 14);
 
+  // Next DC residual row reconciles when nextDC differs from 10 + floor(accumulated/2).
+  const adjustedDC = npcSheetTips(npcSystem, { ...dmgState, nextDC: 19 }, { special: false });
+  assert.equal(adjustedDC.nextDC.at(-1)[1], 19);
+  assert.equal(sumNumeric(adjustedDC.nextDC), 19);
+  assert.ok(adjustedDC.nextDC.some(([label, value]) => label === "Other modifiers" && value === 2));
+
+  // NPC Defense: null dexterity falls back to abilities.dex.mod, and unexplained remainder does not duplicate labels.
+  const npcDefFallback = npcDefenseBreakdown({
+    npcProfile: { enabled: false },
+    abilities: { dex: { mod: 3 } },
+    defense: { bonus: 2, dexterity: null, dodgeLost: 0, total: 18 },
+    defenseExtras: { misc: 1, dodge: 0 }
+  });
+  assert.ok(npcDefFallback.parts.some(row => row.label === "DEX" && row.value === 3));
+  assert.equal(npcDefFallback.base + sum(npcDefFallback.parts), 18);
+  const npcDefLabels = npcDefFallback.parts.map(row => row.label);
+  assert.equal(new Set(npcDefLabels).size, npcDefLabels.length);
+
+  const vehicleFuel = fuelState("10/G", { used: 3, lost: 2, extraHours: 4 });
   const vehicleSystem = {
     defenseNow: {
       total: 14,
@@ -667,17 +692,20 @@ test("NPC and Vehicle sheet breakdown tooltips reconcile computed values", () =>
         { label: "Speed", value: 2 }
       ]
     },
+    size: "M",
+    qualitiesNow: "RGD",
     upgraded: { damageSave: 8, fuelHours: 4 },
+    damageSaveBase: 8,
     damageSaveNow: 12,
     crewSave: { bonus: 2 },
     accelerationTurning: "4/2",
     mph: "60/120",
     condition: { acceleration: 3, turning: 2, cruiseMph: 50, topMph: 100, immobilized: false },
-    fuel: { capacity: 14, remaining: 9 },
+    fuel: vehicleFuel,
     damage: { fuelHours: 2 },
     fuelUsed: 3
   };
-  const vehTips = vehicleSheetTips(vehicleSystem);
+  const vehTips = vehicleSheetTips(vehicleSystem, { fuel: vehicleFuel });
   assert.equal(vehTips.defense.at(-1)[1], 14);
   assert.equal(sumNumeric(vehTips.defense), 14);
   assert.equal(vehTips.damageSave.at(-1)[1], 12);
@@ -687,7 +715,57 @@ test("NPC and Vehicle sheet breakdown tooltips reconcile computed values", () =>
   assert.equal(vehTips.acceleration.at(-1)[1], 3);
   assert.equal(vehTips.turning.at(-1)[1], 2);
   assert.equal(vehTips.mph.at(-1)[1], "50/100");
-  assert.equal(vehTips.fuel.at(-1)[1], "9 hr");
+  assert.equal(vehTips.fuel.at(-1)[1], 9);
+  assert.equal(sumNumeric(vehTips.fuel), 9);
+
+  // Null damageSaveNow yields no breakdown (never coerces null -> 0 or fabricates Rugged).
+  assert.equal(
+    vehicleDamageSaveBreakdown({
+      damageSaveNow: null,
+      upgraded: { damageSave: 8 },
+      damageSave: 8,
+      qualitiesNow: "RGD",
+      size: "M"
+    }),
+    null
+  );
+  assert.deepEqual(vehicleSheetTips({ damageSaveNow: null, upgraded: { damageSave: 8 } }).damageSave, []);
+
+  // Linked mount preserves its resolved base Damage save when upgraded/printed damageSave are null.
+  const mountSave = vehicleDamageSaveBreakdown({
+    upgraded: { damageSave: null },
+    damageSave: null,
+    damageSaveBase: 7,
+    damageSaveNow: 9,
+    crewSave: { bonus: 2 },
+    qualitiesNow: ""
+  });
+  assert.equal(mountSave.base, 7);
+  assert.equal(mountSave.total, 9);
+  assert.deepEqual(mountSave.parts, [{ label: "Crew Chase feats", value: 2 }]);
+
+  // Without Rugged (RGD), an unexplained remainder is labelled Other rather than Rugged.
+  const nonRugged = vehicleDamageSaveBreakdown({
+    upgraded: { damageSave: 8 },
+    damageSaveBase: 8,
+    damageSaveNow: 12,
+    crewSave: { bonus: 2 },
+    qualitiesNow: "OPN",
+    size: "M"
+  });
+  assert.ok(!nonRugged.parts.some(row => row.label === "Rugged"));
+  assert.ok(nonRugged.parts.some(row => row.label === "Other" && row.value === 2));
+  assert.equal(nonRugged.base + sum(nonRugged.parts), 12);
+});
+
+test("sc2tip focus=true emits tabindex=0 only when the tooltip is non-empty", () => {
+  const hb = Handlebars.create();
+  registerSystemHelpers(hb);
+  const tpl = hb.compile("<span {{sc2tip rows focus=true}}>x</span>");
+  assert.equal(tpl({ rows: [] }), "<span >x</span>");
+  assert.equal(tpl({ rows: null }), "<span >x</span>");
+  const rendered = tpl({ rows: [["Base", 10, "plain"]] });
+  assert.match(rendered, /tabindex="0" data-tooltip="Base 10"/);
 });
 
 test("NPC and Vehicle templates expose keyboard-focusable breakdown tooltips without raw title attributes", () => {
@@ -703,18 +781,21 @@ test("NPC and Vehicle templates expose keyboard-focusable breakdown tooltips wit
     assert.doesNotMatch(stripped, /\btitle="/, `${rel} must use data-tooltip rather than raw title`);
   }
   const npc = readFileSync(new URL("../templates/actor/npc-sheet.hbs", import.meta.url), "utf8");
-  assert.match(npc, /tabindex="0" \{\{sc2tip tips\.defense\}\}/);
-  assert.match(npc, /tabindex="0" \{\{sc2tip tips\.initiative\}\}/);
-  assert.match(npc, /tabindex="0" \{\{sc2tip tips\.damageSave\}\}/);
-  assert.match(npc, /tabindex="0" \{\{sc2tip tips\.nextDC\}\}/);
+  assert.match(npc, /\{\{sc2tip tips\.defense focus=true\}\}/);
+  assert.match(npc, /\{\{sc2tip tips\.initiative focus=true\}\}/);
+  assert.match(npc, /\{\{sc2tip tips\.damageSave focus=true\}\}/);
+  assert.match(npc, /\{\{sc2tip tips\.nextDC focus=true\}\}/);
+
+  const builder = readFileSync(new URL("../templates/actor/npc-builder.hbs", import.meta.url), "utf8");
+  assert.match(builder, /\{\{sc2tip tips\.effectiveThreatLevel focus=true\}\}/);
 
   const graded = readFileSync(new URL("../templates/actor/npc-graded-play.hbs", import.meta.url), "utf8");
-  assert.match(graded, /tabindex="0" \{\{sc2tip tips\.resilience\}\}/);
-  assert.match(graded, /tabindex="0" \{\{sc2tip tips\.vitality\}\}/);
-  assert.match(graded, /tabindex="0" \{\{sc2tip tips\.wounds\}\}/);
+  assert.match(graded, /\{\{sc2tip tips\.resilience focus=true\}\}/);
+  assert.match(graded, /\{\{sc2tip tips\.vitality focus=true\}\}/);
+  assert.match(graded, /\{\{sc2tip tips\.wounds focus=true\}\}/);
 
   const vehicle = readFileSync(new URL("../templates/actor/vehicle-sheet.hbs", import.meta.url), "utf8");
-  assert.match(vehicle, /tabindex="0" \{\{sc2tip tips\.defense\}\}/);
-  assert.match(vehicle, /tabindex="0" \{\{sc2tip tips\.damageSave\}\}/);
-  assert.match(vehicle, /tabindex="0" \{\{sc2tip tips\.fuel\}\}/);
+  assert.match(vehicle, /\{\{sc2tip tips\.defense focus=true\}\}/);
+  assert.match(vehicle, /\{\{sc2tip tips\.damageSave focus=true\}\}/);
+  assert.match(vehicle, /\{\{sc2tip tips\.fuel focus=true\}\}/);
 });

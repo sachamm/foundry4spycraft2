@@ -191,10 +191,13 @@ export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(S
     })();
     const crew = skeletonCrewFor(actor, team);
     const items = [...actor.items];
+    const fuel = system.fuel
+      ? { ...system.fuel, remainingLabel: hours(system.fuel.remaining), capacityLabel: hours(system.fuel.capacity) }
+      : null;
     Object.assign(context, {
       actor,
       system,
-      tips: vehicleSheetTips(system),
+      tips: vehicleSheetTips(system, { fuel }),
       editable: this.isEditable,
       // One box per failed damage save up to destruction; the box where the vehicle breaks is marked.
       conditionTrack: Array.from(
@@ -236,9 +239,7 @@ export class SpycraftVehicleSheet extends KeepPlace(HandlebarsApplicationMixin(S
                   ? `crew ${system.crew ?? 0} − team of ${Math.max(1, team)}`
                   : `crew ${system.crew ?? 0} − 1`
             },
-      fuel: system.fuel
-        ? { ...system.fuel, remainingLabel: hours(system.fuel.remaining), capacityLabel: hours(system.fuel.capacity) }
-        : null,
+      fuel,
       upgrades: items
         .filter(i => i.system.sourceTable === "Table 4.28")
         .sort(compareByName)

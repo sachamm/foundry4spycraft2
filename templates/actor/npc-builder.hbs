@@ -25,7 +25,7 @@
     <div class="npc-controls">
       <label>{{localize "SPYCRAFT.Template.ActorNpcBuilder.NPCTier"}} <select name="system.npcProfile.tier" data-dtype="Number">{{selectOptions npc.tierOptions selected=npc.profile.tier}}</select></label>
       <label><input type="checkbox" name="system.npcProfile.group" {{checked npc.profile.group}} /> {{localize "SPYCRAFT.Template.ActorNpcBuilder.NPCGroup"}}</label>
-      <strong tabindex="0" {{sc2tip tips.threatLevel}}>{{localize "SPYCRAFT.Template.ActorNpcBuilder.EffectiveTL"}} {{npc.result.effectiveLevel}}</strong>
+      <strong {{sc2tip tips.effectiveThreatLevel focus=true}}>{{localize "SPYCRAFT.Template.ActorNpcBuilder.EffectiveTL"}} {{npc.result.effectiveLevel}}</strong>
     </div>
     <div class="npc-grade-grid">{{#each npc.grades}}<label>{{label}}{{#if gives}} <span class="npc-grade-gives">{{gives}}</span>{{/if}}<select name="system.npcProfile.grades.{{key}}" data-dtype="Number">{{selectOptions options selected=value}}</select></label>{{/each}}</div>
   </fieldset>

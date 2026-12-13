@@ -30,6 +30,8 @@ import {
   weaponAttackBreakdown
 } from "../rules/bonus-breakdown.mjs";
 
+const finite = value => (value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null);
+
 /** Parts and the total they reach, as tooltip rows. A bonus with no parts at all still states its total. */
 export const bonusTip = (rows, total) => [
   ...rows.map(row => [row.label, row.value]),
@@ -218,7 +220,7 @@ export function skillPointsTip(info, classBasePoints = 0) {
   const grant = Number(info.classGrantPoints) || 0;
   const available = Number(info.available) || 0;
   const spent = Number(info.spent) || 0;
-  const remaining = Number.isFinite(Number(info.remaining)) ? Number(info.remaining) : available - spent;
+  const remaining = finite(info.remaining) ?? available - spent;
   const perLevel = Math.max(1, classBasePoints + intMod);
   const minimumAdjustment = perLevel - (classBasePoints + intMod);
   const baseTotal = level === 1 ? perLevel * 4 : perLevel;
@@ -277,26 +279,37 @@ export function npcSheetTips(system, damageState = null, { special = false, heal
   const graded = system.npcProfile?.enabled === true;
   const def = npcDefenseBreakdown(system);
   const initRows = npcInitiativeBreakdown(system);
-  const effectiveTL = Number(system.effectiveThreatLevel ?? system.threatLevel) || 0;
-  const buildTL = Number(system.npcBuild?.effectiveLevel);
+  const effectiveTL = finite(system.effectiveThreatLevel) ?? finite(system.threatLevel) ?? 0;
+  const baseTL = system.usesMissionThreatLevel ? effectiveTL : (finite(system.threatLevel) ?? effectiveTL);
+  const tlLabel = system.usesMissionThreatLevel ? loc`Mission Threat Level` : loc`NPC Threat Level`;
   const tlRows = [
-    [system.usesMissionThreatLevel ? loc`Mission Threat Level` : loc`NPC Threat Level`, effectiveTL, "plain"]
+    [tlLabel, baseTL, "plain"],
+    ...(effectiveTL !== baseTL ? [[loc`Adjustments`, effectiveTL - baseTL]] : []),
+    [loc`Total`, effectiveTL, "plain total"]
   ];
-  if (graded && Number.isFinite(buildTL) && buildTL !== effectiveTL) {
-    tlRows.push([loc`Tier adjustment`, buildTL - effectiveTL]);
-    tlRows.push([loc`Effective TL`, buildTL, "plain total"]);
-  } else {
-    tlRows.push([loc`Total`, effectiveTL, "plain total"]);
-  }
+  const buildTL = finite(system.npcBuild?.effectiveLevel);
+  const effectiveTLRows =
+    graded && buildTL !== null
+      ? [
+          [tlLabel, baseTL, "plain"],
+          ...(effectiveTL !== baseTL ? [[loc`Adjustments`, effectiveTL - baseTL]] : []),
+          ...(buildTL !== effectiveTL ? [[loc`Tier adjustment`, buildTL - effectiveTL]] : []),
+          [loc`Effective TL`, buildTL, "plain total"]
+        ]
+      : tlRows;
 
   const dmgRows = damageState ? bonusTip(npcDamageSaveBreakdown(system, damageState), damageState.bonus) : [];
   const accumulated = Number(damageState?.track?.accumulated) || 0;
+  const halfDamage = Math.floor(accumulated / 2);
+  const nextDC = finite(damageState?.nextDC) ?? 10 + halfDamage;
+  const nextDCOther = nextDC - (10 + halfDamage);
   const nextDCRows = damageState
     ? [
         [loc`Next Damage save DC`],
         [loc`Base`, 10, "plain"],
-        [loc`Half of ${accumulated} damage taken`, Math.floor(accumulated / 2)],
-        [loc`Next DC`, Number(damageState.nextDC) || 10, "plain total"]
+        [loc`Half of ${accumulated} damage taken`, halfDamage],
+        ...(nextDCOther ? [[loc`Other modifiers`, nextDCOther]] : []),
+        [loc`Next DC`, nextDC, "plain total"]
       ]
     : [];
 
@@ -305,7 +318,7 @@ export function npcSheetTips(system, damageState = null, { special = false, heal
     ? [
         ...xpBreakdown.map(row => [row.label, row.xp]),
         [loc`Total`, Number(system.npcBuild?.xp) || 0, "plain total"],
-        ...(Number.isFinite(Number(system.npcBuild?.missionXP))
+        ...(finite(system.npcBuild?.missionXP) !== null
           ? [[loc`Mission XP: ${system.npcBuild.missionXP} (×${system.npcBuild.multiplier ?? 1})`, null, "plain"]]
           : [])
       ]
@@ -342,6 +355,7 @@ export function npcSheetTips(system, damageState = null, { special = false, heal
 
   return {
     threatLevel: tlRows,
+    effectiveThreatLevel: effectiveTLRows,
     bab: [
       [loc`Added to weapon attacks along with Strength or Dexterity.`],
       [graded ? loc`Attack grade` : loc`Base attack bonus`, Number(system.bab) || 0],
@@ -370,7 +384,7 @@ export function npcSheetTips(system, damageState = null, { special = false, heal
 }
 
 /** Computed calculation breakdown tooltips for a Vehicle sheet. */
-export function vehicleSheetTips(system) {
+export function vehicleSheetTips(system, { fuel: derivedFuel } = {}) {
   const defenseRows = system.defenseNow
     ? [
         ...(system.defenseNow.rows ?? []).map((row, idx) => [row.label, row.value, idx === 0 ? "plain" : undefined]),
@@ -402,16 +416,30 @@ export function vehicleSheetTips(system) {
       : [])
   ];
 
-  const fuel = system.fuel;
-  const fuelRows = fuel
-    ? [
-        [loc`Capacity`, `${fuel.capacity} hr`, "plain"],
-        ...(Number(system.upgraded?.fuelHours) ? [[loc`Upgrades`, Number(system.upgraded.fuelHours)]] : []),
-        ...(Number(system.damage?.fuelHours) ? [[loc`Lost to damage`, -Number(system.damage.fuelHours)]] : []),
-        ...(Number(system.fuelUsed) ? [[loc`Used`, -Number(system.fuelUsed)]] : []),
-        [loc`Remaining`, `${fuel.remaining} hr`, "plain total"]
-      ]
-    : [];
+  const fuel = derivedFuel !== undefined ? derivedFuel : system.fuel;
+  let fuelRows = [];
+  if (fuel) {
+    const capacity = finite(fuel.capacity) ?? 0;
+    const baseHours = finite(fuel.hours);
+    const upgradeHours = baseHours !== null ? capacity - baseHours : 0;
+    const lost = Math.max(0, finite(fuel.lost) ?? finite(system.damage?.fuelHours) ?? 0);
+    const used = Math.max(0, finite(fuel.used) ?? finite(system.fuelUsed) ?? 0);
+    const remaining = finite(fuel.remaining) ?? Math.max(0, capacity - lost - used);
+    const rawRemaining = capacity - lost - used;
+    const clamp = remaining - rawRemaining;
+    fuelRows = [
+      ...(baseHours !== null && upgradeHours
+        ? [
+            [loc`Base capacity (hr)`, baseHours, "plain"],
+            [loc`Upgrades`, upgradeHours]
+          ]
+        : [[loc`Capacity (hr)`, capacity, "plain"]]),
+      ...(lost ? [[loc`Lost to damage`, -lost]] : []),
+      ...(used ? [[loc`Used`, -used]] : []),
+      ...(clamp ? [[rawRemaining < 0 && remaining === 0 ? loc`Minimum 0` : loc`Other modifiers`, clamp]] : []),
+      [loc`Remaining (hr)`, remaining, "plain total"]
+    ];
+  }
 
   return {
     defense: defenseRows,
