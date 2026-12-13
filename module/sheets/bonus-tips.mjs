@@ -314,14 +314,21 @@ export function npcSheetTips(system, damageState = null, { special = false, heal
     : [];
 
   const xpBreakdown = Array.isArray(system.npcBuild?.breakdown) ? system.npcBuild.breakdown : [];
+  const xpTotal = finite(system.npcBuild?.xp);
   const xpRows = graded
-    ? [
-        ...xpBreakdown.map(row => [row.label, row.xp]),
-        [loc`Total`, Number(system.npcBuild?.xp) || 0, "plain total"],
-        ...(finite(system.npcBuild?.missionXP) !== null
-          ? [[loc`Mission XP: ${system.npcBuild.missionXP} (×${system.npcBuild.multiplier ?? 1})`, null, "plain"]]
-          : [])
-      ]
+    ? xpTotal !== null
+      ? [
+          ...xpBreakdown.map(row => [row.label, row.xp]),
+          [loc`Total`, xpTotal, "plain total"],
+          ...(finite(system.npcBuild?.missionXP) !== null
+            ? [[loc`Mission XP: ${system.npcBuild.missionXP} (×${system.npcBuild.multiplier ?? 1})`, null, "plain"]]
+            : [])
+        ]
+      : [
+          ...xpBreakdown.map(row => [row.label, row.xp]),
+          [loc`Total`, "—", "plain total"],
+          [loc`Incomplete build: resolve warnings to calculate XP.`, null, "plain"]
+        ]
     : [];
 
   const vitMax = Number(system.vitality?.max) || 0;

@@ -659,6 +659,25 @@ test("NPC and Vehicle sheet breakdown tooltips reconcile computed values", () =>
   assert.equal(sumNumeric(npcTips.effectiveThreatLevel), 6);
   assert.equal(npcTips.xp.find(row => row[2] === "plain total")[1], 25);
   assert.equal(sumNumeric(npcTips.xp), 25);
+
+  // Incomplete graded NPC build (xp: null) preserves unavailable total rather than coercing to 0.
+  const incompleteXpTips = npcSheetTips(
+    {
+      ...npcSystem,
+      npcBuild: {
+        ...npcSystem.npcBuild,
+        xp: null,
+        missionXP: null
+      }
+    },
+    dmgState,
+    { special: false }
+  );
+  assert.deepEqual(
+    incompleteXpTips.xp.find(row => row[2] === "plain total"),
+    ["Total", "—", "plain total"]
+  );
+  assert.ok(!incompleteXpTips.xp.some(([label, value]) => label === "Total" && value === 0));
   assert.equal(npcTips.vitality.at(-1)[1], 35);
   assert.equal(sumNumeric(npcTips.vitality), 35);
   assert.equal(npcTips.wounds.at(-1)[1], 14);
