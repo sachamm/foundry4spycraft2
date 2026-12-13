@@ -64,7 +64,7 @@ export async function trackFall(actor, input = {}) {
             note: loc`Record the fall as it starts: its height sets the landing time (damage reductions don't shorten it). In combat the current Count is saved, even off-turn.`
           },
           { number: "feet", label: loc`Fall height (feet)`, min: 0, step: "any", required: true },
-          { check: "confirmed", label: loc`The fall begins now, from this confirmed height` }
+          { check: "confirmed", label: loc`The fall begins now, from this confirmed height`, required: true }
         ]
       })
     });

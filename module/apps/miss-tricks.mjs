@@ -75,7 +75,8 @@ export async function takeMissTrick(actor, options = {}) {
         raw(standardAttackContextContent(actor, { includeCharacterTarget: false })),
         {
           check: "immediateConfirmed",
-          label: loc`This is the immediate reaction to that miss, with no intervening action`
+          label: loc`This is the immediate reaction to that miss, with no intervening action`,
+          required: true
         }
       ]
     });
