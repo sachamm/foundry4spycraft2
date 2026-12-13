@@ -240,6 +240,26 @@ test("useCounterContext and gear/counter templates render spent state and restor
     useCounterContext({ period: "mission", remaining: 0, limit: 1 }).spentTooltip,
     "No uses left this mission."
   );
+  // Ordinary periods keep using the translated SPYCRAFT.Uses.Spent entry.
+  const savedGame = globalThis.game;
+  globalThis.game = {
+    ...savedGame,
+    i18n: {
+      ...savedGame?.i18n,
+      has: key => key === "SPYCRAFT.Uses.Spent",
+      format: (key, data) => `[${key}] ${data.period}`,
+      localize: key => key
+    }
+  };
+  try {
+    assert.equal(
+      useCounterContext({ period: "scene", remaining: 0, limit: 1 }).spentTooltip,
+      "[SPYCRAFT.Uses.Spent] scene"
+    );
+  } finally {
+    globalThis.game = savedGame;
+  }
+  assert.equal(useCounterContext({ remaining: 0, limit: 1 }).spentTooltip, "No uses left.");
 
   const env = createEnvironment();
   const gearPath = "systems/spycraft2/templates/actor/agent-gear.hbs";

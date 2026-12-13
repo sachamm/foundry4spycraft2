@@ -12,8 +12,17 @@ export const useCounterContext = row => ({
       ? loc`No uses left; does not replenish.`
       : row.period?.startsWith("custom:")
         ? loc`No uses left until the GC starts a new custom period.`
-        : loc`No uses left this ${row.period}.`
+        : spentThisPeriod(row.period)
 });
+
+/** The spent notice for an ordinary period, from the same translated entry the templates used before. */
+function spentThisPeriod(period) {
+  if (!period) return loc`No uses left.`;
+  const i18n = globalThis.game?.i18n;
+  const key = "SPYCRAFT.Uses.Spent";
+  if (i18n?.has?.(key)) return i18n.format(key, { period });
+  return `No uses left this ${period}.`;
+}
 
 export function abilityCounterRows(actor) {
   return (actor.limitedUseStatus ?? [])
