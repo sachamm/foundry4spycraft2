@@ -374,7 +374,7 @@ Vitality and wounds are meters (`.sc2-meter`) with current/max. Damage saves, ve
 
 ### 6.9 Disclosures
 
-Use `<details>`/`<summary>` with a plain-text summary (no headings or controls inside a summary). Summaries are at least 44px tall (`components.css:287`). The summary names the content and, when closed, shows a count or status ("Combat tools · 3 pinned"). Disclosures remember their state per sheet (`data-key`). Rare actions go in a small "More" disclosure beside the common ones: `.rail-more` on the agent rail, "More actions" on the NPC sheet, `.gc-more` ("More mission tools") in the console.
+Use `<details>`/`<summary>` with a plain-text summary (no headings or controls inside a summary). A section's banner can still carry buttons, but they sit beside the summary, never inside it. The summary is itself the toggle, so a button inside it is a control within a control: screen readers announce it poorly, and one click or Enter can both fold the section and run the action. On the agent's Gear tab, a `.gear-section-frame` draws the `.gear-banner-actions` group over the right end of the summary bar, so the buttons look part of the banner; pressing one opens a folded section first (`disclosure-memory.mjs`). A template test fails on any control inside a summary. Summaries are at least 44px tall (`components.css:287`). The summary names the content and, when closed, shows a count or status ("Combat tools · 3 pinned"). Disclosures remember their state per sheet (`data-key`). Rare actions go in a small "More" disclosure beside the common ones: `.rail-more` on the agent rail, "More actions" on the NPC sheet, `.gc-more` ("More mission tools") in the console.
 
 ### 6.10 Empty states
 

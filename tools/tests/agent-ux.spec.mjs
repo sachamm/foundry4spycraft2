@@ -1403,7 +1403,9 @@ for (const theme of ["light", "dark"])
         window.rememberGear = (await import(url)).rememberDisclosures;
         window.rememberGear(document.querySelector("form"), window.gearState);
       }, memoryUrl);
-      const keys = await page.locator(".gear > details").evaluateAll(nodes => nodes.map(n => n.dataset.key));
+      const keys = await page
+        .locator(".gear > details, .gear > .gear-section-frame > details")
+        .evaluateAll(nodes => nodes.map(n => n.dataset.key));
       expect(keys).toEqual([
         "gearLoadout",
         "gearWeapons",
@@ -1434,9 +1436,9 @@ for (const theme of ["light", "dark"])
       await page.evaluate(markup => {
         window.bannerActions = [];
         document.querySelector("form").addEventListener("click", event => {
-          const button = event.target.closest("summary button[data-action]");
+          const button = event.target.closest(".gear-banner-actions button[data-action]");
           if (!button) return;
-          const section = button.closest("details");
+          const section = button.parentElement.parentElement.querySelector(":scope > details[data-key]");
           window.bannerActions.push({
             key: section.dataset.key,
             action: button.dataset.action,
@@ -1458,8 +1460,10 @@ for (const theme of ["light", "dark"])
         const section = page.locator(`[data-key="${key}"]`);
         if (await section.evaluate(node => node.open))
           await section.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
-        const browse = section.locator('summary [data-action="browse"]');
-        const add = section.locator('summary [data-action="createItem"]:not([data-common="true"])');
+        const bannerGroup = page.locator(`.gear-section-frame:has(> [data-key="${key}"]) > .gear-banner-actions`);
+        await expect(section.locator("summary button, summary [data-action]")).toHaveCount(0);
+        const browse = bannerGroup.locator('[data-action="browse"]');
+        const add = bannerGroup.locator('[data-action="createItem"]:not([data-common="true"])');
         await expect(browse).toBeVisible();
         await expect(add).toBeVisible();
         const bannerBox = await section.locator("summary").boundingBox();
@@ -1493,7 +1497,7 @@ for (const theme of ["light", "dark"])
         expect(await page.evaluate(() => window.bannerActions.length)).toBe(actions);
         if (key === "gearItems") {
           await expect(section.locator(':scope > p [data-common="true"]')).toHaveCount(0);
-          const addCommon = section.locator('summary .controls [data-action="createItem"][data-common="true"]');
+          const addCommon = bannerGroup.locator('[data-action="createItem"][data-common="true"]');
           await expect(addCommon).toBeVisible();
           const commonBox = await addCommon.boundingBox();
           const gearBannerBox = await section.locator("summary").boundingBox();
@@ -1525,16 +1529,23 @@ for (const theme of ["light", "dark"])
           expect(await page.evaluate(() => window.bannerActions.length)).toBe(actions);
         }
       }
-      // At a narrow sheet width, the Gear banner buttons wrap cleanly inside the summary without breaking toggle.
+      // At a narrow sheet width, the Gear banner buttons wrap inside the banner, clear of its title, without breaking toggle.
       await page.setViewportSize({ width: 480, height: 768 });
+      // The banner fits its wrapped actions on the next frame (a ResizeObserver).
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
       const narrowGear = page.locator('[data-key="gearItems"]');
       const narrowBannerBox = await narrowGear.locator("summary").boundingBox();
-      for (const btn of await narrowGear.locator("summary .controls button").all()) {
+      for (const btn of await page
+        .locator('.gear-section-frame:has(> [data-key="gearItems"]) > .gear-banner-actions button')
+        .all()) {
         const box = await btn.boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(narrowBannerBox.x);
         expect(box.y).toBeGreaterThanOrEqual(narrowBannerBox.y);
         expect(box.x + box.width).toBeLessThanOrEqual(narrowBannerBox.x + narrowBannerBox.width + 1);
         expect(box.y + box.height).toBeLessThanOrEqual(narrowBannerBox.y + narrowBannerBox.height + 1);
+        // The title keeps its own room: no button is drawn over it.
+        const titleBox = await narrowGear.locator("summary > h3").boundingBox();
+        expect(box.x >= titleBox.x + titleBox.width || box.y >= titleBox.y + titleBox.height).toBe(true);
       }
       await narrowGear.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
       await expect(narrowGear).not.toHaveAttribute("open");
