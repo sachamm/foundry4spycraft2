@@ -22,7 +22,7 @@ test("owner approval changes refresh both native v14 item windows and legacy win
   };
   registerGCSettings();
   const setting = registered.get("ownerApprovals");
-  assert.equal(setting.default, false);
+  assert.equal(setting.default, true);
   assert.equal(setting.scope, "world");
   setting.onChange();
   assert.deepEqual(rendered.sort(), ["legacy", "native"]);
