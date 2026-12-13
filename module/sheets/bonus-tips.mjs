@@ -194,12 +194,14 @@ export function skillPointsTip(info, classBasePoints = 0) {
   const spent = Number(info.spent) || 0;
   const remaining = Number.isFinite(Number(info.remaining)) ? Number(info.remaining) : available - spent;
   const perLevel = Math.max(1, classBasePoints + intMod);
+  const minimumAdjustment = perLevel - (classBasePoints + intMod);
   const baseTotal = level === 1 ? perLevel * 4 : perLevel;
   const other = available - baseTotal - grant;
   const rows = [
     [info.className || loc`Class`, classBasePoints, "plain"],
     ["INT", intMod]
   ];
+  if (minimumAdjustment) rows.push([loc`Minimum 1 per level`, minimumAdjustment]);
   if (level === 1) rows.push([loc`Level 1 multiplier`, "×4", "plain"]);
   if (grant) rows.push([info.classGrantName || loc`Class feature`, grant]);
   if (other) rows.push([loc`Other modifiers`, other]);

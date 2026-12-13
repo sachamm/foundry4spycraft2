@@ -347,7 +347,9 @@ export function gearPickBreakdown(system, key, pick = {}) {
   }
   const classGranted = num(pick.classGranted);
   const chaLoss = num(system.gearPickLosses?.[key]);
-  const restrictionLoss = num(system.gearRestrictionLosses?.[key]);
+  // Only a restriction in force takes picks: applyGearRestrictions() sets `restricted` then, while stored
+  // loss selections can outlive the mission.
+  const restrictionLoss = num(pick.restricted);
   const parts = breakdownRows(
     [
       ...recorded(system, `gear.${key}`),

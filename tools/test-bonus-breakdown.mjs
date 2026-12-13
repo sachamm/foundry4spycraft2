@@ -16,6 +16,7 @@ import {
   breakdownRows,
   checkBreakdown,
   expandRow,
+  gearPickBreakdown,
   skillCheckBreakdown,
   weaponAttackBreakdown
 } from "../module/rules/bonus-breakdown.mjs";
@@ -434,12 +435,49 @@ test("computed agent sheet hover breakdowns reconcile for every sample agent and
     ["Available", 32, "plain total"]
   );
 
+  // A per-level total below 1 is raised to 1; the tip shows that adjustment so the rows reconcile.
+  const lowIntRows = skillPointsTip(
+    {
+      level: 2,
+      className: "Soldier",
+      intelligenceModifier: -4,
+      classGrantPoints: 0,
+      available: 1,
+      spent: 0,
+      remaining: 1
+    },
+    4
+  );
+  assert.ok(lowIntRows.some(([label, value]) => label === "Minimum 1 per level" && value === 1));
+  assert.equal(sumNumeric(lowIntRows), 1);
+  assert.ok(!lowIntRows.some(([label]) => label === "Other modifiers"));
+
   const mrRows = maxRanksTip({ level: 4, maxRanks: 7 });
   assert.deepEqual(mrRows, [
     ["Career Level", 4, "plain"],
     ["Base", 3],
     ["Max ranks", 7, "plain total"]
   ]);
+});
+
+test("gear pick breakdown counts only a Gear Restriction in force, not stored loss selections", () => {
+  // A leftover selection with no restriction in force: applyGearRestrictions() leaves `restricted` unset.
+  const leftover = gearPickBreakdown({ gearRestrictionLosses: { V: 1 } }, "V", {
+    classGranted: 1,
+    available: 1,
+    spent: 0
+  });
+  assert.deepEqual(leftover.parts, []);
+  const applied = gearPickBreakdown({ gearRestrictionLosses: { V: 1 } }, "V", {
+    classGranted: 1,
+    available: 0,
+    spent: 0,
+    restricted: 1
+  });
+  assert.deepEqual(
+    applied.parts.map(row => [row.label, row.value]),
+    [["Gear restrictions", -1]]
+  );
 });
 
 test("agent sheet templates expose keyboard-focusable breakdown tooltips on computed fields without raw title attributes", () => {
