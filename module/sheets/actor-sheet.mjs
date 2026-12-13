@@ -1807,14 +1807,6 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         [loc`Total`, sys.defense.total, "plain total"]
       ],
       flatFootedDefense: flatFootedDefenseTip(sys, context.flatFootedDefense),
-      speed: tip(
-        [
-          [game.i18n.localize("SPYCRAFT.Base"), 30],
-          [armorLabel, sys.armor?.speed],
-          [miscLabel, misc.speed]
-        ],
-        "speed"
-      ),
       vitality: [
         ...tip(
           [
