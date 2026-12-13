@@ -67,7 +67,7 @@
     <summary><span class="gc-section-title">{{localize "SPYCRAFT.Template.AppsGcConsole.SceneAndGCActionDice"}}</span><span
       class="gc-note">{{#if dice.current}}{{localize "SPYCRAFT.Console.DiceLeft" dice=dice.value}}{{/if}}</span></summary>
     <div class="gc-facts">
-      <div class="sc2-field" data-tooltip="{{dice.formula}}"><span class="sc2-caption">{{localize "SPYCRAFT.Console.StartingNumber"}}</span><span
+      <div class="sc2-field" tabindex="0" data-tooltip="{{dice.formula}}"><span class="sc2-caption">{{localize "SPYCRAFT.Console.StartingNumber"}}</span><span
         class="sc2-value">{{dice.expected}}</span></div>
     </div>
     {{#if dice.stale}}<p class="gc-note"><span class="gc-tag-warn">{{dice.stale.line}}</span> <button type="button" data-action="refitDice">{{dice.stale.button}}</button></p>{{/if}}
@@ -90,14 +90,27 @@
       class="tag">{{localize "SPYCRAFT.Template.AppsGcConsole.Active"}}</span>{{else if mission.ended}}<span
       class="tag muted">{{localize "SPYCRAFT.Console.MissionEnded"}}</span>{{/if}}</span></summary>
     <div class="gc-facts">
-      <div class="sc2-field" data-tooltip="{{terms.threatLevel}}"><span class="sc2-caption">{{localize "SPYCRAFT.Template.AppsGcConsole.ThreatLevel"}}</span><b
-        class="sc2-value">{{mission.threatLevel}}</b>{{#if mission.threatNote}}<span class="gc-note">{{mission.threatNote}}</span>{{/if}}</div>
-      <div class="sc2-field" data-tooltip="{{terms.caliber}}"><span class="sc2-caption">{{localize "SPYCRAFT.Console.Caliber"}}</span><b class="sc2-value">{{mission.caliberLabel}}</b></div>
-      <div class="sc2-field"><span class="sc2-caption">{{xp.label}}</span><span class="sc2-value">{{#if xp.started}}{{localize "SPYCRAFT.Console.XPValue" earned=xp.earned planned=xp.planned}}{{else}}{{xp.planned}}{{/if}}</span></div>
-      <div class="sc2-field" data-tooltip="{{terms.standing}}"><span class="sc2-caption">{{localize "SPYCRAFT.Console.StandingReward"}}</span><span
-        class="sc2-value">{{localize "SPYCRAFT.Console.StandingValue" reputation=mission.standing.reputation netWorth=mission.standing.netWorthLabel}}</span></div>
-      {{#if mission.bonusDice}}<div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Console.StartingDice"}}</span><span
-        class="sc2-value">{{localize "SPYCRAFT.Console.StartingDiceValue" dice=mission.bonusDice}}</span></div>{{/if}}
+      <div class="sc2-field" tabindex="0" {{sc2tip calcTips.threatLevel}}>
+        <span class="sc2-caption">{{localize "SPYCRAFT.Template.AppsGcConsole.ThreatLevel"}}</span>
+        <b class="sc2-value">{{mission.threatLevel}}</b>
+        {{#if mission.threatNote}}<span class="gc-note">{{mission.threatNote}}</span>{{/if}}
+      </div>
+      <div class="sc2-field" tabindex="0" data-tooltip="{{terms.caliber}}">
+        <span class="sc2-caption">{{localize "SPYCRAFT.Console.Caliber"}}</span>
+        <b class="sc2-value">{{mission.caliberLabel}}</b>
+      </div>
+      <div class="sc2-field" tabindex="0" {{sc2tip calcTips.xp}}>
+        <span class="sc2-caption">{{xp.label}}</span>
+        <span class="sc2-value">{{#if xp.started}}{{localize "SPYCRAFT.Console.XPValue" earned=xp.earned planned=xp.planned}}{{else}}{{xp.planned}}{{/if}}</span>
+      </div>
+      <div class="sc2-field" tabindex="0" {{sc2tip calcTips.standing}}>
+        <span class="sc2-caption">{{localize "SPYCRAFT.Console.StandingReward"}}</span>
+        <span class="sc2-value">{{localize "SPYCRAFT.Console.StandingValue" reputation=mission.standing.reputation netWorth=mission.standing.netWorthLabel}}</span>
+      </div>
+      {{#if mission.bonusDice}}<div class="sc2-field" tabindex="0" {{sc2tip calcTips.bonusDice}}>
+        <span class="sc2-caption">{{localize "SPYCRAFT.Console.StartingDice"}}</span>
+        <span class="sc2-value">{{localize "SPYCRAFT.Console.StartingDiceValue" dice=mission.bonusDice}}</span>
+      </div>{{/if}}
       <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Console.Team"}}</span><span
         class="sc2-value">{{#each mission.team}}{{name}} (L{{level}}){{#if standingStatus}} <span class="bad">{{standingStatus}}</span>{{/if}}{{#unless @last}}, {{/unless}}{{else}}{{localize "SPYCRAFT.Template.AppsGcConsole.NoAgents"}}{{/each}}</span></div>
     </div>
@@ -117,8 +130,10 @@
         <button type="button" data-action="missionDrafts" data-tooltip="{{localize 'SPYCRAFT.Console.MissionDraftsHint'}}">{{localize "SPYCRAFT.Console.MissionDrafts"}}</button>{{/if}}
     </p>
     {{#if xp.perScene}}<div class="gc-facts">
-      <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Console.XPPerScene"}}</span><span
-        class="sc2-value">{{localize "SPYCRAFT.Console.XPPerSceneValue" xp=xp.perScene scenes=mission.scenesPlayed}}</span></div>
+      <div class="sc2-field" tabindex="0" {{sc2tip calcTips.xpPerScene}}>
+        <span class="sc2-caption">{{localize "SPYCRAFT.Console.XPPerScene"}}</span>
+        <span class="sc2-value">{{localize "SPYCRAFT.Console.XPPerSceneValue" xp=xp.perScene scenes=mission.scenesPlayed}}</span>
+      </div>
     </div>{{/if}}
     {{#if xp.warnings.length}}<p>{{#each xp.warnings}}<span class="bad">{{this}}</span> {{/each}}</p>{{/if}}
     {{#if xp.started}}<p class="controls"><button type="button" data-action="sceneAdvance">{{localize "SPYCRAFT.Console.SetScenes"}}</button>
