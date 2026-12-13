@@ -21,8 +21,22 @@ export function canApprove(document, user = globalThis.game?.user) {
     user?.id &&
     actor?.type === "agent" &&
     actor.testUserPermission?.(user, "OWNER") === true &&
-    readSetting("ownerApprovals", true) === true
+    readSetting("ownerApprovals", false) === true
   );
+}
+
+/**
+ * Owner approvals are on by default for new worlds only. A world this system ran in before (its schema version is
+ * already stored) keeps the old default, off, until its GC turns the setting on, so an update never hands players
+ * new approval rights by itself. The choice is written once, so later starts leave it alone. Run on the lead GC's
+ * client before the world migrations raise the schema version.
+ */
+export async function pinOwnerApprovalsDefault(settings = globalThis.game?.settings) {
+  const world = settings?.storage?.get?.("world");
+  if (typeof world?.getSetting !== "function" || world.getSetting("spycraft2.ownerApprovals")) return null;
+  const earlierWorld = Number(settings.get("spycraft2", "schemaVersion")) > 0;
+  await settings.set("spycraft2", "ownerApprovals", !earlierWorld);
+  return !earlierWorld;
 }
 
 const at = (object, path) => {

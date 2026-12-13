@@ -4198,6 +4198,7 @@
    "FewerThan3RoomPicksMove_06gl9yf": "Fewer than 3 Room picks move the Maneuvering Room 1 grade; 3 picks name any grade.",
    "FieldAcquisitionTakesPlaceAfterThe_0yrmxkh": "Field acquisition takes place after the Intel Phase.",
    "FieldAgentSHandbookAFirst_0uvi5jy": "Field Agent's Handbook | A first-load setup step failed",
+   "FieldAgentSHandbookCouldNot_00aymy4": "Field Agent's Handbook | Could not record the owner approvals default",
    "FieldAgentSHandbookCouldNot_0xiwzfo": "Field Agent's Handbook | Could not end a timed condition",
    "FieldAgentSHandbookCouldNot_0xwvron": "Field Agent's Handbook | Could not update round-state effects",
    "FieldAgentSHandbookCouldNot_16fzsbv": "Field Agent's Handbook | Could not read a compendium for migration",
