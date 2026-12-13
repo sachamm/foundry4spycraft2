@@ -124,7 +124,8 @@ registerActorPrompts({
           },
           {
             check: "ordinaryRuleConfirmed",
-            label: loc`This condition uses its ordinary recovery rule; any special source restrictions are met`
+            label: loc`This condition uses its ordinary recovery rule; any special source restrictions are met`,
+            required: true
           },
           raw(
             actor.system[restKey]?.completedAt === null

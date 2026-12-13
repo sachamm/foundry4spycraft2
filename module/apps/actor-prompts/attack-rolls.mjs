@@ -232,7 +232,7 @@ registerActorPrompts({
     systemDialog.input({
       window: { title: loc`Vitalize target` },
       rejectClose: false,
-      content: `<div class="spycraft2-roll-options"><p>${loc`Vitalize is limited to one attempt per teammate per scene.`}</p><label><input name="confirmed" type="checkbox" required /> ${loc`The selected target is my teammate`}</label></div>`
+      content: `<div class="spycraft2-roll-options"><p>${loc`Vitalize is limited to one attempt per teammate per scene.`}</p><label><input name="confirmed" type="checkbox" data-sc2-required /> ${loc`The selected target is my teammate`}</label></div>`
     }),
   "attack-rolls.rollAttack5": (actor, { text }) =>
     systemDialog.confirm({
