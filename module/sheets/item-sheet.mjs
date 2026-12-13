@@ -40,6 +40,7 @@ import { parseStandingCost } from "../rules/standing.mjs";
 import { qualityReference } from "../rules/vehicle-play-rules.mjs";
 import { loc } from "../i18n.mjs";
 import { canApprove, approvalHistory } from "../approvals.mjs";
+import { itemSheetTips } from "../rules/surface-tips.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { ItemSheetV2 } = foundry.applications.sheets;
@@ -533,6 +534,13 @@ export class SpycraftItemSheet extends KeepPlace(HandlebarsApplicationMixin(Save
         Object.entries(context.pickOptions).filter(([key]) => !key || key === "V" || key === "CHA")
       );
     }
+    context.tips = itemSheetTips({
+      item,
+      breakState: context.breakState,
+      repair: context.repair,
+      battery: context.battery,
+      armorTraining: context.armorTraining
+    });
     return context;
   }
 
