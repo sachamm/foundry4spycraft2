@@ -4,6 +4,7 @@ import { loc } from "../i18n.mjs";
 import { esc } from "../html.mjs";
 import { refuse, Refusal } from "../error-notices.mjs";
 import { announce } from "../announcements.mjs";
+import { canApprove } from "../approvals.mjs";
 import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { withUndo } from "./undo.mjs";
@@ -19,6 +20,111 @@ export const gearApprovalWaiting = actor =>
   actor.flags.spycraft2.gearApprovalRequest.expiresAt > Date.now();
 const asking = new Map(),
   reviewing = new Map();
+
+const sourceLabel = source =>
+  ({
+    wealth: loc`Wealth allowance`,
+    gcGrant: loc`GC grant`,
+    favoredGear: loc`Favored Gear`,
+    bugBasics: loc`Bug Basics`,
+    diseaseBasics: loc`Disease Basics`,
+    poisonBasics: loc`Poison Basics`,
+    superiorDocumentation: loc`Superior Documentation`
+  })[source] ?? loc`Possession`;
+
+const possessionDialogOptions = (actor, items, { playerConfirm = false } = {}) => ({
+  window: {
+    title: playerConfirm
+      ? loc`Confirm GC approval for ${characterName(actor)}'s Possessions`
+      : loc`Approve ${characterName(actor)}'s Possessions`
+  },
+  rejectClose: false,
+  ok: { label: playerConfirm ? loc`Confirm GC approval` : loc`Approve selected Possessions` },
+  validate: values =>
+    items.some(item => values[`approve_${item.id}`])
+      ? ""
+      : loc`Select at least one Possession, or cancel to leave them waiting.`,
+  content: optionsMarkup({
+    fields: [
+      raw(possessionAllowanceContent(actor)),
+      {
+        note: playerConfirm
+          ? loc`Confirm each Possession the GC has approved for play. The confirmation is logged for GC review.`
+          : loc`Check each item's source and allowance before approving it for play.`
+      },
+      ...items.map(item => ({
+        check: `approve_${item.id}`,
+        checked: true,
+        label: `${item.name} · ${sourceLabel(item.system.possessionSource)} · ${loc`Caliber ${["—", "I", "II", "III", "IV", "V"][item.system.caliber] ?? "—"}, quantity ${item.system.quantity ?? 1}`}${item.system.possessionSource === "wealth" ? ` · ${loc`Possessions picks: ${item.system.pickCount ?? 1}`}` : ""}`
+      }))
+    ]
+  })
+});
+
+async function postPlayerConfirmationNotice(actor, chosen) {
+  const chat = globalThis.ChatMessage;
+  if (!chat?.create) return;
+  const who = game.user?.name || game.user?.id || loc`Player`;
+  const names = chosen.map(item => item.name).join(", ");
+  const text =
+    chosen.length === 1
+      ? loc`${who} confirmed GC approval for 1 Possession on ${characterName(actor)}: ${names}.`
+      : loc`${who} confirmed GC approval for ${chosen.length} Possessions on ${characterName(actor)}: ${names}.`;
+  await chat.create({
+    speaker: chat.getSpeaker?.({ actor }),
+    content: `<p>${esc(text)}</p>`,
+    flags: {
+      spycraft2: {
+        actorUuid: actor.uuid,
+        checkKind: "note",
+        actionDiceAllowed: false,
+        playerConfirmedPossessions: chosen.map(item => item.id)
+      }
+    }
+  });
+}
+
+function confirmPossessionApproval(actor, items) {
+  const proofs = Object.fromEntries(items.map(item => [item.id, signature(item)]));
+  const requestId = foundry.utils.randomID();
+  return (async () => {
+    const input = await systemDialog.input(possessionDialogOptions(actor, items, { playerConfirm: true }));
+    if (!input) return 0;
+    const chosen = await queueResources([actor], async () => {
+      if (!canApprove(actor))
+        throw new Refusal(loc`Only the GC can change these approvals unless owner approvals are enabled for your PC.`);
+      const selected = items.filter(item => input[`approve_${item.id}`]).map(item => actor.items.get(item.id));
+      if (selected.some(item => !item || signature(item) !== proofs[item.id] || item.system.possessionApproved))
+        throw new Refusal(loc`A selected Possession changed. Review its current source and confirm approval again.`);
+      await withUndo(selected, loc`Confirm GC approval for ${characterName(actor)}'s Possessions`, () =>
+        actor.updateEmbeddedDocuments(
+          "Item",
+          selected.map(item => ({ _id: item.id, "system.possessionApproved": true }))
+        )
+      );
+      await actor.update(
+        Object.fromEntries([
+          replacementEntry("flags.spycraft2.gearApprovalRequest", {
+            id: requestId,
+            userId: game.user.id,
+            state: "complete",
+            decidedBy: game.user.id,
+            playerConfirmed: true,
+            confirmedAt: Date.now()
+          })
+        ])
+      );
+      return selected;
+    });
+    await postPlayerConfirmationNotice(actor, chosen);
+    const count = chosen.length;
+    const text =
+      count === 1 ? loc`GC approval confirmed for 1 Possession.` : loc`GC approval confirmed for ${count} Possessions.`;
+    ui.notifications.info(text);
+    announce(text);
+    return count;
+  })();
+}
 
 /** Show the whole Wealth allowance, including items approved on an earlier request. */
 export function possessionAllowanceContent(actor) {
@@ -52,9 +158,14 @@ export function requestPossessionApproval(actor) {
   if (asking.has(actor.uuid)) return asking.get(actor.uuid);
   if (gearApprovalWaiting(actor))
     return Promise.resolve(refuse(loc`These Possessions are already with the GC for approval.`));
-  if (!gcAvailable()) return Promise.resolve(refuse(loc`No GC is connected. Request approval when the GC joins.`));
   const items = pendingPossessions(actor);
   if (!items.length) return Promise.resolve(null);
+  if (!game.user?.isGM && canApprove(actor)) {
+    const work = confirmPossessionApproval(actor, items).finally(() => asking.delete(actor.uuid));
+    asking.set(actor.uuid, work);
+    return work;
+  }
+  if (!gcAvailable()) return Promise.resolve(refuse(loc`No GC is connected. Request approval when the GC joins.`));
   const work = Promise.resolve()
     .then(async () => {
       const request = {
@@ -118,35 +229,7 @@ registerRelay("approvePossessions", {
           throw new Refusal(loc`A requested Possession changed. Review its current source and request approval again.`);
         return item;
       });
-      const sourceLabels = {
-        wealth: loc`Wealth allowance`,
-        gcGrant: loc`GC grant`,
-        favoredGear: loc`Favored Gear`,
-        bugBasics: loc`Bug Basics`,
-        diseaseBasics: loc`Disease Basics`,
-        poisonBasics: loc`Poison Basics`,
-        superiorDocumentation: loc`Superior Documentation`
-      };
-      const input = await systemDialog.input({
-        window: { title: loc`Approve ${characterName(actor)}'s Possessions` },
-        rejectClose: false,
-        ok: { label: loc`Approve selected Possessions` },
-        validate: values =>
-          items.some(item => values[`approve_${item.id}`])
-            ? ""
-            : loc`Select at least one Possession, or cancel to leave them waiting.`,
-        content: optionsMarkup({
-          fields: [
-            raw(possessionAllowanceContent(actor)),
-            { note: loc`Check each item's source and allowance before approving it for play.` },
-            ...items.map(item => ({
-              check: `approve_${item.id}`,
-              checked: true,
-              label: `${item.name} · ${sourceLabels[item.system.possessionSource] ?? loc`Possession`} · ${loc`Caliber ${["—", "I", "II", "III", "IV", "V"][item.system.caliber] ?? "—"}, quantity ${item.system.quantity ?? 1}`}${item.system.possessionSource === "wealth" ? ` · ${loc`Possessions picks: ${item.system.pickCount ?? 1}`}` : ""}`
-            }))
-          ]
-        })
-      });
+      const input = await systemDialog.input(possessionDialogOptions(actor, items));
       if (!input) {
         if (actor.flags.spycraft2.gearApprovalRequest?.id === request.id)
           await actor.update({ "flags.spycraft2.gearApprovalRequest.state": "cancelled" });

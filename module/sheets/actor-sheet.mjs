@@ -1723,7 +1723,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ? loc`Approval requested`
         : game.user.isGM
           ? loc`Review Possession approvals`
-          : loc`Request Possession approval`,
+          : canApprove(actor)
+            ? loc`Confirm GC approval`
+            : loc`Request Possession approval`,
       possessionApprovalStatus: gearApprovalWaiting(actor)
         ? loc`Waiting for the GC's approval.`
         : loc`These Possessions need GC approval before play.`,
