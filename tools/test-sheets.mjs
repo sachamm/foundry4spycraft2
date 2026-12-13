@@ -622,6 +622,22 @@ test("an agent's item offers a feat's Possession source only with that feat, or 
   ]);
   assert.ok("favoredGear" in possessionSourceOptions(item(agent([]), "favoredGear"), all));
   assert.deepEqual(possessionSourceOptions(item(null), all), all);
+  // Caliber 0, Common Items, ammunition-only, and sampleAmmunition items do not offer Wealth unless already selected (#444).
+  for (const extra of [
+    { system: { caliber: 0 } },
+    { system: { caliber: 1, common: true } },
+    { system: { caliber: 0, ammunitionOnly: true } },
+    { system: { caliber: 0 }, flags: { spycraft2: { sampleAmmunition: { includedStockpiles: 1 } } } }
+  ]) {
+    assert.ok(!("wealth" in possessionSourceOptions({ actor: agent([]), ...extra }, all)));
+    assert.ok(
+      "wealth" in
+        possessionSourceOptions(
+          { actor: agent([]), ...extra, system: { ...extra.system, possessionSource: "wealth" } },
+          all
+        )
+    );
+  }
 });
 
 test("Escape closes a sheet from its own buttons, but not from a field, a dialog or a menu (XP1-27)", async () => {

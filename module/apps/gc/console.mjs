@@ -1,6 +1,7 @@
 import { requestSkillCheck } from "./request-check.mjs";
 import { startDirectedCheck } from "../directed-checks.mjs";
 import { readSetting } from "../../settings.mjs";
+import { gcConsoleTips } from "../../rules/surface-tips.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { installToolSearch } from "../tool-search.mjs";
@@ -1081,6 +1082,19 @@ export function consoleContext() {
       caliber: termMeans(loc`Caliber`),
       standing: termMeans(loc`Standing`)
     },
+    calcTips: gcConsoleTips({
+      mission: m,
+      live,
+      threatLevel: tl,
+      planned,
+      earned,
+      bonusDice: threatBonusActionDice(tl, levels),
+      standing: { ...standing, netWorthLabel: Number(standing?.netWorth ?? 0).toLocaleString() },
+      terms: {
+        threatLevel: termMeans(loc`Threat Level`),
+        standing: termMeans(loc`Standing`)
+      }
+    }),
     wrap: {
       // What is still open is said first, since ending the mission settles XP on what is ticked now.
       objectives: (open =>

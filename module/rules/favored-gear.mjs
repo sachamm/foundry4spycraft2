@@ -107,9 +107,18 @@ export function possessionSourceOptions(item, all) {
   if (actor?.type !== "agent") return all;
   const feats = actor.system?.activeFeatNames ?? [];
   const current = item.system?.possessionSource ?? "";
+  const sys = item.system ?? {};
+  const caliber = sys.caliber === undefined ? null : Number(sys.caliber);
+  const wealthIneligible =
+    (caliber !== null && (!Number.isSafeInteger(caliber) || caliber < 1 || caliber > 5)) ||
+    !!sys.common ||
+    !!sys.ammunitionOnly ||
+    !!item?.flags?.spycraft2?.sampleAmmunition;
   return Object.fromEntries(
     Object.entries(all).filter(
-      ([source]) => !FEAT_SOURCES[source] || source === current || feats.includes(FEAT_SOURCES[source])
+      ([source]) =>
+        (source !== "wealth" || current === "wealth" || !wealthIneligible) &&
+        (!FEAT_SOURCES[source] || source === current || feats.includes(FEAT_SOURCES[source]))
     )
   );
 }

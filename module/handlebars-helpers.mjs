@@ -62,12 +62,14 @@ export function registerSystemHelpers(handlebars) {
     );
   });
   // Tooltip attributes for a breakdown: plain text plus an HTML version with one row per line.
-  handlebars.registerHelper("sc2tip", rows => {
+  // With `focus=true`, also adds `tabindex="0"` when the tooltip is non-empty so empty tips are not tab stops.
+  handlebars.registerHelper("sc2tip", (rows, options) => {
     const lines = tipLines(rows);
     if (!lines.length) return "";
     const esc = handlebars.escapeExpression;
+    const tabindex = options?.hash?.focus ? 'tabindex="0" ' : "";
     return new handlebars.SafeString(
-      `data-tooltip="${esc(lines.map(line => line.text).join(" · "))}" data-tooltip-html="${esc(tipHtml(lines, esc))}"`
+      `${tabindex}data-tooltip="${esc(lines.map(line => line.text).join(" · "))}" data-tooltip-html="${esc(tipHtml(lines, esc))}"`
     );
   });
   // Tooltip attributes for a pick's rules summary, from ruleTip() in module/sheets/rule-tips.mjs.

@@ -4,3 +4,6 @@
 *.webp binary
 *.webm binary
 *.ogg binary
+# Written by tools (npm run build, the golden snapshot); the automated reviewer leaves them out of its diff.
+tools/golden/engine.json linguist-generated
+module/data/npc-packages.json linguist-generated

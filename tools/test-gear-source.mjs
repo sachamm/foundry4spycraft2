@@ -50,6 +50,13 @@ test("the gear-source question is skipped where nothing needs asking", () => {
   assert.deepEqual(gearSourceChoices(newItem(agentWith(), {}, "feat"), { gearPicks }), []);
   // No mission pick button where the item has no pick category.
   assert.ok(!actions(gearSourceChoices(newItem(agentWith(), { gearCategory: "" }), { gearPicks })).includes("pick"));
+  // Caliber 0 gear offers Common Item rather than Wealth Possession (#444).
+  const cal0Choices = gearSourceChoices(newItem(agentWith(), { caliber: 0 }), { gearPicks });
+  assert.ok(!actions(cal0Choices).includes("wealth"));
+  assert.deepEqual(
+    cal0Choices.find(c => c.action === "common"),
+    { action: "common", label: "Common Item", update: { "system.common": true } }
+  );
 });
 
 test("a press writes the chosen source; Decide later or a source set meanwhile writes nothing", async () => {

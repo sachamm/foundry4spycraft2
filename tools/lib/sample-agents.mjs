@@ -189,6 +189,7 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
             spycraft2: {
               sampleAmmunition: {
                 weaponId: item._id,
+                weaponName: item.name,
                 ammunitionId: ammo.id,
                 code: plan.code,
                 shots: plan.totalShots,

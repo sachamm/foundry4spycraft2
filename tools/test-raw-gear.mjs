@@ -899,3 +899,103 @@ test("innate attacks, Common Items and managed gear sources do not ask for a sec
   assert.equal(gearSourceKind({ type: "weapon", system: { proficiency: "unarmed", caliber: 0 } }), "innate");
   assert.equal(gearSourceKind({ type: "weapon", system: { proficiency: "unarmed", caliber: 1 } }), "unclassified");
 });
+
+test("ammunition and Caliber 0 items give non-contradictory guidance for Wealth Possessions and unclassified sources (#444)", () => {
+  const pistol = {
+    id: "pistol-1",
+    name: "FN Browning High-Power 9mm",
+    type: "weapon",
+    system: {
+      caliber: 1,
+      ammo: "13M4",
+      ammoCodeChoice: "13M4",
+      possessionSource: "wealth",
+      possessionApproved: true,
+      pickCount: 1,
+      quantity: 1,
+      bundleSize: 1
+    }
+  };
+  const fmj = (overrides = {}, flagOverrides = {}) => ({
+    id: "fmj-1",
+    name: "Full metal jacket (FMJ) ammunition — FN Browning High-Power 9mm",
+    type: "gear",
+    system: {
+      caliber: 0,
+      gearCategory: "W",
+      pick: "",
+      common: false,
+      possessionSource: "",
+      quantity: 1,
+      ...overrides
+    },
+    flags: {
+      spycraft2: {
+        sampleAmmunition: {
+          weaponId: "pistol-1",
+          code: "13M4",
+          includedStockpiles: 1,
+          ...flagOverrides
+        }
+      }
+    }
+  });
+
+  // 1. Valid included sampleAmmunition (by weaponId, single-code fallback, or regenerated ID matched by name)
+  assert.equal(gearSourceKind(fmj(), [pistol, fmj()]), "included");
+  assert.equal(possessionBudget([pistol, fmj()], "1/I").unclassified, 0);
+  const pistolBlankChoice = { ...pistol, system: { ...pistol.system, ammoCodeChoice: "" } };
+  assert.equal(gearSourceKind(fmj(), [pistolBlankChoice, fmj()]), "included");
+  const duplicatedPistol = { ...pistol, id: "pistol-new-id" };
+  assert.equal(gearSourceKind(fmj(), [duplicatedPistol, fmj()]), "included");
+  const pistolDifferentCode = { ...pistol, system: { ...pistol.system, ammoCodeChoice: "20M3" } };
+  assert.equal(gearSourceKind(fmj(), [pistolDifferentCode, fmj()]), "unclassified");
+
+  // 2. Ammunition / Common Item / Caliber 0 marked as Wealth Possession states why and what field to clear
+  const ammoWealth = possessionBudget([fmj({ possessionSource: "wealth", possessionApproved: true })], "1/I");
+  assert.match(ammoWealth.warnings.join(" "), /marked as a Wealth Possession/);
+  assert.match(ammoWealth.warnings.join(" "), /Clear Personal-gear source/);
+  assert.match(ammoWealth.warnings.join(" "), /included stockpile/);
+
+  const commonWealth = possessionBudget([possession("phone", 0, { common: true })], "1/I");
+  assert.match(commonWealth.warnings.join(" "), /marked as a Wealth Possession/);
+  assert.match(commonWealth.warnings.join(" "), /Common Items use separate accounting/);
+  assert.match(commonWealth.warnings.join(" "), /Clear its Personal-gear source/);
+
+  const cal0Wealth = possessionBudget([possession("trinket", 0, { common: false })], "1/I");
+  assert.match(cal0Wealth.warnings.join(" "), /marked as a Wealth Possession/);
+  assert.match(cal0Wealth.warnings.join(" "), /Clear Personal-gear source/);
+
+  // 3. Clearing Wealth Possession on linked sampleAmmunition resolves to "included" with no warnings
+  const linkedAgent = compute([pistol, fmj()]);
+  assert.equal(
+    linkedAgent.warnings.some(w => w.includes("Full metal jacket")),
+    false
+  );
+
+  // 4. Unlinked ammunition / Caliber 0 unclassified warnings do not send the player back to Wealth Possessions
+  const orphanedAmmo = fmj({}, { weaponId: "missing-weapon" });
+  const orphanedAgent = compute([orphanedAmmo]);
+  const ammoWarn = orphanedAgent.warnings.find(w => w.includes("Full metal jacket"));
+  assert.ok(ammoWarn);
+  assert.match(ammoWarn, /Common Item/);
+  assert.match(ammoWarn, /included stockpile/);
+  assert.match(ammoWarn, /cannot use a Wealth Possession/);
+  assert.ok(orphanedAgent.todo.some(t => t.field === "item:fmj-1:system.common"));
+
+  // Marking it Common Item clears the warning
+  const commonAmmoAgent = compute([fmj({ common: true }, { weaponId: "missing-weapon" })]);
+  assert.equal(
+    commonAmmoAgent.warnings.some(w => w.includes("Full metal jacket")),
+    false
+  );
+
+  // Caliber 0 non-ammunition gear
+  const cal0Item = { id: "c0", name: "Notebook", type: "gear", system: { caliber: 0, common: false, pick: "" } };
+  const cal0Agent = compute([cal0Item]);
+  const cal0Warn = cal0Agent.warnings.find(w => w.includes("Notebook"));
+  assert.ok(cal0Warn);
+  assert.match(cal0Warn, /Common Item/);
+  assert.match(cal0Warn, /cannot use a Wealth Possession/);
+  assert.ok(cal0Agent.todo.some(t => t.field === "item:c0:system.common"));
+});
