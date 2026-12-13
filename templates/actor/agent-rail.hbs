@@ -75,7 +75,7 @@
       class="sc2-caption">{{localize "SPYCRAFT.Defense"}}</span><b
       class="sc2-value">{{system.defense.total}}</b></button>
     <button type="button" class="sc2-field stat sc2-stat-action" data-action="rollInitiative" aria-label="{{localize 'SPYCRAFT.Rail.RollInitiativeValue' value=(sc2signed system.initiative.total)}}" {{sc2tip tips.initiative}}><span class="sc2-caption" data-short="{{localize 'SPYCRAFT.Rail.InitiativeShort'}}">{{localize "SPYCRAFT.Initiative"}}</span><b class="sc2-value">{{sc2signed system.initiative.total}}</b></button>
-    <div class="sc2-field"><span class="sc2-caption">{{localize "SPYCRAFT.Speed"}}</span><b class="sc2-value" {{sc2tip tips.speed}}>{{#if system.conditionSpeedReview}}?{{else}}{{system.speed}}{{/if}}</b></div>
+    <div class="sc2-field" tabindex="0" {{sc2tip tips.speed}}><span class="sc2-caption">{{localize "SPYCRAFT.Speed"}}</span><b class="sc2-value">{{#if system.conditionSpeedReview}}?{{else}}{{system.speed}}{{/if}}</b></div>
     <p
       class="rail-defense-note"
       tabindex="0"
