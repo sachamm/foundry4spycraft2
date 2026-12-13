@@ -4,13 +4,13 @@
   <details class="gear-loadout gear-section" data-key="gearLoadout" open{{#if chaPickOwed}} data-force-open="chaPick"{{/if}}>
     <summary><h3>{{localize "SPYCRAFT.GearLoadout"}}</h3></summary>
     <div class="gear-picks">
-      {{#each gearPicks}}<span class="slot {{#if (sc2lt remaining 0)}}bad{{/if}}"><b>{{key}}</b> {{label}} {{spent}} / {{available}}</span>{{/each}}
+      {{#each gearPicks}}<span class="slot {{#if (sc2lt remaining 0)}}bad{{/if}}" tabindex="0" {{sc2tip tip}}><b>{{key}}</b> {{label}} {{spent}} / {{available}}</span>{{/each}}
     </div>
     <p class="hint">{{localize "SPYCRAFT.GearPickHint"}}</p>
     {{#if pendingPossessions}}<p class="sc2-possession-approval" role="status">{{possessionApprovalStatus}} <button type="button" class="sc2-action" data-action="requestPossessionApproval" {{#if possessionApprovalWaiting}}disabled aria-description="{{possessionApprovalStatus}}"{{/if}}>{{possessionApprovalLabel}}</button></p>{{/if}}
     {{#if chaPickOwed}}<p><button type="button" class="sc2-primary-action" data-action="setupTask" data-tab="gear" data-order="61" data-field="charismaPicks">{{reviewCharismaPicksLabel}}</button></p>{{/if}}
     <p><button type="button" class="sc2-action" data-action="rollGearAcquisition">{{localize "SPYCRAFT.Template.ActorAgentGear.RequestGearCheck"}}</button>
-      {{localize "SPYCRAFT.Request"}} {{sc2signed system.requestCheck}} · {{localize "SPYCRAFT.GearCheck"}} {{sc2signed system.gearCheck}}</p>
+      <span tabindex="0" {{sc2tip tips.request}}>{{localize "SPYCRAFT.Request"}} {{sc2signed system.requestCheck}}</span> · <span tabindex="0" {{sc2tip tips.gearCheck}}>{{localize "SPYCRAFT.GearCheck"}} {{sc2signed system.gearCheck}}</span></p>
   </details>
   <details class="gear-section" data-key="gearWeapons" open>
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Weapons"
@@ -96,7 +96,7 @@
 
   <details class="gear-section" data-key="gearLoad" open>
     <summary><h3>{{localize "SPYCRAFT.Template.ActorAgentGear.CarriedWeight"}}</h3></summary>
-  <p>{{localize "SPYCRAFT.Template.ActorAgentGear.CarriedWeight"}} {{system.encumbrance.weight}} {{localize "SPYCRAFT.Template.ActorAgentGear.Lbs"}} · {{system.encumbrance.load}} {{localize "SPYCRAFT.Template.ActorAgentGear.Load"}} {{system.encumbrance.condition}} · {{localize "SPYCRAFT.Template.ActorAgentGear.DR"}} {{system.dr.melee}} / {{system.dr.other}} {{localize "SPYCRAFT.Template.ActorAgentGear.MeleeOtherAttacks"}}</p>
+  <p><span tabindex="0" {{sc2tip tips.encumbrance}}>{{localize "SPYCRAFT.Template.ActorAgentGear.CarriedWeight"}} {{system.encumbrance.weight}} {{localize "SPYCRAFT.Template.ActorAgentGear.Lbs"}} · {{system.encumbrance.load}} {{localize "SPYCRAFT.Template.ActorAgentGear.Load"}} {{system.encumbrance.condition}}</span> · <span tabindex="0" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Template.ActorAgentGear.DR"}} {{system.dr.melee}} / {{system.dr.other}} {{localize "SPYCRAFT.Template.ActorAgentGear.MeleeOtherAttacks"}}</span></p>
   </details>
 
   <details class="gear-section" data-key="gearVehicles" open>
@@ -116,7 +116,7 @@
   </details>
   <details class="reference-panel" data-key="gearPlanning"{{#if chaPickOwed}} open data-force-open="chaPick"{{/if}}><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.WealthMissionPlanningAndAcquisitions"}}</summary>
   {{#if favoredGearSessionControl}}<p>{{#if canSettleFavoredGear}}<button type="button" class="sc2-action" data-action="settleFavoredGearSession">{{favoredGearSessionLabel}}</button>{{/if}} {{#if canRecordFavoredLevelChoices}}<button type="button" class="sc2-action" data-action="recordFavoredGearLevelChoices">{{favoredGearLevelLabel}}</button>{{/if}} <button type="button" class="sc2-action" data-action="reviewFavoredGearSession">{{favoredGearReviewLabel}}</button></p>{{/if}}
-  <h3>{{localize "SPYCRAFT.Wealth"}} <span class="points {{#if (sc2lt system.wealth.remaining 0)}}bad{{/if}}">{{wealthAllocationLabel}}</span></h3>
+  <h3>{{localize "SPYCRAFT.Wealth"}} <span class="points {{#if (sc2lt system.wealth.remaining 0)}}bad{{/if}}" tabindex="0" {{sc2tip tips.wealth}}>{{wealthAllocationLabel}}</span></h3>
   <div class="inventory-table-wrap"><table class="wealth">
     {{#if lieutenantProvisioning}}
       <caption>
@@ -159,7 +159,7 @@
     {{/if}}
   {{/if}}
   <div class="gear-picks">
-    {{#each gearPicks}}<span class="slot {{#if (sc2lt remaining 0)}}bad{{/if}}" data-tooltip="{{label}}"><b>{{key}}</b> {{spent}} / {{available}}</span>{{/each}}
+    {{#each gearPicks}}<span class="slot {{#if (sc2lt remaining 0)}}bad{{/if}}" tabindex="0" {{sc2tip tip}}><b>{{key}}</b> {{spent}} / {{available}}</span>{{/each}}
   </div>
 
   {{#if system.armorGrantStatus.caliber}}<p>{{localize "SPYCRAFT.Template.ActorAgentGear.ArmorUseOneArmorPieceUp"}} {{system.armorGrantStatus.caliber}} · {{#if system.armorGrantStatus.used}}{{localize "SPYCRAFT.Template.ActorAgentGear.SelectedForThisMission"}}{{else}}<button type="button" class="sc2-action" data-action="selectArmorUseGear">{{localize "SPYCRAFT.Template.ActorAgentGear.SelectFreeIntelPhaseArmor"}}</button>{{/if}}.</p>{{/if}}

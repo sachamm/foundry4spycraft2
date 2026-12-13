@@ -23,7 +23,18 @@ import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./shee
 import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
 import { itemPages, classAbilityPages } from "../rules/references.mjs";
-import { abilityTip, agentBonusTips, npcSkillTip, saveTip, skillTip, weaponAttackTip } from "./bonus-tips.mjs";
+import {
+  abilityTip,
+  agentBonusTips,
+  flatFootedDefenseTip,
+  gearPickTip,
+  maxRanksTip,
+  npcSkillTip,
+  saveTip,
+  skillPointsTip,
+  skillTip,
+  weaponAttackTip
+} from "./bonus-tips.mjs";
 import { classAbilityControl } from "./class-ability-controls.mjs";
 import {
   HALF_ACTIONS_PER_TURN,
@@ -1780,18 +1791,22 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.tips = {
       // Roll bonuses: every part, then a total that matches the button (module/sheets/bonus-tips.mjs).
       ...agentBonusTips(sys),
-      defense: tip(
-        [
-          [game.i18n.localize("SPYCRAFT.Base"), 10],
-          [classLabel, sys.defense.base],
-          ["DEX", sys.defense.dexterity],
-          [loc`Vulnerable: dodge bonuses lost`, -sys.defense.dodgeLost],
-          [armorLabel, sys.defense.armor],
-          [loc`Size`, sys.sizeModifier],
-          [miscLabel, misc.defense]
-        ],
-        "defense"
-      ),
+      defense: [
+        ...tip(
+          [
+            [game.i18n.localize("SPYCRAFT.Base"), 10, "plain"],
+            [classLabel, sys.defense.base],
+            ["DEX", sys.defense.dexterity],
+            [loc`Vulnerable: dodge bonuses lost`, -sys.defense.dodgeLost],
+            [armorLabel, sys.defense.armor],
+            [loc`Size`, sys.sizeModifier],
+            [miscLabel, misc.defense]
+          ],
+          "defense"
+        ),
+        [loc`Total`, sys.defense.total, "plain total"]
+      ],
+      flatFootedDefense: flatFootedDefenseTip(sys, context.flatFootedDefense),
       speed: tip(
         [
           [game.i18n.localize("SPYCRAFT.Base"), 30],
@@ -1800,41 +1815,51 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ],
         "speed"
       ),
-      vitality: tip(
-        [
-          [game.i18n.localize("SPYCRAFT.VitalityDice"), sys.vitalityBreakdown?.dice ?? 0],
-          [`CON × ${sys.level}`, conPart],
-          [loc`Minimum 1 per level`, sys.vitalityBreakdown?.minimumAdjustment],
-          [miscLabel, misc.vitality]
-        ],
-        "vitality"
-      ),
-      wounds: tip(
-        [
-          ["CON", sys.abilities.con.value],
+      vitality: [
+        ...tip(
           [
-            loc`Size`,
-            sys.wounds.max -
-              sys.abilities.con.value -
-              (misc.wounds ?? 0) -
-              (src.wounds ?? []).reduce((n, s) => n + s.value, 0)
+            [game.i18n.localize("SPYCRAFT.VitalityDice"), sys.vitalityBreakdown?.dice ?? 0, "plain"],
+            [`CON × ${sys.level}`, conPart],
+            [loc`Minimum 1 per level`, sys.vitalityBreakdown?.minimumAdjustment],
+            [miscLabel, misc.vitality]
           ],
-          [miscLabel, misc.wounds]
-        ],
-        "wounds"
-      ),
-      actionDice: tip(
-        [
+          "vitality"
+        ),
+        [loc`Total`, sys.vitality.max, "plain total"]
+      ],
+      wounds: [
+        ...tip(
           [
-            game.i18n.localize("SPYCRAFT.Level"),
-            sys.actionDice.max -
-              (src["actionDice.count"] ?? []).reduce((n, s) => n + s.value, 0) -
-              (misc.actionDice ?? 0)
+            ["CON", sys.abilities.con.value, "plain"],
+            [
+              loc`Size`,
+              sys.wounds.max -
+                sys.abilities.con.value -
+                (misc.wounds ?? 0) -
+                (src.wounds ?? []).reduce((n, s) => n + s.value, 0)
+            ],
+            [miscLabel, misc.wounds]
           ],
-          [miscLabel, misc.actionDice]
-        ],
-        "actionDice.count"
-      )
+          "wounds"
+        ),
+        [loc`Total`, sys.wounds.max, "plain total"]
+      ],
+      actionDice: [
+        ...tip(
+          [
+            [
+              game.i18n.localize("SPYCRAFT.Level"),
+              sys.actionDice.max -
+                (src["actionDice.count"] ?? []).reduce((n, s) => n + s.value, 0) -
+                (misc.actionDice ?? 0),
+              "plain"
+            ],
+            [miscLabel, misc.actionDice]
+          ],
+          "actionDice.count"
+        ),
+        [loc`Total`, sys.actionDice.max, "plain total"]
+      ]
     };
 
     // Abilities
@@ -2126,6 +2151,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.skillLevel = sys.level ? lvl : null;
     const entry = sys.progression[lvl - 1];
     context.skillLevelInfo = sys.skillPoints?.[lvl - 1];
+    const skillLevelClass = actor.items.find(
+      item => item.type === "class" && (item.system.identifier || item.name) === context.skillLevelInfo?.classId
+    );
+    context.skillPointsTip = skillPointsTip(context.skillLevelInfo, Number(skillLevelClass?.system?.skillPoints) || 0);
+    context.maxRanksTip = maxRanksTip(context.skillLevelInfo);
     context.canReviewSkillPurchasePolicy = game.user.isGM && sys.level > 0 && !sys.companionOf?.ownerUuid;
     context.skillPurchasePolicyLabel = loc`Review skill-cost history`;
     const costPolicy = context.skillLevelInfo?.skillPolicy;
@@ -2679,6 +2709,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       key: k,
       label: cfg.gearPicks[k],
       canLose: (v.classGranted ?? 0) > 0 || (sys.gearPickLosses?.[k] ?? 0) > 0,
+      tip: gearPickTip(sys, k, cfg.gearPicks[k], v),
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
