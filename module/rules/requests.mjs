@@ -99,11 +99,12 @@ export function requestSources(system, items = []) {
     });
   for (const [name, type, category] of [
     ["Veteran", "talent", ""],
+    ["Contract Pro", "specialty", "R"],
     ["Geek", "specialty", "E"]
   ])
     if (items.some(i => i.type === "origin" && originRuleName(i) === name && i.system?.originType === type))
       sources.push({
-        id: `request${name}`,
+        id: `request${name.replace(/\s+/g, "")}`,
         name: loc`${name}: Request without action-die cost`,
         category,
         period: "session",

@@ -26,7 +26,7 @@ export function bullRushAttackContent(key) {
       check: "bullRushAttackPassesOtherThreat",
       label: loc`The route continues past another threatening opponent’s adjacency`
     },
-    { check: "bullRushAttackOnFootConfirmed", label: loc`Both characters are on foot` },
+    { check: "bullRushAttackOnFootConfirmed", label: loc`Both characters are on foot`, required: "check=bull-rush" },
     {
       note: loc`Still Standing applies to resisting, not this attack. Take the full action; the movement, outcome, push, damage and the rest are settled separately.`
     },

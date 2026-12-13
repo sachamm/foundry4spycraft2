@@ -1190,6 +1190,7 @@ export class VehicleActorData extends foundry.abstract.TypeDataModel {
     const baseSave = Number.isSafeInteger(this.upgraded.damageSave)
       ? this.upgraded.damageSave
       : (mount?.system?.damageSave ?? null);
+    this.damageSaveBase = Number.isSafeInteger(baseSave) ? baseSave : null;
     const attackerNow = attacker?.type === "vehicle" ? attacker.system.condition : null;
     this.defenseNow = vehicleDefense({
       defense: baseDefense,

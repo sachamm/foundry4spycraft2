@@ -311,16 +311,18 @@ export async function takeStrikingAttack(actor, input = {}) {
         fieldsMarkup([
           {
             check: "alreadyInStanceConfirmed",
-            label: loc`Already in this Striking Stance on entry`
+            label: loc`Already in this Striking Stance on entry`,
+            required: "reactionId="
           },
           {
             check: "roundMovementConfirmed",
-            label: loc`My logged total includes all movement this round and is no greater than 5 ft.`
+            label: loc`My logged total includes all movement this round and is no greater than 5 ft.`,
+            required: "reactionId="
           },
           {
             check: "immediateConfirmed",
             label: loc`This immediately follows that entry, with no intervening action`,
-            required: true
+            required: "reactionId="
           },
           raw(`</div>`)
         ])

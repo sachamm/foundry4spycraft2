@@ -60,6 +60,17 @@ export const CLASS_ABILITY_USES = [
       [20, 2]
     ]
   ],
+  [
+    "faceman",
+    "Backup",
+    "session",
+    [
+      [5, 1],
+      [9, 2],
+      [13, 3],
+      [17, 4]
+    ]
+  ],
   ["faceman", "Doppelganger", "mission", [[14, 1]]],
   [
     "hacker",
@@ -158,7 +169,18 @@ export const CLASS_ABILITY_USES = [
   ["counterterrorist", "Tactical Commander", "combat", [[8, 1]]],
   ["counterterrorist", "First Strike", "combat", [[10, 1]]],
   ["fieldAnalyst", "Sum Up", "mission", [[10, 1]]],
+  ["grunt", "Fire Team", "combat", [[4, 1]]],
   ["grunt", "Battle Cry", "session", [[10, 1]]],
+  [
+    "guide",
+    "Backup",
+    "session",
+    [
+      [5, 1],
+      [9, 2]
+    ]
+  ],
+  ["politico", "War Chest", "mission", [[3, 1]]],
   [
     "inventor",
     "Wildcard Gadget",
@@ -178,6 +200,7 @@ export const CLASS_ABILITY_USES = [
     ]
   ],
   ["stuntman", "Cheat Death", "session", [[10, 1]]],
+  ["tactician", "Blood of Heroes", "combat", [[4, 1]]],
   [
     "tactician",
     "Orders",

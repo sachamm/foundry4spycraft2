@@ -32,6 +32,8 @@ export function gearSourceChoices(item, { gearPicks = {} } = {}) {
   const choices = [];
   if (sources.wealth)
     choices.push({ action: "wealth", label: loc`Possession`, update: { "system.possessionSource": "wealth" } });
+  if (item.type === "gear" && Number(item.system?.caliber) === 0)
+    choices.push({ action: "common", label: loc`Common Item`, update: { "system.common": true } });
   const category = pickCategory(item);
   if (PICK_CATEGORIES.includes(category))
     choices.push({

@@ -175,22 +175,77 @@ test("in Play the skill pin keeps its own column, so skill rows stay one line at
   }
 });
 
-test("Next setup keeps its height for long choices and exposes the full clipped label", async ({ page }) => {
-  await page.setContent(
-    `<style>${css}</style><div class="spycraft2 sheet agent"><div class="sc2-next-setup" style="width:240px"><span>Next setup step</span><button>Fix Dexterity</button></div></div>`
-  );
-  const button = page.getByRole("button");
-  const before = (await button.boundingBox()).height;
-  const label =
-    "Review this feat's required weapon choice and the prerequisites for the newest level before completing the character's remaining setup choices.";
-  await button.evaluate((el, text) => (el.textContent = text), label);
-  await page.evaluate(async url => {
-    const { enhanceAgentSheet } = await import(url);
-    enhanceAgentSheet(document.querySelector(".spycraft2"), { editMode: true }, {});
-  }, uiModuleUrl("module/sheets/agent-ux.mjs"));
-  expect((await button.boundingBox()).height).toBe(before);
-  await expect(button).toHaveAttribute("data-tooltip", label);
-  await expect(button).toHaveAccessibleName(label);
+test("Next setup keeps its height for long choices and clamps cleanly without mid-line clipping", async ({ page }) => {
+  const renderRail = (text, { error = false } = {}) =>
+    createEnvironment().render(
+      "systems/spycraft2/templates/actor/agent-rail.hbs",
+      {
+        actor: { name: "Agent", img: "" },
+        editable: true,
+        editMode: true,
+        playLabels: { nextSetup: "Next setup step" },
+        setupGuide: { next: { tab: "gear", order: 60, error, text }, count: 1, steps: [] },
+        system: {
+          level: 1,
+          xp: 0,
+          vitality: { value: 10, max: 10 },
+          wounds: { value: 10, max: 10 },
+          defense: { total: 10 },
+          initiative: { total: 0 },
+          speed: 30,
+          actionDice: { value: 3, die: 4 }
+        },
+        saves: [],
+        damageReduction: { byAttack: {} },
+        tips: {},
+        defenseBoost: {}
+      },
+      { root: { editMode: true } }
+    );
+  const longLabel =
+    "Unclassified gear: Tactical Recon Fiber-Optic Surveillance Scope with Integrated Thermal Rangefinder — assign a gear pick or mark as a possession.";
+  for (const theme of ["light", "dark"])
+    for (const width of [860, 640]) {
+      await page.setContent(
+        `<style>*{box-sizing:border-box}${css}</style><body class="theme-${theme}"><div class="application spycraft2 sheet actor agent edit-mode" style="width:${width}px;height:700px"><form class="window-content">${renderRail("Fix Dexterity")}</form></div></body>`
+      );
+      const shortHeight = (await page.locator(".sc2-next-setup button").boundingBox()).height;
+      await page.setContent(
+        `<style>*{box-sizing:border-box}${css}</style><body class="theme-${theme}"><div class="application spycraft2 sheet actor agent edit-mode" style="width:${width}px;height:700px"><form class="window-content">${renderRail(longLabel, { error: true })}</form></div></body>`
+      );
+      await page.evaluate(async url => {
+        const { enhanceAgentSheet } = await import(url);
+        enhanceAgentSheet(document.querySelector(".spycraft2"), { editMode: true }, {});
+      }, uiModuleUrl("module/sheets/agent-ux.mjs"));
+      const button = page.locator(".sc2-next-setup button");
+      const metrics = await button.evaluate(btn => {
+        const span = btn.querySelector(".sc2-next-setup-text");
+        const style = getComputedStyle(span);
+        const lineHeight = parseFloat(style.lineHeight);
+        const btnRect = btn.getBoundingClientRect();
+        const spanRect = span.getBoundingClientRect();
+        const rail = btn.closest(".sheet-rail");
+        return {
+          btnHeight: btnRect.height,
+          spanHeight: spanRect.height,
+          lineHeight,
+          topPad: spanRect.top - btnRect.top,
+          bottomPad: btnRect.bottom - spanRect.bottom,
+          clamped: span.scrollHeight > span.clientHeight,
+          railOverflowX: rail.scrollWidth > rail.clientWidth + 1
+        };
+      });
+      expect(metrics.btnHeight).toBe(shortHeight);
+      // Clamped text stops on an exact line boundary (<= 3 lines), never slicing a 4th line mid-glyph.
+      const visibleLines = metrics.spanHeight / metrics.lineHeight;
+      expect(Math.abs(visibleLines - Math.round(visibleLines))).toBeLessThan(0.05);
+      expect(Math.round(visibleLines)).toBeLessThanOrEqual(3);
+      expect(metrics.topPad).toBeGreaterThanOrEqual(6);
+      expect(metrics.bottomPad).toBeGreaterThanOrEqual(6);
+      expect(metrics.railOverflowX).toBe(false);
+      await expect(button).toHaveAccessibleName(longLabel);
+      if (metrics.clamped) await expect(button).toHaveAttribute("data-tooltip", longLabel);
+    }
 });
 
 test("a setup jump centers its field inside the scrolling pane", async ({ page }) => {
@@ -1386,6 +1441,7 @@ for (const theme of ["light", "dark"])
             key: section.dataset.key,
             action: button.dataset.action,
             type: button.dataset.type,
+            ...(button.dataset.common ? { common: button.dataset.common } : {}),
             open: section.open
           });
           document.querySelector("form").innerHTML = markup;
@@ -1403,7 +1459,7 @@ for (const theme of ["light", "dark"])
         if (await section.evaluate(node => node.open))
           await section.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
         const browse = section.locator('summary [data-action="browse"]');
-        const add = section.locator('summary [data-action="createItem"]');
+        const add = section.locator('summary [data-action="createItem"]:not([data-common="true"])');
         await expect(browse).toBeVisible();
         await expect(add).toBeVisible();
         const bannerBox = await section.locator("summary").boundingBox();
@@ -1435,5 +1491,53 @@ for (const theme of ["light", "dark"])
         await expect(section).toHaveAttribute("open");
         actions += 3;
         expect(await page.evaluate(() => window.bannerActions.length)).toBe(actions);
+        if (key === "gearItems") {
+          await expect(section.locator(':scope > p [data-common="true"]')).toHaveCount(0);
+          const addCommon = section.locator('summary .controls [data-action="createItem"][data-common="true"]');
+          await expect(addCommon).toBeVisible();
+          const commonBox = await addCommon.boundingBox();
+          const gearBannerBox = await section.locator("summary").boundingBox();
+          expect(commonBox.x + commonBox.width).toBeLessThanOrEqual(gearBannerBox.x + gearBannerBox.width);
+          expect(commonBox.y + commonBox.height).toBeLessThanOrEqual(gearBannerBox.y + gearBannerBox.height);
+          // Clicking Add custom Common Item while open keeps the disclosure open and dispatches the action.
+          await addCommon.click();
+          await expect(section).toHaveAttribute("open");
+          expect(await page.evaluate(() => window.bannerActions.at(-1))).toEqual({
+            key,
+            type,
+            action: "createItem",
+            common: "true",
+            open: true
+          });
+          // Clicking Add custom Common Item while collapsed expands the section and dispatches the action.
+          await section.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
+          await expect(section).not.toHaveAttribute("open");
+          await addCommon.click();
+          await expect(section).toHaveAttribute("open");
+          expect(await page.evaluate(() => window.bannerActions.at(-1))).toEqual({
+            key,
+            type,
+            action: "createItem",
+            common: "true",
+            open: true
+          });
+          actions += 2;
+          expect(await page.evaluate(() => window.bannerActions.length)).toBe(actions);
+        }
       }
+      // At a narrow sheet width, the Gear banner buttons wrap cleanly inside the summary without breaking toggle.
+      await page.setViewportSize({ width: 480, height: 768 });
+      const narrowGear = page.locator('[data-key="gearItems"]');
+      const narrowBannerBox = await narrowGear.locator("summary").boundingBox();
+      for (const btn of await narrowGear.locator("summary .controls button").all()) {
+        const box = await btn.boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(narrowBannerBox.x);
+        expect(box.y).toBeGreaterThanOrEqual(narrowBannerBox.y);
+        expect(box.x + box.width).toBeLessThanOrEqual(narrowBannerBox.x + narrowBannerBox.width + 1);
+        expect(box.y + box.height).toBeLessThanOrEqual(narrowBannerBox.y + narrowBannerBox.height + 1);
+      }
+      await narrowGear.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
+      await expect(narrowGear).not.toHaveAttribute("open");
+      await narrowGear.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
+      await expect(narrowGear).toHaveAttribute("open");
     });

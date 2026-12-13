@@ -55,11 +55,11 @@
 </button>
 {{else}}{{localize "SPYCRAFT.Template.ActorAgentClasses.AskTheGCToReviewThis"}}{{/if}}{{/if}}
     {{#with control}}{{#if separator}} · {{/if}}{{#if gcOnly}}{{#if @root.isGM}}
-<button {{#unless ../hideCount}}{{#unless ../remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=../period}}"{{/unless}}{{/unless}} type="button" class="sc2-action" data-action="{{action}}"{{#if resource}} data-resource="{{../id}}"{{/if}}{{#if named}} data-name="{{../name}}"{{/if}}>
+<button {{#unless ../hideCount}}{{#unless ../remaining}}disabled data-tooltip="{{#if ../spentTooltip}}{{../spentTooltip}}{{else}}{{localize 'SPYCRAFT.Uses.Spent' period=../period}}{{/if}}"{{/unless}}{{/unless}} type="button" class="sc2-action" data-action="{{action}}"{{#if resource}} data-resource="{{../id}}"{{/if}}{{#if named}} data-name="{{../name}}"{{/if}}>
 {{localize label}}
 </button>
 {{else}}{{localize playerText}}{{/if}}{{else}}{{#if action}}{{#if spaced}} {{/if}}
-<button {{#unless ../hideCount}}{{#unless ../remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=../period}}"{{/unless}}{{/unless}} type="button" class="sc2-action" data-action="{{action}}"{{#if resource}} data-resource="{{../id}}"{{/if}}{{#if named}} data-name="{{../name}}"{{/if}}>
+<button {{#unless ../hideCount}}{{#unless ../remaining}}disabled data-tooltip="{{#if ../spentTooltip}}{{../spentTooltip}}{{else}}{{localize 'SPYCRAFT.Uses.Spent' period=../period}}{{/if}}"{{/unless}}{{/unless}} type="button" class="sc2-action" data-action="{{action}}"{{#if resource}} data-resource="{{../id}}"{{/if}}{{#if named}} data-name="{{../name}}"{{/if}}>
 {{localize label}}
 </button>
 {{/if}}{{#if text}}{{localize text}}{{/if}}{{/if}}{{/with}}

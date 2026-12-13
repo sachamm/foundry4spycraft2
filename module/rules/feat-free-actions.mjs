@@ -51,6 +51,13 @@ export const ROUND_ACTION_FEATS = Object.freeze({
   hordeMastery: { feat: "Horde Mastery", actions: ["Pummel"], perRound: 1, cost: "half", advantage: true },
   // Revolver Basics, p.182: once per round, a full reload of a revolver as a free action.
   revolverBasics: { feat: "Revolver Basics", actions: ["Reload a revolver completely"], perRound: 1, cost: "free" },
+  // Executioner, p.194: once per round, Coup de Grace a helpless character as a half action.
+  executioner: {
+    feat: "Executioner",
+    actions: ["Coup de Grace against a helpless character"],
+    perRound: 1,
+    cost: "half"
+  },
   merciless: { feat: "Merciless", actions: ["Coup de Grace against a helpless character"], perRound: 1, cost: "free" },
   spiritBasics: {
     feat: "Spirit Basics",

@@ -124,6 +124,8 @@ import {
   loadTotals,
   possessionBudget,
   gearSourceKind,
+  isAmmunitionItem,
+  wealthPossessionIneligible,
   armorGrantStatus,
   bigStickStatus,
   bigStickMatches
@@ -2599,14 +2601,26 @@ function deriveWealthAndGear(state) {
     });
   const unclassified = items.filter(item => gearSourceKind(item, items) === "unclassified" && !isResourceLock(item));
   for (const item of unclassified) {
-    const text = loc`${item.name}: choose its Possession, mission pick or purchase source before play.`;
+    const ammunition = isAmmunitionItem(item);
+    const ineligibleForWealth = wealthPossessionIneligible(item);
+    const text = ammunition
+      ? loc`${item.name}: mark as a Common Item, link to a weapon’s included stockpile, or record its purchase/GC grant (ammunition cannot use a Wealth Possession).`
+      : ineligibleForWealth
+        ? loc`${item.name}: mark as a Common Item, record its purchase/GC grant, or set a Caliber I–V pick (Caliber 0 items cannot use a Wealth Possession).`
+        : loc`${item.name}: choose its Possession, mission pick or purchase source before play.`;
+    const field =
+      ineligibleForWealth && item.type === "gear"
+        ? `item:${item.id}:system.common`
+        : ineligibleForWealth && item.type === "weapon" && ammunition
+          ? `item:${item.id}:system.ammunitionOnly`
+          : `item:${item.id}:system.possessionSource`;
     warnings.push(text);
     todo.push({
       order: 61,
       always: true,
       error: true,
       tab: "gear",
-      field: `item:${item.id}:system.possessionSource`,
+      field,
       text
     });
   }

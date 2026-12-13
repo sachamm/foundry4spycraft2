@@ -49,6 +49,7 @@ import {
   launcherOperationPlan,
   mortarOperationPlan
 } from "./firearms.mjs";
+import { ammunitionConfiguration } from "./ammunition.mjs";
 import { specialistApplies } from "./weapon-specialist.mjs";
 import "./combat-actions.mjs";
 import { planTerms, planTotal } from "./roll-pipeline.mjs";
@@ -876,6 +877,73 @@ export function weaponDamage(
   };
 }
 
+/** Whether an item represents an ammunition stockpile (arrow/bolt, included firearm ammo, or Caliber 0 ammo gear). */
+export function isAmmunitionItem(item) {
+  const system = item?.system ?? {};
+  return (
+    !!system.ammunitionOnly ||
+    !!item?.flags?.spycraft2?.sampleAmmunition ||
+    item?.flags?.spycraft2?.npcEquipment?.kind === "ammunition" ||
+    (item?.type === "gear" && Number(system.caliber) === 0 && /\bammunition\b/i.test(String(item.name ?? "")))
+  );
+}
+
+/** Whether an item cannot be funded by a Wealth Possessions slot (only ordinary Caliber I–V picks qualify). */
+export function wealthPossessionIneligible(item) {
+  const system = item?.system ?? {};
+  const caliber = Number(system.caliber);
+  return (
+    !Number.isSafeInteger(caliber) ||
+    caliber < 1 ||
+    caliber > 5 ||
+    !!system.common ||
+    !!system.ammunitionOnly ||
+    !!item?.flags?.spycraft2?.sampleAmmunition
+  );
+}
+
+/** Clear guidance when an item ineligible for Wealth Possessions is marked as one. */
+export function wealthPossessionIneligibleWarning(item) {
+  const system = item?.system ?? {};
+  if (system.common)
+    return loc`${item.name}: marked as a Wealth Possession, but Common Items use separate accounting. Clear its Personal-gear source.`;
+  if (isAmmunitionItem(item))
+    return loc`${item.name}: marked as a Wealth Possession; ammunition uses separate accounting. Clear Personal-gear source (included stockpile, Common Item or GC grant).`;
+  return loc`${item.name}: marked as a Wealth Possession (Caliber I–V only; separate accounting applies). Clear Personal-gear source or set a valid Caliber I–V pick.`;
+}
+
+/** Whether an item is a weapon's single included firearm ammunition stockpile. */
+export function isIncludedSampleAmmunition(item, items = []) {
+  const ammunition = item?.flags?.spycraft2?.sampleAmmunition;
+  if (ammunition?.includedStockpiles !== 1) return false;
+  const expectedCode = String(ammunition.code ?? "")
+    .trim()
+    .toUpperCase();
+  const codeMatches = weapon => {
+    if (!expectedCode) return true;
+    const actual =
+      String(weapon.system?.ammoCodeChoice ?? "")
+        .trim()
+        .toUpperCase() || ammunitionConfiguration(weapon.system ?? {}).selectedCode;
+    return actual === expectedCode;
+  };
+  const weapons = items.filter(w => w.type === "weapon");
+  if (ammunition.weaponId) {
+    const byId = weapons.find(w => (w.id ?? w._id) === ammunition.weaponId);
+    if (byId) return codeMatches(byId);
+  }
+  const linkedName = String(ammunition.weaponName ?? String(item.name ?? "").match(/\s[—–-]\s(.+)$/)?.[1] ?? "")
+    .trim()
+    .toLowerCase();
+  if (!linkedName) return false;
+  return weapons.some(
+    w =>
+      String(w.name ?? "")
+        .trim()
+        .toLowerCase() === linkedName && codeMatches(w)
+  );
+}
+
 /** The source already accounted for by the matching gear workflow, or an item still needing a choice. */
 export function gearSourceKind(item, items = []) {
   const system = item.system ?? {};
@@ -883,18 +951,7 @@ export function gearSourceKind(item, items = []) {
   if (system.possessionSource) return "possession";
   if (system.pick) return "mission";
   if (system.reserveAcquisition) return "acquired";
-  const ammunition = item.flags?.spycraft2?.sampleAmmunition;
-  if (
-    ammunition?.includedStockpiles === 1 &&
-    ammunition.weaponId &&
-    items.some(
-      weapon =>
-        weapon.type === "weapon" &&
-        (weapon.id ?? weapon._id) === ammunition.weaponId &&
-        weapon.system?.ammoCodeChoice === ammunition.code
-    )
-  )
-    return "included";
+  if (isIncludedSampleAmmunition(item, items)) return "included";
   if (system.classGearGrant || system.armorMissionGrant || system.bigStickMissionPick || system.missionCaliberGrant)
     return "grant";
   if (system.common || system.ammunitionOnly) return "common";
@@ -948,16 +1005,8 @@ export function possessionBudget(items, allowance = "", system = {}) {
   for (const item of selected) {
     const caliber = Number(item.system.caliber),
       count = Number(item.system.pickCount ?? 1);
-    if (
-      !Number.isSafeInteger(caliber) ||
-      caliber < 1 ||
-      caliber > 5 ||
-      item.system.common ||
-      item.system.ammunitionOnly
-    ) {
-      warnings.push(
-        loc`${item.name}: choose an ordinary Caliber I–V gear pick; Common Items/ammunition require their separate accounting.`
-      );
+    if (wealthPossessionIneligible(item)) {
+      warnings.push(wealthPossessionIneligibleWarning(item));
       continue;
     }
     if (!Number.isSafeInteger(count) || count < 1) {
@@ -1024,6 +1073,7 @@ export function possessionBudget(items, allowance = "", system = {}) {
         !i.system.common &&
         !i.system.ammunitionOnly &&
         !i.system.armorMissionGrant &&
+        !isIncludedSampleAmmunition(i, items) &&
         !managedClassGearGrant(system, i)
     ).length
   };

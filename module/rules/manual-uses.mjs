@@ -14,7 +14,14 @@ export const MANUAL_ORIGIN_USES = [
   ["Grifter", 1, 23],
   ["Icon", 2, 23],
   ["Playboy", 1, 24],
-  ["Student", 1, 25]
+  ["Student", 1, 25],
+  ["Suit", 1, 25]
+];
+export const MANUAL_ORIGIN_MISSION_USES = [
+  ["Celebrity", 1, 22, "free invitation pick"],
+  ["Clergyman", 1, 22, "free lodging pick"],
+  ["Playboy", 1, 24, "free civilians pick"],
+  ["Tribesman", 1, 25, "free low-Caliber melee weapon"]
 ];
 export const MANUAL_CLASS_USES = [
   ["explorer", "Lifeline", 14, "session", "classLevel", 33],
@@ -78,6 +85,9 @@ export function manualUseSpecs(system, items = []) {
   for (const [name, limit, page] of MANUAL_ORIGIN_USES)
     if (items.some(item => item.type === "origin" && originRuleName(item) === name))
       add(`originUse_${token(name)}`, loc`${name}: origin benefit`, "session", amount(limit, system, 0), page);
+  for (const [name, limit, page, detail] of MANUAL_ORIGIN_MISSION_USES)
+    if (items.some(item => item.type === "origin" && originRuleName(item) === name))
+      add(`originMissionUse_${token(name)}`, loc`${name}: ${detail}`, "mission", amount(limit, system, 0), page);
   for (const [classId, name, at, period, limit, page, scope] of MANUAL_CLASS_USES) {
     const level = levels[classId] ?? 0;
     if (level >= at)
@@ -95,14 +105,15 @@ export function manualUseSpecs(system, items = []) {
       add(`manualOption_${classId}_${token(name)}`, name, period, amount(limit, system, levels[classId] ?? 0), page, {
         cost
       });
-  for (const [classId, name, period, page, scope] of [
-    ["advocate", "Persistent", "never", 30, "Complex Task ID"],
-    ["faceman", "Doublespeak", "scene", 33, "Target actor UUID"],
-    ["hacker", "Custom 'Ware", "mission", 35, ""]
+  for (const [classId, name, period, page, scope, cost] of [
+    ["advocate", "Persistent", "never", 30, "Complex Task ID", 1],
+    ["faceman", "Doublespeak", "scene", 33, "Target actor UUID", 1],
+    ["grunt", "Hot-Blooded", "combat", 72, "", 0],
+    ["hacker", "Custom 'Ware", "mission", 35, "", 0]
   ])
     if (system.coreClassIds?.includes(classId))
       add(`manualCore_${classId}`, name, period, 1, page, {
-        cost: classId === "hacker" ? 0 : 1,
+        cost,
         ...(scope ? { manualScope: scope } : {})
       });
   if (system.activeFeatNames?.includes("Spirit Moves")) {

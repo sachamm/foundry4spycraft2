@@ -30,7 +30,7 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Warrior’s Grace: 2 final unarmed attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "confirmed", label: loc`Accept this penalty for the full round` }
+        { check: "confirmed", label: loc`Accept this penalty for the full round`, required: true }
       ]
     });
     if (!input) return null;
@@ -49,7 +49,7 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Hail of Fire: 2 final attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "confirmed", label: loc`Accept this penalty for the full round` }
+        { check: "confirmed", label: loc`Accept this penalty for the full round`, required: true }
       ]
     });
     if (!input) return null;
@@ -68,7 +68,7 @@ export async function declareDarting(actor, options = {}) {
             ["2", loc`Flashing Weapon: 2 final attacks; −4 attack/skill checks`]
           ]
         },
-        { check: "confirmed", label: loc`Accept this penalty for the full round` }
+        { check: "confirmed", label: loc`Accept this penalty for the full round`, required: true }
       ]
     });
     if (!input) return null;

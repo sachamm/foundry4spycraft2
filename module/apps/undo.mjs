@@ -120,6 +120,8 @@ export function snapshot(actor) {
   delete undoFlags.activeFallId;
   delete undoFlags.contagionExposures;
   delete undoFlags.directedReceipts;
+  // The approval log only grows: undoing an approval records its own entry, and only the GC may rewrite the log.
+  delete undoFlags.approvalAudit;
   return {
     data: flatten({ system: source.system ?? {}, flags: { spycraft2: undoFlags } }),
     effects: new Map([...(actor.effects ?? [])].map(effect => [effect.id, effect.toObject?.() ?? { ...effect }])),
