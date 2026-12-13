@@ -19,7 +19,11 @@ export function bullRushDefenseContent(key) {
       step: 1,
       value: 0
     },
-    { check: "bullRushOnFootConfirmed", label: loc`Both characters are on foot; this is the chosen target’s response` },
+    {
+      check: "bullRushOnFootConfirmed",
+      label: loc`Both characters are on foot; this is the chosen target’s response`,
+      required: "check=resist-bull-rush"
+    },
     {
       note: loc`Mounted, vehicle and intervening-character checks use their own rules. Opposed result, pushes, obstacles, damage and final attacks are settled separately.`
     },

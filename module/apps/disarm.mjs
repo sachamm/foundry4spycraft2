@@ -31,10 +31,15 @@ export async function rollDisarm(actor, options = {}) {
         },
         {
           check: "opponentArmedConfirmed",
+          required: true,
           label: loc`The opponent holds the declared weapon; unarmed opponents cannot be disarmed`
         },
         { check: "lineOfSightConfirmed", required: true, label: loc`Line of sight to the opponent` },
-        { check: "rangeConfirmed", label: loc`The opponent is within my Reach (melee/unarmed) or CQB Range (ranged)` }
+        {
+          check: "rangeConfirmed",
+          required: true,
+          label: loc`The opponent is within my Reach (melee/unarmed) or CQB Range (ranged)`
+        }
       ]
     });
     if (!input) return null;

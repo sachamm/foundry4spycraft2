@@ -62,6 +62,7 @@ export function rangedAttackDialogContext({ actor, item, options, preview = {} }
     mortar: system.weaponCategory === "mortar",
     grenadeLauncher: system.weaponCategory === "grenadeLauncher",
     underbarrel: ["underbarrel", "optionalUnderbarrel"].includes(system.mountRequirement),
+    underbarrelRequired: system.mountRequirement === "underbarrel",
     tripod: system.mountRequirement === "tripodOrVehicle",
     aimed: aimMarked(actor?.getFlag?.("spycraft2", "aim"), globalThis.game?.combat, aimTargetOf(options)),
     firearm: Boolean(preview.firearm),

@@ -27,7 +27,11 @@ export async function useSafeHouse(actor, options = {}) {
       fields: [
         { text: "currentLocation", label: loc`Current location`, maxlength: 200 },
         { number: "population", label: loc`Current city population (0 outside a city)`, min: "0", step: "1" },
-        { check: "atSceneStartConfirmed", label: loc`This is the declaration at the start of this scene` },
+        {
+          check: "atSceneStartConfirmed",
+          label: loc`This is the declaration at the start of this scene`,
+          required: true
+        },
         {
           note: loc`In a city of 10,000+, the house is within 10 miles; else the GC puts it in the nearest such city. Home quality: Lifestyle −2. Houses are lost at mission end.`
         }
@@ -129,10 +133,10 @@ export async function placeSafeHouse(actor, id, options = {}) {
           ),
           raw(
             original.route === "withinTenMiles"
-              ? `<label><input name="currentCityConfirmed" type="checkbox" /> ${loc`This is the declaration’s current city`}</label><label><input name="withinTenMilesConfirmed" type="checkbox" /> ${loc`The house is within 10 miles`}</label>`
-              : `<label><input name="nearestCityConfirmed" type="checkbox" /> ${loc`This is the nearest city with 10,000+ people`}</label>`
+              ? `<label><input name="currentCityConfirmed" type="checkbox" data-sc2-required /> ${loc`This is the declaration’s current city`}</label><label><input name="withinTenMilesConfirmed" type="checkbox" data-sc2-required /> ${loc`The house is within 10 miles`}</label>`
+              : `<label><input name="nearestCityConfirmed" type="checkbox" data-sc2-required /> ${loc`This is the nearest city with 10,000+ people`}</label>`
           ),
-          { check: "natureConfirmed", label: loc`The home matches the listed Lifestyle tier` },
+          { check: "natureConfirmed", label: loc`The home matches the listed Lifestyle tier`, required: true },
           { check: "gcConfirmed", label: loc`Confirm exact location and description`, required: true }
         ]
       })
