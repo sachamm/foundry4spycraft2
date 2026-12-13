@@ -20,6 +20,7 @@ import {
   requestBreakdown,
   saveBreakdown,
   skillBreakdown,
+  speedBreakdown,
   thresholdBreakdown,
   wealthBreakdown,
   weaponAttackBreakdown
@@ -92,6 +93,27 @@ export function npcSkillTip(resolved) {
     ),
     [loc`The roll adds the attribute modifier.`]
   ];
+}
+
+/** The Speed tile on an agent's rail: base, modifiers, penalties, movement conditions, and the displayed Speed. */
+export function speedTip(system) {
+  const { base, parts, movement, total } = speedBreakdown(system);
+  const rows = [[loc`Base`, base, "plain"], ...parts.map(row => [row.label, row.value])];
+  if (movement?.kind === "immobile") {
+    if (movement.delta) rows.push([movement.label, movement.delta]);
+    else rows.push([movement.label, null, "plain"]);
+    rows.push([loc`Total`, 0, "plain total"]);
+  } else if (movement?.kind === "review") {
+    rows.push([movement.label, null, "plain"]);
+    rows.push([loc`Total`, "?", "plain total"]);
+  } else if (movement?.kind === "halved") {
+    if (movement.delta) rows.push([movement.label, movement.delta]);
+    else rows.push([movement.label, null, "plain"]);
+    rows.push([loc`Total`, total, "plain total"]);
+  } else {
+    rows.push([loc`Total`, total, "plain total"]);
+  }
+  return rows;
 }
 
 /** Flat-footed Defense breakdown on the agent rail. */
@@ -229,6 +251,7 @@ export function maxRanksTip(info) {
 export function agentBonusTips(system) {
   return {
     initiative: bonusTip(initiativeBreakdown(system), system.initiative?.total),
+    speed: speedTip(system),
     knowledge: bonusTip(knowledgeBreakdown(system), system.knowledge),
     request: bonusTip(requestBreakdown(system), system.requestCheck),
     gearCheck: bonusTip(gearCheckBreakdown(system), system.gearCheck),
