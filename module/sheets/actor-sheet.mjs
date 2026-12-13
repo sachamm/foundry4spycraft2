@@ -23,7 +23,18 @@ import { placeSheet, rememberSheetPlacement, repairCollapsedSheet } from "./shee
 import { enrich } from "./enrich.mjs";
 import { chosenPicks, ruleTip } from "./rule-tips.mjs";
 import { itemPages, classAbilityPages } from "../rules/references.mjs";
-import { abilityTip, agentBonusTips, npcSkillTip, saveTip, skillTip, weaponAttackTip } from "./bonus-tips.mjs";
+import {
+  abilityTip,
+  agentBonusTips,
+  flatFootedDefenseTip,
+  gearPickTip,
+  maxRanksTip,
+  npcSkillTip,
+  saveTip,
+  skillPointsTip,
+  skillTip,
+  weaponAttackTip
+} from "./bonus-tips.mjs";
 import { classAbilityControl } from "./class-ability-controls.mjs";
 import {
   HALF_ACTIONS_PER_TURN,
@@ -1711,7 +1722,9 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         ? loc`Approval requested`
         : game.user.isGM
           ? loc`Review Possession approvals`
-          : loc`Request Possession approval`,
+          : canApprove(actor)
+            ? loc`Confirm GC approval`
+            : loc`Request Possession approval`,
       possessionApprovalStatus: gearApprovalWaiting(actor)
         ? loc`Waiting for the GC's approval.`
         : loc`These Possessions need GC approval before play.`,
@@ -1780,61 +1793,67 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.tips = {
       // Roll bonuses: every part, then a total that matches the button (module/sheets/bonus-tips.mjs).
       ...agentBonusTips(sys),
-      defense: tip(
-        [
-          [game.i18n.localize("SPYCRAFT.Base"), 10],
-          [classLabel, sys.defense.base],
-          ["DEX", sys.defense.dexterity],
-          [loc`Vulnerable: dodge bonuses lost`, -sys.defense.dodgeLost],
-          [armorLabel, sys.defense.armor],
-          [loc`Size`, sys.sizeModifier],
-          [miscLabel, misc.defense]
-        ],
-        "defense"
-      ),
-      speed: tip(
-        [
-          [game.i18n.localize("SPYCRAFT.Base"), 30],
-          [armorLabel, sys.armor?.speed],
-          [miscLabel, misc.speed]
-        ],
-        "speed"
-      ),
-      vitality: tip(
-        [
-          [game.i18n.localize("SPYCRAFT.VitalityDice"), sys.vitalityBreakdown?.dice ?? 0],
-          [`CON × ${sys.level}`, conPart],
-          [loc`Minimum 1 per level`, sys.vitalityBreakdown?.minimumAdjustment],
-          [miscLabel, misc.vitality]
-        ],
-        "vitality"
-      ),
-      wounds: tip(
-        [
-          ["CON", sys.abilities.con.value],
+      defense: [
+        ...tip(
           [
-            loc`Size`,
-            sys.wounds.max -
-              sys.abilities.con.value -
-              (misc.wounds ?? 0) -
-              (src.wounds ?? []).reduce((n, s) => n + s.value, 0)
+            [game.i18n.localize("SPYCRAFT.Base"), 10, "plain"],
+            [classLabel, sys.defense.base],
+            ["DEX", sys.defense.dexterity],
+            [loc`Vulnerable: dodge bonuses lost`, -sys.defense.dodgeLost],
+            [armorLabel, sys.defense.armor],
+            [loc`Size`, sys.sizeModifier],
+            [miscLabel, misc.defense]
           ],
-          [miscLabel, misc.wounds]
-        ],
-        "wounds"
-      ),
-      actionDice: tip(
-        [
+          "defense"
+        ),
+        [loc`Total`, sys.defense.total, "plain total"]
+      ],
+      flatFootedDefense: flatFootedDefenseTip(sys, context.flatFootedDefense),
+      vitality: [
+        ...tip(
           [
-            game.i18n.localize("SPYCRAFT.Level"),
-            sys.actionDice.max -
-              (src["actionDice.count"] ?? []).reduce((n, s) => n + s.value, 0) -
-              (misc.actionDice ?? 0)
+            [game.i18n.localize("SPYCRAFT.VitalityDice"), sys.vitalityBreakdown?.dice ?? 0, "plain"],
+            [`CON × ${sys.level}`, conPart],
+            [loc`Minimum 1 per level`, sys.vitalityBreakdown?.minimumAdjustment],
+            [miscLabel, misc.vitality]
           ],
-          [miscLabel, misc.actionDice]
-        ],
-        "actionDice.count"
-      )
+          "vitality"
+        ),
+        [loc`Total`, sys.vitality.max, "plain total"]
+      ],
+      wounds: [
+        ...tip(
+          [
+            ["CON", sys.abilities.con.value, "plain"],
+            [
+              loc`Size`,
+              sys.wounds.max -
+                sys.abilities.con.value -
+                (misc.wounds ?? 0) -
+                (src.wounds ?? []).reduce((n, s) => n + s.value, 0)
+            ],
+            [miscLabel, misc.wounds]
+          ],
+          "wounds"
+        ),
+        [loc`Total`, sys.wounds.max, "plain total"]
+      ],
+      actionDice: [
+        ...tip(
+          [
+            [
+              game.i18n.localize("SPYCRAFT.Level"),
+              sys.actionDice.max -
+                (src["actionDice.count"] ?? []).reduce((n, s) => n + s.value, 0) -
+                (misc.actionDice ?? 0),
+              "plain"
+            ],
+            [miscLabel, misc.actionDice]
+          ],
+          "actionDice.count"
+        ),
+        [loc`Total`, sys.actionDice.max, "plain total"]
+      ]
     };
 
     // Abilities
@@ -2126,6 +2145,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.skillLevel = sys.level ? lvl : null;
     const entry = sys.progression[lvl - 1];
     context.skillLevelInfo = sys.skillPoints?.[lvl - 1];
+    const skillLevelClass = actor.items.find(
+      item => item.type === "class" && (item.system.identifier || item.name) === context.skillLevelInfo?.classId
+    );
+    context.skillPointsTip = skillPointsTip(context.skillLevelInfo, Number(skillLevelClass?.system?.skillPoints) || 0);
+    context.maxRanksTip = maxRanksTip(context.skillLevelInfo);
     context.canReviewSkillPurchasePolicy = game.user.isGM && sys.level > 0 && !sys.companionOf?.ownerUuid;
     context.skillPurchasePolicyLabel = loc`Review skill-cost history`;
     const costPolicy = context.skillLevelInfo?.skillPolicy;
@@ -2633,6 +2657,22 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       .sort(compareByName)
       .map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
     context.safeHouseSource = safeHouseSource(sys);
+    context.safeHouseMissionUse = uses.find(s => s.id === "safeHouseMission") ?? null;
+    context.safeHouseSceneUse = uses.find(s => s.id === "safeHouseScene") ?? null;
+    context.safeHouseSpent = !!(
+      context.safeHouseMissionUse?.counterReview ||
+      context.safeHouseSceneUse?.counterReview ||
+      context.safeHouseMissionUse?.remaining === 0 ||
+      context.safeHouseSceneUse?.remaining === 0
+    );
+    context.safeHouseSpentTooltip =
+      context.safeHouseMissionUse?.counterReview || context.safeHouseSceneUse?.counterReview
+        ? loc`Saved use history needs GC review.`
+        : context.safeHouseMissionUse?.remaining === 0
+          ? context.safeHouseMissionUse.spentTooltip
+          : context.safeHouseSceneUse?.remaining === 0
+            ? context.safeHouseSceneUse.spentTooltip
+            : "";
     context.safeHouses = safeHouseRows(sys, cfg);
     context.careerAgentReward = {
       active: sys.activeFeatNames?.includes("Career Agent"),
@@ -2640,8 +2680,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       review: getCareerAgentReview(this.actor)
     };
     context.wellFundedActive = sys.activeFeatNames?.includes("Well-Funded");
+    context.wellFundedUse = uses.find(s => s.id === "wellFunded") ?? null;
     context.wellFundedCash = wellFundedCashHistory(sys);
     context.toolShedSource = toolShedSource(sys);
+    context.toolShedUse = uses.find(s => s.id === "toolShed") ?? null;
+    context.personalStashUse = uses.find(s => s.id === "personalStash") ?? null;
     context.gear = byType("gear")
       .sort(compareByName)
       .map(g => ({
@@ -2660,6 +2703,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       key: k,
       label: cfg.gearPicks[k],
       canLose: (v.classGranted ?? 0) > 0 || (sys.gearPickLosses?.[k] ?? 0) > 0,
+      tip: gearPickTip(sys, k, cfg.gearPicks[k], v),
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);

@@ -42,11 +42,11 @@
   <label><input name="deafened" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.Deafened"}}</label>
   {{#if nightTraining}}<label><input name="targetCharacter" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.NightTraining"}}</label>{{/if}}
   {{sc2slot 70 80}}
-  {{#if mortar}}<label><input name="mortarSpaceConfirmed" type="checkbox" /> {{localize "SPYCRAFT.RollDialog.Ranged.MortarSpace"}}</label>{{/if}}
+  {{#if mortar}}<label><input name="mortarSpaceConfirmed" type="checkbox" data-sc2-required /> {{localize "SPYCRAFT.RollDialog.Ranged.MortarSpace"}}</label>{{/if}}
   {{sc2slot 80 90}}
   {{#if grenadeLauncher}}<label><input type="checkbox" name="indirectFire" /> {{localize "SPYCRAFT.RollDialog.Ranged.IndirectFire"}}</label>{{/if}}
   {{sc2slot 90 100}}
-  {{#if underbarrel}}<label><input type="checkbox" name="underbarrelMountConfirmed" /> {{localize "SPYCRAFT.RollDialog.Ranged.Underbarrel"}}</label>{{/if}}
+  {{#if underbarrel}}<label><input type="checkbox" name="underbarrelMountConfirmed"{{#if underbarrelRequired}} data-sc2-required{{/if}} /> {{localize "SPYCRAFT.RollDialog.Ranged.Underbarrel"}}</label>{{/if}}
   {{sc2slot 100 110}}
   {{#if tripod}}<label><input type="checkbox" name="usingIntegralTripod" /> {{localize "SPYCRAFT.RollDialog.Ranged.Tripod"}}</label>{{/if}}
   {{sc2slot 110 140}}

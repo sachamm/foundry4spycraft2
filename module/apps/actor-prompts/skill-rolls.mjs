@@ -68,7 +68,7 @@ registerActorPrompts({
           raw(
             study
               ? ""
-              : `<label><input name="specialCharacterConfirmed" type="checkbox" /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" /> ${loc`Target observed for at least one round`}</label>`
+              : `<label><input name="specialCharacterConfirmed" type="checkbox" data-sc2-required /> ${loc`The target is a special character`}</label><label><input name="observedRoundConfirmed" type="checkbox" data-sc2-required /> ${loc`Target observed for at least one round`}</label>`
           ),
           {
             check: "fullRoundConfirmed",
@@ -111,10 +111,11 @@ registerActorPrompts({
           { text: "target", label: loc`Target special character`, required: true },
           { number: "targetLevel", label: loc`GC-supplied target level`, min: 1, step: 1, required: true },
           { number: "hoursCompleted", label: loc`Hours completed`, min: 0, step: "any", required: true },
-          { check: "specialCharacterConfirmed", label: loc`The target is a special character` },
+          { check: "specialCharacterConfirmed", label: loc`The target is a special character`, required: true },
           {
             check: "onlyFreeActionsConfirmed",
-            label: loc`Only free actions taken during the search`
+            label: loc`Only free actions taken during the search`,
+            required: true
           }
         ]
       })
@@ -132,7 +133,8 @@ registerActorPrompts({
           { number: "modifier", label: loc`Smash situational modifier`, value: 0 },
           {
             check: "actionLegalConfirmed",
-            label: loc`Normal target/action requirements are satisfied; spend the free action`
+            label: loc`Normal target/action requirements are satisfied; spend the free action`,
+            required: true
           },
           {
             note: loc`Uses one session use and this round's allowance. Disarm, Feint and Tire are settled at the table; Smash rolls as usual, with its cap, error and any conditions.`

@@ -13,7 +13,7 @@ export async function declareFightDefensively(actor, options = {}) {
     input = await formDialog({
       title: loc`Fight Defensively`,
       intro: loc`Free action at the start of your Initiative Count: −4 to every attack and skill check and +2 dodge to Defense for 1 full round (p.357).`,
-      fields: [{ check: "confirmed", label: loc`Take free action and accept full-round penalty` }]
+      fields: [{ check: "confirmed", label: loc`Take free action and accept full-round penalty`, required: true }]
     });
     if (!input) return null;
   }
@@ -50,7 +50,7 @@ export async function declareIntenseStance(actor, options = {}) {
     input = await formDialog({
       title: loc`Intense Stance`,
       intro: loc`Make no attack checks for 1 full round; during the following full round your melee attacks gain +2 to the attack check and damage (p.180).`,
-      fields: [{ check: "confirmed", label: loc`No attack checks until next Initiative Count` }]
+      fields: [{ check: "confirmed", label: loc`No attack checks until next Initiative Count`, required: true }]
     });
     if (!input) return null;
   }

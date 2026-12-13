@@ -38,9 +38,14 @@ export async function rollGrappleBenefitDamage(source, index, options = {}) {
           {
             note: loc`One original damage roll is available for this earned benefit against ${opponent.name}. Deleted or interrupted dice are recovered by the GC; they are not rolled again.`
           },
-          raw(
-            `<label>${loc`Readied weapon`} <select name="weaponUuid"${benefit === "useWeapon" ? " required" : ""}><option value="">${benefit === "useWeapon" ? loc`Choose the opponent's weapon…` : loc`Standard unarmed damage`}</option>${weapons.map(i => `<option value="${esc(i.uuid)}">${esc(i.name)}</option>`).join("")}</select></label>`
-          ),
+          {
+            select: "weaponUuid",
+            label: loc`Readied weapon`,
+            blank: benefit === "useWeapon" ? loc`Choose the opponent's weapon…` : loc`Standard unarmed damage`,
+            required: benefit === "useWeapon",
+            ...(benefit === "useWeapon" && weapons.length === 1 ? { selected: weapons[0].uuid } : {}),
+            options: weapons.map(i => [i.uuid, i.name])
+          },
           raw(
             `<label>${loc`Damage type`} <select name="kind"><option value="">${loc`Its normal damage type`}</option><option value="lethal">${loc`Lethal`}</option><option value="subdual">${loc`Subdual`}</option></select></label>`
           ),

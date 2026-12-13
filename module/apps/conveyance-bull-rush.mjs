@@ -40,7 +40,8 @@ export function conveyanceBullRushContent(key) {
     },
     {
       check: "conveyanceBullRushFullActionConfirmed",
-      label: loc`This full action is available now on my Initiative Count`
+      label: loc`This full action is available now on my Initiative Count`,
+      required: "check=conveyance-bull-rush"
     },
     {
       note: loc`Use the conveyance's allowance, not your foot Speed. The GC supplies these facts and settles movement, the opposed result, pushes and damage.`

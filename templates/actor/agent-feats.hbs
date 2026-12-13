@@ -20,7 +20,7 @@
 {{> "systems/spycraft2/templates/actor/parts/use-counter.hbs"}}{{#if counterReview}} · <span class="bad">
 {{localize "SPYCRAFT.Template.ActorAgentFeats.SavedUseCountNeedsGCReview"}}
 </span>
-{{else}}{{#if roundAction}} <button {{#unless remaining}}disabled data-tooltip="{{localize 'SPYCRAFT.Uses.Spent' period=period}}"{{/unless}} type="button" class="sc2-action" data-action="useFeatFreeAction" data-resource="{{id}}">
+{{else}}{{#if roundAction}} <button {{#unless remaining}}disabled data-tooltip="{{#if spentTooltip}}{{spentTooltip}}{{else}}{{localize 'SPYCRAFT.Uses.Spent' period=period}}{{/if}}"{{/unless}} type="button" class="sc2-action" data-action="useFeatFreeAction" data-resource="{{id}}">
 {{localize "SPYCRAFT.Template.ActorAgentFeats.UseRoundAction"}}
 </button>
 {{/if}}{{/if}}

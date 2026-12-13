@@ -82,7 +82,7 @@
   <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.GearSection"}}</summary>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.GearStatus"}} <select name="gearStatus">
       <option value="unknown">{{localize "SPYCRAFT.RollDialog.Skill.GearUnknown"}}</option>
-      <option value="available">{{localize "SPYCRAFT.RollDialog.Skill.GearAvailable"}}</option>
+      <option value="available" selected>{{localize "SPYCRAFT.RollDialog.Skill.GearAvailable"}}</option>
       <option value="missing">{{localize "SPYCRAFT.RollDialog.Skill.GearMissing"}}</option>
     </select></label>
     <label><input type="checkbox" name="kitAtLocation" /> {{localize "SPYCRAFT.RollDialog.Skill.KitAtLocation"}}</label>
@@ -208,7 +208,7 @@
   </details>
   <details><summary>{{localize "SPYCRAFT.RollDialog.Skill.NestSection"}}</summary>
     <label><input type="checkbox" name="nest" /> {{localize "SPYCRAFT.RollDialog.Skill.Nest"}}</label>
-    <label><input type="checkbox" name="nestHalfCoverConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.NestCover"}}</label>
+    <label><input type="checkbox" name="nestHalfCoverConfirmed" data-sc2-required="nest=on" /> {{localize "SPYCRAFT.RollDialog.Skill.NestCover"}}</label>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.NestAbility"}} <select name="nestAbility">
       <option value="">{{localize "SPYCRAFT.RollDialog.Skill.NestDefault"}}</option>
       <option value="wis">WIS</option>
@@ -225,7 +225,7 @@
     <label><input type="checkbox" name="iKnowWhatDoing" /> {{localize "SPYCRAFT.RollDialog.Skill.IKnowWhatDoing"}}</label>
     <label>{{localize "SPYCRAFT.RollDialog.Skill.BonusDC"}} <input type="number" name="difficultyClass" data-sc2-required-when="iKnowWhatDoing=on" step="1" placeholder="{{localize "SPYCRAFT.RollDialog.Skill.BonusDCPlaceholder"}}" /></label>
     <label><input type="checkbox" name="tenSecondSolution" /> {{localize "SPYCRAFT.RollDialog.Skill.TenSecond"}}</label>
-    <label><input type="checkbox" name="standaloneCheckConfirmed" /> {{localize "SPYCRAFT.RollDialog.Skill.Standalone"}}</label>
+    <label><input type="checkbox" name="standaloneCheckConfirmed" data-sc2-required="tenSecondSolution=on" /> {{localize "SPYCRAFT.RollDialog.Skill.Standalone"}}</label>
     <label><input type="checkbox" name="littleDetails" /> {{localize "SPYCRAFT.RollDialog.Skill.LittleDetails"}}</label>
     <label><input type="checkbox" name="oneInAMillion" /> {{localize "SPYCRAFT.RollDialog.Skill.OneInAMillion"}}</label>
     <label><input type="checkbox" name="breakthrough" /> {{localize "SPYCRAFT.RollDialog.Skill.Breakthrough"}}</label>

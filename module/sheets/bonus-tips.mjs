@@ -11,12 +11,18 @@ import {
   attackBreakdown,
   baseAttackBreakdown,
   breakdownRows,
+  cqbRangeBreakdown,
+  flatFootedDefenseBreakdown,
   gearCheckBreakdown,
+  gearPickBreakdown,
   initiativeBreakdown,
   knowledgeBreakdown,
   requestBreakdown,
   saveBreakdown,
   skillBreakdown,
+  speedBreakdown,
+  thresholdBreakdown,
+  wealthBreakdown,
   weaponAttackBreakdown
 } from "../rules/bonus-breakdown.mjs";
 
@@ -89,17 +95,176 @@ export function npcSkillTip(resolved) {
   ];
 }
 
+/** The Speed tile on an agent's rail: base, modifiers, penalties, movement conditions, and the displayed Speed. */
+export function speedTip(system) {
+  const { base, parts, movement, total } = speedBreakdown(system);
+  const rows = [[loc`Base`, base, "plain"], ...parts.map(row => [row.label, row.value])];
+  if (movement?.kind === "immobile") {
+    if (movement.delta) rows.push([movement.label, movement.delta]);
+    else rows.push([movement.label, null, "plain"]);
+    rows.push([loc`Total`, 0, "plain total"]);
+  } else if (movement?.kind === "review") {
+    rows.push([movement.label, null, "plain"]);
+    rows.push([loc`Total`, "?", "plain total"]);
+  } else if (movement?.kind === "halved") {
+    if (movement.delta) rows.push([movement.label, movement.delta]);
+    else rows.push([movement.label, null, "plain"]);
+    rows.push([loc`Total`, total, "plain total"]);
+  } else {
+    rows.push([loc`Total`, total, "plain total"]);
+  }
+  return rows;
+}
+
+/** Flat-footed Defense breakdown on the agent rail. */
+export function flatFootedDefenseTip(system, flatFootedTotal) {
+  const { base, parts, note, total } = flatFootedDefenseBreakdown(system, flatFootedTotal);
+  return [
+    [loc`Flat-footed Defense`],
+    [loc`Defense`, base, "plain"],
+    ...parts.map(row => [row.label, row.value]),
+    ...(note ? [[note, null, "plain"]] : []),
+    [loc`Total`, total, "plain total"]
+  ];
+}
+
+/** CQB range breakdown on the agent reference card. */
+export function cqbRangeTip(system) {
+  const { base, baseLabel, parts, total } = cqbRangeBreakdown(system);
+  return [
+    [baseLabel, `${base} ft.`, "plain"],
+    ...parts.map(row => [row.label, row.value]),
+    [loc`Total`, `${total} ft.`, "plain total"]
+  ];
+}
+
+/** Stress or Subdual damage threshold breakdown (meaning first, then itemized sum). */
+export function thresholdTip(system, kind) {
+  const { base, baseLabel, parts, total } = thresholdBreakdown(system, kind);
+  const meaning =
+    kind === "stress"
+      ? loc`Stress above this total calls for a Will save.`
+      : loc`Subdual damage above this total calls for a Fortitude save.`;
+  return [
+    [meaning],
+    [baseLabel, base, "plain"],
+    ...parts.map(row => [row.label, row.value]),
+    [loc`Total`, total, "plain total"]
+  ];
+}
+
+/** Carrying capacity thresholds derived from Strength and Size. */
+export function carryTip(system) {
+  const str = Number(system.abilities?.str?.value) || 0;
+  const carry = system.carry ?? {};
+  const size = system.size && system.size !== "Medium" ? system.size : "";
+  return [
+    [loc`STR`, str, "plain"],
+    ...(size ? [[loc`Size`, size, "plain"]] : []),
+    [loc`Light / Medium`, `${carry.light ?? 0} / ${carry.medium ?? 0} lbs`, "plain"],
+    [loc`Heavy / Extreme`, `${carry.heavy ?? 0} / ${carry.extreme ?? 0} lbs`, "plain"]
+  ];
+}
+
+/** Carried weight and active encumbrance load penalties. */
+export function encumbranceTip(system) {
+  const enc = system.encumbrance ?? {};
+  const carry = system.carry ?? {};
+  const rows = [
+    [loc`Carried weight`, `${enc.weight ?? 0} lbs`, "plain"],
+    [loc`Light / Medium`, `${carry.light ?? 0} / ${carry.medium ?? 0} lbs`, "plain"],
+    [loc`Heavy / Extreme`, `${carry.heavy ?? 0} / ${carry.extreme ?? 0} lbs`, "plain"]
+  ];
+  if (enc.defense) rows.push([loc`Defense`, enc.defense]);
+  if (enc.check) rows.push([loc`Check penalty`, enc.check]);
+  if (enc.speed) rows.push([loc`Speed`, enc.speed]);
+  if (enc.immobile) rows.push([loc`Overloaded: immobile`, null, "plain"]);
+  rows.push([loc`Load`, enc.load ?? loc`Light`, "plain total"]);
+  return rows;
+}
+
+/** Mission gear pick slot breakdown. */
+export function gearPickTip(system, key, label, pick) {
+  const { base, baseLabel, parts, available, spent, remaining } = gearPickBreakdown(system, key, pick);
+  return [
+    [label],
+    [baseLabel, base, "plain"],
+    ...parts.map(row => [row.label, row.value]),
+    [loc`Available`, available, "plain total"],
+    [loc`Spent ${spent} · Remaining ${remaining}`, null, "plain"]
+  ];
+}
+
+/** Wealth point pool breakdown. */
+export function wealthTip(system) {
+  const { base, parts, total, allocated, remaining } = wealthBreakdown(system);
+  return [
+    [loc`Base`, base, "plain"],
+    ...parts.map(row => [row.label, row.value]),
+    [loc`Total`, total, "plain total"],
+    [loc`Allocated ${allocated} · Remaining ${remaining}`, null, "plain"]
+  ];
+}
+
+/** Skill points breakdown for the selected level on the Skills tab. */
+export function skillPointsTip(info, classBasePoints = 0) {
+  if (!info) return [];
+  const level = Number(info.level) || 1;
+  const intMod = Number(info.intelligenceModifier) || 0;
+  const grant = Number(info.classGrantPoints) || 0;
+  const available = Number(info.available) || 0;
+  const spent = Number(info.spent) || 0;
+  const remaining = Number.isFinite(Number(info.remaining)) ? Number(info.remaining) : available - spent;
+  const perLevel = Math.max(1, classBasePoints + intMod);
+  const minimumAdjustment = perLevel - (classBasePoints + intMod);
+  const baseTotal = level === 1 ? perLevel * 4 : perLevel;
+  const other = available - baseTotal - grant;
+  const rows = [
+    [info.className || loc`Class`, classBasePoints, "plain"],
+    ["INT", intMod]
+  ];
+  if (minimumAdjustment) rows.push([loc`Minimum 1 per level`, minimumAdjustment]);
+  if (level === 1) rows.push([loc`Level 1 multiplier`, "×4", "plain"]);
+  if (grant) rows.push([info.classGrantName || loc`Class feature`, grant]);
+  if (other) rows.push([loc`Other modifiers`, other]);
+  rows.push([loc`Available`, available, "plain total"]);
+  rows.push([loc`Spent ${spent} · Remaining ${remaining}`, null, "plain"]);
+  return rows;
+}
+
+/** Maximum skill ranks breakdown for the selected level. */
+export function maxRanksTip(info) {
+  if (!info) return [];
+  const level = Number(info.level) || 0;
+  const maxRanks = Number(info.maxRanks) || 0;
+  const other = maxRanks - level - 3;
+  const rows = [
+    [loc`Career Level`, level, "plain"],
+    [loc`Base`, 3]
+  ];
+  if (other) rows.push([loc`Other modifiers`, other]);
+  rows.push([loc`Max ranks`, maxRanks, "plain total"]);
+  return rows;
+}
+
 /** Every fixed roll bonus on an agent's sheet, keyed as the templates read them. */
 export function agentBonusTips(system) {
   return {
     initiative: bonusTip(initiativeBreakdown(system), system.initiative?.total),
+    speed: speedTip(system),
     knowledge: bonusTip(knowledgeBreakdown(system), system.knowledge),
     request: bonusTip(requestBreakdown(system), system.requestCheck),
     gearCheck: bonusTip(gearCheckBreakdown(system), system.gearCheck),
     bab: bonusTip(baseAttackBreakdown(system), system.bab),
     attackUnarmed: bonusTip(attackBreakdown(system, "unarmed"), system.attack?.unarmed),
     attackMelee: bonusTip(attackBreakdown(system, "melee"), system.attack?.melee),
-    attackRanged: bonusTip(attackBreakdown(system, "ranged"), system.attack?.ranged)
+    attackRanged: bonusTip(attackBreakdown(system, "ranged"), system.attack?.ranged),
+    cqbRange: cqbRangeTip(system),
+    stressThreshold: thresholdTip(system, "stress"),
+    subdualThreshold: thresholdTip(system, "subdual"),
+    carry: carryTip(system),
+    encumbrance: encumbranceTip(system),
+    wealth: wealthTip(system)
   };
 }
 

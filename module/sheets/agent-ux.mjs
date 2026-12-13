@@ -621,7 +621,9 @@ export function enhanceAgentSheet(element, context, state) {
   const next = element.querySelector(".sc2-next-setup button");
   if (next)
     (globalThis.requestAnimationFrame ?? (run => run()))(() => {
-      if (next.isConnected && next.scrollHeight > next.clientHeight) next.dataset.tooltip = next.textContent.trim();
+      const clamped = next.querySelector(".sc2-next-setup-text") ?? next;
+      if (next.isConnected && clamped.scrollHeight > clamped.clientHeight)
+        next.dataset.tooltip = next.textContent.trim();
     });
   state._open ??= {};
   state._forced ??= {};
