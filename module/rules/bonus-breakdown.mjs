@@ -9,8 +9,10 @@
  */
 import { loc } from "../i18n.mjs";
 import { derivedMovementReasons } from "./derived-movement.mjs";
+import { hasQuality, ruggedBonus } from "./vehicle-play-rules.mjs";
 
-const num = value => (Number.isFinite(Number(value)) ? Number(value) : 0);
+const finite = value => (value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null);
+const num = value => finite(value) ?? 0;
 const sum = rows => rows.reduce((total, row) => total + row.value, 0);
 
 /**
@@ -122,16 +124,18 @@ export function speedBreakdown(system) {
   ]);
   const rawOrdinary = base + sum(parts);
   const armorSpeed = num(system.armor?.speed);
-  const computedOrdinary = Number.isFinite(Number(system.fleetSpeed?.baseSpeed))
-    ? Math.max(
-        0,
-        Number(system.fleetSpeed.baseSpeed) +
-          num(system.cheapShotSpeedPenalty) +
-          Math.min(0, armorSpeed) +
-          num(system.encumbrance?.speed) +
-          num(system.misc?.speed)
-      )
-    : Math.max(0, rawOrdinary);
+  const fleetBase = finite(system.fleetSpeed?.baseSpeed);
+  const computedOrdinary =
+    fleetBase !== null
+      ? Math.max(
+          0,
+          fleetBase +
+            num(system.cheapShotSpeedPenalty) +
+            Math.min(0, armorSpeed) +
+            num(system.encumbrance?.speed) +
+            num(system.misc?.speed)
+        )
+      : Math.max(0, rawOrdinary);
   const ordinary = computedOrdinary;
   if (rawOrdinary < 0 && ordinary === 0) parts.push({ label: loc`Minimum 0`, value: -rawOrdinary });
   else if (ordinary !== rawOrdinary) parts.push({ label: loc`Other modifiers`, value: ordinary - rawOrdinary });
@@ -158,7 +162,7 @@ export function speedBreakdown(system) {
     };
   }
   if (halvingReasons.length === 1) {
-    const total = Number.isFinite(Number(system.speed)) ? Number(system.speed) : Math.floor(ordinary * 0.5);
+    const total = finite(system.speed) ?? Math.floor(ordinary * 0.5);
     const reasonText = speedReasonLabel(halvingReasons[0]);
     return {
       base,
@@ -167,7 +171,7 @@ export function speedBreakdown(system) {
       total
     };
   }
-  const total = Number.isFinite(Number(system.speed)) ? Number(system.speed) : ordinary;
+  const total = finite(system.speed) ?? ordinary;
   if (total !== ordinary) parts.push({ label: loc`Other modifiers`, value: total - ordinary });
   return { base, parts, movement: null, total };
 }
@@ -310,7 +314,7 @@ export function knowledgeCheckBreakdown(system, plan, modifier = 0) {
  */
 export function abilityBreakdown(system, key) {
   const ability = system.abilities?.[key] ?? {};
-  const known = Number.isFinite(Number(ability.base));
+  const known = finite(ability.base) !== null;
   return {
     score: known
       ? breakdownRows(
@@ -395,7 +399,7 @@ export function flatFootedDefenseBreakdown(system, flatFootedTotal) {
   const defense = system.defense ?? {};
   const total = num(defense.total);
   const grade = num(system.uncannyDodge?.grade);
-  const target = Number.isFinite(Number(flatFootedTotal)) ? Number(flatFootedTotal) : total;
+  const target = finite(flatFootedTotal) ?? total;
   if (grade >= 5) {
     return {
       base: total,
@@ -425,7 +429,7 @@ export function flatFootedDefenseBreakdown(system, flatFootedTotal) {
 export function gearPickBreakdown(system, key, pick = {}) {
   const available = num(pick.available);
   const spent = num(pick.spent);
-  const remaining = Number.isFinite(Number(pick.remaining)) ? Number(pick.remaining) : available - spent;
+  const remaining = finite(pick.remaining) ?? available - spent;
   if (key === "CHA") {
     const chaMod = Math.max(0, num(system.abilities?.cha?.mod));
     const parts = breakdownRows([], available - chaMod);
@@ -453,7 +457,7 @@ export function wealthBreakdown(system) {
   const wealth = system.wealth ?? {};
   const total = num(wealth.total);
   const allocated = num(wealth.allocated);
-  const remaining = Number.isFinite(Number(wealth.remaining)) ? Number(wealth.remaining) : total - allocated;
+  const remaining = finite(wealth.remaining) ?? total - allocated;
   const cha = Math.max(0, num(system.abilities?.cha?.mod));
   const campaign = num(system.campaignEffects?.startingWealth);
   const miscWealth = num(system.misc?.wealth);
@@ -470,4 +474,81 @@ export function wealthBreakdown(system) {
     total - base
   );
   return { base, parts, total, allocated, remaining };
+}
+
+/** NPC Defense breakdown (base 10, graded/manual bonus, DEX, Size, action-die boost, vulnerable dodge loss, armor/extras). */
+export function npcDefenseBreakdown(system) {
+  const defense = system.defense ?? {};
+  const total = num(defense.total);
+  const graded = system.npcProfile?.enabled === true;
+  const dex = finite(defense.dexterity) ?? num(system.abilities?.dex?.mod);
+  const parts = breakdownRows(
+    [
+      { label: graded ? loc`Graded Defense` : loc`Defense bonus`, value: defense.bonus, keep: true },
+      { label: "DEX", value: dex, keep: true },
+      { label: loc`Size`, value: system.sizeModifier },
+      { label: loc`Action die boost`, value: system.actionDieDefense?.bonus },
+      { label: loc`Vulnerable: dodge bonuses lost`, value: -num(defense.dodgeLost) },
+      { label: loc`Misc`, value: system.defenseExtras?.misc },
+      { label: loc`Dodge`, value: system.defenseExtras?.dodge }
+    ],
+    total - 10
+  );
+  return { base: 10, parts, total };
+}
+
+/** NPC Initiative breakdown (graded/manual bonus, DEX, Shaken, Drunk, Undermined). */
+export function npcInitiativeBreakdown(system) {
+  const init = system.initiative ?? {};
+  const total = num(init.total);
+  const graded = system.npcProfile?.enabled === true;
+  return breakdownRows(
+    [
+      { label: graded ? loc`Graded Initiative` : loc`Initiative bonus`, value: init.bonus, keep: true },
+      attribute(system, "dex"),
+      { label: loc`Shaken`, value: system.shakenRules?.initiativePenalty },
+      { label: loc`Drunk`, value: system.conditionContext?.drunk === true ? -2 : 0 },
+      { label: loc`Undermined`, value: -num(system.underminedState?.penalty) }
+    ],
+    total
+  );
+}
+
+/** Standard NPC Damage Save bonus breakdown. */
+export function npcDamageSaveBreakdown(system, state = {}) {
+  const total = num(state.bonus);
+  const graded = system.npcProfile?.enabled === true;
+  const base = finite(system.damageSave) ?? 0;
+  return breakdownRows(
+    [
+      { label: graded ? loc`Health grade` : loc`Damage save`, value: base, keep: true },
+      { label: loc`Adjustment`, value: system.damageSaveAdjust },
+      { label: loc`Health feats/effects`, value: system.featEffects?.damageSaveHealth?.applied }
+    ],
+    total
+  );
+}
+
+/** Vehicle Damage Save breakdown (base/upgraded/mount save, Rugged quality, crew Chase feats). */
+export function vehicleDamageSaveBreakdown(system) {
+  const total = finite(system.damageSaveNow);
+  if (total === null) return null;
+  const base =
+    finite(system.damageSaveBase) ?? finite(system.upgraded?.damageSave) ?? finite(system.damageSave) ?? total;
+  const crew = num(system.crewSave?.bonus);
+  const qualities = system.qualitiesNow ?? system.qualities;
+  const rugged = hasQuality(qualities, "RGD")
+    ? system.size || system.sizeLabel
+      ? ruggedBonus(system.size || system.sizeLabel)
+      : Math.max(0, total - base - crew)
+    : 0;
+  const parts = breakdownRows(
+    [
+      { label: loc`Rugged`, value: rugged },
+      { label: loc`Crew Chase feats`, value: crew }
+    ],
+    total - base,
+    loc`Other`
+  );
+  return { base, parts, total };
 }

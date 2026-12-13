@@ -25,7 +25,7 @@
     <div class="npc-controls">
       <label>{{localize "SPYCRAFT.Template.ActorNpcBuilder.NPCTier"}} <select name="system.npcProfile.tier" data-dtype="Number">{{selectOptions npc.tierOptions selected=npc.profile.tier}}</select></label>
       <label><input type="checkbox" name="system.npcProfile.group" {{checked npc.profile.group}} /> {{localize "SPYCRAFT.Template.ActorNpcBuilder.NPCGroup"}}</label>
-      <strong>{{localize "SPYCRAFT.Template.ActorNpcBuilder.EffectiveTL"}} {{npc.result.effectiveLevel}}</strong>
+      <strong {{sc2tip tips.effectiveThreatLevel focus=true}}>{{localize "SPYCRAFT.Template.ActorNpcBuilder.EffectiveTL"}} {{npc.result.effectiveLevel}}</strong>
     </div>
     <div class="npc-grade-grid">{{#each npc.grades}}<label>{{label}}{{#if gives}} <span class="npc-grade-gives">{{gives}}</span>{{/if}}<select name="system.npcProfile.grades.{{key}}" data-dtype="Number">{{selectOptions options selected=value}}</select></label>{{/each}}</div>
   </fieldset>
@@ -36,7 +36,7 @@
     {{#each npc.skills}}<div class="npc-row">
       <select aria-label="{{localize 'SPYCRAFT.Template.ActorNpcBuilder.ListedSkill'}}" name="npcSkill.{{index}}.key">{{selectOptions ../npc.skillOptions selected=key}}</select>
       <select aria-label="{{localize 'SPYCRAFT.Template.ActorNpcBuilder.SkillGrade'}}" name="npcSkill.{{index}}.grade" data-dtype="Number">{{selectOptions ../npc.gradeOptions selected=grade}}</select>
-      <span>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Bonus"}} <b data-tooltip="{{localize 'SPYCRAFT.Action.StandardValue' value=(sc2signed resolved.normalBonus) state=resolved.skillCondition.state}}">{{sc2signed resolved.bonus}}</b> · {{localize "SPYCRAFT.Template.ActorNpcBuilder.Cap"}} {{resolved.cap}} · {{grade}} {{localize "SPYCRAFT.Template.ActorNpcBuilder.XP"}}</span>
+      <span>{{localize "SPYCRAFT.Template.ActorNpcBuilder.Bonus"}} <b tabindex="0" data-tooltip="{{localize 'SPYCRAFT.Action.StandardValue' value=(sc2signed resolved.normalBonus) state=resolved.skillCondition.state}}">{{sc2signed resolved.bonus}}</b> · {{localize "SPYCRAFT.Template.ActorNpcBuilder.Cap"}} {{resolved.cap}} · {{grade}} {{localize "SPYCRAFT.Template.ActorNpcBuilder.XP"}}</span>
       <button type="button" data-action="npcRemoveRow" data-list="skills" data-index="{{index}}" aria-label="{{localize 'SPYCRAFT.Template.ActorNpcBuilder.RemoveListedSkill'}}">{{localize "SPYCRAFT.Template.ActorNpcBuilder.Remove"}}</button>
     </div>{{/each}}
     <div class="npc-section-title"><h3>{{localize "SPYCRAFT.Template.ActorNpcBuilder.EquipmentAllowances"}}</h3></div>
