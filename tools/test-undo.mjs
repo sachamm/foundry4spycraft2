@@ -525,3 +525,13 @@ test("a record written in the new scene is found on a sidebar actor or a token's
     Object.assign(game, keep);
   }
 });
+
+test("an Undo note never restores or clears the approval log", () => {
+  const item = { uuid: "Item.a", name: "Camera", system: { possessionApproved: false }, flags: { spycraft2: {} } };
+  const before = snapshot(item);
+  item.system = { possessionApproved: true };
+  item.flags = { spycraft2: { approvalAudit: { possessionApproved: { userId: "p", approved: true, at: 1 } } } };
+  const entry = undoEntry(item, before, snapshot(item));
+  const update = restoreUpdate(entry);
+  assert.deepEqual(update, { "system.possessionApproved": false });
+});
