@@ -31,6 +31,7 @@ import { installFallingTimeHooks } from "./module/apps/falling-time.mjs";
 import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/apps/shaken-initiative.mjs";
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
+import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
 import { registerMapSettings } from "./module/apps/map.mjs";
@@ -468,6 +469,11 @@ Hooks.once("ready", () => refreshCombatActorData());
 // (module/migrations/index.mjs) first, then add the sample scenes, folders, tables and soundtrack, so nothing is
 // imported into data that is still being migrated. "spycraft2.ready" then tells the reconcilers to catch up.
 Hooks.once("ready", async () => {
+  try {
+    if (game.users?.activeGM?.isSelf) await pinOwnerApprovalsDefault();
+  } catch (error) {
+    console.error(loc`Field Agent's Handbook | Could not record the owner approvals default`, error);
+  }
   try {
     await runWorldMigrations();
   } catch (error) {
