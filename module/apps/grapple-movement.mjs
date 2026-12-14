@@ -126,15 +126,12 @@ function diagonalRule(scene) {
 }
 
 /**
- * Resolve one participant's token on a scene: recorded token UUID first, then card speaker token, then a unique or
- * single controlled token for that actor. Refuses ambiguous multi-token linked actors.
+ * A recorded token must still belong to its participant. Only cards without a token UUID may use the speaker,
+ * a unique token or the single controlled copy.
  */
 function resolveToken(scene, actorUuid, tokenUuid = "", message = null) {
   if (!actorUuid) return null;
-  if (tokenUuid) {
-    const exact = scene.tokens.find(t => t.uuid === tokenUuid && t.actor?.uuid === actorUuid);
-    if (exact) return exact;
-  }
+  if (tokenUuid) return scene.tokens.find(t => t.uuid === tokenUuid && t.actor?.uuid === actorUuid) ?? null;
   const speakerToken = message?.speaker?.token;
   if (speakerToken && message?.speaker?.actor && actorUuid.endsWith(`.${message.speaker.actor}`)) {
     const bySpeaker = scene.tokens.find(t => t.id === speakerToken && t.actor?.uuid === actorUuid);
