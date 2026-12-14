@@ -360,7 +360,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     cascadeCase(
       "cascades/combat-turn-advance",
       b({
-        computeAgent: [100, 200],
+        computeAgent: [15, 35],
         prepareData: [4, 8],
         actorReset: [4, 8],
         sheetRender: [2, 4],
@@ -378,7 +378,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     cascadeCase(
       "cascades/document-mutations",
       b({
-        computeAgent: [40, 120],
+        computeAgent: [15, 35],
         prepareData: [4, 12],
         actorReset: [1, 4],
         sheetRender: [1, 3],
@@ -407,7 +407,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     cascadeCase(
       "cascades/transactions-lock-items",
       b({
-        computeAgent: [100, 250],
+        computeAgent: [18, 40],
         embeddedLockCreates: [1, 1],
         embeddedLockDeletes: [1, 1],
         actorUpdate: [1, 2],
@@ -447,7 +447,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     cascadeCase(
       "cascades/setting-usage-periods",
       b({
-        computeAgent: [100, 200],
+        computeAgent: [15, 35],
         actorReset: [20, 24],
         prepareData: [20, 24],
         sheetRender: [2, 4],
@@ -465,7 +465,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     cascadeCase(
       "cascades/setting-gc-state-reset",
       b({
-        computeAgent: [300, 500],
+        computeAgent: [55, 85],
         actorReset: [60, 72],
         prepareData: [60, 72],
         sheetRender: [6, 12],

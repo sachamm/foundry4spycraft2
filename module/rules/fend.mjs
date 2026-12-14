@@ -4,12 +4,7 @@ import { restraintActionBlock } from "./restraints.mjs";
 import { stanceMovementState, stanceMovementReviewPlan } from "./stance-movement.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
-export const stableFend = v =>
-  JSON.stringify(v, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  );
+export { stable as stableFend } from "./equal.mjs";
 export function validFendTiming(p) {
   return (
     p?.version === 1 &&

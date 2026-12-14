@@ -1,4 +1,5 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
+import { refreshForfeitedRound } from "./health.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 export const MANEUVER_SKILLS = ["acrobatics", "athletics", "drive", "survival", "tactics"];
@@ -37,13 +38,7 @@ export function oneHandManeuverPlan(
     (!validOwnCountClock(maneuverCombat) || maneuverCombat.turn !== maneuverCombat.ownTurnIndex)
   )
     return reject(loc`Take this free Maneuver during this character’s Initiative Count in a started combat.`);
-  if (
-    maneuverCombat &&
-    system.refreshAction?.state === "waiting" &&
-    system.refreshAction.combatId === maneuverCombat.id &&
-    system.refreshAction.startRound === maneuverCombat.round
-  )
-    return reject(loc`Refresh forfeited this round’s chance to act.`);
+  if (refreshForfeitedRound(system, maneuverCombat)) return reject(loc`Refresh forfeited this round’s chance to act.`);
   if (tenSecondSolution || !["auto", "oneHandManeuver"].includes(timingReduction))
     return reject(
       loc`Choose the free Maneuver as the single time reduction; it cannot be combined with another selected timing option.`

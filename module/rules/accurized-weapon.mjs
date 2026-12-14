@@ -1,5 +1,5 @@
 import { accurizedAttackPlan } from "./accurized.mjs";
-import { weaponSourceIdentity, ownedWeaponTraining } from "./weapon-training.mjs";
+import { weaponSourceIdentity, ownedWeaponTraining, weaponProofValidator } from "./weapon-training.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
@@ -30,11 +30,5 @@ export function validateAccurizedWeaponProof(actor, proof, context = {}) {
 rollPipeline.register({
   id: "accurizedWeapon",
   order: 1270,
-  validate: ({ actor, options, checkKind }) =>
-    validateAccurizedWeaponProof(actor, options.attackContext?.accurized, {
-      checkKind,
-      weaponProficiency: options.weaponProficiency,
-      weaponUuid: options.weaponUuid,
-      attackContext: options.attackContext
-    })
+  validate: weaponProofValidator("accurized", validateAccurizedWeaponProof)
 });

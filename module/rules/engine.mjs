@@ -161,35 +161,53 @@ class Bonuses {
     this.map = new Map();
     this.sources = new Map();
     this.entries = new Map();
+    this._state = new Map();
   }
   add(target, value, source, type = "") {
     if (!target || !value) return;
-    if (!this.entries.has(target)) this.entries.set(target, []);
-    const entries = this.entries.get(target);
-    entries.push({ source, value, type });
-    const active = [],
-      groups = new Map();
-    for (const entry of entries) {
-      if (!entry.type || entry.type === "unnamed" || entry.type === "dodge") active.push(entry);
-      else {
-        if (!groups.has(entry.type)) groups.set(entry.type, []);
-        groups.get(entry.type).push(entry);
+    let st = this._state.get(target);
+    if (!st) {
+      st = { entries: [], unnamedTotal: 0, unnamedSources: [], typed: null };
+      this._state.set(target, st);
+      this.entries.set(target, st.entries);
+    }
+    const entry = { source, value, type };
+    st.entries.push(entry);
+    if (!type || type === "unnamed" || type === "dodge") {
+      st.unnamedTotal += value;
+      if (source) st.unnamedSources.push({ source, value });
+      if (!st.typed) {
+        this.map.set(target, st.unnamedTotal);
+        this.sources.set(target, st.unnamedSources);
+        return;
+      }
+    } else {
+      if (!st.typed) st.typed = new Map();
+      let slot = st.typed.get(type);
+      if (!slot) {
+        slot = { pos: null, neg: null };
+        st.typed.set(type, slot);
+      }
+      if (value > 0) {
+        if (!slot.pos || value > slot.pos.value) slot.pos = entry;
+      } else if (value < 0) {
+        if (!slot.neg || value < slot.neg.value) slot.neg = entry;
       }
     }
-    for (const group of groups.values()) {
-      const positive = group.filter(e => e.value > 0).sort((a, b) => b.value - a.value)[0];
-      const negative = group.filter(e => e.value < 0).sort((a, b) => a.value - b.value)[0];
-      if (positive) active.push(positive);
-      if (negative) active.push(negative);
+    let total = st.unnamedTotal;
+    const activeSources = st.unnamedSources.slice();
+    for (const slot of st.typed.values()) {
+      if (slot.pos) {
+        total += slot.pos.value;
+        if (slot.pos.source) activeSources.push({ source: slot.pos.source, value: slot.pos.value });
+      }
+      if (slot.neg) {
+        total += slot.neg.value;
+        if (slot.neg.source) activeSources.push({ source: slot.neg.source, value: slot.neg.value });
+      }
     }
-    this.map.set(
-      target,
-      active.reduce((total, entry) => total + entry.value, 0)
-    );
-    this.sources.set(
-      target,
-      active.filter(e => e.source).map(({ source, value }) => ({ source, value }))
-    );
+    this.map.set(target, total);
+    this.sources.set(target, activeSources);
   }
   get(target) {
     return this.map.get(target) ?? 0;
@@ -203,6 +221,48 @@ class Bonuses {
 }
 
 const LEVEL_ZERO_VITALITY = 6;
+const interestTableCache = new WeakMap();
+function interestTablesFor(interests) {
+  let cached = interestTableCache.get(interests);
+  if (!cached) {
+    cached = {
+      base: interests.map(r => [r[0], r[1]]),
+      talent: interests.map(r => [r[0], r[2]]),
+      spec: interests.map(r => [r[0], r[3]])
+    };
+    interestTableCache.set(interests, cached);
+  }
+  return cached;
+}
+
+function indexBonusesByTarget(sourceList) {
+  const byTarget = new Map();
+  for (const source of sourceList) {
+    for (const b of source.bonuses) {
+      if (!b.target) continue;
+      let list = byTarget.get(b.target);
+      if (!list) {
+        list = [];
+        byTarget.set(b.target, list);
+      }
+      list.push({ source, b });
+    }
+  }
+  return byTarget;
+}
+
+function cloneBaseSystem(sys, baseClone) {
+  const cloned = sys.toObject ? sys.toObject() : structuredClone(baseClone ?? sys);
+  return Object.assign(cloned, {
+    usagePeriods: sys.usagePeriods,
+    actorUuid: sys.actorUuid,
+    sessionDiceReset: sys.sessionDiceReset,
+    crossroadsSessionReviews: sys.crossroadsSessionReviews,
+    worldTime: sys.worldTime,
+    mentalLeapCombats: sys.mentalLeapCombats,
+    conditionContext: sys.conditionContext
+  });
+}
 
 /**
  * @param {object} sys     agent system data (mutated)
@@ -215,7 +275,16 @@ export function computeAgent(sys, givenItems, cfg, options = {}) {
   if (options.drained?.levels && !options.drainedProjection)
     return computeDrainedAgent(sys, givenItems, cfg, options, computeAgent);
   if (!options.drainedProjection) delete sys.drainedState;
-  const state = { sys, givenItems, cfg, options };
+  let baseClone = options._baseClone;
+  if (
+    !baseClone &&
+    !sys.toObject &&
+    !options._skipSubSystems &&
+    givenItems.some(i => i.type === "feat" && (i.system?.featKind === "temporary" || i.system?.featKind === "virtual"))
+  ) {
+    baseClone = structuredClone(sys);
+  }
+  const state = { sys, givenItems, cfg, options: baseClone ? { ...options, _baseClone: baseClone } : options };
   startPass(state);
   deriveCareerLevels(state);
   collectBonusSources(state);
@@ -999,68 +1068,94 @@ function deriveAttributes(state) {
    * class/feat bonuses were applied to all earlier skill purchases.
    * Legacy feats with no acquisition level are assumed to date from level 1.
    */
+  const historicalByTarget = indexBonusesByTarget(historicalSources);
+  const activeByTarget = indexBonusesByTarget(sources);
+  const maxRanksSkillTargets = new Map();
+  const classSkillTargets = new Map();
+  for (const target of new Set([...historicalByTarget.keys(), ...activeByTarget.keys()])) {
+    if (target.startsWith("skills.")) {
+      if (target.endsWith(".maxRanks")) maxRanksSkillTargets.set(target.slice(7, -9), target);
+      else if (target.endsWith(".classSkill")) classSkillTargets.set(target.slice(7, -11), target);
+    }
+  }
+  const interestTables = interestTablesFor(T.interests);
+  const baseKeys = Object.keys(base);
   const stageCache = new Map();
   const stageAt = career => {
     if (stageCache.has(career)) return stageCache.get(career);
     const counts = {};
-    for (const entry of progression.slice(0, career)) {
-      if (classById.has(entry.classId)) counts[entry.classId] = (counts[entry.classId] ?? 0) + 1;
+    for (let i = 0; i < career && i < progression.length; i++) {
+      const cid = progression[i].classId;
+      if (classById.has(cid)) counts[cid] = (counts[cid] ?? 0) + 1;
     }
     const historicalClasses = {};
-    const historicalBase = Object.fromEntries(Object.keys(base).map(k => [k, 0]));
+    const historicalBase = {};
+    for (const k of baseKeys) historicalBase[k] = 0;
     for (const [cid, count] of Object.entries(counts)) {
       const ci = classById.get(cid);
       const row = ci.system.table.find(r => r.level === count) ?? ci.system.table.at(-1) ?? {};
       historicalClasses[cid] = { levels: count, ...row };
-      for (const k of Object.keys(historicalBase)) historicalBase[k] += row[k] ?? 0;
+      for (const k of baseKeys) historicalBase[k] += row[k] ?? 0;
     }
     const historicalTb = {
       t1: stepLookup(T.talentBonus.t1, career),
       t2: stepLookup(T.talentBonus.t2, career),
       t3: stepLookup(T.talentBonus.t3, career),
-      interestBase: campaignInterestCount(
-        career,
-        stepLookup(
-          T.interests.map(r => [r[0], r[1]]),
-          career
-        ),
-        sys.campaignEffects
-      ),
-      interestTalent: stepLookup(
-        T.interests.map(r => [r[0], r[2]]),
-        career
-      ),
-      interestSpec: stepLookup(
-        T.interests.map(r => [r[0], r[3]]),
-        career
-      )
+      interestBase: campaignInterestCount(career, stepLookup(interestTables.base, career), sys.campaignEffects),
+      interestTalent: stepLookup(interestTables.talent, career),
+      interestSpec: stepLookup(interestTables.spec, career)
     };
     const snapshot = { level: career, tb: historicalTb, classes: historicalClasses, base: historicalBase };
-    const bonusAt = (target, extra = {}, activeOnly = false) => {
+    const bonusCache = new Map();
+    const bonusAt = (target, extra = null, activeOnly = false) => {
+      const list = (activeOnly ? activeByTarget : historicalByTarget).get(target);
+      if (!list) return 0;
       let value = 0;
-      for (const source of activeOnly ? sources : historicalSources) {
+      const isMaxRanks = target.endsWith(".maxRanks");
+      for (let i = 0; i < list.length; i++) {
+        const { source, b } = list[i];
         const taken = source.classId
           ? (counts[source.classId] ?? 0) >= source.requiredClassLevel
           : (source.acquiredAtLevel ?? 1) <= career;
         if (!taken) continue;
-        for (const b of source.bonuses) {
-          if (b.target !== target || (b.level ?? 0) > (source.classId ? (counts[source.classId] ?? 0) : career))
-            continue;
-          const amount = evaluate(b.value, { ...snapshot, ...extra, rank: source.rank });
-          value = target.endsWith(".maxRanks") ? Math.max(value, amount) : value + amount;
-        }
+        if ((b.level ?? 0) > (source.classId ? (counts[source.classId] ?? 0) : career)) continue;
+        const amount =
+          typeof b.value === "number"
+            ? b.value
+            : evaluate(
+                b.value,
+                extra ? { ...snapshot, ...extra, rank: source.rank } : { ...snapshot, rank: source.rank }
+              );
+        value = isMaxRanks ? Math.max(value, amount) : value + amount;
       }
       return value;
     };
-    const abilities = Object.fromEntries(
-      ABILITIES.map(k => {
-        const a = sys.abilities[k];
-        const inc = sys.abilityIncreaseLevels.filter(x => x <= career && increaseAt(x) === k).length;
-        const value = a.base + inc + (a.misc ?? 0) + (sys.aging.modifiers[k] ?? 0) + bonusAt(`abilities.${k}`);
-        return [k, { value, mod: mod(value) }];
-      })
-    );
-    const stage = { abilities, classLevels: counts, bonus: target => bonusAt(target, { abilities }) };
+    const abilities = {};
+    for (let i = 0; i < ABILITIES.length; i++) {
+      const k = ABILITIES[i];
+      const a = sys.abilities[k];
+      let inc = 0;
+      for (const x of sys.abilityIncreaseLevels) if (x <= career && increaseAt(x) === k) inc++;
+      const value = a.base + inc + (a.misc ?? 0) + (sys.aging.modifiers[k] ?? 0) + bonusAt(`abilities.${k}`);
+      abilities[k] = { value, mod: mod(value) };
+    }
+    const extraAbilities = { abilities };
+    const stage = {
+      abilities,
+      classLevels: counts,
+      bonus: (target, extra = null, activeOnly = false) => {
+        if (!extra && !activeOnly) {
+          if (!historicalByTarget.has(target)) return 0;
+          let cached = bonusCache.get(target);
+          if (cached === undefined) {
+            cached = bonusAt(target, extraAbilities, false);
+            bonusCache.set(target, cached);
+          }
+          return cached;
+        }
+        return bonusAt(target, extra ? { ...extraAbilities, ...extra } : extraAbilities, activeOnly);
+      }
+    };
     stageCache.set(career, stage);
     return stage;
   };
@@ -1180,19 +1275,33 @@ function deriveAttributes(state) {
         .map(entry => ({ skill: entry.skill, career: entry.career, sourceClassId: entry.ownerClass }))
     );
   const maximumRanksAt = (key, career, activeOnly = false) => {
-    const locks = [
-      ...unlocked.filter(lock => lock.skill === key && lock.career <= career).map(() => 3),
-      ...phdLocks
-        .filter(
-          lock =>
-            lock.skill === key && lock.career <= career && (!activeOnly || classFeatureLevels(sys)[lock.sourceClassId])
-        )
-        .map(() => 5)
-    ];
-    const bonus = locks.length ? Math.min(...locks) : stageAt(career).bonus(`skills.${key}.maxRanks`, {}, activeOnly);
+    let minLock = Infinity;
+    for (let i = 0; i < unlocked.length; i++) {
+      const lock = unlocked[i];
+      if (lock.skill === key && lock.career <= career && 3 < minLock) minLock = 3;
+    }
+    if (minLock > 5 && phdLocks.length) {
+      let cfl = null;
+      for (let i = 0; i < phdLocks.length; i++) {
+        const lock = phdLocks[i];
+        if (lock.skill !== key || lock.career > career) continue;
+        if (activeOnly) {
+          if (!cfl) cfl = classFeatureLevels(sys);
+          if (!cfl[lock.sourceClassId]) continue;
+        }
+        minLock = 5;
+        break;
+      }
+    }
+    let bonus;
+    if (minLock < Infinity) bonus = minLock;
+    else {
+      const target = maxRanksSkillTargets.get(key);
+      bonus = target ? stageAt(career).bonus(target, null, activeOnly) : 0;
+    }
     return (T.levels[clamp(career, 0, 20)]?.maxRanks ?? 0) + bonus;
   };
-  Object.assign(state, { preData, abil, stageAt, targeted, unlocked, maximumRanksAt });
+  Object.assign(state, { preData, abil, stageAt, targeted, unlocked, maximumRanksAt, classSkillTargets });
 }
 
 /** Step 5: skill ranks. */
@@ -1213,7 +1322,8 @@ function deriveSkillRanks(state) {
     stageAt,
     targeted,
     unlocked,
-    maximumRanksAt
+    maximumRanksAt,
+    classSkillTargets
   } = state;
   const skillDefs = Object.values(cfg.skills);
   const talentClassSkill = new Set();
@@ -1234,144 +1344,194 @@ function deriveSkillRanks(state) {
       ? { allSkillsClass: false, recorded: false, needsReview: false }
       : skillPurchasePolicy(entry, idx + 1, sys.campaignEffects)
   );
+  const classSkillSetByClass = new Map();
+  for (const ci of classAtLevel) {
+    if (ci && !classSkillSetByClass.has(ci)) classSkillSetByClass.set(ci, new Set(ci.system.classSkills ?? []));
+  }
+  const targetedClassSkillRules = targeted.rules.filter(rule => rule.grantsClassSkill);
   const ruleClassSkillAt = (key, idx) => {
     if (policies[idx]?.allSkillsClass) return true;
-    if (stageAt(idx + 1).bonus(`skills.${key}.classSkill`)) return true;
+    const csTarget = classSkillTargets.get(key);
+    if (csTarget && stageAt(idx + 1).bonus(csTarget)) return true;
     const ci = classAtLevel[idx];
-    return (
-      !!ci?.system.classSkills?.includes(key) ||
-      (ci?.system.identifier === "schemer" && (stageAt(idx + 1).classLevels.schemer ?? 0) >= 6) ||
-      targeted.rules.some(
-        rule =>
-          rule.grantsClassSkill && rule.skill === key && rule.classId === entryClassId(idx) && idx + 1 >= rule.career
-      )
-    );
+    if (ci) {
+      if (classSkillSetByClass.get(ci)?.has(key)) return true;
+      if (ci.system.identifier === "schemer" && (stageAt(idx + 1).classLevels.schemer ?? 0) >= 6) return true;
+    }
+    if (targetedClassSkillRules.length) {
+      const cid = entryClassId(idx);
+      const career = idx + 1;
+      for (let i = 0; i < targetedClassSkillRules.length; i++) {
+        const rule = targetedClassSkillRules[i];
+        if (rule.skill === key && rule.classId === cid && career >= rule.career) return true;
+      }
+    }
+    return false;
   };
   const skillRanks = {},
     purchasedRanks = {};
   const skillPurchaseIssues = [];
   const purchaseIssue = (code, level, message, extra = {}) =>
     skillPurchaseIssues.push({ code, level, message, ...extra });
+  const trainingFeatsByLevel = new Map();
+  for (const item of items) {
+    if (item.type === "feat" && ruleName(item) === "Training" && activeFeatIds.has(item.id)) {
+      const lvl = Math.max(1, featAcquisitionLevel(item.system));
+      let list = trainingFeatsByLevel.get(lvl);
+      if (!list) {
+        list = [];
+        trainingFeatsByLevel.set(lvl, list);
+      }
+      list.push(item);
+    }
+  }
+  const linkedBySkill = new Map();
+  for (const pair of linkedSkillPairs) {
+    for (const sk of pair.skills) {
+      let list = linkedBySkill.get(sk);
+      if (!list) {
+        list = [];
+        linkedBySkill.set(sk, list);
+      }
+      list.push(pair);
+    }
+  }
   const skillPoints = [];
   progression.forEach((entry, idx) => {
     let spent = 0;
+    const career = idx + 1;
     if (policies[idx].needsReview) {
-      const message = loc`Level ${idx + 1}: the GC must review whether Jack-of-All-Trades applied to these skill purchases. Earlier costs are not inferred from the current season.`;
+      const message = loc`Level ${career}: the GC must review whether Jack-of-All-Trades applied to these skill purchases. Earlier costs are not inferred from the current season.`;
       warnings.push(message);
-      purchaseIssue("campaign-history", idx + 1, message);
-      todo.push({ order: 29, always: true, error: true, tab: "skills", skillLevel: idx + 1, text: message });
+      purchaseIssue("campaign-history", career, message);
+      todo.push({ order: 29, always: true, error: true, tab: "skills", skillLevel: career, text: message });
     }
-    for (const [key, raw] of Object.entries(entry.skills ?? {})) {
-      const points = Number(raw);
-      if (!cfg.skills[key] || !Number.isSafeInteger(points) || points < 0) {
-        const message = loc`Level ${idx + 1}: skill purchases require nonnegative whole points for an existing skill (${key}).`;
-        warnings.push(message);
-        purchaseIssue("allocation", idx + 1, message, { skill: key });
+    if (entry.skills) {
+      for (const [key, raw] of Object.entries(entry.skills)) {
+        const points = Number(raw);
+        if (!cfg.skills[key] || !Number.isSafeInteger(points) || points < 0) {
+          const message = loc`Level ${career}: skill purchases require nonnegative whole points for an existing skill (${key}).`;
+          warnings.push(message);
+          purchaseIssue("allocation", career, message, { skill: key });
+        }
       }
     }
+    const levelDiscount = stageAt(career).bonus("discountedSkillRanks");
     for (const sd of skillDefs) {
       const pts = Number(entry.skills?.[sd.key] ?? 0) || 0;
       if (!Number.isSafeInteger(pts) || pts < 0 || !pts) continue;
       spent += pts;
-      const classSkill = isClassSkillAt(sd.key, idx);
-      if (classSkill && !ruleClassSkillAt(sd.key, idx)) {
-        const message = loc`Level ${idx + 1}: untick ${sd.name}'s manual class-skill box unless the GC allowed it, as no class, origin or feat grants it.`;
+      const ruleClass = ruleClassSkillAt(sd.key, idx);
+      const classSkill = manualClassSkillAt(sd.key, idx) || ruleClass;
+      if (classSkill && !ruleClass) {
+        const message = loc`Level ${career}: untick ${sd.name}'s manual class-skill box unless the GC allowed it, as no class, origin or feat grants it.`;
         warnings.push(message);
-        purchaseIssue("manual-class-skill", idx + 1, message, { skill: sd.key });
+        purchaseIssue("manual-class-skill", career, message, { skill: sd.key });
       }
-      const discount = stageAt(idx + 1).bonus("discountedSkillRanks");
       const purchase = purchasedSkillRanks(pts, classSkill, {
-        discountedRanks: Math.max(0, discount - (skillRanks[sd.key] ?? 0))
+        discountedRanks: Math.max(0, levelDiscount - (skillRanks[sd.key] ?? 0))
       });
       if (!purchase.valid) {
-        const message = loc`Level ${idx + 1}: ${sd.name} cross-class ranks cost 2 skill points each; ${pts} is invalid.`;
+        const message = loc`Level ${career}: ${sd.name} cross-class ranks cost 2 skill points each; ${pts} is invalid.`;
         warnings.push(message);
-        purchaseIssue("point-cost", idx + 1, message, { skill: sd.key });
+        purchaseIssue("point-cost", career, message, { skill: sd.key });
       }
       // Spycraft 2.0 has no fractional skill ranks. Do not pool odd
       // cross-class purchases from separate level-up allocations.
       skillRanks[sd.key] = (skillRanks[sd.key] ?? 0) + purchase.ranks;
       purchasedRanks[sd.key] = (purchasedRanks[sd.key] ?? 0) + purchase.ranks;
-      for (const pair of linkedSkillPairs.filter(pair => pair.level <= idx + 1 && pair.skills.includes(sd.key))) {
-        const other = pair.skills.find(key => key !== sd.key);
-        const maximum = maximumRanksAt(other, idx + 1);
-        skillRanks[other] = Math.min(maximum, (skillRanks[other] ?? 0) + purchase.ranks);
+      const linked = linkedBySkill.get(sd.key);
+      if (linked) {
+        for (const pair of linked) {
+          if (pair.level > career) continue;
+          const other = pair.skills.find(key => key !== sd.key);
+          const maximum = maximumRanksAt(other, career);
+          skillRanks[other] = Math.min(maximum, (skillRanks[other] ?? 0) + purchase.ranks);
+        }
       }
-      const rankLimit = maximumRanksAt(sd.key, idx + 1);
+      const rankLimit = maximumRanksAt(sd.key, career);
       if (skillRanks[sd.key] > rankLimit) {
-        const message = loc`Level ${idx + 1}: ${sd.name} has ${skillRanks[sd.key]} ranks, exceeding the purchase-time maximum of ${rankLimit}.`;
+        const message = loc`Level ${career}: ${sd.name} has ${skillRanks[sd.key]} ranks, exceeding the purchase-time maximum of ${rankLimit}.`;
         warnings.push(message);
-        purchaseIssue("rank-limit", idx + 1, message, { skill: sd.key });
+        purchaseIssue("rank-limit", career, message, { skill: sd.key });
       }
     }
-    for (const feat of items.filter(
-      i =>
-        i.type === "feat" &&
-        ruleName(i) === "Training" &&
-        activeFeatIds.has(i.id) &&
-        Math.max(1, featAcquisitionLevel(i.system)) === idx + 1
-    )) {
-      let used = 0;
-      for (const [key, raw] of Object.entries(feat.system.trainingSkills ?? {})) {
-        const points = Number(raw);
-        if (points === 0) continue;
-        if (!cfg.skills[key] || !Number.isSafeInteger(points) || points < 0) {
-          const message = loc`Training: each allocation must be a nonnegative whole number for an existing skill.`;
+    const trainingAtLevel = trainingFeatsByLevel.get(career);
+    if (trainingAtLevel) {
+      for (const feat of trainingAtLevel) {
+        let used = 0;
+        for (const [key, raw] of Object.entries(feat.system.trainingSkills ?? {})) {
+          const points = Number(raw);
+          if (points === 0) continue;
+          if (!cfg.skills[key] || !Number.isSafeInteger(points) || points < 0) {
+            const message = loc`Training: each allocation must be a nonnegative whole number for an existing skill.`;
+            warnings.push(message);
+            purchaseIssue("training-allocation", career, message, { skill: key, sourceId: feat.id });
+            continue;
+          }
+          used += points;
+          skillRanks[key] = (skillRanks[key] ?? 0) + points;
+          purchasedRanks[key] = (purchasedRanks[key] ?? 0) + points;
+          const maximum = maximumRanksAt(key, career);
+          if (skillRanks[key] > maximum) {
+            const message = loc`Training: ${cfg.skills[key].name} exceeds its acquisition-level rank limit of ${maximum}.`;
+            warnings.push(message);
+            purchaseIssue("training-rank-limit", career, message, { skill: key, sourceId: feat.id });
+          }
+          const linked = linkedBySkill.get(key);
+          if (linked) {
+            for (const pair of linked) {
+              if (pair.level > career) continue;
+              const other = pair.skills.find(k => k !== key);
+              if (other) skillRanks[other] = Math.min(maximumRanksAt(other, career), (skillRanks[other] ?? 0) + points);
+            }
+          }
+        }
+        if (used > 5) {
+          const message = loc`Training: ${used - 5} of its 5 skill points overspent.`;
           warnings.push(message);
-          purchaseIssue("training-allocation", idx + 1, message, { skill: key, sourceId: feat.id });
-          continue;
+          purchaseIssue("training-budget", career, message, { sourceId: feat.id });
         }
-        used += points;
-        skillRanks[key] = (skillRanks[key] ?? 0) + points;
-        purchasedRanks[key] = (purchasedRanks[key] ?? 0) + points;
-        const maximum = maximumRanksAt(key, idx + 1);
-        if (skillRanks[key] > maximum) {
-          const message = loc`Training: ${cfg.skills[key].name} exceeds its acquisition-level rank limit of ${maximum}.`;
-          warnings.push(message);
-          purchaseIssue("training-rank-limit", idx + 1, message, { skill: key, sourceId: feat.id });
-        }
-        for (const pair of linkedSkillPairs.filter(pair => pair.level <= idx + 1 && pair.skills.includes(key))) {
-          const other = pair.skills.find(k => k !== key);
-          if (other) skillRanks[other] = Math.min(maximumRanksAt(other, idx + 1), (skillRanks[other] ?? 0) + points);
-        }
+        if (used < 5)
+          todo.push({
+            order: 32,
+            tab: "feats",
+            text: loc`${feat.name}: ${5 - used} ${countNoun(5 - used, loc`skill point`, loc`skill points`)} to allocate on its item sheet.`
+          });
       }
-      if (used > 5) {
-        const message = loc`Training: ${used - 5} of its 5 skill points overspent.`;
-        warnings.push(message);
-        purchaseIssue("training-budget", idx + 1, message, { sourceId: feat.id });
-      }
-      if (used < 5)
-        todo.push({
-          order: 32,
-          tab: "feats",
-          text: loc`${feat.name}: ${5 - used} ${countNoun(5 - used, loc`skill point`, loc`skill points`)} to allocate on its item sheet.`
-        });
     }
-    for (const lock of unlocked.filter(lock => lock.career <= idx + 1))
-      if ((skillRanks[lock.skill] ?? 0) < maximumRanksAt(lock.skill, idx + 1)) {
-        const message = loc`Level ${idx + 1}: Unlocked Potential requires ${cfg.skills[lock.skill].name} at its maximum rank (${maximumRanksAt(lock.skill, idx + 1)}) before spending points elsewhere.`;
+    for (let u = 0; u < unlocked.length; u++) {
+      const lock = unlocked[u];
+      if (lock.career > career) continue;
+      const maxR = maximumRanksAt(lock.skill, career);
+      if ((skillRanks[lock.skill] ?? 0) < maxR) {
+        const message = loc`Level ${career}: Unlocked Potential requires ${cfg.skills[lock.skill].name} at its maximum rank (${maxR}) before spending points elsewhere.`;
         warnings.push(message);
-        purchaseIssue("unlocked-potential", idx + 1, message, { skill: lock.skill });
+        purchaseIssue("unlocked-potential", career, message, { skill: lock.skill });
       }
+    }
+    const levelSkills = {};
+    const levelClassSkills = [];
+    for (let s = 0; s < skillDefs.length; s++) {
+      const sd = skillDefs[s];
+      const cs = isClassSkillAt(sd.key, idx);
+      if (cs) levelClassSkills.push(sd.key);
+      levelSkills[sd.key] = {
+        ranks: skillRanks[sd.key] ?? 0,
+        purchasedRanks: purchasedRanks[sd.key] ?? 0,
+        maxRanks: maximumRanksAt(sd.key, career),
+        classSkill: cs
+      };
+    }
     skillPoints.push({
-      level: idx + 1,
+      level: career,
       spent,
       available: 0,
       classId: entry.classId,
       ...(policies[idx].recorded || policies[idx].needsReview ? { skillPolicy: policies[idx] } : {}),
-      maxRanks: levelRow(idx + 1)?.maxRanks ?? 0,
-      skills: Object.fromEntries(
-        skillDefs.map(sd => [
-          sd.key,
-          {
-            ranks: skillRanks[sd.key] ?? 0,
-            purchasedRanks: purchasedRanks[sd.key] ?? 0,
-            maxRanks: maximumRanksAt(sd.key, idx + 1),
-            classSkill: isClassSkillAt(sd.key, idx)
-          }
-        ])
-      ),
-      classSkills: skillDefs.filter(sd => isClassSkillAt(sd.key, idx)).map(sd => sd.key)
+      maxRanks: levelRow(career)?.maxRanks ?? 0,
+      skills: levelSkills,
+      classSkills: levelClassSkills
     });
   });
   for (const k of Object.keys(skillRanks)) skillRanks[k] = Math.floor(skillRanks[k]);
@@ -2062,33 +2222,44 @@ function deriveSkillTotals(state) {
   if ((classFeatureLevels(sys).schemer ?? 0) >= 6) for (const key of Object.keys(cfg.skills)) anyClass.add(key);
   if (sys.campaignEffects?.allSkillsClass === 1 && !sys.companionOf?.ownerUuid)
     for (const key of Object.keys(cfg.skills)) anyClass.add(key);
+  const featureLevels = classFeatureLevels(sys);
+  const suspendedClass = Object.entries(classLevels).some(([id, owned]) => owned > (featureLevels[id] ?? 0));
+  const checkPenaltyByAbility = {};
+  const abilityPenaltyByAbility = {};
+  for (const a of ABILITIES) {
+    abilityPenaltyByAbility[a] = conditionSkillPenalty(sys, a);
+    checkPenaltyByAbility[a] = skillPenaltyEntries(sys, skillConditionCheckPenaltyEntries(sys, a)).reduce(
+      (n, row) => n + row.value,
+      0
+    );
+  }
+  const halveSkillPenalties = (sys.campaignEffects?.skillPenaltyDivisor ?? 1) === 2;
+  const classSkillRuleSet = new Set();
+  const take10NormalSet = new Set();
+  for (const rule of sys.classSkillRules) {
+    if (rule.grantsClassSkill) classSkillRuleSet.add(rule.skill);
+    if (rule.take10Normal) take10NormalSet.add(rule.skill);
+  }
   const derivedSkills = {};
   for (const sd of skillDefs) {
     const stored = sys.skills?.[sd.key] ?? {};
     const ranks = skillRanks[sd.key] ?? 0;
-    const bonus =
-      B.get(`skills.${sd.key}.misc`) +
-      (stored.misc ?? 0) +
-      (["cultures", "impress", "networking", "profession"].includes(sd.key) ? sys.lifestyleAppearance : 0);
+    const appearanceMod =
+      sd.key === "cultures" || sd.key === "impress" || sd.key === "networking" || sd.key === "profession"
+        ? sys.lifestyleAppearance
+        : 0;
+    const bonus = B.get(`skills.${sd.key}.misc`) + (stored.misc ?? 0) + appearanceMod;
+    const rawMiscEntries = B.entries.get(`skills.${sd.key}.misc`) ?? [];
+    let condDelta = 0;
+    if (halveSkillPenalties && rawMiscEntries.length) {
+      const condEntries = skillConditionEntries(sys, rawMiscEntries);
+      condDelta = stackedBonuses(skillPenaltyEntries(sys, condEntries)) - stackedBonuses(condEntries);
+    }
     const totals = sd.abilities.map(a => {
       const normalSkillBonus = ranks + bonus + abil[a].mod - sys.conditionPenalties.skill,
-        rawEntries = skillConditionEntries(sys, B.entries.get(`skills.${sd.key}.misc`) ?? []),
-        condition = skillBonusCondition(
-          sys,
-          normalSkillBonus +
-            stackedBonuses(skillPenaltyEntries(sys, rawEntries)) -
-            stackedBonuses(rawEntries) +
-            intrinsicSkillPenaltyDelta(
-              sys,
-              a,
-              stored.misc ?? 0,
-              ["cultures", "impress", "networking", "profession"].includes(sd.key) ? sys.lifestyleAppearance : 0
-            )
-        ),
-        checkPenalty = skillPenaltyEntries(sys, skillConditionCheckPenaltyEntries(sys, a)).reduce(
-          (n, row) => n + row.value,
-          0
-        );
+        intrinsicDelta = halveSkillPenalties ? intrinsicSkillPenaltyDelta(sys, a, stored.misc ?? 0, appearanceMod) : 0,
+        condition = skillBonusCondition(sys, normalSkillBonus + condDelta + intrinsicDelta),
+        checkPenalty = checkPenaltyByAbility[a];
       return {
         ability: a,
         normalSkillBonus,
@@ -2104,18 +2275,23 @@ function deriveSkillTotals(state) {
         : totals.reduce((a, b) => (b.total > a.total ? b : a));
     const capRow = stepLookup(T.skillCap, ranks);
     const rankPurchaseMax = maximumRanksAt(sd.key, level, true);
-    const suspendedClass = Object.entries(classLevels).some(
-      ([id, owned]) => owned > (classFeatureLevels(sys)[id] ?? 0)
-    );
     const skillMaxRanks = suspendedClass ? Math.max(rankPurchaseMax, purchasedRanks[sd.key] ?? 0) : rankPurchaseMax;
+    const abilityPenalties = {};
+    for (const a of sd.abilities) abilityPenalties[a] = abilityPenaltyByAbility[a];
+    const baseThreatEntries = B.entries.get(`skills.${sd.key}.baseThreat`);
+    let baseThreat = 20;
+    if (baseThreatEntries) for (const e of baseThreatEntries) if (e.value < baseThreat) baseThreat = e.value;
+    const errorFloorEntries = B.entries.get(`skills.${sd.key}.errorFloor`);
+    let errorFloor = 0;
+    if (errorFloorEntries) for (const e of errorFloorEntries) if (e.value > errorFloor) errorFloor = e.value;
     derivedSkills[sd.key] = {
       ...stored,
       key: sd.key,
       name: sd.name,
       focus: sd.focus,
       abilities: sd.abilities,
-      abilityPenalties: Object.fromEntries(sd.abilities.map(a => [a, conditionSkillPenalty(sys, a)])),
-      bonusEntries: B.entries.get(`skills.${sd.key}.misc`) ?? [],
+      abilityPenalties,
+      bonusEntries: rawMiscEntries,
       threatAdjustment: B.get(`skills.${sd.key}.threat`),
       ranks,
       purchasedRanks: purchasedRanks[sd.key] ?? 0,
@@ -2124,16 +2300,11 @@ function deriveSkillTotals(state) {
       ability: chosen.ability,
       total: chosen.total,
       isClass:
-        anyClass.has(sd.key) ||
-        talentClassSkill.has(sd.key) ||
-        !!stored.classSkill ||
-        sys.classSkillRules.some(rule => rule.grantsClassSkill && rule.skill === sd.key),
+        anyClass.has(sd.key) || talentClassSkill.has(sd.key) || !!stored.classSkill || classSkillRuleSet.has(sd.key),
       classOverride: !!stored.classSkill,
-      threat:
-        Math.min(20, ...(B.entries.get(`skills.${sd.key}.baseThreat`) ?? []).map(e => e.value)) -
-        B.get(`skills.${sd.key}.threat`),
-      errorFloor: Math.max(0, ...(B.entries.get(`skills.${sd.key}.errorFloor`) ?? []).map(e => e.value)),
-      take10TimeMultiplier: sys.classSkillRules.some(rule => rule.skill === sd.key && rule.take10Normal) ? 1 : 2,
+      threat: baseThreat - B.get(`skills.${sd.key}.threat`),
+      errorFloor,
+      take10TimeMultiplier: take10NormalSet.has(sd.key) ? 1 : 2,
       errorReductionZero: B.get(`skills.${sd.key}.errorReductionZero`),
       errorReduction: B.get(`skills.${sd.key}.errorReduction`),
       cap:
@@ -2951,68 +3122,103 @@ function settlePrerequisites(state) {
     featItems,
     rd
   } = state;
-  const permanentSystem = featItems.some(f => f.system.featKind === "temporary")
-    ? computeAgent(
-        Object.assign(sys.toObject?.() ?? structuredClone(sys), {
-          usagePeriods: sys.usagePeriods,
-          actorUuid: sys.actorUuid,
-          sessionDiceReset: sys.sessionDiceReset,
-          crossroadsSessionReviews: sys.crossroadsSessionReviews,
-          worldTime: sys.worldTime,
-          mentalLeapCombats: sys.mentalLeapCombats,
-          conditionContext: sys.conditionContext
-        }),
-        items.filter(item => item.type !== "feat" || item.system.featKind !== "temporary"),
-        cfg,
-        {
-          campaignEffects: sys.campaignEffects,
-          featPurchases: sys.featPurchases,
-          creationAttributes: sys.creationAttributes,
-          creationPolicy: sys.creationPolicy,
-          modularTrade: sys.modularTrade
-        }
-      )
-    : sys;
+  const subOptions = {
+    campaignEffects: sys.campaignEffects,
+    featPurchases: sys.featPurchases,
+    creationAttributes: sys.creationAttributes,
+    creationPolicy: sys.creationPolicy,
+    modularTrade: sys.modularTrade
+  };
+  const hasExpertWithReqs = Object.keys(classLevels).some(cid => {
+    const ci = classById.get(cid);
+    return !!(ci?.system.expert && ci.system.requirements);
+  });
+  const hasVirtualFeats = featItems.some(f => f.system.featKind === "virtual");
+  const hasTempFeats = featItems.some(f => f.system.featKind === "temporary");
+  let classQualificationSystem = options._classQualificationSystem ?? null;
+  if (!classQualificationSystem && hasExpertWithReqs && hasVirtualFeats) {
+    classQualificationSystem = computeAgent(
+      cloneBaseSystem(sys, options._baseClone),
+      items.filter(item => item.type !== "feat" || !["temporary", "virtual"].includes(item.system.featKind)),
+      cfg,
+      { ...subOptions, _skipSubSystems: true }
+    );
+  }
+  let permanentSystem = options._permanentSystem ?? null;
+  if (!permanentSystem) {
+    permanentSystem = hasTempFeats
+      ? computeAgent(
+          cloneBaseSystem(sys, options._baseClone),
+          items.filter(item => item.type !== "feat" || item.system.featKind !== "temporary"),
+          cfg,
+          {
+            ...subOptions,
+            ...(classQualificationSystem ? { _classQualificationSystem: classQualificationSystem } : {}),
+            _skipSubSystems: true
+          }
+        )
+      : sys;
+  }
+  if (!classQualificationSystem) classQualificationSystem = permanentSystem;
   const permanentSkillRanks = Object.fromEntries(
     Object.entries(permanentSystem.skillTotals ?? {}).map(([key, skill]) => [key, skill.ranks])
   );
-  sys.featStatus = {};
-  for (const f of featItems) {
+  const buildUsable = includeTemp => {
     const usable = featItems.filter(
-      other =>
-        activeFeatIds.has(other.id) && (f.system.featKind === "temporary" || other.system.featKind !== "temporary")
+      other => activeFeatIds.has(other.id) && (includeTemp || other.system.featKind !== "temporary")
     );
     const names = new Set([
       ...usable.map(other => norm(ruleName(other))),
       ...sys.virtualFeats.map(other => norm(ruleName(other)))
     ]);
     const trees = {};
-    for (const other of [...usable, ...sys.virtualFeats.map(other => ({ system: other }))])
-      trees[other.system.tree] = (trees[other.system.tree] ?? 0) + 1;
-    const acquisition = featAcquisition(f, sys.featAcquisitionSources, items, { campaignEffects: sys.campaignEffects }),
-      historical = historicalFeatEligibility(f.system, { currentLevel: level }),
-      exempt = f.system.granted && f.system.featKind !== "temporary";
-    const context = {
-      ...prerequisiteContext(
-        f.system.featKind === "temporary" ? sys : permanentSystem,
+    for (const other of usable) trees[other.system.tree] = (trees[other.system.tree] ?? 0) + 1;
+    for (const other of sys.virtualFeats) trees[other.tree] = (trees[other.tree] ?? 0) + 1;
+    return { usable, names, trees };
+  };
+  const permUsable = buildUsable(false);
+  const tempUsable = hasTempFeats ? buildUsable(true) : permUsable;
+  const ctxByTreeCache = { perm: new Map(), temp: new Map() };
+  const getPrereqBase = (isTemp, featTree) => {
+    const cache = isTemp ? ctxByTreeCache.temp : ctxByTreeCache.perm;
+    const key = featTree ?? "";
+    let baseCtx = cache.get(key);
+    if (!baseCtx) {
+      const { usable, names, trees } = isTemp ? tempUsable : permUsable;
+      baseCtx = prerequisiteContext(
+        isTemp ? sys : permanentSystem,
         names,
         trees,
-        f.system.featKind === "temporary" ? skillRanks : permanentSkillRanks,
-        { featTree: f.system.tree, featChoices: usable }
-      ),
-      prerequisiteLevel: acquisition.effectiveLevel,
-      acquisitionLevel: featAcquisitionLevel(f.system),
-      manualConfirmed: f.system.manualPrerequisitesConfirmed
-    };
-    let res = !legalFeatIds.has(f.id)
-      ? { ok: false, unmet: ["Invalid or unavailable feat selection"] }
-      : !exempt && !historical.ok
-        ? { ok: false, unmet: [historical.reason] }
-        : !acquisition.ok
-          ? { ok: false, unmet: [acquisition.reason] }
-          : exempt
-            ? { ok: true, unmet: [] }
-            : checkPrerequisites(f.system.prerequisites, context);
+        isTemp ? skillRanks : permanentSkillRanks,
+        {
+          featTree: key,
+          featChoices: usable
+        }
+      );
+      cache.set(key, baseCtx);
+    }
+    return baseCtx;
+  };
+  sys.featStatus = {};
+  for (const f of featItems) {
+    const isTemp = f.system.featKind === "temporary";
+    const acquisition = featAcquisition(f, sys.featAcquisitionSources, items, { campaignEffects: sys.campaignEffects }),
+      historical = historicalFeatEligibility(f.system, { currentLevel: level }),
+      exempt = f.system.granted && !isTemp;
+    let res;
+    if (!legalFeatIds.has(f.id)) res = { ok: false, unmet: ["Invalid or unavailable feat selection"] };
+    else if (!exempt && !historical.ok) res = { ok: false, unmet: [historical.reason] };
+    else if (!acquisition.ok) res = { ok: false, unmet: [acquisition.reason] };
+    else if (exempt) res = { ok: true, unmet: [] };
+    else {
+      const context = {
+        ...getPrereqBase(isTemp, f.system.tree),
+        prerequisiteLevel: acquisition.effectiveLevel,
+        acquisitionLevel: featAcquisitionLevel(f.system),
+        manualConfirmed: f.system.manualPrerequisitesConfirmed
+      };
+      res = checkPrerequisites(f.system.prerequisites, context);
+    }
     if (res.ok && ruleName(f) === "Candidate")
       try {
         candidatePlan(sys, f);
@@ -3027,63 +3233,42 @@ function settlePrerequisites(state) {
       todo.push({ order: 42, tab: "feats", error: true, text });
     }
   }
-  const classQualificationSystem = featItems.some(f => f.system.featKind === "virtual")
-    ? computeAgent(
-        Object.assign(sys.toObject?.() ?? structuredClone(sys), {
-          usagePeriods: sys.usagePeriods,
-          actorUuid: sys.actorUuid,
-          sessionDiceReset: sys.sessionDiceReset,
-          crossroadsSessionReviews: sys.crossroadsSessionReviews,
-          worldTime: sys.worldTime,
-          mentalLeapCombats: sys.mentalLeapCombats,
-          conditionContext: sys.conditionContext
-        }),
-        items.filter(item => item.type !== "feat" || !["temporary", "virtual"].includes(item.system.featKind)),
-        cfg,
-        {
-          campaignEffects: sys.campaignEffects,
-          featPurchases: sys.featPurchases,
-          creationAttributes: sys.creationAttributes,
-          creationPolicy: sys.creationPolicy,
-          modularTrade: sys.modularTrade
-        }
-      )
-    : permanentSystem;
   const classQualificationRanks = Object.fromEntries(
     Object.entries(classQualificationSystem.skillTotals ?? {}).map(([key, skill]) => [key, skill.ranks])
   );
   // Keep entry evidence separate from present qualification: later losses suspend abilities, not owned progression.
   const expertStatuses = {},
     inactiveExpertClasses = [];
-  for (const cid of Object.keys(classLevels)) {
-    const ci = classById.get(cid);
-    if (!ci?.system.expert || !ci.system.requirements) continue;
-    const firstEntry = progression.find(e => e.classId === cid);
-    // New characters retain the actual entry-time result. Existing imported
-    // characters have no snapshot; their current status is only provisional.
+  if (hasExpertWithReqs) {
     const permanent = featItems.filter(
       f => activeFeatIds.has(f.id) && !["temporary", "virtual"].includes(f.system.featKind)
     );
+    const permanentNames = new Set(permanent.map(f => norm(ruleName(f))));
     const permanentTrees = {};
     for (const f of permanent) permanentTrees[f.system.tree] = (permanentTrees[f.system.tree] ?? 0) + 1;
     const classContext = prerequisiteContext(
       classQualificationSystem,
-      new Set(permanent.map(f => norm(ruleName(f)))),
+      permanentNames,
       permanentTrees,
       classQualificationRanks
     );
-    const status = expertClassQualification(ci.system, firstEntry, classContext, {
-      entryCareer: progression.findIndex(entry => entry.classId === cid) + 1
-    });
-    expertStatuses[cid] = status;
-    if (!status.active) inactiveExpertClasses.push(cid);
-    const res = status.entry?.ok === false ? status.entry : status.current;
-    if (!status.active)
-      warnings.push(
-        loc`${ci.name}: expert-class abilities are inactive (${status.earlyEntry ? loc`entered before Career Level 5` : status.malformedEntry ? loc`entry history needs review` : res.unmet.join("; ")}). Owned class levels, base totals, skills and acquired feats are retained.`
-      );
-    if (status.entryNeedsReview)
-      warnings.push(loc`${ci.name}: original expert-class entry is unknown; the GC must review its history.`);
+    for (const cid of Object.keys(classLevels)) {
+      const ci = classById.get(cid);
+      if (!ci?.system.expert || !ci.system.requirements) continue;
+      const firstEntry = progression.find(e => e.classId === cid);
+      const status = expertClassQualification(ci.system, firstEntry, classContext, {
+        entryCareer: progression.findIndex(entry => entry.classId === cid) + 1
+      });
+      expertStatuses[cid] = status;
+      if (!status.active) inactiveExpertClasses.push(cid);
+      const res = status.entry?.ok === false ? status.entry : status.current;
+      if (!status.active)
+        warnings.push(
+          loc`${ci.name}: expert-class abilities are inactive (${status.earlyEntry ? loc`entered before Career Level 5` : status.malformedEntry ? loc`entry history needs review` : res.unmet.join("; ")}). Owned class levels, base totals, skills and acquired feats are retained.`
+        );
+      if (status.entryNeedsReview)
+        warnings.push(loc`${ci.name}: original expert-class entry is unknown; the GC must review its history.`);
+    }
   }
   sys.expertClassStatus = expertStatuses;
 
@@ -3107,6 +3292,8 @@ function settlePrerequisites(state) {
   if ((!stable || !classStable) && (options.pass ?? 0) < featItems.length + Object.keys(classLevels).length + 4) {
     return computeAgent(sys, allItems, cfg, {
       ...options,
+      ...(hasTempFeats ? { _permanentSystem: permanentSystem } : {}),
+      ...(hasExpertWithReqs && hasVirtualFeats ? { _classQualificationSystem: classQualificationSystem } : {}),
       activeFeatIds: eligible,
       inactiveExpertClasses,
       pass: (options.pass ?? 0) + 1

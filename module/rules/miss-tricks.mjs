@@ -8,6 +8,7 @@ import { ownedWeaponTraining } from "./weapon-training.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
+import { refreshForfeitedRound } from "./health.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
 import { Refusal } from "../error-notices.mjs";
@@ -166,12 +167,7 @@ export function missTrickPlan(
         loc`The weapon/feat did not qualify at the miss, or its source or immediate Initiative context changed.`
       );
   }
-  if (
-    system.refreshAction?.state === "waiting" &&
-    system.refreshAction.combatId === combat.id &&
-    system.refreshAction.startRound === combat.round
-  )
-    throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
+  if (refreshForfeitedRound(system, combat)) throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.wounds?.value < 0) throw new Refusal(block || loc`This character cannot take the final attack.`);
   return {

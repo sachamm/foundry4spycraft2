@@ -82,6 +82,13 @@ export function activeDefenseBoost(system) {
     ? { ...boost, bonus: 2, lastRound: boost.expiresAtRound - 1 }
     : null;
 }
+/** Whether a waiting Refresh action forfeited this character's actions for the current round. */
+export const refreshForfeitedRound = (system, combat) =>
+  !!combat &&
+  system?.refreshAction?.state === "waiting" &&
+  system.refreshAction.combatId === combat.id &&
+  system.refreshAction.startRound === combat.round;
+
 export function defenseBoostPlan(
   system,
   combat,
@@ -91,11 +98,7 @@ export function defenseBoostPlan(
     restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "mentalAbility" });
   if (inability || system.conditionContext?.sleeping || system.wounds?.value < 0)
     return { blocked: true, reason: inability || loc`This character cannot take the free action to boost Defense.` };
-  if (
-    system.refreshAction?.state === "waiting" &&
-    system.refreshAction.combatId === combat?.id &&
-    system.refreshAction.startRound === combat?.round
-  )
+  if (refreshForfeitedRound(system, combat))
     return {
       blocked: true,
       reason: loc`Refresh forfeited this round’s chance to act; a Defense free action is unavailable.`

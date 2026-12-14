@@ -1,3 +1,4 @@
+import { esc } from "../../html.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
@@ -31,7 +32,6 @@ import { knowledgeCheckBreakdown, skillCheckBreakdown } from "../../rules/bonus-
 function gearSuffix(check) {
   const mark = gearMark(check);
   if (!mark) return "";
-  const esc = foundry.utils.escapeHTML;
   return ` · ${
     mark.only
       ? mark.kit
@@ -308,7 +308,6 @@ export const ActorSkillRolls = Base =>
         input = { ...options, ...saved, check, ability: ability ?? saved.ability ?? skill.ability, method: "roll" };
       }
       if (!input.check) {
-        const esc = foundry.utils.escapeHTML;
         // The error range shown is the one that will apply to this agent (untrained, gear and the like), not the
         // printed one; a plan that cannot be worked out yet falls back to the printed range.
         const stored = this.system.focusTotals?.[key] ?? this.system.focuses?.[key] ?? [];
@@ -484,7 +483,6 @@ export const ActorSkillRolls = Base =>
         ...(input.cunningPlan ? [{ id: "cunningPlan", workflow: "cunningPlan" }] : []),
         ...(input.allOrNothing === true ? [{ id: "allOrNothing", workflow: "allOrNothing" }] : [])
       ];
-      const esc = foundry.utils.escapeHTML;
       if (
         [input.oneInAMillion, input.brightIdea, input.iKnowWhatDoing, input.tenSecondSolution].filter(Boolean).length >
         1
@@ -773,8 +771,7 @@ export const ActorSkillRolls = Base =>
       if (!this.isOwner || !hasFinalDeduction(this.system))
         return refuse(loc`Final Deduction is not currently available.`);
       const epoch = String(this.usagePeriods.session ?? "initial"),
-        study = finalDeductionStudy(this.flags?.spycraft2?.finalDeduction, epoch),
-        esc = foundry.utils.escapeHTML;
+        study = finalDeductionStudy(this.flags?.spycraft2?.finalDeduction, epoch);
       let input = options;
       if (!Object.hasOwn(input, "expectedRound")) {
         input = await actorPrompt("skill-rolls.useFinalDeduction", this, { study, esc });
@@ -924,7 +921,6 @@ export const ActorSkillRolls = Base =>
 
     async rollKnowledge(options = {}) {
       let input = options;
-      const esc = foundry.utils.escapeHTML;
       if (!input.skill) {
         input = await actorPrompt("skill-rolls.rollKnowledge", this, { esc });
         if (!input) return null;

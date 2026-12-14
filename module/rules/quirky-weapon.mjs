@@ -1,5 +1,5 @@
 import { quirkyAttackPlan } from "./quirky.mjs";
-import { weaponSourceIdentity, ownedWeaponTraining } from "./weapon-training.mjs";
+import { weaponSourceIdentity, ownedWeaponTraining, weaponProofValidator } from "./weapon-training.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
@@ -34,11 +34,5 @@ export function validateQuirkyWeaponProof(actor, proof, context = {}) {
 rollPipeline.register({
   id: "quirkyWeapon",
   order: 1330,
-  validate: ({ actor, options, checkKind }) =>
-    validateQuirkyWeaponProof(actor, options.attackContext?.quirky, {
-      checkKind,
-      weaponProficiency: options.weaponProficiency,
-      weaponUuid: options.weaponUuid,
-      attackContext: options.attackContext
-    })
+  validate: weaponProofValidator("quirky", validateQuirkyWeaponProof)
 });

@@ -3,31 +3,74 @@
  * or "(4 + (@level - 1))". Only numbers, arithmetic and a few Math functions are allowed.
  */
 const ALLOWED_FN = ["floor", "ceil", "round", "max", "min", "abs"];
+const ALLOWED_FN_VALUES = ALLOWED_FN.map(f => Math[f]);
+const ALLOWED_FN_RE = new RegExp(`\\b(${ALLOWED_FN.join("|")})\\b`, "g");
 const SAFE = /^[\d\s+\-*/().,]*$/;
+const NUM_LITERAL = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const BARE_PATH = /^@([A-Za-z0-9_.]+)$/;
+const COMPILED_CACHE = new Map();
+const MAX_CACHE = 2048;
 
-function lookup(data, path) {
+function lookupParts(data, parts) {
   let v = data;
-  for (const k of path.split(".")) {
+  for (let i = 0; i < parts.length; i++) {
     if (v === null || v === undefined) return 0;
-    v = v[k];
+    v = v[parts[i]];
   }
-  return Number.isFinite(Number(v)) ? Number(v) : 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function compileFormula(raw) {
+  const trimmed = raw.trim();
+  if (!trimmed) return () => 0;
+  if (NUM_LITERAL.test(trimmed)) {
+    const n = Number(trimmed);
+    const val = Number.isFinite(n) ? n : 0;
+    return () => val;
+  }
+  const bare = BARE_PATH.exec(trimmed);
+  if (bare) {
+    const parts = bare[1].split(".");
+    return data => lookupParts(data, parts);
+  }
+  const stripped = trimmed.replace(/@[A-Za-z0-9_.]+/g, "0").replace(ALLOWED_FN_RE, "");
+  if (!SAFE.test(stripped)) return () => 0;
+  const paths = [];
+  const expr = trimmed.replace(/@([A-Za-z0-9_.]+)/g, (_, p) => {
+    const idx = paths.length;
+    paths.push(p.split("."));
+    return `(+v[${idx}])`;
+  });
+  try {
+    const fn = new Function(...ALLOWED_FN, "v", `return (${expr});`);
+    return data => {
+      try {
+        const vals = new Array(paths.length);
+        for (let i = 0; i < paths.length; i++) vals[i] = lookupParts(data, paths[i]);
+        const res = fn(...ALLOWED_FN_VALUES, vals);
+        return Number.isFinite(res) ? res : 0;
+      } catch {
+        return 0;
+      }
+    };
+  } catch {
+    return () => 0;
+  }
 }
 
 /** Evaluate a formula string (or number) against roll data. Returns 0 on any error. */
 export function evaluate(formula, data = {}) {
   if (typeof formula === "number") return formula;
   if (formula === null || formula === undefined || formula === "") return 0;
-  let expr = String(formula).replace(/@([A-Za-z0-9_.]+)/g, (_, p) => `(${lookup(data, p)})`);
-  const stripped = expr.replace(new RegExp(`\\b(${ALLOWED_FN.join("|")})\\b`, "g"), "");
-  if (!SAFE.test(stripped)) return 0;
-  try {
-    const fn = new Function(...ALLOWED_FN, `return (${expr});`);
-    const v = fn(...ALLOWED_FN.map(f => Math[f]));
-    return Number.isFinite(v) ? v : 0;
-  } catch {
-    return 0;
+  const key = String(formula);
+  let compiled = COMPILED_CACHE.get(key);
+  if (!compiled) {
+    compiled = compileFormula(key);
+    if (COMPILED_CACHE.size >= MAX_CACHE) COMPILED_CACHE.clear();
+    COMPILED_CACHE.set(key, compiled);
   }
+  return compiled(data);
 }
 
 /** Replace [[formula]] placeholders in descriptive text with evaluated numbers. */

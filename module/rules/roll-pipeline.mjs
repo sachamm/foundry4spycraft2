@@ -48,15 +48,57 @@ const PHASES = [
 
 export class RollPipeline {
   #contributors = [];
+  #ids = new Set();
   #sequence = 0;
+  #dirty = false;
+  #byPhase = null;
+  #byPhaseKind = null;
+  #byDialog = null;
+  #recordContributors = null;
+
+  #invalidate() {
+    this.#dirty = true;
+    this.#byPhase = null;
+    this.#byPhaseKind = null;
+    this.#byDialog = null;
+    this.#recordContributors = null;
+  }
+
+  #ensureReady() {
+    if (this.#dirty) {
+      this.#contributors.sort((a, b) => a.order - b.order || a.sequence - b.sequence);
+      this.#dirty = false;
+    }
+    if (this.#byPhase) return;
+    this.#byPhase = Object.fromEntries(PHASES.map(p => [p, []]));
+    this.#byPhaseKind = Object.fromEntries(PHASES.map(p => [p, new Map()]));
+    this.#byDialog = { dialog: new Map(), layout: new Map(), read: new Map() };
+    this.#recordContributors = [];
+    for (const c of this.#contributors) {
+      if (c.record?.length) this.#recordContributors.push(c);
+      for (const phase of PHASES) {
+        if (typeof c[phase] !== "function") continue;
+        this.#byPhase[phase].push(c);
+        if (phase === "dialog" || phase === "layout" || phase === "read") {
+          for (const d of new Set(c.dialogs)) {
+            let list = this.#byDialog[phase].get(d);
+            if (!list) {
+              list = [];
+              this.#byDialog[phase].set(d, list);
+            }
+            list.push(c);
+          }
+        }
+      }
+    }
+  }
 
   /** Add a contributor. Returns the pipeline so registrations can be chained. */
   register(spec) {
     if (!spec || typeof spec !== "object") throw new TypeError(loc`A roll contributor must be an object.`);
     const { id } = spec;
     if (typeof id !== "string" || !id) throw new TypeError(loc`A roll contributor needs a non-empty string id.`);
-    if (this.#contributors.some(c => c.id === id))
-      throw new Refusal(loc`Roll contributor "${id}" is already registered.`);
+    if (this.#ids.has(id)) throw new Refusal(loc`Roll contributor "${id}" is already registered.`);
     if (spec.kinds !== undefined && !(Array.isArray(spec.kinds) && spec.kinds.every(k => typeof k === "string"))) {
       throw new TypeError(loc`Roll contributor "${id}": kinds must be an array of check kinds.`);
     }
@@ -88,37 +130,50 @@ export class RollPipeline {
     if (!PHASES.some(phase => typeof spec[phase] === "function") && !spec.record?.length) {
       throw new TypeError(loc`Roll contributor "${id}" implements no phase.`);
     }
+    this.#ids.add(id);
     this.#contributors.push({ ...spec, order: spec.order ?? 0, sequence: this.#sequence++ });
-    this.#contributors.sort((a, b) => a.order - b.order || a.sequence - b.sequence);
+    this.#invalidate();
     return this;
   }
 
   /** Remove a contributor; returns whether it was registered. */
   unregister(id) {
+    if (!this.#ids.has(id)) return false;
     const index = this.#contributors.findIndex(c => c.id === id);
     if (index < 0) return false;
     this.#contributors.splice(index, 1);
+    this.#ids.delete(id);
+    this.#invalidate();
     return true;
   }
 
   has(id) {
-    return this.#contributors.some(c => c.id === id);
+    return this.#ids.has(id);
   }
 
   /** Registered ids in running order. */
   get ids() {
+    this.#ensureReady();
     return this.#contributors.map(c => c.id);
   }
 
   /** Ids of the contributors that implement `phase`, in running order (for example, the chat-card buttons). */
   idsFor(phase) {
     if (!PHASES.includes(phase)) throw new TypeError(loc`Unknown roll pipeline phase "${phase}".`);
-    return this.#contributors.filter(c => typeof c[phase] === "function").map(c => c.id);
+    this.#ensureReady();
+    return this.#byPhase[phase].map(c => c.id);
   }
 
   #active(phase, ctx) {
+    this.#ensureReady();
     const kind = ctx?.checkKind;
-    return this.#contributors.filter(c => typeof c[phase] === "function" && (!c.kinds || c.kinds.includes(kind)));
+    const cache = this.#byPhaseKind[phase];
+    let list = cache.get(kind);
+    if (!list) {
+      list = this.#byPhase[phase].filter(c => !c.kinds || c.kinds.includes(kind));
+      cache.set(kind, list);
+    }
+    return list;
   }
 
   /** Named checks offered for a skill: each contributor receives the list so far and returns the next one. */
@@ -133,7 +188,8 @@ export class RollPipeline {
 
   #inDialog(phase, ctx) {
     if (typeof ctx?.dialog !== "string" || !ctx.dialog) throw new TypeError(loc`A dialog context names its dialog.`);
-    return this.#contributors.filter(c => typeof c[phase] === "function" && c.dialogs.includes(ctx.dialog));
+    this.#ensureReady();
+    return this.#byDialog[phase].get(ctx.dialog) ?? [];
   }
 
   /**
@@ -268,8 +324,9 @@ export class RollPipeline {
    * always has the same fields), then each contributor's own `flags`. Later contributors win on a shared key.
    */
   flags(ctx) {
+    this.#ensureReady();
     const merged = {};
-    for (const c of this.#contributors) for (const key of c.record ?? []) merged[key] = ctx?.options?.[key] ?? null;
+    for (const c of this.#recordContributors) for (const key of c.record) merged[key] = ctx?.options?.[key] ?? null;
     for (const c of this.#active("flags", ctx)) {
       const result = c.flags(ctx);
       if (result === undefined || result === null) continue;
