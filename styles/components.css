@@ -253,7 +253,7 @@
 }
 
 /* Sections: a heading with its actions at the far end (the bar itself is under "Section bar"). */
-.spycraft2.application h3 .controls {
+.spycraft2.application :is(h3 .controls, .gear-banner-actions) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sc2-space-1);
@@ -263,7 +263,7 @@
   text-transform: none;
   letter-spacing: 0;
 }
-.spycraft2.application h3 .controls > * {
+.spycraft2.application :is(h3 .controls, .gear-banner-actions) > * {
   margin: 0;
   font-family: var(--font-primary, sans-serif);
   font-weight: 400;
@@ -421,7 +421,7 @@
   opacity: 1;
   color: var(--sc2-on-bar);
 }
-.spycraft2.application h3 .controls button {
+.spycraft2.application :is(h3 .controls, .gear-banner-actions) button {
   /* The compact minimum: nothing interactive is under 28px. */
   min-height: 28px;
   padding: 1px 8px;
@@ -430,7 +430,7 @@
   background: transparent;
   border-color: color-mix(in srgb, var(--sc2-on-bar) 45%, transparent);
 }
-.spycraft2.application h3 .controls button:hover {
+.spycraft2.application :is(h3 .controls, .gear-banner-actions) button:hover {
   color: var(--sc2-bar);
   background: var(--sc2-on-bar);
   border-color: var(--sc2-on-bar);

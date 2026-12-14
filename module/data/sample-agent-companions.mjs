@@ -175,7 +175,7 @@ export const SAMPLE_COMPANIONS = [
         "_stats": {
           "coreVersion": "14.370",
           "systemId": "spycraft2",
-          "systemVersion": "0.9.0"
+          "systemVersion": "0.10.0"
         }
       },
       {
@@ -212,7 +212,7 @@ export const SAMPLE_COMPANIONS = [
         "_stats": {
           "coreVersion": "14.370",
           "systemId": "spycraft2",
-          "systemVersion": "0.9.0"
+          "systemVersion": "0.10.0"
         }
       }
     ],
@@ -236,7 +236,7 @@ export const SAMPLE_COMPANIONS = [
     "_stats": {
       "coreVersion": "14.370",
       "systemId": "spycraft2",
-      "systemVersion": "0.9.0"
+      "systemVersion": "0.10.0"
     }
   }
 ];

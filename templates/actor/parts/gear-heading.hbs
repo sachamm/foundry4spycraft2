@@ -1,7 +1,9 @@
-{{!-- A gear heading with banner actions. Hash: title, type, browse, add, collapsible. --}}
-{{#if collapsible}}<summary data-expand-actions>{{/if}}
-<h3 aria-label="{{localize title}}">{{localize title}}
-  <span class="controls">
+{{!-- A gear heading with its actions. Hash: title, type, browse, add, collapsible.
+  When collapsible, only the actions are drawn: the caller puts them beside the section's <details> inside a
+  .gear-section-frame and writes a plain <summary>, because controls never go inside a summary. --}}
+{{#if collapsible}}<div class="controls gear-banner-actions" role="group" aria-label="{{localize title}}" data-expand-actions>
+{{else}}<h3 aria-label="{{localize title}}">{{localize title}}
+  <span class="controls">{{/if}}
     <button type="button" class="sc2-action" data-action="browse" data-type="{{type}}">
       <i class="fa-solid fa-book-open" aria-hidden="true"></i> {{localize browse}}
     </button>
@@ -13,6 +15,6 @@
       <i class="fa-solid fa-plus" aria-hidden="true"></i> {{localize "SPYCRAFT.Template.ActorPartsGearHeading.AddCustomCommonItem"}}
     </button>
     {{/if}}
-  </span>
-</h3>
-{{#if collapsible}}</summary>{{/if}}
+{{#if collapsible}}</div>
+{{else}}  </span>
+</h3>{{/if}}

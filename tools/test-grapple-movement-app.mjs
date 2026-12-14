@@ -175,6 +175,30 @@ test("ordered benefit eligibility lets Move run before Throw even after Throw cl
   );
 });
 
+test("a stale Grapple card cannot substitute another linked token for either participant", async () => {
+  const agent = makeActor("Actor.stale", "Agent");
+  const npc = makeActor("Actor.guard", "Guard");
+  const mover = makeToken("stale", "copy", agent, 500, 500, { controlled: true });
+  const target = makeToken("stale", "guard", npc, 600, 500);
+  const scene = makeScene("stale", [mover, target]);
+  const msg = makeMessage("stale", {
+    actorUuid: agent.uuid,
+    checkKind: "grappleSettle",
+    grappleEnter: { version: 1, moverUuid: agent.uuid, targetUuid: npc.uuid }
+  });
+  const enter = () =>
+    planGrappleMove({ messageUuid: msg.uuid, key: "enter", kind: "enter", dx: 0, dy: 0, sceneUuid: scene.uuid });
+
+  // Older cards without recorded tokens can still use the unique copies.
+  assert.equal((await enter()).plan.moves[0].uuid, mover.uuid);
+  const record = msg.flags.spycraft2.grappleEnter;
+  record.moverTokenUuid = "Scene.stale.Token.removed";
+  await assert.rejects(enter, /character's token/);
+  record.moverTokenUuid = mover.uuid;
+  record.targetTokenUuid = mover.uuid;
+  await assert.rejects(enter, /opponent's token/);
+});
+
 test("multi-token linked actor honors recorded tokenUuid and refuses ambiguous copies", async () => {
   const agent = makeActor("Actor.a2", "Velvet");
   const npc = makeActor("Actor.n2", "Guard");
