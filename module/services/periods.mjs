@@ -1,3 +1,4 @@
+import { rollBalance } from "../rules/roll-ledger.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { deletionEntry } from "../rules/record-patch.mjs";
@@ -73,7 +74,12 @@ export function sessionDicePlan(actors) {
         );
       }
       const before = actor.system.actionDice?.value;
-      if (!Number.isSafeInteger(starting) || starting < 0 || !Number.isSafeInteger(before) || before < 0)
+      if (
+        !Number.isSafeInteger(starting) ||
+        starting < 0 ||
+        !Number.isSafeInteger(before) ||
+        before < Math.min(0, rollBalance(actor, 0))
+      )
         throw new Refusal(
           loc`${characterName(actor)}: review the starting/current action-die count before starting a session.`
         );
@@ -220,7 +226,7 @@ export async function startUsagePeriod(period) {
             continue;
           }
           const restored = p.actor.system.actionDice.value + p.before - p.value;
-          if (!Number.isSafeInteger(restored) || restored < 0) {
+          if (!Number.isSafeInteger(restored) || restored < Math.min(0, p.before)) {
             failures.push(new Error(loc`${p.actor.name}: later dice changes need review.`));
             continue;
           }
@@ -333,7 +339,6 @@ export async function reviewUsagePeriod(options = {}) {
         !e.record ||
         typeof e.record !== "object" ||
         !Number.isSafeInteger(e.before) ||
-        e.before < 0 ||
         !Number.isSafeInteger(e.value) ||
         e.value < 0 ||
         !Number.isSafeInteger(e.starting) ||
@@ -391,7 +396,7 @@ export async function reviewUsagePeriod(options = {}) {
           a.system.actionDice.value +
           `.</p><label>${loc`Confirmed current dice`} <input name="dice_` +
           i +
-          loc`" type="number" min="0" step="1" value="` +
+          loc`" type="number" step="1" value="` +
           a.system.actionDice.value +
           '" /></label>' +
           (optional
@@ -460,8 +465,11 @@ export async function reviewUsagePeriod(options = {}) {
               ? input.balances[i]
               : (input.balances?.[r.actor.uuid] ?? input["dice_" + i]),
             balance = typeof raw === "number" || (typeof raw === "string" && raw.trim()) ? Number(raw) : NaN;
-          if (!Number.isSafeInteger(balance) || balance < 0)
-            throw new Refusal(loc`Confirm a whole nonnegative balance for ` + r.actor.name + ".");
+          if (
+            !Number.isSafeInteger(balance) ||
+            balance < Math.min(0, r.entry?.before ?? 0, r.actor.system.actionDice.value)
+          )
+            throw new Refusal(loc`Confirm a valid whole-die balance for ` + r.actor.name + ".");
           const optional = !!r.entry?.deferred,
             entered = optional ? (input.entered?.[r.actor.uuid] ?? input["entered_" + i] === true) : true,
             patch = { "system.actionDice.value": balance };

@@ -397,10 +397,17 @@ test("a disconnected critical payer remains reachable from the card until acknow
       { cost: 1, payments: [{ count: 1, bonusPoolId: "", paymentPath: "system.actionDice.value" }] },
       { id: "paid", purpose: "Critical activation" }
     );
+    await applyRollSpend(actor, { ...record, id: "live", group: "live" }, async () => {
+      assert.equal(getActionDieSettlementReview(actor).needsReview, undefined);
+      check.criticalActivation = { paymentReceiptId: "live" };
+    });
+    await actor.update(rollPatch(actor, actor.flags.spycraft2.actionDiePayments.live, true));
+    check.criticalActivation = null;
     await actor.update(rollPatch(actor, record));
     assert.equal(actor.system.actionDice.value, 1);
     assert.equal(cardEntries(message)[0].entry.id, "paid");
     assert.equal(getActionDieSettlementReview(actor).id, "paid");
+    assert.equal(getActionDieSettlementReview(actor, false).needsReview, undefined);
     check.criticalActivation = { paymentReceiptId: "paid" };
     assert.equal(getActionDieSettlementReview(actor).needsReview, undefined);
     check.criticalActivation = null;
@@ -451,5 +458,25 @@ test("interrupted session starts prevent new roll debits until GC review", async
     assert.equal(actor.writes, 0);
   } finally {
     game.settings = before;
+  }
+});
+
+test("retained reviewed donations consume Generous even without the card acknowledgement", async () => {
+  const { actor, message, entry } = fixture();
+  const row = {
+    ...entry("gift", 4),
+    purpose: "Generous",
+    awaitingCard: "generousBoost",
+    state: "reviewed",
+    benefitRemains: true
+  };
+  await actor.update(rollPatch(actor, row));
+  assert.equal(projectBoosts(message.flags.spycraft2, [row]).effectiveTotal, 14);
+  const prior = globalThis.ui;
+  globalThis.ui = { notifications: { warn() {}, info() {} } };
+  try {
+    await withLimitedBoost(actor, message, () => assert.fail("second gift"), { generous: true });
+  } finally {
+    globalThis.ui = prior;
   }
 });

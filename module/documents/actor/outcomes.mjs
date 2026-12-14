@@ -40,7 +40,7 @@ import {
   cunningPlanCheck,
   withoutFlanking
 } from "../../rules/class-checks.mjs";
-import { queueResources } from "../../services/transactions.mjs";
+import { queueResources, queueCardResources } from "../../services/transactions.mjs";
 import { rememberDamageBoost, assertDamageNotStarted } from "./damage-hits.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
 import { undoHook } from "../undo-hook.mjs";
@@ -480,110 +480,113 @@ export const ActorOutcomes = Base =>
           },
           { purpose: "Generous", plan, recipient: this }
         );
-        if (typeof message.updateSource === "function")
-          await message.update({ ["flags.spycraft2.rollPayers." + donorRow.id]: donor.uuid });
         const donate = async () => {
           const roll = await new Roll(plan.formula).evaluate();
-          donorRow.faces = roll.dice.map(d => d.total);
-          const donated = await applyRollSpend(donor, donorRow, async payment => {
-            donorCallbackStarted = true;
+          if (typeof message.updateSource === "function")
+            await message.update({ ["flags.spycraft2.rollPayers." + donorRow.id]: donor.uuid });
+          const donated = await applyRollSpend(
+            donor,
+            { ...donorRow, faces: roll.dice.map(d => d.total) },
+            async payment => {
+              donorCallbackStarted = true;
 
-            if (
-              JSON.stringify(shakenRules(this.actionDiceFundingSystem)) !== expectedShaken ||
-              surcharge.payments.some(
-                p =>
-                  p.bonusPoolId &&
-                  actionDicePoolFingerprint(this.system.bonusActionDice?.[p.bonusPoolId]) !== p.poolFingerprint
+              if (
+                JSON.stringify(shakenRules(this.actionDiceFundingSystem)) !== expectedShaken ||
+                surcharge.payments.some(
+                  p =>
+                    p.bonusPoolId &&
+                    actionDicePoolFingerprint(this.system.bonusActionDice?.[p.bonusPoolId]) !== p.poolFingerprint
+                )
               )
-            )
-              throw new Refusal(
-                loc`The receiving teammate’s condition or surcharge source changed during the donor roll.`
-              );
-            if (rollEvidence(message.flags.spycraft2) !== expected)
-              throw new Refusal(loc`The target result changed during the donor roll. Review it before retrying.`);
-            let currentFunding = {
-              ...donor.actionDiceFundingSystem,
-              actionDice: { ...donor.system.actionDice, value: 1 }
-            };
-            if (bonusPoolId) {
-              const pool = donor.system.bonusActionDice?.[bonusPoolId];
-              if (actionDicePoolFingerprint(pool) !== payment.poolFingerprint)
-                throw new Refusal(loc`The donor bonus grant changed during its roll.`);
-              const fresh = actionDiceFundingContext(
-                {
-                  ...rollFunding(donor.actionDiceFundingSystem),
-                  bonusActionDice: {
-                    ...donor.system.bonusActionDice,
-                    [bonusPoolId]: { ...pool, remaining: pool.remaining + 1 }
+                throw new Refusal(
+                  loc`The receiving teammate’s condition or surcharge source changed during the donor roll.`
+                );
+              if (rollEvidence(message.flags.spycraft2) !== expected)
+                throw new Refusal(loc`The target result changed during the donor roll. Review it before retrying.`);
+              let currentFunding = {
+                ...donor.actionDiceFundingSystem,
+                actionDice: { ...donor.system.actionDice, value: 1 }
+              };
+              if (bonusPoolId) {
+                const pool = donor.system.bonusActionDice?.[bonusPoolId];
+                if (actionDicePoolFingerprint(pool) !== payment.poolFingerprint)
+                  throw new Refusal(loc`The donor bonus grant changed during its roll.`);
+                const fresh = actionDiceFundingContext(
+                  {
+                    ...rollFunding(donor.actionDiceFundingSystem),
+                    bonusActionDice: {
+                      ...donor.system.bonusActionDice,
+                      [bonusPoolId]: { ...pool, remaining: pool.remaining + 1 }
+                    }
+                  },
+                  { bonusPoolId, periods: donor.usagePeriods }
+                );
+                if (fresh.blocked) throw new Error(fresh.reason);
+                currentFunding = fresh.system;
+              }
+              const stillValid = generousBoostPlan(currentFunding, message.flags.spycraft2, {
+                ...input,
+                sameActor: donor.uuid === this.uuid
+              });
+              if (
+                stillValid.blocked ||
+                stillValid.die !== plan.die ||
+                stillValid.explodeAt !== plan.explodeAt ||
+                stillValid.bonusEach !== plan.bonusEach
+              )
+                throw new Error(stillValid.reason ?? loc`The donor benefit changed during its roll.`);
+              const dice = roll.dice.map(d => d.total),
+                result = actionDieBoostResult(check, plan, dice),
+                paymentReceiptId = donorRow.id;
+              const next = {
+                ...check,
+                ...result,
+                successConfirmed: null,
+                errorConfirmed: false,
+                threatConfirmed: false,
+                triumphed: false,
+                flawlessSearch: null,
+                automaticSkillSuccess: null,
+                errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined,
+                rollSpendBase: donorRow.base,
+                generousBoost: {
+                  donorUuid: donor.uuid,
+                  die: plan.die,
+                  bonusEach: plan.bonusEach,
+                  dice,
+                  added: result.added,
+                  replaced: result.replaced,
+                  paymentReceiptId,
+                  funding: { bonusPoolId: payment.bonusPoolId, count: 1 },
+                  recipientSurcharge: {
+                    paymentId: recipientPayment?.id ?? null,
+                    count: surcharge.surcharge,
+                    allocations: surcharge.allocations
                   }
-                },
-                { bonusPoolId, periods: donor.usagePeriods }
-              );
-              if (fresh.blocked) throw new Error(fresh.reason);
-              currentFunding = fresh.system;
-            }
-            const stillValid = generousBoostPlan(currentFunding, message.flags.spycraft2, {
-              ...input,
-              sameActor: donor.uuid === this.uuid
-            });
-            if (
-              stillValid.blocked ||
-              stillValid.die !== plan.die ||
-              stillValid.explodeAt !== plan.explodeAt ||
-              stillValid.bonusEach !== plan.bonusEach
-            )
-              throw new Error(stillValid.reason ?? loc`The donor benefit changed during its roll.`);
-            const dice = roll.dice.map(d => d.total),
-              result = actionDieBoostResult(check, plan, dice),
-              paymentReceiptId = donorRow.id;
-            const next = {
-              ...check,
-              ...result,
-              successConfirmed: null,
-              errorConfirmed: false,
-              threatConfirmed: false,
-              triumphed: false,
-              flawlessSearch: null,
-              automaticSkillSuccess: null,
-              errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined,
-              rollSpendBase: donorRow.base,
-              generousBoost: {
-                donorUuid: donor.uuid,
-                die: plan.die,
-                bonusEach: plan.bonusEach,
-                dice,
-                added: result.added,
-                replaced: result.replaced,
-                paymentReceiptId,
-                funding: { bonusPoolId: payment.bonusPoolId, count: 1 },
-                recipientSurcharge: {
-                  paymentId: recipientPayment?.id ?? null,
-                  count: surcharge.surcharge,
-                  allocations: surcharge.allocations
                 }
-              }
-            };
-            let restoreWeapon;
-            try {
-              restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
-              await updateRollCard(message, check, next);
-            } catch (error) {
-              if (message.flags?.spycraft2?.generousBoost?.paymentReceiptId === paymentReceiptId) return result;
+              };
+              let restoreWeapon;
               try {
-                await restoreWeapon?.();
-              } catch (rollback) {
-                const failure = new AggregateError([error, rollback], loc`The donated boost needs GC review.`);
-                failure.actionDiceSettlementReview = {
-                  purpose: "Generous",
-                  targetActorUuid: this.uuid,
-                  messageUuid: message.uuid ?? message.id
-                };
-                throw failure;
+                restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
+                await updateRollCard(message, check, next);
+              } catch (error) {
+                if (message.flags?.spycraft2?.generousBoost?.paymentReceiptId === paymentReceiptId) return result;
+                try {
+                  await restoreWeapon?.();
+                } catch (rollback) {
+                  const failure = new AggregateError([error, rollback], loc`The donated boost needs GC review.`);
+                  failure.actionDiceSettlementReview = {
+                    purpose: "Generous",
+                    targetActorUuid: this.uuid,
+                    messageUuid: message.uuid ?? message.id
+                  };
+                  throw failure;
+                }
+                throw error;
               }
-              throw error;
+              return result;
             }
-            return result;
-          });
+          );
           if (!donorCallbackStarted) throw new Refusal(loc`The donor payment changed before Generous.`);
           return donated;
         };
@@ -910,7 +913,7 @@ export const ActorOutcomes = Base =>
         }
         return next;
       };
-      return withRollCard(this, message, () => queueResources([this], work, { messages: [message] }));
+      return queueCardResources([this], work, { messages: [message] });
     }
 
     /** Whether this card's threat is a Bloodbath critical hit still waiting to be activated or declined. */
@@ -1126,7 +1129,9 @@ export const ActorOutcomes = Base =>
         if (
           cardEntries(message).some(
             ({ entry }) =>
-              entry.awaitingCard === "criticalActivation" && missingRollBenefit(entry, message.flags.spycraft2)
+              entry.awaitingCard === "criticalActivation" &&
+              (missingRollBenefit(entry, message.flags.spycraft2) ||
+                (entry.state === "reviewed" && entry.benefitRemains))
           ) ||
           reviews.some(
             r =>
@@ -1502,6 +1507,7 @@ export const ActorOutcomes = Base =>
     async finishCheck(message, options = {}) {
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
+      await reconcileRoll(message);
       const check = message.flags.spycraft2;
       if (check.gearAttempt) return actorWorkflow("finishGearAcquisition", this, message, options);
       if (check.coverAwaiting && check.coverInterception?.state !== "complete")
@@ -1525,42 +1531,40 @@ export const ActorOutcomes = Base =>
         if (!result) return null;
       }
       const expected = rollEvidence(message.flags.spycraft2);
-      return withRollCard(this, message, () =>
-        queueResources(
-          [this],
-          async () => {
-            await reconcileRoll(message);
-            const current = message.flags.spycraft2;
-            if (current.resolved || current.superseded)
-              return refuseStep(loc`This result is already resolved or replaced.`);
-            if (rollEvidence(current) !== expected)
-              return refuseStep(loc`This roll changed before resolution. Review and confirm its current result.`);
-            if (
-              current.requiredBonusPoolId &&
-              bonusPoolForCheck(this.system, current.requiredBonusPoolId, message, { periods: this.usagePeriods })
-                .available
-            )
-              return refuseStep(loc`Spend the required class bonus die before resolving this check.`);
-            const luck = betterLuckSettlement(this.system, current, { periods: this.usagePeriods });
-            const result = await message.update({
-              "flags.spycraft2.resolved": true,
-              // Closed by the GC's Narrate: only such a card can be reopened.
-              ...(options.narrate === true && narratedCard(current) && game.user?.isGM
-                ? {
-                    "flags.spycraft2.narrated": true,
-                    // Why a card closed by itself (module/apps/auto-close.mjs), in the same write.
-                    ...(typeof options.closedBy === "string" ? { "flags.spycraft2.closedBy": options.closedBy } : {})
-                  }
-                : {}),
-              ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {}),
-              flavor: checkFlavor({ ...current, resolved: true })
-            });
-            await this.retireCheckBonusPool(message);
-            if (luck) await this.settleBetterLuck(luck, message);
-            return result;
-          },
-          { messages: [message] }
-        )
+      return queueCardResources(
+        [this],
+        async () => {
+          await reconcileRoll(message);
+          const current = message.flags.spycraft2;
+          if (current.resolved || current.superseded)
+            return refuseStep(loc`This result is already resolved or replaced.`);
+          if (rollEvidence(current) !== expected)
+            return refuseStep(loc`This roll changed before resolution. Review and confirm its current result.`);
+          if (
+            current.requiredBonusPoolId &&
+            bonusPoolForCheck(this.system, current.requiredBonusPoolId, message, { periods: this.usagePeriods })
+              .available
+          )
+            return refuseStep(loc`Spend the required class bonus die before resolving this check.`);
+          const luck = betterLuckSettlement(this.system, current, { periods: this.usagePeriods });
+          const result = await message.update({
+            "flags.spycraft2.resolved": true,
+            // Closed by the GC's Narrate: only such a card can be reopened.
+            ...(options.narrate === true && narratedCard(current) && game.user?.isGM
+              ? {
+                  "flags.spycraft2.narrated": true,
+                  // Why a card closed by itself (module/apps/auto-close.mjs), in the same write.
+                  ...(typeof options.closedBy === "string" ? { "flags.spycraft2.closedBy": options.closedBy } : {})
+                }
+              : {}),
+            ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {}),
+            flavor: checkFlavor({ ...current, resolved: true })
+          });
+          await this.retireCheckBonusPool(message);
+          if (luck) await this.settleBetterLuck(luck, message);
+          return result;
+        },
+        { messages: [message] }
       );
     }
 

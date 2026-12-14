@@ -1,4 +1,4 @@
-import { queueResources } from "../../services/transactions.mjs";
+import { queueResources, queueCardResources } from "../../services/transactions.mjs";
 import {
   attackDamageBasis,
   newDamageHitLedger,
@@ -39,7 +39,7 @@ export function acquireDamageHit(ctx) {
     const lease = {},
       actor = ctx.actor;
     let proof;
-    await queueResources(
+    await queueCardResources(
       [actor],
       async () => {
         const check = flags(source);

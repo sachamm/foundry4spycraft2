@@ -1,4 +1,4 @@
-import { chargedDice } from "../rules/roll-ledger.mjs";
+import { encodeRollBalance } from "../rules/roll-ledger.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import {
@@ -178,7 +178,7 @@ export async function payMultipartActionDiceLocked(
     return result;
   } finally {
     endActionDiePayment(actor, id);
-    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor);
+    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor, false);
   }
 }
 function balanceState(actor, row) {
@@ -301,7 +301,8 @@ export async function reviewMultipartActionDice(actor, options = {}) {
               .map((p, i) => {
                 const current = expected.balances[i],
                   unavailable = !!p.bonusPoolId && current.fingerprint !== p.poolFingerprint;
-                return `<label>${loc`${esc(p.label)} final balance`} <input name="balance_${i}" type="number" min="0" step="1" value="${current.balance ?? 0}" /></label>${unavailable ? `<label><input name="unavailable_${i}" type="checkbox" /> ${loc`The original grant is unavailable or replaced; leave its current source untouched`}</label>` : ""}`;
+                const min = p.bonusPoolId ? 0 : Math.min(0, current.balance ?? 0);
+                return `<label>${loc`${esc(p.label)} final balance`} <input name="balance_${i}" type="number" min="${min}" step="1" value="${current.balance ?? 0}" /></label>${unavailable ? `<label><input name="unavailable_${i}" type="checkbox" /> ${loc`The original grant is unavailable or replaced; leave its current source untouched`}</label>` : ""}`;
               })
               .join("")
           ),
@@ -359,7 +360,11 @@ export async function reviewMultipartActionDice(actor, options = {}) {
         settled.push(null);
         continue;
       }
-      if (!Number.isSafeInteger(value) || value < 0 || (row.bonusPoolId && value > current.granted))
+      if (
+        !Number.isSafeInteger(value) ||
+        value < (row.bonusPoolId ? 0 : Math.min(0, current.balance)) ||
+        (row.bonusPoolId && value > current.granted)
+      )
         throw new Refusal(loc`Choose valid whole-die balances within the original grants.`);
       patch[row.paymentPath] = value;
       if (review.grantReview && row.bonusPoolId)
@@ -416,7 +421,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
       patch["system.actionDice.value"] !== undefined &&
       (actor.system._source || actor.flags?.spycraft2?.rollDicePaid !== undefined)
     )
-      patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor, patch);
+      Object.assign(patch, encodeRollBalance(actor, patch));
     const current = actor.flags?.spycraft2?.actionDiceSettlementReview;
     const preserve = current?.needsReview && current.id !== review.id;
     if (preserve) {
@@ -433,13 +438,12 @@ export async function reviewMultipartActionDice(actor, options = {}) {
       if (!same(saved, completed)) throw error;
     }
     clearPendingActionDieReview(actor, review.id);
-    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor);
+    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor, false);
     return completed;
   };
   const settle = () => queueResources([actor], settleLocked);
   const receipt = actor.flags?.spycraft2?.actionDiePayments?.[review.id];
-  const card = receipt?.awaitingCard && game.messages?.get?.(receipt.messageUuid.split(".").at(-1));
-  return card && nativeResourceTransactionsEnabled()
-    ? withRollCard(fromUuidSync(card.flags.spycraft2.actorUuid), card, settle)
-    : settle();
+  const card = receipt?.awaitingCard && game.messages?.get?.(receipt.messageUuid?.split(".").at(-1));
+  const roller = card && nativeResourceTransactionsEnabled() && fromUuidSync(card.flags?.spycraft2?.actorUuid);
+  return roller ? withRollCard(roller, card, settle) : settle();
 }

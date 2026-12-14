@@ -3,6 +3,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import {
   withLimitedBoost,
+  queueCardResources,
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID,
   GC_RESOURCE_LOCK_ID,
@@ -1087,6 +1088,22 @@ test("competing Generous requests refresh the same skill card before another don
     );
   await Promise.all([donate(), donate()]);
   assert.equal(paid, 1);
+  game.spycraft2.resourceLocks.run = runNativeResourceTransaction;
+  const order = [];
+  await Promise.all([
+    withLimitedBoost(a, new Message(), async () => {
+      await new Promise(r => setTimeout(r, 15));
+      order.push("boost");
+    }),
+    queueCardResources(
+      [a],
+      async () => {
+        order.push("reservation");
+      },
+      { messages: [new Message()] }
+    )
+  ]);
+  assert.deepEqual(order, ["boost", "reservation"]);
   assert.equal(records.get(a.uuid).items.length, 0);
   reset();
 });

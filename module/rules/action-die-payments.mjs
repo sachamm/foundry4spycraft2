@@ -18,6 +18,7 @@ export const paymentIdValid = id =>
   typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id) && !["constructor", "prototype", "__proto__"].includes(id);
 export const paymentLockToken = actor =>
   [...(actor.items ?? [])].find(i => i.id === RESOURCE_LOCK_ID)?.flags?.spycraft2?.resourceLock?.token ?? null;
+export const activeRollPayments = new Set();
 export function beginActionDiePayment(actor, id) {
   const ids = active.get(actor) ?? new Set();
   if (ids.size) throw new Refusal(loc`Combine this character’s payment sources in one transaction.`);
@@ -34,8 +35,8 @@ export function setPendingActionDieReview(actor, review) {
 export function clearPendingActionDieReview(actor, id) {
   if (local.get(actor)?.id === id) local.delete(actor);
 }
-export function getActionDieSettlementReview(actor) {
-  return pendingReviews(actor).next().value ?? actor.flags?.spycraft2?.actionDiceSettlementReview ?? {};
+export function getActionDieSettlementReview(actor, includeCards = true) {
+  return pendingReviews(actor, includeCards).next().value ?? actor.flags?.spycraft2?.actionDiceSettlementReview ?? {};
 }
 // The actor write and the card acknowledgement are on different documents.
 // A missing acknowledgement on a surviving card is recoverable after reload.
@@ -48,7 +49,7 @@ export function missingRollBenefit(record, check) {
     check[record.awaitingCard]?.paymentReceiptId !== record.group
   );
 }
-export function* pendingReviews(actor) {
+export function* pendingReviews(actor, includeCards = true) {
   const stored = actor.flags?.spycraft2?.actionDiceSettlementReview,
     pending = local.get(actor);
   if (stored?.needsReview) yield stored;
@@ -64,10 +65,12 @@ export function* pendingReviews(actor) {
     if (
       (!["reserved", "interrupted"].includes(record?.state) &&
         !(
+          includeCards &&
           record?.awaitingCard &&
+          !activeRollPayments.has(record.id) &&
           missingRollBenefit(
             record,
-            globalThis.game?.messages?.get?.(record.messageUuid.split(".").at(-1))?.flags?.spycraft2
+            globalThis.game?.messages?.get?.(record.messageUuid?.split(".").at(-1))?.flags?.spycraft2
           )
         )) ||
       active.get(actor)?.has(record.id) ||

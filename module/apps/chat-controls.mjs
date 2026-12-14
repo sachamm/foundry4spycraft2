@@ -860,7 +860,7 @@ export function renderCheckControls(message, html) {
   if (game.user.isGM) {
     for (const { actor: payer, entry } of ledger) {
       if (entry.state !== "spent") continue;
-      const note = document.createElement("p");
+      const note = (html.ownerDocument ?? document).createElement("p");
       note.className = "spycraft2";
       const balance = payer.system.actionDice?.value ?? 0;
       note.textContent =

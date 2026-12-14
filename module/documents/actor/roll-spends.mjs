@@ -1,3 +1,4 @@
+import { activeRollPayments } from "../../rules/action-die-payments.mjs";
 import { requireSettledPeriod, withRollCard, writeGrantBalance } from "../../services/transactions.mjs";
 import { rememberDamageBoost } from "./damage-hits.mjs";
 import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
@@ -48,6 +49,7 @@ export async function applyRollSpend(actor, row, perform, { grantHeld = false } 
   const saved = () => rollEntries(actor).find(r => r.id === row.id);
   if (saved()) throw new Refusal(loc`You already spent these dice.`);
   let written = false;
+  if (row.awaitingCard) activeRollPayments.add(row.id);
   try {
     await writeSpend(actor, row, false, grantHeld);
     written = true;
@@ -80,6 +82,8 @@ export async function applyRollSpend(actor, row, perform, { grantHeld = false } 
       throw new AggregateError([error, rollback], loc`The selected balance needs review.`, { cause: rollback });
     }
     throw error;
+  } finally {
+    if (row.awaitingCard) activeRollPayments.delete(row.id);
   }
 }
 
@@ -138,7 +142,7 @@ export async function voidCardSpend(message, actorUuid, id) {
         next.threatConfirmed = false;
         if (check.generousBoost?.paymentReceiptId === id) next.generousBoost = null;
         if (check.lastBoostPayment?.id === id && next.lastBoostPayment?.id === id) next.lastBoostPayment = null;
-        if (selected.entry.plan.bonusPoolId) {
+        if (selected.entry.purpose === "Check boost" && selected.entry.plan.bonusPoolId) {
           const list = [...(check.bonusBoosts ?? [])];
           const index = list.findIndex(
             p => p.poolId === selected.entry.plan.bonusPoolId && p.count === selected.entry.plan.count

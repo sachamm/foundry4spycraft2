@@ -95,7 +95,7 @@ export function rollRecord(
 export function rollPatch(actor, row, voiding = false) {
   const patch = {
     ["flags.spycraft2.actionDiePayments." + row.id]: voiding
-      ? { ...row, state: "void", voidedBy: game.user?.id ?? "" }
+      ? { ...row, state: "void", voidedBy: globalThis.game?.user?.id ?? "" }
       : row
   };
   for (const p of row.payments) {
@@ -206,7 +206,7 @@ export function encodeRollBalance(actor, changes) {
   if (changes[paid] !== undefined || changes.flags?.spycraft2?.rollDicePaid !== undefined) return changes;
   const value = changes[path] ?? changes.system?.actionDice?.value;
   if (!Number.isSafeInteger(value)) return changes;
-  const next = { ...changes, [paid]: chargedDice(actor) + Math.min(0, value) };
+  const next = { ...changes, [paid]: chargedDice(actor, changes) + Math.min(0, value) };
   if (changes[path] !== undefined) next[path] = Math.max(0, value);
   else next.system = { ...changes.system, actionDice: { ...changes.system.actionDice, value: Math.max(0, value) } };
   return next;

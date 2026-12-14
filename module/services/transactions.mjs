@@ -723,7 +723,13 @@ export function withLimitedBoost(actor, message, work, { generous = false } = {}
       )
     )
       return refuseStep(loc`Review the interrupted donation before repeating it.`);
-    if (generous && current.generousBoost)
+    if (
+      generous &&
+      (current.generousBoost ||
+        cardEntries(message).some(
+          ({ entry: r }) => r.purpose === "Generous" && r.state === "reviewed" && r.benefitRemains
+        ))
+    )
       return refuseStep(loc`This roll has already benefited from Generous, even if another Pointman offers a die.`);
     if (damage && !current.boostSpent && projectedCard(message)?.boostSpent > 0)
       return refuseStep(loc`Only one action die may be spent to boost each damage result (p.61).`);
@@ -734,6 +740,7 @@ export function withLimitedBoost(actor, message, work, { generous = false } = {}
 // Card scope is always outside the optional grant and limited-use scopes. No dialog waits under it.
 export function withRollCard(actor, message, work) {
   if (!nativeResourceTransactionsEnabled()) return work();
+  if (!actor) throw new Refusal(loc`Choose a logged roll made by this actor.`);
   const kind = message.flags?.spycraft2?.checkKind;
   const scope = "sc2D" + String(message.id).slice(-12);
   if (!boostCardScope(scope)) throw new Refusal(loc`Choose a logged roll made by this actor.`);
@@ -749,4 +756,9 @@ export function withRollCard(actor, message, work) {
     message.updateSource(fresh.toObject(), { recursive: false });
     return work();
   });
+}
+
+/** Keep the same lock order for attack decisions and damage reservations. */
+export function queueCardResources([actor], work, { messages: [message] }) {
+  return withRollCard(actor, message, () => queueResources([actor], work, { messages: [message] }));
 }
