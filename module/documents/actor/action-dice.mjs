@@ -671,7 +671,7 @@ export const ActorActionDice = Base =>
       if (this.type !== "agent" || !this.isOwner) return null;
       const saved = getActionDieSettlementReview(this);
       if (!saved?.needsReview) return null;
-      if (saved.payments) return actorWorkflow("reviewMultipartActionDice", this, options);
+      if (options.receiptId || saved.payments) return actorWorkflow("reviewMultipartActionDice", this, options);
       const source = saved.payment;
       if (
         !source ||

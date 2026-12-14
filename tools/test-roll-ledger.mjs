@@ -1,3 +1,4 @@
+import { reopenBlocked } from "../module/rules/narration.mjs";
 import { withLimitedBoost, queueResources } from "../module/services/transactions.mjs";
 import { queueCriticalActivation } from "../module/services/rule-resource-scope.mjs";
 import { actionDicePoolFingerprint } from "../module/rules/bonus-pools.mjs";
@@ -403,6 +404,12 @@ test("a disconnected critical payer remains reachable from the card until acknow
     check.criticalActivation = { paymentReceiptId: "paid" };
     assert.equal(getActionDieSettlementReview(actor).needsReview, undefined);
     check.criticalActivation = null;
+    actor.flags.spycraft2.actionDiceSettlementReview = { id: "defense", needsReview: true };
+    const write = actor.update.bind(actor);
+    actor.update = async patch => {
+      await write(patch);
+      throw new Error("Lost response");
+    };
     await reviewMultipartActionDice(actor, {
       receiptId: "paid",
       balance: 2,
@@ -411,7 +418,23 @@ test("a disconnected critical payer remains reachable from the card until acknow
     });
     assert.equal(actor.system.actionDice.value, 2);
     assert.equal(actor.flags.spycraft2.actionDiePayments.paid.state, "reviewed");
+    assert.equal(getActionDieSettlementReview(actor).id, "defense");
+    assert.equal(actor.flags.spycraft2.actionDiePayments.paid.settlement.resolution, "No activation");
   } finally {
     game.messages = before;
   }
+});
+
+test("linking a Generous donor does not settle a narrated skill result", () => {
+  assert.equal(
+    reopenBlocked({
+      checkKind: "skill",
+      postedKeys: ["checkKind"],
+      generousBoost: { paymentReceiptId: "paid" },
+      rollPayers: { paid: "Actor.other" },
+      resolved: true,
+      narrated: true
+    }),
+    null
+  );
 });

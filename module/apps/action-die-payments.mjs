@@ -419,11 +419,20 @@ export async function reviewMultipartActionDice(actor, options = {}) {
         (actor.system._source || actor.flags?.spycraft2?.rollDicePaid !== undefined)
       )
         patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor, patch);
-      patch["flags.spycraft2.actionDiceSettlementReview"] = completed;
+      const current = actor.flags?.spycraft2?.actionDiceSettlementReview;
+      const preserve = current?.needsReview && current.id !== review.id;
+      if (preserve) {
+        const marker = patch["flags.spycraft2.actionDiePayments." + review.id];
+        if (!marker) throw new Refusal(loc`Review the saved payment sources.`);
+        marker.settlement = completed;
+      } else patch["flags.spycraft2.actionDiceSettlementReview"] = completed;
       try {
         await actor.update(patch);
       } catch (error) {
-        if (!same(actor.flags?.spycraft2?.actionDiceSettlementReview, completed)) throw error;
+        const saved = preserve
+          ? actor.flags?.spycraft2?.actionDiePayments?.[review.id]?.settlement
+          : actor.flags?.spycraft2?.actionDiceSettlementReview;
+        if (!same(saved, completed)) throw error;
       }
       clearPendingActionDieReview(actor, review.id);
       actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor);
