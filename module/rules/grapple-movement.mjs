@@ -183,7 +183,7 @@ export function grappleMovePlan(
     throw new Refusal(loc`${feet} ft. is more than this character's Speed of ${speed} ft.`);
   if (posture?.standardMove === false && (kind === "standard" || (kind === "escape" && feet > SQUARE_FEET)))
     throw new Refusal(loc`A prone or sprawled character cannot take a Standard Move. Choose a square 5 ft. away.`);
-  if (posture?.bonusStep === false && (kind === "step" || kind === "escape"))
+  if (posture?.bonusStep === false && ["step", "escape", "second", "exit"].includes(kind))
     throw new Refusal(loc`This character's condition stops even a 5-ft. step.`);
   if (kind !== "throw" && Number.isFinite(stanceRemainingFeet) && feet > stanceRemainingFeet)
     throw new Refusal(

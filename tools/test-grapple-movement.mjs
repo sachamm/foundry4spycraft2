@@ -348,3 +348,19 @@ test("Departures wait for an open adjacent square and respect walls and occupied
   );
   refused(() => grappleMovePlan("exit", frame({ mover, dx: 2, dy: 0 })), /adjacent/);
 });
+
+test("An immobile grappler cannot approach a second opponent or leave after escape", () => {
+  const mover = token("a", 4, 4),
+    first = token("b", 4, 4, ["held"]),
+    next = { ...token("c", 5, 4), character: true };
+  for (const kind of ["second", "exit"]) {
+    const input = frame({
+      mover,
+      speed: 0,
+      posture: { bonusStep: false, standardMove: false },
+      ...(kind === "second" ? { carried: [first], others: [next] } : {})
+    });
+    assert.deepEqual(grappleMoveOptions([kind], input), []);
+    refused(() => grappleMovePlan(kind, { ...input, dx: 1, dy: 0 }), /condition stops/);
+  }
+});
