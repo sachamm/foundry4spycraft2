@@ -312,6 +312,16 @@ test("Gear heading draws its banner actions outside any summary, with Add custom
   assert.match(npcHtml, /<h3[^>]*>[^<]*<span class="controls">[\s\S]*data-action="browse"[\s\S]*<\/span>\s*<\/h3>/);
 });
 
+test("Gear tab sections with banner actions keep a plain-text summary and a heading beside it", () => {
+  const text = readFileSync(join(ROOT, "templates/actor/agent-gear.hbs"), "utf8");
+  const frames = text.split('<div class="gear-section-frame">').slice(1);
+  assert.equal(frames.length, 4);
+  for (const frame of frames) {
+    assert.match(frame, /^\s*<h3 class="sc2-visually-hidden">\{\{localize "[^"]+"\}\}<\/h3>/);
+    assert.match(frame, /<summary>\{\{localize "[^"]+"\}\}<\/summary>/);
+  }
+});
+
 test("No template puts a control inside a summary (style guide 6.9)", () => {
   const dir = join(ROOT, "templates");
   const offenders = [];

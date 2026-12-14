@@ -1544,7 +1544,12 @@ for (const theme of ["light", "dark"])
         expect(box.x + box.width).toBeLessThanOrEqual(narrowBannerBox.x + narrowBannerBox.width + 1);
         expect(box.y + box.height).toBeLessThanOrEqual(narrowBannerBox.y + narrowBannerBox.height + 1);
         // The title keeps its own room: no button is drawn over it.
-        const titleBox = await narrowGear.locator("summary > h3").boundingBox();
+        const titleBox = await narrowGear.locator("summary").evaluate(summary => {
+          const range = document.createRange();
+          range.selectNodeContents(summary);
+          const { x, y, width, height } = range.getBoundingClientRect();
+          return { x, y, width, height };
+        });
         expect(box.x >= titleBox.x + titleBox.width || box.y >= titleBox.y + titleBox.height).toBe(true);
       }
       await narrowGear.locator(":scope > summary").click({ position: { x: 5, y: 5 } });

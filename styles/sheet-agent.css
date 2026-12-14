@@ -1016,6 +1016,9 @@
   white-space: nowrap;
 }
 .spycraft2.sheet.agent .gear-section-frame > .gear-section > summary {
+  /* A plain-text title set like a section bar's heading; the heading itself is visually hidden beside it. */
+  font: 600 14px/1.4 var(--font-primary, sans-serif);
+  letter-spacing: 0.02em;
   /* Centre the title on the actions, however many lines they wrap to. */
   box-sizing: border-box;
   min-height: max(44px, var(--sc2-banner-actions-height, 44px));
