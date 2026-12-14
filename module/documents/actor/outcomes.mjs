@@ -1423,7 +1423,7 @@ export const ActorOutcomes = Base =>
                 ...(jinxReservation ? { limitedUseSettlement: [jinxReservation.settlement] } : {})
               }
             });
-            return applyRollSpend(payer, row, perform);
+            return applyRollSpend(payer, row, perform, { ruleHeld: !!jinxReservation });
           }
           return perform();
         };

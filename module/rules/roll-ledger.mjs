@@ -1,3 +1,5 @@
+import { resolveSkillResult } from "./checks.mjs";
+import { triumphAt } from "./check-candidates.mjs";
 import { actionDieBoostResult } from "./action-dice.mjs";
 import { paymentIdValid } from "./action-die-payments.mjs";
 import { actionDicePoolFingerprint } from "./bonus-pools.mjs";
@@ -140,6 +142,18 @@ export function projectBoosts(check, rows) {
     const result = actionDieBoostResult(next, { rolls: 0, count: 0, bonusEach: 0 }, []);
     next = { ...next, ...result, lastBoostDice: [], lastBoostPayment: null };
   }
+  if (typeof check.successConfirmed === "boolean") {
+    const adjudicated = resolveSkillResult(check.rawTotal, check.naturalDie, {
+      cap: next.boostCap,
+      threat: check.threat ?? 0,
+      actionDieBonus: next.boostTotal,
+      succeeded: check.successConfirmed,
+      triumphAt: triumphAt(check),
+      ceiling: check.resultCeiling ?? null
+    });
+    next.effectiveTotal = adjudicated.total;
+    next.capped = adjudicated.limited;
+  }
   return { ...next, triumphed: check.triumphed };
 }
 export function projectedCard(message) {
@@ -150,4 +164,23 @@ export function projectedCard(message) {
         cardEntries(message).map(r => r.entry)
       )
     : check;
+}
+
+// Encode legacy balance writes before schema cleaning and diffing, even when
+// the stored value remains zero while a credit reduces the outstanding debt.
+export function encodeRollBalance(actor, changes) {
+  const path = "system.actionDice.value",
+    paid = "flags.spycraft2.rollDicePaid";
+  if (
+    actor.flags?.spycraft2?.rollDicePaid === undefined ||
+    changes[paid] !== undefined ||
+    changes.flags?.spycraft2?.rollDicePaid !== undefined
+  )
+    return changes;
+  const value = changes[path] ?? changes.system?.actionDice?.value;
+  if (!Number.isSafeInteger(value)) return changes;
+  const next = { ...changes, [paid]: chargedDice(actor) + Math.min(0, value) };
+  if (changes[path] !== undefined) next[path] = Math.max(0, value);
+  else next.system = { ...changes.system, actionDice: { ...changes.system.actionDice, value: Math.max(0, value) } };
+  return next;
 }

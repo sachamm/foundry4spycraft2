@@ -1,3 +1,4 @@
+import { queueRuleState } from "../../services/rule-resource-scope.mjs";
 import { rememberDamageBoost } from "./damage-hits.mjs";
 import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
@@ -19,15 +20,29 @@ export async function spendOnCard(message, work) {
   }
 }
 
-export async function applyRollSpend(actor, row, perform) {
+// A grant has a hard limit. Read it again under the rule-state mutex, then release
+// before any second payer is involved. Ordinary entries never need this mutex.
+async function writeSpend(actor, row, voiding, ruleHeld = false) {
+  const write = async () => {
+    const existing = rollEntries(actor).find(r => r.id === row.id);
+    if (voiding && existing?.state === "void") return true;
+    if (!voiding && existing?.state === "spent") throw new Refusal(loc`You already spent these dice.`);
+    await actor.update(rollPatch(actor, row, voiding));
+    return true;
+  };
+  if (ruleHeld || !row.payments.some(p => p.bonusPoolId)) return write();
+  if (!(await queueRuleState(actor, write)))
+    throw new Refusal(loc`The bonus grant changed. Review its current balance.`);
+}
+export async function applyRollSpend(actor, row, perform, { ruleHeld = false } = {}) {
   if (!actor.isOwner) throw new Refusal(loc`You must own the paying character.`);
   const saved = () => rollEntries(actor).find(r => r.id === row.id);
   if (saved()) throw new Refusal(loc`You already spent these dice.`);
   try {
-    await actor.update(rollPatch(actor, row));
+    await writeSpend(actor, row, false, ruleHeld);
   } catch (error) {
     if (!saved()) throw error;
-    await actor.update(rollPatch(actor, row, true));
+    await writeSpend(actor, row, true, ruleHeld);
     throw error;
   }
   try {
@@ -49,7 +64,7 @@ export async function applyRollSpend(actor, row, perform) {
       throw error;
     }
     try {
-      await actor.update(rollPatch(actor, row, true));
+      await writeSpend(actor, row, true, ruleHeld);
     } catch (rollback) {
       await actor.markActionDiceSettlementReview(row, rollback, {
         ...row.details,
@@ -90,11 +105,11 @@ export async function voidCardSpend(message, actorUuid, id) {
     const patches = group.map(({ actor, entry }) => {
       if (!actor.isOwner || entry.session !== String(actor.usagePeriods?.session ?? "initial"))
         throw new Refusal(loc`Review the original session and paying character.`);
-      return [actor, rollPatch(actor, entry, true)];
+      return [actor, entry];
     });
     const next = {
       ...projectBoosts(
-        check,
+        selected.entry.plan ? { ...check, successConfirmed: null } : check,
         rows.map(({ entry }) => (entry.group === selected.entry.group ? { ...entry, state: "void" } : entry))
       ),
       lastVoidedSpend: id,
@@ -127,9 +142,9 @@ export async function voidCardSpend(message, actorUuid, id) {
     const completed = [];
     let restore;
     try {
-      for (const [actor, patch] of patches) {
+      for (const [actor, entry] of patches) {
         try {
-          await actor.update(patch);
+          await writeSpend(actor, entry, true);
         } catch (error) {
           const original = group.find(g => g.actor === actor).entry;
           if (!rollEntries(actor).some(r => r.id === original.id && r.state === "void")) throw error;
@@ -146,7 +161,7 @@ export async function voidCardSpend(message, actorUuid, id) {
       await restore?.();
       for (const actor of completed) {
         const original = group.find(g => g.actor === actor).entry;
-        await actor.update(rollPatch(actor, original));
+        await writeSpend(actor, original, false);
       }
       throw error;
     }

@@ -1,7 +1,15 @@
+import { actionDicePoolFingerprint } from "../module/rules/bonus-pools.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
-import { cardEntries, rollBalance, rollRecord, rollPatch, projectBoosts } from "../module/rules/roll-ledger.mjs";
+import {
+  encodeRollBalance,
+  cardEntries,
+  rollBalance,
+  rollRecord,
+  rollPatch,
+  projectBoosts
+} from "../module/rules/roll-ledger.mjs";
 import { applyRollSpend, reconcileRoll, voidCardSpend } from "../module/documents/actor/roll-spends.mjs";
 import { migrateRollReceipts, clearOldRollLocks } from "../module/migrations/index.mjs";
 import { getActionDieSettlementReview } from "../module/rules/action-die-payments.mjs";
@@ -19,6 +27,7 @@ function fixture(value = 1) {
       for (const [path, data] of Object.entries(patch)) {
         if (path === "system.actionDice.value") value = data;
         else if (path === "flags.spycraft2.rollDicePaid") this.flags.spycraft2.rollDicePaid = data;
+        else if (path === "system.bonusActionDice.grant.remaining") this.system.bonusActionDice.grant.remaining = data;
         else this.flags.spycraft2.actionDiePayments[path.split(".").at(-1)] = data;
       }
       this.system.actionDice.value = rollBalance(this, value);
@@ -202,4 +211,52 @@ test("the GC can keep a reviewed boost or cancel it without replaying the cost",
     await reconcileRoll(message);
     assert.equal(message.flags.spycraft2.effectiveTotal, benefitRemains ? 15 : 10);
   }
+});
+
+test("two different cards cannot spend the same last grant die", async () => {
+  const { actor, entry } = fixture();
+  const grant = { id: "grant", remaining: 1, granted: 1, die: 6 };
+  actor.system.bonusActionDice = { grant };
+  const update = actor.update.bind(actor);
+  actor.update = async patch => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return update(patch);
+  };
+  let applied = 0;
+  const pay = id => {
+    const row = entry(id, 4);
+    row.messageUuid = "ChatMessage." + id;
+    row.payments = [{ bonusPoolId: "grant", count: 1, poolFingerprint: actionDicePoolFingerprint(grant) }];
+    return applyRollSpend(actor, row, async () => ++applied);
+  };
+  const results = await Promise.allSettled([pay("first"), pay("second")]);
+  assert.equal(results.filter(r => r.status === "fulfilled").length, 1);
+  assert.equal(applied, 1);
+  assert.equal(grant.remaining, 0);
+  assert.equal(actor.writes, 1);
+});
+test("credits repay overdraft without passing negative values to the schema", async () => {
+  const { actor, entry } = fixture(0);
+  for (const id of ["a", "b", "c"]) await actor.update(rollPatch(actor, entry(id, 3)));
+  assert.equal(actor.system.actionDice.value, -3);
+  for (const value of [-2, -1, 0, 1]) {
+    const patch = encodeRollBalance(actor, { "system.actionDice.value": value });
+    assert.equal(patch["system.actionDice.value"], Math.max(0, value));
+    await actor.update(patch);
+    assert.equal(actor.system.actionDice.value, value);
+  }
+});
+test("replaying a confirmed failed threat respects the confirmed cap", () => {
+  const { message, entry } = fixture();
+  const check = {
+    ...message.flags.spycraft2,
+    rawTotal: 40,
+    cap: 20,
+    naturalDie: 20,
+    threat: 20,
+    successConfirmed: false
+  };
+  const projected = projectBoosts(check, [entry("boost", 4)]);
+  assert.equal(projected.effectiveTotal, 24);
+  assert.equal(projected.capped, true);
 });

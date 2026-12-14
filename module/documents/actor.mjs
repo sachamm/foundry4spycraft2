@@ -1,4 +1,4 @@
-import { chargedDice } from "../rules/roll-ledger.mjs";
+import { encodeRollBalance, chargedDice } from "../rules/roll-ledger.mjs";
 /**
  * The Actor document. Its behaviour is split by workflow into module/documents/actor/*.mjs; each file adds its
  * methods through a mixin, so everything is still called as actor.method().
@@ -200,6 +200,10 @@ export class SpycraftActor extends ActorRolls(
       // Not JSON: Foundry reports that itself.
     }
     return super.importFromJSON(text);
+  }
+
+  update(changes = {}, options = {}) {
+    return super.update(encodeRollBalance(this, changes), options);
   }
 
   /** An NPC's prototype token follows a rename while it still carries the old name. */

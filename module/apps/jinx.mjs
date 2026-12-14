@@ -1,18 +1,13 @@
+import { queueRuleState } from "../services/rule-resource-scope.mjs";
 import { jinxUseSpec, jinxUseProof } from "../rules/jinx.mjs";
 import { resourceUsePlan } from "../rules/limited-uses.mjs";
 import { getActionDieSettlementReview, setPendingActionDieReview } from "../rules/action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 const state = a => ({ ...a.system, usagePeriods: a.usagePeriods });
-// Only the limited-use counter is serialized locally, independently of ordinary card spending.
-const uses = new WeakMap();
+// Refresh and protect the limited-use counter across clients, including its refund on failure.
 export function withJinxReservation(payer, ...args) {
-  const result = (uses.get(payer) ?? Promise.resolve()).then(() => reserveJinx(payer, ...args));
-  uses.set(
-    payer,
-    result.catch(() => {})
-  );
-  return result;
+  return queueRuleState(payer, () => reserveJinx(payer, ...args));
 }
 async function reserveJinx(payer, plan, message, perform, { validateCost = () => {} } = {}) {
   const prior = getActionDieSettlementReview(payer).id;
