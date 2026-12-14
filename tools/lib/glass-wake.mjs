@@ -90,8 +90,10 @@ export function buildGlassWake(data, packs, { stats }) {
     const gmJournalId = data.journals[0]._id;
     const runOfPlayPageId = data.journals[0].pages.find(p => p.name.startsWith("Session 1"))._id;
     if (spec.openDoors?.length) {
-      for (const wall of scene.walls ?? []) {
-        if (spec.openDoors.includes(wall._id)) wall.ds = 1;
+      for (const doorId of spec.openDoors) {
+        const wall = (scene.walls ?? []).find(w => w._id === doorId);
+        if (!wall) throw new Error(`Glass Wake: unknown openDoor ${doorId} on ${spec.name}`);
+        wall.ds = 1;
       }
     }
     Object.assign(scene, {

@@ -116,14 +116,16 @@ export function planNpcPackage(snapshot, data, packageId, { threatLevel = snapsh
   const after = computeNpcProfile(profile, "standard", threatLevel, snapshot.system.abilities);
   if (!before.complete || !after.complete) fail([...before.warnings, ...after.warnings].join(" "));
   let biography = snapshot.system.biography ?? "";
-  const equipmentSection = `<h3>Included equipment</h3><p>Current package: ${esc(next.label)}. Inventory entries show ammunition quantities and equipment details.</p><ul>${items
+  const inDetails = /<details><summary>System &amp; NPC Build Notes<\/summary>/.test(biography);
+  const h = inDetails ? "h4" : "h3";
+  const equipmentSection = `<${h}>Included equipment</${h}><p>Current package: ${esc(next.label)}. Inventory entries show ammunition quantities and equipment details.</p><ul>${items
     .filter(i => i.type !== "feat")
     .map(i => `<li>${esc(i.name)}</li>`)
     .join(
       ""
-    )}</ul><h3>Feats</h3><ul>${purchases.selections.map(f => `<li>${esc(featLabel(f))}</li>`).join("")}</ul><p>Feat purchases add ${purchases.xp} XP. ${profile.group && profile.equipment.vehicles.length ? "The group shares its vehicle picks." : ""}</p>`;
+    )}</ul><${h}>Feats</${h}><ul>${purchases.selections.map(f => `<li>${esc(featLabel(f))}</li>`).join("")}</ul><p>Feat purchases add ${purchases.xp} XP. ${profile.group && profile.equipment.vehicles.length ? "The group shares its vehicle picks." : ""}</p>`;
   biography = biography.replace(
-    /<h[34]>Included equipment<\/h[34]>[\s\S]*?(?=<h3>Personal effects<\/h3>|<\/details>)/,
+    /<h[34]>Included equipment<\/h[34]>[\s\S]*?(?=<h3>Personal effects<\/h3>|<p>Common Items are recorded separately|<\/details>)/,
     equipmentSection
   );
   return {

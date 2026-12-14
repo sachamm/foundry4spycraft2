@@ -291,7 +291,11 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
       ...(spec.tradecraft?.length
         ? [`<h3>Tradecraft &amp; Tells</h3><ul>${spec.tradecraft.map(line => `<li>${esc(line)}</li>`).join("")}</ul>`]
         : []),
-      ...(spec.visual ? [`<h3>Appearance</h3>${paragraphs(spec.visual)}`] : []),
+      ...(spec.visual
+        ? [
+            `<h3>Appearance</h3>${paragraphs(spec.visual.charAt(0).toUpperCase() + spec.visual.slice(1).replace(/\.?$/, "."))}`
+          ]
+        : []),
       `<details><summary>System &amp; Build Notes</summary>`,
       `<h4>${esc(spec.role)}</h4>`,
       paragraphs(
@@ -421,7 +425,11 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
         disposition: { base: "helpful", toward: {} },
         biography: [
           paragraphs(spec.background),
-          ...(spec.visual ? [`<h3>Appearance</h3>${paragraphs(spec.visual)}`] : []),
+          ...(spec.visual
+            ? [
+                `<h3>Appearance</h3>${paragraphs(spec.visual.charAt(0).toUpperCase() + spec.visual.slice(1).replace(/\.?$/, "."))}`
+              ]
+            : []),
           `<details><summary>System &amp; Companion Notes</summary>`,
           paragraphs(
             `${spec.size} animal partner of ${owner.name}. Counted XP before two free trained qualities: ${review.xp}; cap ${animalPartnerCap(ownerSystem)}. Free training: Rescue and Seek on Command. Wolfpack Mastery is the free Medium-size companion grant, not a purchased quality. Health is one grade higher; Threat Level is owner level minus 2, minimum 1. No action dice; the owner may spend theirs.`

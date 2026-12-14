@@ -95,6 +95,8 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
   assert.match(niko.img, /niko-serrin\/portrait\.webp$/);
   const leilaToken = adventure.scenes[0].tokens.find(t => t.name.startsWith("Leila Sayegh"));
   assert.equal(leilaToken.disposition, 0);
+  const mainDoor = adventure.scenes[0].walls.find(w => w._id === "85f781d3ea26c07c");
+  assert.equal(mainDoor.ds, 1);
   const milo = adventure.actors.find(a => a.flags.spycraft2.glassWake === "milo");
   assert.equal(
     milo.items.some(i => i.type === "weapon" && i.system.equipped),
