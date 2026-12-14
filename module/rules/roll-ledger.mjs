@@ -122,7 +122,8 @@ export function projectBoosts(check, rows) {
   if (!boosts.length) return check;
   const base = check.rollSpendBase ?? boosts[0].base;
   let next = { ...check, ...base, rollSpendBase: base };
-  for (const row of boosts.filter(r => r.state === "spent")) {
+  const applied = boosts.filter(r => r.state === "spent" || (r.state === "reviewed" && r.benefitRemains === true));
+  for (const row of applied) {
     next = { ...next, ...actionDieBoostResult(next, row.plan, row.faces), lastBoostDice: row.faces };
     if (row.purpose === "Check boost")
       next.lastBoostPayment = {
@@ -135,7 +136,7 @@ export function projectBoosts(check, rows) {
         allocations: row.allocations
       };
   }
-  if (!boosts.some(r => r.state === "spent")) {
+  if (!applied.length) {
     const result = actionDieBoostResult(next, { rolls: 0, count: 0, bonusEach: 0 }, []);
     next = { ...next, ...result, lastBoostDice: [], lastBoostPayment: null };
   }

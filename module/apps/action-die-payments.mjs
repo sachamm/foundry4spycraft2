@@ -1,3 +1,4 @@
+import { chargedDice } from "../rules/roll-ledger.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
 import { confirmLockHeld, queueResources } from "../services/transactions.mjs";
@@ -344,6 +345,8 @@ export async function reviewMultipartActionDice(actor, options = {}) {
       if (!Number.isSafeInteger(value) || value < 0 || (row.bonusPoolId && value > current.granted))
         throw new Refusal(loc`Choose valid whole-die balances within the original grants.`);
       patch[row.paymentPath] = value;
+      if (!row.bonusPoolId && actor.flags?.spycraft2?.rollDicePaid !== undefined)
+        patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor);
       if (review.grantReview && row.bonusPoolId)
         patch["system.bonusActionDice." + row.bonusPoolId + ".needsReview"] = false;
       settled.push(value);

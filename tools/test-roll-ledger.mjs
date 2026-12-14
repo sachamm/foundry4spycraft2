@@ -186,3 +186,20 @@ test("an acknowledged void survives a rejected response from either document", a
     assert.equal(message.flags.spycraft2.effectiveTotal, which === "uncommitted" ? 13 : 10);
   }
 });
+
+test("the GC can keep a reviewed boost or cancel it without replaying the cost", async () => {
+  const { actor, message, entry } = fixture(0);
+  const row = entry("review", 5);
+  await actor.update(rollPatch(actor, row));
+  assert.equal(actor.system.actionDice.value, -1);
+  for (const benefitRemains of [true, false]) {
+    await actor.update({
+      "flags.spycraft2.actionDiePayments.review": { ...row, state: "reviewed", benefitRemains },
+      "system.actionDice.value": 2,
+      "flags.spycraft2.rollDicePaid": 1
+    });
+    assert.equal(actor.system.actionDice.value, 2);
+    await reconcileRoll(message);
+    assert.equal(message.flags.spycraft2.effectiveTotal, benefitRemains ? 15 : 10);
+  }
+});
