@@ -345,99 +345,98 @@ export async function reviewMultipartActionDice(actor, options = {}) {
     (input.restoreLimitedUses === true && input.benefitRemains)
   )
     throw new Refusal(loc`Confirm each final balance, the benefit disposition and the GC explanation.`);
-  const settle = () =>
-    queueResources([actor], async () => {
-      if (!game.user.isGM || !actor.isOwner || !same(snapshot(), expected))
-        throw new Refusal(loc`The saved payment, balances or related action state changed. Review them again.`);
-      const patch = {},
-        settled = [];
-      for (const [i, row] of review.payments.entries()) {
-        const current = balanceState(actor, row),
-          unavailable = !!row.bonusPoolId && current.fingerprint !== row.poolFingerprint,
-          value = input.balances[i];
-        if (unavailable) {
-          if (input.unavailable?.[i] !== true)
-            throw new Refusal(loc`Confirm that the changed grant is left untouched.`);
-          settled.push(null);
-          continue;
-        }
-        if (!Number.isSafeInteger(value) || value < 0 || (row.bonusPoolId && value > current.granted))
-          throw new Refusal(loc`Choose valid whole-die balances within the original grants.`);
-        patch[row.paymentPath] = value;
-        if (review.grantReview && row.bonusPoolId)
-          patch["system.bonusActionDice." + row.bonusPoolId + ".needsReview"] = false;
-        settled.push(value);
+  const settleLocked = async () => {
+    if (!game.user.isGM || !actor.isOwner || !same(snapshot(), expected))
+      throw new Refusal(loc`The saved payment, balances or related action state changed. Review them again.`);
+    const patch = {},
+      settled = [];
+    for (const [i, row] of review.payments.entries()) {
+      const current = balanceState(actor, row),
+        unavailable = !!row.bonusPoolId && current.fingerprint !== row.poolFingerprint,
+        value = input.balances[i];
+      if (unavailable) {
+        if (input.unavailable?.[i] !== true) throw new Refusal(loc`Confirm that the changed grant is left untouched.`);
+        settled.push(null);
+        continue;
       }
-      if (input.restoreLimitedUses === true) {
-        const rows = review.limitedUseSettlement;
-        if (!Array.isArray(rows) || !rows.length || new Set(rows.map(r => r.id)).size !== rows.length)
-          throw new Refusal(loc`Review the limited uses.`);
-        for (const row of rows) {
-          const valid = v => v && typeof v.epoch === "string" && Number.isSafeInteger(v.used) && v.used >= 0;
-          const invalid =
-            typeof row.id !== "string" ||
-            !/^[A-Za-z0-9_%:-]+$/.test(row.id) ||
-            ["constructor", "prototype", "__proto__"].includes(row.id) ||
-            !valid(row.reserved) ||
-            (row.before !== null && !valid(row.before)) ||
-            !same(actor.system.resourceUses?.[row.id], row.reserved);
-          const wrongIncrement =
-            valid(row.before) && valid(row.reserved) && row.before.epoch === row.reserved.epoch
-              ? row.reserved.used !== row.before.used + 1
-              : row.reserved?.used !== 1;
-          if (invalid || wrongIncrement)
-            throw new Refusal(loc`A limited-use source changed or has invalid restoration data.`);
-          Object.assign(
-            patch,
-            actor.actorRecordRestorePatch("system.resourceUses." + row.id, row.before === null ? undefined : row.before)
-          );
-        }
+      if (!Number.isSafeInteger(value) || value < 0 || (row.bonusPoolId && value > current.granted))
+        throw new Refusal(loc`Choose valid whole-die balances within the original grants.`);
+      patch[row.paymentPath] = value;
+      if (review.grantReview && row.bonusPoolId)
+        patch["system.bonusActionDice." + row.bonusPoolId + ".needsReview"] = false;
+      settled.push(value);
+    }
+    if (input.restoreLimitedUses === true) {
+      const rows = review.limitedUseSettlement;
+      if (!Array.isArray(rows) || !rows.length || new Set(rows.map(r => r.id)).size !== rows.length)
+        throw new Refusal(loc`Review the limited uses.`);
+      for (const row of rows) {
+        const valid = v => v && typeof v.epoch === "string" && Number.isSafeInteger(v.used) && v.used >= 0;
+        const invalid =
+          typeof row.id !== "string" ||
+          !/^[A-Za-z0-9_%:-]+$/.test(row.id) ||
+          ["constructor", "prototype", "__proto__"].includes(row.id) ||
+          !valid(row.reserved) ||
+          (row.before !== null && !valid(row.before)) ||
+          !same(actor.system.resourceUses?.[row.id], row.reserved);
+        const wrongIncrement =
+          valid(row.before) && valid(row.reserved) && row.before.epoch === row.reserved.epoch
+            ? row.reserved.used !== row.before.used + 1
+            : row.reserved?.used !== 1;
+        if (invalid || wrongIncrement)
+          throw new Refusal(loc`A limited-use source changed or has invalid restoration data.`);
+        Object.assign(
+          patch,
+          actor.actorRecordRestorePatch("system.resourceUses." + row.id, row.before === null ? undefined : row.before)
+        );
       }
-      const completed = {
-        ...review,
-        needsReview: false,
-        limitedUsesRestored: input.restoreLimitedUses === true,
-        benefitRemains: input.benefitRemains,
-        resolution: input.resolution.trim(),
-        reviewedBy: game.user.id,
-        resolvedAt: game.time?.worldTime ?? 0,
-        settledBalances: settled,
-        ...(settled.length === 1 ? { settledBalance: settled[0] } : {})
-      };
-      for (const id of review.markerIds ?? [])
-        if (paymentIdValid(id) && actor.flags?.spycraft2?.actionDiePayments?.[id])
-          patch["flags.spycraft2.actionDiePayments." + id] = {
-            ...actor.flags.spycraft2.actionDiePayments[id],
-            state: "reviewed",
-            review: null,
-            benefitRemains: input.benefitRemains,
-            resolution: completed.resolution
-          };
-      // A void that committed before its request failed can become a reviewed debit here.
-      if (
-        patch["system.actionDice.value"] !== undefined &&
-        (actor.system._source || actor.flags?.spycraft2?.rollDicePaid !== undefined)
-      )
-        patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor, patch);
-      const current = actor.flags?.spycraft2?.actionDiceSettlementReview;
-      const preserve = current?.needsReview && current.id !== review.id;
-      if (preserve) {
-        const marker = patch["flags.spycraft2.actionDiePayments." + review.id];
-        if (!marker) throw new Refusal(loc`Review the saved payment sources.`);
-        marker.settlement = completed;
-      } else patch["flags.spycraft2.actionDiceSettlementReview"] = completed;
-      try {
-        await actor.update(patch);
-      } catch (error) {
-        const saved = preserve
-          ? actor.flags?.spycraft2?.actionDiePayments?.[review.id]?.settlement
-          : actor.flags?.spycraft2?.actionDiceSettlementReview;
-        if (!same(saved, completed)) throw error;
-      }
-      clearPendingActionDieReview(actor, review.id);
-      actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor);
-      return completed;
-    });
+    }
+    const completed = {
+      ...review,
+      needsReview: false,
+      limitedUsesRestored: input.restoreLimitedUses === true,
+      benefitRemains: input.benefitRemains,
+      resolution: input.resolution.trim(),
+      reviewedBy: game.user.id,
+      resolvedAt: game.time?.worldTime ?? 0,
+      settledBalances: settled,
+      ...(settled.length === 1 ? { settledBalance: settled[0] } : {})
+    };
+    for (const id of review.markerIds ?? [])
+      if (paymentIdValid(id) && actor.flags?.spycraft2?.actionDiePayments?.[id])
+        patch["flags.spycraft2.actionDiePayments." + id] = {
+          ...actor.flags.spycraft2.actionDiePayments[id],
+          state: "reviewed",
+          review: null,
+          benefitRemains: input.benefitRemains,
+          resolution: completed.resolution
+        };
+    // A void that committed before its request failed can become a reviewed debit here.
+    if (
+      patch["system.actionDice.value"] !== undefined &&
+      (actor.system._source || actor.flags?.spycraft2?.rollDicePaid !== undefined)
+    )
+      patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor, patch);
+    const current = actor.flags?.spycraft2?.actionDiceSettlementReview;
+    const preserve = current?.needsReview && current.id !== review.id;
+    if (preserve) {
+      const marker = patch["flags.spycraft2.actionDiePayments." + review.id];
+      if (!marker) throw new Refusal(loc`Review the saved payment sources.`);
+      marker.settlement = completed;
+    } else patch["flags.spycraft2.actionDiceSettlementReview"] = completed;
+    try {
+      await actor.update(patch);
+    } catch (error) {
+      const saved = preserve
+        ? actor.flags?.spycraft2?.actionDiePayments?.[review.id]?.settlement
+        : actor.flags?.spycraft2?.actionDiceSettlementReview;
+      if (!same(saved, completed)) throw error;
+    }
+    clearPendingActionDieReview(actor, review.id);
+    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor);
+    return completed;
+  };
+  const settle = () => queueResources([actor], settleLocked);
   const receipt = actor.flags?.spycraft2?.actionDiePayments?.[review.id];
   const card = receipt?.awaitingCard && game.messages?.get?.(receipt.messageUuid.split(".").at(-1));
   return card && nativeResourceTransactionsEnabled()

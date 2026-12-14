@@ -21,79 +21,82 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
     plan,
     roll.dice.map(d => d.total)
   );
-  const row = rollRecord(actor, message, quote, {
-    purpose: "Check boost",
-    faces: roll.dice.map(d => d.total),
-    plan,
-    details: {
-      benefit: "checkBoost",
-      boostCount: plan.count,
-      surcharge: quote.surcharge,
-      conditionGrade: quote.grade,
-      evidenceBefore: expected
-    }
-  });
-  const applied = await applyRollSpend(actor, row, async payment => {
-    if (rollEvidence(message.flags?.spycraft2) !== expected)
-      throw new Refusal(loc`The original result changed before its boost was applied.`);
-    const boostPayment = {
-      id: payment.id,
-      bonusPoolId: plan.bonusPoolId ?? "",
-      die: plan.die,
-      count: plan.count,
-      surcharge: quote.surcharge,
-      totalCost: quote.cost,
-      allocations: payment.allocations
-    };
-    const next = {
-      ...check,
-      ...result,
-      rollSpendBase: row.base,
-      lastBoostPayment: boostPayment,
-      ...(plan.bonusPoolId
-        ? {
-            ...(plan.bonusPoolId === check.requiredBonusPoolId
-              ? {
-                  requiredBonusSpent: actor.system.bonusActionDice?.[plan.bonusPoolId]?.remaining === 0
-                }
-              : {}),
-            bonusBoosts: [
-              ...(check.bonusBoosts ?? []),
-              { poolId: plan.bonusPoolId, label: plan.pool.label, die: plan.die, count: plan.count }
-            ]
-          }
-        : {}),
-      lastBoostDice: roll.dice.map(d => d.total),
-      successConfirmed: null,
-      errorConfirmed: false,
-      threatConfirmed: false,
-      triumphed: false,
-      flawlessSearch: null,
-      automaticSkillSuccess: null,
-      errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined
-    };
-    let restoreWeapon;
-    try {
-      restoreWeapon = await actor.syncRollErrorEffect(next, message.uuid ?? message.id);
-      await updateRollCard(message, check, next);
-    } catch (error) {
-      if (message.flags?.spycraft2?.lastBoostPayment?.id !== payment.id) {
-        try {
-          await restoreWeapon?.();
-        } catch (rollback) {
-          const failure = new AggregateError([error, rollback], loc`The boosted effect needs GC review.`);
-          failure.actionDiceSettlementReview = {
-            purpose: "Check boost effect",
-            messageUuid: message.uuid ?? message.id
-          };
-          throw failure;
-        }
-        throw error;
+  const applied = await applyRollSpend(
+    actor,
+    rollRecord(actor, message, quote, {
+      purpose: "Check boost",
+      faces: roll.dice.map(d => d.total),
+      plan,
+      details: {
+        benefit: "checkBoost",
+        boostCount: plan.count,
+        surcharge: quote.surcharge,
+        conditionGrade: quote.grade,
+        evidenceBefore: expected
       }
-    }
+    }),
+    async payment => {
+      if (rollEvidence(message.flags?.spycraft2) !== expected)
+        throw new Refusal(loc`The original result changed before its boost was applied.`);
+      const boostPayment = {
+        id: payment.id,
+        bonusPoolId: plan.bonusPoolId ?? "",
+        die: plan.die,
+        count: plan.count,
+        surcharge: quote.surcharge,
+        totalCost: quote.cost,
+        allocations: payment.allocations
+      };
+      const next = {
+        ...check,
+        ...result,
+        rollSpendBase: payment.base,
+        lastBoostPayment: boostPayment,
+        ...(plan.bonusPoolId
+          ? {
+              ...(plan.bonusPoolId === check.requiredBonusPoolId
+                ? {
+                    requiredBonusSpent: actor.system.bonusActionDice?.[plan.bonusPoolId]?.remaining === 0
+                  }
+                : {}),
+              bonusBoosts: [
+                ...(check.bonusBoosts ?? []),
+                { poolId: plan.bonusPoolId, label: plan.pool.label, die: plan.die, count: plan.count }
+              ]
+            }
+          : {}),
+        lastBoostDice: roll.dice.map(d => d.total),
+        successConfirmed: null,
+        errorConfirmed: false,
+        threatConfirmed: false,
+        triumphed: false,
+        flawlessSearch: null,
+        automaticSkillSuccess: null,
+        errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined
+      };
+      let restoreWeapon;
+      try {
+        restoreWeapon = await actor.syncRollErrorEffect(next, message.uuid ?? message.id);
+        await updateRollCard(message, check, next);
+      } catch (error) {
+        if (message.flags?.spycraft2?.lastBoostPayment?.id !== payment.id) {
+          try {
+            await restoreWeapon?.();
+          } catch (rollback) {
+            const failure = new AggregateError([error, rollback], loc`The boosted effect needs GC review.`);
+            failure.actionDiceSettlementReview = {
+              purpose: "Check boost effect",
+              messageUuid: message.uuid ?? message.id
+            };
+            throw failure;
+          }
+          throw error;
+        }
+      }
 
-    return result;
-  });
+      return result;
+    }
+  );
   try {
     await roll.toMessage({
       ...(message.blind ? { whisper: [message.author?.id, game.user?.id].filter(Boolean) } : {}),
