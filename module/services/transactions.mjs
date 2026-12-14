@@ -709,12 +709,13 @@ export function writeGrantBalance(actor, write) {
 
 // Damage, Generous and the Shaken surcharge have per-roll limits. A separate item id leaves other
 // cards independent, including other hits by the same actor. The server admits one holder.
-export function withLimitedBoost(actor, message, work, { generous = false } = {}) {
+export function withLimitedBoost(actor, message, work, { generous = false, donor } = {}) {
   const kind = message.flags?.spycraft2?.checkKind;
   const damage = kind === "damage";
 
   // A disconnected roller may have saved the debit without updating the message.
-  const attempt = () => {
+  const attempt = async () => {
+    if (donor && nativeResourceTransactionsEnabled()) await refreshActor(donor);
     const current = message.flags.spycraft2;
     if (
       (generous || damage) &&

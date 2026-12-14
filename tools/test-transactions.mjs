@@ -1068,10 +1068,11 @@ test("competing Generous requests refresh the same skill card before another don
       a,
       new Message(),
       async () => {
+        assert.equal(donor.system.actionDice.value, 0);
         paid++;
         return true;
       },
-      { generous: true }
+      { generous: true, donor }
     );
   await Promise.all([donate(), donate()]);
   assert.equal(paid, 1);

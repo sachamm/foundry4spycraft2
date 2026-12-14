@@ -200,9 +200,18 @@ export async function reviewDamageHits(actor, source, { legacyUsed, consumeClaim
   );
 }
 
-export function rememberDamageBoost(actor, message, check) {
-  if (check.sourceAttack?.claimId || check.grappleDamage?.claimId)
-    return queueResources([actor], () => saveDamageBoost(actor, message, check));
+export async function rememberDamageBoost(actor, message, check) {
+  if (!check.sourceAttack?.claimId && !check.grappleDamage?.claimId) return;
+  const saved = await queueResources(
+    [actor],
+    async () => {
+      await saveDamageBoost(actor, message, check);
+      return true;
+    },
+    { background: true }
+  );
+  if (!saved)
+    ui.notifications.warn(loc`The attack's logged hit count or damage history changed. Ask the GC to review it.`);
 }
 async function saveDamageBoost(actor, message, check) {
   await rememberGrappleDamage(actor, message, check);

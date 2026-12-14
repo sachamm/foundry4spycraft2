@@ -39,12 +39,7 @@ import {
   cunningPlanCheck,
   withoutFlanking
 } from "../../rules/class-checks.mjs";
-import {
-  queueResources,
-  queueCardResources,
-  nativeResourceTransactionsEnabled,
-  refreshResourceActor
-} from "../../services/transactions.mjs";
+import { queueResources, queueCardResources } from "../../services/transactions.mjs";
 import { rememberDamageBoost, assertDamageNotStarted } from "./damage-hits.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
 import { undoHook } from "../undo-hook.mjs";
@@ -386,13 +381,15 @@ export const ActorOutcomes = Base =>
       };
       return this.applyCardBoost(message, work);
     }
-    async applyCardBoost(message, work, generous = false) {
+    async applyCardBoost(message, work, donor = null) {
       const apply = async () => {
         const result = await work();
         if (result) await rememberDamageBoost(this, message, message.flags.spycraft2);
         return result;
       };
-      const result = await spendOnCard(message, () => withLimitedBoost(this, message, apply, { generous }));
+      const result = await spendOnCard(message, () =>
+        withLimitedBoost(this, message, apply, { generous: !!donor, donor })
+      );
       if (result) await actorWorkflow("recheckBoostedAttack", message);
       return result;
     }
@@ -436,7 +433,6 @@ export const ActorOutcomes = Base =>
         bonusPoolId = id;
       }
       const work = async () => {
-        if (nativeResourceTransactionsEnabled()) await refreshResourceActor(donor);
         await reconcileRoll(message);
         if (rollEvidence(message.flags.spycraft2) !== expected)
           return refuseStep(loc`This result changed while Generous was being prepared. Review the current result.`);
@@ -630,7 +626,7 @@ export const ActorOutcomes = Base =>
           }
         );
       };
-      return this.applyCardBoost(message, work, true);
+      return this.applyCardBoost(message, work, donor);
     }
 
     /** Apply only weapon effects belonging to this roll; unrelated damage is preserved. */
