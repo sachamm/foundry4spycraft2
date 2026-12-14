@@ -313,3 +313,38 @@ test("stepping into the opponent's square respects posture and a capped stance's
   );
   assert.equal(grappleMovePlan("enter", frame({ ...input, stanceRemainingFeet: 5 })).feet, 5);
 });
+
+test("Second Opponent moves only the grappler before the new check, onto exactly one adjacent character", () => {
+  const mover = token("a", 4, 4),
+    first = token("b", 4, 4, ["held"]),
+    next = { ...token("c", 5, 4), character: true };
+  const input = frame({ mover, carried: [first], others: [next] });
+  assert.deepEqual(squares(grappleMoveOptions(["second"], input)), ["5,4"]);
+  assert.deepEqual(
+    grappleMovePlan("second", { ...input, dx: 1, dy: 0 }).moves.map(m => m.uuid),
+    ["a"]
+  );
+  for (const change of [
+    { carried: [] },
+    { carried: [{ ...first, statuses: ["pinned"] }] },
+    { carried: [{ ...first, y: 800 }] },
+    { others: [next, token("d", 5, 4)] },
+    { others: [{ ...next, character: false }] },
+    { others: [{ ...next, x: 700 }] }
+  ])
+    assert.deepEqual(grappleMoveOptions(["second"], { ...input, ...change }), []);
+});
+
+test("Departures wait for an open adjacent square and respect walls and occupied destinations", () => {
+  const mover = token("a", 4, 4);
+  const others = Array.from({ length: 9 }, (_, i) => token(String(i), 3 + (i % 3), 3 + Math.floor(i / 3)));
+  const options = () => grappleMoveOptions(["exit"], frame({ mover, others }));
+  assert.deepEqual(options(), []);
+  others.pop();
+  assert.deepEqual(squares(options()), ["5,5"]);
+  assert.deepEqual(
+    grappleMoveOptions(["exit"], frame({ mover, others }), () => true),
+    []
+  );
+  refused(() => grappleMovePlan("exit", frame({ mover, dx: 2, dy: 0 })), /adjacent/);
+});

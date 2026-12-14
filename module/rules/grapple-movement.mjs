@@ -14,10 +14,15 @@
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 
-export const GRAPPLE_MOVES = ["enter", "step", "standard", "throw", "escape"];
+export const GRAPPLE_MOVES = ["enter", "second", "exit", "step", "standard", "throw", "escape"];
 
 /** Which kinds of movement a grapple benefit allows. */
-export const GRAPPLE_BENEFIT_MOVES = { move: ["step", "standard"], throw: ["throw"], escape: ["escape"] };
+export const GRAPPLE_BENEFIT_MOVES = {
+  second: ["second"],
+  move: ["step", "standard"],
+  throw: ["throw"],
+  escape: ["escape"]
+};
 
 const finite = n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER;
 const SQUARE_FEET = 5;
@@ -187,6 +192,24 @@ export function grappleMovePlan(
   const offset = { x: dx * step, y: dy * step };
   const shift = token => ({ x: token.x + offset.x, y: token.y + offset.y });
 
+  // Second Opponent precedes the new check. Only the grappler enters the new opponent's square.
+  if (kind === "second") {
+    const first = carried[0];
+    if (carried.length !== 1 || !held(first) || pinned(first) || !overlaps(moverBox, box(first, size)))
+      throw new Refusal(loc`Share a square with one held, unpinned opponent first.`);
+    const destination = box(mover, size, shift(mover));
+    const occupants = others.filter(t => overlaps(destination, box(t, size)));
+    if (
+      Math.max(Math.abs(dx), Math.abs(dy)) !== 1 ||
+      occupants.length !== 1 ||
+      !occupants[0].character ||
+      !touching(moverBox, box(occupants[0], size)) ||
+      overlaps(destination, box(first, size))
+    )
+      throw new Refusal(loc`Choose an adjacent square with one new opponent.`);
+  }
+  if (kind === "exit" && !touching(moverBox, box(mover, size, shift(mover))))
+    throw new Refusal(loc`Leave the grapple for an adjacent square.`);
   let moving;
   if (kind === "step" || kind === "standard") {
     if (!carried.length) throw new Refusal(loc`Choose the held or pinned opponents brought along.`);
@@ -210,7 +233,7 @@ export function grappleMovePlan(
     moving = [target];
   } else moving = [mover];
 
-  const staying = [...others, ...(kind === "throw" ? [mover] : [])].filter(
+  const staying = [...(kind === "second" ? [] : others), ...(kind === "throw" ? [mover] : [])].filter(
     token => !moving.some(m => m.uuid === token.uuid)
   );
   const moves = moving.map(token => {
@@ -241,6 +264,7 @@ export function grappleMoveOptions(kinds, input, blocked = () => false) {
   for (const kind of kinds) {
     let reach = 1;
     if (kind === "standard" || kind === "escape") reach = Math.floor((Number(input.speed) || 0) / SQUARE_FEET);
+    else if (kind === "exit" && input.mover) reach = Math.ceil(Math.max(input.mover.width, input.mover.height));
     else if (kind === "throw" && input.mover && input.target) {
       const span = Math.max(input.mover.width + input.target.width, input.mover.height + input.target.height);
       reach = Math.ceil((span * size) / step);
@@ -364,12 +388,19 @@ export function grappleBenefitMoves(award, done = {}) {
   if (!award || !Array.isArray(award.benefits)) return [];
   return award.benefits
     .map((benefit, index) => ({ index, benefit, kinds: GRAPPLE_BENEFIT_MOVES[benefit] ?? [] }))
-    .filter(row => row.kinds.length && !done?.[`benefit-${row.index}`]);
+    .filter(
+      row =>
+        (row.benefit !== "second" ||
+          (award.eligibility?.[row.index]?.heldTarget && !award.eligibility[row.index].pinnedTarget)) &&
+        row.kinds.length &&
+        !done?.[`benefit-${row.index}`]
+    );
 }
 
 /** The card button for each movement, in the reader's language. */
 export function grappleMoveButtonText(benefit) {
   return {
+    second: loc`Approach a second opponent`,
     enter: loc`Step into the opponent's square`,
     move: loc`Move on the map`,
     throw: loc`Throw on the map`,
@@ -380,6 +411,7 @@ export function grappleMoveButtonText(benefit) {
 /** The GC undo button for a completed grapple movement, in the reader's language. */
 export function grappleUndoButtonText(benefit) {
   return {
+    second: loc`Undo second opponent move`,
     enter: loc`Undo grapple step`,
     move: loc`Undo grapple move`,
     throw: loc`Undo grapple throw`,

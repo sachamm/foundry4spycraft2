@@ -1109,6 +1109,10 @@ export async function settleGrapple(actor, options = {}) {
               )
               .join("")}</select></label>`
           ),
+          {
+            check: "joinExisting",
+            label: loc`Join the selected opponent’s grapple with a full action instead of rolling (GC confirms Size limits)`
+          },
           { check: "opening", label: loc`This check starts the grapple`, checked: true },
           { number: "total", label: loc`Your result`, step: 1 },
           { number: "opponentTotal", label: loc`Opponent's result`, step: 1 },
@@ -1152,6 +1156,29 @@ export async function settleGrapple(actor, options = {}) {
       otherGrapplers: Number(input.otherGrapplers ?? 0),
       heldOpponents: Number(input.heldOpponents ?? 0)
     };
+  }
+  if (input.joinExisting) {
+    const opponent = input.opponentUuid ? await fromUuid(input.opponentUuid) : null;
+    if (!opponent || opponent.uuid === actor.uuid || !["agent", "npc"].includes(opponent.type))
+      return refuseOrThrow(new Refusal(loc`Choose a participant in the existing grapple.`));
+    return post(
+      actor,
+      [
+        loc`${esc(characterName(actor))} spends a full action to join the grapple with ${esc(characterName(opponent))}. Confirm participation and Size limits with the GC.`
+      ],
+      {
+        actorUuid: actor.uuid,
+        checkKind: "grappleSettle",
+        grappleEnter: {
+          version: 1,
+          joining: true,
+          moverUuid: actor.uuid,
+          targetUuid: opponent.uuid,
+          moverTokenUuid: grappleParticipantTokenUuid(actor),
+          targetTokenUuid: grappleParticipantTokenUuid(opponent, { preferTarget: true })
+        }
+      }
+    );
   }
   if (input.cardUuid || input.opponentCardUuid)
     input = grappleInputFromCards(
@@ -1207,7 +1234,7 @@ export async function settleGrapple(actor, options = {}) {
   // Winning an opening grapple puts the winner in the opponent's square (p.356); the card offers that step on the map.
   const opponentActor = input.opponentUuid ? await fromUuid(input.opponentUuid) : null;
   const entered =
-    input.opening && outcome.winner === "actor" && input.opponentUuid
+    input.opening && !openingContext.secondOpponent && outcome.winner === "actor" && input.opponentUuid
       ? {
           actorUuid: actor.uuid,
           checkKind: "grappleSettle",
