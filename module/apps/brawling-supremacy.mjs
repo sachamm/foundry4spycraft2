@@ -5,8 +5,7 @@ import { brawlingFinalEligible, brawlingFinalPlan } from "../rules/brawling-supr
 import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
-
-const posted = () => [...(game.messages ?? [])].map(m => m.flags?.spycraft2).filter(Boolean);
+import { postedCheckFlags } from "../services/message-lookup.mjs";
 
 export async function takeBrawlingFinal(actor, check) {
   const item = check.weaponUuid ? fromUuidSync(check.weaponUuid) : null;
@@ -21,7 +20,8 @@ export async function takeBrawlingFinal(actor, check) {
     options: { ...opts, targetActorUuid: original.targetUuid },
     receipt,
     changed: () =>
-      JSON.stringify(plan()) !== JSON.stringify(original) || !brawlingFinalEligible(actor.system, check, posted()),
+      JSON.stringify(plan()) !== JSON.stringify(original) ||
+      !brawlingFinalEligible(actor.system, check, postedCheckFlags()),
     changedMessage: loc`The round or the earlier hits changed. Review them again.`
   });
 }
@@ -31,7 +31,12 @@ rollPipeline.register({
   kinds: ["attack"],
   order: 9766,
   chatControls({ check, actor }) {
-    if (!actor?.isOwner || !brawlingFinalEligible(actor.system, check, posted())) return null;
+    if (
+      !actor?.isOwner ||
+      !actor.system?.activeFeatNames?.includes("Brawling Supremacy") ||
+      !brawlingFinalEligible(actor.system, check, postedCheckFlags())
+    )
+      return null;
     const target = fromUuidSync(check.attackContext.targetActorUuid);
     return [
       {

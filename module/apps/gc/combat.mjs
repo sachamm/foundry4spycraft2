@@ -55,6 +55,7 @@ import {
 import { actingCombatantFor, triggeredReadied } from "../../rules/action-budget.mjs";
 export { actingCombatantFor, triggeredReadied };
 import { formDialog, raw } from "../dialog-kit.mjs";
+import { gcAsk, gcOptions as options, gcSay as say } from "./ui.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
 import { npcIsSpecial } from "./npc-play.mjs";
 import { antagonistRecorded, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
@@ -67,17 +68,8 @@ import { actorConditionContext, actorUnableToAct } from "../../rules/condition-c
 import "../../rolls/initiative-reminder.mjs";
 
 const ask = (title, content, ok, validate = null, dialog = undefined) =>
-  formDialog({ title, ok, validate, fields: [raw(content)], ...(dialog ? { dialog } : {}) });
-const options = (rows, selected) =>
-  rows
-    .map(
-      ([value, label, detail]) =>
-        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
-    )
-    .join("");
-const setting = key => {
-  return readSetting(key, false);
-};
+  gcAsk(title, content, ok, { validate, dialog });
+const setting = key => readSetting(key, false);
 const fluid = combatant =>
   combatant.flags?.spycraft2?.fluid ?? { round: null, modifiers: [], delayed: 0, pressed: false };
 const fluidForRound = (combatant, round) => {
@@ -85,12 +77,6 @@ const fluidForRound = (combatant, round) => {
   return saved.round === round ? saved : { round, modifiers: [], delayed: 0, pressed: false };
 };
 const bonusOf = combatant => combatant.actor?.system?.initiative?.total ?? 0;
-const say = (content, { whisper = false } = {}) =>
-  ChatMessage.create({
-    speaker: { alias: loc`Game Control` },
-    content,
-    ...(whisper ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) } : {})
-  });
 
 async function condition(actor, id, label) {
   if (!actor) return;

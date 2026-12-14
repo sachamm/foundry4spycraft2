@@ -12,15 +12,10 @@ import {
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
 import { finalAttackOptions, limitedFinalAttack, finalWeaponReady } from "./final-attack.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
+import { stable } from "../rules/equal.mjs";
 import { loc } from "../i18n.mjs";
 const leases = new WeakMap(),
   active = new Set(),
-  stable = v =>
-    JSON.stringify(v, (_k, x) =>
-      x && typeof x === "object" && !Array.isArray(x)
-        ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-        : x
-    ),
   message = uuid => globalThis.fromUuidSync?.(uuid);
 function source(actor, proof) {
   const row = tripFinalSource(actor, message(proof.triggerMessageUuid)),

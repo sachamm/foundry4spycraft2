@@ -46,8 +46,7 @@ import { meleeReachBetween } from "../map.mjs";
 
 export { combatantLabels };
 import { attackActionCost } from "../../rules/combat-actions.mjs";
-
-const signed = value => (value >= 0 ? `+${value}` : `${value}`);
+import { signed } from "./ui.mjs";
 
 /** The names of an actor's conditions, as the status list spells them. */
 export function conditionNames(actor) {

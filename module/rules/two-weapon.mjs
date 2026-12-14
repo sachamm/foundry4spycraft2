@@ -4,6 +4,7 @@ import { validOwnCountClock } from "./own-count-duration.mjs";
 import { weaponGrip, possessionUnavailable } from "./gear.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
+import { refreshForfeitedRound } from "./health.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 export function twoWeaponDeclarationPlan(
@@ -29,9 +30,7 @@ export function twoWeaponDeclarationPlan(
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
     throw new Refusal(block || loc`This character cannot take the two-weapon declaration.`);
-  const refresh = system.refreshAction;
-  if (refresh?.state === "waiting" && refresh.combatId === combat.id && refresh.startRound === combat.round)
-    throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
+  if (refreshForfeitedRound(system, combat)) throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
   if (!Array.isArray(weaponIds) || weaponIds.length !== 2 || new Set(weaponIds).size !== 2)
     throw new Refusal(loc`Choose two distinct owned one-handed weapons readied at the start of this Count.`);
   const pair = weaponIds.map(id => items.find(i => i.id === id));
@@ -85,12 +84,7 @@ export function twoWeaponFinalAttackPlan(system, combat, items, { weaponId } = {
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.conditionContext?.sleeping || system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
     throw new Refusal(block || loc`This character cannot attack.`);
-  if (
-    system.refreshAction?.state === "waiting" &&
-    system.refreshAction.combatId === combat.id &&
-    system.refreshAction.startRound === combat.round
-  )
-    throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
+  if (refreshForfeitedRound(system, combat)) throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
   if (!record.weaponIds.includes(weaponId))
     throw new Refusal(loc`Choose the least-used of the two declared weapons; either in a tie.`);
   const item = items.find(i => i.id === weaponId),

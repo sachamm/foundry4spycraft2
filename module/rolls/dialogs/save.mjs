@@ -29,8 +29,6 @@ export function saveDialogContext({ actor, feats = new Set(), key, options, stil
   };
 }
 
-export const SAVE_DIALOG = Object.freeze({ id: "save", anchors: Object.freeze({}) });
-
 rollPipeline.register({
   id: "saveDialog",
   dialogs: ["save"],

@@ -32,13 +32,12 @@ import { GC_DATA } from "../../rules/gc-tables.mjs";
 import { sceneEpoch, getMission, teamActors } from "./state.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { readSetting } from "../../settings.mjs";
-import { campaignRules, campaignSkillPlan, omniPenalty } from "../../rules/campaign-rules.mjs";
-import { skillConditionCheckPenalty } from "../../rules/skill-conditions.mjs";
-import { sizeStealthCheck } from "../../rules/check-identity.mjs";
+import { campaignRules, campaignSkillPlan } from "../../rules/campaign-rules.mjs";
 
 import { breakdownRows } from "../../rules/bonus-breakdown.mjs";
 import { manageSceneDisposition } from "../scene-disposition.mjs";
 import { formDialog, raw, fieldsMarkup } from "../dialog-kit.mjs";
+import { gcAsk, gcOptions as options, gcSay, signed } from "./ui.mjs";
 import { manageCombatPersuasion } from "./combat-persuasion.mjs";
 import { campaignSkillDCPolicy } from "../../rules/campaign-skill-dc.mjs";
 import { drainedRecoveryCheck, drainedNpcCheckOptions } from "../../rules/drained.mjs";
@@ -47,21 +46,9 @@ import { cooperativeContent, cooperativeInput } from "../cooperative.mjs";
 import { restraintSkillChecks, restraintSourceSnapshot } from "../../rules/restraints.mjs";
 import { npcSkillActionPlan } from "../../rules/npc-skill-checks.mjs";
 
-const ask = (title, content, ok, validate = null) => formDialog({ title, ok, validate, fields: [raw(content)] });
-const options = (rows, selected) =>
-  rows
-    .map(
-      ([value, label, detail]) =>
-        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
-    )
-    .join("");
+const ask = (title, content, ok, validate = null) => gcAsk(title, content, ok, { validate });
 const say = (actor, content, { whisper = false } = {}) =>
-  ChatMessage.create({
-    speaker: ChatMessage.getSpeaker({ actor }),
-    content,
-    ...(whisper ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) } : {})
-  });
-const signed = value => (value >= 0 ? `+${value}` : `${value}`);
+  gcSay(content, { whisper, speaker: ChatMessage.getSpeaker({ actor }) });
 
 /** p.452: an NPC's skill bonus is the higher of Competence and its skilled bonus; that number is also its ranks for result caps. */
 export function npcSkillPlan(actor, key) {
@@ -92,30 +79,6 @@ export function qualityCheckContent(effects) {
       : "";
   if (!boxes && !rider) return "";
   return `<fieldset><legend>${loc`Qualities`}</legend>${rider}${boxes}</fieldset>`;
-}
-
-/** The named check of a skill an NPC makes: the one asked for, or else the skill's first. */
-export function npcSkillCheck(skillKey, checkId = "") {
-  const checks = CONFIG.SPYCRAFT?.skills?.[skillKey]?.checks ?? [];
-  return checks.find(check => check.id === checkId) ?? checks[0] ?? null;
-}
-
-/** Whether a check's result takes the Size table's Stealth/Hide modifier (p.349). */
-/**
- * The parts of an NPC skill check that come from its conditions, its Size and the campaign's qualities: labelled rows
- * and an error range change (pp.340–342, 349, 406–408). Omni-Competent halves the penalties.
- */
-export function npcSkillCheckRows(system, skillKey, check, { ability, modifier = 0, ...input } = {}) {
-  const halve = omniPenalty(),
-    rows = [];
-  const conditions = skillConditionCheckPenalty(system, ability);
-  if (conditions) rows.push({ label: loc`Conditions`, value: halve(conditions) });
-  if (sizeStealthCheck(skillKey, check) && system.sizeHideModifier)
-    rows.push({ label: loc`Size`, value: halve(system.sizeHideModifier) });
-  if (Number(modifier)) rows.push({ label: loc`Situational modifier`, value: halve(Number(modifier)) });
-  const campaign = campaignSkillPlan(system, skillKey, check ?? {}, { ...input, ability });
-  for (const bonus of campaign.bonuses) rows.push({ label: bonus.source, value: halve(bonus.value) });
-  return { rows, errorIncrease: campaign.errorIncrease };
 }
 
 /** Whether an animal may make this check (p.445). */

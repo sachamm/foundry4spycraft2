@@ -14,24 +14,10 @@ import {
 } from "../../rules/gc/npc-knowledge.mjs";
 import { RATINGS, RATING_LABELS } from "../../rules/gc/organization.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
-import { formDialog, raw } from "../dialog-kit.mjs";
+import { gcAsk as ask, gcOptions as options, gcSay, signed } from "./ui.mjs";
 
 const T = GC_DATA.tables;
-const ask = (title, content, ok) => formDialog({ title, ok, fields: [raw(content)] });
-const options = (rows, selected) =>
-  rows
-    .map(
-      ([value, label, detail]) =>
-        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${String(value) === String(selected) ? " selected" : ""}>${esc(label)}</option>`
-    )
-    .join("");
-const say = (content, whisper = true) =>
-  ChatMessage.create({
-    speaker: { alias: loc`Game Control` },
-    content,
-    ...(whisper ? { whisper: ChatMessage.getWhisperRecipients("GM").map(user => user.id) } : {})
-  });
-const signed = value => (value >= 0 ? `+${value}` : `${value}`);
+const say = (content, whisper = true) => gcSay(content, { whisper });
 
 export function deviceCard(device) {
   const rows = [

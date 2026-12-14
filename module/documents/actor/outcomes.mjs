@@ -1,3 +1,4 @@
+import { esc } from "../../html.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
@@ -75,11 +76,10 @@ import { deletionEntry } from "../../rules/record-patch.mjs";
 
 /** The ready-made attack effects for the critical activation dialog: Table 5.4 for errors, p.329 for threats. */
 export function criticalPresetContent(check) {
-  const esc = foundry.utils.escapeHTML,
-    group = (label, choices) =>
-      choices.length
-        ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}" data-cost="${esc(String(c.baseCost ?? c.cost))}">${esc(`${(c.baseCost ?? c.cost) === 1 ? loc`Base 1 die` : loc`Base ${c.baseCost ?? c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
-        : "";
+  const group = (label, choices) =>
+    choices.length
+      ? `<optgroup label="${esc(label)}">${choices.map(c => `<option value="${esc(c.id)}" data-cost="${esc(String(c.baseCost ?? c.cost))}">${esc(`${(c.baseCost ?? c.cost) === 1 ? loc`Base 1 die` : loc`Base ${c.baseCost ?? c.cost} dice`} — ${c.label}`)}</option>`).join("")}</optgroup>`
+      : "";
   const hits = check.threatConfirmed ? criticalHitChoices(check, { targetOnly: true }) : [],
     misses = check.errorConfirmed ? criticalMissChoices(check) : [];
   if (!hits.length && !misses.length) return "";
@@ -108,6 +108,29 @@ const CONFIRMED_PAYMENT = Symbol("confirmedPayment");
 /** What the GC agreed to pay for a critical: who pays, and the dice the payment takes. */
 const criticalPaymentFingerprint = (payer, quote) =>
   JSON.stringify([payer?.uuid ?? null, quote?.baseCost, quote?.surcharge, quote?.cost, quote?.grade]);
+
+function bonusPoolOptions(actors, poolsFor) {
+  return actors
+    .flatMap(a =>
+      poolsFor(a).map(
+        p =>
+          `<option value="${esc(a.uuid + "|" + p.id)}">${esc(a.name)} — ${esc(p.label)} (${p.available} d${p.die})</option>`
+      )
+    )
+    .join("");
+}
+
+async function commitErrorSyncedCheck(actor, message, next) {
+  let restoreWeapon;
+  try {
+    restoreWeapon = await actor.syncRollErrorEffect(next, message.uuid ?? message.id);
+    await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+  } catch (error) {
+    await restoreWeapon?.();
+    throw error;
+  }
+  return next;
+}
 
 export const ActorOutcomes = Base =>
   class ActorOutcomes extends Base {
@@ -174,8 +197,7 @@ export const ActorOutcomes = Base =>
         if (reason) return refuseStep(reason);
         const check = message.flags.spycraft2,
           currentShaken = shakenRules(this.actionDiceFundingSystem),
-          pools = availableCheckBonusPools(this.actionDiceFundingSystem, message, this.usagePeriods),
-          esc = foundry.utils.escapeHTML;
+          pools = availableCheckBonusPools(this.actionDiceFundingSystem, message, this.usagePeriods);
         const given = { ...input };
         delete given.askOptions;
         input = await actorPrompt("outcomes.boostCheck", this, {
@@ -403,19 +425,11 @@ export const ActorOutcomes = Base =>
       let input = options;
       if (!Object.keys(input).length) {
         const donors = [...(game.actors ?? [])].filter(
-            a => a.type === "agent" && a.uuid !== this.uuid && a.isOwner && a.system.coreClassIds?.includes("pointman")
-          ),
-          esc = foundry.utils.escapeHTML;
-        const pools = donors
-          .flatMap(a =>
-            unrestrictedBonusPools(a.actionDiceFundingSystem, a.usagePeriods)
-              .filter(p => p.available)
-              .map(
-                p =>
-                  `<option value="${esc(a.uuid + "|" + p.id)}">${esc(a.name)} — ${esc(p.label)} (${p.available} d${p.die})</option>`
-              )
-          )
-          .join("");
+          a => a.type === "agent" && a.uuid !== this.uuid && a.isOwner && a.system.coreClassIds?.includes("pointman")
+        );
+        const pools = bonusPoolOptions(donors, a =>
+          unrestrictedBonusPools(a.actionDiceFundingSystem, a.usagePeriods).filter(p => p.available)
+        );
         input = await actorPrompt("outcomes.boostWithGenerous", this, { expectedPaid, donors, pools, message, esc });
         if (!input) return null;
       }
@@ -733,15 +747,7 @@ export const ActorOutcomes = Base =>
           const next = cunningPlanCheck(this.system, check);
           if (typeof check.successConfirmed === "boolean")
             Object.assign(next, adjudicateCheck(next, check.successConfirmed));
-          let restoreWeapon;
-          try {
-            restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
-            await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
-          } catch (error) {
-            await restoreWeapon?.();
-            throw error;
-          }
-          return next;
+          return commitErrorSyncedCheck(this, message, next);
         },
         { workflow: "cunningPlan", messages: [message] }
       );
@@ -849,14 +855,7 @@ export const ActorOutcomes = Base =>
             automaticSkillSuccess: automatic,
             flawlessSearch: automatic.id === "flawlessSearch" ? automatic : null
           };
-        let restoreWeapon;
-        try {
-          restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
-          await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
-        } catch (error) {
-          await restoreWeapon?.();
-          throw error;
-        }
+        await commitErrorSyncedCheck(this, message, next);
         if (
           next.successConfirmed === true &&
           next.checkKind === "skill" &&
@@ -948,8 +947,7 @@ export const ActorOutcomes = Base =>
               globalThis.canvas?.scene?.tokens?.some(t => t.actorId === a.id)
           );
         const check = message.flags.spycraft2,
-          others = present.length ? present : owned,
-          esc = foundry.utils.escapeHTML;
+          others = present.length ? present : owned;
         // Only an opponent pays for a failure: a character on the same side as the acting one (by token disposition)
         // is left off the payer list. One whose side is unknown stays, so agents set against each other still can.
         // A side is known only from a token on the scene that is friendly or hostile: neutral tokens and characters
@@ -970,24 +968,12 @@ export const ActorOutcomes = Base =>
         );
         // Only an error is on offer: its payer is an opponent, so the acting character's own wallet is not listed.
         const fundingActors = check.errorConfirmed && !check.threatConfirmed ? payers : [this, ...others],
-          poolOptions = fundingActors
-            .flatMap(a =>
-              unrestrictedBonusPools(a.actionDiceFundingSystem, a.usagePeriods)
-                .filter(p => p.available)
-                .map(
-                  p =>
-                    `<option value="${esc(a.uuid + "|" + p.id)}">${esc(a.name)} — ${esc(p.label)} (${p.available} d${p.die})</option>`
-                )
-            )
-            .join("");
-        const threatPoolOptions = fundingActors
-          .flatMap(a =>
-            availableThreatBonusPools(a.actionDiceFundingSystem, message, a.usagePeriods).map(
-              p =>
-                `<option value="${esc(a.uuid + "|" + p.id)}">${esc(a.name)} — ${esc(p.label)} (${p.available} d${p.die})</option>`
-            )
-          )
-          .join("");
+          poolOptions = bonusPoolOptions(fundingActors, a =>
+            unrestrictedBonusPools(a.actionDiceFundingSystem, a.usagePeriods).filter(p => p.available)
+          );
+        const threatPoolOptions = bonusPoolOptions(fundingActors, a =>
+          availableThreatBonusPools(a.actionDiceFundingSystem, message, a.usagePeriods)
+        );
         const errorOnly = check.errorConfirmed && !check.threatConfirmed,
           // The GC's dice pay for an error as an agent's opponent; an NPC's own error is paid by its opponents, the agents.
           gcCanPay = game.user?.isGM && this.type !== "npc",
@@ -1668,8 +1654,7 @@ export const ActorOutcomes = Base =>
         if (!game.user?.isGM) throw new Refusal(loc`Ask the GC to allocate past combined Bright Idea uses.`);
         if (status.legacyUsed === null)
           throw new Refusal(loc`Review the malformed old Bright Idea counter before allocation.`);
-        const esc = foundry.utils.escapeHTML,
-          input = await actorPrompt("outcomes.migrateBrightIdeaUses", this, { status, esc });
+        const input = await actorPrompt("outcomes.migrateBrightIdeaUses", this, { status, esc });
         if (!input) return null;
         allocations = Object.fromEntries(
           status.sources.map((s, index) => [s.id, Number(input[`source_${index}`] ?? 0)])
@@ -1761,15 +1746,7 @@ export const ActorOutcomes = Base =>
             manualAdjustment: plan,
             cannotErrorBeforeManual: !!check.cannotError
           };
-          let restoreWeapon;
-          try {
-            restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
-            await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
-          } catch (error) {
-            await restoreWeapon?.();
-            throw error;
-          }
-          return next;
+          return commitErrorSyncedCheck(this, message, next);
         },
         { workflow: "manualAdjustment", messages: [message] }
       );
@@ -1780,8 +1757,7 @@ export const ActorOutcomes = Base =>
         throw new Refusal(loc`The GC records the hint response for an owned agent.`);
       let input = options;
       if (!input.outcome) {
-        const esc = foundry.utils.escapeHTML,
-          sources = hintSources(this.system, [...this.items]);
+        const sources = hintSources(this.system, [...this.items]);
         input = await actorPrompt("outcomes.recordHintResponse", this, { sources, esc, options });
         if (!input) return null;
       }
@@ -1798,7 +1774,6 @@ export const ActorOutcomes = Base =>
           if (getActionDieSettlementReview(this).needsReview)
             throw new Refusal(loc`Review the interrupted action-die settlement before recording another hint.`);
           const current = plan(),
-            esc = foundry.utils.escapeHTML,
             id =
               foundry.utils.randomID?.() ??
               "hint-" + (this._hintReceiptSequence = (this._hintReceiptSequence ?? 0) + 1);
@@ -1899,7 +1874,6 @@ export const ActorOutcomes = Base =>
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
       const expected = rollEvidence(message.flags.spycraft2);
       let input = options;
-      const esc = foundry.utils.escapeHTML;
       if (!input.resource) {
         const available = this.limitedUseStatus.filter(
           spec =>

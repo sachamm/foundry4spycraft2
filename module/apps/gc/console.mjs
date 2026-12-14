@@ -1,4 +1,5 @@
 import { requestSkillCheck } from "./request-check.mjs";
+import { signed } from "./ui.mjs";
 import { startDirectedCheck } from "../directed-checks.mjs";
 import { readSetting } from "../../settings.mjs";
 import { gcConsoleTips } from "../../rules/surface-tips.mjs";
@@ -106,7 +107,6 @@ const SEARCH_ELSEWHERE = () => ({
   [loc`disposition attitude`]: loc`Disposition changes come from a social skill check with the NPC targeted.`,
   [loc`condition conditions status effect`]: loc`Conditions go on from the token: right-click it on the map and pick from its status icons.`
 });
-const signed = value => (value >= 0 ? `+${value}` : `${value}`);
 /**
  * A console action runs once at a time: a second press while it is still working, or its dialog is open, is dropped.
  * A press from the keyboard is remembered before the work starts, so the redraw after a dialog gives the focus back to
@@ -894,9 +894,11 @@ export function restoreConsoleState(root, kept) {
         /* a field that holds no text selection */
       }
   }
-  const scroller = root.matches?.(".gc-console-body") ? root : root.querySelector(".gc-console-body");
-  for (const element of [root, scroller, scroller?.parentElement])
-    if (element && element.scrollHeight > element.clientHeight) element.scrollTop = kept.scrollTop;
+  if (kept.scrollTop > 0) {
+    const scroller = root.matches?.(".gc-console-body") ? root : root.querySelector(".gc-console-body");
+    for (const element of [root, scroller, scroller?.parentElement])
+      if (element && element.scrollHeight > element.clientHeight) element.scrollTop = kept.scrollTop;
+  }
 }
 
 const VIEW_SETTING = "gcConsoleView";

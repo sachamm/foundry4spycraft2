@@ -92,8 +92,41 @@ export function searchChatRecords(records, { character = "", type = "", text = "
     .sort((a, b) => b.timestamp - a.timestamp || b.id.localeCompare(a.id));
 }
 
+let sharedParser = null;
+const recordCache = new WeakMap();
+
+function cachedSearchRecord(message) {
+  if (!readable(message)) return null;
+  const includeSecrets = message.speakerActor?.isOwner ?? globalThis.game?.user?.isGM ?? false;
+  const flavor = message.flavor ?? "";
+  const content = message.content ?? "";
+  const speaker = String(message.speaker?.alias || message.alias || message.author?.name || "Unknown speaker");
+  const timestamp = Number(message.timestamp) || 0;
+  const kind = message.flags?.spycraft2?.checkKind ?? "";
+  const rollsLen = message.rolls?.length ?? 0;
+  const prev = recordCache.get(message);
+  if (
+    prev &&
+    prev.includeSecrets === includeSecrets &&
+    prev.flavor === flavor &&
+    prev.content === content &&
+    prev.speaker === speaker &&
+    prev.timestamp === timestamp &&
+    prev.kind === kind &&
+    prev.rollsLen === rollsLen
+  )
+    return prev.record;
+  const record = chatSearchRecord(message, chatHTMLToText);
+  recordCache.set(message, { includeSecrets, flavor, content, speaker, timestamp, kind, rollsLen, record });
+  return record;
+}
+
 export function chatHTMLToText(html, includeSecrets = false) {
-  const doc = new DOMParser().parseFromString(String(html), "text/html");
+  const str = String(html ?? "");
+  if (!str) return "";
+  if (!str.includes("<") && !str.includes("&")) return str.replace(/\s+/g, " ").trim();
+  sharedParser ??= new DOMParser();
+  const doc = sharedParser.parseFromString(str, "text/html");
   doc.querySelectorAll("script, style, template").forEach(node => node.remove());
   if (!includeSecrets) doc.querySelectorAll("section.secret:not(.revealed)").forEach(node => node.remove());
   doc.querySelectorAll("br, p, div, li, section, h1, h2, h3, h4, tr").forEach(node => node.append(" "));
@@ -197,18 +230,9 @@ function mountChatSearch(app, html) {
 
 function refreshChatSearch(state) {
   const { scroll, results, character, type, text, status, filters, toggle } = state;
-  const records = [...(game.messages ?? [])].map(message => chatSearchRecord(message, chatHTMLToText)).filter(Boolean);
   const selected = character.value;
-  const names = new Map(records.map(record => [record.characterKey, record.character]));
-  const options = [new Option(loc`All characters`, "")];
-  for (const [key, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) options.push(new Option(name, key));
-  // Keep an active character filter after its last message is removed, rather than broadening the query.
-  if (selected && !names.has(selected))
-    options.push(new Option(character.selectedOptions[0]?.textContent || selected, selected));
-  character.replaceChildren(...options);
-  character.value = selected;
-  const active = !!(character.value || type.value || text.value.trim());
-  const filtered = !!(character.value || type.value);
+  const active = !!(selected || type.value || text.value.trim());
+  const filtered = !!(selected || type.value);
   const open = filtered || state.filtersOpen === true;
   filters.hidden = !open;
   toggle.setAttribute("aria-expanded", String(open));
@@ -219,11 +243,42 @@ function refreshChatSearch(state) {
   scroll.classList.toggle("sc2-chat-search-hidden", active);
   results.hidden = !active;
   status.hidden = !active;
-  results.replaceChildren();
-  if (!active) {
-    status.textContent = "";
+  if (!active && !open) {
+    if (results.childNodes.length) results.replaceChildren();
+    if (status.textContent) status.textContent = "";
     return;
   }
+  if (!active) {
+    const names = new Map();
+    for (const message of game.messages ?? []) {
+      if (!readable(message)) continue;
+      const name = String(message.speaker?.alias || message.alias || message.author?.name || "Unknown speaker");
+      names.set(normalize(name), name);
+    }
+    const options = [new Option(loc`All characters`, "")];
+    for (const [key, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) options.push(new Option(name, key));
+    if (selected && !names.has(selected))
+      options.push(new Option(character.selectedOptions[0]?.textContent || selected, selected));
+    character.replaceChildren(...options);
+    character.value = selected;
+    if (results.childNodes.length) results.replaceChildren();
+    if (status.textContent) status.textContent = "";
+    return;
+  }
+  const records = [];
+  for (const message of game.messages ?? []) {
+    const record = cachedSearchRecord(message);
+    if (record) records.push(record);
+  }
+  const names = new Map(records.map(record => [record.characterKey, record.character]));
+  const options = [new Option(loc`All characters`, "")];
+  for (const [key, name] of [...names].sort((a, b) => a[1].localeCompare(b[1]))) options.push(new Option(name, key));
+  // Keep an active character filter after its last message is removed, rather than broadening the query.
+  if (selected && !names.has(selected))
+    options.push(new Option(character.selectedOptions[0]?.textContent || selected, selected));
+  character.replaceChildren(...options);
+  character.value = selected;
+  results.replaceChildren();
   const matches = searchChatRecords(records, { character: character.value, type: type.value, text: text.value });
   const shown = matches.slice(0, state.limit);
   status.textContent = loc`${matches.length} ${matches.length === 1 ? "match" : "matches"} · newest first${matches.length > shown.length ? loc` · showing ${shown.length}` : ""}`;

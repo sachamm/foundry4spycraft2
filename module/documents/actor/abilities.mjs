@@ -1,3 +1,4 @@
+import { esc } from "../../html.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 import { deletionEntry } from "../../rules/record-patch.mjs";
@@ -72,6 +73,43 @@ import { undoHook } from "../undo-hook.mjs";
 import { withUseReservations } from "../../rules/use-reservations.mjs";
 import { same } from "../../rules/equal.mjs";
 
+async function grantTemporaryFeat(
+  actor,
+  create,
+  { ability, content, flags = {}, afterCreate, afterPost, cleanupNotice }
+) {
+  let created;
+  try {
+    created = await create();
+    afterCreate?.(created);
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: typeof content === "function" ? content(created) : content,
+      flags: {
+        spycraft2: {
+          actorUuid: actor.uuid,
+          checkKind: "temporaryFeat",
+          ability,
+          featUuid: created.uuid,
+          actionDiceAllowed: false,
+          ...flags
+        }
+      }
+    });
+    afterPost?.(created);
+    return created;
+  } catch (error) {
+    if (created)
+      try {
+        await actor.deleteEmbeddedDocuments("Item", [created.id]);
+      } catch {
+        ui.notifications.warn(cleanupNotice);
+        return created;
+      }
+    throw error;
+  }
+}
+
 export const ActorAbilities = Base =>
   class ActorAbilities extends Base {
     get usagePeriods() {
@@ -127,7 +165,6 @@ export const ActorAbilities = Base =>
         throw new Refusal(loc`Correct this ability’s source/limit before reviewing its use count.`);
       let input = options;
       if (!Object.hasOwn(input, "used")) {
-        const esc = foundry.utils.escapeHTML;
         input = await actorPrompt("abilities.reviewLimitedUseCounter", this, { spec, esc, id });
         if (!input) return null;
       }
@@ -204,13 +241,11 @@ export const ActorAbilities = Base =>
       if (!spec) throw new Refusal(loc`Choose an available manual class ability.`);
       let input = options;
       if (options.tableResolved && !input.confirmed) {
-        const esc = foundry.utils.escapeHTML;
         input = await actorPrompt("abilities.useManualLimitedAbility", this, { spec, esc });
         if (!input) return null;
       }
       if (spec.manualScope && !spec.scopeKey) {
         if (!input.scope) {
-          const esc = foundry.utils.escapeHTML;
           input = await actorPrompt("abilities.useManualLimitedAbility2", this, { spec, esc });
           if (!input) return null;
         }
@@ -293,7 +328,6 @@ export const ActorAbilities = Base =>
       if (this.type !== "agent" || !this.isOwner) return null;
       if (!Object.hasOwn(FREE_ACTION_FEATS, source)) throw new Refusal(loc`Choose a supported free-action feat.`);
       let input = options;
-      const esc = foundry.utils.escapeHTML;
       const round = ROUND_ACTION_FEATS[source];
       if (round && !Object.keys(input).length) {
         input = await actorPrompt("abilities.useFeatFreeAction", this, { source, round, esc });
@@ -596,7 +630,6 @@ export const ActorAbilities = Base =>
       const candidates = [...(game.actors ?? [])].filter(actor => actor.id !== this.id && pointmanLevel(actor) >= 10);
       let input = options;
       if (!input.ids) {
-        const esc = foundry.utils.escapeHTML;
         input = await actorPrompt("abilities.configureFortuneTeammates", this, { candidates, esc });
         if (!input) return null;
         input.ids = candidates.filter(actor => input[`ally_${actor.id}`]).map(actor => actor.id);
@@ -733,8 +766,7 @@ export const ActorAbilities = Base =>
       if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
       if (!input.featIds) {
-        const index = await pack.getIndex({ fields: ["system.tree"] }),
-          esc = foundry.utils.escapeHTML;
+        const index = await pack.getIndex({ fields: ["system.tree"] });
         const choices = index
           .filter(i => i.type === "feat" && i.system.tree === source.tree)
           .sort((a, b) => a.name.localeCompare(b.name));
@@ -844,8 +876,7 @@ export const ActorAbilities = Base =>
         !this.system.featStatus?.[feat.id]?.ok
       )
         return refuse(loc`Choose an active temporary Depth of Study feat.`);
-      const epoch = String(this.usagePeriods.mission ?? "initial"),
-        esc = foundry.utils.escapeHTML;
+      const epoch = String(this.usagePeriods.mission ?? "initial");
       let choices = options.choices;
       if (choices === undefined) {
         const groups = ["cultures", "drive", "profession", "science"],
@@ -924,8 +955,7 @@ export const ActorAbilities = Base =>
       const pack = game.packs?.get("spycraft2.feats");
       if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
-      const interactive = !input.featIds,
-        esc = foundry.utils.escapeHTML;
+      const interactive = !input.featIds;
       if (interactive) {
         const index = await pack.getIndex({ fields: ["system.tree"] }),
           feats = index
@@ -1086,7 +1116,6 @@ export const ActorAbilities = Base =>
       let input = options;
       if (!input.featId) {
         const index = await pack.getIndex({ fields: ["system.tree"] }),
-          esc = foundry.utils.escapeHTML,
           feats = index
             .filter(i => i.type === "feat" && i.system.tree === "terrain")
             .sort((a, b) => a.name.localeCompare(b.name));
@@ -1119,38 +1148,22 @@ export const ActorAbilities = Base =>
             eligible = this.checkPrerequisites(data.system.prerequisites, { temporary: true });
           if (!eligible.ok)
             throw new Refusal(loc`Temporary Terrain feat prerequisites not met: ${eligible.unmet.join("; ")}.`);
-          let created;
-          try {
-            [created] = await this.createEmbeddedDocuments("Item", [data]);
-            if (!created) throw new Error(loc`Temporary Terrain feat creation failed.`);
-            guard(false);
-            await ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this }),
-              content: loc`Any Time, Any Place: free action; gained ${foundry.utils.escapeHTML(created.name)} until the end of this mission. One mission use spent; no action die spent.`,
-              flags: {
-                spycraft2: {
-                  actorUuid: this.uuid,
-                  checkKind: "temporaryFeat",
-                  ability: "anyTimeAnyPlace",
-                  mission: epoch,
-                  featUuid: created.uuid,
-                  actionDiceAllowed: false
-                }
-              }
-            });
-            return created;
-          } catch (error) {
-            if (created)
-              try {
-                await this.deleteEmbeddedDocuments("Item", [created.id]);
-              } catch (cleanupError) {
-                ui.notifications.warn(
-                  loc`The temporary Terrain feat remains after cleanup failed. Its mission use remains spent; review the existing feat before retrying.`
-                );
-                return created;
-              }
-            throw error;
-          }
+          return grantTemporaryFeat(
+            this,
+            async () => {
+              const [created] = await this.createEmbeddedDocuments("Item", [data]);
+              if (!created) throw new Error(loc`Temporary Terrain feat creation failed.`);
+              return created;
+            },
+            {
+              ability: "anyTimeAnyPlace",
+              flags: { mission: epoch },
+              afterCreate: () => guard(false),
+              content: created =>
+                loc`Any Time, Any Place: free action; gained ${foundry.utils.escapeHTML(created.name)} until the end of this mission. One mission use spent; no action die spent.`,
+              cleanupNotice: loc`The temporary Terrain feat remains after cleanup failed. Its mission use remains spent; review the existing feat before retrying.`
+            }
+          );
         },
         { workflow: "selfTerrainFeat" }
       );
@@ -1248,8 +1261,7 @@ export const ActorAbilities = Base =>
     async endMentalLeap(options = {}) {
       if (this.type !== "agent" || !this.isOwner) return null;
       let input = options;
-      const active = (this.system.mentalLeapState?.rows ?? []).filter(r => r.phase === "boost"),
-        esc = foundry.utils.escapeHTML;
+      const active = (this.system.mentalLeapState?.rows ?? []).filter(r => r.phase === "boost");
       if (!active.length) return refuse(loc`No Mental Leap is currently active.`);
       if (input.freeActionConfirmed === undefined) {
         input = await actorPrompt("abilities.endMentalLeap", this, { active, esc, options });
@@ -1599,7 +1611,6 @@ export const ActorAbilities = Base =>
       const source = assistantSource(this.system, sourceId);
       if (!source) return refuse(loc`This assistant option has not been earned.`);
       let input = options;
-      const esc = foundry.utils.escapeHTML;
       if (!input.city) {
         input = await actorPrompt("abilities.summonClassAssistants", this, { source, esc });
         if (!input) return null;
@@ -1719,8 +1730,7 @@ export const ActorAbilities = Base =>
       const pools = deferredSkillPools(this.system, [...this.items]);
       if (!pools || !Object.hasOwn(CONFIG.SPYCRAFT.skills, key))
         return refuse(loc`I Can Swim is not available for this skill.`);
-      const level = pools.level,
-        esc = foundry.utils.escapeHTML;
+      const level = pools.level;
       let input = options;
       if (input.points === undefined && input.trainingPoints === undefined) {
         input = await actorPrompt("abilities.spendDeferredSkillPoints", this, { key, esc, level, pools });
@@ -1827,7 +1837,6 @@ export const ActorAbilities = Base =>
       const pack = game.packs?.get("spycraft2.feats");
       if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
-      const esc = foundry.utils.escapeHTML;
       if (!input.featId) {
         const index = await pack.getIndex({ fields: ["system.tree"] }),
           feats = index
@@ -1866,40 +1875,23 @@ export const ActorAbilities = Base =>
             eligible = this.checkPrerequisites(data.system.prerequisites, { temporary: true });
           if (!eligible.ok)
             throw new Refusal(loc`Temporary Basic Skill prerequisites not met: ${eligible.unmet.join("; ")}.`);
-          let created;
-          try {
-            [created] = await this.createEmbeddedDocuments("Item", [data]);
-            if (!created) throw new Error(loc`Temporary Basic Skill feat creation failed.`);
-            guard(false);
-            await ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this }),
-              content: loc`Everyday Genius: full action; gained ${esc(created.name)} until the end of this session. One mission use spent; no action die spent.`,
-              flags: {
-                spycraft2: {
-                  actorUuid: this.uuid,
-                  checkKind: "temporaryFeat",
-                  ability: "everydayGenius",
-                  mission,
-                  session,
-                  featUuid: created.uuid,
-                  actionDiceAllowed: false
-                }
-              }
-            });
-            guard(false);
-            return created;
-          } catch (error) {
-            if (created)
-              try {
-                await this.deleteEmbeddedDocuments("Item", [created.id]);
-              } catch (cleanupError) {
-                ui.notifications.warn(
-                  loc`The temporary Basic Skill feat remains after cleanup failed. Its mission use remains spent; review the existing feat before retrying.`
-                );
-                return created;
-              }
-            throw error;
-          }
+          return grantTemporaryFeat(
+            this,
+            async () => {
+              const [created] = await this.createEmbeddedDocuments("Item", [data]);
+              if (!created) throw new Error(loc`Temporary Basic Skill feat creation failed.`);
+              return created;
+            },
+            {
+              ability: "everydayGenius",
+              flags: { mission, session },
+              afterCreate: () => guard(false),
+              afterPost: () => guard(false),
+              content: created =>
+                loc`Everyday Genius: full action; gained ${esc(created.name)} until the end of this session. One mission use spent; no action die spent.`,
+              cleanupNotice: loc`The temporary Basic Skill feat remains after cleanup failed. Its mission use remains spent; review the existing feat before retrying.`
+            }
+          );
         },
         { workflow: "sessionBasicFeat" }
       );
@@ -1911,8 +1903,7 @@ export const ActorAbilities = Base =>
       if (!pack) throw new Error(loc`The system feat compendium is unavailable.`);
       let input = options;
       if (!input.featId) {
-        const index = await pack.getIndex({ fields: ["system.tree"] }),
-          esc = foundry.utils.escapeHTML;
+        const index = await pack.getIndex({ fields: ["system.tree"] });
         const choices = index
           .filter(i => i.type === "feat" && i.system.tree === "basicSkill")
           .sort((a, b) => a.name.localeCompare(b.name));
@@ -1929,37 +1920,21 @@ export const ActorAbilities = Base =>
           const eligible = this.checkPrerequisites(data.system.prerequisites, { temporary: true });
           if (!eligible.ok)
             throw new Refusal(loc`This temporary feat's prerequisites are not met: ${eligible.unmet.join("; ")}.`);
-          let created;
-          try {
-            [created] = await this.createEmbeddedDocuments("Item", [data]);
-            if (!created) throw new Error(loc`The temporary feat was not created.`);
-            await ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor: this }),
-              content: loc`Renaissance Man: free action; gained ${foundry.utils.escapeHTML(created.name)} until the end of this mission.`,
-              flags: {
-                spycraft2: {
-                  actorUuid: this.uuid,
-                  checkKind: "temporaryFeat",
-                  ability: "renaissanceMan",
-                  featUuid: created.uuid,
-                  mission: epoch,
-                  actionDiceAllowed: false
-                }
-              }
-            });
-            return created;
-          } catch (error) {
-            if (created)
-              try {
-                await this.deleteEmbeddedDocuments("Item", [created.id]);
-              } catch (cleanupError) {
-                ui.notifications.warn(
-                  loc`The temporary feat remains after a posting/cleanup failure. Its use remains spent; review the existing feat before retrying.`
-                );
-                return created;
-              }
-            throw error;
-          }
+          return grantTemporaryFeat(
+            this,
+            async () => {
+              const [created] = await this.createEmbeddedDocuments("Item", [data]);
+              if (!created) throw new Error(loc`The temporary feat was not created.`);
+              return created;
+            },
+            {
+              ability: "renaissanceMan",
+              flags: { mission: epoch },
+              content: created =>
+                loc`Renaissance Man: free action; gained ${foundry.utils.escapeHTML(created.name)} until the end of this mission.`,
+              cleanupNotice: loc`The temporary feat remains after a posting/cleanup failure. Its use remains spent; review the existing feat before retrying.`
+            }
+          );
         },
         { workflow: "selfTemporaryFeat" }
       );
@@ -1979,7 +1954,6 @@ export const ActorAbilities = Base =>
       )
         return restoreShareCard(this, ability);
       if (!input.featIds) {
-        const esc = foundry.utils.escapeHTML;
         const eligible = this.items.filter(
           item =>
             item.type === "feat" &&

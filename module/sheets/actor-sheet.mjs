@@ -1665,16 +1665,24 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     // The status getter is not cached: it reads a setting, scans the combats and maps every limited-use ability.
     // Read it once per render.
     const uses = (actor.limitedUseStatus ?? []).map(useCounterContext);
+    const useById = new Map(uses.map(s => [s.id, s]));
+    const participatingCombat = actor.participatingCombat;
     // A new or unfinished character opens ready for building: Career Level 0, or setup reminders still open before
     // its first session (a GC session start records sessionDiceReset; a claimed creation entry is the older record).
     // An agent in a started fight is being played, whatever reminders are open.
-    const fighting = !!actor.participatingCombat?.started;
+    const fighting = !!participatingCombat?.started;
     const setupGuide = buildSetupGuide(sys.todo);
     // A sample agent is ready-made, and one the GC has put in the tracker is about to be played: both open in Play
     // with their reminders on the "Setup: N left" badge.
-    const listed = [...(globalThis.game?.combats ?? [])].some(combat =>
-      combat.combatants?.some(c => c.actor?.uuid === actor.uuid)
-    );
+    let listed = !!participatingCombat;
+    if (!listed) {
+      for (const combat of globalThis.game?.combats ?? []) {
+        if (combat.combatants?.some(c => c.actor?.uuid === actor.uuid)) {
+          listed = true;
+          break;
+        }
+      }
+    }
     const played =
       !!actor.flags?.spycraft2?.sessionDiceReset ||
       !!actor.flags?.spycraft2?.startingDiceCreation?.claimed ||
@@ -1683,7 +1691,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       fighting;
     // A sheet left in its setup view when the fight began turns to Play once for that fight: the turn controls are
     // what its player needs now. Edit stays a press away.
-    const fight = fighting ? actor.participatingCombat.id : null;
+    const fight = fighting ? participatingCombat.id : null;
     if (fight && this._playTurnedFor !== fight) {
       this._playTurnedFor = fight;
       if (this._editMode) {
@@ -1980,19 +1988,33 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }
       return { id: item.id, name: item.name, fields, item };
     });
+    const parts = Array.isArray(options?.parts) ? new Set(options.parts) : null;
+    const wantPart = id => !parts || parts.has(id);
     // Origin text is the item's own rich text: its secrets are for the item's owners and its links resolve from it.
-    for (const origin of context.originSelections) {
-      origin.description = await enrich(origin.item.system.description, origin.item);
-      // What the pick does and how its owner set it up, for the rail chip and for viewers who cannot edit it.
-      origin.picks = chosenPicks(origin.fields);
-      // The tooltip shows to anyone, so it leaves out the secret blocks an owner sees in the description.
-      origin.tip = ruleTip({
-        pages: itemPages(origin.item),
-        kind: game.i18n.localize(`SPYCRAFT.Origin.${origin.item.system.originType}`),
-        summary: await enrich(origin.item.system.description, origin.item, { secrets: false }),
-        picks: origin.picks
-      });
-      delete origin.item;
+    if (wantPart("rail") || wantPart("dossier") || wantPart("play") || wantPart("abilities")) {
+      await Promise.all(
+        context.originSelections.map(async origin => {
+          const desc = origin.item.system.description;
+          const descPromise = enrich(desc, origin.item);
+          const sameNoSecrets = !origin.item.isOwner || !String(desc ?? "").includes("secret");
+          const [enrichedDesc, summary] = sameNoSecrets
+            ? [await descPromise, null]
+            : await Promise.all([descPromise, enrich(desc, origin.item, { secrets: false })]);
+          origin.description = enrichedDesc;
+          // What the pick does and how its owner set it up, for the rail chip and for viewers who cannot edit it.
+          origin.picks = chosenPicks(origin.fields);
+          // The tooltip shows to anyone, so it leaves out the secret blocks an owner sees in the description.
+          origin.tip = ruleTip({
+            pages: itemPages(origin.item),
+            kind: game.i18n.localize(`SPYCRAFT.Origin.${origin.item.system.originType}`),
+            summary: sameNoSecrets ? enrichedDesc : summary,
+            picks: origin.picks
+          });
+          delete origin.item;
+        })
+      );
+    } else {
+      for (const origin of context.originSelections) delete origin.item;
     }
     const originTip = item => context.originSelections.find(origin => origin.id === item?.id)?.tip ?? null;
     context.talentTip = originTip(context.talent);
@@ -2004,8 +2026,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       item => item.system.expert && sys.classLevels?.[item.system.identifier || item.name]
     );
     const classById = Object.fromEntries(classItems.map(c => [c.system.identifier || c.name, c]));
-    context.finalAttackRound = uses.find(s => s.id === "finalAttackRound");
-    context.dartingFinalAttack = uses.find(s => s.id === "dartingFinalAttack");
+    context.finalAttackRound = useById.get("finalAttackRound");
+    context.dartingFinalAttack = useById.get("dartingFinalAttack");
     context.canRecordVitality = this.actor.isOwner === true;
     context.progression = sys.progression.map((p, i) => {
       const ci = classById[p.classId];
@@ -2215,15 +2237,17 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       row.actions.map(entry => ({ ...entry, feat: row.item.name }))
     );
     // Hover help shows to anyone who can open the sheet, so it is rendered with every secret block left out.
-    await Promise.all(
-      context.feats.map(async feat => {
-        feat.tip = ruleTip({
-          pages: itemPages(feat.item),
-          kind: feat.tipKind,
-          summary: await enrich(feat.item.system.description, feat.item, { secrets: false })
-        });
-      })
-    );
+    if (wantPart("abilities")) {
+      await Promise.all(
+        context.feats.map(async feat => {
+          feat.tip = ruleTip({
+            pages: itemPages(feat.item),
+            kind: feat.tipKind,
+            summary: await enrich(feat.item.system.description, feat.item, { secrets: false })
+          });
+        })
+      );
+    }
     context.featAnySlotLabel = loc`${sys.feats.any.spent} filled of ${sys.feats.any.slots}, ${sys.feats.any.remaining} open`;
     context.featTrees = Object.entries(sys.feats?.trees ?? {})
       .filter(([, v]) => v.slots || v.spent || v.owned)
@@ -2262,31 +2286,33 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
     context.criticalInjuryReviews = criticalInjuryReviews(this.actor).filter(
       review => !context.criticalInjuries.some(row => row.id === review.id)
     );
-    context.startedCharacterCombat = this.actor.participatingCombat?.started === true;
+    context.startedCharacterCombat = participatingCombat?.started === true;
     // Picks Charisma still owes: the fold where they are chosen opens by itself.
     context.chaPickOwed =
       (sys.chaPicksOwed ?? Math.max(0, -(sys.abilities?.cha?.mod ?? 0))) !==
       Object.values(sys.gearPickLosses ?? {}).reduce((n, v) => n + (Number(v) || 0), 0);
-    context.mobileOffense = uses.find(s => s.id === "mobileOffense");
-    context.contempt = uses.find(s => s.id === "contempt");
-    context.contemptRound = uses.find(s => s.id === "contemptRound");
-    context.combatInstincts = uses.find(s => s.id === "combatInstincts");
-    context.cleaveBasics = uses.find(s => s.id === "cleaveBasics");
-    context.snapShot = uses.find(s => s.id === "snapShot");
-    context.opportunist = uses.find(s => s.id === "opportunist");
-    context.fortunate = uses.find(s => s.id === "fortunate");
-    context.blackCat = uses.find(s => s.id === "blackCat");
-    context.berserker =
-      uses.find(s => s.id === "berserkerRage") ?? (sys.berserkerRageState?.record ? { ongoingOnly: true } : null);
-    context.gunslinger = uses.find(s => s.id === "gunslingersEye");
-    context.fireTeamSupremacy = uses.find(s => s.id === "fireTeamSupremacy");
+    for (const key of [
+      "mobileOffense",
+      "contempt",
+      "contemptRound",
+      "combatInstincts",
+      "cleaveBasics",
+      "snapShot",
+      "opportunist",
+      "fortunate",
+      "blackCat",
+      "fireTeamSupremacy",
+      "twoWeaponFinalAttack"
+    ])
+      context[key] = useById.get(key);
+    context.berserker = useById.get("berserkerRage") ?? (sys.berserkerRageState?.record ? { ongoingOnly: true } : null);
+    context.gunslinger = useById.get("gunslingersEye");
     context.companions = this.actor.type === "agent" ? companionsContext(this.actor) : null;
     context.lieutenantProvisioning =
       sys.companionOf?.feat === "Personal Lieutenant" ? { ownerUuid: sys.companionOf.ownerUuid } : null;
     context.flawlessIdentity = this.actor.system.activeFeatNames?.includes("Flawless Identity") === true;
-    context.twoWeaponFinalAttack = uses.find(s => s.id === "twoWeaponFinalAttack");
-    context.jinxUse = uses.find(s => s.id === "jinx");
-    context.markUse = uses.find(s => s.id === "mark");
+    context.jinxUse = useById.get("jinx");
+    context.markUse = useById.get("mark");
     context.silverVictories = silverVictoryRows(this.actor);
     context.attributeDamageRows = Object.entries(sys.attributeDamageState?.byAbility ?? {})
       .filter(([_k, v]) => v.total > 0)
@@ -2467,7 +2493,6 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       row.untrained = row.attack?.trained === false;
       row.trainingRequiredLabel = row.untrained && row.attack?.trainedOnly?.trainedOnly ? loc`Training required` : "";
       row.attackUnavailable = row.errorState?.reason || (row.trainingRequiredLabel ? trainedOnlyAttackReason() : "");
-      const aimCombat = actor.participatingCombat;
       const aimCost = row.attack?.trained === false ? "full" : "half";
       row.aim =
         row.item.system.equipped === true && row.item.system.carried !== false && cqbRangedWeapon(row.item.system)
@@ -2478,8 +2503,12 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
                 aimCost === "full"
                   ? loc`Aim with ${row.item.name} (full action, untrained)`
                   : loc`Aim with ${row.item.name} (half action)`,
-              taken: aimMarked(actor.getFlag?.("spycraft2", "aim"), aimCombat, aimTarget(actor)?.actor.uuid ?? ""),
-              unavailable: row.attackUnavailable || aimUnavailable(actor, aimCombat, aimCost)
+              taken: aimMarked(
+                actor.getFlag?.("spycraft2", "aim"),
+                participatingCombat,
+                aimTarget(actor)?.actor.uuid ?? ""
+              ),
+              unavailable: row.attackUnavailable || aimUnavailable(actor, participatingCombat, aimCost)
             }
           : null;
       // Said before the click: the attack goes ahead, with a notice, from a weapon not in hand.
@@ -2524,16 +2553,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       }));
     context.activeEffects = activeEffectLines(sys);
     context.ownTurn =
-      actor.participatingCombat?.started === true && actor.participatingCombat.combatant?.actor?.uuid === actor.uuid;
+      participatingCombat?.started === true && participatingCombat.combatant?.actor?.uuid === actor.uuid;
     context.turnUnable = actorUnableToAct(actor);
     // The strip's heading says whose turn it is: "Your turn" only on this agent's own.
-    const acting = actor.participatingCombat?.started ? actor.participatingCombat.combatant : null;
-    const readyNow = triggeredReadied(this._roundCombatant(), actor.participatingCombat);
+    const acting = participatingCombat?.started ? participatingCombat.combatant : null;
+    const ownRow = participatingCombat?.started
+      ? participatingCombat.combatants?.find?.(c => c.actor?.uuid === actor.uuid)
+      : null;
+    const readyNow = triggeredReadied(ownRow, participatingCombat);
     context.turnHeading = context.turnUnable
       ? loc`Unable to act`
       : readyNow
         ? loc`Readied half action`
-        : context.ownTurn && halfActionsLeft(actor.participatingCombat.combatant) <= 0
+        : context.ownTurn && halfActionsLeft(participatingCombat.combatant) <= 0
           ? loc`Turn used up`
           : context.ownTurn
             ? loc`Your turn`
@@ -2541,12 +2573,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
               ? loc`Now acting: ${combatantName(acting)}`
               : loc`Actions`;
     // A readied action is said on the strip: waiting for its trigger, due now, or used.
-    const ownRow = actor.participatingCombat?.started
-      ? actor.participatingCombat.combatants?.find?.(c => c.actor?.uuid === actor.uuid)
-      : null;
     const fired = ownRow?.flags?.spycraft2?.readiedTriggered,
-      firedNow =
-        !!fired && fired.round === actor.participatingCombat?.round && fired.turn === actor.participatingCombat?.turn;
+      firedNow = !!fired && fired.round === participatingCombat?.round && fired.turn === participatingCombat?.turn;
     context.canEndTurn = context.ownTurn || readyNow;
     context.endTurnLabel = readyNow ? loc`Finish readied action` : loc`End turn`;
     context.readyActionLabel = loc`Ready…`;
@@ -2572,7 +2600,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
             ? loc`Readied action: lost when the turn moved on.`
             : loc`Readied action triggered: act now.`
         : // A lapse stays on the strip for the rest of its round, whoever's turn it now is.
-          fired?.lapsed && !fired.used && fired.round === actor.participatingCombat?.round && !context.ownTurn
+          fired?.lapsed && !fired.used && fired.round === participatingCombat?.round && !context.ownTurn
           ? loc`Readied action: lost when the turn moved on.`
           : "";
     context.playLabels = playLabels();
@@ -2658,8 +2686,8 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       .sort(compareByName)
       .map(a => ({ item: a, caliber: cfg.calibers[a.system.caliber] }));
     context.safeHouseSource = safeHouseSource(sys);
-    context.safeHouseMissionUse = uses.find(s => s.id === "safeHouseMission") ?? null;
-    context.safeHouseSceneUse = uses.find(s => s.id === "safeHouseScene") ?? null;
+    context.safeHouseMissionUse = useById.get("safeHouseMission") ?? null;
+    context.safeHouseSceneUse = useById.get("safeHouseScene") ?? null;
     context.safeHouseSpent = !!(
       context.safeHouseMissionUse?.counterReview ||
       context.safeHouseSceneUse?.counterReview ||
@@ -2681,11 +2709,11 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       review: getCareerAgentReview(this.actor)
     };
     context.wellFundedActive = sys.activeFeatNames?.includes("Well-Funded");
-    context.wellFundedUse = uses.find(s => s.id === "wellFunded") ?? null;
+    context.wellFundedUse = useById.get("wellFunded") ?? null;
     context.wellFundedCash = wellFundedCashHistory(sys);
     context.toolShedSource = toolShedSource(sys);
-    context.toolShedUse = uses.find(s => s.id === "toolShed") ?? null;
-    context.personalStashUse = uses.find(s => s.id === "personalStash") ?? null;
+    context.toolShedUse = useById.get("toolShed") ?? null;
+    context.personalStashUse = useById.get("personalStash") ?? null;
     context.gear = byType("gear")
       .sort(compareByName)
       .map(g => ({
@@ -2708,17 +2736,19 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
       ...v
     }));
     context.pickOptions = Object.fromEntries([["", "—"], ...Object.entries(cfg.gearPicks).map(([k]) => [k, k])]);
-    await Promise.all(
-      [...context.weapons, ...context.armor, ...context.gear, ...context.vehicles].map(async row => {
-        row.tip = ruleTip({
-          kind: row.item.name,
-          summary: await enrich(row.item.system.description, row.item, { secrets: false }),
-          pages: itemPages(row.item)
-        });
-      })
-    );
+    if (wantPart("gear") || wantPart("play")) {
+      await Promise.all(
+        [...context.weapons, ...context.armor, ...context.gear, ...context.vehicles].map(async row => {
+          row.tip = ruleTip({
+            kind: row.item.name,
+            summary: await enrich(row.item.system.description, row.item, { secrets: false }),
+            pages: itemPages(row.item)
+          });
+        })
+      );
+    }
 
-    context.enrichedBiography = await enrich(sys.biography, actor, { rollData });
+    context.enrichedBiography = wantPart("dossier") ? await enrich(sys.biography, actor, { rollData }) : "";
     return context;
   }
 
@@ -3575,6 +3605,43 @@ export function npcNeedsSetup(actor) {
   return !actor.system?.npcProfile?.enabled && !actor.flags?.spycraft2?.npcTemplate && !(actor.items?.size > 0);
 }
 
+let _npcSheetStatics = null;
+function getNpcSheetStatics() {
+  if (_npcSheetStatics) return _npcSheetStatics;
+  const gradeOptions = Object.fromEntries(NPC_RULES.grades.map((g, i) => [i + 1, g]));
+  const tierOptions = Object.fromEntries(
+    NPC_RULES.tiers.map(t => [t.tier, `${NPC_RULES.grades[t.tier - 1]} (${t.offset >= 0 ? "+" : ""}${t.offset} TL)`])
+  );
+  const caliberOptions = Object.fromEntries(NPC_RULES.grades.slice(0, 5).map((g, i) => [i + 1, g]));
+  const qualityById = new Map(NPC_RULES.qualities.map(r => [r.id, r]));
+  const qualityOptionsByType = {};
+  for (const type of ["standard", "special", "animal"]) {
+    qualityOptionsByType[type] = Object.fromEntries(
+      NPC_RULES.qualities
+        .filter(q => q.types.includes(type) && q.mode !== "dedicated")
+        .map(q => [q.id, `${q.name} (${q.costLabel})`])
+    );
+  }
+  const referenceTables = Object.entries(NPC_RULES.tables).map(([key, rows]) => ({
+    label: key,
+    rows: rows.map((values, i) => ({
+      grade: NPC_RULES.grades[i],
+      values: values.map(v => (Array.isArray(v) ? v.join("/") : v))
+    }))
+  }));
+  const levels = Array.from({ length: 20 }, (_, i) => i + 1);
+  _npcSheetStatics = {
+    gradeOptions,
+    tierOptions,
+    caliberOptions,
+    qualityById,
+    qualityOptionsByType,
+    referenceTables,
+    levels
+  };
+  return _npcSheetStatics;
+}
+
 export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveFeedback(ActorSheetV2))) {
   refreshForClock() {
     return refreshCounterDay(this);
@@ -3985,34 +4052,32 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
     const sys = this.actor.system,
       profile =
         (this.isEditable && this._editMode ? ownedNpcProfile(this.actor) : sys.npcProfile) ?? defaultNpcProfile();
-    const result = conditionNpcProfile(
-      computeNpcProfile(
-        sys.npcProfile ?? profile,
-        sys.npcType,
-        sys.effectiveThreatLevel ?? sys.threatLevel,
-        sys.abilities
-      ),
-      npcSkillConditionContext(this.actor)
-    );
-    const gradeOptions = Object.fromEntries(NPC_RULES.grades.map((g, i) => [i + 1, g]));
+    const result =
+      sys.npcProfile?.enabled && sys.npcBuild
+        ? sys.npcBuild
+        : conditionNpcProfile(
+            computeNpcProfile(
+              sys.npcProfile ?? profile,
+              sys.npcType,
+              sys.effectiveThreatLevel ?? sys.threatLevel,
+              sys.abilities
+            ),
+            npcSkillConditionContext(this.actor)
+          );
+    const statics = getNpcSheetStatics();
     const skillOptions = Object.fromEntries(Object.entries(CONFIG.SPYCRAFT.skills).map(([k, v]) => [k, v.name]));
+    const orgs = organizationChoices();
+    const wealthOptions = { 0: loc`None`, ...statics.gradeOptions };
     return {
       profile,
       drainedBuildNote: !!sys.drainedState && this.isEditable && this._editMode,
       result,
-      gradeOptions,
-      wealthOptions: { 0: loc`None`, ...gradeOptions },
-      tierOptions: Object.fromEntries(
-        NPC_RULES.tiers.map(t => [
-          t.tier,
-          `${NPC_RULES.grades[t.tier - 1]} (${t.offset >= 0 ? "+" : ""}${t.offset} TL)`
-        ])
-      ),
-      caliberOptions: Object.fromEntries(NPC_RULES.grades.slice(0, 5).map((g, i) => [i + 1, g])),
+      gradeOptions: statics.gradeOptions,
+      wealthOptions,
+      tierOptions: statics.tierOptions,
+      caliberOptions: statics.caliberOptions,
       // Tools (p.394): the organization this NPC serves caps its gear Calibers.
-      organizationOptions: organizationChoices().length
-        ? { "": loc`None logged`, ...Object.fromEntries(organizationChoices()) }
-        : null,
+      organizationOptions: orgs.length ? { "": loc`None logged`, ...Object.fromEntries(orgs) } : null,
       organizationCapsNote: result.organizationCaps
         ? loc`${result.organizationCaps.name}'s Tools: weapons up to Caliber ${NPC_RULES.grades[result.organizationCaps.weapons - 1]}, gear up to ${NPC_RULES.grades[result.organizationCaps.gear - 1]}, vehicles up to ${NPC_RULES.grades[result.organizationCaps.vehicles - 1]}.`
         : "",
@@ -4025,7 +4090,7 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
           value: profile.grades?.[key],
           // What the grade is worth at this Threat Level, so the GC need not look the table up.
           gives: npcGradeGives(key, result),
-          options: key === "wealth" ? { 0: loc`None`, ...gradeOptions } : gradeOptions
+          options: key === "wealth" ? wealthOptions : statics.gradeOptions
         })),
       skills: (profile.skills ?? []).map((s, index) => ({
         ...s,
@@ -4042,13 +4107,9 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
           budget: npcPickBudgetNote(result.carriedEquipment?.[category]?.picks?.[index])
         }))
       })),
-      qualityOptions: Object.fromEntries(
-        NPC_RULES.qualities
-          .filter(q => q.types.includes(result.type) && q.mode !== "dedicated")
-          .map(q => [q.id, `${q.name} (${q.costLabel})`])
-      ),
+      qualityOptions: statics.qualityOptionsByType[result.type] ?? statics.qualityOptionsByType.standard,
       qualities: (profile.qualities ?? []).map((q, index) => {
-        const rule = NPC_RULES.qualities.find(r => r.id === q.id);
+        const rule = statics.qualityById.get(q.id);
         return {
           ...q,
           index,
@@ -4060,14 +4121,8 @@ export class SpycraftNpcSheet extends KeepPlace(HandlebarsApplicationMixin(SaveF
           caliberCost: rule?.mode === "caliber"
         };
       }),
-      referenceTables: Object.entries(NPC_RULES.tables).map(([key, rows]) => ({
-        label: key,
-        rows: rows.map((values, i) => ({
-          grade: NPC_RULES.grades[i],
-          values: values.map(v => (Array.isArray(v) ? v.join("/") : v))
-        }))
-      })),
-      levels: Array.from({ length: 20 }, (_, i) => i + 1),
+      referenceTables: statics.referenceTables,
+      levels: statics.levels,
       catalog: NPC_RULES.qualities,
       source: NPC_RULES.source,
       special: result.type === "special",

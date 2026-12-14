@@ -46,8 +46,6 @@ export function damageDialogContext({
   };
 }
 
-export const DAMAGE_DIALOG = Object.freeze({ id: "damage", anchors: Object.freeze({}) });
-
 rollPipeline.register({
   id: "damageDialog",
   dialogs: ["damage"],

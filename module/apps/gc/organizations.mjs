@@ -4,6 +4,7 @@ import { esc } from "../../html.mjs";
 import { refuse } from "../../error-notices.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
+import { gmRecipients as gm } from "./ui.mjs";
 import {
   ORG,
   RATINGS,
@@ -15,7 +16,6 @@ import {
 import { getOrganizations, requireGC, saveOrganization } from "./state.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 
-const gm = () => ChatMessage.getWhisperRecipients("GM").map(user => user.id);
 const checkbox = (name, label, checked, tooltip = "") =>
   `<label${tooltip ? ` data-tooltip="${esc(tooltip)}"` : ""}><input type="checkbox" name="${esc(name)}"${checked ? " checked" : ""} /> ${esc(label)}</label>`;
 const whole = value => Math.max(0, Math.trunc(Number(value) || 0));

@@ -8,24 +8,9 @@ import { dispositionSkillPlan, hasDispositionCheck } from "../rules/disposition-
 import { usesSceneDisposition } from "../rules/scene-disposition.mjs";
 import { readSetting } from "../settings.mjs";
 import { persuasionKey } from "../rules/gc/combat-persuasion.mjs";
-const actors = () =>
-    Array.isArray(game.actors?.contents)
-      ? game.actors.contents
-      : typeof game.actors?.values === "function"
-        ? [...game.actors.values()]
-        : Array.isArray(game.actors)
-          ? game.actors
-          : [],
-  readable = a =>
-    a?.isOwner === true || game.user?.isGM === true || a?.testUserPermission?.(game.user, "OBSERVER") === true;
-const documents = collection =>
-  Array.isArray(collection?.contents)
-    ? collection.contents
-    : typeof collection?.values === "function"
-      ? [...collection.values()]
-      : Array.isArray(collection)
-        ? collection
-        : [];
+import { collectionValues as documents, worldActors as actors } from "../services/message-lookup.mjs";
+const readable = a =>
+  a?.isOwner === true || game.user?.isGM === true || a?.testUserPermission?.(game.user, "OBSERVER") === true;
 const readableScene = scene => game.user?.isGM === true || scene?.testUserPermission?.(game.user, "OBSERVER") === true;
 function dispositionActors() {
   const all = [...actors()],

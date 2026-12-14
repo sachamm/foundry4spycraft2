@@ -9,6 +9,7 @@ import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { standardAttackContextContent } from "./standard-attack-context.mjs";
 import { loc } from "../i18n.mjs";
 import { triggerClaimUsed } from "../rules/triggered-attacks.mjs";
+import { postedCheckFlags } from "../services/message-lookup.mjs";
 
 const triggerChoices = (actor, combat, ranged) => {
   // The record of every posted card is needed only once a trigger qualifies, and then the same list serves them all.
@@ -19,7 +20,7 @@ const triggerChoices = (actor, combat, ranged) => {
       m.isContentVisible !== false &&
       (!m.blind || game.user.isGM) &&
       dropTriggerEligible(m.flags?.spycraft2, { actorUuid: actor.uuid, combat, ranged }) &&
-      !triggerUsed(m.uuid, (records ??= posted())) &&
+      !triggerUsed(m.uuid, (records ??= postedCheckFlags())) &&
       !triggerClaimUsed(
         actor.flags?.spycraft2?.triggeredAttacks,
         ranged ? "snapShot" : "cleaveBasics",
@@ -29,7 +30,6 @@ const triggerChoices = (actor, combat, ranged) => {
       )
   );
 };
-const posted = () => [...(game.messages ?? [])].map(m => m.flags?.spycraft2).filter(Boolean);
 
 export async function takeDropFollowUp(actor, key, options = {}) {
   const d = DROP_FOLLOW_UPS[key];
@@ -90,7 +90,7 @@ export async function takeDropFollowUp(actor, key, options = {}) {
       targetUuid: opts.targetActorUuid ?? ""
     });
     if (
-      triggerUsed(message.uuid, posted()) ||
+      triggerUsed(message.uuid, postedCheckFlags()) ||
       triggerClaimUsed(actor.flags?.spycraft2?.triggeredAttacks, key, message.uuid, reservationId, actor.uuid)
     )
       throw new Refusal(loc`That hit already earned its extra attack.`);

@@ -5,18 +5,8 @@ import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { combatMovementRules } from "../rules/combat-movement.mjs";
 import { totalDefensePlan, equilibriumTotalDefenseBonus } from "../rules/total-defense.mjs";
 import { queueResources } from "../services/transactions.mjs";
+import { sameValues as same } from "../rules/equal.mjs";
 import { loc } from "../i18n.mjs";
-const same = (a, b) =>
-  JSON.stringify(a, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  ) ===
-  JSON.stringify(b, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  );
 export async function takeTotalDefense(actor, options = {}) {
   if (actor.type !== "agent" || !actor.isOwner) return null;
   const expected = JSON.stringify(expertiseCombatContext(actor));

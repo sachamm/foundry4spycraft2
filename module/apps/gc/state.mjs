@@ -12,15 +12,16 @@ import { missionCatalog } from "../../rules/gc/mission-catalog.mjs";
 import { loc, locKey } from "../../i18n.mjs";
 
 const SYSTEM = "spycraft2";
-const refresh = () => {
+const refreshActors = (filter = null) => {
   for (const actor of globalThis.game?.actors ?? []) {
+    if (filter && !filter(actor)) continue;
     actor.reset();
     renderOpenSheet(actor);
   }
   // Unlinked tokens on every scene, not just the one in view: a fight elsewhere must read the new numbers too.
   const seen = new Set();
   const resetToken = actor => {
-    if (!actor?.isToken || seen.has(actor)) return;
+    if (!actor?.isToken || seen.has(actor) || (filter && !filter(actor))) return;
     seen.add(actor);
     actor.reset();
     renderOpenSheet(actor);
@@ -29,6 +30,27 @@ const refresh = () => {
   for (const token of globalThis.canvas?.tokens?.placeables ?? []) resetToken(token.actor);
   globalThis.game?.spycraft2?.gc?.console?.render(false);
 };
+const refresh = () => refreshActors();
+
+const missionDerivedSignature = value =>
+  JSON.stringify({
+    active: Boolean(value?.active),
+    ended: Boolean(value?.ended),
+    threatLevel: value?.threatLevel ?? null,
+    caliber: value?.caliber ?? null,
+    gearRestrictions: value?.gearRestrictions ?? null
+  });
+let lastMissionSignature = null;
+const refreshMission = value => {
+  const next = missionDerivedSignature(value);
+  if (lastMissionSignature !== null && next === lastMissionSignature) {
+    refreshConsole();
+    return;
+  }
+  lastMissionSignature = next;
+  refresh();
+};
+const refreshOrganizations = () => refreshActors(actor => actor.type === "npc");
 
 /** Scene state and conflicts are shown only in the GC Console; no sheet and no derived number reads them. */
 const refreshConsole = () => globalThis.game?.spycraft2?.gc?.console?.render(false);
@@ -57,7 +79,7 @@ export function registerGCSettings() {
     default: initial,
     onChange
   });
-  game.settings.register(SYSTEM, "mission", hidden(defaultMission()));
+  game.settings.register(SYSTEM, "mission", hidden(defaultMission(), refreshMission));
   game.settings.register(SYSTEM, "campaign", hidden({ qualities: [] }));
   // Missions prepared ahead, by id: { name, savedAt, plan }. Loading one replaces the plan of a mission not yet begun.
   game.settings.register(SYSTEM, "missionDrafts", hidden({}, refreshConsole));
@@ -68,8 +90,8 @@ export function registerGCSettings() {
   );
   game.settings.register(SYSTEM, "conflicts", hidden({}, refreshConsole));
   // The Agency and the other enduring organizations (pp.389–395), by id. Their Tools cap affiliated NPCs' gear, so a
-  // change recomputes the characters too.
-  game.settings.register(SYSTEM, "organizations", hidden({}));
+  // change recomputes the NPCs too.
+  game.settings.register(SYSTEM, "organizations", hidden({}, refreshOrganizations));
   // Which console sections this GC has opened or closed, kept in the browser rather than the world.
   game.settings.register(SYSTEM, "gcConsoleSections", { scope: "client", config: false, type: Object, default: {} });
   // The console view (Prep, Play or Wrap-up) this GC chose, with the state it was chosen in.

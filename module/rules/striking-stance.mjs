@@ -4,12 +4,7 @@ import { stanceMovementState } from "./stance-movement.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
-export const stableStriking = v =>
-  JSON.stringify(v, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  );
+export { stable as stableStriking } from "./equal.mjs";
 export const strikingActorStats = s => ({
   bab: s.bab ?? null,
   sizeModifier: s.sizeModifier ?? null,

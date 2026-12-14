@@ -3,6 +3,16 @@ import { npcWeaponTraining } from "./npc-weapons.mjs";
 import { builtInQuality } from "./origins.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
+
+export const weaponProofValidator =
+  (key, validateProof) =>
+  ({ actor, options, checkKind }) =>
+    validateProof(actor, options.attackContext?.[key], {
+      checkKind,
+      weaponProficiency: options.weaponProficiency,
+      weaponUuid: options.weaponUuid,
+      attackContext: options.attackContext
+    });
 /** Immutable owned source, distinct from a substituted operating proficiency. */
 export function weaponSourceIdentity(weapon, { operatingProficiency = weapon?.proficiency ?? null } = {}) {
   return {

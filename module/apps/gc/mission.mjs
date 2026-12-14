@@ -48,23 +48,14 @@ import { gcDiceStatus, initializeGCDice, playerAttendanceHint } from "../../serv
 import { systemDialog } from "../dialog-theme.mjs";
 import { damageSaveState, npcIsSpecial } from "./npc-play.mjs";
 import { formDialog, raw } from "../dialog-kit.mjs";
+import { gcAsk, gcOptions as options, gmRecipients as gm, gcSay, signed } from "./ui.mjs";
 import { missionSettlementDefaults } from "./mission-defaults.mjs";
 import { qualityHandling } from "./console-view.mjs";
 
 const T = GC_DATA.tables;
 const ask = (title, content, ok, validate = null, render = null) =>
-  formDialog({ title, ok, validate, fields: [raw(content)], ...(render ? { dialog: { render } } : {}) });
-const options = (rows, selected) =>
-  rows
-    .map(
-      ([value, label, detail]) =>
-        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${String(value) === String(selected) ? " selected" : ""}>${esc(label)}</option>`
-    )
-    .join("");
-const gm = () => ChatMessage.getWhisperRecipients("GM").map(user => user.id);
-const say = (content, whisper = true) =>
-  ChatMessage.create({ speaker: { alias: loc`Game Control` }, content, ...(whisper ? { whisper: gm() } : {}) });
-const signed = value => (value >= 0 ? `+${value}` : `${value}`);
+  gcAsk(title, content, ok, { validate, ...(render ? { dialog: { render } } : {}) });
+const say = (content, whisper = true) => gcSay(content, { whisper });
 const money = value => `$${Math.abs(value).toLocaleString("en-US")}`;
 const warn = error => ui.notifications.warn(error.message);
 

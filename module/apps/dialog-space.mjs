@@ -3,9 +3,11 @@ export function keepOnScreen(form) {
   const app = form?.closest?.(".application"),
     view = form?.ownerDocument?.defaultView;
   if (!app?.getBoundingClientRect || !view) return;
+  const notices = form.ownerDocument.querySelectorAll("#notifications .notification");
+  const hadPrevious = Object.hasOwn(app.dataset, "sc2PreviousMaxHeight");
   const box = app.getBoundingClientRect();
   let bottom = view.innerHeight - 8;
-  for (const notice of form.ownerDocument.querySelectorAll("#notifications .notification")) {
+  for (const notice of notices) {
     const rect = notice.getBoundingClientRect(),
       style = view.getComputedStyle(notice);
     if (
@@ -20,15 +22,25 @@ export function keepOnScreen(form) {
     )
       bottom = Math.min(bottom, rect.top - 8);
   }
+  let estHeight = box.height;
+  let estBottom = box.bottom;
   if (bottom < view.innerHeight - 8) {
-    if (!Object.hasOwn(app.dataset, "sc2PreviousMaxHeight")) app.dataset.sc2PreviousMaxHeight = app.style.maxHeight;
-    app.style.maxHeight = `${Math.max(80, bottom - 8)}px`;
-  } else if (Object.hasOwn(app.dataset, "sc2PreviousMaxHeight")) {
+    if (!hadPrevious) app.dataset.sc2PreviousMaxHeight = app.style.maxHeight;
+    const nextMax = Math.max(80, bottom - 8);
+    const nextMaxPx = `${nextMax}px`;
+    if (app.style.maxHeight !== nextMaxPx) app.style.maxHeight = nextMaxPx;
+    if (estHeight > nextMax) {
+      estHeight = nextMax;
+      estBottom = box.top + estHeight;
+    }
+  } else if (hadPrevious) {
     app.style.maxHeight = app.dataset.sc2PreviousMaxHeight;
     delete app.dataset.sc2PreviousMaxHeight;
   }
-  const resized = app.getBoundingClientRect();
-  if (resized.bottom > bottom) app.style.top = `${Math.max(8, bottom - resized.height)}px`;
+  if (estBottom > bottom) {
+    const nextTop = `${Math.max(8, bottom - estHeight)}px`;
+    if (app.style.top !== nextTop) app.style.top = nextTop;
+  }
 }
 
 /** Follow late notices, conditional rows and viewport changes only while this dialog exists. */

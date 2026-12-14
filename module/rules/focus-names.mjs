@@ -9,11 +9,40 @@ const key = value =>
     .replace(/\s+/g, " ")
     .toLowerCase();
 
+const focusLookupCache = new WeakMap();
+function focusLookupFor(cfg, skill) {
+  if (!cfg || typeof cfg !== "object") return null;
+  let bySkill = focusLookupCache.get(cfg);
+  if (!bySkill) {
+    bySkill = new Map();
+    focusLookupCache.set(cfg, bySkill);
+  }
+  const listed = cfg.focuses?.[skill] ?? [];
+  const aliases = cfg.tables?.focusAliases ?? {};
+  const cached = bySkill.get(skill);
+  if (cached && cached.listed === listed && cached.aliases === aliases) return cached.map;
+  const map = new Map();
+  const listedSet = new Set(listed);
+  for (const name of listed) {
+    const k = key(name);
+    if (!map.has(k)) map.set(k, name);
+  }
+  for (const [name, target] of Object.entries(aliases)) {
+    if (!listedSet.has(target)) continue;
+    const k = key(name);
+    if (!map.has(k)) map.set(k, target);
+  }
+  bySkill.set(skill, { listed, aliases, map });
+  return map;
+}
+
 /** Only known spellings are translated; custom Profession names and unknown entries survive. */
 export function focusName(skill, value, cfg) {
   if (typeof value !== "string") return value;
-  const text = value.trim(),
-    wanted = key(text),
+  const text = value.trim();
+  const map = focusLookupFor(cfg, skill);
+  if (map) return map.get(key(text)) ?? text;
+  const wanted = key(text),
     listed = cfg.focuses?.[skill] ?? [],
     aliases = cfg.tables?.focusAliases ?? {};
   const exact = listed.find(name => key(name) === wanted);

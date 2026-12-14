@@ -48,7 +48,8 @@ import { crashVehicle, spendFuel } from "../vehicle-play.mjs";
 import { systemDialog } from "../dialog-theme.mjs";
 import { recentResultsHint } from "../opposed-checks.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
-import { formDialog, raw, cancelButton, formValues } from "../dialog-kit.mjs";
+import { cancelButton, formValues } from "../dialog-kit.mjs";
+import { gcAsk, gcOptions as options, gcSay, signed } from "./ui.mjs";
 import {
   strategyChoiceContent,
   installStrategyChoice,
@@ -58,18 +59,8 @@ import {
 } from "../conflict-choice.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
 
-const ask = (title, content, ok, options = {}) => formDialog({ title, ok, fields: [raw(content)], ...options });
-const options = (rows, selected) =>
-  rows
-    .map(
-      ([value, label, detail]) =>
-        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
-    )
-    .join("");
-const gm = () => ChatMessage.getWhisperRecipients("GM").map(user => user.id);
-const say = (content, whisper = false) =>
-  ChatMessage.create({ speaker: { alias: loc`Dramatic Conflict` }, content, ...(whisper ? { whisper: gm() } : {}) });
-const signed = value => (value >= 0 ? `+${value}` : `${value}`);
+const ask = (title, content, ok, extra = {}) => gcAsk(title, content, ok, extra);
+const say = (content, whisper = false) => gcSay(content, { whisper, alias: loc`Dramatic Conflict` });
 const sideName = (conflict, side) => conflict[side].name || (side === "predator" ? "Predator" : "Prey");
 const strategy = (conflict, side) =>
   CONFLICT_TYPES[conflict.type].strategies.find(entry => entry.id === conflict[side].strategy);

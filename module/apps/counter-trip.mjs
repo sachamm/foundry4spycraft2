@@ -6,15 +6,10 @@ import { validOwnCountClock } from "../rules/own-count-duration.mjs";
 import { responseOwnSize, tripSizeIndex } from "../rules/trip.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
+import { stable } from "../rules/equal.mjs";
 import { loc } from "../i18n.mjs";
 const leases = new WeakMap(),
   active = new Set(),
-  stable = v =>
-    JSON.stringify(v, (_k, x) =>
-      x && typeof x === "object" && !Array.isArray(x)
-        ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-        : x
-    ),
   message = uuid => globalThis.fromUuidSync?.(uuid);
 const change = (actor, row, work) => queueRuleState(actor, work, { messages: [row.acting, row.defending] });
 export function tripActiveCombatantId(actor) {

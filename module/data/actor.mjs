@@ -288,24 +288,23 @@ export class NpcData extends BaseActorData {
     // p.398: a promoted standard NPC is special until the mission ends.
     this.promoted = !!this.promotion && this.promotion.mission === String(this.usagePeriods?.mission ?? "initial");
     this.undrainedThreatLevel = this.effectiveThreatLevel;
-    this.undrainedNpcProfile = structuredClone(this.npcProfile);
-    try {
-      const drained = npcDrainedProjection(
-        this,
-        [...(this.parent?.items ?? [])],
-        this.parent?.flags?.spycraft2?.drained
-      );
-      if (drained.state.levels) {
-        this.npcProfile = drained.profile;
-        this.effectiveThreatLevel = drained.state.effectiveLevel;
-        this.drainedState = drained.state;
-        this.npcDrainedItemIds = drained.items.map(i => i.id ?? i._id);
-        this.activeFeatNames = [...new Set(drained.items.filter(i => i.type === "feat").map(i => ruleName(i)))].filter(
-          Boolean
-        );
+    const drainedFlag = this.parent?.flags?.spycraft2?.drained;
+    this.undrainedNpcProfile = drainedFlag?.levels ? structuredClone(this.npcProfile) : this.npcProfile;
+    if (drainedFlag) {
+      try {
+        const drained = npcDrainedProjection(this, [...(this.parent?.items ?? [])], drainedFlag);
+        if (drained.state.levels) {
+          this.npcProfile = drained.profile;
+          this.effectiveThreatLevel = drained.state.effectiveLevel;
+          this.drainedState = drained.state;
+          this.npcDrainedItemIds = drained.items.map(i => i.id ?? i._id);
+          this.activeFeatNames = [
+            ...new Set(drained.items.filter(i => i.type === "feat").map(i => ruleName(i)))
+          ].filter(Boolean);
+        }
+      } catch (error) {
+        this.drainedState = { needsReview: true, problem: error.message };
       }
-    } catch (error) {
-      this.drainedState = { needsReview: true, problem: error.message };
     }
     this.mentalLeapState = mentalLeapState(this);
     for (const [key, ability] of Object.entries(this.abilities)) {
@@ -841,69 +840,48 @@ export class AgentData extends foundry.abstract.TypeDataModel {
       ? globalThis.game?.combats?.get?.(this.defenseBoost.combatId)
       : globalThis.game?.combat;
     this.combatContext = combat ? { id: combat.id, round: combat.round, started: combat.started } : null;
-    const dartingCombat = this.dartingStyle?.combatId
-      ? globalThis.game?.combats?.get?.(this.dartingStyle.combatId)
-      : participatingCombat();
-    const dartingOwn = dartingCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid &&
-        (!this.dartingStyle?.combatantId || c.id === this.dartingStyle.combatantId)
-    );
-    this.dartingCombatContext = dartingCombat
-      ? {
-          id: dartingCombat.id,
-          started: dartingCombat.started,
-          round: dartingCombat.round,
-          turn: dartingCombat.turn,
-          combatantId: dartingOwn?.id,
-          ownTurnIndex: dartingCombat.turns?.findIndex(c => c.id === dartingOwn?.id) ?? -1
+    const actorUuid = this.parent.uuid;
+    let defaultTurnContext;
+    const combatTurnContext = (rec, { allowAnyActorByCombatantId = false } = {}) => {
+      if (!rec?.combatId && !rec?.combatantId) {
+        if (defaultTurnContext === undefined) {
+          const c = participatingCombat();
+          if (!c) defaultTurnContext = null;
+          else {
+            const turns = c.turns ?? [];
+            const ownIdx = turns.findIndex(t => t.actor?.uuid === actorUuid);
+            defaultTurnContext = {
+              id: c.id,
+              started: c.started,
+              round: c.round,
+              turn: c.turn,
+              combatantId: ownIdx >= 0 ? turns[ownIdx].id : undefined,
+              ownTurnIndex: ownIdx
+            };
+          }
         }
-      : null;
-    const twoWeaponCombat = this.twoWeaponStyle?.combatId
-      ? globalThis.game?.combats?.get?.(this.twoWeaponStyle.combatId)
-      : participatingCombat();
-    const twoWeaponOwn = twoWeaponCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid &&
-        (!this.twoWeaponStyle?.combatantId || c.id === this.twoWeaponStyle.combatantId)
-    );
-    this.twoWeaponCombatContext = twoWeaponCombat
-      ? {
-          id: twoWeaponCombat.id,
-          started: twoWeaponCombat.started,
-          round: twoWeaponCombat.round,
-          turn: twoWeaponCombat.turn,
-          combatantId: twoWeaponOwn?.id,
-          ownTurnIndex: twoWeaponCombat.turns?.findIndex(c => c.id === twoWeaponOwn?.id) ?? -1
-        }
-      : null;
-    const totalDefenseCombat = this.totalDefense?.combatId
-      ? globalThis.game?.combats?.get?.(this.totalDefense.combatId)
-      : participatingCombat();
-    const totalDefenseOwn = totalDefenseCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid &&
-        (!this.totalDefense?.combatantId || c.id === this.totalDefense.combatantId)
-    );
-    // Dueling Basics' declaration is timed like Total Defense, from the character's own Count.
-    const duelingCombat = this.duelingBasics?.combatId
-      ? globalThis.game?.combats?.get?.(this.duelingBasics.combatId)
-      : participatingCombat();
-    const duelingOwn = duelingCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid &&
-        (!this.duelingBasics?.combatantId || c.id === this.duelingBasics.combatantId)
-    );
-    this.duelingCombatContext = duelingCombat
-      ? {
-          id: duelingCombat.id,
-          started: duelingCombat.started,
-          round: duelingCombat.round,
-          turn: duelingCombat.turn,
-          combatantId: duelingOwn?.id,
-          ownTurnIndex: duelingCombat.turns?.findIndex(c => c.id === duelingOwn?.id) ?? -1
-        }
-      : null;
+        return defaultTurnContext;
+      }
+      const c = rec.combatId ? globalThis.game?.combats?.get?.(rec.combatId) : participatingCombat();
+      if (!c) return null;
+      const turns = c.turns ?? [];
+      const ownIdx = turns.findIndex(t =>
+        allowAnyActorByCombatantId && rec.combatantId
+          ? t.id === rec.combatantId
+          : t.actor?.uuid === actorUuid && (!rec.combatantId || t.id === rec.combatantId)
+      );
+      return {
+        id: c.id,
+        started: c.started,
+        round: c.round,
+        turn: c.turn,
+        combatantId: ownIdx >= 0 ? turns[ownIdx].id : undefined,
+        ownTurnIndex: ownIdx
+      };
+    };
+    this.dartingCombatContext = combatTurnContext(this.dartingStyle);
+    this.twoWeaponCombatContext = combatTurnContext(this.twoWeaponStyle);
+    this.duelingCombatContext = combatTurnContext(this.duelingBasics);
     this.underminedCombatContext = underminedCombatContext(this);
     this.currentCombatId = participatingCombat()?.id ?? null;
     // Personal Lieutenant (p.204): the owner's career level and feats, for the lieutenant's limits.
@@ -918,127 +896,21 @@ export class AgentData extends foundry.abstract.TypeDataModel {
         }
       : null;
     // Death Ride: whether this character is driving a vehicle or riding a mount (its recorded driver).
-    this.operatingVehicle = [...(globalThis.game?.actors ?? [])].some(
-      a => a.type === "vehicle" && a.system?.driver === this.parent.uuid
-    );
-    // Fight Defensively lasts 1 full round from the character's own Count.
-    const fightCombat = this.fightDefensively?.combatId
-      ? globalThis.game?.combats?.get?.(this.fightDefensively.combatId)
-      : participatingCombat();
-    const fightOwn = fightCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid &&
-        (!this.fightDefensively?.combatantId || c.id === this.fightDefensively.combatantId)
-    );
-    const intenseCombat = this.intenseStance?.combatId
-      ? globalThis.game?.combats?.get?.(this.intenseStance.combatId)
-      : participatingCombat();
-    const intenseOwn = intenseCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid &&
-        (!this.intenseStance?.combatantId || c.id === this.intenseStance.combatantId)
-    );
-    this.intenseCombatContext = intenseCombat
-      ? {
-          id: intenseCombat.id,
-          started: intenseCombat.started,
-          round: intenseCombat.round,
-          turn: intenseCombat.turn,
-          combatantId: intenseOwn?.id,
-          ownTurnIndex: intenseCombat.turns?.findIndex(c => c.id === intenseOwn?.id) ?? -1
-        }
-      : null;
-    this.fightDefensivelyCombatContext = fightCombat
-      ? {
-          id: fightCombat.id,
-          started: fightCombat.started,
-          round: fightCombat.round,
-          turn: fightCombat.turn,
-          combatantId: fightOwn?.id,
-          ownTurnIndex: fightCombat.turns?.findIndex(c => c.id === fightOwn?.id) ?? -1
-        }
-      : null;
-    this.totalDefenseCombatContext = totalDefenseCombat
-      ? {
-          id: totalDefenseCombat.id,
-          started: totalDefenseCombat.started,
-          round: totalDefenseCombat.round,
-          turn: totalDefenseCombat.turn,
-          combatantId: totalDefenseOwn?.id,
-          ownTurnIndex: totalDefenseCombat.turns?.findIndex(c => c.id === totalDefenseOwn?.id) ?? -1
-        }
-      : null;
-    const superiorCombat = this.superiorCover?.combatId
-      ? globalThis.game?.combats?.get?.(this.superiorCover.combatId)
-      : participatingCombat();
-    const superiorOwn = superiorCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid &&
-        (!this.superiorCover?.combatantId || c.id === this.superiorCover.combatantId)
-    );
-    this.superiorCoverCombatContext = superiorCombat
-      ? {
-          id: superiorCombat.id,
-          started: superiorCombat.started,
-          round: superiorCombat.round,
-          turn: superiorCombat.turn,
-          combatantId: superiorOwn?.id,
-          ownTurnIndex: superiorCombat.turns?.findIndex(c => c.id === superiorOwn?.id) ?? -1
-        }
-      : null;
-    const expertiseCombat = this.combatExpertise?.combatId
-      ? globalThis.game?.combats?.get?.(this.combatExpertise.combatId)
-      : participatingCombat();
-    const expertiseOwn = expertiseCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid &&
-        (!this.combatExpertise?.combatantId || c.id === this.combatExpertise.combatantId)
-    );
-    this.expertiseCombatContext = expertiseCombat
-      ? {
-          id: expertiseCombat.id,
-          started: expertiseCombat.started,
-          round: expertiseCombat.round,
-          turn: expertiseCombat.turn,
-          combatantId: expertiseOwn?.id,
-          ownTurnIndex: expertiseCombat.turns?.findIndex(c => c.id === expertiseOwn?.id) ?? -1
-        }
-      : null;
-    const warCombat = this.fortunesOfWarBoost?.combatId
-      ? globalThis.game?.combats?.get?.(this.fortunesOfWarBoost.combatId)
-      : participatingCombat();
-    const own = warCombat?.turns?.find(c =>
-      this.fortunesOfWarBoost?.combatantId
-        ? c.id === this.fortunesOfWarBoost.combatantId
-        : c.actor?.uuid === this.parent.uuid
-    );
-    this.fortunesCombatContext = warCombat
-      ? {
-          id: warCombat.id,
-          round: warCombat.round,
-          started: warCombat.started,
-          turn: warCombat.turn,
-          combatantId: own?.id,
-          ownTurnIndex: warCombat.turns?.findIndex(c => c.id === own?.id) ?? -1
-        }
-      : null;
-    const fearCombat = this.noFearBoost?.combatId
-      ? globalThis.game?.combats?.get?.(this.noFearBoost.combatId)
-      : participatingCombat();
-    const fearOwn = fearCombat?.turns?.find(
-      c =>
-        c.actor?.uuid === this.parent.uuid && (!this.noFearBoost?.combatantId || c.id === this.noFearBoost.combatantId)
-    );
-    this.noFearCombatContext = fearCombat
-      ? {
-          id: fearCombat.id,
-          round: fearCombat.round,
-          started: fearCombat.started,
-          turn: fearCombat.turn,
-          combatantId: fearOwn?.id,
-          ownTurnIndex: fearCombat.turns?.findIndex(c => c.id === fearOwn?.id) ?? -1
-        }
-      : null;
+    let operatingVehicle = false;
+    for (const a of globalThis.game?.actors ?? []) {
+      if (a.type === "vehicle" && a.system?.driver === actorUuid) {
+        operatingVehicle = true;
+        break;
+      }
+    }
+    this.operatingVehicle = operatingVehicle;
+    this.intenseCombatContext = combatTurnContext(this.intenseStance);
+    this.fightDefensivelyCombatContext = combatTurnContext(this.fightDefensively);
+    this.totalDefenseCombatContext = combatTurnContext(this.totalDefense);
+    this.superiorCoverCombatContext = combatTurnContext(this.superiorCover);
+    this.expertiseCombatContext = combatTurnContext(this.combatExpertise);
+    this.fortunesCombatContext = combatTurnContext(this.fortunesOfWarBoost, { allowAnyActorByCombatantId: true });
+    this.noFearCombatContext = combatTurnContext(this.noFearBoost);
     this.actionDieAwardReview = this.parent.flags?.spycraft2?.actionDieAwardReview ?? null;
     this.actionDiceSettlementReview = getActionDieSettlementReview(this.parent);
     this.worldTime = globalThis.game?.time?.worldTime;

@@ -65,8 +65,6 @@ export function measuredShotFields(context) {
   return fieldNames(measuredShotContent(context));
 }
 
-export const ATTACK_DIALOG = Object.freeze({ id: "attack", anchors: Object.freeze({}) });
-
 rollPipeline.register({
   id: "attackDialog",
   dialogs: ["attack"],

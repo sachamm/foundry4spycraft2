@@ -5,13 +5,8 @@ import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { characterCareerLevel, whirlingStancePlan } from "../rules/whirling-stance.mjs";
 import { combatStanceState } from "../rules/combat-stance.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
+import { stable } from "../rules/equal.mjs";
 import { loc } from "../i18n.mjs";
-const stable = v =>
-  JSON.stringify(v, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  );
 export function whirlingAttackProof(actor, input = {}) {
   if (input.targetFlanked !== true) return null;
   const targetUuid = input.characterTarget?.actorUuid || input.targetActorUuid;

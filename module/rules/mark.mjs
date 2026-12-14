@@ -1,6 +1,7 @@
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { validOwnCountClock } from "./own-count-duration.mjs";
+import { refreshForfeitedRound } from "./health.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 const text = (s, max = 200) => typeof s === "string" && !!s.trim() && s.length <= max;
@@ -19,12 +20,7 @@ export function markPlan(system, cfg, combat, { target = "", skills = [] } = {})
   if (system.conditionContext?.blinded) throw new Refusal(loc`Mark requires line of sight to the target.`);
   if (combat?.started && (!validOwnCountClock(combat) || combat.turn !== combat.ownTurnIndex))
     throw new Refusal(loc`Take Mark’s free action during this character’s Initiative Count.`);
-  if (
-    combat?.started &&
-    system.refreshAction?.state === "waiting" &&
-    system.refreshAction.combatId === combat.id &&
-    system.refreshAction.startRound === combat.round
-  )
+  if (combat?.started && refreshForfeitedRound(system, combat))
     throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
   if (!text(target)) throw new Refusal(loc`Name one character in line of sight.`);
   if (
