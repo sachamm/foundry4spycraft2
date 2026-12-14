@@ -902,3 +902,34 @@ test("GC departures require an escape, a clear hold, exact tokens and the next I
     game.user = prior;
   }
 });
+
+test("A later Pin on this card preserves Second Opponent, an unrelated pin does not", async () => {
+  const [winner, first, next] = ["grappler", "first", "next"].map(n => makeActor("Actor." + n, n));
+  first.statuses.add("pinned");
+  next.type = "npc";
+  const tokens = [winner, first, next].map((actor, i) =>
+    makeToken("second", actor.name, actor, i === 2 ? 600 : 500, 500)
+  );
+  const scene = makeScene("second", tokens);
+  const msg = makeMessage("second", {
+    checkKind: "grappleBenefits",
+    grappleBenefits: {
+      winnerUuid: winner.uuid,
+      loserUuid: first.uuid,
+      benefits: ["second", "pin"],
+      eligibility: [{ heldTarget: true, pinnedTarget: false }, {}]
+    }
+  });
+  const plan = () =>
+    planGrappleMove({ messageUuid: msg.uuid, sceneUuid: scene.uuid, key: "benefit-0", kind: "second", dx: 1, dy: 0 });
+  assert.deepEqual(
+    (await plan()).plan.moves.map(m => m.uuid),
+    [tokens[0].uuid]
+  );
+  msg.flags.spycraft2.grappleBenefits.benefits.pop();
+  await assert.rejects(plan, /unpinned/);
+  first.statuses.clear();
+  await assert.rejects(plan, /unpinned/);
+  first.statuses.add("held");
+  assert.equal((await plan()).plan.moves.length, 1);
+});

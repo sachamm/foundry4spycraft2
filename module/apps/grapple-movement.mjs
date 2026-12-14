@@ -134,9 +134,22 @@ export function grappleMoveParticipants(message, key) {
     benefit = award?.benefits?.[index],
     kinds = GRAPPLE_BENEFIT_MOVES[benefit];
   if (!kinds) throw new Refusal(loc`This card does not offer grapple movement.`);
-  const eligibility = award.eligibility?.[index] ?? null;
+  let eligibility = award.eligibility?.[index] ?? null;
   if (benefit === "second" && (!eligibility?.heldTarget || eligibility.pinnedTarget))
     throw new Refusal(loc`A second opponent requires a held, unpinned opponent.`);
+  // Conditions are applied before the card appears. A later benefit on this card
+  // can already have pinned or released the opponent. Otherwise require a live hold.
+  if (
+    benefit === "second" &&
+    !award.benefits.some(
+      (id, i) =>
+        i > index &&
+        (id === "pin" ||
+          id === "throw" ||
+          (id === "escape" && award.eligibility?.[i]?.recipientUuid === award.loserUuid))
+    )
+  )
+    eligibility = null;
   if (benefit === "escape") {
     const recipient = eligibility?.recipientUuid;
     return {
@@ -304,7 +317,7 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
       sceneRect: { x: d.sceneX, y: d.sceneY, width: d.sceneWidth, height: d.sceneHeight },
       mover: snapshot(moverToken),
       target: targetToken ? snapshot(targetToken) : null,
-      carried: carriedTokens.map(t => snapshot(t, who.kinds.includes("second") ? null : who.eligibility)),
+      carried: carriedTokens.map(t => snapshot(t, who.eligibility)),
       // A token the GC has hidden is left out on a player's client, so the highlights don't give it away; the GC's
       // client still counts it when it plans the move again, but never names it.
       others: scene.tokens
