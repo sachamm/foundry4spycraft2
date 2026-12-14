@@ -1042,6 +1042,7 @@ export class AgentData extends foundry.abstract.TypeDataModel {
       : null;
     this.actionDieAwardReview = this.parent.flags?.spycraft2?.actionDieAwardReview ?? null;
     this.actionDice.value = rollBalance(this.parent, this.actionDice.value);
+    this.rollOverdraft = Math.min(0, this.actionDice.value);
     // Card acknowledgements change independently. Only cache actor-owned reviews.
     this.actionDiceSettlementReview = getActionDieSettlementReview(this.parent, false);
     this.worldTime = globalThis.game?.time?.worldTime;

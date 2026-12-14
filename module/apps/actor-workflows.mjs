@@ -1,3 +1,4 @@
+import { queueCriticalActivation } from "./rule-resource-scope.mjs";
 /**
  * Registers every app-layer workflow called by actor document mixins (`module/documents/actor/workflows.mjs`).
  * The system entry point (and `module/apps/actor-prompts/index.mjs` for isolated actor tests) imports this once.
@@ -94,6 +95,7 @@ registerActorWorkflows({
   oldSchoolContext,
   payActionDieBenefitLocked,
   payMultipartActionDiceLocked,
+  queueCriticalActivation,
   quickAssumptions,
   quickTargetChanged,
   reachContextInput,

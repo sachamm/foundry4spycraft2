@@ -305,3 +305,15 @@ test("a busy hit reservation never starts a damage roll", async () => {
   game.spycraft2 = { resourceLocks: { run: async () => null } };
   assert.equal(await acquireDamageHit(context())(() => assert.fail("unreserved roll")), null);
 });
+
+test("concurrent damage boosts retain both hits", async () => {
+  setup();
+  const hits = [await roll(context()), await roll(context())];
+  await Promise.all(
+    hits.map((m, i) => rememberDamageBoost(actor, m, { ...m.flags.spycraft2, effectiveTotal: 13 + 11 * i }))
+  );
+  assert.deepEqual(
+    actor.flags.spycraft2.attackDamageHits.attack.slots.map(r => r.actualCheck.effectiveTotal),
+    [13, 24]
+  );
+});

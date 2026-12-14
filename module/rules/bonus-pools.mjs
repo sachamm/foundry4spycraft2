@@ -475,8 +475,9 @@ export function actionDicePaymentRefund(system, payment) {
 export function possessedActionDice(system, { periods = system.usagePeriods } = {}) {
   if (system.actionDieAwardReview?.needsReview || system.actionDiceSettlementReview?.needsReview)
     throw new Refusal(loc`Review the interrupted action-die balance before applying The Dice are Hot.`);
-  const ordinary = system.actionDice?.value ?? 0;
-  if (!Number.isSafeInteger(ordinary) || ordinary < 0)
+  const value = system.actionDice?.value ?? 0,
+    ordinary = Math.max(0, value);
+  if (!Number.isSafeInteger(value) || (value < 0 && value !== system.rollOverdraft))
     throw new Refusal(loc`Review the ordinary action-die count before applying The Dice are Hot.`);
   const sources = [];
   for (const [id, pool] of Object.entries(system.bonusActionDice ?? {})) {

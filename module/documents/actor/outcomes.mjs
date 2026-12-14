@@ -1,5 +1,4 @@
 import { withRollCard, writeGrantBalance, withLimitedBoost } from "../../services/transactions.mjs";
-import { queueCriticalActivation } from "../../services/rule-resource-scope.mjs";
 import { updateRollCard, applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
 import { cardEntries, rollRecord, projectedCard } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
@@ -1482,7 +1481,7 @@ export const ActorOutcomes = Base =>
         return pay();
       };
       // A critical has a single winner. Refresh the source card after acquiring the acting character’s rule scope.
-      const activate = () => queueCriticalActivation(this, payer, message, work);
+      const activate = () => actorWorkflow("queueCriticalActivation", this, payer, message, work);
       const result = await spendOnCard(message, () =>
         withRollCard(this, message, () => (usesGrant ? writeGrantBalance(payer, activate) : activate()))
       );

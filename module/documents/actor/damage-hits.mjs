@@ -199,8 +199,11 @@ export async function reviewDamageHits(actor, source, { legacyUsed, consumeClaim
   );
 }
 
-/** Called inside the spender's resource transaction after a paid damage boost. */
-export async function rememberDamageBoost(actor, message, check) {
+export function rememberDamageBoost(actor, message, check) {
+  if (check.sourceAttack?.claimId || check.grappleDamage?.claimId)
+    return queueResources([actor], () => saveDamageBoost(actor, message, check));
+}
+async function saveDamageBoost(actor, message, check) {
   await rememberGrappleDamage(actor, message, check);
   if (check.checkKind !== "damage" || !check.sourceAttack?.claimId) return;
   const source = await fromUuid(check.sourceAttack.uuid);
@@ -224,7 +227,7 @@ export async function markDamageApplicationStart(message, value) {
     [actor],
     async () => {
       await message.update({ "flags.spycraft2.damageApplicationStarted": value });
-      await rememberDamageBoost(actor, message, flags(message));
+      await saveDamageBoost(actor, message, flags(message));
       return true;
     },
     { messages: [message] }

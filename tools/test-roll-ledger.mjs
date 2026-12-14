@@ -1,7 +1,7 @@
 import { reopenBlocked } from "../module/rules/narration.mjs";
 import { withLimitedBoost, queueResources } from "../module/services/transactions.mjs";
-import { queueCriticalActivation } from "../module/services/rule-resource-scope.mjs";
-import { actionDicePoolFingerprint } from "../module/rules/bonus-pools.mjs";
+import { queueCriticalActivation } from "../module/apps/rule-resource-scope.mjs";
+import { possessedActionDice, actionDicePoolFingerprint } from "../module/rules/bonus-pools.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
@@ -115,6 +115,7 @@ test("an interrupted settlement and empty balance allow another ordinary spend i
   await applyRollSpend(actor, row, async payment => assert.equal(payment.id, "spend"));
   assert.equal(actor.writes, 1);
   assert.equal(actor.system.actionDice.value, -1);
+  assert.equal(possessedActionDice({ ...actor.system, actionDiceSettlementReview: null, rollOverdraft: -1 }).total, 0);
   assert.equal(row.messageUuid, "ChatMessage.rollId");
   assert.equal(row.userId, "gc");
   assert.deepEqual(row.faces, [4]);
