@@ -137,6 +137,7 @@ const CARD_STATE_KEYS = new Set([
   "potentialTriumph",
   "triumphed",
   "rollSpendBase",
+  "lastVoidedSpend",
   "lastBoostPayment",
   "lastBoostDice",
   "bonusBoosts",

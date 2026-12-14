@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { actionDieBoostPlan } from "../module/rules/action-dice.mjs";
 import { cardEntries, rollBalance, rollRecord, rollPatch, projectBoosts } from "../module/rules/roll-ledger.mjs";
-import { applyRollSpend, voidCardSpend } from "../module/documents/actor/roll-spends.mjs";
+import { applyRollSpend, reconcileRoll, voidCardSpend } from "../module/documents/actor/roll-spends.mjs";
 import { migrateRollReceipts, clearOldRollLocks } from "../module/migrations/index.mjs";
 import { getActionDieSettlementReview } from "../module/rules/action-die-payments.mjs";
 
@@ -105,13 +105,23 @@ test("an interrupted settlement and empty balance allow another ordinary spend i
 });
 test("migration keeps a reserved debit reviewable and removes only an orphaned resource item", async () => {
   const { actor } = fixture(2);
-  const receipt = { id: "old", state: "reserved", payments: [{ count: 1 }], messageUuid: "ChatMessage.earlier" };
+  const receipt = {
+    id: "old",
+    purpose: "Check boost",
+    faces: [6, 2],
+    actorUuid: actor.uuid,
+    state: "reserved",
+    payments: [{ count: 1 }],
+    messageUuid: "ChatMessage.earlier"
+  };
   actor.flags.spycraft2.actionDiePayments.old = receipt;
   const patch = migrateRollReceipts(actor);
   for (const [path, value] of Object.entries(patch)) {
     assert.ok(path.startsWith("flags.spycraft2.actionDiePayments.old."));
     receipt[path.split(".").at(-1)] = value;
   }
+  assert.deepEqual(receipt.faces, [6, 2]);
+  assert.equal(receipt.ledger, 1);
   assert.equal(migrateRollReceipts(actor), null);
   assert.equal(getActionDieSettlementReview(actor).id, "old");
   assert.equal(actor.system.actionDice.value, 2);
@@ -124,7 +134,55 @@ test("migration keeps a reserved debit reviewable and removes only an orphaned r
   game.users = new Map([["away", { active: true }]]);
   await clearOldRollLocks({ actors: [actor] });
   assert.equal(actor.items.length, 2);
-  game.users.clear();
+  game.users.get("away").query = async () => false;
   await clearOldRollLocks({ actors: [actor] });
   assert.deepEqual(actor.items, [{ id: "ordinary" }]);
+});
+
+test("a dependent action sees both ledger boosts and preserves confirmed Triumph", async () => {
+  const { actor, message, entry } = fixture(2);
+  await actor.update(rollPatch(actor, entry("a", 2)));
+  await actor.update(rollPatch(actor, entry("b", 6)));
+  message.flags.spycraft2.triumphed = true;
+  await reconcileRoll(message);
+  assert.equal(message.flags.spycraft2.effectiveTotal, 18);
+  assert.equal(message.flags.spycraft2.triumphed, true);
+  assert.equal(reconcileRoll(message), null);
+});
+test("blind spend receipts omit the hidden check evidence", () => {
+  const { actor, message } = fixture();
+  message.blind = true;
+  message.author = { id: "player" };
+  const row = rollRecord(
+    actor,
+    message,
+    { cost: 1, payments: [], allocations: [] },
+    {
+      purpose: "Check boost",
+      plan: { count: 1, rolls: 1 },
+      faces: [4],
+      details: { evidenceBefore: "hidden check", benefit: "checkBoost" }
+    }
+  );
+  assert.equal(row.userId, "player");
+  assert.deepEqual(row.faces, [4]);
+  assert.equal(JSON.stringify(row).includes("hidden check"), false);
+});
+test("an acknowledged void survives a rejected response from either document", async () => {
+  for (const which of ["actor", "message", "uncommitted"]) {
+    const { actor, message, entry } = fixture();
+    await actor.update(rollPatch(actor, entry("paid", 3)));
+    await reconcileRoll(message);
+    const doc = which === "actor" ? actor : message;
+    const write = doc.update.bind(doc);
+    doc.update = async patch => {
+      if (which !== "uncommitted") await write(patch);
+      throw Error("lost reply");
+    };
+    const run = voidCardSpend(message, actor.uuid, "paid");
+    if (which === "uncommitted") await assert.rejects(run, /lost reply/);
+    else await run;
+    assert.equal(actor.system.actionDice.value, which === "uncommitted" ? 0 : 1);
+    assert.equal(message.flags.spycraft2.effectiveTotal, which === "uncommitted" ? 13 : 10);
+  }
 });

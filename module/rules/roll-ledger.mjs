@@ -11,7 +11,10 @@ export const rollEntries = actor =>
     row => row?.ledger === 1 && row.actorUuid === actor.uuid && paymentIdValid(row.id)
   );
 export const chargedDice = actor =>
-  rollEntries(actor).reduce((n, row) => n + (["spent", "reviewed"].includes(row.state) ? ordinary(row) : 0), 0);
+  rollEntries(actor).reduce(
+    (n, row) => n + (!row.legacyReserved && ["spent", "reviewed"].includes(row.state) ? ordinary(row) : 0),
+    0
+  );
 
 // The saved value is a cache for older consumers. Two clients writing from the same balance
 // can overwrite that cache, but their distinct receipt keys survive. Count each exactly once.
@@ -36,7 +39,9 @@ export function rollRecord(actor, message, quote, { purpose, details = {}, faces
     session: String(actor.usagePeriods?.session ?? "initial"),
     state: "spent",
     purpose,
-    details,
+    details: message.blind
+      ? Object.fromEntries(Object.entries(details).filter(([key]) => key !== "evidenceBefore"))
+      : details,
     count: quote.cost,
     payments: quote.payments,
     allocations: quote.allocations,
@@ -134,5 +139,14 @@ export function projectBoosts(check, rows) {
     const result = actionDieBoostResult(next, { rolls: 0, count: 0, bonusEach: 0 }, []);
     next = { ...next, ...result, lastBoostDice: [], lastBoostPayment: null };
   }
-  return next;
+  return { ...next, triumphed: check.triumphed };
+}
+export function projectedCard(message) {
+  const check = message?.flags?.spycraft2;
+  return check
+    ? projectBoosts(
+        check,
+        cardEntries(message).map(r => r.entry)
+      )
+    : check;
 }

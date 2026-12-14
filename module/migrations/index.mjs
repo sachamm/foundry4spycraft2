@@ -1,3 +1,4 @@
+import { HOLDS_LOCK_QUERY } from "../services/transactions.mjs";
 import { isResourceLock, RESOURCE_LOCK_ID } from "../rules/resource-locks.mjs";
 import { paymentIdValid } from "../rules/action-die-payments.mjs";
 import { countNoun, loc } from "../i18n.mjs";
@@ -25,7 +26,7 @@ import { rescueTokenCharacters } from "../apps/token-links.mjs";
  * safe to run on data that already has the new shape, because a failed run is retried on the next start.
  *
  * Schema version each release writes, so a world from any of them is brought forward by the migrations above it:
- * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 → 8. Add the new release here when SCHEMA_VERSION changes
+ * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 through 0.10.0 → 8. Development → 9. Add the new release here when SCHEMA_VERSION changes
  * (tools/test-migrations.mjs checks the list).
  */
 
@@ -43,7 +44,7 @@ export const RELEASE_SCHEMAS = Object.freeze({
   "0.8.7": 7,
   "0.8.8": 8,
   "0.9.0": 8,
-  "0.10.0": 9
+  "0.10.0": 8
 });
 
 /**
@@ -189,9 +190,16 @@ export function migrateRollReceipts(source) {
   const patch = {};
   for (const [id, row] of Object.entries(source.flags?.spycraft2?.actionDiePayments ?? {})) {
     if (!paymentIdValid(id) || row?.state !== "reserved" || row.id !== id) continue;
+    if (
+      !["checkBoost", "criticalSuccess", "criticalFailure"].includes(row.details?.benefit) &&
+      !["Check boost", "Generous receiver surcharge", "Critical activation"].includes(row.purpose)
+    )
+      continue;
     const prefix = "flags.spycraft2.actionDiePayments." + id;
+    patch[prefix + ".ledger"] = 1;
+    patch[prefix + ".group"] = id;
     patch[prefix + ".state"] = "interrupted";
-    patch[prefix + ".faces"] = [];
+    if (row.faces == null) patch[prefix + ".faces"] = [];
     patch[prefix + ".legacyReserved"] = true;
   }
   return Object.keys(patch).length ? patch : null;
@@ -199,7 +207,25 @@ export function migrateRollReceipts(source) {
 export async function clearOldRollLocks(world) {
   for (const actor of world.actors ?? []) {
     const lock = [...(actor.items ?? [])].find(item => item.id === RESOURCE_LOCK_ID && isResourceLock(item));
-    if (lock && !globalThis.game?.users?.get?.(lock.flags.spycraft2.resourceLock.userId)?.active)
+    if (!lock) continue;
+    const { userId, token } = lock.flags.spycraft2.resourceLock;
+    const user = globalThis.game?.users?.get?.(userId);
+    if (user?.active) {
+      if (typeof user.query !== "function") continue;
+      try {
+        if (
+          (await user.query(
+            HOLDS_LOCK_QUERY,
+            { actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID, token },
+            { timeout: 3000 }
+          )) !== false
+        )
+          continue;
+      } catch {
+        continue;
+      }
+    }
+    if ([...actor.items].some(i => i.id === RESOURCE_LOCK_ID && i.flags?.spycraft2?.resourceLock?.token === token))
       await actor.deleteEmbeddedDocuments("Item", [lock.id], { spycraft2Migration: 9 });
   }
 }

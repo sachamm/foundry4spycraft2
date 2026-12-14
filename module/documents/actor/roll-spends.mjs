@@ -1,4 +1,5 @@
-import { cardEntries, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
+import { rememberDamageBoost } from "./damage-hits.mjs";
+import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
 import { usedElsewhere } from "../../rules/narration.mjs";
 
@@ -21,7 +22,7 @@ export async function spendOnCard(message, work) {
 export async function applyRollSpend(actor, row, perform) {
   if (!actor.isOwner) throw new Refusal(loc`You must own the paying character.`);
   const saved = () => rollEntries(actor).find(r => r.id === row.id);
-  if (saved()) throw new Refusal(loc`This spend has already been recorded.`);
+  if (saved()) throw new Refusal(loc`You already spent these dice.`);
   try {
     await actor.update(rollPatch(actor, row));
   } catch (error) {
@@ -96,9 +97,11 @@ export async function voidCardSpend(message, actorUuid, id) {
         check,
         rows.map(({ entry }) => (entry.group === selected.entry.group ? { ...entry, state: "void" } : entry))
       ),
+      lastVoidedSpend: id,
       happy: null
     };
     if (selected.entry.plan) {
+      next.triumphed = false;
       next.successConfirmed = null;
       next.errorConfirmed = false;
       next.threatConfirmed = false;
@@ -125,11 +128,20 @@ export async function voidCardSpend(message, actorUuid, id) {
     let restore;
     try {
       for (const [actor, patch] of patches) {
-        await actor.update(patch);
+        try {
+          await actor.update(patch);
+        } catch (error) {
+          const original = group.find(g => g.actor === actor).entry;
+          if (!rollEntries(actor).some(r => r.id === original.id && r.state === "void")) throw error;
+        }
         completed.push(actor);
       }
       restore = await fromUuidSync(check.actorUuid)?.syncRollErrorEffect?.(next, message.uuid ?? message.id);
-      await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+      try {
+        await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+      } catch (error) {
+        if (message.flags?.spycraft2?.lastVoidedSpend !== id) throw error;
+      }
     } catch (error) {
       await restore?.();
       for (const actor of completed) {
@@ -138,6 +150,23 @@ export async function voidCardSpend(message, actorUuid, id) {
       }
       throw error;
     }
+    await rememberDamageBoost(fromUuidSync(check.actorUuid), message, next);
     return next;
   });
+}
+
+export function reconcileRoll(message) {
+  const check = message.flags?.spycraft2;
+  const next = projectedCard(message);
+  if (
+    !check ||
+    next === check ||
+    check.resolved ||
+    check.superseded ||
+    (next.boostSpent === check.boostSpent &&
+      next.effectiveTotal === check.effectiveTotal &&
+      next.boostTotal === check.boostTotal)
+  )
+    return null;
+  return message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
 }

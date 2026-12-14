@@ -1,4 +1,4 @@
-import { applyRollSpend, spendOnCard } from "./roll-spends.mjs";
+import { applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
 import { rollRecord } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
@@ -34,7 +34,7 @@ import {
   withoutFlanking
 } from "../../rules/class-checks.mjs";
 import { queueResources } from "../../services/transactions.mjs";
-import { assertDamageNotStarted } from "./damage-hits.mjs";
+import { rememberDamageBoost, assertDamageNotStarted } from "./damage-hits.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
 import { undoHook } from "../undo-hook.mjs";
 import { criticalPlan, bloodbathPending } from "../../rules/criticals.mjs";
@@ -115,7 +115,7 @@ export const ActorOutcomes = Base =>
   class ActorOutcomes extends Base {
     /** Spend action dice on a recorded result, preserving the original roll and its cap. */
     async boostCheck(message, options = {}) {
-      /** Why this result cannot be boosted now, or null. Checked before the dialog and again under the lock. */
+      /** Why this result cannot be boosted now, or null. Checked before the dialog and again before rolling. */
       const blocked = ({ waitForError = false } = {}) => {
         if (!this.isOwner) return loc`You must own the actor spending action dice.`;
         const check = message.flags?.spycraft2;
@@ -132,7 +132,7 @@ export const ActorOutcomes = Base =>
         return null;
       };
       // Every choice is made before the character is locked, so a dialog left open never blocks anyone else's spend.
-      // A choice made in a dialog was made against the result as it stood then; it must still stand under the lock.
+      // A choice made in a dialog was made against the result as it stood then; it must still stand when the choice is submitted.
       let prepared = null,
         preparedShaken = null,
         askedErrorDecision = false;
@@ -366,9 +366,13 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      // The GC's client makes a player's secret spend; the transaction's refresh would refuse it to anyone else.
+      // The GC applies a secret spend on behalf of its roller.
       return spendOnCard(message, work).then(async result => {
-        if (result) await actorWorkflow("recheckBoostedAttack", message);
+        if (result) {
+          await reconcileRoll(message);
+          await rememberDamageBoost(this, message, message.flags.spycraft2);
+          await actorWorkflow("recheckBoostedAttack", message);
+        }
         return result;
       });
     }
@@ -600,7 +604,11 @@ export const ActorOutcomes = Base =>
         );
       };
       return spendOnCard(message, work).then(async result => {
-        if (result) await actorWorkflow("recheckBoostedAttack", message);
+        if (result) {
+          await reconcileRoll(message);
+          await rememberDamageBoost(this, message, message.flags.spycraft2);
+          await actorWorkflow("recheckBoostedAttack", message);
+        }
         return result;
       });
     }
@@ -714,6 +722,8 @@ export const ActorOutcomes = Base =>
     async useCunningPlan(message, options = {}) {
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
+      const reconciliation = reconcileRoll(message);
+      if (reconciliation) await reconciliation;
       const expected = rollEvidence(message.flags.spycraft2);
       try {
         cunningPlanCheck(this.system, message.flags.spycraft2);
@@ -756,6 +766,8 @@ export const ActorOutcomes = Base =>
       )
         return refuse(loc`The GC must finish the NPC Defense decision before confirming this attack.`);
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
+      const reconciliation = reconcileRoll(message);
+      if (reconciliation) await reconciliation;
       const expected = rollEvidence(message.flags.spycraft2);
       let succeeded = options.succeeded,
         difficultyClass = options.difficultyClass;
@@ -934,6 +946,8 @@ export const ActorOutcomes = Base =>
         return refuse(loc`Finish the NPC Defense decision before critical activation.`);
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
+      const reconciliation = reconcileRoll(message);
+      if (reconciliation) await reconciliation;
       // After the GC confirms a payment, the activation runs again against the result the GC saw, not a newer one.
       const { preferredPayerUuid, [CONFIRMED_PAYMENT]: confirmed, ...activationOptions } = options;
       const expected = confirmed?.evidence ?? rollEvidence(message.flags.spycraft2);
@@ -1427,7 +1441,7 @@ export const ActorOutcomes = Base =>
           );
         return pay();
       };
-      // One activation at a time across actors avoids reciprocal payment queues deadlocking.
+      // Ignore duplicate clicks while this card is being updated.
       const result = await spendOnCard(message, work);
       const confirm = result?.[CONFIRM_PAYMENT];
       if (!confirm) return result;
@@ -1903,6 +1917,8 @@ export const ActorOutcomes = Base =>
       if (message.flags.spycraft2.npcDefensePending)
         return refuse(loc`The attack result is fixed during the NPC Defense decision.`);
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
+      const reconciliation = reconcileRoll(message);
+      if (reconciliation) await reconciliation;
       const expected = rollEvidence(message.flags.spycraft2);
       let input = options;
       const esc = foundry.utils.escapeHTML;
