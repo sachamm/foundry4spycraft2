@@ -1,5 +1,5 @@
 import { superiorAccuracyAttackPlan } from "./superior-accuracy.mjs";
-import { weaponSourceIdentity, ownedWeaponTraining } from "./weapon-training.mjs";
+import { weaponSourceIdentity, ownedWeaponTraining, weaponProofValidator } from "./weapon-training.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
@@ -32,11 +32,5 @@ export function validateSuperiorAccuracyWeaponProof(actor, proof, context = {}) 
 rollPipeline.register({
   id: "superiorAccuracyWeapon",
   order: 1340,
-  validate: ({ actor, options, checkKind }) =>
-    validateSuperiorAccuracyWeaponProof(actor, options.attackContext?.superiorAccuracy, {
-      checkKind,
-      weaponProficiency: options.weaponProficiency,
-      weaponUuid: options.weaponUuid,
-      attackContext: options.attackContext
-    })
+  validate: weaponProofValidator("superiorAccuracy", validateSuperiorAccuracyWeaponProof)
 });

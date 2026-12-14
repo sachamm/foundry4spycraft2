@@ -1,6 +1,7 @@
 import { validOwnCountClock } from "./own-count-duration.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
+import { refreshForfeitedRound } from "./health.mjs";
 import { loc } from "../i18n.mjs";
 import { totalDefenseState } from "./total-defense.mjs";
 import { Refusal } from "../error-notices.mjs";
@@ -165,12 +166,7 @@ export function featFreeActionPlan(
   if (blocked) throw new Refusal(blocked);
   if (system.conditionContext?.bound === true && source === "quickDraw")
     throw new Refusal(loc`Bound: weapon handling requires the use of your hands.`);
-  if (
-    system.refreshAction?.state === "waiting" &&
-    system.refreshAction.combatId === combat.id &&
-    system.refreshAction.startRound === combat.round
-  )
-    throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
+  if (refreshForfeitedRound(system, combat)) throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
   if (typeof description !== "string" || !description.trim() || description.length > 1000)
     throw new Refusal(loc`Describe the action and its circumstances.`);
   if (source === "quickDraw" && !Object.hasOwn(QUICK_DRAW_ACTIONS, action))

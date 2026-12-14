@@ -3,10 +3,14 @@ import { rollPipeline } from "./roll-pipeline.mjs";
 import { sniperWeapon } from "./sniper.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
-const has = (system, name) =>
-  (system.activeFeatNames ?? []).some(
-    n => n.toLowerCase().replace(/\s/g, "") === name.toLowerCase().replace(/\s/g, "")
-  );
+const normFeat = s => s.toLowerCase().replace(/\s+/g, "");
+const has = (system, name) => {
+  const target = normFeat(name);
+  const names = system.activeFeatNames;
+  if (!names?.length) return false;
+  for (let i = 0; i < names.length; i++) if (normFeat(names[i]) === target) return true;
+  return false;
+};
 const unarmed = weapon => weapon.proficiency === "unarmed" || /\bNKL\b/.test(weapon.qualities ?? "");
 const melee = weapon =>
   unarmed(weapon) || ["unarmed", "blunt", "exoticBlunt", "edged", "exoticEdged"].includes(weapon.proficiency);
@@ -162,12 +166,22 @@ export function sneakAttackDamagePlan(
 
 /** Ability prerequisites count an achievable combination, not mutually exclusive weapon contexts together. */
 export function sneakAttackCapacity(system, featNames = system.activeFeatNames ?? []) {
-  const s = { ...system, activeFeatNames: [...featNames] },
-    context = { targetFlanked: true, braced: true },
-    sum = w => sneakAttackSources(s, w, context).reduce((n, row) => n + row.dice, 0);
-  const unarmed = sum({ proficiency: "unarmed" }),
-    ranged = sum({ proficiency: "rifle", sizeHands: "S/2h" });
-  return Math.max(unarmed, ranged) + (has(s, "Snake Strike") ? 1 : 0);
+  const feats = new Set();
+  for (const n of featNames) feats.add(normFeat(n));
+  const levels = classFeatureLevels(system);
+  const scout = Math.floor(Math.min(20, levels?.scout ?? 0) / 4);
+  const borrowed = (system.inheritedClassChoices ?? []).some(s => s.name === "Scout: Sneak attack (1 die)");
+  let shared = Math.max(scout, borrowed ? 1 : 0);
+  if (feats.has("ambushbasics")) shared++;
+  if (feats.has("ambushsupremacy")) shared++;
+  if (feats.has("wolfpackmastery")) shared++;
+  if (feats.has("wolfpacksupremacy")) shared++;
+  let unarmedExtra = 0;
+  if (feats.has("dirtyfightingsupremacy")) unarmedExtra++;
+  if (feats.has("vitalpointssupremacy")) unarmedExtra++;
+  const sniper = levels?.sniper ?? 0;
+  const rangedExtra = sniper >= 4 ? (sniper >= 8 ? 3 : 1) : 0;
+  return shared + Math.max(unarmedExtra, rangedExtra) + (feats.has("snakestrike") ? 1 : 0);
 }
 
 /** Known target protections supplement the GC's other immunity/vitals confirmations. */

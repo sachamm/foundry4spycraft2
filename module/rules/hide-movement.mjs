@@ -4,19 +4,9 @@ import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
+import { sameValues as same } from "./equal.mjs";
 import { Refusal } from "../error-notices.mjs";
 const GHOST = ["Ghost Basics", "Ghost Mastery", "Ghost Supremacy"];
-const same = (a, b) =>
-  JSON.stringify(a, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  ) ===
-  JSON.stringify(b, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  );
 /** Ground movement included in Sneak/Hide, pp.119,161,195. Other movement rows remain separate. */
 export function hideMovementPlan(
   system,

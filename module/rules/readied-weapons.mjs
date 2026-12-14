@@ -14,21 +14,22 @@ const steelRainReadied = (system, w) =>
 export function readiedRangedWeapons(system, items = []) {
   const ready = [];
   for (const item of items) {
-    const w = { ...item.system, name: item.name },
-      id = item.id ?? item._id;
+    if (item.type !== "weapon") continue;
+    const id = item.id ?? item._id;
+    const sys = item.system;
     if (
-      item.type !== "weapon" ||
       typeof id !== "string" ||
       !id ||
+      !sys ||
       // Steel Rain (p.182): any hurled weapon on the character's person counts as readied.
-      (w.equipped !== true && !steelRainReadied(system, w)) ||
-      w.carried === false ||
-      !Number.isSafeInteger(w.quantity ?? 1) ||
-      (w.quantity ?? 1) < 1 ||
-      !cqbRangedWeapon(w) ||
-      weaponUnavailable(w)
+      (sys.equipped !== true && !steelRainReadied(system, sys)) ||
+      sys.carried === false ||
+      !Number.isSafeInteger(sys.quantity ?? 1) ||
+      (sys.quantity ?? 1) < 1
     )
       continue;
+    const w = { ...sys, name: item.name };
+    if (!cqbRangedWeapon(w) || weaponUnavailable(w)) continue;
     const grip = weaponGrip(system, w);
     if (grip.blocked || ![1, 2].includes(grip.required) || ![1, 2].includes(grip.hands)) continue;
     ready.push({
@@ -78,21 +79,23 @@ export const meleeFamilyProficiency = (family, proficiency) =>
 export function readiedMeleeWeapons(system, items = []) {
   const ready = [];
   for (const item of items) {
-    const w = { ...item.system, name: item.name },
-      id = item.id ?? item._id;
+    if (item.type !== "weapon") continue;
+    const id = item.id ?? item._id;
+    const sys = item.system;
     if (
-      item.type !== "weapon" ||
       typeof id !== "string" ||
       !id ||
-      !MELEE_SKILL_FAMILIES.includes(w.meleeFamily) ||
-      !meleeFamilyProficiency(w.meleeFamily, w.proficiency) ||
-      w.equipped !== true ||
-      w.carried === false ||
-      !Number.isSafeInteger(w.quantity ?? 1) ||
-      (w.quantity ?? 1) < 1 ||
-      weaponUnavailable(w)
+      !sys ||
+      sys.equipped !== true ||
+      sys.carried === false ||
+      !MELEE_SKILL_FAMILIES.includes(sys.meleeFamily) ||
+      !meleeFamilyProficiency(sys.meleeFamily, sys.proficiency) ||
+      !Number.isSafeInteger(sys.quantity ?? 1) ||
+      (sys.quantity ?? 1) < 1
     )
       continue;
+    const w = { ...sys, name: item.name };
+    if (weaponUnavailable(w)) continue;
     const grip = weaponGrip(system, w);
     if (
       grip.blocked ||

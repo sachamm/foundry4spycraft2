@@ -1,5 +1,5 @@
 import { trainedOnlyAttackPlan } from "./trained-only.mjs";
-import { weaponSourceIdentity, ownedWeaponTraining } from "./weapon-training.mjs";
+import { weaponSourceIdentity, ownedWeaponTraining, weaponProofValidator } from "./weapon-training.mjs";
 import { rollPipeline } from "./roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { stable } from "./equal.mjs";
@@ -25,11 +25,5 @@ export function validateTrainedOnlyWeaponProof(actor, proof, context = {}) {
 rollPipeline.register({
   id: "trainedOnlyWeapon",
   order: 1260,
-  validate: ({ actor, options, checkKind }) =>
-    validateTrainedOnlyWeaponProof(actor, options.attackContext?.trainedOnly, {
-      checkKind,
-      weaponProficiency: options.weaponProficiency,
-      weaponUuid: options.weaponUuid,
-      attackContext: options.attackContext
-    })
+  validate: weaponProofValidator("trainedOnly", validateTrainedOnlyWeaponProof)
 });

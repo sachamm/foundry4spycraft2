@@ -4,6 +4,7 @@ import { weaponGrip, possessionUnavailable } from "./gear.mjs";
 import { attributeActionBlock } from "./attributes.mjs";
 import { restraintActionBlock } from "./restraints.mjs";
 import { unarmedWeapon } from "./kick.mjs";
+import { refreshForfeitedRound } from "./health.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 export const dartingWeaponEligible = w =>
@@ -21,12 +22,7 @@ function canAct(system, combat) {
   const block = restraintActionBlock(system, { free: true }) || attributeActionBlock(system, { kind: "attack" });
   if (block || system.conditionContext?.sleeping || system.wounds?.value < 0 || system.mentalLeapState?.unconscious)
     throw new Refusal(block || loc`This character cannot take the Darting Weapon action.`);
-  if (
-    system.refreshAction?.state === "waiting" &&
-    system.refreshAction.combatId === combat.id &&
-    system.refreshAction.startRound === combat.round
-  )
-    throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
+  if (refreshForfeitedRound(system, combat)) throw new Refusal(loc`Refresh forfeited this round’s chance to act.`);
 }
 export function dartingDeclarationPlan(system, combat, { extraAttacks = 1, confirmed = false, kind = "darting" } = {}) {
   const t = FINAL_ATTACK_TRADEOFFS[kind];

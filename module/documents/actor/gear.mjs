@@ -1,3 +1,4 @@
+import { esc } from "../../html.mjs";
 import { Refusal } from "../../error-notices.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
@@ -22,10 +23,9 @@ export const ActorGear = Base =>
       if (this.type !== "agent" || !this.isOwner) throw new Refusal(loc`You must own the agent using Master Thief.`);
       let input = options;
       if (!Object.keys(input).length) {
-        const esc = foundry.utils.escapeHTML,
-          skills = CONFIG.SPYCRAFT.classFeatures.intruder.classSkills.filter(
-            key => (this.system.skillTotals?.[key]?.ranks ?? 0) >= 4
-          );
+        const skills = CONFIG.SPYCRAFT.classFeatures.intruder.classSkills.filter(
+          key => (this.system.skillTotals?.[key]?.ranks ?? 0) >= 4
+        );
         input = await actorPrompt("gear.useMasterThief", this, { skills, esc });
         if (!input) return null;
       }
@@ -34,8 +34,7 @@ export const ActorGear = Base =>
       return this.useLimitedAbility(
         "masterThief",
         async () => {
-          const plan = masterThiefPlan(this.system, CONFIG.SPYCRAFT, input),
-            esc = foundry.utils.escapeHTML;
+          const plan = masterThiefPlan(this.system, CONFIG.SPYCRAFT, input);
           return this.rollCheck(
             "@total",
             { total: plan.total },
@@ -66,10 +65,9 @@ export const ActorGear = Base =>
         "improvisation",
         async () => {
           const plan = improvisationPlan(
-              { ...this.system, usagePeriods: this.usagePeriods },
-              { ...input, id, at: Date.now() }
-            ),
-            esc = foundry.utils.escapeHTML;
+            { ...this.system, usagePeriods: this.usagePeriods },
+            { ...input, id, at: Date.now() }
+          );
           let item,
             recorded = false;
           try {
@@ -128,8 +126,7 @@ export const ActorGear = Base =>
         throw new Refusal(loc`You must own the agent to select mission gear.`);
       let input = options;
       if (!input.itemId) {
-        const sources = missionCaliberOptions(this.system, [...this.items]).options,
-          esc = foundry.utils.escapeHTML;
+        const sources = missionCaliberOptions(this.system, [...this.items]).options;
         if (!sources.length) throw new Refusal(loc`No reviewed mission-Caliber ability is available.`);
         input = await actorPrompt("gear.selectMissionCaliberGear", this, { sources, input, esc });
         if (!input) return null;
@@ -154,7 +151,6 @@ export const ActorGear = Base =>
         throw new Refusal(loc`You must own the agent to select Big Stick gear.`);
       let input = options;
       if (!input.itemId) {
-        const esc = foundry.utils.escapeHTML;
         input = await actorPrompt("gear.selectBigStickGear", this, { esc });
         if (!input) return null;
       }
@@ -178,7 +174,6 @@ export const ActorGear = Base =>
         throw new Refusal(loc`You must own the agent to select Armor Use gear.`);
       let input = options;
       if (!input.itemId) {
-        const esc = foundry.utils.escapeHTML;
         const armor = this.items.filter(item => item.type === "armor");
         input = await actorPrompt("gear.selectArmorUseGear", this, { armor, esc });
         if (!input) return null;
