@@ -169,18 +169,40 @@ export async function recordTokenMovement(token, movement) {
 
 /** A colour from styles/tokens.css as a number for the canvas, or the fallback when the theme does not define it. */
 function color(name, fallback) {
-  let scope = globalThis.document?.querySelector?.(".sc2-movement-label"),
+  const doc = globalThis.document;
+  const themeKey = doc ? `${doc.documentElement?.className ?? ""}|${doc.body?.className ?? ""}` : null;
+  const values = (color._values ??= new Map());
+  if (themeKey !== null && themeKey === color._themeKey && values.has(name)) {
+    const hit = values.get(name);
+    return hit === null ? fallback : hit;
+  }
+  if (themeKey !== null && themeKey !== color._themeKey) {
+    color._themeKey = themeKey;
+    values.clear();
+  }
+  let scope = doc?.querySelector?.(".sc2-movement-label"),
     probe;
-  if (!scope && globalThis.document?.body) {
-    probe = document.createElement("span");
+  if (!scope && doc?.body) {
+    probe = doc.createElement("span");
     probe.className = "spycraft2 sc2-movement-label";
     probe.hidden = true;
-    document.body.append(probe);
+    doc.body.append(probe);
     scope = probe;
   }
-  const value = scope && globalThis.getComputedStyle?.(scope).getPropertyValue(name).trim();
+  const style = scope && globalThis.getComputedStyle?.(scope);
+  const value = style?.getPropertyValue(name)?.trim();
+  const parsed = /^#[0-9a-f]{6}$/i.test(value ?? "") ? Number.parseInt(value.slice(1), 16) : null;
+  if (themeKey !== null) {
+    values.set(name, parsed);
+    // Warm the paired ruler token from the same style read so a drag frame never forces a second layout.
+    const pair = name === "--sc2-good" ? "--sc2-warn" : name === "--sc2-warn" ? "--sc2-good" : null;
+    if (pair && !values.has(pair)) {
+      const pairVal = style?.getPropertyValue(pair)?.trim();
+      values.set(pair, /^#[0-9a-f]{6}$/i.test(pairVal ?? "") ? Number.parseInt(pairVal.slice(1), 16) : null);
+    }
+  }
   probe?.remove();
-  return /^#[0-9a-f]{6}$/i.test(value ?? "") ? Number.parseInt(value.slice(1), 16) : fallback;
+  return parsed ?? fallback;
 }
 /** Visual-only subdivision: never changes the movement path sent to the server. */
 export function movementRulerClass(Base) {

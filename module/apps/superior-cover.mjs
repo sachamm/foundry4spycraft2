@@ -8,22 +8,16 @@ import { expertiseCombatContext } from "./combat-expertise.mjs";
 import { attributeActionBlock } from "../rules/attributes.mjs";
 import { restraintActionBlock } from "../rules/restraints.mjs";
 import { queueResources } from "../services/transactions.mjs";
+import { sameValues as same } from "../rules/equal.mjs";
 import { loc } from "../i18n.mjs";
-const stable = value =>
-  JSON.stringify(value, (_key, v) =>
-    v && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-      : v
-  );
-const same = (a, b) => stable(a) === stable(b),
-  snapshot = a =>
-    JSON.stringify({
-      combat: expertiseCombatContext(a),
-      record: a.system.superiorCover ?? null,
-      feats: (a.system.activeFeatNames ?? [])
-        .filter(n => ["Superior Cover", "Home Turf", "Aquatic Training"].includes(n))
-        .sort()
-    });
+const snapshot = a =>
+  JSON.stringify({
+    combat: expertiseCombatContext(a),
+    record: a.system.superiorCover ?? null,
+    feats: (a.system.activeFeatNames ?? [])
+      .filter(n => ["Superior Cover", "Home Turf", "Aquatic Training"].includes(n))
+      .sort()
+  });
 async function inputFor(actor, review) {
   const esc = foundry.utils.escapeHTML,
     options = n =>

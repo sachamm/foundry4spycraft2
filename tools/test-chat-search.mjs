@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chatSearchRecord, chatRollType, searchChatRecords } from "../module/apps/chat-search.mjs";
+import { cachedSearchRecord, chatSearchRecord, chatRollType, searchChatRecords } from "../module/apps/chat-search.mjs";
 
 const text = html => html;
 const message = (patch = {}) => ({
@@ -133,4 +133,15 @@ test("search covers the entire collection, not the current rendered batch, and k
   assert.equal(searchChatRecords(records, { type: "roll" }).length, 125);
   assert.equal(searchChatRecords(records, { type: "message" }).length, 0);
   assert.equal(searchChatRecords(records)[0].timestamp, 124);
+});
+
+test("search reflects replaced rolls and changed roll classifications on the same message", () => {
+  const m = message({ content: "", flavor: "" });
+  assert.equal(cachedSearchRecord(m).text, "1d20 + 1 17");
+  m.rolls = [{ formula: "2d6", total: 8 }];
+  assert.equal(cachedSearchRecord(m).text, "2d6 8");
+  m.isRoll = false;
+  assert.equal(cachedSearchRecord(m).type, "message");
+  m.flags.core = { initiativeRoll: true };
+  assert.equal(cachedSearchRecord(m).type, "initiative");
 });

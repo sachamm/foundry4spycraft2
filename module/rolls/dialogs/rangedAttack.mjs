@@ -74,8 +74,6 @@ export function rangedAttackDialogContext({ actor, item, options, preview = {} }
   };
 }
 
-export const RANGED_ATTACK_DIALOG = Object.freeze({ id: "rangedAttack", anchors: Object.freeze({}) });
-
 rollPipeline.register({
   id: "rangedAttackDialog",
   dialogs: ["rangedAttack"],

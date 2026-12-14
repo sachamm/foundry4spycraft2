@@ -1,33 +1,34 @@
-import { fieldsMarkup, raw } from "./dialog-kit.mjs";
+import { fieldsMarkup } from "./dialog-kit.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 export function bullRushDefenseContent(key) {
   if (key !== "athletics") return "";
   return fieldsMarkup([
-    raw(`<details><summary>`),
-    raw(loc`Resist Bull Rush (ordinary on-foot target)`),
-    raw(`</summary>`),
     {
-      note: loc`Choose Resist Bull Rush above: Athletics/STR, Armor Check Penalty, error +0. The larger gets +4 per Size category; Still Standing adds +4. Both must be on foot.`
-    },
-    { text: "bullRushOpponentName", label: loc`Rushing opponent`, maxlength: 200 },
-    {
-      number: "bullRushSizeDifference",
-      label: loc`My Size categories minus the attacker’s`,
-      min: -11,
-      max: 1,
-      step: 1,
-      value: 0
-    },
-    {
-      check: "bullRushOnFootConfirmed",
-      label: loc`Both characters are on foot; this is the chosen target’s response`,
-      required: "check=resist-bull-rush"
-    },
-    {
-      note: loc`Mounted, vehicle and intervening-character checks use their own rules. Opposed result, pushes, obstacles, damage and final attacks are settled separately.`
-    },
-    raw(`</details>`)
+      details: loc`Resist Bull Rush (ordinary on-foot target)`,
+      fields: [
+        {
+          note: loc`Choose Resist Bull Rush above: Athletics/STR, Armor Check Penalty, error +0. The larger gets +4 per Size category; Still Standing adds +4. Both must be on foot.`
+        },
+        { text: "bullRushOpponentName", label: loc`Rushing opponent`, maxlength: 200 },
+        {
+          number: "bullRushSizeDifference",
+          label: loc`My Size categories minus the attacker’s`,
+          min: -11,
+          max: 1,
+          step: 1,
+          value: 0
+        },
+        {
+          check: "bullRushOnFootConfirmed",
+          label: loc`Both characters are on foot; this is the chosen target’s response`,
+          required: "check=resist-bull-rush"
+        },
+        {
+          note: loc`Mounted, vehicle and intervening-character checks use their own rules. Opposed result, pushes, obstacles, damage and final attacks are settled separately.`
+        }
+      ]
+    }
   ]);
 }
 

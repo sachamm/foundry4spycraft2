@@ -2,28 +2,11 @@ import { Refusal } from "../error-notices.mjs";
 import { fieldsMarkup, raw } from "./dialog-kit.mjs";
 import { detectionObserverPlan } from "../rules/detection-observer.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
+import { sameValues as same } from "../rules/equal.mjs";
+import { worldActors as actors } from "../services/message-lookup.mjs";
 import { loc } from "../i18n.mjs";
-const actors = () =>
-    Array.isArray(game.actors?.contents)
-      ? game.actors.contents
-      : typeof game.actors?.values === "function"
-        ? [...game.actors.values()]
-        : Array.isArray(game.actors)
-          ? game.actors
-          : [],
-  readable = a =>
-    a?.isOwner === true || game.user?.isGM === true || a?.testUserPermission?.(game.user, "OBSERVER") === true;
-const same = (a, b) =>
-  JSON.stringify(a, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  ) ===
-  JSON.stringify(b, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  );
+const readable = a =>
+  a?.isOwner === true || game.user?.isGM === true || a?.testUserPermission?.(game.user, "OBSERVER") === true;
 export function detectionObserverCandidates() {
   return actors().filter(a => a.type === "agent" && readable(a));
 }

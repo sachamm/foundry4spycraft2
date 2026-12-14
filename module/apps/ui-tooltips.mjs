@@ -3,103 +3,117 @@ import { BUTTON_ICONS } from "./ui-button-catalog.mjs";
 import { verbIcon } from "./ui-verb-icons.mjs";
 import { controlPages, pageReference, withReference } from "../rules/references.mjs";
 
-const fields = () => ({
-  attackAction: loc`Attack action`,
-  distanceFeet: loc`Distance (ft)`,
-  modifier: loc`Modifier`,
-  bonus: loc`Bonus / penalty`,
-  dc: loc`DC`,
-  targetActorUuid: loc`Target`,
-  targetUuid: loc`Target`,
-  weaponId: loc`Weapon`,
-  aimed: loc`Aim already taken`,
-  braced: loc`Brace already taken`,
-  stableSurface: loc`Bracing surface`,
-  fireMode: loc`Fire mode`,
-  rollMode: loc`Roll visibility`,
-  checkMethod: loc`Check method`,
-  search: loc`Search`,
-  qualifiedOnly: loc`Qualified only`,
-  name: loc`Name`,
-  "system.codename": loc`Code name`,
-  "system.biography": loc`Biography`,
-  "system.description": loc`Description`,
-  "system.quantity": loc`Quantity`,
-  "system.equipped": loc`Equipped`,
-  "system.carried": loc`Carried`,
-  "system.reserve": loc`Reserve gear`,
-  "system.damage": loc`Damage`,
-  "system.shotsLoaded": loc`Loaded ammo`,
-  "system.shotsSpare": loc`Spare ammo`,
-  "system.vitality.value": loc`Vitality now`,
-  "system.wounds.value": loc`Wounds now`,
-  "system.actionDice.value": loc`Action dice`,
-  "system.caliber": loc`Caliber`,
-  "system.pickCount": loc`Gear picks`,
-  "system.weight": loc`Weight`,
-  "system.source": loc`Source`,
-  "system.qualities": loc`Qualities`,
-  "system.error": loc`Error range`,
-  "system.threat": loc`Threat range`,
-  "system.damageReduction": loc`Damage reduction`,
-  "flags.spycraft2.nonLethal.stress": loc`Stress`,
-  "flags.spycraft2.nonLethal.subdual": loc`Subdual`
-});
+let cachedFields = null;
+let cachedFieldsLang = null;
+const fields = () => {
+  const lang = globalThis.game?.i18n?.lang ?? "";
+  if (cachedFields && cachedFieldsLang === lang) return cachedFields;
+  cachedFieldsLang = lang;
+  return (cachedFields = {
+    attackAction: loc`Attack action`,
+    distanceFeet: loc`Distance (ft)`,
+    modifier: loc`Modifier`,
+    bonus: loc`Bonus / penalty`,
+    dc: loc`DC`,
+    targetActorUuid: loc`Target`,
+    targetUuid: loc`Target`,
+    weaponId: loc`Weapon`,
+    aimed: loc`Aim already taken`,
+    braced: loc`Brace already taken`,
+    stableSurface: loc`Bracing surface`,
+    fireMode: loc`Fire mode`,
+    rollMode: loc`Roll visibility`,
+    checkMethod: loc`Check method`,
+    search: loc`Search`,
+    qualifiedOnly: loc`Qualified only`,
+    name: loc`Name`,
+    "system.codename": loc`Code name`,
+    "system.biography": loc`Biography`,
+    "system.description": loc`Description`,
+    "system.quantity": loc`Quantity`,
+    "system.equipped": loc`Equipped`,
+    "system.carried": loc`Carried`,
+    "system.reserve": loc`Reserve gear`,
+    "system.damage": loc`Damage`,
+    "system.shotsLoaded": loc`Loaded ammo`,
+    "system.shotsSpare": loc`Spare ammo`,
+    "system.vitality.value": loc`Vitality now`,
+    "system.wounds.value": loc`Wounds now`,
+    "system.actionDice.value": loc`Action dice`,
+    "system.caliber": loc`Caliber`,
+    "system.pickCount": loc`Gear picks`,
+    "system.weight": loc`Weight`,
+    "system.source": loc`Source`,
+    "system.qualities": loc`Qualities`,
+    "system.error": loc`Error range`,
+    "system.threat": loc`Threat range`,
+    "system.damageReduction": loc`Damage reduction`,
+    "flags.spycraft2.nonLethal.stress": loc`Stress`,
+    "flags.spycraft2.nonLethal.subdual": loc`Subdual`
+  });
+};
 
-const actions = () => ({
-  editImage: loc`Change image`,
-  rollAttack: loc`Attack`,
-  rollDamage: loc`Damage`,
-  itemDelete: loc`Remove item`,
-  toggleEditMode: loc`Edit character`,
-  syncGrants: loc`Refresh grants`,
-  startMission: loc`Start mission`,
-  endMission: loc`End mission`,
-  clearMission: loc`Clear mission`,
-  healActionDice: loc`Heal with action dice (outside combat)`,
-  settlePendingDamageSave: loc`Settle damage save`,
-  reviewActorRules: loc`Review rules`,
-  finishControl: loc`Resolve`,
-  confirmControl: loc`Confirm`,
-  boostControl: loc`Boost`,
-  rerollControl: loc`Reroll`,
-  clockAdvance: loc`Adjust time`,
-  advance: loc`Adjust time`,
-  clockDate: loc`Set date`,
-  setDate: loc`Set date`,
-  clockOpen: loc`Clock`,
-  quickTimer: loc`Start timer`,
-  extendTimer: loc`Extend timer`,
-  deleteTimer: loc`Delete timer`,
-  sessionDice: loc`Starting action dice`,
-  caliberIncrease: loc`+1 Caliber`,
-  awardStanding: loc`Award Rep / NW`,
-  recordInfraction: loc`Record exposure`,
-  gcDice: loc`GC dice`,
-  dramaticOn: loc`Dramatic scene`,
-  dramaticOff: loc`Standard scene`,
-  doubleInitiative: loc`NPC init. ×2`,
-  combatReference: loc`Combat ref.`,
-  surprise: loc`Surprise rd`,
-  fluidEvent: loc`Fluid init.`,
-  sceneAdvance: loc`+1 scene`,
-  npcEnable: loc`NPC mode`,
-  npcPackages: loc`NPC packages`,
-  npcPackageBands: loc`Package bands`,
-  initializeResources: loc`Starting resources`,
-  restoreRules: loc`Restore rules`,
-  reviewRules: loc`Review rules`,
-  setupTask: loc`Continue setup`,
-  spendActionDie: loc`Spend action die`,
-  itemEdit: loc`Edit item`,
-  itemChat: loc`Share item`,
-  manageAnalysisTasks: loc`Analysis tasks`,
-  securityDevice: loc`Security device`,
-  hazards: loc`Hazards`,
-  possessions: loc`Random gear`,
-  seasonQualities: loc`Campaign qualities`,
-  rollInitiative: loc`Roll init.`
-});
+let cachedActions = null;
+let cachedActionsLang = null;
+const actions = () => {
+  const lang = globalThis.game?.i18n?.lang ?? "";
+  if (cachedActions && cachedActionsLang === lang) return cachedActions;
+  cachedActionsLang = lang;
+  return (cachedActions = {
+    editImage: loc`Change image`,
+    rollAttack: loc`Attack`,
+    rollDamage: loc`Damage`,
+    itemDelete: loc`Remove item`,
+    toggleEditMode: loc`Edit character`,
+    syncGrants: loc`Refresh grants`,
+    startMission: loc`Start mission`,
+    endMission: loc`End mission`,
+    clearMission: loc`Clear mission`,
+    healActionDice: loc`Heal with action dice (outside combat)`,
+    settlePendingDamageSave: loc`Settle damage save`,
+    reviewActorRules: loc`Review rules`,
+    finishControl: loc`Resolve`,
+    confirmControl: loc`Confirm`,
+    boostControl: loc`Boost`,
+    rerollControl: loc`Reroll`,
+    clockAdvance: loc`Adjust time`,
+    advance: loc`Adjust time`,
+    clockDate: loc`Set date`,
+    setDate: loc`Set date`,
+    clockOpen: loc`Clock`,
+    quickTimer: loc`Start timer`,
+    extendTimer: loc`Extend timer`,
+    deleteTimer: loc`Delete timer`,
+    sessionDice: loc`Starting action dice`,
+    caliberIncrease: loc`+1 Caliber`,
+    awardStanding: loc`Award Rep / NW`,
+    recordInfraction: loc`Record exposure`,
+    gcDice: loc`GC dice`,
+    dramaticOn: loc`Dramatic scene`,
+    dramaticOff: loc`Standard scene`,
+    doubleInitiative: loc`NPC init. ×2`,
+    combatReference: loc`Combat ref.`,
+    surprise: loc`Surprise rd`,
+    fluidEvent: loc`Fluid init.`,
+    sceneAdvance: loc`+1 scene`,
+    npcEnable: loc`NPC mode`,
+    npcPackages: loc`NPC packages`,
+    npcPackageBands: loc`Package bands`,
+    initializeResources: loc`Starting resources`,
+    restoreRules: loc`Restore rules`,
+    reviewRules: loc`Review rules`,
+    setupTask: loc`Continue setup`,
+    spendActionDie: loc`Spend action die`,
+    itemEdit: loc`Edit item`,
+    itemChat: loc`Share item`,
+    manageAnalysisTasks: loc`Analysis tasks`,
+    securityDevice: loc`Security device`,
+    hazards: loc`Hazards`,
+    possessions: loc`Random gear`,
+    seasonQualities: loc`Campaign qualities`,
+    rollInitiative: loc`Roll init.`
+  });
+};
 
 const CONTROL =
   '[title], [data-tooltip], button, a[href], a[data-action], a[data-tab], a[data-roll-control], input:not([type="hidden"]), select, textarea, prose-mirror, summary, [role="button"], [role="tab"], [data-edit]';
@@ -114,6 +128,8 @@ const clean = text =>
 
 function textWithoutControls(element) {
   if (!element) return "";
+  if (!element.querySelector?.("input, select, textarea, button, prose-mirror, .hint, .notes"))
+    return clean(element.textContent);
   const copy = element.cloneNode(true);
   copy.querySelectorAll("input, select, textarea, button, prose-mirror, .hint, .notes").forEach(node => node.remove());
   return clean(copy.textContent);
@@ -339,27 +355,36 @@ export function trapFocus(dialog, event) {
 export function enhanceActionAccessibility(root) {
   if (!root?.querySelectorAll) return;
   const scope = root.closest?.(".application, [data-sc2-tooltip-scope]") ?? root.closest?.(SCOPE) ?? root;
+  const setAttrIfChanged = (el, name, value) => {
+    if (el.getAttribute(name) !== value) el.setAttribute(name, value);
+  };
   const syncTabs = () => {
-    for (const nav of scope.querySelectorAll("nav.sheet-tabs")) {
+    const navs = scope.querySelectorAll("nav.sheet-tabs");
+    if (!navs.length) return;
+    const allPanels = [...scope.querySelectorAll(".tab[data-tab]")];
+    const panelByKey = new Map();
+    for (const p of allPanels) {
+      const key = `${p.dataset.group ?? ""}\0${p.dataset.tab ?? ""}`;
+      if (!panelByKey.has(key)) panelByKey.set(key, p);
+    }
+    for (const nav of navs) {
       const tabs = [...nav.querySelectorAll('[data-action="tab"]')];
       if (!tabs.length) continue;
-      nav.setAttribute("role", "tablist");
-      nav.setAttribute("aria-label", loc`Sheet sections`);
+      setAttrIfChanged(nav, "role", "tablist");
+      setAttrIfChanged(nav, "aria-label", loc`Sheet sections`);
       const selected = tabs.find(tab => tab.classList.contains("active")) ?? tabs[0];
       for (const [index, tab] of tabs.entries()) {
-        tab.setAttribute("role", "tab");
-        tab.setAttribute("aria-selected", String(tab === selected));
-        tab.tabIndex = tab === selected ? 0 : -1;
+        setAttrIfChanged(tab, "role", "tab");
+        setAttrIfChanged(tab, "tabindex", tab === selected ? "0" : "-1");
+        setAttrIfChanged(tab, "aria-selected", String(tab === selected));
         tab.id ||= `${scope.id || "sc2"}-${tab.dataset.group || "primary"}-tab-${index}`;
-        const panel = [...scope.querySelectorAll(".tab[data-tab]")].find(
-          entry => entry.dataset.tab === tab.dataset.tab && entry.dataset.group === tab.dataset.group
-        );
+        const panel = panelByKey.get(`${tab.dataset.group ?? ""}\0${tab.dataset.tab ?? ""}`);
         if (panel) {
           panel.id ||= `${tab.id}-panel`;
-          tab.setAttribute("aria-controls", panel.id);
-          panel.setAttribute("role", "tabpanel");
-          panel.setAttribute("aria-labelledby", tab.id);
-          panel.setAttribute("aria-hidden", String(tab !== selected));
+          setAttrIfChanged(tab, "aria-controls", panel.id);
+          setAttrIfChanged(panel, "role", "tabpanel");
+          setAttrIfChanged(panel, "aria-labelledby", tab.id);
+          setAttrIfChanged(panel, "aria-hidden", String(tab !== selected));
         }
       }
     }
@@ -368,14 +393,24 @@ export function enhanceActionAccessibility(root) {
   const selector = "a[data-action]:not([href]), a[data-roll-control]:not([href]), img[data-edit]";
   for (const control of [...(root.matches?.(selector) ? [root] : []), ...root.querySelectorAll(selector)]) {
     if (control.dataset.action === "tab") continue;
-    control.setAttribute("role", "button");
-    control.tabIndex = 0;
+    setAttrIfChanged(control, "role", "button");
+    setAttrIfChanged(control, "tabindex", "0");
     if (control.matches("img[data-edit]") && !control.hasAttribute("aria-label"))
       control.setAttribute("aria-label", loc`Change image`);
   }
   if (scope.dataset.sc2Keyboard) return;
   scope.dataset.sc2Keyboard = "true";
-  scope.addEventListener("click", () => queueMicrotask(syncTabs));
+  let pending = false;
+  scope.addEventListener("click", () => {
+    if (pending) return;
+    pending = true;
+    const update = () => {
+      pending = false;
+      if (scope.isConnected !== false) syncTabs();
+    };
+    if (typeof globalThis.requestAnimationFrame === "function") globalThis.requestAnimationFrame(update);
+    else queueMicrotask(update);
+  });
   scope.addEventListener("keydown", event => {
     if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
       // Foundry binds Tab to cycling views whenever focus is not in a text field, so a focused sheet tab, link or
@@ -514,6 +549,7 @@ export function enhanceTooltips(root) {
     // Field guidance remains available to assistive technology without a native hover popup.
     if (!control.hasAttribute("aria-description")) control.setAttribute("aria-description", text);
   }
+  for (const control of controls) if (control.dataset) control.dataset.sc2TipDone = "1";
 }
 
 /** Letters and digits only, lower case: "Surprise rd" and "Surprise round" start alike. */
@@ -782,7 +818,8 @@ export function installUITooltipHooks() {
   // Capture newly inserted controls before Foundry's delegated tooltip listener handles hover/focus.
   const prepare = event => {
     const control = event.target?.closest?.(CONTROL);
-    if (control?.closest(SCOPE)) enhanceTooltips(control);
+    if (control && (control.dataset?.sc2TipDone !== "1" || control.hasAttribute("title")) && control.closest(SCOPE))
+      enhanceTooltips(control);
   };
   document.addEventListener("pointerover", prepare, true);
   document.addEventListener("focusin", prepare, true);

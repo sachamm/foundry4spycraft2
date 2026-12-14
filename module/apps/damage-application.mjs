@@ -2699,23 +2699,29 @@ export function missConcern(message, targetUuid, messages = game.messages) {
   // The newest attack by this character on this target: a later attack on someone else does not hide an earlier miss.
   // Attacks made after this card count too: a card left open adopts a new target, and that target's newest attack
   // may be a miss.
-  const all = [...(messages ?? [])],
-    at = all.findIndex(m => m.id === message.id);
-  const aimedAt = c => c?.attackResolution?.targetUuid || c?.attackContext?.targetActorUuid || "";
-  const attack = all
-    .map((m, index) => ({ m, index }))
-    .reverse()
-    .find(({ m, index }) => {
-      const c = m.flags?.spycraft2;
-      if (c?.checkKind !== "attack" || c.actorUuid !== check.actorUuid || c.superseded) return false;
-      // An attack on this target counts whenever it was made; one with no named target only when it came before
-      // this card.
-      // Another weapon's attack, or another fight's, says nothing about this card's damage.
-      if (c.weaponUuid && check.weaponUuid && c.weaponUuid !== check.weaponUuid) return false;
-      if ((c.rollCombat?.id ?? c.combatId ?? null) !== (check.rollCombat?.id ?? check.combatId ?? null)) return false;
-      if (aimedAt(c)) return aimedAt(c) === targetUuid;
-      return at < 0 || index < at;
-    })?.m;
+  const all = Array.isArray(messages?.contents) ? messages.contents : [...(messages ?? [])];
+  let at = -1;
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (all[i].id === message.id) {
+      at = i;
+      break;
+    }
+  }
+  const checkCombatId = check.rollCombat?.id ?? check.combatId ?? null;
+  let attack = null;
+  for (let index = all.length - 1; index >= 0; index--) {
+    const m = all[index];
+    const c = m.flags?.spycraft2;
+    if (c?.checkKind !== "attack" || c.actorUuid !== check.actorUuid || c.superseded) continue;
+    // Another weapon's attack, or another fight's, says nothing about this card's damage.
+    if (c.weaponUuid && check.weaponUuid && c.weaponUuid !== check.weaponUuid) continue;
+    if ((c.rollCombat?.id ?? c.combatId ?? null) !== checkCombatId) continue;
+    const aimed = c.attackResolution?.targetUuid || c.attackContext?.targetActorUuid || "";
+    if (aimed ? aimed === targetUuid : at < 0 || index < at) {
+      attack = m;
+      break;
+    }
+  }
   const c = attack?.flags?.spycraft2,
     r = c?.attackResolution;
   if (!c) return null;
@@ -3256,10 +3262,10 @@ rollPipeline.register({
       named &&
       // A card rolled for an attack that missed is not applied in one press: the dialog says why first.
       attack?.attackResolution?.hit !== false &&
-      // Damage rolled from the weapon row has no source attack: the newest attack on this target is checked instead.
-      !missConcern(message, named.uuid) &&
       !applied.some(entry => entry.targetUuid === named.uuid) &&
-      (named.isOwner || gcAvailable())
+      (named.isOwner || gcAvailable()) &&
+      // Damage rolled from the weapon row has no source attack: the newest attack on this target is checked instead.
+      !missConcern(message, named.uuid)
     )
       controls.push({
         label: applyDamageLabel(amount, targetLabel(named), { request: !named.isOwner }),

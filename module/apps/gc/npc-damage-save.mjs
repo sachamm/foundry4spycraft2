@@ -3,13 +3,14 @@ import { currentDamageTrack, resolveDamageSave, damageSaveDC } from "../../rules
 import { npcIsSpecial, spendProfile } from "../../rules/gc/npc-state.mjs";
 import { campaignStressPolicy, campaignStressDamage } from "../../rules/campaign-combat.mjs";
 import { sceneEpoch } from "./state.mjs";
-import { formDialog, raw, fieldsMarkup } from "../dialog-kit.mjs";
+import { raw, fieldsMarkup } from "../dialog-kit.mjs";
+import { gcAsk, gcOptions as options, signed } from "./ui.mjs";
 import { refuse, refuseOrThrow, Refusal } from "../../error-notices.mjs";
 import { esc } from "../../html.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { numberedName } from "../token-labels.mjs";
 import { damageResistancePlan, subdualTypeSource } from "../../rules/resistances.mjs";
-const ask = (title, content, ok, dialog = {}) => formDialog({ title, ok, dialog, fields: [raw(content)] });
+const ask = (title, content, ok, dialog = {}) => gcAsk(title, content, ok, { dialog });
 
 /** The line under the damage field: the DC this injury's save will be rolled against, with its sum shown. */
 export function damageSavePreview(accumulated, damage) {
@@ -47,14 +48,6 @@ export function adjustedSavePreview(actor, accumulated, input) {
     ? line
     : loc`${entered} damage counts as ${hit} after campaign modifiers and resistance. ${line}`;
 }
-const options = (rows, selected) =>
-  rows
-    .map(
-      ([value, label]) => `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`
-    )
-    .join("");
-const signed = value => (value >= 0 ? `+${value}` : `${value}`);
-
 const toughGrades = actor => spendProfile(actor).tough;
 export function damageSaveState(actor) {
   const system = actor.system,

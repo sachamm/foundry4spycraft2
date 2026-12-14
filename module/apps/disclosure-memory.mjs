@@ -51,10 +51,17 @@ function fitBannerActions(details, actions) {
   const summary = details.querySelector(":scope > summary");
   const Observer = globalThis.ResizeObserver;
   if (!summary || !Observer) return;
-  const fit = () => {
-    summary.style.setProperty("--sc2-banner-actions-width", `${Math.ceil(actions.offsetWidth)}px`);
-    summary.style.setProperty("--sc2-banner-actions-height", `${Math.ceil(actions.offsetHeight)}px`);
+  const apply = (width, height) => {
+    summary.style.setProperty("--sc2-banner-actions-width", `${Math.ceil(width)}px`);
+    summary.style.setProperty("--sc2-banner-actions-height", `${Math.ceil(height)}px`);
   };
-  new Observer(fit).observe(actions);
-  fit();
+  new Observer(entries => {
+    const box = entries?.[0]?.borderBoxSize?.[0];
+    if (box) apply(box.inlineSize, box.blockSize);
+    else {
+      const w = actions.offsetWidth,
+        h = actions.offsetHeight;
+      apply(w, h);
+    }
+  }).observe(actions);
 }

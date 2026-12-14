@@ -5,6 +5,7 @@ import { rollEvidence } from "../rules/outcomes.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { decline, Refusal } from "../error-notices.mjs";
+import { settleLeasedAttempt } from "../services/message-lookup.mjs";
 import { stable } from "../rules/equal.mjs";
 import { formDialog, raw } from "./dialog-kit.mjs";
 const leases = new WeakMap(),
@@ -170,31 +171,19 @@ export async function withFeintAttackBonus(actor, proof, perform) {
         )
       });
     });
-  try {
-    const result = await perform(lease),
-      receipt =
-        result?.flags?.spycraft2?.attackContext?.feintBonus?.attemptId === proof.attemptId && result.uuid
-          ? result
-          : posted();
-    await settle(receipt);
-    return receipt ?? result;
-  } catch (error) {
-    const receipt = posted();
-    try {
-      await settle(receipt);
-    } catch (cleanup) {
-      throw new AggregateError(
-        [error, cleanup],
-        loc`The Feint next-attack benefit needs GC review; check the attack before retrying.`,
-        { cause: cleanup }
-      );
+  return settleLeasedAttempt({
+    perform,
+    lease,
+    receiptOf: result =>
+      result?.flags?.spycraft2?.attackContext?.feintBonus?.attemptId === proof.attemptId && result.uuid ? result : null,
+    posted,
+    settle,
+    reviewMessage: loc`The Feint next-attack benefit needs GC review; check the attack before retrying.`,
+    onFinally: () => {
+      leases.delete(lease);
+      activeAttempts.delete(actor.uuid + ":" + proof.attemptId);
     }
-    if (receipt) return receipt;
-    throw error;
-  } finally {
-    leases.delete(lease);
-    activeAttempts.delete(actor.uuid + ":" + proof.attemptId);
-  }
+  });
 }
 
 export async function reviewFeintBonuses(actor, input = {}) {

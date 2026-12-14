@@ -311,10 +311,11 @@ rollPipeline.register({
   chatControls({ message, check, actor, user }) {
     const controls = [];
     const expired = expiredCountTrigger(message);
+    const countRows = user?.isGM ? countRowsFor(message) : [];
     // An Aim card whose +1 went through as recorded needs no review; one that went wrong keeps the control.
     // An Aim card whose +1 went through keeps the control quiet: the GC can still withdraw it before round end.
-    const quietAim = check.aimReceipt && countRowsFor(message).every(({ row }) => row.state === "recorded");
-    if (user?.isGM && countRowsFor(message).length)
+    const quietAim = check.aimReceipt && countRows.every(({ row }) => row.state === "recorded");
+    if (countRows.length)
       controls.push({
         label: loc`GC: review Count modifier`,
         ...(quietAim ? { emphasis: "quiet" } : {}),

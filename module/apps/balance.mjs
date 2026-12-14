@@ -1,40 +1,36 @@
-import { fieldsMarkup, raw } from "./dialog-kit.mjs";
+import { fieldsMarkup } from "./dialog-kit.mjs";
 import { BALANCE_SURFACES } from "../rules/balance.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 export function balanceSurfaceContent(key) {
   if (key !== "acrobatics") return "";
-  const esc = foundry.utils.escapeHTML;
   return fieldsMarkup([
-    raw(`<details><summary>`),
-    raw(loc`Balance surface and movement`),
-    raw(`</summary>`),
     {
-      note: loc`Acrobatics/Balance only. Pick the Table 2.10 row; the GC settles walkways of exactly 3 inches; slopes over 60° need Climb. Equilibrium applies on its own.`
-    },
-    { check: "balanceCircumstances", label: loc`Use these GC-confirmed Balance circumstances` },
-    {
-      select: "balanceSurface",
-      label: loc`Surface`,
-      optionsHtml: raw(
-        Object.entries(BALANCE_SURFACES)
-          .map(([id, row]) => `<option value="${id}">${esc(row.label)}</option>`)
-          .join("")
-      )
-    },
-    {
-      number: "balanceDistanceFeet",
-      label: loc`Total counted movement for this Balance sequence (ft.)`,
-      min: 0,
-      step: "any",
-      value: 0
-    },
-    { check: "balanceBuckled", label: loc`Buckled, rolling or sagging surface` },
-    { check: "balanceSlippery", label: loc`Slippery surface or knee-deep water` },
-    {
-      note: loc`The card gives the DC and number of checks needed. This rolls one check; the rest, movement, outcomes and other DC modifiers are settled separately.`
-    },
-    raw(`</details>`)
+      details: loc`Balance surface and movement`,
+      fields: [
+        {
+          note: loc`Acrobatics/Balance only. Pick the Table 2.10 row; the GC settles walkways of exactly 3 inches; slopes over 60° need Climb. Equilibrium applies on its own.`
+        },
+        { check: "balanceCircumstances", label: loc`Use these GC-confirmed Balance circumstances` },
+        {
+          select: "balanceSurface",
+          label: loc`Surface`,
+          options: Object.entries(BALANCE_SURFACES).map(([id, row]) => [id, row.label])
+        },
+        {
+          number: "balanceDistanceFeet",
+          label: loc`Total counted movement for this Balance sequence (ft.)`,
+          min: 0,
+          step: "any",
+          value: 0
+        },
+        { check: "balanceBuckled", label: loc`Buckled, rolling or sagging surface` },
+        { check: "balanceSlippery", label: loc`Slippery surface or knee-deep water` },
+        {
+          note: loc`The card gives the DC and number of checks needed. This rolls one check; the rest, movement, outcomes and other DC modifiers are settled separately.`
+        }
+      ]
+    }
   ]);
 }
 

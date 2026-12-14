@@ -1,3 +1,4 @@
+import { settleLeasedAttempt } from "../services/message-lookup.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { sideStanceRows, sideStanceGrantPlan, assertSideStancePlan } from "../rules/side-stance.mjs";
 import { queueRuleState } from "./rule-resource-scope.mjs";
@@ -172,31 +173,19 @@ export async function withSideStanceAttack(actor, proof, perform) {
           )
         });
       });
-  try {
-    const result = await perform(lease),
-      receipt =
-        result?.flags?.spycraft2?.attackContext?.sideStance?.attemptId === proof.attemptId && result.uuid
-          ? result
-          : posted();
-    await settle(receipt);
-    return receipt ?? result;
-  } catch (error) {
-    const receipt = posted();
-    try {
-      await settle(receipt);
-    } catch (cleanup) {
-      throw new AggregateError(
-        [error, cleanup],
-        loc`The Side Stance attack needs GC review; inspect its card before retrying.`,
-        { cause: cleanup }
-      );
+  return settleLeasedAttempt({
+    perform,
+    lease,
+    receiptOf: result =>
+      result?.flags?.spycraft2?.attackContext?.sideStance?.attemptId === proof.attemptId && result.uuid ? result : null,
+    posted,
+    settle,
+    reviewMessage: loc`The Side Stance attack needs GC review; inspect its card before retrying.`,
+    onFinally: () => {
+      leases.delete(lease);
+      active.delete(actor.uuid + ":" + proof.attemptId);
     }
-    if (receipt) return receipt;
-    throw error;
-  } finally {
-    leases.delete(lease);
-    active.delete(actor.uuid + ":" + proof.attemptId);
-  }
+  });
 }
 export async function reviewSideStanceAttack(actor, { attemptId, confirmed = false } = {}) {
   if (!game.user.isGM || !actor.isOwner || confirmed !== true)

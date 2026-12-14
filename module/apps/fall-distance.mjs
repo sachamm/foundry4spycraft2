@@ -1,23 +1,24 @@
-import { fieldsMarkup, raw } from "./dialog-kit.mjs";
+import { fieldsMarkup } from "./dialog-kit.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { loc } from "../i18n.mjs";
 import { fallingDamageControls } from "./falling-damage.mjs";
 export function fallDistanceContent(key) {
   if (key !== "acrobatics") return "";
   return fieldsMarkup([
-    raw(`<details><summary>`),
-    raw(loc`Falling damage distance`),
-    raw(`</summary>`),
     {
-      note: loc`For Acrobatics/Falling, record the distance. Equilibrium Basics takes 20 ft. off the damage distance; a soft landing takes 10 ft. more (minimum 0).`
-    },
-    { check: "fallDeclared", label: loc`Calculate this fall’s damage distance` },
-    { number: "fallDistanceFeet", label: loc`Fall distance (ft.)`, min: 0, step: "any" },
-    { check: "fallSoftSurface", label: loc`The landing surface is soft or yielding` },
-    {
-      note: loc`After the check, Resolve falling damage picks the surface or dive, records the landing and posts impact and stress cards. Apply each card with its own controls.`
-    },
-    raw(`</details>`)
+      details: loc`Falling damage distance`,
+      fields: [
+        {
+          note: loc`For Acrobatics/Falling, record the distance. Equilibrium Basics takes 20 ft. off the damage distance; a soft landing takes 10 ft. more (minimum 0).`
+        },
+        { check: "fallDeclared", label: loc`Calculate this fall’s damage distance` },
+        { number: "fallDistanceFeet", label: loc`Fall distance (ft.)`, min: 0, step: "any" },
+        { check: "fallSoftSurface", label: loc`The landing surface is soft or yielding` },
+        {
+          note: loc`After the check, Resolve falling damage picks the surface or dive, records the landing and posts impact and stress cards. Apply each card with its own controls.`
+        }
+      ]
+    }
   ]);
 }
 

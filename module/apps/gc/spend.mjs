@@ -24,6 +24,7 @@ import { antagonistRowFor, markAntagonistPromoted } from "./mission.mjs";
 import { queueInitiative } from "../../services/combat-queue.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
 import { formDialog, formValues, raw } from "../dialog-kit.mjs";
+import { gcAsk, gcOptions as options, gmRecipients as gmWhisper } from "./ui.mjs";
 import { boostNpcDefense } from "./npc-defense.mjs";
 import { spendPostHitDefenseForNPC } from "./post-hit-defense.mjs";
 import { declareSkillDC } from "./declared-skill-dc.mjs";
@@ -31,16 +32,7 @@ import { actionDieBenefitQuote } from "../../rules/benefit-payments.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { shakenRules } from "../../rules/shaken.mjs";
 
-const ask = (title, content, ok, validate = null, dialog = {}) =>
-  formDialog({ title, ok, validate, dialog, fields: [raw(content)] });
-const options = (rows, selected) =>
-  rows
-    .map(
-      ([value, label, detail]) =>
-        `<option value="${esc(value)}"${detail ? ` data-detail="${esc(detail)}"` : ""}${value === selected ? " selected" : ""}>${esc(label)}</option>`
-    )
-    .join("");
-const gmWhisper = () => ChatMessage.getWhisperRecipients("GM").map(user => user.id);
+const ask = (title, content, ok, validate = null, dialog = {}) => gcAsk(title, content, ok, { validate, dialog });
 
 /** Roll one exploding action die. In a dramatic scene the GC's dice also explode on a natural 1 (p.424). */
 export async function rollGCDie(faces, { explodeLow = false } = {}) {

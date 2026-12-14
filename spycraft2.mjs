@@ -270,7 +270,8 @@ Hooks.once("init", () => {
       );
       for (const id of drawn) {
         const message = game.messages?.get?.(id);
-        if (message?.flags?.spycraft2?.checkKind) ui.chat?.updateMessage?.(message);
+        const check = message?.flags?.spycraft2;
+        if (check?.checkKind && !check.resolved && !check.superseded) ui.chat?.updateMessage?.(message);
       }
       // The GC Console's dice line follows at once.
       game.spycraft2?.gc?.console?.render?.(false);

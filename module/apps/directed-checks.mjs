@@ -1,3 +1,4 @@
+import { settleLeasedAttempt } from "../services/message-lookup.mjs";
 import { Refusal } from "../error-notices.mjs";
 import {
   directedDeclarationPlan,
@@ -525,26 +526,17 @@ export async function withDirectedBenefit(actor, proof, perform) {
         if (benefits(actor)[proof.id]?.usedBy !== usedBy) throw error;
       }
     });
-  try {
-    const result = await perform(lease),
-      receipt = posted();
-    await settle(receipt);
-    return receipt ?? result;
-  } catch (error) {
-    const receipt = posted();
-    try {
-      await settle(receipt);
-    } catch (cleanup) {
-      throw new AggregateError([error, cleanup], loc`Review the interrupted teaching benefit before another check.`, {
-        cause: cleanup
-      });
+  return settleLeasedAttempt({
+    perform,
+    lease,
+    posted,
+    settle,
+    reviewMessage: loc`Review the interrupted teaching benefit before another check.`,
+    onFinally: () => {
+      leases.delete(lease);
+      activeAttempts.delete(actor.uuid + ":" + proof.attemptId);
     }
-    if (receipt) return receipt;
-    throw error;
-  } finally {
-    leases.delete(lease);
-    activeAttempts.delete(actor.uuid + ":" + proof.attemptId);
-  }
+  });
 }
 
 export async function reviewDirectedBenefit(actor, input = {}) {

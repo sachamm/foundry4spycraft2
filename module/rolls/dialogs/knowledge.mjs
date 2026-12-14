@@ -23,8 +23,6 @@ export function knowledgeDialogContext({ actor }) {
   };
 }
 
-export const KNOWLEDGE_DIALOG = Object.freeze({ id: "knowledge", anchors: Object.freeze({}) });
-
 rollPipeline.register({
   id: "knowledgeDialog",
   dialogs: ["knowledge"],

@@ -135,17 +135,24 @@ function focusEntry(root, uuid) {
   }
 }
 
+let browserParser = null;
+const VEHICLE_CLASS_BY_CODE = new Map((VEHICLE_RULES?.classes ?? []).map(c => [c.code, c]));
+
 /** Plain text of a stored HTML description (parsed inertly, nothing is loaded or run). */
 function plainText(html) {
   if (!html) return "";
+  const raw = String(html);
   // Separate block elements so adjacent paragraphs do not run together.
-  const spaced = String(html).replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "$& ");
-  return new DOMParser().parseFromString(spaced, "text/html").body.textContent.replace(/\s+/g, " ").trim();
+  const spaced = raw.replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "$& ");
+  if (!spaced.includes("&") && !spaced.includes("<")) return spaced.replace(/\s+/g, " ").trim();
+  browserParser ??= new DOMParser();
+  return browserParser.parseFromString(spaced, "text/html").body.textContent.replace(/\s+/g, " ").trim();
 }
 
 /** A preview already has a named header; retain the mechanics after a repeated introductory title. */
 export function descriptionBody(html, name) {
-  const body = new DOMParser().parseFromString(String(html ?? ""), "text/html").body;
+  browserParser ??= new DOMParser();
+  const body = browserParser.parseFromString(String(html ?? ""), "text/html").body;
   const first = body.firstElementChild;
   const same = node => node?.textContent?.trim().toLowerCase() === String(name).trim().toLowerCase();
   if (first && /^H[1-6]$/.test(first.tagName) && same(first)) first.remove();
@@ -521,6 +528,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       entries => [...entries]
     );
     const cfg = CONFIG.SPYCRAFT;
+    const limit = gearCaliberLimit(this.actor?.system);
     const owned = new Set(this.actor?.items.filter(i => i.type === this.itemType).map(i => i.name.toLowerCase()) ?? []);
     const search = this.filters.search.toLowerCase();
     const dated = DATED.has(this.itemType),
@@ -631,7 +639,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
           }
           break;
         case "vehicle": {
-          const cls = VEHICLE_RULES.classes.find(c => c.code === s.vehicleClass);
+          const cls = VEHICLE_CLASS_BY_CODE.get(s.vehicleClass);
           group = s.vehicleClass;
           groupLabel = cls?.label ?? s.vehicleClass;
           extra = [
@@ -665,7 +673,6 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         !(this.filters.group === "kit" && group.startsWith("kit:"))
       )
         continue;
-      const limit = gearCaliberLimit(this.actor?.system);
       if (caliber === "available" && limit && !s.common && (era.caliber ?? Number(s.caliber)) > limit) continue;
       if (caliber === "common" && (this.itemType !== "gear" || s.common !== true)) continue;
       if (Number(caliber) && (s.common === true || (era.caliber ?? Number(s.caliber)) !== Number(caliber))) continue;
@@ -833,19 +840,19 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     // When the list changes size (rows growing as their details arrive), a click just after it is checked.
     const list = html.querySelector(".browser-list");
     if (list && globalThis.ResizeObserver) {
-      // Each box's first report is its being drawn, not a change under the pointer. The rows are watched as well as
-      // the list, whose own box stays the same height when it scrolls.
-      if (!this._sc2ListObserver) {
-        const seen = new WeakSet();
-        this._sc2ListObserver = new ResizeObserver(entries => {
-          let moved = false;
-          for (const entry of entries)
-            if (seen.has(entry.target)) moved = true;
-            else seen.add(entry.target);
-          if (moved) this._sc2ListMovedAt = Date.now();
-        });
-      }
+      // Each box's first report is its being drawn, not a change under the pointer.
+      this._sc2ListObserver?.disconnect();
+      const seen = new WeakSet();
+      this._sc2ListObserver = new ResizeObserver(entries => {
+        let moved = false;
+        for (const entry of entries)
+          if (seen.has(entry.target)) moved = true;
+          else seen.add(entry.target);
+        if (moved) this._sc2ListMovedAt = Date.now();
+      });
+
       this._sc2ListObserver.observe(list);
+      // Rows may reflow inside a fixed-height scrolling list.
       for (const row of list.querySelectorAll("[data-uuid]")) this._sc2ListObserver.observe(row);
     }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
@@ -878,13 +885,20 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       pointed = false;
     });
     // Another level begins on an owned class; new-class and other browsers begin with search.
-    if (
-      this.itemType === "class" &&
-      !this.filters.search.trim() &&
-      context.rows?.some(row => row.owned && row.selected)
-    )
-      focusEntry(html, this.selected);
-    else search.focus({ preventScroll: true });
+    const focusOwnedClass =
+      this.itemType === "class" && !this.filters.search.trim() && context.rows?.some(row => row.owned && row.selected);
+    if (focusOwnedClass || html.ownerDocument?.activeElement !== search) {
+      const applyInitialFocus = () => {
+        if (!html.isConnected) return;
+        if (focusOwnedClass) return focusEntry(html, this.selected);
+        const active = html.ownerDocument?.activeElement;
+        if (search.isConnected && (!active || active === html || !html.contains(active)))
+          search.focus({ preventScroll: true });
+      };
+      if (!this._openingInput?.text && typeof globalThis.requestAnimationFrame === "function")
+        globalThis.requestAnimationFrame(applyInitialFocus);
+      else applyInitialFocus();
+    }
     if (this._openingInput?.text) search.setSelectionRange?.(search.value.length, search.value.length);
     // A row can be dragged onto a sheet or the sidebar like a compendium entry.
     html.addEventListener("dragstart", ev => {

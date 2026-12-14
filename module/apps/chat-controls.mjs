@@ -94,10 +94,13 @@ const manualAdjustment = ({ actor, check }) =>
   check.checkKind === "skill" && manualAdjustmentSource(actor.system)?.skills.includes(check.skillKey);
 
 /** A teammate who could give a Generous die: another agent this user owns with the Pointman core class. */
-export const generousDonorExists = actor =>
-  [...(globalThis.game?.actors ?? [])].some(
-    a => a.type === "agent" && a.uuid !== actor.uuid && a.isOwner && a.system?.coreClassIds?.includes("pointman")
-  );
+export function generousDonorExists(actor) {
+  for (const a of globalThis.game?.actors ?? []) {
+    if (a.type === "agent" && a.uuid !== actor.uuid && a.isOwner && a.system?.coreClassIds?.includes("pointman"))
+      return true;
+  }
+  return false;
+}
 
 /** True during a surprise round or the first round of the active combat. */
 export const openingRound = () => {
@@ -112,9 +115,10 @@ export const openingRound = () => {
 export function quickBoost(actor, check) {
   const system = actor.system ?? {};
   if ((system.actionDice?.value ?? 0) < 1 || errorDecisionPending(check)) return null;
-  let shaken;
+  let funding, shaken;
   try {
-    shaken = shakenRules(actor.actionDiceFundingSystem ?? system);
+    funding = actor.actionDiceFundingSystem ?? system;
+    shaken = shakenRules(funding);
   } catch {
     return null;
   }
@@ -129,13 +133,17 @@ export function quickBoost(actor, check) {
   // planned with the same options the boost itself uses.
   let rolls = 1;
   try {
-    const plan = actionDieBoostPlan(actor.actionDiceFundingSystem ?? system, check, input);
+    const plan = actionDieBoostPlan(funding, check, input);
     if (!plan.blocked && Number.isSafeInteger(plan.rolls) && plan.rolls > 0) rolls = plan.rolls;
   } catch {
     /* the dialog route still works it out */
   }
   return { die: system.actionDice?.die ?? 4, rolls, input };
 }
+
+const cachedLimitedUses = ctx => (ctx._limitedUseStatus ??= ctx.actor.limitedUseStatus ?? []);
+const cachedQuickBoost = ctx =>
+  Object.hasOwn(ctx, "_quickBoost") ? ctx._quickBoost : (ctx._quickBoost = quickBoost(ctx.actor, ctx.check));
 
 const core = (id, order, chatControls) => rollPipeline.register({ id, order, chatControls });
 
@@ -197,7 +205,7 @@ core("cunningPlanControl", 9100, ctx => {
   } catch {
     return null;
   }
-  if (!actor.limitedUseStatus.some(s => s.id === "cunningPlan" && s.remaining > 0)) return null;
+  if (!cachedLimitedUses(ctx).some(s => s.id === "cunningPlan" && s.remaining > 0)) return null;
   return card("Cunning Plan", () => actor.useCunningPlan(message));
 });
 
@@ -389,28 +397,32 @@ const boostEnded = ({ check, user }) => hiddenMissSettled(check) && !(user ?? gl
 const attackDamageStarted = ({ actor, check, message }) =>
   check.checkKind === "attack" &&
   (!!check.damageApplicationStarted || !!check.coverDamageFrozen || (damageHitCount(actor, message) ?? 0) > 0);
-const spendsActionDice = ({ actor, check, user, message }) =>
-  actor?.type === "agent" &&
-  !boostEnded({ check, user }) &&
-  !attackDamageStarted({ actor, check, message }) &&
-  // A single attack's recorded hit gains nothing from a higher total: a player's die would be spent for nothing. A
-  // fire action (Burst, Autofire) still can: its margin over Defense adds hits until damage starts.
-  !(
-    check.checkKind === "attack" &&
-    check.attackResolution?.hit === true &&
-    !check.attackContext?.fireAction &&
-    !(user ?? globalThis.game?.user)?.isGM
-  ) &&
-  check.actionDiceAllowed !== false &&
-  // One action die per damage result (p.61): once it is spent, the card offers no more.
-  !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
-  !(check.checkKind === "damage" && UNBOOSTED_DAMAGE.has(check.damageProfile?.type));
+const spendsActionDice = ctx => {
+  if (Object.hasOwn(ctx, "_spendsActionDice")) return ctx._spendsActionDice;
+  const { actor, check, user, message } = ctx;
+  return (ctx._spendsActionDice =
+    actor?.type === "agent" &&
+    !boostEnded({ check, user }) &&
+    !attackDamageStarted({ actor, check, message }) &&
+    // A single attack's recorded hit gains nothing from a higher total: a player's die would be spent for nothing. A
+    // fire action (Burst, Autofire) still can: its margin over Defense adds hits until damage starts.
+    !(
+      check.checkKind === "attack" &&
+      check.attackResolution?.hit === true &&
+      !check.attackContext?.fireAction &&
+      !(user ?? globalThis.game?.user)?.isGM
+    ) &&
+    check.actionDiceAllowed !== false &&
+    // One action die per damage result (p.61): once it is spent, the card offers no more.
+    !(check.checkKind === "damage" && (check.boostSpent ?? 0) >= 1) &&
+    !(check.checkKind === "damage" && UNBOOSTED_DAMAGE.has(check.damageProfile?.type)));
+};
 
 core("quickBoostControl", 9135, ctx => {
-  const { message, check, actor } = ctx;
+  const { message, actor } = ctx;
   // A secret roll keeps to the dialog: a one-click button that came and went would hint at the hidden result.
   if (!open(ctx) || !spendsActionDice(ctx) || secretView(ctx)) return null;
-  const quick = quickBoost(actor, check);
+  const quick = cachedQuickBoost(ctx);
   if (!quick) return null;
   return card(loc`Spend 1 action die (+${quick.rolls ?? 1}d${quick.die})`, () =>
     actor.boostCheck(message, quick.input)
@@ -438,7 +450,7 @@ core("boostControl", 9140, ctx => {
       }
     ];
   // With a one-click spend beside it, the full dialog is that button's "more" half; alone, it is the spend button.
-  if (quickBoost(actor, ctx.check))
+  if (cachedQuickBoost(ctx))
     return [
       {
         label: "▾",
@@ -462,7 +474,9 @@ core("rerollControl", 9160, ctx => {
   const { message, check, actor } = ctx;
   if (!open(ctx) || check.checkMethod !== "roll") return null;
   const outcome = { failed: true, criticalFailure: !!check.criticalFailure };
-  if (!actor.limitedUseStatus?.some(spec => spec.remaining && rerollEligibility(spec, check, outcome))) return null;
+  const baseUses = actor.system?.limitedUses;
+  if (Array.isArray(baseUses) && !baseUses.some(spec => rerollEligibility(spec, check, outcome))) return null;
+  if (!cachedLimitedUses(ctx).some(spec => spec.remaining && rerollEligibility(spec, check, outcome))) return null;
   return card("Reroll with ability", () => actor.rerollCheck(message));
 });
 

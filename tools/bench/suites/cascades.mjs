@@ -439,7 +439,7 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     ),
     cascadeCase(
       "cascades/setting-gc-action-dice",
-      b({ sheetRender: [2, 4], chatUpdateMessage: [200, 200], gcConsoleRender: [1, 2] }),
+      b({ sheetRender: [2, 4], chatUpdateMessage: [100, 150], gcConsoleRender: [1, 2] }),
       async () => {
         await globalThis.game.settings.set("spycraft2", "gcActionDice", { value: 5, max: 8, epoch: "initial" });
       }
@@ -465,10 +465,10 @@ export async function getCascadeCases({ fixtures, targetRoot, shim }) {
     cascadeCase(
       "cascades/setting-gc-state-reset",
       b({
-        computeAgent: [55, 85],
-        actorReset: [60, 72],
-        prepareData: [60, 72],
-        sheetRender: [6, 12],
+        computeAgent: [35, 75],
+        actorReset: [40, 72],
+        prepareData: [40, 72],
+        sheetRender: [4, 12],
         gcConsoleRender: [3, 6]
       }),
       async () => {

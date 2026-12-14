@@ -7,24 +7,11 @@ import {
 } from "../rules/attribute-damage.mjs";
 import { queueResources } from "../services/transactions.mjs";
 import { loc } from "../i18n.mjs";
+import { sameValues as same } from "../rules/equal.mjs";
+import { worldActors as actors } from "../services/message-lookup.mjs";
 import { formDialog, optionsMarkup, raw } from "./dialog-kit.mjs";
-const actors = () =>
-  Array.isArray(game.actors?.contents)
-    ? game.actors.contents
-    : typeof game.actors?.values === "function"
-      ? [...game.actors.values()]
-      : Array.isArray(game.actors)
-        ? game.actors
-        : [];
 const state = a => ({ ...a.system, usagePeriods: a.usagePeriods ?? a.system.usagePeriods });
-const stable = v =>
-    JSON.stringify(v, (_k, x) =>
-      x && typeof x === "object" && !Array.isArray(x)
-        ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-        : x
-    ),
-  same = (a, b) => stable(a) === stable(b),
-  now = () => game.time?.worldTime ?? 0;
+const now = () => game.time?.worldTime ?? 0;
 function requireGC(...participants) {
   if (!game.user?.isGM || participants.some(a => !a || a.type !== "agent" || !a.isOwner))
     throw new Refusal(loc`Only the owning GC can settle these agent attribute effects.`);

@@ -5,8 +5,7 @@
  * otherwise the same workflow.
  */
 import { queueRuleState } from "./rule-resource-scope.mjs";
-
-const values = c => (typeof c?.values === "function" ? [...c.values()] : Array.isArray(c) ? c : []);
+import { collectionValues as values, settleLeasedAttempt } from "../services/message-lookup.mjs";
 
 /**
  * @param {object} spec
@@ -62,24 +61,18 @@ export function reservedDamageUse({ field, flag, rows: readRows, validateSource,
               : rows.filter(r => r.reservationId !== proof.reservationId)
           });
         });
-    try {
-      const result = await perform(lease),
-        receipt =
-          result?.flags?.spycraft2?.[flag]?.reservationId === proof.reservationId && result.uuid ? result : posted();
-      await settle(receipt);
-      return receipt ?? result;
-    } catch (error) {
-      const receipt = posted();
-      try {
-        await settle(receipt);
-      } catch (cleanup) {
-        throw new AggregateError([error, cleanup], messages().review, { cause: cleanup });
+    return settleLeasedAttempt({
+      perform,
+      lease,
+      receiptOf: result =>
+        result?.flags?.spycraft2?.[flag]?.reservationId === proof.reservationId && result.uuid ? result : null,
+      posted,
+      settle,
+      reviewMessage: messages().review,
+      onFinally: () => {
+        leases.delete(lease);
+        active.delete(actor.uuid + ":" + proof.reservationId);
       }
-      if (receipt) return receipt;
-      throw error;
-    } finally {
-      leases.delete(lease);
-      active.delete(actor.uuid + ":" + proof.reservationId);
-    }
+    });
   };
 }

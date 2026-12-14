@@ -14,13 +14,8 @@ const sweepFor = uuid => globalThis.fromUuidSync?.(uuid)?.system?.activeFeatName
 import { endCombatStance } from "./combat-stance.mjs";
 import { attackCharacterTargetChoices } from "./character-target.mjs";
 import { loc } from "../i18n.mjs";
+import { stable } from "../rules/equal.mjs";
 import { withUndo } from "./undo.mjs";
-const stable = v =>
-  JSON.stringify(v, (_k, x) =>
-    x && typeof x === "object" && !Array.isArray(x)
-      ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)))
-      : x
-  );
 const evidence = (a, d) => [a, d].map(m => JSON.parse(rollEvidence(m.flags.spycraft2)));
 const visible = m => m && m.visible !== false && m.isContentVisible !== false && (!m.blind || game.user.isGM);
 function participants(actor, a, d) {
