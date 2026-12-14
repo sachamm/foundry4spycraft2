@@ -990,11 +990,38 @@
   box-shadow: none;
 }
 
-.spycraft2.sheet.agent .gear-section > summary[data-expand-actions] > h3 {
-  display: inline-flex;
+/* A section's actions sit beside its summary, never inside it (style guide 6.9). The frame lays them over the
+   right end of the banner, and the summary reserves their measured size (disclosure-memory.mjs). */
+.spycraft2.sheet.agent .gear-section-frame {
+  /* flow-root keeps the summary's top margin inside the frame, so the actions line up with it. */
+  display: flow-root;
+  position: relative;
+}
+.spycraft2.sheet.agent .gear-section-frame > .gear-banner-actions {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: var(--sc2-space-3);
+  inset-inline-end: 0;
+  display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
-  vertical-align: middle;
   gap: var(--sc2-space-1) var(--sc2-space-2);
-  width: calc(100% - var(--sc2-space-4));
+  max-width: calc(100% - 8rem);
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: var(--sc2-space-1) var(--sc2-space-2);
+}
+.spycraft2.sheet.agent .gear-section-frame > .gear-banner-actions > button {
+  white-space: nowrap;
+}
+.spycraft2.sheet.agent .gear-section-frame > .gear-section > summary {
+  /* A plain-text title set like a section bar's heading; the heading itself is visually hidden beside it. */
+  font: 600 14px/1.4 var(--font-primary, sans-serif);
+  letter-spacing: 0.02em;
+  /* Centre the title on the actions, however many lines they wrap to. */
+  box-sizing: border-box;
+  min-height: max(44px, var(--sc2-banner-actions-height, 44px));
+  padding-block: max(var(--sc2-space-1), calc((max(44px, var(--sc2-banner-actions-height, 44px)) - 1lh) / 2));
+  padding-inline-end: calc(var(--sc2-banner-actions-width, 0px) + var(--sc2-space-2));
 }
