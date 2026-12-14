@@ -18,21 +18,28 @@ import { migrateRollReceipts, clearOldRollLocks } from "../module/migrations/ind
 import { payMultipartActionDiceLocked, reviewMultipartActionDice } from "../module/apps/action-die-payments.mjs";
 import { setPendingActionDieReview, getActionDieSettlementReview } from "../module/rules/action-die-payments.mjs";
 
+globalThis.ui = { notifications: { warn() {}, info() {} } };
 globalThis.game = { user: { isGM: true, id: "gc" } };
 function fixture(value = 1) {
   const actor = {
     uuid: "Actor.roller",
     isOwner: true,
-    system: { _source: {}, actionDice: { value, die: 6 }, actionDiceSettlementReview: { needsReview: true } },
+    system: {
+      vitality: { value: 5 },
+      wounds: { value: 4 },
+      _source: {},
+      actionDice: { value, die: 6 },
+      actionDiceSettlementReview: { needsReview: true }
+    },
     flags: { spycraft2: { actionDiePayments: {} } },
     writes: 0,
     async update(patch) {
       this.writes++;
-      for (const [path, data] of Object.entries(patch)) {
-        if (path === "system.actionDice.value") value = data;
-        else if (path === "flags.spycraft2.rollDicePaid") this.flags.spycraft2.rollDicePaid = data;
-        else if (path === "system.bonusActionDice.grant.remaining") this.system.bonusActionDice.grant.remaining = data;
-        else this.flags.spycraft2.actionDiePayments[path.split(".").at(-1)] = data;
+      value = patch["system.actionDice.value"] ?? value;
+      for (const [key, data] of Object.entries(patch)) {
+        const path = key.split("."),
+          field = path.pop();
+        path.reduce((obj, k) => obj[k], this)[field] = data;
       }
       this.system.actionDice.value = rollBalance(this, value);
     }
@@ -71,7 +78,7 @@ function fixture(value = 1) {
   };
   return { actor, message, entry };
 }
-test("concurrent keys survive a stale cache and the GC can void just one spend from the card", async () => {
+test("concurrent keys and selective GC undo", async () => {
   const { actor, message, entry } = fixture();
   const left = rollPatch(actor, entry("left", 3)),
     right = rollPatch(actor, entry("right", 5));
@@ -109,7 +116,7 @@ test("concurrent keys survive a stale cache and the GC can void just one spend f
   assert.equal(actor.system.actionDice.value, 1);
   assert.equal(message.flags.spycraft2.effectiveTotal, 10);
 });
-test("an interrupted settlement and empty balance allow another ordinary spend in one actor update", async () => {
+test("one write despite pending settlement and zero dice", async () => {
   const { actor, entry } = fixture(0);
   const row = entry("spend", 4);
   await applyRollSpend(actor, row, async payment => assert.equal(payment.id, "spend"));
@@ -124,7 +131,7 @@ test("an interrupted settlement and empty balance allow another ordinary spend i
   await assert.rejects(applyRollSpend(actor, row, async () => {}));
   assert.equal(actor.writes, 1);
 });
-test("migration keeps a reserved debit reviewable and removes only an orphaned resource item", async () => {
+test("migrate reservations and orphaned locks", async () => {
   const { actor } = fixture(2);
   const receipt = {
     id: "old",
@@ -208,7 +215,7 @@ test("an acknowledged void survives a rejected response from either document", a
   }
 });
 
-test("the GC can keep a reviewed boost or cancel it without replaying the cost", async () => {
+test("reviewed boosts replay once or cancel", async () => {
   const { actor, message, entry } = fixture(0);
   const row = entry("review", 5);
   await actor.update(rollPatch(actor, row));
@@ -247,7 +254,7 @@ test("two different cards cannot spend the same last grant die", async () => {
   assert.equal(grant.remaining, 0);
   assert.equal(actor.writes, 1);
 });
-test("credits repay overdraft without passing negative values to the schema", async () => {
+test("schema-safe credits repay debt", async () => {
   const { actor, entry } = fixture(0);
   for (const id of ["a", "b", "c"]) await actor.update(rollPatch(actor, entry(id, 3)));
   assert.equal(actor.system.actionDice.value, -3);
@@ -309,7 +316,7 @@ test("reciprocal critical activations take both scopes in the same order", { tim
   );
 });
 
-test("an unrestricted grant consumed by a non-roll payment cannot also fund a card", async () => {
+test("grant cannot be spent twice", async () => {
   const { actor, entry } = fixture();
   const grant = { id: "grant", remaining: 1, granted: 1, die: 6, unrestricted: true };
   actor.system.bonusActionDice = { grant };
@@ -333,13 +340,7 @@ test("an interrupted damage receipt prevents a second ordinary or Generous die",
   message.flags.spycraft2.checkKind = "damage";
   await actor.update(rollPatch(actor, entry("damage", 4)));
   assert.equal(message.flags.spycraft2.boostSpent, undefined);
-  const prior = globalThis.ui;
-  globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };
-  try {
-    await withLimitedBoost(actor, message, () => assert.fail("duplicate damage boost"));
-  } finally {
-    globalThis.ui = prior;
-  }
+  await withLimitedBoost(actor, message, () => assert.fail("duplicate damage boost"));
   assert.equal(actor.writes, 1);
 });
 
@@ -357,9 +358,8 @@ test("concurrent base changes survive the first ledger debit in either order and
     }
 });
 
-test("reviewing an interrupted void preserves the GC balance after changing the receipt state", async () => {
+test("GC balance after interrupted void", async () => {
   const { actor, entry } = fixture(2);
-  Object.assign(actor.system, { vitality: { value: 5 }, wounds: { value: 4 } });
   const review = {
     id: "paid",
     needsReview: true,
@@ -389,9 +389,8 @@ test("a roll arriving during the lock check and a Defense debit both count", asy
   await defense;
   assert.equal(actor.system.actionDice.value, 1);
 });
-test("a disconnected critical payer remains reachable from the card until acknowledged or reviewed", async () => {
+test("recover a disconnected critical payer", async () => {
   const { actor, message } = fixture(2);
-  Object.assign(actor.system, { vitality: { value: 5 }, wounds: { value: 4 } });
   const check = message.flags.spycraft2;
   check.actorUuid = "Actor.other";
   check.rollPayers = { paid: actor.uuid };
@@ -469,7 +468,7 @@ test("interrupted session starts prevent new roll debits until GC review", async
   }
 });
 
-test("retained reviewed donations consume Generous even without the card acknowledgement", async () => {
+test("retained Generous counts once", async () => {
   const { actor, message, entry } = fixture();
   const row = {
     ...entry("gift", 4),
@@ -480,11 +479,19 @@ test("retained reviewed donations consume Generous even without the card acknowl
   };
   await actor.update(rollPatch(actor, row));
   assert.equal(projectBoosts(message.flags.spycraft2, [row]).effectiveTotal, 14);
-  const prior = globalThis.ui;
-  globalThis.ui = { notifications: { warn() {}, info() {} } };
-  try {
-    await withLimitedBoost(actor, message, () => assert.fail("second gift"), { generous: true });
-  } finally {
-    globalThis.ui = prior;
-  }
+  await withLimitedBoost(actor, message, () => assert.fail("second gift"), { generous: true });
+});
+
+test("split receipt preserves compulsory boost after disconnect", async () => {
+  const { actor, message, entry } = fixture(),
+    row = entry("split", 3),
+    pool = { remaining: 1, granted: 1, die: 6 };
+  actor.system.bonusActionDice = { g: pool };
+  message.flags.spycraft2.requiredBonusPoolId = row.plan.bonusPoolId = "g";
+  row.count = 2;
+  row.payments.push({ bonusPoolId: "g", count: 1, poolFingerprint: actionDicePoolFingerprint(pool) });
+  await applyRollSpend(actor, row, p => assert.equal(p.count, 2));
+  await reconcileRoll(message);
+  assert.equal(message.flags.spycraft2.requiredBonusSpent, true);
+  assert.equal(message.flags.spycraft2.bonusBoosts.length, 1);
 });

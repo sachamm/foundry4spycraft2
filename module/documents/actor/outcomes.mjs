@@ -39,7 +39,12 @@ import {
   cunningPlanCheck,
   withoutFlanking
 } from "../../rules/class-checks.mjs";
-import { queueResources, queueCardResources } from "../../services/transactions.mjs";
+import {
+  queueResources,
+  queueCardResources,
+  nativeResourceTransactionsEnabled,
+  refreshResourceActor
+} from "../../services/transactions.mjs";
 import { rememberDamageBoost, assertDamageNotStarted } from "./damage-hits.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
 import { undoHook } from "../undo-hook.mjs";
@@ -428,6 +433,7 @@ export const ActorOutcomes = Base =>
         bonusPoolId = id;
       }
       const work = async () => {
+        if (nativeResourceTransactionsEnabled()) await refreshResourceActor(donor);
         await reconcileRoll(message);
         if (rollEvidence(message.flags.spycraft2) !== expected)
           return refuseStep(loc`This result changed while Generous was being prepared. Review the current result.`);

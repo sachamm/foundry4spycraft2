@@ -1016,26 +1016,29 @@ test("a server id collision reads as a plain retry message", async () => {
   assert.equal(plainErrorMessage("Roll the save first."), "Roll the save first.");
 });
 
-test("separate damage card scopes refresh another client's spend and leave other hits independent", async () => {
-  reset();
-  const a = new NativeActor("damage");
-  game.spycraft2 = { resourceLocks: { native: true } };
-  const first = "aaaa111122223333",
-    second = "aaaa111122224444";
-  class Message {
-    constructor(id, spent = 0) {
+function cardFixture(actor, checkKind, refresh, defaultId) {
+  return class Card {
+    constructor(id = defaultId, fields = {}) {
       this.id = id;
       this.documentName = "ChatMessage";
-      this.flags = { spycraft2: { actorUuid: a.uuid, checkKind: "damage", boostSpent: spent } };
+      this.flags = { spycraft2: { actorUuid: actor.uuid, checkKind, ...fields } };
     }
-    static database = { get: async (Type, { query }) => [new Message(query._id, query._id === first ? 1 : 0)] };
+    static database = { get: async (_, { query }) => [new Card(query._id, refresh(query._id))] };
     toObject() {
       return { flags: copy(this.flags) };
     }
     updateSource(data) {
       this.flags = copy(data.flags);
     }
-  }
+  };
+}
+test("separate damage card scopes refresh another client's spend and leave other hits independent", async () => {
+  reset();
+  const a = new NativeActor("damage");
+  game.spycraft2 = { resourceLocks: { native: true } };
+  const first = "aaaa111122223333",
+    second = "aaaa111122224444";
+  const Message = cardFixture(a, "damage", id => ({ boostSpent: Number(id === first) }));
   const m = new Message(first),
     other = new Message(second);
   await withLimitedBoost(a, m, async () => {
@@ -1056,26 +1059,7 @@ test("competing Generous requests refresh the same skill card before another don
   const a = new NativeActor("recipient"),
     id = "abcde12345678900";
   let paid = 0;
-  class Message {
-    constructor() {
-      this.id = id;
-      this.documentName = "ChatMessage";
-      this.flags = { spycraft2: { actorUuid: a.uuid, checkKind: "skill" } };
-    }
-    static database = {
-      get: async () => {
-        const fresh = new Message();
-        if (paid) fresh.flags.spycraft2.generousBoost = { donorUuid: "Actor.first" };
-        return [fresh];
-      }
-    };
-    toObject() {
-      return { flags: copy(this.flags) };
-    }
-    updateSource(data) {
-      this.flags = copy(data.flags);
-    }
-  }
+  const Message = cardFixture(a, "skill", () => (paid ? { generousBoost: { donorUuid: "Actor.first" } } : {}), id);
   const donate = () =>
     withLimitedBoost(
       a,
@@ -1095,13 +1079,7 @@ test("competing Generous requests refresh the same skill card before another don
       await new Promise(r => setTimeout(r, 15));
       order.push("boost");
     }),
-    queueCardResources(
-      [a],
-      async () => {
-        order.push("reservation");
-      },
-      { messages: [new Message()] }
-    )
+    queueCardResources([a], () => order.push("reservation"), { messages: [new Message()] })
   ]);
   assert.deepEqual(order, ["boost", "reservation"]);
   assert.equal(records.get(a.uuid).items.length, 0);

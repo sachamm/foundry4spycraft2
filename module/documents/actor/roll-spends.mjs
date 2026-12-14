@@ -1,4 +1,4 @@
-import { activeRollPayments, needsRollReview } from "../../rules/action-die-payments.mjs";
+import { activeRollPayments, needsRollReview, pendingReviews } from "../../rules/action-die-payments.mjs";
 import { requireSettledPeriod, withRollCard, writeGrantBalance } from "../../services/transactions.mjs";
 import { rememberDamageBoost } from "./damage-hits.mjs";
 import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
@@ -29,6 +29,14 @@ async function writeSpend(actor, row, voiding, grantHeld = false, restoring = fa
     const existing = rollEntries(actor).find(r => r.id === row.id);
     if (voiding && existing?.state === "void") return true;
     if (!voiding && existing?.state === "spent") throw new Refusal(loc`You already spent these dice.`);
+    if (!voiding && !restoring)
+      for (const review of pendingReviews(actor))
+        if (
+          (review.payments ?? [review.payment]).some(
+            p => p?.bonusPoolId && row.payments.some(r => r.bonusPoolId === p.bonusPoolId)
+          )
+        )
+          throw new Refusal(loc`Review this bonus-die grant before spending it.`);
     const patch = rollPatch(actor, row, voiding);
     // Plain document adapters without Foundry data preparation maintain their own effective value.
     const ordinary = row.payments.find(p => !p.bonusPoolId);
@@ -54,9 +62,8 @@ export async function applyRollSpend(actor, row, perform, { grantHeld = false } 
     await writeSpend(actor, row, false, grantHeld);
     written = true;
     return await perform({
-      ...row,
       ...row.payments[0],
-      id: row.id,
+      ...row,
       cost: row.count,
       surcharge: row.details.surcharge ?? 0
     });
@@ -148,15 +155,6 @@ export async function voidCardSpend(message, actorUuid, id) {
         next.threatConfirmed = false;
         if (check.generousBoost?.paymentReceiptId === id) next.generousBoost = null;
         if (check.lastBoostPayment?.id === id && next.lastBoostPayment?.id === id) next.lastBoostPayment = null;
-        if (selected.entry.purpose === "Check boost" && selected.entry.plan.bonusPoolId) {
-          const list = [...(check.bonusBoosts ?? [])];
-          const index = list.findIndex(
-            p => p.poolId === selected.entry.plan.bonusPoolId && p.count === selected.entry.plan.count
-          );
-          if (index >= 0) list.splice(index, 1);
-          next.bonusBoosts = list;
-          if (check.requiredBonusPoolId === selected.entry.plan.bonusPoolId) next.requiredBonusSpent = false;
-        }
       } else {
         next.criticalActivation = null;
         next[check.criticalActivation.kind === "success" ? "criticalSuccess" : "criticalFailure"] = false;
@@ -191,7 +189,7 @@ export async function voidCardSpend(message, actorUuid, id) {
         }
         for (const [actor, original] of completed.reverse()) {
           try {
-            await writeSpend(actor, original, false, false, true);
+            await writeSpend(actor, { ...original, voidedBy: null }, false, false, true);
           } catch (rollback) {
             failures.push(rollback);
           }
@@ -228,7 +226,9 @@ export function reconcileRoll(message) {
     check.superseded ||
     (next.boostSpent === check.boostSpent &&
       next.effectiveTotal === check.effectiveTotal &&
-      next.boostTotal === check.boostTotal)
+      next.boostTotal === check.boostTotal &&
+      next.requiredBonusSpent === check.requiredBonusSpent &&
+      JSON.stringify(next.bonusBoosts) === JSON.stringify(check.bonusBoosts))
   )
     return null;
   return updateRollCard(message, check, next);

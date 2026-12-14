@@ -84,6 +84,8 @@ export function rollRecord(
       die
     };
     record.base = check.rollSpendBase ?? {
+      bonusBoosts: check.bonusBoosts ?? [],
+      requiredBonusSpent: !!check.requiredBonusSpent,
       boostTotal: check.boostTotal ?? 0,
       boostSpent: check.boostSpent ?? 0,
       wellRoundedBoosts: check.wellRoundedBoosts ?? 0,
@@ -102,12 +104,11 @@ export function rollPatch(actor, row, voiding = false) {
     const pool = actor.system.bonusActionDice?.[p.bonusPoolId];
     if (p.bonusPoolId && (!paymentIdValid(p.bonusPoolId) || actionDicePoolFingerprint(pool) !== p.poolFingerprint))
       throw new Refusal(loc`The bonus grant changed. Review its current balance.`);
-    const balance = p.bonusPoolId ? pool.remaining : actor.system.actionDice.value;
-    const delta = voiding ? -p.count : p.count;
-    const after = balance - delta;
     if (p.bonusPoolId) {
+      const after = pool.remaining + (voiding ? 1 : -1) * p.count;
       if (after > pool.granted) throw new Refusal(loc`The bonus grant changed. Review its current balance.`);
       if (after < 0) throw new Refusal(loc`Not enough dice remain in a selected payment source.`);
+      if (!voiding) p.afterBalance = after;
       patch["system.bonusActionDice." + p.bonusPoolId + ".remaining"] = after;
     }
   }
@@ -159,16 +160,22 @@ export function projectBoosts(check, rows) {
   const applied = boosts.filter(r => r.state === "spent" || (r.state === "reviewed" && r.benefitRemains === true));
   for (const row of applied) {
     next = { ...next, ...actionDieBoostResult(next, row.plan, row.faces), lastBoostDice: row.faces };
-    if (row.purpose === "Check boost")
-      next.lastBoostPayment = {
-        id: row.id,
-        bonusPoolId: row.plan.bonusPoolId,
-        die: row.plan.die,
-        count: row.plan.count,
-        surcharge: row.details.surcharge ?? 0,
-        totalCost: row.count,
-        allocations: row.allocations
-      };
+    if (row.purpose !== "Check boost") continue;
+    const { bonusPoolId: poolId, die, count } = row.plan;
+    if (poolId) {
+      const payment = row.payments.find(p => p.bonusPoolId === poolId);
+      next.bonusBoosts = [...(next.bonusBoosts ?? []), { poolId, die, count, label: payment?.label }];
+      if (check.requiredBonusPoolId === poolId) next.requiredBonusSpent = payment?.afterBalance === 0;
+    }
+    next.lastBoostPayment = {
+      id: row.id,
+      bonusPoolId: row.plan.bonusPoolId,
+      die: row.plan.die,
+      count: row.plan.count,
+      surcharge: row.details.surcharge ?? 0,
+      totalCost: row.count,
+      allocations: row.allocations
+    };
   }
   if (!applied.length) {
     const result = actionDieBoostResult(next, { rolls: 0, count: 0, bonusEach: 0 }, []);
@@ -204,7 +211,8 @@ export function encodeRollBalance(actor, changes) {
   const path = "system.actionDice.value",
     paid = "flags.spycraft2.rollDicePaid";
   if (changes[paid] !== undefined || changes.flags?.spycraft2?.rollDicePaid !== undefined) return changes;
-  const value = changes[path] ?? changes.system?.actionDice?.value;
+  const raw = changes[path] ?? changes.system?.actionDice?.value,
+    value = typeof raw === "string" && raw.trim() ? Number(raw) : raw;
   if (!Number.isSafeInteger(value)) return changes;
   const next = { ...changes, [paid]: chargedDice(actor, changes) + Math.min(0, value) };
   if (changes[path] !== undefined) next[path] = Math.max(0, value);

@@ -1,3 +1,4 @@
+import { projectedCard } from "../../rules/roll-ledger.mjs";
 import { queueResources, queueCardResources } from "../../services/transactions.mjs";
 import {
   attackDamageBasis,
@@ -223,10 +224,15 @@ export async function markDamageApplicationStart(message, value) {
   }
   const actor = await fromUuid(flags(message)?.actorUuid);
   if (!actor?.isOwner) throw new Refusal(loc`The damage roll's owner or GC must record its application.`);
-  return queueResources(
+  return queueCardResources(
     [actor],
     async () => {
-      await message.update({ "flags.spycraft2.damageApplicationStarted": value });
+      const current = projectedCard(message);
+      await message.update(
+        current === flags(message)
+          ? { "flags.spycraft2.damageApplicationStarted": value }
+          : { "flags.spycraft2": { ...current, damageApplicationStarted: value } }
+      );
       await saveDamageBoost(actor, message, flags(message));
       return true;
     },

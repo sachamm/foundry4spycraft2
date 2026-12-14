@@ -255,4 +255,11 @@ rollPipeline.register({
   record: ["preRollFunding", "rerollFunding", "rerollReceiptId"]
 });
 
-export const rollFunding = system => ({ ...system, rollSpend: true, actionDiceSettlementReview: null });
+export function rollFunding(system) {
+  const review = system.actionDiceSettlementReview;
+  const bonusActionDice = { ...system.bonusActionDice };
+  if (review?.needsReview)
+    for (const row of review.payments ?? [review.payment])
+      if (row?.bonusPoolId) delete bonusActionDice[row.bonusPoolId];
+  return { ...system, rollSpend: true, bonusActionDice, actionDiceSettlementReview: null };
+}

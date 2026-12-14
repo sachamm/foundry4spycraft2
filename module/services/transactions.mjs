@@ -717,7 +717,7 @@ export function withLimitedBoost(actor, message, work, { generous = false } = {}
   const attempt = () => {
     const current = message.flags.spycraft2;
     if (
-      generous &&
+      (generous || damage) &&
       cardEntries(message).some(
         ({ entry }) => entry.awaitingCard === "generousBoost" && missingRollBenefit(entry, current)
       )
