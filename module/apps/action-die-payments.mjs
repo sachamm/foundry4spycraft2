@@ -351,8 +351,6 @@ export async function reviewMultipartActionDice(actor, options = {}) {
       if (!Number.isSafeInteger(value) || value < 0 || (row.bonusPoolId && value > current.granted))
         throw new Refusal(loc`Choose valid whole-die balances within the original grants.`);
       patch[row.paymentPath] = value;
-      if (!row.bonusPoolId && actor.flags?.spycraft2?.rollDicePaid !== undefined)
-        patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor);
       if (review.grantReview && row.bonusPoolId)
         patch["system.bonusActionDice." + row.bonusPoolId + ".needsReview"] = false;
       settled.push(value);
@@ -402,6 +400,12 @@ export async function reviewMultipartActionDice(actor, options = {}) {
           benefitRemains: input.benefitRemains,
           resolution: completed.resolution
         };
+    // A void that committed before its request failed can become a reviewed debit here.
+    if (
+      patch["system.actionDice.value"] !== undefined &&
+      (actor.system._source || actor.flags?.spycraft2?.rollDicePaid !== undefined)
+    )
+      patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor, patch);
     patch["flags.spycraft2.actionDiceSettlementReview"] = completed;
     try {
       await actor.update(patch);

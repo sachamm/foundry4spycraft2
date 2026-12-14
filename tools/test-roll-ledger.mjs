@@ -14,7 +14,8 @@ import {
 } from "../module/rules/roll-ledger.mjs";
 import { applyRollSpend, reconcileRoll, voidCardSpend } from "../module/documents/actor/roll-spends.mjs";
 import { migrateRollReceipts, clearOldRollLocks } from "../module/migrations/index.mjs";
-import { getActionDieSettlementReview } from "../module/rules/action-die-payments.mjs";
+import { reviewMultipartActionDice } from "../module/apps/action-die-payments.mjs";
+import { setPendingActionDieReview, getActionDieSettlementReview } from "../module/rules/action-die-payments.mjs";
 
 globalThis.game = { user: { isGM: true, id: "gc" } };
 function fixture(value = 1) {
@@ -345,4 +346,26 @@ test("concurrent base changes survive the first ledger debit in either order and
       await actor.update(encodeRollBalance(actor, { "system.actionDice.value": value }));
       assert.equal(rollBalance({ ...actor, uuid: "Actor.copy" }, value), value);
     }
+});
+
+test("reviewing an interrupted void preserves the GC balance after changing the receipt state", async () => {
+  const { actor, entry } = fixture(2);
+  Object.assign(actor.system, { vitality: { value: 5 }, wounds: { value: 4 } });
+  const review = {
+    id: "paid",
+    needsReview: true,
+    markerIds: ["paid"],
+    payments: [{ count: 1, bonusPoolId: "", paymentPath: "system.actionDice.value" }]
+  };
+  actor.flags.spycraft2.actionDiePayments.paid = { ...entry("paid", 3), state: "void", review };
+  await reviewMultipartActionDice(actor, { balance: 2, healthReviewed: true, resolution: "Refund confirmed" });
+  assert.equal(actor.flags.spycraft2.actionDiePayments.paid.state, "reviewed");
+  assert.equal(actor.system.actionDice.value, 2);
+});
+test("local pending review stays dismissed after a remote GC completes another review", () => {
+  const { actor } = fixture();
+  setPendingActionDieReview(actor, { id: "paid", needsReview: true });
+  actor.flags.spycraft2.actionDiePayments.paid = { state: "reviewed" };
+  actor.flags.spycraft2.actionDiceSettlementReview = { id: "other", needsReview: false };
+  assert.equal(getActionDieSettlementReview(actor).needsReview, false);
 });

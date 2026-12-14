@@ -41,7 +41,12 @@ export function* pendingReviews(actor) {
   const stored = actor.flags?.spycraft2?.actionDiceSettlementReview,
     pending = local.get(actor);
   if (stored?.needsReview) yield stored;
-  if (pending?.needsReview && !(stored?.id === pending.id && stored.needsReview === false)) yield pending;
+  if (
+    pending?.needsReview &&
+    actor.flags?.spycraft2?.actionDiePayments?.[pending.id]?.state !== "reviewed" &&
+    !(stored?.id === pending.id && stored.needsReview === false)
+  )
+    yield pending;
   const token = paymentLockToken(actor);
   for (const record of Object.values(actor.flags?.spycraft2?.actionDiePayments ?? {})) {
     if (record?.review?.needsReview && record.state !== "reviewed") yield record.review;

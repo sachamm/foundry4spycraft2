@@ -12,8 +12,9 @@ export const rollEntries = actor =>
   Object.values(payments(actor)).filter(
     row => row?.ledger === 1 && row.actorUuid === actor.uuid && paymentIdValid(row.id)
   );
-export const chargedDice = actor =>
+export const chargedDice = (actor, patch) =>
   Object.values(payments(actor))
+    .map(row => patch?.["flags.spycraft2.actionDiePayments." + row?.id] ?? row)
     .filter(r => r?.ledger === 1 && paymentIdValid(r.id))
     .reduce((n, row) => n + (!row.legacyReserved && ["spent", "reviewed"].includes(row.state) ? ordinary(row) : 0), 0);
 
