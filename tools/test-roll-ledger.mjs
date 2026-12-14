@@ -1,3 +1,4 @@
+import { queueCriticalActivation } from "../module/services/rule-resource-scope.mjs";
 import { actionDicePoolFingerprint } from "../module/rules/bonus-pools.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -275,4 +276,24 @@ test("undo dependent boosts before returning the check surcharge", async () => {
   await voidCardSpend(message, actor.uuid, "second");
   await voidCardSpend(message, actor.uuid, "first");
   assert.equal(actor.system.actionDice.value, 4);
+});
+
+test("reciprocal critical activations take both scopes in the same order", { timeout: 1500 }, async () => {
+  const a = { uuid: "Actor.a", isOwner: true },
+    b = { uuid: "Actor.b", isOwner: true };
+  let active = 0;
+  async function work() {
+    assert.equal(++active, 1);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    active--;
+    return true;
+  }
+  assert.deepEqual(
+    await Promise.all([
+      queueCriticalActivation(a, b, {}, work),
+      queueCriticalActivation(b, a, {}, work),
+      queueCriticalActivation(a, a, {}, work)
+    ]),
+    [true, true, true]
+  );
 });

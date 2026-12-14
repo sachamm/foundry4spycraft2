@@ -1,15 +1,11 @@
-import { queueRuleState } from "../services/rule-resource-scope.mjs";
 import { jinxUseSpec, jinxUseProof } from "../rules/jinx.mjs";
 import { resourceUsePlan } from "../rules/limited-uses.mjs";
 import { getActionDieSettlementReview, setPendingActionDieReview } from "../rules/action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 const state = a => ({ ...a.system, usagePeriods: a.usagePeriods });
-// Refresh and protect the limited-use counter across clients, including its refund on failure.
-export function withJinxReservation(payer, ...args) {
-  return queueRuleState(payer, () => reserveJinx(payer, ...args));
-}
-async function reserveJinx(payer, plan, message, perform, { validateCost = () => {} } = {}) {
+// The critical transaction holds both participant scopes through any refund.
+export async function withJinxReservation(payer, plan, message, perform, { validateCost = () => {} } = {}) {
   const prior = getActionDieSettlementReview(payer).id;
   const spec = jinxUseSpec(state(payer)),
     use = spec && resourceUsePlan(spec, payer.system.resourceUses, payer.usagePeriods, 0);

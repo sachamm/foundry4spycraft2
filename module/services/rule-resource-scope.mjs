@@ -29,3 +29,15 @@ export function queueRuleState(actor, work, { messages = [] } = {}) {
   );
   return pending;
 }
+
+// Acquire in the same order even when two opponents pay for one another's errors.
+// Read the source card only after both participants are current.
+export function queueCriticalActivation(actor, payer, message, work) {
+  const participants =
+    !payer || actor.uuid === payer.uuid ? [actor] : actor.uuid < payer.uuid ? [actor, payer] : [payer, actor];
+  const enter = i =>
+    queueRuleState(participants[i], i + 1 === participants.length ? work : () => enter(i + 1), {
+      messages: i + 1 === participants.length ? [message] : []
+    });
+  return enter(0);
+}

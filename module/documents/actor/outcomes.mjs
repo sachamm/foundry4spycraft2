@@ -1,4 +1,4 @@
-import { queueRuleState } from "../../services/rule-resource-scope.mjs";
+import { queueCriticalActivation } from "../../services/rule-resource-scope.mjs";
 import { applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
 import { rollRecord } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
@@ -1424,7 +1424,7 @@ export const ActorOutcomes = Base =>
                 ...(jinxReservation ? { limitedUseSettlement: [jinxReservation.settlement] } : {})
               }
             });
-            return applyRollSpend(payer, row, perform, { ruleHeld: !!jinxReservation || payer.uuid === this.uuid });
+            return applyRollSpend(payer, row, perform, { ruleHeld: true });
           }
           return perform();
         };
@@ -1443,7 +1443,7 @@ export const ActorOutcomes = Base =>
         return pay();
       };
       // A critical has a single winner. Refresh the source card after acquiring the acting character’s rule scope.
-      const result = await spendOnCard(message, () => queueRuleState(this, work, { messages: [message] }));
+      const result = await spendOnCard(message, () => queueCriticalActivation(this, payer, message, work));
       const confirm = result?.[CONFIRM_PAYMENT];
       if (!confirm) return result;
       const agreed = await actorPrompt("outcomes.activateCritical2", this, confirm);
