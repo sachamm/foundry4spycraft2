@@ -181,6 +181,9 @@ export async function payMultipartActionDiceLocked(
     actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor, false);
   }
 }
+function reviewMinimum(current, row) {
+  return row.bonusPoolId ? 0 : Math.min(0, (current.balance ?? 0) - (row.count ?? 0));
+}
 function balanceState(actor, row) {
   const pool = row.bonusPoolId ? actor.system.bonusActionDice?.[row.bonusPoolId] : null;
   return {
@@ -301,7 +304,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
               .map((p, i) => {
                 const current = expected.balances[i],
                   unavailable = !!p.bonusPoolId && current.fingerprint !== p.poolFingerprint;
-                const min = p.bonusPoolId ? 0 : Math.min(0, current.balance ?? 0);
+                const min = reviewMinimum(current, p);
                 return `<label>${loc`${esc(p.label)} final balance`} <input name="balance_${i}" type="number" min="${min}" step="1" value="${current.balance ?? 0}" /></label>${unavailable ? `<label><input name="unavailable_${i}" type="checkbox" /> ${loc`The original grant is unavailable or replaced; leave its current source untouched`}</label>` : ""}`;
               })
               .join("")
@@ -362,7 +365,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
       }
       if (
         !Number.isSafeInteger(value) ||
-        value < (row.bonusPoolId ? 0 : Math.min(0, current.balance)) ||
+        value < reviewMinimum(current, row) ||
         (row.bonusPoolId && value > current.granted)
       )
         throw new Refusal(loc`Choose valid whole-die balances within the original grants.`);

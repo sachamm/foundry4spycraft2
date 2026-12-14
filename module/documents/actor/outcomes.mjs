@@ -1,7 +1,7 @@
 import { withRollCard, writeGrantBalance, withLimitedBoost } from "../../services/transactions.mjs";
 import { queueCriticalActivation } from "../../services/rule-resource-scope.mjs";
 import { updateRollCard, applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
-import { cardEntries, rollRecord } from "../../rules/roll-ledger.mjs";
+import { cardEntries, rollRecord, projectedCard } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
@@ -175,7 +175,7 @@ export const ActorOutcomes = Base =>
         return this.requestSecretBoost(message, input);
       }
       if (!Object.keys(input).length || input.askOptions) {
-        prepared = rollEvidence(message.flags?.spycraft2 ?? {});
+        prepared = rollEvidence(projectedCard(message) ?? {});
         // The dialog shows the Shaken surcharge as it is now; a different one later must be seen before it is paid.
         preparedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
         assertDamageNotStarted(this, message);
@@ -217,6 +217,7 @@ export const ActorOutcomes = Base =>
         askedErrorDecision = true;
       }
       const work = async () => {
+        await reconcileRoll(message);
         assertDamageNotStarted(this, message);
         const reason = blocked();
         if (reason) return refuseStep(reason);
@@ -307,40 +308,39 @@ export const ActorOutcomes = Base =>
             { purpose: "Check boost", plan, faces: roll.dice.map(d => d.total) }
           ),
           paymentReceiptId = row.id;
+        const next = {
+          ...check,
+          ...result,
+          rollSpendBase: row.base,
+          lastBoostPayment: {
+            id: paymentReceiptId,
+            bonusPoolId: payment.bonusPoolId,
+            die: payment.die,
+            count: payment.count,
+            surcharge: 0,
+            totalCost: payment.count,
+            allocations: [{ bonusPoolId: payment.bonusPoolId, count: payment.count, scope: "boost" }]
+          },
+          ...(plan.bonusPoolId
+            ? {
+                bonusBoosts: [
+                  ...(check.bonusBoosts ?? []),
+                  { poolId: plan.bonusPoolId, label: plan.pool.label, die: plan.die, count: plan.count }
+                ]
+              }
+            : {}),
+          lastBoostDice: roll.dice.map(die => die.total),
+          successConfirmed: null,
+          errorConfirmed: false,
+          threatConfirmed: false,
+          triumphed: false,
+          flawlessSearch: null,
+          automaticSkillSuccess: null,
+          errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined
+        };
         await applyRollSpend(this, row, async () => {
-          const next = {
-            ...check,
-            ...result,
-            rollSpendBase: row.base,
-            lastBoostPayment: {
-              id: paymentReceiptId,
-              bonusPoolId: payment.bonusPoolId,
-              die: payment.die,
-              count: payment.count,
-              surcharge: 0,
-              totalCost: payment.count,
-              allocations: [{ bonusPoolId: payment.bonusPoolId, count: payment.count, scope: "boost" }]
-            },
-            ...(plan.bonusPoolId
-              ? {
-                  ...(plan.bonusPoolId === check.requiredBonusPoolId
-                    ? { requiredBonusSpent: this.system.bonusActionDice?.[plan.bonusPoolId]?.remaining === 0 }
-                    : {}),
-                  bonusBoosts: [
-                    ...(check.bonusBoosts ?? []),
-                    { poolId: plan.bonusPoolId, label: plan.pool.label, die: plan.die, count: plan.count }
-                  ]
-                }
-              : {}),
-            lastBoostDice: roll.dice.map(die => die.total),
-            successConfirmed: null,
-            errorConfirmed: false,
-            threatConfirmed: false,
-            triumphed: false,
-            flawlessSearch: null,
-            automaticSkillSuccess: null,
-            errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined
-          };
+          if (plan.bonusPoolId && plan.bonusPoolId === check.requiredBonusPoolId)
+            next.requiredBonusSpent = this.system.bonusActionDice?.[plan.bonusPoolId]?.remaining === 0;
           let restoreWeapon;
           try {
             restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
@@ -383,7 +383,6 @@ export const ActorOutcomes = Base =>
       // The GC applies a secret spend on behalf of its roller.
       return spendOnCard(message, () => withLimitedBoost(this, message, work)).then(async result => {
         if (result) {
-          await reconcileRoll(message);
           await rememberDamageBoost(this, message, message.flags.spycraft2);
           await actorWorkflow("recheckBoostedAttack", message);
         }
@@ -397,7 +396,7 @@ export const ActorOutcomes = Base =>
       if (hiddenMissSettled(message.flags.spycraft2) && !game.user?.isGM) return refuse(hiddenMissBoostReason());
       if (errorDecisionPending(message.flags.spycraft2) && !game.user?.isGM)
         return refuse(loc`The GC must finish the opponents' error decision before this result can be boosted.`);
-      const expected = rollEvidence(message.flags.spycraft2),
+      const expected = rollEvidence(projectedCard(message)),
         expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem)),
         expectedPaid = paidBoostSurcharge(this, message);
       let input = options;
@@ -430,6 +429,7 @@ export const ActorOutcomes = Base =>
         bonusPoolId = id;
       }
       const work = async () => {
+        await reconcileRoll(message);
         if (rollEvidence(message.flags.spycraft2) !== expected)
           return refuseStep(loc`This result changed while Generous was being prepared. Review the current result.`);
         assertDamageNotStarted(this, message);
@@ -625,7 +625,6 @@ export const ActorOutcomes = Base =>
       return spendOnCard(message, () => withLimitedBoost(this, message, work, { generous: true })).then(
         async result => {
           if (result) {
-            await reconcileRoll(message);
             await rememberDamageBoost(this, message, message.flags.spycraft2);
             await actorWorkflow("recheckBoostedAttack", message);
           }

@@ -40,6 +40,8 @@ export function getActionDieSettlementReview(actor, includeCards = true) {
 }
 // The actor write and the card acknowledgement are on different documents.
 // A missing acknowledgement on a surviving card is recoverable after reload.
+export const needsRollReview = (row, check) =>
+  (row.state !== "reviewed" && row.review?.needsReview) || missingRollBenefit(row, check);
 export function missingRollBenefit(record, check) {
   return (
     record?.ledger === 1 &&

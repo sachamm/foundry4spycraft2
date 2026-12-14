@@ -1,4 +1,4 @@
-import { missingRollBenefit } from "../rules/action-die-payments.mjs";
+import { needsRollReview } from "../rules/action-die-payments.mjs";
 import { cardEntries, projectBoosts } from "../rules/roll-ledger.mjs";
 import { canVoidSpend, voidCardSpend } from "../documents/actor/roll-spends.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
@@ -859,7 +859,7 @@ export function renderCheckControls(message, html) {
   check = projected;
   if (game.user.isGM) {
     for (const { actor: payer, entry } of ledger) {
-      if (entry.state !== "spent") continue;
+      if (entry.state !== "spent" && !needsRollReview(entry, check)) continue;
       const note = (html.ownerDocument ?? document).createElement("p");
       note.className = "spycraft2";
       const balance = payer.system.actionDice?.value ?? 0;
@@ -867,9 +867,9 @@ export function renderCheckControls(message, html) {
         (entry.count === 1
           ? loc`${payer.name} spent 1 action die.`
           : loc`${payer.name} spent ${entry.count} action dice.`) +
-        (balance < 0 ? " " + loc`Overdrawn by ${-balance}.` : "");
+        (balance < 0 && entry.payments?.some(p => !p.bonusPoolId) ? " " + loc`Overdrawn by ${-balance}.` : "");
       html.append(note);
-      if (missingRollBenefit(entry, check))
+      if (needsRollReview(entry, check))
         html.append(
           row([
             {

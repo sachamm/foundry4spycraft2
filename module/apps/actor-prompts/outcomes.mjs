@@ -233,20 +233,20 @@ registerActorPrompts({
           campaignEffects: currentCampaignRules().effects
         });
         if (!plan.blocked) {
-          // Paid from one wallet with no Jinx, the balance is known here: a cost it cannot meet is said before the
-          // dialog closes. Bonus pools, split funding and Jinx are settled by the payment itself.
-          const simple =
-            (applied.kind === "success" || gcPays || !!chosen) &&
-            !applied.funding &&
-            !applied.jinx &&
-            !applied.splitFunding?.length;
+          // Ordinary dice can overdraw. A single grant and the GC pool have hard limits.
+          const simple = !applied.jinx && !applied.splitFunding?.length;
           let balance;
           try {
-            balance = gcPays ? gcDiceStatus().value : chosen ? Number(chosen.system?.actionDice?.value ?? 0) : null;
+            const [uuid, id] = String(applied.funding ?? "").split("|");
+            balance = gcPays
+              ? gcDiceStatus().value
+              : uuid === chosen?.uuid
+                ? chosen.system.bonusActionDice?.[id]?.remaining
+                : null;
           } catch {
             balance = null;
           }
-          if (gcPays && simple && Number.isFinite(balance) && plan.cost > balance)
+          if (simple && Number.isFinite(balance) && plan.cost > balance)
             return {
               reason: loc`This effect costs ${plan.cost} ${countNoun(plan.cost, loc`action die`, loc`action dice`)} and the payer has ${balance}. Choose a cheaper effect, another payer or other funding.`,
               field: applied.preset ? "preset" : "baseCost"

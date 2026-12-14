@@ -94,6 +94,13 @@ test("concurrent keys survive a stale cache and the GC can void just one spend f
   game.user.isGM = false;
   await assert.rejects(voidCardSpend(message, actor.uuid, "left"));
   game.user.isGM = true;
+  game.spycraft2 = { pendingUsagePeriodReview: { needsReview: true } };
+  await assert.rejects(voidCardSpend(message, actor.uuid, "left"), /interrupted start/);
+  delete game.spycraft2;
+  const paid = actor.flags.spycraft2.actionDiePayments.left;
+  paid.review = { needsReview: true };
+  await assert.rejects(voidCardSpend(message, actor.uuid, "left"));
+  delete paid.review;
   await voidCardSpend(message, actor.uuid, "left");
   assert.equal(actor.system.actionDice.value, 0);
   assert.equal(message.flags.spycraft2.effectiveTotal, 15);

@@ -1,4 +1,4 @@
-import { activeRollPayments } from "../../rules/action-die-payments.mjs";
+import { activeRollPayments, needsRollReview } from "../../rules/action-die-payments.mjs";
 import { requireSettledPeriod, withRollCard, writeGrantBalance } from "../../services/transactions.mjs";
 import { rememberDamageBoost } from "./damage-hits.mjs";
 import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
@@ -89,6 +89,11 @@ export async function applyRollSpend(actor, row, perform, { grantHeld = false } 
 
 export function canVoidSpend(check, entry, rows = []) {
   if (
+    needsRollReview(entry, check) ||
+    rows.some(({ entry: r }) => r.group === entry.group && needsRollReview(r, check))
+  )
+    return false;
+  if (
     rows.some(
       ({ entry: other }) =>
         (other.state === "spent" || (other.state === "reviewed" && other.benefitRemains)) &&
@@ -116,6 +121,7 @@ export async function voidCardSpend(message, actorUuid, id) {
   if (!game.user?.isGM) throw new Refusal(loc`Review the current roll before undoing this spend.`);
   return spendOnCard(message, () =>
     withRollCard(fromUuidSync(message.flags.spycraft2.actorUuid), message, async () => {
+      requireSettledPeriod();
       const check = message.flags.spycraft2;
       const rows = cardEntries(message);
       const selected = rows.find(({ actor, entry }) => actor.uuid === actorUuid && entry.id === id);
