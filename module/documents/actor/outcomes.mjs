@@ -1,7 +1,7 @@
 import { withRollCard, writeGrantBalance, withLimitedBoost } from "../../services/transactions.mjs";
 import { queueCriticalActivation } from "../../services/rule-resource-scope.mjs";
 import { updateRollCard, applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
-import { rollRecord } from "../../rules/roll-ledger.mjs";
+import { cardEntries, rollRecord } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
@@ -12,7 +12,12 @@ import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { validateDamageSaveRoll } from "../../rules/damage-saves.mjs";
 import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
-import { rollFunding, pendingReviews, getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";
+import {
+  missingRollBenefit,
+  rollFunding,
+  pendingReviews,
+  getActionDieSettlementReview
+} from "../../rules/action-die-payments.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { campaignSkillDCPlan } from "../../rules/campaign-skill-dc.mjs";
 import { brightIdeaPoolStatus, brightIdeaMigrationPlan } from "../../rules/bright-idea.mjs";
@@ -475,6 +480,8 @@ export const ActorOutcomes = Base =>
           },
           { purpose: "Generous", plan, recipient: this }
         );
+        if (typeof message.updateSource === "function")
+          await message.update({ ["flags.spycraft2.rollPayers." + donorRow.id]: donor.uuid });
         const donate = async () => {
           const roll = await new Roll(plan.formula).evaluate();
           donorRow.faces = roll.dice.map(d => d.total);
@@ -1117,6 +1124,10 @@ export const ActorOutcomes = Base =>
         await reconcileRoll(message);
         const reviews = [...pendingReviews(this), ...(payer && payer !== this ? pendingReviews(payer) : [])];
         if (
+          cardEntries(message).some(
+            ({ entry }) =>
+              entry.awaitingCard === "criticalActivation" && missingRollBenefit(entry, message.flags.spycraft2)
+          ) ||
           reviews.some(
             r =>
               r.messageUuid &&
@@ -1420,7 +1431,7 @@ export const ActorOutcomes = Base =>
           }
           return paidPlan;
         };
-        const pay = () => {
+        const pay = async () => {
           if (!useGC && Number.isSafeInteger(plan.maximumCost)) {
             const quote = shakenActionDieCost(payer.actionDiceFundingSystem, { baseCost: plan.cost });
             if (!quote.blocked && quote.cost > plan.maximumCost)
@@ -1446,6 +1457,8 @@ export const ActorOutcomes = Base =>
                 ...(jinxReservation ? { limitedUseSettlement: [jinxReservation.settlement] } : {})
               }
             });
+            if (payer.uuid !== this.uuid && typeof message.updateSource === "function")
+              await message.update({ ["flags.spycraft2.rollPayers." + row.id]: payer.uuid });
             return applyRollSpend(payer, row, perform, { grantHeld: usesGrant });
           }
           return perform();

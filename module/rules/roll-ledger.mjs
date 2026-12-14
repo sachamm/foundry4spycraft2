@@ -1,7 +1,7 @@
 import { resolveSkillResult } from "./checks.mjs";
 import { triumphAt } from "./check-candidates.mjs";
 import { actionDieBoostResult } from "./action-dice.mjs";
-import { paymentIdValid } from "./action-die-payments.mjs";
+import { missingRollBenefit, paymentIdValid } from "./action-die-payments.mjs";
 import { actionDicePoolFingerprint } from "./bonus-pools.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { loc } from "../i18n.mjs";
@@ -46,6 +46,11 @@ export function rollRecord(
     session: String(actor.usagePeriods?.session ?? "initial"),
     state: "spent",
     purpose,
+    ...(purpose === "Critical activation"
+      ? { awaitingCard: "criticalActivation" }
+      : ["Generous", "Generous receiver surcharge"].includes(purpose)
+        ? { awaitingCard: "generousBoost" }
+        : {}),
     details: message.blind
       ? Object.fromEntries(Object.entries(details).filter(([key]) => key !== "evidenceBefore"))
       : details,
@@ -113,7 +118,12 @@ export function cardEntries(message, resolve = globalThis.fromUuidSync) {
   const check = message.flags?.spycraft2;
   const key = message.uuid ?? message.id;
   if (!key || !check?.actorUuid || !resolve) return [];
-  const ids = new Set([check.actorUuid, check.generousBoost?.donorUuid, check.criticalActivation?.payerUuid]);
+  const ids = new Set([
+    check.actorUuid,
+    check.generousBoost?.donorUuid,
+    check.criticalActivation?.payerUuid,
+    ...Object.values(check.rollPayers ?? {})
+  ]);
   const rows = [];
   for (const uuid of ids) {
     if (!uuid || uuid === "GC") continue;
@@ -123,7 +133,8 @@ export function cardEntries(message, resolve = globalThis.fromUuidSync) {
       if (
         uuid !== check.actorUuid &&
         entry.id !== check.generousBoost?.paymentReceiptId &&
-        entry.id !== check.criticalActivation?.paymentReceiptId
+        entry.id !== check.criticalActivation?.paymentReceiptId &&
+        check.rollPayers?.[entry.id] !== uuid
       )
         continue;
       rows.push({ actor, entry });
@@ -133,7 +144,14 @@ export function cardEntries(message, resolve = globalThis.fromUuidSync) {
 }
 export function projectBoosts(check, rows) {
   const boosts = rows
-    .filter(r => r.plan && Array.isArray(r.faces) && r.faces.length === r.plan.rolls && r.faces.every(Number.isFinite))
+    .filter(
+      r =>
+        r.plan &&
+        !missingRollBenefit(r, check) &&
+        Array.isArray(r.faces) &&
+        r.faces.length === r.plan.rolls &&
+        r.faces.every(Number.isFinite)
+    )
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   if (!boosts.length) return check;
   const base = check.rollSpendBase ?? boosts[0].base;

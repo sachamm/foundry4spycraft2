@@ -14,7 +14,7 @@ import {
 } from "../module/rules/roll-ledger.mjs";
 import { applyRollSpend, reconcileRoll, voidCardSpend } from "../module/documents/actor/roll-spends.mjs";
 import { migrateRollReceipts, clearOldRollLocks } from "../module/migrations/index.mjs";
-import { reviewMultipartActionDice } from "../module/apps/action-die-payments.mjs";
+import { payMultipartActionDiceLocked, reviewMultipartActionDice } from "../module/apps/action-die-payments.mjs";
 import { setPendingActionDieReview, getActionDieSettlementReview } from "../module/rules/action-die-payments.mjs";
 
 globalThis.game = { user: { isGM: true, id: "gc" } };
@@ -368,4 +368,50 @@ test("local pending review stays dismissed after a remote GC completes another r
   actor.flags.spycraft2.actionDiePayments.paid = { state: "reviewed" };
   actor.flags.spycraft2.actionDiceSettlementReview = { id: "other", needsReview: false };
   assert.equal(getActionDieSettlementReview(actor).needsReview, false);
+});
+
+test("a roll arriving during the lock check and a Defense debit both count", async () => {
+  const { actor, entry } = fixture(3);
+  actor.actionDiceFundingSystem = actor.system;
+  const write = actor.update.bind(actor);
+  actor.update = patch => write(encodeRollBalance(actor, patch));
+  const defense = payMultipartActionDiceLocked(actor, [{ count: 1 }], async () => true, { id: "defense" });
+  await actor.update(rollPatch(actor, entry("roll", 2)));
+  await defense;
+  assert.equal(actor.system.actionDice.value, 1);
+});
+test("a disconnected critical payer remains reachable from the card until acknowledged or reviewed", async () => {
+  const { actor, message } = fixture(2);
+  Object.assign(actor.system, { vitality: { value: 5 }, wounds: { value: 4 } });
+  const check = message.flags.spycraft2;
+  check.actorUuid = "Actor.other";
+  check.rollPayers = { paid: actor.uuid };
+  globalThis.fromUuidSync = uuid => (uuid === actor.uuid ? actor : null);
+  const before = game.messages;
+  game.messages = new Map([[message.id, message]]);
+  try {
+    const record = rollRecord(
+      actor,
+      message,
+      { cost: 1, payments: [{ count: 1, bonusPoolId: "", paymentPath: "system.actionDice.value" }] },
+      { id: "paid", purpose: "Critical activation" }
+    );
+    await actor.update(rollPatch(actor, record));
+    assert.equal(actor.system.actionDice.value, 1);
+    assert.equal(cardEntries(message)[0].entry.id, "paid");
+    assert.equal(getActionDieSettlementReview(actor).id, "paid");
+    check.criticalActivation = { paymentReceiptId: "paid" };
+    assert.equal(getActionDieSettlementReview(actor).needsReview, undefined);
+    check.criticalActivation = null;
+    await reviewMultipartActionDice(actor, {
+      receiptId: "paid",
+      balance: 2,
+      healthReviewed: true,
+      resolution: "No activation"
+    });
+    assert.equal(actor.system.actionDice.value, 2);
+    assert.equal(actor.flags.spycraft2.actionDiePayments.paid.state, "reviewed");
+  } finally {
+    game.messages = before;
+  }
 });

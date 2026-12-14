@@ -1,3 +1,4 @@
+import { missingRollBenefit } from "../rules/action-die-payments.mjs";
 import { cardEntries, projectBoosts } from "../rules/roll-ledger.mjs";
 import { canVoidSpend, voidCardSpend } from "../documents/actor/roll-spends.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
@@ -868,7 +869,19 @@ export function renderCheckControls(message, html) {
           : loc`${payer.name} spent ${entry.count} action dice.`) +
         (balance < 0 ? " " + loc`Overdrawn by ${-balance}.` : "");
       html.append(note);
-      if (canVoidSpend(check, entry, ledger))
+      if (missingRollBenefit(entry, check))
+        html.append(
+          row([
+            {
+              id: "reviewSpend",
+              key: entry.id,
+              label: loc`Review interrupted payment`,
+              emphasis: "quiet",
+              run: () => payer.reviewActionDiceSettlement({ receiptId: entry.id })
+            }
+          ])
+        );
+      else if (canVoidSpend(check, entry, ledger))
         html.append(
           row([
             {

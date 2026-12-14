@@ -37,6 +37,17 @@ export function clearPendingActionDieReview(actor, id) {
 export function getActionDieSettlementReview(actor) {
   return pendingReviews(actor).next().value ?? actor.flags?.spycraft2?.actionDiceSettlementReview ?? {};
 }
+// The actor write and the card acknowledgement are on different documents.
+// A missing acknowledgement on a surviving card is recoverable after reload.
+export function missingRollBenefit(record, check) {
+  return (
+    record?.ledger === 1 &&
+    record.state === "spent" &&
+    ["criticalActivation", "generousBoost"].includes(record.awaitingCard) &&
+    !!check &&
+    check[record.awaitingCard]?.paymentReceiptId !== record.group
+  );
+}
 export function* pendingReviews(actor) {
   const stored = actor.flags?.spycraft2?.actionDiceSettlementReview,
     pending = local.get(actor);
@@ -51,7 +62,14 @@ export function* pendingReviews(actor) {
   for (const record of Object.values(actor.flags?.spycraft2?.actionDiePayments ?? {})) {
     if (record?.review?.needsReview && record.state !== "reviewed") yield record.review;
     if (
-      !["reserved", "interrupted"].includes(record?.state) ||
+      (!["reserved", "interrupted"].includes(record?.state) &&
+        !(
+          record?.awaitingCard &&
+          missingRollBenefit(
+            record,
+            globalThis.game?.messages?.get?.(record.messageUuid.split(".").at(-1))?.flags?.spycraft2
+          )
+        )) ||
       active.get(actor)?.has(record.id) ||
       (record.state === "reserved" && record.lockToken && record.lockToken === token)
     )

@@ -1,4 +1,5 @@
-import { projectedCard } from "../rules/roll-ledger.mjs";
+import { missingRollBenefit } from "../rules/action-die-payments.mjs";
+import { cardEntries, projectedCard } from "../rules/roll-ledger.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -715,6 +716,13 @@ export function withLimitedBoost(actor, message, work, { generous = false } = {}
   // A disconnected roller may have saved the debit without updating the message.
   const attempt = () => {
     const current = message.flags.spycraft2;
+    if (
+      generous &&
+      cardEntries(message).some(
+        ({ entry }) => entry.awaitingCard === "generousBoost" && missingRollBenefit(entry, current)
+      )
+    )
+      return refuseStep(loc`Review the interrupted donation before repeating it.`);
     if (generous && current.generousBoost)
       return refuseStep(loc`This roll has already benefited from Generous, even if another Pointman offers a die.`);
     if (damage && !current.boostSpent && projectedCard(message)?.boostSpent > 0)
