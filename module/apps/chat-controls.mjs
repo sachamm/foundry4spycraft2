@@ -868,7 +868,7 @@ export function renderCheckControls(message, html) {
           : loc`${payer.name} spent ${entry.count} action dice.`) +
         (balance < 0 ? " " + loc`Overdrawn by ${-balance}.` : "");
       html.append(note);
-      if (canVoidSpend(check, entry))
+      if (canVoidSpend(check, entry, ledger))
         html.append(
           row([
             {

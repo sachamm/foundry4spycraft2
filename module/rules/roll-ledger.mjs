@@ -24,7 +24,12 @@ export function rollBalance(actor, value) {
   const included = actor.flags?.spycraft2?.rollDicePaid;
   return Number.isSafeInteger(included) ? value + included - chargedDice(actor) : value;
 }
-export function rollRecord(actor, message, quote, { purpose, details = {}, faces = [], plan, group, id }) {
+export function rollRecord(
+  actor,
+  message,
+  quote,
+  { purpose, details = {}, faces = [], plan, group, id, recipient = actor }
+) {
   id ??= globalThis.foundry?.utils?.randomID?.() ?? globalThis.crypto.randomUUID();
   const check = message.flags.spycraft2;
   const record = {
@@ -51,6 +56,17 @@ export function rollRecord(actor, message, quote, { purpose, details = {}, faces
   };
   if (plan) {
     const { rolls, count, calculating, intelligence, bonusEach, wellRounded, betterLuck, bonusPoolId, die } = plan;
+    // A later boost can rely on a surcharge paid by a different group, including a Generous donation.
+    record.surchargeGroups = rollEntries(recipient)
+      .filter(
+        r =>
+          r.messageUuid === record.messageUuid &&
+          r.state === "spent" &&
+          r.details?.benefit === "checkBoost" &&
+          r.details.surcharge > 0 &&
+          r.group !== record.group
+      )
+      .map(r => r.group);
     record.plan = {
       rolls,
       count,

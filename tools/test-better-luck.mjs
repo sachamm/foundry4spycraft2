@@ -100,10 +100,13 @@ test("resolving returns ordinary dice and live unrestricted pool dice once; expi
 
 test("finishing the check returns the die and marks the refund made", async () => {
   const { a, messages } = finalAttackActor(["Better Luck Next Time"]);
-  a.system.actionDice = { value: 2 };
+  a.system.actionDice = { value: 3 };
   a.finishCheck = SpycraftActor.prototype.finishCheck;
   a.settleBetterLuck = SpycraftActor.prototype.settleBetterLuck;
-  a.retireCheckBonusPool = async () => {};
+  // Another card spends one ordinary die after the refund was quoted.
+  a.retireCheckBonusPool = async () => {
+    a.system.actionDice.value--;
+  };
   const infos = [];
   ui.notifications.info = m => infos.push(m);
   const message = {

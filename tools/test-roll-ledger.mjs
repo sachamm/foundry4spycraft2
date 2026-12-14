@@ -260,3 +260,19 @@ test("replaying a confirmed failed threat respects the confirmed cap", () => {
   assert.equal(projected.effectiveTotal, 24);
   assert.equal(projected.capped, true);
 });
+
+test("undo dependent boosts before returning the check surcharge", async () => {
+  const { actor, message, entry } = fixture(4);
+  const first = entry("first", 3);
+  first.details = { benefit: "checkBoost", boostCount: 1, surcharge: 1 };
+  first.payments[0].count = 2;
+  first.count = 2;
+  await actor.update(rollPatch(actor, first));
+  await actor.update(rollPatch(actor, entry("second", 4)));
+  await reconcileRoll(message);
+  await assert.rejects(voidCardSpend(message, actor.uuid, "first"));
+  assert.equal(actor.system.actionDice.value, 1);
+  await voidCardSpend(message, actor.uuid, "second");
+  await voidCardSpend(message, actor.uuid, "first");
+  assert.equal(actor.system.actionDice.value, 4);
+});

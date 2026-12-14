@@ -1,3 +1,4 @@
+import { queueRuleState } from "../../services/rule-resource-scope.mjs";
 import { applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
 import { rollRecord } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
@@ -464,7 +465,7 @@ export const ActorOutcomes = Base =>
             ],
             allocations: [{ bonusPoolId, count: 1, scope: "boost" }]
           },
-          { purpose: "Generous", plan }
+          { purpose: "Generous", plan, recipient: this }
         );
         const donate = async () => {
           const roll = await new Roll(plan.formula).evaluate();
@@ -1307,7 +1308,7 @@ export const ActorOutcomes = Base =>
               creditAttempted = true;
               try {
                 await this.update({
-                  "system.actionDice.value": gain.value,
+                  "system.actionDice.value": this.system.actionDice.value + gain.units,
                   ...this.actorRecordRestorePatch(creditPath, credit)
                 });
               } catch (error) {
@@ -1423,7 +1424,7 @@ export const ActorOutcomes = Base =>
                 ...(jinxReservation ? { limitedUseSettlement: [jinxReservation.settlement] } : {})
               }
             });
-            return applyRollSpend(payer, row, perform, { ruleHeld: !!jinxReservation });
+            return applyRollSpend(payer, row, perform, { ruleHeld: !!jinxReservation || payer.uuid === this.uuid });
           }
           return perform();
         };
@@ -1441,8 +1442,8 @@ export const ActorOutcomes = Base =>
           );
         return pay();
       };
-      // Ignore duplicate clicks while this card is being updated.
-      const result = await spendOnCard(message, work);
+      // A critical has a single winner. Refresh the source card after acquiring the acting character’s rule scope.
+      const result = await spendOnCard(message, () => queueRuleState(this, work, { messages: [message] }));
       const confirm = result?.[CONFIRM_PAYMENT];
       if (!confirm) return result;
       const agreed = await actorPrompt("outcomes.activateCritical2", this, confirm);
@@ -1646,7 +1647,7 @@ export const ActorOutcomes = Base =>
     /** Better Luck Next Time: return the recorded dice once; the check already records the refund as made. */
     async settleBetterLuck(luck, message) {
       const patch = {
-        ...(luck.ordinary ? { "system.actionDice.value": luck.value } : {}),
+        ...(luck.ordinary ? { "system.actionDice.value": this.system.actionDice.value + luck.ordinary } : {}),
         ...Object.fromEntries(
           Object.entries(luck.pools).map(([id, remaining]) => [`system.bonusActionDice.${id}.remaining`, remaining])
         )
@@ -1834,7 +1835,7 @@ export const ActorOutcomes = Base =>
               attempted = true;
               try {
                 await this.update({
-                  "system.actionDice.value": current.value,
+                  "system.actionDice.value": this.system.actionDice.value + current.units,
                   ...this.actorRecordRestorePatch(path, receipt)
                 });
               } catch (error) {

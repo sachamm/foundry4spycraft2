@@ -77,7 +77,15 @@ export async function applyRollSpend(actor, row, perform, { ruleHeld = false } =
   }
 }
 
-export function canVoidSpend(check, entry) {
+export function canVoidSpend(check, entry, rows = []) {
+  if (
+    rows.some(
+      ({ entry: other }) =>
+        (other.state === "spent" || (other.state === "reviewed" && other.benefitRemains)) &&
+        other.surchargeGroups?.includes(entry.group)
+    )
+  )
+    return false;
   return (
     entry.state === "spent" &&
     !check.resolved &&
@@ -99,7 +107,7 @@ export async function voidCardSpend(message, actorUuid, id) {
     const check = message.flags.spycraft2;
     const rows = cardEntries(message);
     const selected = rows.find(({ actor, entry }) => actor.uuid === actorUuid && entry.id === id);
-    if (!game.user?.isGM || !selected || !canVoidSpend(check, selected.entry) || usedElsewhere(message))
+    if (!game.user?.isGM || !selected || !canVoidSpend(check, selected.entry, rows) || usedElsewhere(message))
       throw new Refusal(loc`Review the current roll before undoing this spend.`);
     const group = rows.filter(({ entry }) => entry.state === "spent" && entry.group === selected.entry.group);
     const patches = group.map(({ actor, entry }) => {
