@@ -1,4 +1,4 @@
-import { queueResources } from "../module/services/transactions.mjs";
+import { withDamageCard, queueResources } from "../module/services/transactions.mjs";
 import { queueCriticalActivation } from "../module/services/rule-resource-scope.mjs";
 import { actionDicePoolFingerprint } from "../module/rules/bonus-pools.mjs";
 import test from "node:test";
@@ -316,4 +316,19 @@ test("an unrestricted grant consumed by a non-roll payment cannot also fund a ca
   await defense;
   assert.equal(grant.remaining, 0);
   assert.equal(actor.writes, 0);
+});
+
+test("an interrupted damage receipt prevents a second ordinary or Generous die", async () => {
+  const { actor, message, entry } = fixture();
+  message.flags.spycraft2.checkKind = "damage";
+  await actor.update(rollPatch(actor, entry("damage", 4)));
+  assert.equal(message.flags.spycraft2.boostSpent, undefined);
+  const prior = globalThis.ui;
+  globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };
+  try {
+    await withDamageCard(actor, message, () => assert.fail("duplicate damage boost"));
+  } finally {
+    globalThis.ui = prior;
+  }
+  assert.equal(actor.writes, 1);
 });

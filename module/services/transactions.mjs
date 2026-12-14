@@ -1,3 +1,4 @@
+import { projectedCard } from "../rules/roll-ledger.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -708,7 +709,15 @@ export function writeGrantBalance(actor, write) {
 // Damage permits one boost per result. A separate item id per chat message leaves other
 // cards independent, including other hits by the same actor. The server admits one holder.
 export function withDamageCard(actor, message, work) {
-  if (message.flags?.spycraft2?.checkKind !== "damage" || !nativeResourceTransactionsEnabled()) return work();
+  if (message.flags?.spycraft2?.checkKind !== "damage") return work();
+  // A disconnected roller may have saved the debit without updating the message.
+  const attempt = () => {
+    const current = message.flags.spycraft2;
+    if (!current.boostSpent && projectedCard(message)?.boostSpent > 0)
+      return refuseStep(loc`Only one action die may be spent to boost each damage result (p.61).`);
+    return work();
+  };
+  if (!nativeResourceTransactionsEnabled()) return attempt();
   const scope = "sc2D" + String(message.id).slice(-12);
   if (!damageScope(scope)) throw new Refusal(loc`Choose a saved damage roll.`);
   return queueResourceScope(actor, scope, async () => {
@@ -721,6 +730,6 @@ export function withDamageCard(actor, message, work) {
     )
       throw new Refusal(loc`Choose a saved damage roll.`);
     message.updateSource(fresh.toObject(), { recursive: false });
-    return work();
+    return attempt();
   });
 }
