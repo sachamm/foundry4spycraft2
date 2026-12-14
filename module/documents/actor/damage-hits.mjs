@@ -82,6 +82,7 @@ export function acquireDamageHit(ctx) {
       },
       { messages: [source] }
     );
+    if (!leases.has(lease)) return null;
     const settle = async message =>
       change(lease, (row, data) => {
         if (message) {

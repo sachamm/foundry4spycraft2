@@ -299,3 +299,9 @@ test("GC review requires a note and cannot release positive health or Undo evide
   await reviewDamageApplication(actor, key, { decision: "keep", note: "Kept the health change" });
   assert.equal(actor.flags.spycraft2.damageApplications[key].state, "complete");
 });
+
+test("a busy hit reservation never starts a damage roll", async () => {
+  setup();
+  game.spycraft2 = { resourceLocks: { run: async () => null } };
+  assert.equal(await acquireDamageHit(context())(() => assert.fail("unreserved roll")), null);
+});
