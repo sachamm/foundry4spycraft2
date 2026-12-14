@@ -1372,6 +1372,8 @@ test("skill pins visibly distinguish saved selection after sheet enhancement", a
     }))
   };
   const html = createEnvironment().render("systems/spycraft2/templates/actor/agent-skills.hbs", context);
+  // Enhancement adds .sc2-icon-button, whose pressed background fades in over 120 ms; read the settled colours.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setContent(`<style>${css}</style><div class="spycraft2 application sheet agent play-mode">${html}</div>`);
   await page.evaluate(async url => {
     const { enhanceTooltips } = await import(url);
