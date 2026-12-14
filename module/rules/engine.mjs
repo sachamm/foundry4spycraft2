@@ -1072,7 +1072,7 @@ function deriveAttributes(state) {
   const activeByTarget = indexBonusesByTarget(sources);
   const maxRanksSkillTargets = new Map();
   const classSkillTargets = new Map();
-  for (const target of historicalByTarget.keys()) {
+  for (const target of new Set([...historicalByTarget.keys(), ...activeByTarget.keys()])) {
     if (target.startsWith("skills.")) {
       if (target.endsWith(".maxRanks")) maxRanksSkillTargets.set(target.slice(7, -9), target);
       else if (target.endsWith(".classSkill")) classSkillTargets.set(target.slice(7, -11), target);
