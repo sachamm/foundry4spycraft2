@@ -892,9 +892,11 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         if (!html.isConnected) return;
         if (focusOwnedClass) return focusEntry(html, this.selected);
         const active = html.ownerDocument?.activeElement;
-        if (search.isConnected && (!active || !html.contains(active))) search.focus({ preventScroll: true });
+        if (search.isConnected && (!active || active === html || !html.contains(active)))
+          search.focus({ preventScroll: true });
       };
-      if (typeof globalThis.requestAnimationFrame === "function") globalThis.requestAnimationFrame(applyInitialFocus);
+      if (!this._openingInput?.text && typeof globalThis.requestAnimationFrame === "function")
+        globalThis.requestAnimationFrame(applyInitialFocus);
       else applyInitialFocus();
     }
     if (this._openingInput?.text) search.setSelectionRange?.(search.value.length, search.value.length);

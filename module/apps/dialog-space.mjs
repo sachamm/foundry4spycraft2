@@ -29,7 +29,7 @@ export function keepOnScreen(form) {
     if (!hadPrevious) app.dataset.sc2PreviousMaxHeight = app.style.maxHeight;
     const nextMax = Math.max(80, bottom - 8);
     const nextMaxPx = `${nextMax}px`;
-    expanded = hadPrevious && nextMax > Number.parseFloat(app.style.maxHeight);
+    expanded = nextMax > Number.parseFloat(app.style.maxHeight);
     if (app.style.maxHeight !== nextMaxPx) app.style.maxHeight = nextMaxPx;
     if (estHeight > nextMax) {
       estHeight = nextMax;

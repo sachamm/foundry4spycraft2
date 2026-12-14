@@ -373,14 +373,9 @@ export function enhanceActionAccessibility(root) {
       setAttrIfChanged(nav, "role", "tablist");
       setAttrIfChanged(nav, "aria-label", loc`Sheet sections`);
       const selected = tabs.find(tab => tab.classList.contains("active")) ?? tabs[0];
-      const updateTabIndex = () => {
-        const current = tabs.find(tab => tab.classList.contains("active")) ?? tabs[0];
-        for (const tab of tabs) setAttrIfChanged(tab, "tabindex", tab === current ? "0" : "-1");
-      };
-      if (typeof globalThis.requestAnimationFrame === "function") globalThis.requestAnimationFrame(updateTabIndex);
-      else updateTabIndex();
       for (const [index, tab] of tabs.entries()) {
         setAttrIfChanged(tab, "role", "tab");
+        setAttrIfChanged(tab, "tabindex", tab === selected ? "0" : "-1");
         setAttrIfChanged(tab, "aria-selected", String(tab === selected));
         tab.id ||= `${scope.id || "sc2"}-${tab.dataset.group || "primary"}-tab-${index}`;
         const panel = panelByKey.get(`${tab.dataset.group ?? ""}\0${tab.dataset.tab ?? ""}`);
@@ -405,7 +400,17 @@ export function enhanceActionAccessibility(root) {
   }
   if (scope.dataset.sc2Keyboard) return;
   scope.dataset.sc2Keyboard = "true";
-  scope.addEventListener("click", () => queueMicrotask(syncTabs));
+  let pending = false;
+  scope.addEventListener("click", () => {
+    if (pending) return;
+    pending = true;
+    const update = () => {
+      pending = false;
+      if (scope.isConnected !== false) syncTabs();
+    };
+    if (typeof globalThis.requestAnimationFrame === "function") globalThis.requestAnimationFrame(update);
+    else queueMicrotask(update);
+  });
   scope.addEventListener("keydown", event => {
     if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
       // Foundry binds Tab to cycling views whenever focus is not in a text field, so a focused sheet tab, link or
@@ -813,7 +818,8 @@ export function installUITooltipHooks() {
   // Capture newly inserted controls before Foundry's delegated tooltip listener handles hover/focus.
   const prepare = event => {
     const control = event.target?.closest?.(CONTROL);
-    if (control && control.dataset?.sc2TipDone !== "1" && control.closest(SCOPE)) enhanceTooltips(control);
+    if (control && (control.dataset?.sc2TipDone !== "1" || control.hasAttribute("title")) && control.closest(SCOPE))
+      enhanceTooltips(control);
   };
   document.addEventListener("pointerover", prepare, true);
   document.addEventListener("focusin", prepare, true);

@@ -115,9 +115,9 @@ export const openingRound = () => {
 export function quickBoost(actor, check) {
   const system = actor.system ?? {};
   if ((system.actionDice?.value ?? 0) < 1 || errorDecisionPending(check)) return null;
-  const funding = system.shakenState ? system : (actor.actionDiceFundingSystem ?? system);
-  let shaken;
+  let funding, shaken;
   try {
+    funding = actor.actionDiceFundingSystem ?? system;
     shaken = shakenRules(funding);
   } catch {
     return null;
