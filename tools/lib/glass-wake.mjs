@@ -17,14 +17,17 @@ export function buildGlassWake(data, packs, { stats }) {
     let actor;
     if (spec.pack) {
       const source = packs[spec.pack]?.docs.find(
-        doc => (doc.flags?.spycraft2?.sampleAgent ?? doc.flags?.spycraft2?.sampleNpc) === spec.source
+        doc =>
+          (doc.flags?.spycraft2?.sampleAgent ??
+            doc.flags?.spycraft2?.sampleNpc ??
+            doc.flags?.spycraft2?.npcTemplate) === spec.source
       );
       if (!source) throw new Error(`Glass Wake: unknown ${spec.pack}/${spec.source}`);
       actor = JSON.parse(JSON.stringify(materialize(source)).replaceAll(source._id, spec._id));
     } else {
       actor = {
         type: "npc",
-        img: "icons/svg/mystery-man.svg",
+        img: spec.portrait ?? "icons/svg/mystery-man.svg",
         items: [],
         effects: [],
         system: {
@@ -41,16 +44,39 @@ export function buildGlassWake(data, packs, { stats }) {
             equipment: { weapons: [], gear: [], vehicles: [] }
           }
         },
-        prototypeToken: { actorLink: false, disposition: 0, texture: { src: "icons/svg/mystery-man.svg" } }
+        prototypeToken: {
+          actorLink: spec.actorLink ?? true,
+          disposition: spec.disposition ?? 0,
+          texture: { src: spec.token ?? spec.portrait ?? "icons/svg/mystery-man.svg" }
+        }
       };
     }
     actor._id = spec._id;
     actor.name = spec.name;
+    if (spec.portrait) actor.img = spec.portrait;
+    if (spec.token) actor.prototypeToken.texture = { ...actor.prototypeToken.texture, src: spec.token };
+    if (spec.disposition !== undefined) actor.prototypeToken.disposition = spec.disposition;
+    if (spec.actorLink !== undefined) actor.prototypeToken.actorLink = spec.actorLink;
+    if (spec.stowWeapons) {
+      for (const item of actor.items ?? []) {
+        if (item.type === "weapon") {
+          item.system.equipped = false;
+          item.system.useHands = 0;
+        }
+      }
+    }
     actor.folder = folder(actor.type === "agent" ? "Agents" : "NPCs");
     actor.ownership = { default: 0 };
     actor._stats = stats;
     actor.flags = { spycraft2: { ...actor.flags?.spycraft2, glassWake: spec.key } };
-    for (const key of ["sampleAgent", "sampleClass", "sampleCompanions", "sampleNpc"])
+    for (const key of [
+      "sampleAgent",
+      "sampleClass",
+      "sampleCompanions",
+      "sampleNpc",
+      "npcTemplate",
+      "npcTemplateCategory"
+    ])
       delete actor.flags.spycraft2[key];
     actor.prototypeToken.name = actor.name;
     if (spec.biography) actor.system.biography = spec.biography + (actor.system.biography ?? "");
@@ -61,6 +87,13 @@ export function buildGlassWake(data, packs, { stats }) {
     const original = packs["sample-scenes"].docs.find(doc => doc.flags?.spycraft2?.sampleScene === spec.source);
     if (!original) throw new Error(`Glass Wake: unknown scene ${spec.source}`);
     const scene = materialize(original);
+    const gmJournalId = data.journals[0]._id;
+    const runOfPlayPageId = data.journals[0].pages.find(p => p.name.startsWith("Session 1"))._id;
+    if (spec.openDoors?.length) {
+      for (const wall of scene.walls ?? []) {
+        if (spec.openDoors.includes(wall._id)) wall.ds = 1;
+      }
+    }
     Object.assign(scene, {
       _id: spec._id,
       name: spec.name,
@@ -70,8 +103,20 @@ export function buildGlassWake(data, packs, { stats }) {
       ownership: { default: 0 },
       flags: { spycraft2: { glassWakeScene: spec.source } },
       thumb: scene.levels[0].background.src,
-      journal: data.journals[0]._id,
-      journalEntryPage: data.journals[0].pages.find(p => p.name.startsWith("Session 1"))._id,
+      journal: gmJournalId,
+      journalEntryPage: runOfPlayPageId,
+      notes: (spec.notes ?? []).map(note => ({
+        _id: note._id,
+        entryId: gmJournalId,
+        pageId: runOfPlayPageId,
+        x: note.x,
+        y: note.y,
+        text: note.text,
+        global: false,
+        iconSize: 36,
+        fontSize: 24,
+        level: scene.initialLevel
+      })),
       tokens: spec.tokens.map(token => {
         const actor = actorByKey.get(token.actor);
         if (!actor) throw new Error(`Glass Wake: unknown token actor ${token.actor}`);
@@ -82,6 +127,7 @@ export function buildGlassWake(data, packs, { stats }) {
           name: token.name,
           x: token.x,
           y: token.y,
+          ...(token.disposition !== undefined ? { disposition: token.disposition } : {}),
           level: scene.initialLevel,
           hidden: false
         };

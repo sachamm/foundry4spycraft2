@@ -1,43 +1,251 @@
 {
   "label": "Sample Villains & Minions",
-  "description": "The original Glass Meridian network: a private intelligence broker, three lieutenants and eight reusable minion profiles.",
+  "description": "The original Glass Meridian network: a private intelligence broker, three lieutenants with competing loyalties, and eight Glass Meridian operational profiles.",
   "defaultThreatLevel": 1,
   "defaultTier": 3,
   "cast": [
     {
-      "id": "vera-kestrel", "base": "executive", "name": "Vera Kestrel — The Glass Broker", "role": "mastermind", "category": "Masterminds",
-      "description": "Vera runs Glass Meridian, a shipping consultancy that sells stolen identities and routes sensitive cargo through legitimate contracts. She wants a ledger recovered before it connects her clients to a vanished courier.",
-      "behavior": "Offers useful intelligence to split the team, lets her lieutenants negotiate first, and retreats through a service exit when her cover collapses.",
-      "customization": "Choose the courier's secret, the client Vera fears and the evidence that could turn her staff against her.",
-      "grades": { "initiative": 6, "attack": 4, "defense": 6, "resilience": 7, "health": 6, "competence": 8, "wealth": 8 },
+      "id": "vera-kestrel",
+      "base": "executive",
+      "name": "Vera Kestrel — The Glass Broker",
+      "role": "mastermind",
+      "category": "Masterminds",
+      "portrait": "systems/spycraft2/assets/npcs/named/vera-kestrel/portrait.webp",
+      "token": "systems/spycraft2/assets/npcs/named/vera-kestrel/token.webp",
+      "quote": "Every border is paperwork, and every piece of paperwork has a price.",
+      "description": "Vera Kestrel runs Glass Meridian, a boutique maritime-compliance consultancy that quietly launders identities and slips off-manifest cargo past customs under legitimate bills of lading. She treats intelligence like freight: invoiced, insured twice, and never kept in one hull. Right now she needs a missing transfer ledger recovered before it links her shell clients to a vanished courier.",
+      "appearance": "Mid-forties, razor-poised in a slate-grey wool coat and silk collar, with silver-streaked dark hair pinned back so nothing obscures her sightlines. Whenever a conversation stops being useful, she caps her monogrammed silver fountain pen with a single quiet click.",
+      "voice": [
+        "\"You are asking moral questions about a customs invoice. Let us discuss what you actually want.\"",
+        "\"If I wanted your team dead, you would have met Anton at the stairwell instead of me over tea.\"",
+        "\"Take the copy, leave the original, and I will tell you which client paid twice.\""
+      ],
+      "behavior": "Never raises her voice and never enters a room without a second exit. Opens with a tempting partial truth to divide the team, lets Anton or Leila absorb the first shock, and slips out through a service corridor the moment her legal cover fractures.",
+      "customization": "Decide which high-profile shell client Vera genuinely fears, what leverage she holds over a friendly contact, and which line in the missing ledger would force Anton Rusk to walk away from her.",
+      "personalEffects": [
+        "Monogrammed silver fountain pen",
+        "Brass customs-broker seal in a leather sleeve",
+        "Encrypted burner handset with three speed-dial numbers",
+        "Folded harbor-authority pass"
+      ],
+      "grades": {
+        "initiative": 6,
+        "attack": 4,
+        "defense": 6,
+        "resilience": 7,
+        "health": 6,
+        "competence": 8,
+        "wealth": 8
+      },
       "abilities": { "int": 16, "wis": 14, "cha": 16 },
-      "skills": [{ "key": "bluff", "grade": 8 }, { "key": "networking", "grade": 8 }, { "key": "senseMotive", "grade": 7 }]
+      "skills": [
+        { "key": "bluff", "grade": 8 },
+        { "key": "networking", "grade": 8 },
+        { "key": "senseMotive", "grade": 7 }
+      ]
     },
     {
-      "id": "anton-rusk", "base": "bodyguard", "name": "Anton Rusk — Security Chief", "role": "henchman", "category": "Henchmen",
-      "description": "Anton protects Vera and maintains the network's safehouses. He believes the consultancy shields witnesses from dangerous clients, and has not seen the full ledger.",
-      "behavior": "Keeps a route open for his principal, uses cover and demands that intruders put their weapons down before he negotiates.",
-      "customization": "Decide which innocent employee Anton protects and what evidence would convince him to stand aside."
+      "id": "anton-rusk",
+      "base": "bodyguard",
+      "name": "Anton Rusk — Security Chief",
+      "role": "henchman",
+      "category": "Henchmen",
+      "portrait": "systems/spycraft2/assets/npcs/named/anton-rusk/portrait.webp",
+      "token": "systems/spycraft2/assets/npcs/named/anton-rusk/token.webp",
+      "quote": "Put the hardware on the table and we can talk like professionals.",
+      "description": "Anton Rusk directs close protection and safehouse security for Glass Meridian. A former diplomatic protection officer, he took Vera's retainer believing the consultancy relocates threatened witnesses and corporate whistleblowers—he has never been shown the full client ledger. His loyalty is fierce, principled, and built on a lie Vera has carefully maintained.",
+      "appearance": "Broad-shouldered and weathered in his mid-forties, wearing an understated dark charcoal wool overcoat over a heavy turtleneck and a clear-coil acoustic earpiece. He instinctively stands two paces off the centerline of every doorway and checks reflections in glass before speaking.",
+      "voice": [
+        "\"Hands where I can see them. Nobody goes home in a box over shipping paperwork.\"",
+        "\"Vera moves people who would not survive a public trial. Prove me wrong and I will listen.\"",
+        "\"Milo, Leila's terminal just went dark. Seal the bay and hold for my car.\""
+      ],
+      "behavior": "Keeps a clean retreat corridor open for his principal, uses hard cover methodically, and calls for a weapons-down parley before escalating to lethal force. If shown verifiable proof that Glass Meridian sold a witness's address to a hunter, he stands down and demands answers from Vera directly.",
+      "customization": "Name the innocent clerk or witness Anton personally helped relocate, and decide whether the agents can flip him into a reluctant ally or only buy ten minutes of hesitation.",
+      "personalEffects": [
+        "Laminated port-access badge",
+        "Worn notebook of safehouse shift rotations",
+        "Spare coil-tube earpiece in a tin",
+        "Heavy brass key ring for three harbor lockups"
+      ]
     },
     {
-      "id": "leila-sayegh", "base": "hacker", "name": "Leila Sayegh — Signal Keeper", "role": "henchman", "category": "Henchmen",
-      "description": "Leila controls Glass Meridian's access logs and remote cameras. She has hidden a private copy of the courier's last transmission as insurance against Vera.",
-      "behavior": "Locks doors, redirects guards with false alerts and bargains for a safe exit once the agents reach her workstation.",
-      "customization": "Choose where her backup lives and who she needs extracted before she will surrender it."
+      "id": "leila-sayegh",
+      "base": "hacker",
+      "name": "Leila Sayegh — Signal Keeper",
+      "role": "henchman",
+      "category": "Henchmen",
+      "portrait": "systems/spycraft2/assets/npcs/named/leila-sayegh/portrait.webp",
+      "token": "systems/spycraft2/assets/npcs/named/leila-sayegh/token.webp",
+      "quote": "I keep two copies of everything—one for Vera, and one so I keep breathing.",
+      "description": "Leila Sayegh administers Glass Meridian's access logs, maritime camera relays, and encrypted courier dispatches. She realized six months ago that Vera's newest buyers do not leave loose ends alive, so she mirrored the courier's last transmission onto a hidden partition as personal insurance. She is looking for a clean exit before Milo decides she knows too much.",
+      "appearance": "Early thirties with loosely pinned dark wavy hair, thin titanium rectangular glasses, and a charcoal turtleneck under a dark utility overshirt. When she is bluffing or weighing a deal, her thumb taps a silent four-beat rhythm against her badge lanyard.",
+      "voice": [
+        "\"Keep your voice down. The quartet only covers the center floor, not the balcony.\"",
+        "\"I did not steal the ledger—I kept the delivery receipt. There is a difference.\"",
+        "\"Get me past the harbor cordon with a clean passport and I will hand you the server key.\""
+      ],
+      "behavior": "Prefers digital leverage over gunfire: cycles electronic locks, sends false motion alerts to pull patrols away from her exit, and bargains sharply once agents reach her. She will not betray her own escape window unless offered credible protection.",
+      "customization": "Choose where her dead-man's backup is mirrored (such as a harbor-authority weather relay) and which family member or colleague she insists be extracted alongside her.",
+      "personalEffects": [
+        "RFID service-annex keycard on a woven lanyard",
+        "Encrypted matte-black USB drive taped inside her badge holder",
+        "Burner phone displaying a live camera-loop script",
+        "Torn coat-check ticket"
+      ]
     },
     {
-      "id": "milo-vale", "base": "commando", "name": "Milo Vale — Retrieval Leader", "role": "henchman", "category": "Henchmen",
-      "description": "Milo retrieves missing shipments and silences loose ends. Recovering the courier's ledger would let him buy control of the operation from Vera's rivals.",
-      "behavior": "Sends scouts ahead, isolates the ledger's carrier and withdraws once he has the objective rather than fighting to the last person.",
-      "customization": "Choose his rival buyer, extraction route and price for abandoning Vera."
+      "id": "milo-vale",
+      "base": "commando",
+      "name": "Milo Vale — Retrieval Leader",
+      "role": "henchman",
+      "category": "Henchmen",
+      "portrait": "systems/spycraft2/assets/npcs/named/milo-vale/portrait.webp",
+      "token": "systems/spycraft2/assets/npcs/named/milo-vale/token.webp",
+      "quote": "Vera pays for loyalty. Her rivals pay for the ledger. Guess which one retires me.",
+      "description": "Milo Vale leads Glass Meridian's field recovery teams, retrieving wayward couriers and sanitizing compromised lockups. Unlike Anton, Milo knows exactly what is in the transfer ledger—and he intends to sell it to a rival syndicate buyer in exchange for a clean berth out of port and a controlling stake in the route.",
+      "appearance": "Lean and sharp-featured in his late thirties, close-cropped dark hair and neat stubble, dressed in a matte-black technical field jacket over a dark half-zip. While counting exits or gauging an opponent's nerve, he rolls a dull brass dock-token coin across his knuckles.",
+      "voice": [
+        "\"Four agents for one shipping manifest? Either Vera is nervous or I priced this too low.\"",
+        "\"Look around—these guards work for the shift rate. You really think they want to die in Warehouse Nine?\"",
+        "\"Let me copy the annex codes and walk out that bay door, and you can tell your handler you won.\""
+      ],
+      "behavior": "Uses contract watchmen as a disposable screen while he stays near an escape vehicle or locked office. Isolates the person carrying the objective, negotiates cynically if cornered, and abandons his hired guards the instant his own escape window narrows.",
+      "customization": "Choose Milo's rival buyer, the coastal ferry or cargo ship waiting on his timetable, and whether he will settle for a photographed copy of the ledger if the agents outmaneuver him.",
+      "personalEffects": [
+        "Dull brass dock-token coin",
+        "Laminated pier-gate pass",
+        "Torn coastal ferry timetable with 02:15 circled",
+        "Spare magazine wrapped in blue electrician's tape"
+      ]
     },
-    { "id": "meridian-guard", "base": "security-guard", "role": "minion", "category": "Minions" },
-    { "id": "meridian-soldier", "base": "soldier", "role": "minion", "category": "Minions" },
-    { "id": "meridian-mercenary", "base": "mercenary", "role": "minion", "category": "Minions" },
-    { "id": "meridian-enforcer", "base": "criminal-enforcer", "role": "minion", "category": "Minions" },
-    { "id": "meridian-burglar", "base": "burglar", "role": "minion", "category": "Minions" },
-    { "id": "meridian-agent", "base": "enemy-agent", "role": "minion", "category": "Minions" },
-    { "id": "meridian-driver", "base": "driver", "role": "minion", "category": "Minions" },
-    { "id": "meridian-medic", "base": "medic", "role": "minion", "category": "Minions" }
+    {
+      "id": "meridian-guard",
+      "base": "security-guard",
+      "name": "Meridian Dock Watch",
+      "role": "minion",
+      "category": "Minions",
+      "description": "Contract port watchmen hired through Glass Meridian's shell shipping firm to patrol warehouses, service annexes, and night-shift piers. Most believe they are guarding bonded electronics and have no appetite for a lethal firefight.",
+      "behavior": "Challenge trespassers with flashlights and radio call-ins, hold chokepoints while a supervisor responds, and back down or surrender quickly if cut off from backup or shown that Milo is using them as bait.",
+      "customization": "Adjust their shift alertness and decide whether they carry temporary pier badges that unlock a side personnel door.",
+      "personalEffects": [
+        "Unmarked navy windbreaker",
+        "Laminated temporary pier badge",
+        "Clipped shift clipboard with gate log",
+        "Disposable earplugs"
+      ]
+    },
+    {
+      "id": "meridian-soldier",
+      "base": "soldier",
+      "name": "Meridian Perimeter Detail",
+      "role": "minion",
+      "category": "Minions",
+      "description": "Former maritime-security contractors retained by Anton Rusk for high-value container transfers and safehouse cordons. Disciplined and methodical, they treat every site like a protected embassy compound.",
+      "behavior": "Advance in paired leapfrog cover, call out flanking lanes on encrypted headsets, and hold key intersections until the cargo or principal clears the perimeter.",
+      "customization": "Decide whether they answer to Anton Rusk's strict rules of engagement or Milo Vale's looser off-books instructions.",
+      "personalEffects": [
+        "Encrypted throat-mic headset",
+        "Laminated cargo-yard sector map",
+        "Zip-tie cuffs",
+        "Spare AA batteries taped in a pair"
+      ]
+    },
+    {
+      "id": "meridian-mercenary",
+      "base": "mercenary",
+      "name": "Meridian Contract Shooters",
+      "role": "minion",
+      "category": "Minions",
+      "description": "Deniable freelance gunmen hired through third-party brokers when Vera Kestrel or Milo Vale expects armed interference. Loyal strictly to their escrow payment, they keep one eye on their own exit at all times.",
+      "behavior": "Lay down suppressing bursts from hard cover to pin agents while a courier or case moves out, then disengage rapidly if the client burns their cover or the odds turn.",
+      "customization": "Choose which shell escrow firm pays them and whether a Credible Bluff or Bribe can convince them to walk away mid-job.",
+      "personalEffects": [
+        "Prepaid cash envelope with half-retainer",
+        "Unmarked ballistic-nylon sling bag",
+        "Burner phone with a single dispatch text",
+        "Folding utility knife"
+      ]
+    },
+    {
+      "id": "meridian-enforcer",
+      "base": "criminal-enforcer",
+      "name": "Meridian Debt Collector",
+      "role": "minion",
+      "category": "Minions",
+      "description": "Quiet intimidators dispatched to remind reluctant couriers, customs clerks, and dock foremen that Glass Meridian knows where their families live. They prefer dark hallways and subtle threats to public scenes.",
+      "behavior": "Corner isolated targets, lean on intimidation and numbers, and retreat fast if filmed, outnumbered, or confronted by armed professionals.",
+      "customization": "Place a photo envelope or customs-house address in their coat pocket to point the agents toward the next threatened witness.",
+      "personalEffects": [
+        "Manila envelope with surveillance snapshots of a customs clerk",
+        "Brass knuckles wrapped in grip tape",
+        "Burner phone",
+        "Receipt from a harbor diner"
+      ]
+    },
+    {
+      "id": "meridian-burglar",
+      "base": "burglar",
+      "name": "Meridian Clean-Up Intruder",
+      "role": "minion",
+      "category": "Minions",
+      "description": "Night-shift specialists contracted to sanitize compromised apartments, lift incriminating ledgers, and plant duplicate seals before local police or customs inspectors arrive.",
+      "behavior": "Avoid open firefights, slip through service ducts or roof hatches, prioritize grabbing or destroying paper trails, and bolt the moment alarms trip.",
+      "customization": "Give them a partial key-ring or cloned badge that connects a seemingly unrelated break-in back to Glass Meridian's warehouse.",
+      "personalEffects": [
+        "Soft-soled dark trainers",
+        "Roll of tamper-evident shipping seals",
+        "Pocket UV penlight",
+        "Folded floorplan sketch"
+      ]
+    },
+    {
+      "id": "meridian-agent",
+      "base": "enemy-agent",
+      "name": "Meridian Covert Liaison",
+      "role": "minion",
+      "category": "Minions",
+      "description": "Polished corporate fixers who circulate through trade receptions, shipping expos, and consulate lounges on Vera Kestrel's behalf. They spot tails, plant listening bugs, and steer curious officials onto dead leads.",
+      "behavior": "Keep weapons concealed, deflect probing questions with plausible corporate jargon, signal security discreetly, and slip into a crowd rather than trading shots in plain sight.",
+      "customization": "Assign a cover firm from Vera's shell registry and a business card with an encoded dock-gate extension on the back.",
+      "personalEffects": [
+        "Embossed business cards for Meridian Maritime Advisory",
+        "Miniature lapel-pin audio recorder",
+        "Forged trade-delegation credential",
+        "Silver cigarette case holding a spare SIM card"
+      ]
+    },
+    {
+      "id": "meridian-driver",
+      "base": "driver",
+      "name": "Meridian Extraction Wheelman",
+      "role": "minion",
+      "category": "Minions",
+      "description": "Harbor-district drivers who memorize every service ramp, fog-bound alley, and weigh-station blind spot around the docks. They sit behind tinted glass with engines warm and doors unlocked.",
+      "behavior": "Keep the vehicle angled toward the nearest exit, flash headlights to signal a pickup, and pull out immediately if sirens approach or the extraction team misses its window.",
+      "customization": "Decide whether the van's cargo bay holds spare plates, a shipping manifest, or a secondary rendezvous address.",
+      "personalEffects": [
+        "Laminated port toll transponder",
+        "Pair of magnetic blank license-plate covers",
+        "Thermos of bitter black coffee",
+        "Annotated dock-gate timing sheet"
+      ]
+    },
+    {
+      "id": "meridian-medic",
+      "base": "medic",
+      "name": "Meridian Field Trauma Tech",
+      "role": "minion",
+      "category": "Minions",
+      "description": "Discreet private-clinic medics kept on retainer to patch up Glass Meridian contractors off the books so no gunshot or bruise ever hits a hospital intake log.",
+      "behavior": "Stay behind cover until a wounded operative can be dragged out of sight, stabilize casualties rapidly, and cooperate with agents who appeal to medical ethics or offer safe passage for patients.",
+      "customization": "Use their clinic prescription pads or unmarked trauma kit labels as a breadcrumb to Vera's off-books safehouse.",
+      "personalEffects": [
+        "Unmarked matte-black trauma pouch",
+        "Private-clinic swipe card",
+        "Nitrile gloves and surgical shears",
+        "Handwritten patient-intake slip with only initials"
+      ]
+    }
   ]
 }

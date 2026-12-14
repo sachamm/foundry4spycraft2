@@ -17,10 +17,9 @@ const esc = value =>
 export function buildNpcLoadout(
   template,
   packs,
-  { id, stats, commonCatalog = [], ammoCatalog = [], iconData = null, type = "standard" }
+  { id, stats, commonCatalog = [], ammoCatalog = [], iconData = null, type = "standard", packName = "core-npcs" }
 ) {
-  const packName = "core-npcs",
-    items = [],
+  const items = [],
     equipment = Object.fromEntries(NPC_CATEGORIES.map(category => [category, []]));
   const stockpiles = [],
     baseAmmo = NPC_RULES.equipment.ammo[type];
@@ -40,10 +39,17 @@ export function buildNpcLoadout(
     item._id = id(packName, template.id, entry.pack, source._id, String(index));
     item.folder = null;
     item.sort = (index + 1) * 100000;
+    const equipped = item.type === "armor" || (item.type === "weapon" && weaponIndex++ === 0);
     Object.assign(item.system, {
-      carried: true,
+      carried: item.type !== "vehicle",
       reserve: false,
-      equipped: item.type === "armor" || (item.type === "weapon" && weaponIndex++ === 0)
+      equipped,
+      ...(item.type === "weapon"
+        ? {
+            useHands: equipped ? (/2h/i.test(item.system.sizeHands ?? "") ? 2 : 1) : 0,
+            fireMode: item.system.fireModes?.includes("single") ? "single" : ""
+          }
+        : {})
     });
     item.flags = {
       ...item.flags,

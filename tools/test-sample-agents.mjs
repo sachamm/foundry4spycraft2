@@ -95,9 +95,11 @@ test("all initial gear allowances are accounted for and ammunition is one includ
     const common = doc.embedded.items.filter(i => i.system.common);
     assert.equal(common.length, s.commonItems.count);
     assert.equal(new Set(common.map(i => i.flags.spycraft2.sampleCommonItem)).size, common.length);
+    assert.equal(s.encumbrance.load, "Light", `${doc.name}: ${s.encumbrance.weight}lb`);
     for (const item of doc.embedded.items) {
       if (item.flags.spycraft2?.sampleAmmunition) {
         const a = item.flags.spycraft2.sampleAmmunition;
+        assert.notEqual(a.ammunitionId, "bullet-blank", `${doc.name}: ${item.name} must carry live ammo`);
         assert.equal(a.includedStockpiles, 1);
         assert.equal(a.upgradeCost, 0);
         assert.equal(a.commonItemCost, 0);

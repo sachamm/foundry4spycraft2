@@ -122,7 +122,10 @@ export function planNpcPackage(snapshot, data, packageId, { threatLevel = snapsh
     .join(
       ""
     )}</ul><h3>Feats</h3><ul>${purchases.selections.map(f => `<li>${esc(featLabel(f))}</li>`).join("")}</ul><p>Feat purchases add ${purchases.xp} XP. ${profile.group && profile.equipment.vehicles.length ? "The group shares its vehicle picks." : ""}</p>`;
-  biography = biography.replace(/<h3>Included equipment<\/h3>[\s\S]*?(?=<h3>Personal effects<\/h3>)/, equipmentSection);
+  biography = biography.replace(
+    /<h[34]>Included equipment<\/h[34]>[\s\S]*?(?=<h3>Personal effects<\/h3>|<\/details>)/,
+    equipmentSection
+  );
   return {
     roleId,
     packageId,
