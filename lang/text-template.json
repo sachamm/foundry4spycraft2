@@ -1646,6 +1646,7 @@
    "CannotDelayAnyLowerThisRound_1dn23a2": "{0} cannot Delay any lower this round.",
    "CannotFlankYou_0wm9qjl": " cannot flank you.",
    "CannotMakeSkillChecksHere_02xzcxw": "{0} cannot make skill checks here.",
+   "CannotMove_09dlcbg": "Cannot move ({0}).",
    "CannotRefreshBeforeItsResourceTransactio_0azfita": "Cannot refresh {0} before its resource transaction.",
    "CannotSelectMoreThanOnce_04bpw9e": "{0}: {1} cannot select {2} more than once.",
    "CannotSpeakShoutOrMakeSkill_0xeuy6v": "Cannot speak, shout, or make skill checks with the Language tag (p.342).",

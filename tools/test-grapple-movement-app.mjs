@@ -933,3 +933,42 @@ test("A later Pin on this card preserves Second Opponent, an unrelated pin does 
   first.statuses.add("held");
   assert.equal((await plan()).plan.moves.length, 1);
 });
+
+test("Grapple refusal names the current movement blockers before highlighting and on recheck", async () => {
+  const actor = makeActor("Actor.blocked", "Mover", [], {
+    speed: 0,
+    postureMovement: { bonusStep: false },
+    conditionContext: { paralyzed: true },
+    attributeCollapse: {},
+    conditionPenalties: {}
+  });
+  const scene = makeScene("blocked", [makeToken("blocked", "mover", actor, 500, 500)]);
+  const msg = makeMessage("blocked", {
+    checkKind: "grappleBenefits",
+    grappleBenefits: { winnerUuid: actor.uuid, benefits: ["escape"] }
+  });
+  const key = "benefit-0";
+  const prior = canvas.scene,
+    warn = ui.notifications.warn,
+    warnings = [];
+  try {
+    canvas.scene = scene;
+    ui.notifications.warn = text => warnings.push(text);
+    assert.equal(await armGrappleMove(msg, key), false);
+    assert.deepEqual(warnings, ["Cannot move (Paralyzed)."]);
+    const plan = () =>
+      planGrappleMove({ messageUuid: msg.uuid, sceneUuid: scene.uuid, key, kind: "escape", dx: 1, dy: 0 });
+    actor.system.conditionContext = { stunned: true };
+    await assert.rejects(plan, /Cannot move \(Stunned\)\./);
+    actor.system.postureMovement.sprawled = true;
+    await assert.rejects(plan, /Cannot move \(Stunned, Sprawled\)\./);
+    actor.system.conditionContext = {};
+    actor.system.postureMovement = { bonusStep: true };
+    actor.system.speed = 30;
+    assert.equal((await plan()).plan.feet, 5);
+  } finally {
+    disarmGrappleMove();
+    canvas.scene = prior;
+    ui.notifications.warn = warn;
+  }
+});
