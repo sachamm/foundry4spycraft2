@@ -1,4 +1,24 @@
+import { loc } from "../i18n.mjs";
 import { attributeCollapsePlan, conditionRollPenalties } from "./attributes.mjs";
+
+export const speedReasonLabel = key =>
+  ({
+    encumbrance: loc`Overloaded`,
+    attributeCollapse: loc`Attribute collapse`,
+    unconscious: loc`Unconscious`,
+    dead: loc`Dead`,
+    dazed: loc`Dazed`,
+    stunned: loc`Stunned`,
+    paralyzed: loc`Paralyzed`,
+    bound: loc`Bound`,
+    sleeping: loc`Sleeping`,
+    held: loc`Held`,
+    pinned: loc`Pinned`,
+    exhausted: loc`Exhausted`,
+    entangled: loc`Entangled`,
+    blinded: loc`Blinded`,
+    crouched: loc`Crouched`
+  })[key] ?? key;
 
 /** Active movement-impeding reasons derived from current actor state. */
 export function derivedMovementReasons(system) {

@@ -8,7 +8,7 @@
  * This module is pure: it reads the derived system data and knows nothing about Foundry.
  */
 import { loc } from "../i18n.mjs";
-import { derivedMovementReasons } from "./derived-movement.mjs";
+import { derivedMovementReasons, speedReasonLabel } from "./derived-movement.mjs";
 import { hasQuality, ruggedBonus } from "./vehicle-play-rules.mjs";
 
 const finite = value => (value != null && value !== "" && Number.isFinite(Number(value)) ? Number(value) : null);
@@ -88,25 +88,6 @@ export function initiativeBreakdown(system) {
     system.initiative?.total
   );
 }
-
-const speedReasonLabel = key =>
-  ({
-    encumbrance: loc`Overloaded`,
-    attributeCollapse: loc`Attribute collapse`,
-    unconscious: loc`Unconscious`,
-    dead: loc`Dead`,
-    dazed: loc`Dazed`,
-    stunned: loc`Stunned`,
-    paralyzed: loc`Paralyzed`,
-    bound: loc`Bound`,
-    sleeping: loc`Sleeping`,
-    held: loc`Held`,
-    pinned: loc`Pinned`,
-    exhausted: loc`Exhausted`,
-    entangled: loc`Entangled`,
-    blinded: loc`Blinded`,
-    crouched: loc`Crouched`
-  })[key] ?? key;
 
 /**
  * Every factor behind an agent's displayed Speed: base 30, origin/class/feat/Fleet modifiers, armor, encumbrance,

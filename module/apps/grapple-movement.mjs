@@ -20,6 +20,7 @@ import {
   grappleUndoButtonText,
   grappleWallBlocks
 } from "../rules/grapple-movement.mjs";
+import { derivedMovementReasons, speedReasonLabel } from "../rules/derived-movement.mjs";
 import { combatMovementRules } from "../rules/combat-movement.mjs";
 import { COMBAT_STANCES, combatStanceState } from "../rules/combat-stance.mjs";
 import { stanceMovementState } from "../rules/stance-movement.mjs";
@@ -286,6 +287,12 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
     grid = scene.grid;
   const moverSystem = moverToken.actor?.system ?? {},
     moverStance = combatStanceState(moverSystem);
+  // Check before filtering map squares and again when the choice is applied. Throw moves the opponent.
+  if (moverSystem.postureMovement?.bonusStep === false && !who.kinds.includes("throw")) {
+    const reasons = derivedMovementReasons(moverSystem).immobileReasons.map(speedReasonLabel);
+    if (moverSystem.postureMovement.sprawled) reasons.push(loc`Sprawled`);
+    if (reasons.length) throw new Refusal(loc`Cannot move (${reasons.join(", ")}).`);
+  }
   // An agent's movement this round is recorded whatever its stance, as ordinary movement is, so a capped stance
   // entered later sees it; a capped stance (Striking, Power, Side, Stalking) also limits it now (p.187).
   const capped = !!COMBAT_STANCES[moverStance?.key]?.movementLimitFeet;
