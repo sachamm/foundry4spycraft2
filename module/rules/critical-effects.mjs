@@ -13,9 +13,6 @@ import { criticalInjuryCostShift } from "./campaign-rules.mjs";
  * This module is pure.
  */
 import { countNoun, loc } from "../i18n.mjs";
-import { criticalPlan } from "./criticals.mjs";
-import { availableThreatBonusPools } from "./bonus-pools.mjs";
-import { shakenActionDieCost } from "./shaken.mjs";
 import { Refusal } from "../error-notices.mjs";
 
 const MELEE = ["blunt", "exoticBlunt", "edged", "exoticEdged"];
@@ -177,33 +174,6 @@ export function presetForTarget(check, hits) {
 /** The ready-made effects for a result kind ("success" or "failure"). */
 export function criticalEffectChoices(check, kind) {
   return kind === "failure" ? criticalMissChoices(check) : criticalHitChoices(check);
-}
-
-/** An empty ordinary pool still permits a free effect or eligible bonus dice. */
-export function criticalFundingReason(system, check, { message, periods } = {}) {
-  if (!check?.threatConfirmed || check.errorConfirmed || system?.actionDice?.value !== 0) return "";
-  if (availableThreatBonusPools(system, message, periods).some(pool => pool.available > 0)) return "";
-  const effects = [
-    { baseCost: 1, preset: "" },
-    ...criticalHitChoices(check, { targetOnly: true }).map(choice => ({
-      baseCost: choice.baseCost ?? choice.cost,
-      preset: choice.id
-    }))
-  ];
-  if (
-    effects.some(effect => {
-      const plan = criticalPlan(system, check, {
-        ...effect,
-        effect: "Critical effect",
-        effectConfirmed: true,
-        beforeDamage: true,
-        available: Number.MAX_SAFE_INTEGER
-      });
-      return !plan.blocked && shakenActionDieCost(system, { baseCost: plan.cost }).cost === 0;
-    })
-  )
-    return "";
-  return loc`No action dice remain to pay for a critical effect. Roll damage or finish this result.`;
 }
 
 /**

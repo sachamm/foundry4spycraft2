@@ -1622,3 +1622,19 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
     globalThis.ui = prior.ui;
   }
 });
+
+test("the roller can request a paid threat activation from an empty ordinary balance", async () => {
+  const { playerCriticalControls } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const prior = game.users;
+  try {
+    game.users = { activeGM: { id: "gc" } };
+    actor = makeActor({ system: { actionDice: { value: 0, die: 6 } } });
+    const msg = message({ rawTotal: 25, naturalDie: 20, threatConfirmed: true });
+    const ctx = { actor, check: msg.flags.spycraft2, message: msg, user: { isGM: false } };
+    assert.equal(playerCriticalControls(ctx)[0].disabled, undefined);
+    ctx.check.criticalRequest = { state: "waiting", expiresAt: Date.now() + 5000 };
+    assert.match(playerCriticalControls(ctx)[0].disabled, /reviewing/);
+  } finally {
+    game.users = prior;
+  }
+});
