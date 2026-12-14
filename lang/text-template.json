@@ -5977,6 +5977,7 @@
    "Misc_1pzxag9": "Misc",
    "MisfortuneDiscards1ActionDieP_1xnsbvi": "Misfortune: {0} discards 1 action die (p.190).",
    "MisfortuneDiscardsAnActionDie_1i4oesn": "Misfortune: {0} discards an action die",
+   "MisfortuneHasNoActionDieTo_0ycvsp9": "Misfortune: {0} has no action die to discard.",
    "MisfortuneSpendADie_1p33qxk": "Misfortune: spend a die",
    "MisfortuneSpendAnActionDieSo_0gdof2n": "Misfortune: spend an action die so {0} discards one",
    "MisfortuneTheGCDiscards1Action_0xiyp50": "Misfortune: the GC discards 1 action die for {0} (p.190).",

@@ -438,3 +438,18 @@ test("linking a Generous donor does not settle a narrated skill result", () => {
     null
   );
 });
+
+test("interrupted session starts prevent new roll debits until GC review", async () => {
+  const { actor, entry } = fixture(2);
+  const before = game.settings;
+  try {
+    game.settings = { get: (_, key) => (key === "usagePeriodReview" ? { needsReview: true } : undefined) };
+    await assert.rejects(
+      applyRollSpend(actor, entry("roll", 2), () => assert.fail("benefit applied")),
+      /interrupted start/
+    );
+    assert.equal(actor.writes, 0);
+  } finally {
+    game.settings = before;
+  }
+});

@@ -28,7 +28,7 @@ export class ResourceLockedError extends ResourceBusyError {}
 const BACKGROUND_RETRIES = 6;
 const BACKGROUND_DELAY_MS = 350;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-function requireSettledPeriod(allow) {
+export function requireSettledPeriod(allow = false) {
   const stored = globalThis.game?.settings?.get?.("spycraft2", "usagePeriodReview"),
     review = stored?.needsReview ? stored : (globalThis.game?.spycraft2?.pendingUsagePeriodReview ?? stored);
   if (!allow && review?.needsReview)

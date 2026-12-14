@@ -1,4 +1,4 @@
-import { withRollCard, writeGrantBalance } from "../../services/transactions.mjs";
+import { requireSettledPeriod, withRollCard, writeGrantBalance } from "../../services/transactions.mjs";
 import { rememberDamageBoost } from "./damage-hits.mjs";
 import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
@@ -22,8 +22,9 @@ export async function spendOnCard(message, work) {
 
 // A grant has a hard limit. Read it again under the same mutex as non-roll payments, then release
 // before any second payer is involved. Ordinary entries never need this mutex.
-async function writeSpend(actor, row, voiding, grantHeld = false) {
+async function writeSpend(actor, row, voiding, grantHeld = false, restoring = false) {
   const write = async () => {
+    if (!voiding && !restoring) requireSettledPeriod();
     const existing = rollEntries(actor).find(r => r.id === row.id);
     if (voiding && existing?.state === "void") return true;
     if (!voiding && existing?.state === "spent") throw new Refusal(loc`You already spent these dice.`);
@@ -180,7 +181,7 @@ export async function voidCardSpend(message, actorUuid, id) {
         }
         for (const [actor, original] of completed.reverse()) {
           try {
-            await writeSpend(actor, original, false);
+            await writeSpend(actor, original, false, false, true);
           } catch (rollback) {
             failures.push(rollback);
           }
