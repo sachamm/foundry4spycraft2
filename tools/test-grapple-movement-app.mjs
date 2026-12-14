@@ -812,3 +812,124 @@ test("pressing a large token to drag it never chooses a square; a click without 
     canvas.stage = prevStage;
   }
 });
+
+test("Joining uses the named participant and offers only the adjacent entry", async () => {
+  const [a, b, c] = ["joinA", "joinB", "joinC"].map(n => makeActor("Actor." + n, n));
+  const tokens = [a, b, c].map((actor, i) => makeToken("joined", actor.name, actor, i ? 600 : 500, 500));
+  const scene = makeScene("joined", tokens);
+  const check = {
+    checkKind: "grappleSettle",
+    grappleEnter: {
+      joining: true,
+      moverUuid: a.uuid,
+      targetUuid: b.uuid,
+      moverTokenUuid: tokens[0].uuid,
+      targetTokenUuid: tokens[1].uuid
+    }
+  };
+  const message = makeMessage("joining", check);
+  const priorScene = canvas.scene,
+    priorStage = canvas.stage;
+  const handlers = {};
+  try {
+    canvas.scene = scene;
+    canvas.stage = { on: (name, fn) => (handlers[name] = fn), off: name => delete handlers[name] };
+    await armGrappleMove(message, "enter");
+    assert.equal(typeof handlers.pointerdowncapture, "function");
+    assert.equal(typeof handlers.pointerupcapture, "function");
+    disarmGrappleMove();
+    assert.deepEqual(handlers, {});
+  } finally {
+    disarmGrappleMove();
+    canvas.scene = priorScene;
+    canvas.stage = priorStage;
+  }
+  const buttons = grappleMovementContributor.chatControls({ message, check, actor: a, user: game.user });
+  assert.match(buttons[0].label, /Join/);
+  const { plan } = await planGrappleMove({
+    messageUuid: message.uuid,
+    key: "enter",
+    kind: "enter",
+    sceneUuid: scene.uuid
+  });
+  assert.deepEqual(
+    plan.moves.map(m => m.to),
+    [{ x: 600, y: 500 }]
+  );
+});
+
+test("GC departures require an escape, a clear hold, exact tokens and the next Initiative slot", async () => {
+  const prior = game.user;
+  try {
+    game.user = { id: "gc", isGM: true };
+    const tokens = ["leader", "early", "late"].map(n => makeToken("exit", n, makeActor("Actor." + n, n), 500, 500));
+    const scene = makeScene("exit", tokens);
+    const [leader, ...order] = tokens.map(t => ({ token: t.uuid, actor: t.actor.uuid }));
+    const message = makeMessage("depart", {
+      checkKind: "grappleBenefits",
+      grappleBenefits: { winnerUuid: "Actor.freed", benefits: ["escape"] },
+      grappleExits: { 0: { leader, order } },
+      grappleMoved: {}
+    });
+    const check = message.flags.spycraft2;
+    const plan = i =>
+      planGrappleMove({
+        messageUuid: message.uuid,
+        sceneUuid: scene.uuid,
+        key: "exit-0-" + i,
+        kind: "exit",
+        dx: 1,
+        dy: 0
+      });
+    await assert.rejects(() => plan(0), /Initiative/);
+    check.grappleMoved["benefit-0"] = {
+      kind: "escape",
+      sceneUuid: scene.uuid,
+      moves: [{ uuid: "freed", from: { x: 500, y: 500 } }]
+    };
+    await assert.rejects(() => plan(1), /Initiative/);
+    tokens[2].actor.statuses.add("held");
+    await assert.rejects(() => plan(0), /holds/);
+    tokens[2].actor.statuses.clear();
+    assert.equal((await plan(0)).plan.moves[0].uuid, tokens[1].uuid);
+    check.grappleMoved["exit-0-0"] = { kind: "exit" };
+    assert.equal((await plan(1)).plan.moves[0].uuid, tokens[2].uuid);
+    tokens[2].x = 700;
+    await assert.rejects(() => plan(1), /participants/);
+    game.user = { id: "p", isGM: false };
+    await assert.rejects(() => plan(1), /Initiative/);
+  } finally {
+    game.user = prior;
+  }
+});
+
+test("A later Pin on this card preserves Second Opponent, an unrelated pin does not", async () => {
+  const [winner, first, next] = ["grappler", "first", "next"].map(n => makeActor("Actor." + n, n));
+  first.statuses.add("pinned");
+  next.type = "npc";
+  const tokens = [winner, first, next].map((actor, i) =>
+    makeToken("second", actor.name, actor, i === 2 ? 600 : 500, 500)
+  );
+  const scene = makeScene("second", tokens);
+  const msg = makeMessage("second", {
+    checkKind: "grappleBenefits",
+    grappleBenefits: {
+      winnerUuid: winner.uuid,
+      loserUuid: first.uuid,
+      benefits: ["second", "pin"],
+      eligibility: [{ heldTarget: true, pinnedTarget: false }, {}]
+    }
+  });
+  const plan = () =>
+    planGrappleMove({ messageUuid: msg.uuid, sceneUuid: scene.uuid, key: "benefit-0", kind: "second", dx: 1, dy: 0 });
+  assert.deepEqual(
+    (await plan()).plan.moves.map(m => m.uuid),
+    [tokens[0].uuid]
+  );
+  msg.flags.spycraft2.grappleBenefits.benefits.pop();
+  await assert.rejects(plan, /unpinned/);
+  first.statuses.clear();
+  await assert.rejects(plan, /unpinned/);
+  first.statuses.add("held");
+  assert.equal((await plan()).plan.moves.length, 1);
+});

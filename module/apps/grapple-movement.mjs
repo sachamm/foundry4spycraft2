@@ -29,8 +29,72 @@ import { askGC, gcAvailable, registerRelay } from "./gc-relay.mjs";
 import { movementInterceptors } from "./movement-interceptors.mjs";
 import { stanceMovementSystem } from "./stance-movement.mjs";
 import { themeColor } from "./token-movement.mjs";
+import { systemDialog } from "./dialog-theme.mjs";
 import { esc } from "../html.mjs";
 import { loc } from "../i18n.mjs";
+
+// The GC identifies the participants. Sharing a square alone does not establish a hold.
+function exitState(check, index) {
+  const escape = check.grappleMoved?.[`benefit-${index}`];
+  if (check.grappleBenefits?.benefits?.[index] !== "escape" || escape?.kind !== "escape" || !escape.moves?.[0]?.from)
+    return null;
+  const group = check.grappleExits?.[index];
+  const order = group?.order ?? [];
+  let next = 0;
+  while (next < order.length && check.grappleMoved?.[`exit-${index}-${next}`]) next++;
+  return { escape, group, next };
+}
+
+function remainingTokens(scene, escape) {
+  const { from, uuid } = escape.moves[0];
+  return scene.tokens.filter(t => t.actor && !t.hidden && t.uuid !== uuid && t.x === from.x && t.y === from.y);
+}
+
+function checkHolds(tokens) {
+  if (tokens.some(t => t.actor.statuses?.has("held") || t.actor.statuses?.has("pinned")))
+    throw new Refusal(loc`Resolve all remaining holds before leaving the grapple square.`);
+}
+
+async function chooseExits(message, index) {
+  const state = exitState(record(message), index),
+    scene = globalThis.canvas?.scene;
+  if (!game.user.isGM || !state || state.group || scene?.uuid !== state.escape.sceneUuid)
+    throw new Refusal(loc`The GC must open the scene where the escape took place.`);
+  const tokens = remainingTokens(scene, state.escape);
+  if (tokens.length < 2)
+    throw new Refusal(loc`Only the holder or leader stays. There are no other visible participants to move.`);
+  const turns = game.combat?.turns ?? [];
+  const rank = t => turns.findIndex(c => c.token?.uuid === t.uuid);
+  const ordered = tokens.toSorted((a, b) => (rank(a) < 0 ? Infinity : rank(a)) - (rank(b) < 0 ? Infinity : rank(b)));
+  const picked = await systemDialog.input({
+    window: { title: loc`Leave the grapple square` },
+    rejectClose: false,
+    ok: { label: loc`Confirm exit order` },
+    content:
+      `<p>${loc`Check that all holds ended, including hidden ones. Use 0 for the holder or leader, 1 and up in Initiative order for exits. Leave others blank.`}</p>` +
+      ordered
+        .map(
+          (t, i) =>
+            `<label>${esc(t.name)} <input type="text" inputmode="numeric" name="rank${i}" value="${rank(t) < 0 ? "" : i + 1}"></label>`
+        )
+        .join("")
+  });
+  if (!picked) return null;
+  const members = ordered
+    .map((t, i) => ({ t, n: picked[`rank${i}`] }))
+    .filter(({ n }) => n != null && n !== "")
+    .sort((a, b) => Number(a.n) - Number(b.n));
+  if (
+    members.length < 2 ||
+    Number(members[0].n) !== 0 ||
+    members.some(({ n }, i) => !Number.isSafeInteger(Number(n)) || (i && Number(n) <= Number(members[i - 1].n)))
+  )
+    throw new Refusal(loc`Give one leader 0 and each departing participant a different positive number.`);
+  checkHolds(members.map(m => m.t));
+  const [leader, ...order] = members.map(({ t }) => ({ token: t.uuid, actor: t.actor.uuid }));
+  await message.update({ [`flags.spycraft2.grappleExits.${index}`]: { leader, order } });
+  return grappleMoveOnMap(message, `exit-${index}-0`);
+}
 
 const record = message => message?.flags?.spycraft2 ?? {};
 const HIGHLIGHT = "spycraft2.grappleMove";
@@ -43,6 +107,14 @@ const HIGHLIGHT = "spycraft2.grappleMove";
 export function grappleMoveParticipants(message, key) {
   const check = record(message);
   if (check.grappleMoved?.[key]) throw new Refusal(loc`This grapple movement has already been made.`);
+  const exit = /^exit-(\d+)-(\d+)$/.exec(key);
+  if (exit) {
+    const state = exitState(check, exit[1]),
+      member = state?.group?.order?.[state.next];
+    if (!game.user.isGM || !member || key !== `exit-${exit[1]}-${state.next}`)
+      throw new Refusal(loc`The GC moves the next participant in Initiative order.`);
+    return { kinds: ["exit"], moverUuid: member.actor, moverTokenUuid: member.token, carriedUuids: [], state };
+  }
   if (key === "enter") {
     const entry = check.checkKind === "grappleSettle" ? check.grappleEnter : null;
     if (!entry?.moverUuid || !entry.targetUuid) throw new Refusal(loc`This card does not offer grapple movement.`);
@@ -62,7 +134,22 @@ export function grappleMoveParticipants(message, key) {
     benefit = award?.benefits?.[index],
     kinds = GRAPPLE_BENEFIT_MOVES[benefit];
   if (!kinds) throw new Refusal(loc`This card does not offer grapple movement.`);
-  const eligibility = award.eligibility?.[index] ?? null;
+  let eligibility = award.eligibility?.[index] ?? null;
+  if (benefit === "second" && (!eligibility?.heldTarget || eligibility.pinnedTarget))
+    throw new Refusal(loc`A second opponent requires a held, unpinned opponent.`);
+  // Conditions are applied before the card appears. A later benefit on this card
+  // can already have pinned or released the opponent. Otherwise require a live hold.
+  if (
+    benefit === "second" &&
+    !award.benefits.some(
+      (id, i) =>
+        i > index &&
+        (id === "pin" ||
+          id === "throw" ||
+          (id === "escape" && award.eligibility?.[i]?.recipientUuid === award.loserUuid))
+    )
+  )
+    eligibility = null;
   if (benefit === "escape") {
     const recipient = eligibility?.recipientUuid;
     return {
@@ -184,6 +271,16 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
   if (!moverToken) throw new Refusal(loc`Place this character's token on the scene shown.`);
   if ((who.targetUuid && !targetToken) || carriedTokens.some(t => !t))
     throw new Refusal(loc`Place the opponent's token on the scene shown.`);
+  if (who.state) {
+    const { escape, group, next } = who.state;
+    const remaining = remainingTokens(scene, escape);
+    const tokens = [group.leader, ...group.order.slice(next)].map(m =>
+      remaining.find(t => t.uuid === m.token && t.actor.uuid === m.actor)
+    );
+    if (scene.uuid !== escape.sceneUuid || tokens.some(t => !t))
+      throw new Refusal(loc`Review the participants still in the grapple square.`);
+    checkHolds(tokens);
+  }
   const involved = new Set([moverToken, targetToken, ...carriedTokens].filter(Boolean).map(t => t.uuid));
   const d = scene.dimensions,
     grid = scene.grid;
@@ -225,7 +322,15 @@ async function grappleContext(messageUuid, key, sceneUuid, tokenOverrides = {}) 
       // client still counts it when it plans the move again, but never names it.
       others: scene.tokens
         .filter(t => !involved.has(t.uuid) && (!t.hidden || globalThis.game?.user?.isGM === true))
-        .map(t => ({ ...snapshot(t), name: t.hidden ? "" : t.name })),
+        .map(t => ({
+          ...snapshot(t),
+          character:
+            ["agent", "npc"].includes(t.actor?.type) &&
+            t.actor.uuid !== who.moverUuid &&
+            !who.carriedUuids.includes(t.actor.uuid) &&
+            !t.hidden,
+          name: t.hidden ? "" : t.name
+        })),
       speed: combatMovementRules(moverSystem).speed ?? 0,
       diagonal: diagonalRule(scene),
       stanceKey: moverStance?.key ?? "",
@@ -260,6 +365,9 @@ export async function planGrappleMove(request) {
 /** A short report of a planned movement, for the chat and the GC's question. */
 export function grappleMoveLine(plan) {
   const names = plan.moves.map(m => esc(m.name)).join(", ");
+  if (plan.kind === "exit") return loc`${names} leaves the grapple square.`;
+  if (plan.kind === "second")
+    return loc`${names} moves to a second opponent. Make the new Grapple check with the −4 penalty.`;
   if (plan.kind === "enter") return loc`${names} steps into the opponent's square.`;
   if (plan.kind === "throw") return loc`${names} is thrown 5 ft. and lands sprawled.`;
   if (plan.kind === "escape") return loc`${names} escapes ${plan.feet} ft.`;
@@ -321,6 +429,10 @@ export async function undoGrappleMove(message, key) {
   try {
     if (game.user?.isGM !== true) throw new Refusal(loc`Only the GC can undo a grapple movement.`);
     const mark = record(message).grappleMoved?.[key];
+    const [, index, position] = key.split("-");
+    const state = exitState(record(message), index);
+    if (state?.next && (mark?.kind === "escape" || (mark?.kind === "exit" && Number(position) !== state.next - 1)))
+      throw new Refusal(loc`Undo the latest departure first.`);
     if (!mark?.moves?.length || !mark.sceneUuid)
       throw new Refusal(loc`This grapple movement cannot be undone from the card.`);
     const scene = await fromUuid(mark.sceneUuid);
@@ -343,7 +455,9 @@ export async function undoGrappleMove(message, key) {
       await mover.update({
         "system.stanceRoundMovement": { ...round, feet: Math.max(0, round.feet - mark.stance.feet) }
       });
-    await message.update(Object.fromEntries([deletionEntry(`flags.spycraft2.grappleMoved.${key}`)]));
+    const deletions = [deletionEntry(`flags.spycraft2.grappleMoved.${key}`)];
+    if (mark.kind === "escape" && state?.group) deletions.push(deletionEntry(`flags.spycraft2.grappleExits.${index}`));
+    await message.update(Object.fromEntries(deletions));
     const names = mark.moves.map(m => esc(m.name)).join(", ");
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker(),
@@ -367,6 +481,7 @@ function entitledUuids(message, key) {
 
 /** A player may ask for an entry's movement only when the player owns a character entitled to it. */
 async function assertRequester(data, user) {
+  if (String(data.key).startsWith("exit-")) throw new Refusal(loc`Only the GC can direct grapple departures.`);
   const message = await fromUuid(data.messageUuid);
   if (!message) throw new Refusal(loc`The grapple card is no longer there.`);
   for (const uuid of entitledUuids(message, data.key))
@@ -450,8 +565,8 @@ export function disarmGrappleMove() {
     /* The canvas is already gone. */
   }
   if (listeners) {
-    canvas?.stage?.off?.("pointerdown", listeners.press);
-    canvas?.stage?.off?.("pointerup", listeners.click);
+    canvas?.stage?.off?.("pointerdown" + listeners.phase, listeners.press);
+    canvas?.stage?.off?.("pointerup" + listeners.phase, listeners.click);
     globalThis.removeEventListener?.("keydown", listeners.key, true);
     listeners = null;
   }
@@ -548,6 +663,8 @@ export async function armGrappleMove(message, key) {
     const stanceBlocks = context.who.kinds.map(k => grappleStanceRefusal(k, context.input.stanceKey));
     if (stanceBlocks.every(Boolean)) throw new Refusal(stanceBlocks[0]);
     const options = grappleMoveOptions(context.who.kinds, context.input, plan => !!wallStopped(context.scene, plan));
+    if (!options.length && context.who.state)
+      throw new Refusal(loc`Wait for an adjacent square to open, then try this departure again.`);
     if (!options.length)
       throw new Refusal(loc`No square is open for this grapple movement. The GC moves the tokens by hand.`);
     const kind = context.who.kinds[0],
@@ -567,7 +684,10 @@ export async function armGrappleMove(message, key) {
     // A square is chosen on release, and only by a press that did not travel: pressing a large token to start a drag
     // lands inside squares that overlap its own, and must not choose one.
     let pressedAt = null;
+    // Occupied destinations consume bubbling clicks on the token before the stage sees them.
+    const phase = kind === "enter" || kind === "second" ? "capture" : "";
     listeners = {
+      phase,
       press: event => {
         pressedAt = event.button === 0 && armed ? event.getLocalPosition(canvas.stage) : null;
       },
@@ -608,8 +728,8 @@ export async function armGrappleMove(message, key) {
         }
       }
     };
-    canvas.stage.on("pointerdown", listeners.press);
-    canvas.stage.on("pointerup", listeners.click);
+    canvas.stage.on("pointerdown" + listeners.phase, listeners.press);
+    canvas.stage.on("pointerup" + listeners.phase, listeners.click);
     globalThis.addEventListener?.("keydown", listeners.key, true);
     ui.notifications?.info(grappleMoveHint(kind));
     return options;
@@ -666,7 +786,7 @@ export const grappleMovementContributor = {
       if (!done.enter)
         return [
           {
-            label: grappleMoveButtonText("enter"),
+            label: check.grappleEnter.joining ? loc`Join the grapple on the map` : grappleMoveButtonText("enter"),
             placement: "card",
             emphasis: "primary",
             run: () => grappleMoveOnMap(message, "enter")
@@ -696,6 +816,30 @@ export const grappleMovementContributor = {
     if (user?.isGM) {
       for (const [index, benefit] of award.benefits.entries()) {
         if (!GRAPPLE_BENEFIT_MOVES[benefit]) continue;
+        const state = exitState(check, index);
+        if (state) {
+          const { group, next } = state;
+          if (!group)
+            controls.push({
+              label: loc`Set grapple exit order`,
+              placement: "card",
+              run: () => chooseExits(message, index)
+            });
+          else if (next < group.order.length)
+            controls.push({
+              label: loc`Move next participant (${next + 1} of ${group.order.length})`,
+              placement: "card",
+              run: () => grappleMoveOnMap(message, `exit-${index}-${next}`)
+            });
+          if (next) {
+            controls.push({
+              label: loc`Undo last departure`,
+              placement: "card",
+              run: () => undoGrappleMove(message, `exit-${index}-${next - 1}`)
+            });
+            continue;
+          }
+        }
         if (done[`benefit-${index}`]?.moves?.length)
           controls.push({
             label: grappleUndoButtonText(benefit),
