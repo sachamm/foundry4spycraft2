@@ -316,7 +316,7 @@ test("confirmation, critical activation and a required bonus die appear in their
   assert.equal(after.includes("card:Spend required class bonus die"), false);
 });
 
-test("an empty pool disables a paid critical while a zero-cost laser effect remains available", () => {
+test("an empty pool allows a paid critical while a zero-cost laser effect remains available", () => {
   actor = makeActor({ system: { actionDice: { value: 0 }, activeFeatNames: [] } });
   const controls = patch =>
     rollPipeline.chatControls({
@@ -328,8 +328,7 @@ test("an empty pool disables a paid critical while a zero-cost laser effect rema
     });
   const patch = { checkKind: "attack", threatConfirmed: true };
   const paid = controls(patch).find(control => control.label.includes("Activate critical"));
-  assert.match(paid.disabled, /No action dice remain/);
-  assert.equal(paid.emphasis, undefined);
+  assert.equal(paid.disabled, undefined);
   const free = controls({ ...patch, attackContext: { damageType: "laser" } }).find(control =>
     control.label.includes("Activate critical")
   );
@@ -1621,5 +1620,21 @@ test("a spend-up-to order waits on the card until the GC applies it against the 
   } finally {
     game.user = prior.user;
     globalThis.ui = prior.ui;
+  }
+});
+
+test("the roller can request a paid threat activation from an empty ordinary balance", async () => {
+  const { playerCriticalControls } = await import("../module/apps/gc/npc-card-dice.mjs");
+  const prior = game.users;
+  try {
+    game.users = { activeGM: { id: "gc" } };
+    actor = makeActor({ system: { actionDice: { value: 0, die: 6 } } });
+    const msg = message({ rawTotal: 25, naturalDie: 20, threatConfirmed: true });
+    const ctx = { actor, check: msg.flags.spycraft2, message: msg, user: { isGM: false } };
+    assert.equal(playerCriticalControls(ctx)[0].disabled, undefined);
+    ctx.check.criticalRequest = { state: "waiting", expiresAt: Date.now() + 5000 };
+    assert.match(playerCriticalControls(ctx)[0].disabled, /reviewing/);
+  } finally {
+    game.users = prior;
   }
 });

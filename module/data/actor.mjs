@@ -1,3 +1,4 @@
+import { rollBalance } from "../rules/roll-ledger.mjs";
 import { loc } from "../i18n.mjs";
 import { crewDamageSaveBonus, mountUpPlan } from "../rules/driving-feats.mjs";
 
@@ -912,7 +913,10 @@ export class AgentData extends foundry.abstract.TypeDataModel {
     this.fortunesCombatContext = combatTurnContext(this.fortunesOfWarBoost, { allowAnyActorByCombatantId: true });
     this.noFearCombatContext = combatTurnContext(this.noFearBoost);
     this.actionDieAwardReview = this.parent.flags?.spycraft2?.actionDieAwardReview ?? null;
-    this.actionDiceSettlementReview = getActionDieSettlementReview(this.parent);
+    this.actionDice.value = rollBalance(this.parent, this.actionDice.value);
+    this.rollOverdraft = Math.min(0, this.actionDice.value);
+    // Card acknowledgements change independently. Only cache actor-owned reviews.
+    this.actionDiceSettlementReview = getActionDieSettlementReview(this.parent, false);
     this.worldTime = globalThis.game?.time?.worldTime;
     this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
     this.conditionContext = actorConditionContext(this.parent);

@@ -11,7 +11,7 @@ import { unrestrictedBonusPools, checkBonusBoostPlan, availableThreatBonusPools 
 import { splitSurchargeFundingControl } from "../action-die-benefits.mjs";
 import { openingRound } from "../chat-controls.mjs";
 import { errorDecisionPending } from "../../rules/outcomes.mjs";
-import { secretBoostRequests } from "../../rules/narration.mjs";
+
 import { actionDieBoostPlan } from "../../rules/action-dice.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { automaticSkillSuccessSources } from "../../rules/class-checks.mjs";
@@ -24,19 +24,10 @@ import { applyCriticalChoice } from "../../rules/critical-effects.mjs";
 import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { criticalPresetContent } from "../../documents/actor/outcomes.mjs";
 
-/**
- * A spend the GC's client makes later (a secret roll, or one waiting on the error decision) is judged here only on
- * what the roller can see: the dice they hold, less those their spends still waiting on this card will take.
- */
-export function waitingBoostRefusal(actor, message, values = {}) {
-  const waiting = secretBoostRequests(message?.flags?.spycraft2)
-    .filter(request => request.userId === globalThis.game?.user?.id && !request.input?.bonusPoolId)
-    .reduce((sum, request) => sum + (Number(request.input?.count) || 1), 0);
-  return !values.bonusPoolId && Number(values.count ?? 1) + waiting > (actor.system.actionDice?.value ?? 0)
-    ? loc`Not enough action dice, counting any spend still waiting on this roll.`
-    : null;
+export function waitingBoostRefusal(_actor, _message, values = {}) {
+  const count = Number(values.count ?? 1);
+  return Number.isSafeInteger(count) && count > 0 && count <= 100 ? null : loc`Choose between 1 and 100 action dice.`;
 }
-
 registerActorPrompts({
   "outcomes.boostCheck": (actor, { input, check, pools, currentShaken, message, esc, secret = false }) =>
     systemDialog.input({
@@ -242,16 +233,16 @@ registerActorPrompts({
           campaignEffects: currentCampaignRules().effects
         });
         if (!plan.blocked) {
-          // Paid from one wallet with no Jinx, the balance is known here: a cost it cannot meet is said before the
-          // dialog closes. Bonus pools, split funding and Jinx are settled by the payment itself.
-          const simple =
-            (applied.kind === "success" || gcPays || !!chosen) &&
-            !applied.funding &&
-            !applied.jinx &&
-            !applied.splitFunding?.length;
+          // Ordinary dice can overdraw. A single grant and the GC pool have hard limits.
+          const simple = !applied.jinx && !applied.splitFunding?.length;
           let balance;
           try {
-            balance = gcPays ? gcDiceStatus().value : chosen ? Number(chosen.system?.actionDice?.value ?? 0) : null;
+            const [uuid, id] = String(applied.funding ?? "").split("|");
+            balance = gcPays
+              ? gcDiceStatus().value
+              : uuid === chosen?.uuid
+                ? chosen.system.bonusActionDice?.[id]?.remaining
+                : null;
           } catch {
             balance = null;
           }

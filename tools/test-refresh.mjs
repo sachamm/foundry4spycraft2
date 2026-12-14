@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+import { enrich } from "../module/sheets/enrich.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { renderOpenSheet } from "../module/services/refresh.mjs";
@@ -52,6 +53,15 @@ test("mission and campaign changes reset every actor; scene state and conflicts 
       log.length = 0;
       registered[key].onChange();
       assert.deepEqual(log, ["reset open", "render open", "reset closed", "console"], key);
+    }
+    registered.mission.onChange({ active: true, qualities: [] });
+    for (const qualities of [["subtle"], []]) {
+      log.length = 0;
+      registered.mission.onChange({ active: true, qualities });
+      assert.deepEqual(log, ["reset open", "render open", "reset closed", "console"]);
+      log.length = 0;
+      registered.mission.onChange({ active: true, qualities });
+      assert.deepEqual(log, ["console"]);
     }
     for (const key of ["sceneState", "conflicts"]) {
       log.length = 0;
@@ -117,5 +127,27 @@ test("period and damage-track resets leave the redraw to the setting change and 
   for (const key of ["usagePeriods", "usagePeriodReview"]) {
     const start = main.indexOf(`game.settings.register("spycraft2", "${key}"`);
     assert.match(main.slice(start, main.indexOf("});", start)), /onChange: refreshUsagePeriodActors/, key);
+  }
+});
+
+test("enrichment retains the editor receiver and reads fresh embedded content", async () => {
+  const prior = globalThis.foundry;
+  const implementation = {
+    content: "first",
+    async enrichHTML(html) {
+      return html.includes("@Embed") ? this.content : this.content + html;
+    }
+  };
+  try {
+    globalThis.foundry = { applications: { ux: { TextEditor: { implementation } } } };
+    const doc = { uuid: "Actor.a" };
+    assert.equal(await enrich(" text", doc), "first text");
+    assert.equal(await enrich(" text", doc, { links: false }), "first text");
+    const embed = "@Embed[JournalEntry.a]";
+    assert.equal(await enrich(embed, doc), "first");
+    implementation.content = "second";
+    assert.equal(await enrich(embed, doc), "second");
+  } finally {
+    globalThis.foundry = prior;
   }
 });

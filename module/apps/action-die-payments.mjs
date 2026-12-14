@@ -1,6 +1,12 @@
+import { encodeRollBalance } from "../rules/roll-ledger.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { optionsMarkup, raw } from "./dialog-kit.mjs";
-import { confirmLockHeld, queueResources } from "../services/transactions.mjs";
+import {
+  confirmLockHeld,
+  queueResources,
+  withRollCard,
+  nativeResourceTransactionsEnabled
+} from "../services/transactions.mjs";
 import { actionDicePoolFingerprint } from "../rules/bonus-pools.mjs";
 import { rollEvidence } from "../rules/outcomes.mjs";
 import {
@@ -15,6 +21,7 @@ import {
   beginActionDiePayment,
   endActionDiePayment,
   paymentLockToken,
+  pendingReviews,
   paymentIdValid
 } from "../rules/action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
@@ -29,7 +36,7 @@ export async function markMultipartActionDieReview(actor, payment, error, detail
   const payments = clone(payment.payments ?? [payment]),
     existing = getActionDieSettlementReview(actor),
     rows =
-      existing.needsReview && existing.id !== payment.id
+      !payment.ledger && existing.needsReview && existing.id !== payment.id
         ? [...(existing.payments ?? (existing.payment ? [existing.payment] : [])), ...payments]
         : payments;
   const byPath = new Map();
@@ -57,14 +64,20 @@ export async function markMultipartActionDieReview(actor, payment, error, detail
     payments: [...byPath.values()],
     payment: [...byPath.values()][0],
     markerIds: [
-      ...new Set([...(existing.needsReview ? (existing.markerIds ?? []) : []), ...(payment.id ? [payment.id] : [])])
+      ...new Set([
+        ...(!payment.ledger && existing.needsReview ? (existing.markerIds ?? []) : []),
+        ...(payment.id ? [payment.id] : [])
+      ])
     ],
     purpose: payment.purpose ?? details.purpose ?? "Action-die use",
     messageUuid: payment.messageUuid ?? details.messageUuid ?? ""
   };
   setPendingActionDieReview(actor, review);
   try {
-    await actor.update(actor.actorRecordRestorePatch("flags.spycraft2.actionDiceSettlementReview", review));
+    const patch = payment.ledger ? { ["flags.spycraft2.actionDiePayments." + payment.id + ".review"]: review } : {};
+    if (!payment.ledger || !existing.needsReview || existing.id === payment.id)
+      Object.assign(patch, actor.actorRecordRestorePatch("flags.spycraft2.actionDiceSettlementReview", review));
+    await actor.update(patch);
   } catch {}
   ui.notifications.warn(
     loc`The action-die payment needs GC review. Check the benefit and each selected balance before retrying.`
@@ -79,6 +92,7 @@ export async function payMultipartActionDiceLocked(
   { id = foundry.utils.randomID(), message = null, purpose = "Action-die use", details = {} } = {}
 ) {
   if (!actor.isOwner) throw new Refusal(loc`You must own the character spending action dice.`);
+  await confirmLockHeld(actor);
   if (getActionDieSettlementReview(actor).needsReview)
     throw new Refusal(loc`Resolve the interrupted action-die payment before spending.`);
   if (actor.flags?.spycraft2?.actionDiePayments?.[id])
@@ -95,7 +109,6 @@ export async function payMultipartActionDiceLocked(
       at: game.time?.worldTime ?? 0,
       details
     });
-  await confirmLockHeld(actor);
   beginActionDiePayment(actor, id);
   try {
     try {
@@ -165,8 +178,11 @@ export async function payMultipartActionDiceLocked(
     return result;
   } finally {
     endActionDiePayment(actor, id);
-    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor);
+    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor, false);
   }
+}
+function reviewMinimum(current, row) {
+  return row.bonusPoolId ? 0 : Math.min(0, (current.balance ?? 0) - (row.count ?? 0));
 }
 function balanceState(actor, row) {
   const pool = row.bonusPoolId ? actor.system.bonusActionDice?.[row.bonusPoolId] : null;
@@ -246,11 +262,16 @@ function relatedPaymentState(review, actorUuid) {
 export async function reviewMultipartActionDice(actor, options = {}) {
   if (!game.user.isGM || !actor.isOwner)
     throw new Refusal(loc`Only the GC may review the selected action-die balances.`);
-  const review = clone(getActionDieSettlementReview(actor));
+  const currentReview = () =>
+    options.receiptId
+      ? [...pendingReviews(actor)].find(r => r.id === options.receiptId)
+      : getActionDieSettlementReview(actor);
+  const review = clone(currentReview());
+  if (!review) return null;
   if (!review.needsReview) return null;
   validateRows(review);
   const snapshot = () => ({
-      review: getActionDieSettlementReview(actor),
+      review: currentReview(),
       balances: review.payments.map(p => balanceState(actor, p)),
       vitality: actor.system.vitality.value,
       wounds: actor.system.wounds.value,
@@ -283,7 +304,8 @@ export async function reviewMultipartActionDice(actor, options = {}) {
               .map((p, i) => {
                 const current = expected.balances[i],
                   unavailable = !!p.bonusPoolId && current.fingerprint !== p.poolFingerprint;
-                return `<label>${loc`${esc(p.label)} final balance`} <input name="balance_${i}" type="number" min="0" step="1" value="${current.balance ?? 0}" /></label>${unavailable ? `<label><input name="unavailable_${i}" type="checkbox" /> ${loc`The original grant is unavailable or replaced; leave its current source untouched`}</label>` : ""}`;
+                const min = reviewMinimum(current, p);
+                return `<label>${loc`${esc(p.label)} final balance`} <input name="balance_${i}" type="number" min="${min}" step="1" value="${current.balance ?? 0}" /></label>${unavailable ? `<label><input name="unavailable_${i}" type="checkbox" /> ${loc`The original grant is unavailable or replaced; leave its current source untouched`}</label>` : ""}`;
               })
               .join("")
           ),
@@ -327,7 +349,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
     (input.restoreLimitedUses === true && input.benefitRemains)
   )
     throw new Refusal(loc`Confirm each final balance, the benefit disposition and the GC explanation.`);
-  return queueResources([actor], async () => {
+  const settleLocked = async () => {
     if (!game.user.isGM || !actor.isOwner || !same(snapshot(), expected))
       throw new Refusal(loc`The saved payment, balances or related action state changed. Review them again.`);
     const patch = {},
@@ -341,7 +363,11 @@ export async function reviewMultipartActionDice(actor, options = {}) {
         settled.push(null);
         continue;
       }
-      if (!Number.isSafeInteger(value) || value < 0 || (row.bonusPoolId && value > current.granted))
+      if (
+        !Number.isSafeInteger(value) ||
+        value < reviewMinimum(current, row) ||
+        (row.bonusPoolId && value > current.granted)
+      )
         throw new Refusal(loc`Choose valid whole-die balances within the original grants.`);
       patch[row.paymentPath] = value;
       if (review.grantReview && row.bonusPoolId)
@@ -389,17 +415,38 @@ export async function reviewMultipartActionDice(actor, options = {}) {
         patch["flags.spycraft2.actionDiePayments." + id] = {
           ...actor.flags.spycraft2.actionDiePayments[id],
           state: "reviewed",
+          review: null,
           benefitRemains: input.benefitRemains,
           resolution: completed.resolution
         };
-    patch["flags.spycraft2.actionDiceSettlementReview"] = completed;
+    // A void that committed before its request failed can become a reviewed debit here.
+    if (
+      patch["system.actionDice.value"] !== undefined &&
+      (actor.system._source || actor.flags?.spycraft2?.rollDicePaid !== undefined)
+    )
+      Object.assign(patch, encodeRollBalance(actor, patch));
+    const current = actor.flags?.spycraft2?.actionDiceSettlementReview;
+    const preserve = current?.needsReview && current.id !== review.id;
+    if (preserve) {
+      const marker = patch["flags.spycraft2.actionDiePayments." + review.id];
+      if (!marker) throw new Refusal(loc`Review the saved payment sources.`);
+      marker.settlement = completed;
+    } else patch["flags.spycraft2.actionDiceSettlementReview"] = completed;
     try {
       await actor.update(patch);
     } catch (error) {
-      if (!same(actor.flags?.spycraft2?.actionDiceSettlementReview, completed)) throw error;
+      const saved = preserve
+        ? actor.flags?.spycraft2?.actionDiePayments?.[review.id]?.settlement
+        : actor.flags?.spycraft2?.actionDiceSettlementReview;
+      if (!same(saved, completed)) throw error;
     }
     clearPendingActionDieReview(actor, review.id);
-    actor.system.actionDiceSettlementReview = completed;
+    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor, false);
     return completed;
-  });
+  };
+  const settle = () => queueResources([actor], settleLocked);
+  const receipt = actor.flags?.spycraft2?.actionDiePayments?.[review.id];
+  const card = receipt?.awaitingCard && game.messages?.get?.(receipt.messageUuid?.split(".").at(-1));
+  const roller = card && nativeResourceTransactionsEnabled() && fromUuidSync(card.flags?.spycraft2?.actorUuid);
+  return roller ? withRollCard(roller, card, settle) : settle();
 }

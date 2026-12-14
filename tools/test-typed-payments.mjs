@@ -324,7 +324,7 @@ test("failed health restoration keeps payment spent, blocks more dice use and re
   assert.equal(a.system.bonusActionDice.mp.remaining, 3);
   assert.equal(a.flags.spycraft2.actionDiceSettlementReview.needsReview, true);
   assert.equal(actionDiceFundingContext(a.actionDiceFundingSystem, { bonusPoolId: "mp" }).blocked, true);
-  assert.equal(actionDieBoostPlan(a.actionDiceFundingSystem, { actionDiceAllowed: true }, { count: 1 }).blocked, true);
+  assert.equal(actionDieBoostPlan(a.actionDiceFundingSystem, { actionDiceAllowed: true }, { count: 1 }).blocked, false);
   game.user.isGM = false;
   await assert.rejects(
     a.reviewActionDiceSettlement({ balance: 3, resolution: "Verified", healthReviewed: true }),
@@ -1763,7 +1763,7 @@ test("boost settlement review rejects a target check edited while its GC dialog 
   const original = foundry.applications.api.DialogV2.input;
   foundry.applications.api.DialogV2.input = async () => {
     m.flags.spycraft2.cap = 40;
-    return { balance: 4, resolution: "Review", healthReviewed: true };
+    return { balance_0: 4, benefitRemains: "false", resolution: "Review", healthReviewed: true };
   };
   try {
     await assert.rejects(a.reviewActionDiceSettlement(), /changed/);
@@ -1862,7 +1862,7 @@ test("a compulsory boost uses its bound d10 and pays its Shaken III fee with ord
   assert.match(formulas[0], /^1d10/);
   assert.equal(m.flags.spycraft2.lastBoostDice.length, 1);
 });
-test("boost and fee may use different unrestricted wallets, and insufficient combined funds are rejected before rolling", async () => {
+test("boost and fee may use different unrestricted wallets, and the ordinary balance may go below zero", async () => {
   const a = actor(),
     m = boostMessage(a);
   a.system.conditionContext.shakenGrade = 3;
@@ -1875,9 +1875,9 @@ test("boost and fee may use different unrestricted wallets, and insufficient com
     n = boostMessage(b);
   b.system.conditionContext.shakenGrade = 3;
   b.system.actionDice.value = 2;
-  await assert.rejects(b.boostCheck(n, { count: 1 }), /Not enough/);
-  assert.equal(formulas.length, 0);
-  assert.equal(b.system.actionDice.value, 2);
+  await b.boostCheck(n, { count: 1 });
+  assert.equal(formulas.length, 1);
+  assert.equal(n.flags.spycraft2.lastBoostPayment.totalCost, 3);
 });
 test("an increased Shaken grade pays only the new fee difference; a lower grade never refunds an earlier surcharge", async () => {
   const a = actor(),
@@ -1922,7 +1922,7 @@ test("a failed Shaken boost receipt refunds both sources; a committed receipt ke
     assert.equal(a.system.actionDice.value, fail === "before" ? 1 : 0);
     assert.equal(a.system.bonusActionDice.mp.remaining, fail === "before" ? 4 : 2);
     assert.equal(m.flags.spycraft2.boostSpent, fail === "before" ? 0 : 1);
-    assert.equal(Object.values(a.flags.spycraft2.actionDiePayments)[0].state, fail === "before" ? "refunded" : "spent");
+    assert.equal(Object.values(a.flags.spycraft2.actionDiePayments)[0].state, fail === "before" ? "void" : "spent");
   }
 });
 test("Shaken IV blocks both ordinary and typed boosting before any dice are rolled", async () => {
@@ -2182,10 +2182,11 @@ test("the teammate may select their own unrestricted pool for Generous fees but 
   assert.equal(f.donor.system.bonusActionDice.mp.remaining, 3);
   const blocked = generousFixture();
   blocked.target.system.conditionContext.shakenGrade = 3;
-  assert.equal(await blocked.target.boostWithGenerous(blocked.m, blocked.opts), null);
-  assert.equal(blocked.donor.system.bonusActionDice.mp.remaining, 4);
+  await blocked.target.boostWithGenerous(blocked.m, blocked.opts);
+  assert.equal(blocked.m.flags.spycraft2.generousBoost.recipientSurcharge.count, 2);
+  assert.equal(blocked.donor.system.bonusActionDice.mp.remaining, 3);
   assert.equal(blocked.target.system.bonusActionDice.mp.remaining, 4);
-  assert.equal(formulas.length, 0);
+  assert.equal(formulas.length, 1);
 });
 test("Generous and an own boost share one check surcharge in either payment order", async () => {
   for (const generousFirst of [false, true]) {
@@ -2235,7 +2236,7 @@ test("failed Generous result receipts restore both characters while committed re
     assert.equal(f.donor.system.bonusActionDice.mp.remaining, fail === "before" ? 4 : 3);
     assert.equal(
       Object.values(f.target.flags.spycraft2.actionDiePayments)[0].state,
-      fail === "before" ? "refunded" : "spent"
+      fail === "before" ? "void" : "spent"
     );
   }
 });
@@ -2284,7 +2285,7 @@ test("recipient fee reservation failure never rolls or charges the donor, and co
   assert.equal(f.donor.system.bonusActionDice.mp.remaining, 4);
   assert.equal(f.m.flags.spycraft2.generousBoost, undefined);
 });
-test("a committed Generous result with a rejected recipient final marker remains applied and requires review instead of a second donation", async () => {
+test("a rejected recipient ledger write leaves Generous unapplied", async () => {
   const f = generousFixture();
   f.target.system.conditionContext.shakenGrade = 2;
   f.target.system.actionDice.value = 1;
@@ -2294,13 +2295,10 @@ test("a committed Generous result with a rejected recipient final marker remains
       throw Error("final receipt rejected");
     return update.call(this, p);
   };
-  await f.target.boostWithGenerous(f.m, f.opts);
-  assert.equal(f.target.system.actionDice.value, 0);
-  assert.equal(f.donor.system.bonusActionDice.mp.remaining, 3);
-  assert.equal(f.m.flags.spycraft2.boostSpent, 1);
-  assert.equal(f.target.system.actionDiceSettlementReview.needsReview, true);
-  assert.equal(await f.target.boostWithGenerous(f.m, f.opts), false);
-  assert.equal(f.donor.system.bonusActionDice.mp.remaining, 3);
+  await assert.rejects(f.target.boostWithGenerous(f.m, f.opts), /receipt rejected/);
+  assert.equal(f.target.system.actionDice.value, 1);
+  assert.equal(f.donor.system.bonusActionDice.mp.remaining, 4);
+  assert.equal(f.m.flags.spycraft2.generousBoost, undefined);
 });
 test("one outside-combat healing use pays one Shaken fee for its selected benefit dice, including mixed vitality/wound healing", async () => {
   const a = actor();
@@ -2574,10 +2572,10 @@ test("failed critical result writes restore the base and fee, while committed re
     assert.equal(a.system.actionDice.value, fail === "before" ? 2 : 0);
     assert.equal(a.system.bonusActionDice.mp.remaining, fail === "before" ? 1 : 0);
     assert.equal(m.flags.spycraft2.criticalSuccess, fail === "before" ? undefined : true);
-    assert.equal(Object.values(a.flags.spycraft2.actionDiePayments)[0].state, fail === "before" ? "refunded" : "spent");
+    assert.equal(Object.values(a.flags.spycraft2.actionDiePayments)[0].state, fail === "before" ? "void" : "spent");
   }
 });
-test("a rejected final critical payment marker retains the activated effect and blocks another activation pending review", async () => {
+test("a rejected critical ledger write leaves the effect unapplied and permits retry", async () => {
   const a = actor(),
     m = criticalMessage(a);
   a.system.conditionContext.shakenGrade = 2;
@@ -2586,14 +2584,12 @@ test("a rejected final critical payment marker retains the activated effect and 
     if (Object.values(p).some(v => v?.state === "spent")) throw Error("final marker rejected");
     return update.call(this, p);
   };
-  const r = await a.activateCritical(m, criticalOptions);
-  assert.equal(r.cost, 2);
+  await assert.rejects(a.activateCritical(m, criticalOptions), /marker rejected/);
+  assert.equal(a.system.bonusActionDice.mp.remaining, 4);
+  assert.equal(m.flags.spycraft2.criticalSuccess, undefined);
+  a.update = update;
+  await a.activateCritical(m, criticalOptions);
   assert.equal(m.flags.spycraft2.criticalSuccess, true);
-  assert.equal(a.system.bonusActionDice.mp.remaining, 2);
-  assert.equal(a.system.actionDiceSettlementReview.needsReview, true);
-  assert.equal(a.system.actionDiceSettlementReview.messageUuid, m.uuid);
-  assert.equal(await a.activateCritical(m, criticalOptions), null);
-  assert.equal(a.system.bonusActionDice.mp.remaining, 2);
 });
 test("critical payment rechecks the confirmed payer condition after waiting for its transaction", async () => {
   const a = actor(),

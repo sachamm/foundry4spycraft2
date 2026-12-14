@@ -38,6 +38,7 @@ const missionDerivedSignature = value =>
     ended: Boolean(value?.ended),
     threatLevel: value?.threatLevel ?? null,
     caliber: value?.caliber ?? null,
+    qualities: value?.qualities ?? [],
     gearRestrictions: value?.gearRestrictions ?? null
   });
 let lastMissionSignature = null;
