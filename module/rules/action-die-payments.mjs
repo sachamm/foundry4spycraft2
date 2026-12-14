@@ -63,7 +63,10 @@ export function* pendingReviews(actor, includeCards = true) {
     yield pending;
   const token = paymentLockToken(actor);
   for (const record of Object.values(actor.flags?.spycraft2?.actionDiePayments ?? {})) {
-    if (record?.review?.needsReview && record.state !== "reviewed") yield record.review;
+    if (record?.review?.needsReview && record.state !== "reviewed") {
+      yield record.review;
+      continue;
+    }
     if (
       (!["reserved", "interrupted"].includes(record?.state) &&
         !(

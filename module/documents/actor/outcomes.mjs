@@ -384,14 +384,17 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      // The GC applies a secret spend on behalf of its roller.
-      return spendOnCard(message, () => withLimitedBoost(this, message, work)).then(async result => {
-        if (result) {
-          await rememberDamageBoost(this, message, message.flags.spycraft2);
-          await actorWorkflow("recheckBoostedAttack", message);
-        }
+      return this.applyCardBoost(message, work);
+    }
+    async applyCardBoost(message, work, generous = false) {
+      const apply = async () => {
+        const result = await work();
+        if (result) await rememberDamageBoost(this, message, message.flags.spycraft2);
         return result;
-      });
+      };
+      const result = await spendOnCard(message, () => withLimitedBoost(this, message, apply, { generous }));
+      if (result) await actorWorkflow("recheckBoostedAttack", message);
+      return result;
     }
 
     async boostWithGenerous(message, options = {}) {
@@ -627,15 +630,7 @@ export const ActorOutcomes = Base =>
           }
         );
       };
-      return spendOnCard(message, () => withLimitedBoost(this, message, work, { generous: true })).then(
-        async result => {
-          if (result) {
-            await rememberDamageBoost(this, message, message.flags.spycraft2);
-            await actorWorkflow("recheckBoostedAttack", message);
-          }
-          return result;
-        }
-      );
+      return this.applyCardBoost(message, work, true);
     }
 
     /** Apply only weapon effects belonging to this roll; unrelated damage is preserved. */
@@ -744,14 +739,18 @@ export const ActorOutcomes = Base =>
       };
     }
 
+    useCardAbility(message, ...args) {
+      return withRollCard(this, message, async () => {
+        await reconcileRoll(message);
+        return this.useLimitedAbility(...args);
+      });
+    }
     async useCunningPlan(message, options = {}) {
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const reconciliation = reconcileRoll(message);
-      if (reconciliation) await reconciliation;
-      const expected = rollEvidence(message.flags.spycraft2);
+      const expected = rollEvidence(projectedCard(message));
       try {
-        cunningPlanCheck(this.system, message.flags.spycraft2);
+        cunningPlanCheck(this.system, projectedCard(message));
       } catch (e) {
         return refuseOrThrow(e);
       }
@@ -759,10 +758,10 @@ export const ActorOutcomes = Base =>
         const input = await actorPrompt("outcomes.useCunningPlan", this);
         if (!input?.freeActionConfirmed) return null;
       }
-      return this.useLimitedAbility(
+      return this.useCardAbility(
+        message,
         "cunningPlan",
         async () => {
-          await reconcileRoll(message);
           const check = message.flags.spycraft2;
           if (rollEvidence(check) !== expected)
             throw new Refusal(loc`This roll changed before Cunning Plan. Review its current result.`);
@@ -792,15 +791,13 @@ export const ActorOutcomes = Base =>
       )
         return refuse(loc`The GC must finish the NPC Defense decision before confirming this attack.`);
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const reconciliation = reconcileRoll(message);
-      if (reconciliation) await reconciliation;
-      const expected = rollEvidence(message.flags.spycraft2);
+      const expected = rollEvidence(projectedCard(message));
       let succeeded = options.succeeded,
         difficultyClass = options.difficultyClass;
       if (typeof succeeded !== "boolean") {
         // A damage save offers only the outcome supported by its recorded DC and final result.
         const save = message.flags.spycraft2.damageSave,
-          total = Number(message.flags.spycraft2.effectiveTotal);
+          total = Number(projectedCard(message).effectiveTotal);
         const savePreset =
           save && Number.isFinite(Number(save.dc)) && Number.isFinite(total)
             ? total >= Number(save.dc)
@@ -973,11 +970,9 @@ export const ActorOutcomes = Base =>
         return refuse(loc`Finish the NPC Defense decision before critical activation.`);
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const reconciliation = reconcileRoll(message);
-      if (reconciliation) await reconciliation;
       // After the GC confirms a payment, the activation runs again against the result the GC saw, not a newer one.
       const { preferredPayerUuid, [CONFIRMED_PAYMENT]: confirmed, ...activationOptions } = options;
-      const expected = confirmed?.evidence ?? rollEvidence(message.flags.spycraft2);
+      const expected = confirmed?.evidence ?? rollEvidence(projectedCard(message));
       let input = activationOptions;
       let paymentReviewed = false;
       if (!Object.keys(input).length) {
@@ -988,7 +983,7 @@ export const ActorOutcomes = Base =>
               game.combat?.combatants?.some(c => c.actor?.uuid === a.uuid) ||
               globalThis.canvas?.scene?.tokens?.some(t => t.actorId === a.id)
           );
-        const check = message.flags.spycraft2,
+        const check = projectedCard(message),
           others = present.length ? present : owned,
           esc = foundry.utils.escapeHTML;
         // Only an opponent pays for a failure: a character on the same side as the acting one (by token disposition)
@@ -1511,8 +1506,7 @@ export const ActorOutcomes = Base =>
     async finishCheck(message, options = {}) {
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      await reconcileRoll(message);
-      const check = message.flags.spycraft2;
+      const check = projectedCard(message);
       if (check.gearAttempt) return actorWorkflow("finishGearAcquisition", this, message, options);
       if (check.coverAwaiting && check.coverInterception?.state !== "complete")
         return refuse(loc`Finish the original cover-save review and target settlement before resolving this attack.`);
@@ -1534,7 +1528,7 @@ export const ActorOutcomes = Base =>
         const result = await this.confirmCheckOutcome(message, options);
         if (!result) return null;
       }
-      const expected = rollEvidence(message.flags.spycraft2);
+      const expected = rollEvidence(projectedCard(message));
       return queueCardResources(
         [this],
         async () => {
@@ -1967,9 +1961,7 @@ export const ActorOutcomes = Base =>
       if (message.flags.spycraft2.npcDefensePending)
         return refuse(loc`The attack result is fixed during the NPC Defense decision.`);
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const reconciliation = reconcileRoll(message);
-      if (reconciliation) await reconciliation;
-      const expected = rollEvidence(message.flags.spycraft2);
+      const expected = rollEvidence(projectedCard(message));
       let input = options;
       const esc = foundry.utils.escapeHTML;
       if (!input.resource) {
@@ -1977,7 +1969,7 @@ export const ActorOutcomes = Base =>
           spec =>
             spec.workflow === "reroll" &&
             spec.remaining &&
-            rerollEligibility(spec, message.flags.spycraft2, {
+            rerollEligibility(spec, projectedCard(message), {
               failed: true,
               criticalFailure: !!message.flags.spycraft2.criticalFailure
             })
@@ -1987,7 +1979,8 @@ export const ActorOutcomes = Base =>
         if (!input) return null;
       }
       // Re-read and validate inside the spending queue, after any dialog or earlier click.
-      return this.useLimitedAbility(
+      return this.useCardAbility(
+        message,
         input.resource,
         async (status, payment) => {
           const check = message.flags?.spycraft2,

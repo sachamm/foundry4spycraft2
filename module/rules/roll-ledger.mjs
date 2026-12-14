@@ -115,16 +115,18 @@ export function rollPatch(actor, row, voiding = false) {
   return patch;
 }
 
-export function cardEntries(message, resolve = globalThis.fromUuidSync) {
-  const check = message.flags?.spycraft2;
-  const key = message.uuid ?? message.id;
-  if (!key || !check?.actorUuid || !resolve) return [];
-  const ids = new Set([
+export const cardActors = check =>
+  new Set([
     check.actorUuid,
     check.generousBoost?.donorUuid,
     check.criticalActivation?.payerUuid,
     ...Object.values(check.rollPayers ?? {})
   ]);
+export function cardEntries(message, resolve = globalThis.fromUuidSync) {
+  const check = message.flags?.spycraft2;
+  const key = message.uuid ?? message.id;
+  if (!key || !check?.actorUuid || !resolve) return [];
+  const ids = cardActors(check);
   const rows = [];
   for (const uuid of ids) {
     if (!uuid || uuid === "GC") continue;
@@ -165,7 +167,12 @@ export function projectBoosts(check, rows) {
     if (poolId) {
       const payment = row.payments.find(p => p.bonusPoolId === poolId);
       next.bonusBoosts = [...(next.bonusBoosts ?? []), { poolId, die, count, label: payment?.label }];
-      if (check.requiredBonusPoolId === poolId) next.requiredBonusSpent = payment?.afterBalance === 0;
+      if (check.requiredBonusPoolId === poolId) {
+        const usesPool = r => r.plan.bonusPoolId === poolId && r.purpose === "Check boost";
+        const first = boosts.find(usesPool).payments.find(p => p.bonusPoolId === poolId);
+        next.requiredBonusSpent =
+          applied.filter(usesPool).reduce((n, r) => n + r.plan.count, 0) === first.afterBalance + first.count;
+      }
     }
     next.lastBoostPayment = {
       id: row.id,

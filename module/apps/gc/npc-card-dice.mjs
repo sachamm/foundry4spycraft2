@@ -21,7 +21,12 @@ import { gcDiceStatus } from "../../services/gc-dice.mjs";
 import { postUndo } from "../undo.mjs";
 import { resolveSkillResult } from "../../rules/checks.mjs";
 import { countNoun, loc } from "../../i18n.mjs";
-import { criticalHitChoices, presetForTarget, applyCriticalChoice } from "../../rules/critical-effects.mjs";
+import {
+  criticalHitChoices,
+  presetForTarget,
+  applyCriticalChoice,
+  criticalFundingReason
+} from "../../rules/critical-effects.mjs";
 import { criticalPlan } from "../../rules/criticals.mjs";
 import { assertDamageNotStarted } from "../../documents/actor/damage-hits.mjs";
 import { systemDialog, formValues } from "../dialog-theme.mjs";
@@ -456,7 +461,10 @@ export function playerCriticalControls({ actor, check, message, user }) {
     ? loc`The GC is reviewing this critical. No dice are spent until it is approved.`
     : !gcAvailable()
       ? loc`No GC is connected. Ask again when the GC joins.`
-      : "";
+      : criticalFundingReason(actor.actionDiceFundingSystem ?? actor.system, check, {
+          message,
+          periods: actor.usagePeriods
+        });
   const asked = criticalWaiting(check);
   return [
     {

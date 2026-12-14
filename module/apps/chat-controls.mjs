@@ -32,7 +32,7 @@ import {
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan, spendOrderApplying, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
 import { applySpendOrder, withdrawSpendOrder } from "./spend-order.mjs";
-
+import { criticalFundingReason } from "../rules/critical-effects.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
@@ -351,10 +351,18 @@ core("criticalControl", 9130, ctx => {
     () => actor.activateCritical(message),
     check.checkKind === "attack" ? "primary" : undefined
   );
+  const funding = criticalFundingReason(actor.actionDiceFundingSystem ?? actor.system, check, {
+    message,
+    periods: actor.usagePeriods
+  });
   // A miss is activated by the other side: on a player's card that is the GC's step.
   if (controls[0]) {
     controls[0].gcStep = true;
     controls[0].gcOptional = true;
+  }
+  if (funding) {
+    controls[0].disabled = funding;
+    delete controls[0].emphasis;
   }
   // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
   if (actor.bloodbathPending?.(check))

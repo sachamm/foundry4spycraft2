@@ -1,5 +1,5 @@
 import { missingRollBenefit } from "../rules/action-die-payments.mjs";
-import { cardEntries, projectedCard } from "../rules/roll-ledger.mjs";
+import { cardActors, cardEntries, projectedCard } from "../rules/roll-ledger.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -754,6 +754,11 @@ export function withRollCard(actor, message, work) {
     )
       throw new Refusal(loc`Choose a logged roll made by this actor.`);
     message.updateSource(fresh.toObject(), { recursive: false });
+    for (const id of cardActors(fresh.flags.spycraft2)) {
+      if (!id || id === "GC" || id === actor.uuid) continue;
+      const payer = globalThis.fromUuidSync?.(id);
+      if (payer?.isOwner) await refreshActor(payer);
+    }
     return work();
   });
 }

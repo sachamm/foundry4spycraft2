@@ -1058,6 +1058,9 @@ test("competing Generous requests refresh the same skill card before another don
   game.spycraft2 = { resourceLocks: { native: true } };
   const a = new NativeActor("recipient"),
     id = "abcde12345678900";
+  const donor = new NativeActor("first", 1);
+  globalThis.fromUuidSync = id => (id === donor.uuid ? donor : a);
+  records.get(donor.uuid).system.actionDice.value = 0;
   let paid = 0;
   const Message = cardFixture(a, "skill", () => (paid ? { generousBoost: { donorUuid: "Actor.first" } } : {}), id);
   const donate = () =>
@@ -1072,6 +1075,7 @@ test("competing Generous requests refresh the same skill card before another don
     );
   await Promise.all([donate(), donate()]);
   assert.equal(paid, 1);
+  assert.equal(donor.system.actionDice.value, 0);
   game.spycraft2.resourceLocks.run = runNativeResourceTransaction;
   const order = [];
   await Promise.all([
