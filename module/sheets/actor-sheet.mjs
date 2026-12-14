@@ -1996,7 +1996,7 @@ export class SpycraftAgentSheet extends KeepPlace(HandlebarsApplicationMixin(Sav
         context.originSelections.map(async origin => {
           const desc = origin.item.system.description;
           const descPromise = enrich(desc, origin.item);
-          const sameNoSecrets = !origin.item.isOwner || !String(desc ?? "").includes("secret");
+          const sameNoSecrets = !origin.item.isOwner || !/secret|@embed/i.test(String(desc ?? ""));
           const [enrichedDesc, summary] = sameNoSecrets
             ? [await descPromise, null]
             : await Promise.all([descPromise, enrich(desc, origin.item, { secrets: false })]);

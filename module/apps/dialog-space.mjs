@@ -22,12 +22,14 @@ export function keepOnScreen(form) {
     )
       bottom = Math.min(bottom, rect.top - 8);
   }
+  let expanded = false;
   let estHeight = box.height;
   let estBottom = box.bottom;
   if (bottom < view.innerHeight - 8) {
     if (!hadPrevious) app.dataset.sc2PreviousMaxHeight = app.style.maxHeight;
     const nextMax = Math.max(80, bottom - 8);
     const nextMaxPx = `${nextMax}px`;
+    expanded = hadPrevious && nextMax > Number.parseFloat(app.style.maxHeight);
     if (app.style.maxHeight !== nextMaxPx) app.style.maxHeight = nextMaxPx;
     if (estHeight > nextMax) {
       estHeight = nextMax;
@@ -36,7 +38,9 @@ export function keepOnScreen(form) {
   } else if (hadPrevious) {
     app.style.maxHeight = app.dataset.sc2PreviousMaxHeight;
     delete app.dataset.sc2PreviousMaxHeight;
+    expanded = true;
   }
+  if (expanded) ({ height: estHeight, bottom: estBottom } = app.getBoundingClientRect());
   if (estBottom > bottom) {
     const nextTop = `${Math.max(8, bottom - estHeight)}px`;
     if (app.style.top !== nextTop) app.style.top = nextTop;

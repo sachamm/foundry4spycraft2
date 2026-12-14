@@ -841,18 +841,16 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const list = html.querySelector(".browser-list");
     if (list && globalThis.ResizeObserver) {
       // Each box's first report is its being drawn, not a change under the pointer.
-      if (!this._sc2ListObserver) {
-        const seen = new WeakSet();
-        this._sc2ListObserver = new ResizeObserver(entries => {
-          let moved = false;
-          for (const entry of entries)
-            if (seen.has(entry.target)) moved = true;
-            else seen.add(entry.target);
-          if (moved) this._sc2ListMovedAt = Date.now();
-        });
-      } else {
-        this._sc2ListObserver.disconnect();
-      }
+      this._sc2ListObserver?.disconnect();
+      const seen = new WeakSet();
+      this._sc2ListObserver = new ResizeObserver(entries => {
+        let moved = false;
+        for (const entry of entries)
+          if (seen.has(entry.target)) moved = true;
+          else seen.add(entry.target);
+        if (moved) this._sc2ListMovedAt = Date.now();
+      });
+
       this._sc2ListObserver.observe(list);
       // Rows may reflow inside a fixed-height scrolling list.
       for (const row of list.querySelectorAll("[data-uuid]")) this._sc2ListObserver.observe(row);

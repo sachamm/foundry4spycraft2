@@ -363,19 +363,25 @@ export function enhanceActionAccessibility(root) {
     if (!navs.length) return;
     const allPanels = [...scope.querySelectorAll(".tab[data-tab]")];
     const panelByKey = new Map();
-    for (const p of allPanels) panelByKey.set(`${p.dataset.group ?? ""}\0${p.dataset.tab ?? ""}`, p);
-    const pendingTabIndex = [];
+    for (const p of allPanels) {
+      const key = `${p.dataset.group ?? ""}\0${p.dataset.tab ?? ""}`;
+      if (!panelByKey.has(key)) panelByKey.set(key, p);
+    }
     for (const nav of navs) {
       const tabs = [...nav.querySelectorAll('[data-action="tab"]')];
       if (!tabs.length) continue;
       setAttrIfChanged(nav, "role", "tablist");
       setAttrIfChanged(nav, "aria-label", loc`Sheet sections`);
       const selected = tabs.find(tab => tab.classList.contains("active")) ?? tabs[0];
+      const updateTabIndex = () => {
+        const current = tabs.find(tab => tab.classList.contains("active")) ?? tabs[0];
+        for (const tab of tabs) setAttrIfChanged(tab, "tabindex", tab === current ? "0" : "-1");
+      };
+      if (typeof globalThis.requestAnimationFrame === "function") globalThis.requestAnimationFrame(updateTabIndex);
+      else updateTabIndex();
       for (const [index, tab] of tabs.entries()) {
         setAttrIfChanged(tab, "role", "tab");
         setAttrIfChanged(tab, "aria-selected", String(tab === selected));
-        const wantTabIndex = tab === selected ? "0" : "-1";
-        if (tab.getAttribute("tabindex") !== wantTabIndex) pendingTabIndex.push([tab, wantTabIndex]);
         tab.id ||= `${scope.id || "sc2"}-${tab.dataset.group || "primary"}-tab-${index}`;
         const panel = panelByKey.get(`${tab.dataset.group ?? ""}\0${tab.dataset.tab ?? ""}`);
         if (panel) {
@@ -386,13 +392,6 @@ export function enhanceActionAccessibility(root) {
           setAttrIfChanged(panel, "aria-hidden", String(tab !== selected));
         }
       }
-    }
-    if (pendingTabIndex.length) {
-      const applyTabIndex = () => {
-        for (const [tab, value] of pendingTabIndex) setAttrIfChanged(tab, "tabindex", value);
-      };
-      if (typeof globalThis.requestAnimationFrame === "function") globalThis.requestAnimationFrame(applyTabIndex);
-      else applyTabIndex();
     }
   };
   syncTabs();
@@ -406,9 +405,7 @@ export function enhanceActionAccessibility(root) {
   }
   if (scope.dataset.sc2Keyboard) return;
   scope.dataset.sc2Keyboard = "true";
-  scope.addEventListener("click", event => {
-    if (event.target?.closest?.('[data-action="tab"], nav.sheet-tabs')) queueMicrotask(syncTabs);
-  });
+  scope.addEventListener("click", () => queueMicrotask(syncTabs));
   scope.addEventListener("keydown", event => {
     if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
       // Foundry binds Tab to cycling views whenever focus is not in a text field, so a focused sheet tab, link or
