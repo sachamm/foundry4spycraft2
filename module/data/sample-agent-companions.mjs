@@ -102,14 +102,15 @@ export const SAMPLE_COMPANIONS = [
         "base": "helpful",
         "toward": {}
       },
-      "biography": "<p>Bracken is a four-year-old working German Shepherd trained for search and rescue. She follows Tomas patiently, alerts quietly to a located person, and waits for a release signal before approaching.</p><p>Medium animal partner of Tomas Aalto. Counted XP before two free trained qualities: 39; cap 40. Free training: Rescue and Seek on Command. Wolf Pack Mastery is the free Medium-size companion grant, not a purchased quality. Health is one grade higher; Threat Level is owner level minus 2, minimum 1. No action dice; the owner may spend theirs.</p>"
+      "biography": "<p>Bracken is a four-year-old sable German Shepherd trained in Finnish wilderness search-and-rescue before joining the Lantern Office alongside Tomas Aalto. Calm in crowds, rain, and stairwell echoes, she reads Tomas's two-tone brass whistle and subtle hand drops—holding motionless on point when she catches a scent trail or an ambush behind a closed door.</p><p>A small notch in her left ear is a souvenir from a collapsed chain-link fence during a winter rescue; she still prefers working nose-to-wind ahead of the team and nudging Tomas's knee gently whenever someone in the room is hiding fear.</p><h3>Appearance</h3><p>Four-year-old female sable German Shepherd with warm brown eyes, rich tan-and-black coat, upright ears with a small healed notch on the left tip, and a matte olive working harness with silent tabs and no text.</p><details><summary>System &amp; Companion Notes</summary><p>Medium animal partner of Tomas Aalto. Counted XP before two free trained qualities: 39; cap 40. Free training: Rescue and Seek on Command. Wolfpack Mastery is the free Medium-size companion grant, not a purchased quality. Health is one grade higher; Threat Level is owner level minus 2, minimum 1. No action dice; the owner may spend theirs.</p></details>"
     },
     "prototypeToken": {
       "name": "Bracken",
       "actorLink": true,
       "disposition": 1,
       "sight": {
-        "enabled": true
+        "enabled": true,
+        "range": 5
       },
       "displayBars": 40,
       "displayName": 30,
@@ -225,6 +226,7 @@ export const SAMPLE_COMPANIONS = [
       "spycraft2": {
         "sampleCompanion": "bracken",
         "sampleOwner": "tomas-aalto",
+        "companionSize": "Medium",
         "companionFreeTraining": [
           "rescue",
           "seek-on-command"

@@ -1,8 +1,8 @@
 {
   "_id": "76167ee4038d3ebd",
   "name": "Operation Glass Wake",
-  "caption": "A first-session espionage adventure for four level-1 agents.",
-  "description": "<h2>Operation Glass Wake</h2><p>Recover a stolen shipping ledger and bring a missing courier home. Begin at an embassy reception, trace the courier through a service annex, then confront a divided retrieval team at Warehouse Nine.</p><p><strong>Includes:</strong> 3 staged scenes, 9 actors (4 pregens and 5 NPCs), 2 journals with 3 pages, and a GM mission-setup macro. Included with The Field Agent's Handbook system for Foundry 14.</p><p>After import, open <strong>Glass Wake — GM Run Sheet (Private)</strong> and its <strong>Start Here — Import and Mission Setup</strong> page. Run the included macro to prepare the mission in a world with no existing mission record. It asks first and leaves action dice, XP, time and the active scene unchanged.</p><p>Importing the adventure does not activate a scene or replace your current mission. Reimporting may overwrite previously imported adventure documents after Foundry confirmation.</p>",
+  "caption": "A rain-slick harbor espionage mission for four level-1 agents.",
+  "description": "<h2>Operation Glass Wake</h2><p>Rain sweeps across the harbor district, a courier in a mustard raincoat has gone silent, and a boutique shipping consultancy's double ledger is hours away from vanishing aboard an outbound hull. Slip into the Nordic-Baltic Maritime Trade Reception, trace the courier through a moonlit service annex, and outmaneuver a divided retrieval team inside Warehouse Nine.</p><p><strong>Included in this Adventure:</strong> 3 staged Foundry v14 scenes with lighting, walls, and GC map pins; 9 actors (4 ready-to-play level-1 agents, 4 bespoke-portrait named NPCs, and dock security); 2 journals (classified Player Briefing and private GC Run Sheet); and a one-click GC mission-setup macro.</p><p>After import, open <strong>Glass Wake — GC Run Sheet (Private)</strong> → <strong>Start Here — Import and Mission Setup</strong> and run the included macro in any world without an existing mission record. Importing never activates a scene or overwrites an existing mission record.</p>",
   "actors": [
     {
       "_id": "b5e5370b8c6019cc",
@@ -44,7 +44,8 @@
       "key": "milo",
       "pack": "sample-npcs",
       "source": "milo-vale",
-      "name": "Milo Vale — Retrieval Leader"
+      "name": "Milo Vale — Retrieval Leader",
+      "stowWeapons": true
     },
     {
       "_id": "52ea5ca9ea87bb3c",
@@ -52,21 +53,29 @@
       "pack": "sample-npcs",
       "source": "meridian-guard",
       "name": "Meridian Watch — Dock Security",
-      "biography": "<p>Glass Meridian dock security. Checks authorization, guards alarm points, prefers detention, and surrenders if abandoned by its supervisor.</p>"
+      "biography": "<p><strong>Scenario Role:</strong> Night-shift harbor security hired through Glass Meridian's shell shipping firm. They challenge trespassers on radio, protect alarm points, prefer detention to gunfire, and fold quickly if Milo Vale abandons them.</p>"
     },
     {
       "_id": "801ef89b1e2c5ee8",
       "key": "ada",
-      "pack": "sample-npcs",
-      "source": "meridian-driver",
+      "pack": "core-npcs",
+      "source": "driver",
       "name": "Ada Quinn — Agency Extraction Driver",
-      "biography": "<p>Agency extraction driver, call sign Switchback. Waits at the chosen loading door, keeps the sedan ready, and asks for a headcount before moving.</p>"
+      "portrait": "systems/spycraft2/assets/npcs/named/ada-quinn/portrait.webp",
+      "token": "systems/spycraft2/assets/npcs/named/ada-quinn/token.webp",
+      "disposition": 1,
+      "actorLink": true,
+      "biography": "<blockquote><p>\"Tell me which door; I'll handle the road.\"</p></blockquote><p><strong>Lantern Office Extraction Driver (Call Sign: Switchback).</strong> Ada Quinn waits outside Warehouse Nine with a dark mid-size sedan idling nose-out toward the harbor arterial. Practical, dry-humored, and unflappable in coastal fog, she asks for a clean door call and an accurate headcount before rolling—and she will not leave a wounded agent or civilian courier on the curb.</p>"
     },
     {
       "_id": "85206f7dc57213f3",
       "key": "niko",
       "name": "Niko Serrin — Missing Courier",
-      "biography": "<p>A frightened courier in a mustard raincoat. Wants safe passage and privacy for a threatened sibling. Saw Milo carry the ledger to Warehouse Nine. He is unarmed and will cooperate with a credible promise of protection.</p>"
+      "portrait": "systems/spycraft2/assets/npcs/named/niko-serrin/portrait.webp",
+      "token": "systems/spycraft2/assets/npcs/named/niko-serrin/token.webp",
+      "disposition": 0,
+      "actorLink": true,
+      "biography": "<blockquote><p>\"My sister's shift at the customs house ends at two. If Milo's people reach her before I do, none of this matters.\"</p></blockquote><p><strong>Missing Courier.</strong> A damp, wide-eyed twenty-six-year-old in a weathered mustard-yellow raincoat, clutching a torn customs-bond stub in his left pocket. Niko went dark after realizing Glass Meridian's private ledger was trading live witnesses as diverted freight. He saw Milo Vale carry the brushed-aluminum ledger case into Warehouse Nine and will cooperate completely with any team that promises to protect his sister, <strong>Tessa Serrin</strong>. Unarmed; Notice +1.</p>"
     }
   ],
   "scenes": [
@@ -74,13 +83,35 @@
       "_id": "a7cf8b3630930c39",
       "source": "embassy-reception",
       "name": "01 — Embassy Reception: Find the Contact",
+      "openDoors": ["85f781d3ea26c07c"],
+      "notes": [
+        {
+          "_id": "Gw01NoteOffice01",
+          "x": 210,
+          "y": 226,
+          "text": "Office — Staff Delivery Docket (Independent Clue to Warehouse Nine)"
+        },
+        {
+          "_id": "Gw01NoteKitch002",
+          "x": 1328,
+          "y": 230,
+          "text": "Service Kitchen — Quiet Entry & Catering Staff Route"
+        },
+        {
+          "_id": "Gw01NoteLeila003",
+          "x": 1024,
+          "y": 576,
+          "text": "East Floor — Leila Sayegh's Contact Spot"
+        }
+      ],
       "tokens": [
         {
           "_id": "7Vy7YmLkHXLYT7X9",
           "actor": "leila",
           "name": "Leila Sayegh — Signal Keeper",
           "x": 1024,
-          "y": 640
+          "y": 640,
+          "disposition": 0
         },
         {
           "_id": "MR3GHWtfrvYqt0AU",
@@ -116,6 +147,20 @@
       "_id": "54fd38fb246121f4",
       "source": "night-infiltration",
       "name": "02 — Service Annex: Trace the Courier",
+      "notes": [
+        {
+          "_id": "Gw02NoteServer01",
+          "x": 1220,
+          "y": 380,
+          "text": "Locked Server Room — Annex Access Terminal (Jun's Firmware Hook)"
+        },
+        {
+          "_id": "Gw02NoteNiko0002",
+          "x": 256,
+          "y": 576,
+          "text": "Western Utility Unit — Niko Serrin's Hiding Spot"
+        }
+      ],
       "tokens": [
         {
           "_id": "Rj68EBZvLCusho20",
@@ -158,6 +203,20 @@
       "_id": "b996f7931629d99a",
       "source": "warehouse-breach",
       "name": "03 — Warehouse Nine: Glass Wake",
+      "notes": [
+        {
+          "_id": "Gw03NoteSideDr01",
+          "x": 1400,
+          "y": 592,
+          "text": "East Side Personnel Door — Locked (Opens with Leila's Badge or DC 14 Security)"
+        },
+        {
+          "_id": "Gw03NoteOffice02",
+          "x": 1247,
+          "y": 290,
+          "text": "Manager's Office — Milo Vale & Brushed-Aluminum Ledger Case"
+        }
+      ],
       "tokens": [
         {
           "_id": "hlDTy2ju9SEcrEEI",
@@ -207,7 +266,7 @@
   "journals": [
     {
       "_id": "e1db80d320c386fb",
-      "name": "Glass Wake — GM Run Sheet (Private)",
+      "name": "Glass Wake — GC Run Sheet (Private)",
       "ownership": {
         "default": 0
       },
@@ -216,13 +275,13 @@
           "_id": "Po1VQjm1DLoIhO9A",
           "name": "Start Here — Import and Mission Setup",
           "sort": 0,
-          "content": "<h2>Import and prepare</h2><p>This adventure includes three staged encounters, nine actors, these journals, and a GM mission-setup macro. It contains no rehearsal damage or chat history. Its IDs differ from the original test world and system starter cast.</p><ol><li>Open Compendium Packs → The Field Agent's Handbook → Operation Glass Wake and import the adventure. No add-on module is required.</li><li>Run @UUID[Macro.29996bc68e9d1e5a]{Glass Wake — Configure Mission}. It creates the mission only when the world has no existing mission record; it asks first and never replaces an existing record.</li><li>Review GC Console, then Start mission. Initialize the GC pool with four players and Caliber II: eight dice. Imported PCs each begin with three action dice. Apply starting-dice adjustments once as appropriate.</li><li>Assign player ownership to the four imported agents. The Player Briefing has Observer access; the GM journal remains private.</li><li>Activate the reception map when ready. All three imported maps begin inactive so importing does not move current players.</li></ol><h2>Encounters</h2><ul><li>@UUID[Scene.a7cf8b3630930c39]{01 — Embassy Reception: Find the Contact}</li><li>@UUID[Scene.54fd38fb246121f4]{02 — Service Annex: Trace the Courier}</li><li>@UUID[Scene.b996f7931629d99a]{03 — Warehouse Nine: Glass Wake}</li></ul><p>The reception includes Leila and four agents. The annex includes Niko and four independent guards. The warehouse includes Milo, four guards and Ada. Move agents into later scenes according to their actual route.</p><h2>At the table</h2><p>Read Session 1 — Run of Play before starting. It contains motives, clue routes, pacing and an optional combat finale. Encounters are teaching starting points, not measured balance guarantees. Let players negotiate or retreat.</p><p>The adventure uses the portraits, equipment and maps bundled with this system release. Reimporting this same adventure can replace its previously imported documents, so use Foundry’s overwrite warning deliberately if you have edited them.</p>"
+          "content": "<h2>Import and Prepare</h2><p>This adventure bundles three staged Foundry v14 scenes, nine actors with bespoke portraits and tokens, two journals, and a one-click GC mission-setup macro—clean of rehearsal damage or chat history.</p><ol><li>Open <strong>Compendium Packs → The Field Agent's Handbook → Operation Glass Wake</strong> and import the adventure. No add-on module is required.</li><li>Run @UUID[Macro.29996bc68e9d1e5a]{Glass Wake — Configure Mission}. It creates the mission only when the world has no existing mission record, asks for confirmation first, and leaves action dice, XP, time, and the active scene untouched.</li><li>Open <strong>GC Console</strong>, review the team and objectives, and click <strong>Start Mission</strong> to lock Threat Level 1. Initialize the GC action dice for four players at Caliber II (8 dice); each imported agent begins with 3 action dice.</li><li>Assign player ownership to the four imported agents (Luc, Jun, Mara, Luka). The Player Briefing already has Observer access; this GC journal remains private.</li><li>Activate <strong>01 — Embassy Reception</strong> when ready. All three maps import inactive so importing never moves players unexpectedly.</li></ol><h2>Staged Encounters</h2><ul><li>@UUID[Scene.a7cf8b3630930c39]{01 — Embassy Reception: Find the Contact} — Four agents on the terrace, Leila Sayegh (Neutral) on the east floor, reception double doors open.</li><li>@UUID[Scene.54fd38fb246121f4]{02 — Service Annex: Trace the Courier} — Moonlit courtyard, Niko Serrin behind the western utility unit, four Meridian Watch patrols, locked server room.</li><li>@UUID[Scene.b996f7931629d99a]{03 — Warehouse Nine: Glass Wake} — Milo Vale in the manager's office (weapon stowed), four Meridian Watch guards, locked east side personnel door, Ada Quinn (Friendly) staged outside the loading bay.</li></ul><h2>GC Calibration Note</h2><p>Read <strong>Session 1 — Run of Play</strong> before table time. Adjust Meridian Watch numbers freely to suit your group's pace—the scenario is built to reward social leverage, quiet entry, and clever extraction just as strongly as tactical combat. Reimporting the adventure can overwrite edited documents after Foundry confirmation.</p>"
         },
         {
           "_id": "PyQzsJipVc9AFKLE",
           "name": "Session 1 — Run of Play",
           "sort": 100000,
-          "content": "<h2>Operation Glass Wake</h2><p><strong>Assumptions:</strong> Four level-1 agents, Caliber II, Threat Level 1. Plan for about three hours, including learning breaks. Use Luc (social), Jun (computers), Mara (entry), and Luka (protection). This is an original scenario using the supplied cast and maps. Encounter difficulty has not been established by a group playtest.</p><h2>Before friends arrive</h2><ol><li><p>Read the separate Player Briefing aloud. Let each player introduce one reason their agent trusts another.</p></li><li><p>Run the included Glass Wake — Configure Mission macro in a world with no existing mission record, then open GC Console. Review the team and two objectives. Start the mission to lock its Threat Level. Start the session pool for four players at Caliber II, then apply starting-dice adjustments once. Do not keep restarting resources while learning.</p></li><li><p>Check each agent’s gear and ready the intended weapon. Explain action dice, the difference between vitality/wounds and standard-NPC Damage saves, and that some reminders still require a GC ruling.</p></li><li><p>Keep the game paused while discussing sheets. Pause after the first skill roll and first attack to read their chat cards together.</p></li><li><p>Use the three numbered Scenes in order. Use Activate when everyone should move; View is GM reconnaissance. Sample map walls and lighting are already supplied.</p></li></ol><h2>Cast and motives</h2><ul><li><p><strong>Leila Sayegh — Signal Keeper:</strong> Reception contact. Wants a safe way out of Glass Meridian. Opens with “Tell me who protects the people whose names you recover.” Offers the warehouse number when agents promise protection; a good social approach also gets her access badge. Never withhold the only lead behind one roll.</p></li><li><p><strong>Niko Serrin — Missing Courier:</strong> Newly built standard civilian, unarmed, Notice +1. Hiding after seeing clients sold as cargo records. Wants to keep a sibling’s identity private. He witnessed Milo carrying the ledger. No secret betrayal. His default portrait is a placeholder; describe a tired courier with a mustard raincoat.</p></li><li><p><strong>Meridian Watch — Dock Security:</strong> Newly duplicated Security Guard minion profile, with club, vest, radio and restraints. Protects an alarm point; asks for authorization before escalating. Use independent unlinked tokens from this one type. They prefer detention to killing and give up when their supervisor abandons them.</p></li><li><p><strong>Milo Vale — Retrieval Leader:</strong> Supplied special NPC. Wants to sell the ledger to a rival buyer. Bargains for safe passage and flees rather than fighting to the death. Keep his weapon stowed during the conversation.</p></li><li><p><strong>Ada Quinn — Agency Extraction Driver:</strong> Newly duplicated Driver profile and its sedan. Ally waiting at the loading entrance. Says “Tell me which door; I will handle the road.” One shared vehicle, not one per token.</p></li><li><p><strong>Anton Rusk:</strong> Reserve supplied security chief. Use as a voice on the radio if needed, not an automatic extra combatant. Vera Kestrel remains the campaign’s distant broker.</p></li></ul><h2>01 Embassy Reception — 35 minutes</h2><p><strong>Frame:</strong> A trade reception is noisy enough for a private conversation. Leila is near the quieter side of the room. The agents have legitimate guest cover.</p><p><strong>Goal:</strong> Find Leila and learn where Niko disappeared. Ask each player how they contribute: mingle, watch the staff, examine schedules, or cover an exit. For optional pressure use a relevant check from the character sheet; set and explain circumstances before rolling. This scene is a conversation first, not a required Dramatic Conflict.</p><p><strong>Clues:</strong> Leila identifies Warehouse Nine; a staff delivery docket independently names the same destination; an outgoing driver can confirm the route. Success gains a service badge and an accurate patrol time. A failure attracts a suspicious usher or costs cover credibility, while the warehouse lead remains available. No combat is planned.</p><h2>02 Service Annex — 40 minutes</h2><p><strong>Frame:</strong> The service yard is lit in pools. Niko is concealed near an outer loading bay. Four watchkeepers share one radio procedure and cover the approaches.</p><p><strong>Goal:</strong> Reach Niko, learn who has the ledger, and choose an approach to Warehouse Nine. Offer badge-and-bluff, quiet entry, or a visible distraction. Use the map walls and doors as obstacles. Let Jun work the access terminal, Mara explore a quiet route, Luc talk to a watchkeeper, and Luka protect Niko.</p><p><strong>Outcomes:</strong> A clean approach finds Niko and the warehouse’s side entrance. A noisy approach finds Niko but gives Milo warning. If a check fails, offer an exposed route or a choice to spend time; do not erase the clue. If a fight starts, make the guards seek surrender with clubs and withdraw if isolated. Do not silently add reinforcements.</p><h2>03 Warehouse Nine — 55 minutes</h2><p><strong>Frame:</strong> Milo has the ledger in a portable case; Niko can recognize it. Ada waits outside the loading entrance. Four Meridian Watch tokens cover the floor. Start with dialogue and visible exits.</p><p><strong>Goal:</strong> Recover an intact ledger or verified readable copy, then escort Niko to Ada. Bargain, distract and copy, steal during a handover, or fight. Milo accepts a convincing exit bargain; Leila’s badge can open a side route. If the ledger leaves with Milo, an agency follow-up can recover its vehicle trail next session.</p><p><strong>Dramatic finale:</strong> This is the mission’s one scripted dramatic scene. Use GC Console’s scene control when entering it; do not assume activating a map does that automatically. Describe a departing truck as pressure, but use no hard timer during this teaching session.</p><p><strong>If combat happens:</strong> Add only participants who actually join. Roll NPC initiative by type. Read the standard guard’s Damage-save line rather than subtracting PC-style hit points. Use the weapon attack and damage cards, confirm targets, and resolve conditions explicitly. Milo is a special NPC and uses vitality/wounds. His goal is escape; guards surrender when he abandons them. Stop and revise opposition if the opening exchange overwhelms the group; these numbers are a starting setup, not a verified balanced encounter.</p><h2>Debrief — 15 minutes</h2><p>Ask what felt clear and what needed a lookup. Mark objectives complete only when achieved. The guard type and Milo are already planned mission antagonists when using the setup macro; mark faced only if encountered. Repeated guards count as one type. Count scenes actually played. Review Planned XP and XP report before settlement; avoid granting awards while merely rehearsing. Leave the critical recovery objective pending if the ledger escaped.</p><h2>Quick rules reminders</h2><p>GC Console has mission XP, scene resources, combat tools, Dramatic Conflicts and reference tables. Its objective samples help choose grades. The NPC sheet separates play view from graded editing. Listed skill bonuses and result caps are shown. Package preview changes feats/equipment separately from Threat Level. Equipment allowances do not create inventory automatically. For an unsure rule, use the printed reference, agree a provisional ruling aloud, and record it for review after the session.</p><h2>GM truth and follow-up</h2><p>The ledger links Glass Meridian to an identity laundering client called North Lantern. Leila kept a backup key but lacks the full ledger. Niko’s sibling is a threatened witness, not a secret villain. Next session can protect that witness or follow the buyer; the first session ends on the players’ chosen lead.</p>"
+          "content": "<h2>Operation Glass Wake</h2><p><strong>Profile:</strong> Four level-1 agents (Luc Moreau, Jun Park, Mara Voss, Luka Petrov) · Caliber II · Threat Level 1 · ~3 hours. Every scene follows the Three Clue Rule and fails forward: a missed check raises tension or costs leverage, never stalls the investigation.</p><h2>Pre-Session Checklist</h2><ol><li>Share @UUID[JournalEntry.1d527c3ae6f340da]{Glass Wake — Player Briefing} and let each player read their Agent Briefing Note and name one reason their agent trusts another teammate.</li><li>Confirm the mission is started in <strong>GC Console</strong> (TL 1, Caliber II, 8 GC action dice; 3 action dice per agent).</li><li>Activate @UUID[Scene.a7cf8b3630930c39]{01 — Embassy Reception: Find the Contact}. Use <em>View</em> to preview later scenes privately before calling <em>Activate</em>.</li></ol><h2>Cast, Voices &amp; Motives</h2><ul><li><strong>Leila Sayegh — Signal Keeper (Neutral on Scene 1):</strong> Glass Meridian's access-log administrator, looking for a clean exit before Milo silences her. Taps a silent four-beat rhythm on her badge lanyard when weighing a deal. <em>Line:</em> “Tell me who protects the people whose names you recover—because Vera certainly doesn't.”</li><li><strong>Niko Serrin — Missing Courier (Neutral, linked):</strong> Twenty-six, soaked mustard raincoat, clutching a torn customs-bond stub. Hiding because Milo's enforcers threatened his sister, <strong>Tessa Serrin</strong>, whose night shift at the customs house ends at 02:00. Unarmed, Notice +1. <em>Line:</em> “He had the brushed-aluminum case. Warehouse Nine. Please—don't let them reach Tessa.”</li><li><strong>Meridian Watch — Dock Security (Hostile minions):</strong> Contract port watchmen armed with clubs, vests, radios, and handcuffs. They believe they are guarding bonded electronics, prefer detention to lethal force, and surrender if isolated or abandoned by Milo.</li><li><strong>Milo Vale — Retrieval Leader (Hostile special NPC):</strong> Rolls a dull brass dock-token coin across his knuckles while counting exits. Weapon starts stowed; he wants to sell the ledger to a rival syndicate buyer (<strong>Vespera Maritime</strong>) and escape on the 02:15 coastal ferry rather than die for Vera. <em>Line:</em> “Four agents for one shipping manifest? Either Vera is nervous or I priced this too low.”</li><li><strong>Ada Quinn — Agency Extraction Driver (Friendly, linked):</strong> Call sign <em>Switchback</em>. Waits outside Warehouse Nine in a dark sedan, engine warm, doors unlocked. <em>Line:</em> “Tell me which door and give me a headcount. I'll handle the road.”</li><li><strong>Anton Rusk — Security Chief (Off-screen radio voice):</strong> Reserve lieutenant who still believes Glass Meridian protects witnesses. Use his clipped radio check-in during Scene 3's escalation clock—do not drop him in as an unannounced extra combatant.</li></ul><hr><h2>01 — Embassy Reception: Find the Contact (35 min)</h2><blockquote><p>Rain beads down the tall ballroom windows as a string quartet plays beneath crystal chandeliers. Waiters thread through maritime brokers and consular attaches in damp wool and evening dress. Across the marble floor, near the quiet east wall beyond the bar, a woman in thin rectangular glasses watches the room's reflection in the dark glass—her thumb tapping a slow, steady rhythm against her badge lanyard.</p></blockquote><p><strong>Goal:</strong> Make contact with Leila Sayegh, confirm where Niko Serrin went dark, and gain leverage for the docks. This is a social tradecraft scene first; no combat is planned.</p><p><strong>Benchmarks (DC 12–15):</strong> <em>Sense Motive</em> or <em>Notice</em> DC 12 spots Leila's lanyard tell and an observant usher watching the west office door; <em>Bluff</em> or <em>Impress</em> DC 13 earns Leila's trust and her RFID service-annex badge; <em>Security</em> DC 14 slips the office latch quietly; <em>Investigation</em> DC 12 reads the shipping docket on the desk.</p><p><strong>Pregen Spotlights:</strong> <strong>Luc</strong> recognizes the catering captain's collar-pin from Geneva hospitality circles and can slip past the usher under his shipping-administrator cover; <strong>Mara</strong> spots the unlatched service-kitchen swing door for a quiet flank to the office; <strong>Jun</strong> notices the venue's guest-Wi-Fi shares a gateway naming scheme with harbor-annex routers; <strong>Luka</strong> clocks two off-duty Meridian liaisons near the coat-check watching Leila.</p><p><strong>Three Clues (Fail-Forward):</strong> (1) Leila names the <strong>Service Annex</strong> and <strong>Warehouse Nine</strong> once promised protection; (2) the west office desk holds a stamped <strong>Staff Delivery Docket</strong> routing a late-night manifest to Warehouse Nine; (3) an outgoing catering driver by the terrace stairs confirms a white cargo van left for the Service Annex twenty minutes ago. A failed check attracts a suspicious usher or costs cover credibility, while the Warehouse Nine lead stays open.</p><hr><h2>02 — Service Annex: Trace the Courier (40 min)</h2><blockquote><p>Sodium-vapor security sconces cut warm pools across rain-slick tarmac while blue moonlight washes the rest of the yard. Refrigerated containers hum in the dark, a distant foghorn rolls across the harbor, and behind the humming steel bulk of the western utility unit you catch the unmistakable flash of a wet mustard raincoat.</p></blockquote><p><strong>Goal:</strong> Reach Niko Serrin behind the western utility unit, confirm who holds the ledger, and secure a clean route into Warehouse Nine (including the locked east side personnel door).</p><p><strong>Benchmarks (DC 12–15):</strong> <em>Sneak</em> DC 13 crosses the moonlit yard unseen; <em>Bluff</em> DC 13 passes a Meridian Watch guard using Leila's badge; <em>Security</em> DC 14 unlocks the server-room door; <em>Computers</em> DC 13 pulls the Warehouse Nine keypad schedule and loops the exterior cameras; <em>Impress</em> or <em>Manipulate</em> DC 12 calms Niko and gets his full account plus his torn customs stub.</p><p><strong>Pregen Spotlights:</strong> <strong>Jun</strong> opens the locked server-room terminal and immediately recognizes the <em>exact custom surveillance-relay firmware</em> from their Vancouver dispatch investigation—granting a free camera loop and a personal lead on Glass Meridian's tech supplier; <strong>Mara</strong> can bypass the server-room lock silently or slip along the shadow line behind the utility unit; <strong>Luc</strong> can bluff Watch 1 at the yard gate with a clipped harbor-inspector routine; <strong>Luka</strong> guides Niko smoothly from cover to cover.</p><p><strong>Outcomes:</strong> A quiet run extracts Niko and confirms Milo's guard rotation plus the <strong>east side personnel door</strong> into Warehouse Nine. A noisy run still gets Niko out, but Watch 4 radios Milo a two-minute warning. If combat erupts, guards attempt non-lethal detention with clubs and surrender once isolated.</p><hr><h2>03 — Warehouse Nine: Glass Wake (55 min)</h2><blockquote><p>Salt air and warm diesel hang beneath the humming cool-white fluorescents of Warehouse Nine. Outside the main loading bay, Ada's dark sedan sits angled toward the street with its parking lights off. Inside, four Meridian Watch guards fan out among stacked timber crates and low pallets. Through the glass partition of the northeast manager's office, Milo Vale rests a brushed-aluminum ledger case on the steel desk, rolling a dull brass coin across his knuckles while he checks his watch.</p></blockquote><p><strong>Dramatic Finale:</strong> Mark this as the mission's 1 scripted dramatic scene in <strong>GC Console</strong> when entering. Start with dialogue, stealth, or distraction—Milo's SMG is stowed on the desk and Leila's badge (or <em>Security</em> DC 14) opens the <strong>locked east side personnel door</strong> straight into the flank behind the manager's office.</p><p><strong>3-Beat Escalation Clock (Narrative Momentum, No Real-Time Stress):</strong></p><ol><li><strong>Beat 1 — The Engine Turns Over:</strong> A white harbor van idles outside the north alley; a dockhand unlatches the rear bay chains.</li><li><strong>Beat 2 — Anton Rusk on the Radio:</strong> Anton's calm, clipped voice crackles across Milo's earpiece: <em>“Milo, Leila's terminal just went dark. Seal the bay and hold for my car.”</em> Milo realizes his betrayal window is closing and moves to grab the case.</li><li><strong>Beat 3 — Last Call:</strong> Milo steps toward the exit with the ledger case, leaving the contract watchmen to cover his retreat.</li></ol><p><strong>Dramatic Conflict / Social Standoff Option:</strong> If the agents confront Milo verbally or corner him in the office, resolve the standoff as a quick <em>Manipulate</em> or <em>Intimidate</em> exchange (or full Dramatic Conflict in GC Console): <strong>Luc</strong> can play Milo's rivalry with Vera to broker a copy-and-walk deal; <strong>Luka</strong> reads the guard cordon immediately and recognizes Milo is using the watchmen as a disposable screen (echoing Luka's Trieste betrayal)—pointing this out on an <em>Impress</em> or <em>Intimidate</em> DC 13 check convinces the Meridian Watch to lower their clubs and step aside.</p><p><strong>If Combat Happens:</strong> Roll NPC initiative by type. Standard Meridian Watch guards use their <strong>Damage save</strong> line rather than Vitality and Wounds. Milo Vale is a Special NPC and tracks <strong>Vitality and Wounds</strong>; he fights only to clear a path to the door and withdraws once cornered or wounded, at which point his abandoned guards surrender.</p><hr><h2>Debrief &amp; XP Settlement (15 min)</h2><p>Mark objectives complete in <strong>GC Console</strong> only when achieved (leave the critical ledger objective pending if Milo escaped with it). Mark Meridian Watch (one antagonist type, regardless of count) and Milo Vale as faced only if encountered. Record scenes played and review the XP report before granting awards.</p><h2>GC Truth &amp; Session 2 Hooks</h2><p>The brushed-aluminum ledger links Glass Meridian's shell manifests to a rival buyer, <strong>Vespera Maritime</strong>, paying to erase witnesses and route off-manifest cargo. Leila kept a mirrored access key but never saw the buyer's real board. Niko's sister, <strong>Tessa Serrin</strong>, is a completely innocent customs clerk whose shift ends at 02:00. End Session 1 on the players' chosen Session 2 lead:</p><ol><li><strong>Protect Tessa Serrin:</strong> Intercept a Meridian Debt Collector team at the customs house before 02:00.</li><li><strong>Flip Anton Rusk:</strong> Put verified proof of Vera's witness-trafficking ledger into Anton's hands and watch Glass Meridian's security chief turn on his employer.</li><li><strong>Follow Vespera Maritime:</strong> Trace the ledger's next container transfer—and Jun's Vancouver firmware signature—straight to Vera Kestrel.</li></ol>"
         }
       ]
     },
@@ -237,7 +296,7 @@
           "_id": "lVLqvhUP9bSY6xOE",
           "name": "Agency Briefing — Read Before Play",
           "sort": 100000,
-          "content": "<h2>Operation Glass Wake</h2><p>Glass Meridian calls itself a shipping consultancy. Our missing courier, Niko Serrin, claims its private ledger connects missing people with diverted cargo. He has stopped answering.</p><p><strong>Your assignment:</strong> Recover the ledger or a readable, verified copy. Bring Niko home alive if you can. Avoid putting reception guests and dock workers in danger.</p><p><strong>Your opening:</strong> You have guest cover at tonight’s trade reception. Leila Sayegh manages signals and access for Glass Meridian. Ask her, “Does the morning tide still run east?” She should answer, “Only for those who know the harbor.” The exchange identifies the contact; it is not a test of memorization.</p><p><strong>Your support:</strong> Ada Quinn waits with a sedan once you choose the extraction door. She needs a location, a headcount, and a clear approach. Her call sign is Switchback.</p><h2>Choose an approach</h2><p>Luc can lead the conversation; Jun can examine systems; Mara can find a quiet entrance; Luka can cover the team. These are suggestions. Everyone can propose a plan, assist a friend, ask what their agent knows, or retreat and regroup.</p><h2>Learning together</h2><p>Say what you want to achieve before looking for a roll. Ask the GC which skill, opposition, and circumstances apply. Read your roll card before clicking follow-up buttons. When the rules are unclear, pause and agree a ruling together. Combat is one possible route, not an instruction to attack the first guard.</p>"
+          "content": "<h2>OPERATION: GLASS WAKE</h2><p><strong>LANTERN OFFICE FIELD BRIEF // CLASSIFICATION: EYES ONLY // CALIBER II</strong></p><hr><p><strong>Situation:</strong> <em>Glass Meridian</em> operates as a boutique maritime-compliance consultancy on the harbor front. Forty-eight hours ago, our courier <strong>Niko Serrin</strong> reported that Glass Meridian's private transfer ledger links vanished witnesses to diverted cargo manifests. He was last spotted near the harbor district in a weathered mustard-yellow raincoat—and has missed two check-ins.</p><p><strong>Primary Objective:</strong> Recover the original ledger—or a verified, readable copy—and bring it back to the Lantern Office.</p><p><strong>Secondary Objective:</strong> Locate Niko Serrin and bring him home alive. Keep civilian reception guests and dockworkers out of the crossfire.</p><p><strong>Entry &amp; Contact:</strong> You hold clean guest credentials for tonight's <strong>Nordic-Baltic Maritime Trade Reception</strong>. Glass Meridian's signal administrator, <strong>Leila Sayegh</strong>, has quietly signaled she wants to talk. Approach her with: <em>“Does the morning tide still run east?”</em> She will reply: <em>“Only for those who know the harbor.”</em></p><p><strong>Extraction Support:</strong> Lantern Office wheelman <strong>Ada Quinn</strong> (call sign <em>Switchback</em>) is staged in the harbor district with a dark sedan. Radio her your chosen exit door, headcount, and clear approach.</p><h3>Agent Briefing Notes</h3><ul><li><strong>Luc Moreau (Velvet):</strong> Tonight's reception uses the same regional catering contractor you once hired in Geneva—staff doors and quiet lounges are your home turf.</li><li><strong>Jun Park (Patch):</strong> Preliminary signal sweeps around Glass Meridian's harbor annex show router handshake timings that look uncomfortably familiar from your Vancouver dispatch audit.</li><li><strong>Mara Voss (Latch):</strong> Harbor Pier Nine still uses old heavy-brass cylinder locks on its service doors—and Leila's access logs are only half the security story.</li><li><strong>Luka Petrov (Breakwater):</strong> Glass Meridian's dock watchmen are hired through a local port-security broker. Watch how they space their cordons—you'll know in ten seconds whether they're protecting a client or being used as bait.</li></ul><details><summary>New to Spycraft 2.0 or Foundry? (Quick Table Tips)</summary><p>Describe what your agent is trying to accomplish before clicking a roll—the GC will tell you the skill, circumstances, and DC. Read each chat card before clicking follow-up buttons. Social leverage, quiet entry, and clever extraction are all first-class solutions; combat is an option, never a requirement.</p></details>"
         }
       ]
     }
@@ -302,6 +361,7 @@
     "version": 1,
     "name": "Operation Glass Wake — Session 1",
     "active": false,
+    "ended": false,
     "caliber": 2,
     "threatAdjust": 0,
     "threatOverride": null,
@@ -364,7 +424,9 @@
     "qualities": [],
     "otherComplications": [],
     "infractions": [],
+    "scriptedEvents": [],
+    "standingPaid": false,
     "scenesPlayed": 0,
-    "notes": "Operation Glass Wake. Four level-1 pregens, TL 1, Caliber II. Review the GM journal before starting. One scripted dramatic finale; no hard time limit."
+    "notes": "Operation Glass Wake. Four level-1 pregens, TL 1, Caliber II. Review the GC journal before starting. One scripted dramatic finale; no hard time limit."
   }
 }

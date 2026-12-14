@@ -44,6 +44,25 @@
       "c": [
         106,
         156,
+        1077,
+        156
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "4785687e80683543",
+      "c": [
+        1077,
+        156,
         1428,
         156
       ],
@@ -63,6 +82,63 @@
       "c": [
         1428,
         156,
+        1428,
+        445
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "9555348190b69036",
+      "c": [
+        1428,
+        445,
+        1428,
+        560
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "9555348190b69037",
+      "c": [
+        1428,
+        560,
+        1428,
+        624
+      ],
+      "door": 1,
+      "ds": 2,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "9555348190b69038",
+      "c": [
+        1428,
+        624,
         1428,
         856
       ],
@@ -546,7 +622,7 @@
       "move": 20,
       "sight": 0,
       "light": 0,
-      "sound": 20,
+      "sound": 0,
       "dir": 0,
       "levels": [
         "defaultLevel0000"
@@ -565,7 +641,7 @@
       "move": 20,
       "sight": 0,
       "light": 0,
-      "sound": 20,
+      "sound": 0,
       "dir": 0,
       "levels": [
         "defaultLevel0000"
@@ -584,7 +660,7 @@
       "move": 20,
       "sight": 0,
       "light": 0,
-      "sound": 20,
+      "sound": 0,
       "dir": 0,
       "levels": [
         "defaultLevel0000"
@@ -603,7 +679,7 @@
       "move": 20,
       "sight": 0,
       "light": 0,
-      "sound": 20,
+      "sound": 0,
       "dir": 0,
       "levels": [
         "defaultLevel0000"
@@ -623,8 +699,8 @@
       "config": {
         "bright": 18,
         "dim": 35,
-        "color": "#ffe4bc",
-        "alpha": 0.18,
+        "color": "#e8f2ff",
+        "alpha": 0.16,
         "attenuation": 0.5
       }
     },
@@ -640,8 +716,8 @@
       "config": {
         "bright": 18,
         "dim": 35,
-        "color": "#ffe4bc",
-        "alpha": 0.18,
+        "color": "#e8f2ff",
+        "alpha": 0.16,
         "attenuation": 0.5
       }
     },
@@ -657,8 +733,8 @@
       "config": {
         "bright": 18,
         "dim": 35,
-        "color": "#ffe4bc",
-        "alpha": 0.18,
+        "color": "#e8f2ff",
+        "alpha": 0.16,
         "attenuation": 0.5
       }
     },
@@ -674,8 +750,8 @@
       "config": {
         "bright": 18,
         "dim": 35,
-        "color": "#ffe4bc",
-        "alpha": 0.18,
+        "color": "#e8f2ff",
+        "alpha": 0.16,
         "attenuation": 0.5
       }
     },
@@ -691,8 +767,8 @@
       "config": {
         "bright": 18,
         "dim": 35,
-        "color": "#ffe4bc",
-        "alpha": 0.18,
+        "color": "#e8f2ff",
+        "alpha": 0.16,
         "attenuation": 0.5
       }
     },
@@ -708,8 +784,25 @@
       "config": {
         "bright": 18,
         "dim": 35,
-        "color": "#ffe4bc",
-        "alpha": 0.18,
+        "color": "#e8f2ff",
+        "alpha": 0.16,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "7c91e3a4b5d60281",
+      "x": 130,
+      "y": 512,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 18,
+        "dim": 35,
+        "color": "#e8f2ff",
+        "alpha": 0.16,
         "attenuation": 0.5
       }
     }
@@ -731,6 +824,6 @@
   "_stats": {
     "coreVersion": "14.370",
     "systemId": "spycraft2",
-    "systemVersion": "0.3.2"
+    "systemVersion": "0.9.0"
   }
 }

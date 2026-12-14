@@ -44,6 +44,44 @@
       "c": [
         34,
         53,
+        384,
+        53
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "aa00740e59f8787d",
+      "c": [
+        384,
+        53,
+        1170,
+        53
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "aa00740e59f8787e",
+      "c": [
+        1170,
+        53,
         1500,
         53
       ],
@@ -63,6 +101,25 @@
       "c": [
         1500,
         53,
+        1500,
+        408
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "e9ebeb5cfd585ce1",
+      "c": [
+        1500,
+        408,
         1500,
         770
       ],
@@ -120,6 +177,25 @@
       "c": [
         34,
         770,
+        34,
+        408
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 20,
+      "light": 20,
+      "sound": 20,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "eabaddcac78aa0d2",
+      "c": [
+        34,
+        408,
         34,
         53
       ],
@@ -318,7 +394,7 @@
       "move": 20,
       "sight": 0,
       "light": 0,
-      "sound": 20,
+      "sound": 0,
       "dir": 0,
       "levels": [
         "defaultLevel0000"
@@ -337,7 +413,7 @@
       "move": 20,
       "sight": 0,
       "light": 0,
-      "sound": 20,
+      "sound": 0,
       "dir": 0,
       "levels": [
         "defaultLevel0000"
@@ -356,7 +432,7 @@
       "move": 20,
       "sight": 0,
       "light": 0,
-      "sound": 20,
+      "sound": 0,
       "dir": 0,
       "levels": [
         "defaultLevel0000"
@@ -375,7 +451,45 @@
       "move": 20,
       "sight": 0,
       "light": 0,
-      "sound": 20,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "9f1a4d2c7e8b1031",
+      "c": [
+        34,
+        935,
+        640,
+        935
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
+      "dir": 0,
+      "levels": [
+        "defaultLevel0000"
+      ]
+    },
+    {
+      "_id": "9f1a4d2c7e8b1032",
+      "c": [
+        896,
+        935,
+        1500,
+        935
+      ],
+      "door": 0,
+      "ds": 0,
+      "move": 20,
+      "sight": 0,
+      "light": 0,
+      "sound": 0,
       "dir": 0,
       "levels": [
         "defaultLevel0000"
@@ -463,8 +577,8 @@
       "config": {
         "bright": 18,
         "dim": 32,
-        "color": "#ffe4bc",
-        "alpha": 0.18,
+        "color": "#eaf4ff",
+        "alpha": 0.16,
         "attenuation": 0.5
       }
     },
@@ -529,8 +643,25 @@
       "walls": true,
       "vision": false,
       "config": {
-        "bright": 18,
-        "dim": 32,
+        "bright": 10,
+        "dim": 20,
+        "color": "#ffe4bc",
+        "alpha": 0.18,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "af99a822919d221d",
+      "x": 442,
+      "y": 925,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 20,
         "color": "#ffe4bc",
         "alpha": 0.18,
         "attenuation": 0.5
@@ -546,8 +677,25 @@
       "walls": true,
       "vision": false,
       "config": {
-        "bright": 18,
-        "dim": 32,
+        "bright": 10,
+        "dim": 20,
+        "color": "#ffe4bc",
+        "alpha": 0.18,
+        "attenuation": 0.5
+      }
+    },
+    {
+      "_id": "e65e04d505170965",
+      "x": 1336,
+      "y": 925,
+      "levels": [
+        "defaultLevel0000"
+      ],
+      "walls": true,
+      "vision": false,
+      "config": {
+        "bright": 10,
+        "dim": 20,
         "color": "#ffe4bc",
         "alpha": 0.18,
         "attenuation": 0.5
@@ -571,6 +719,6 @@
   "_stats": {
     "coreVersion": "14.370",
     "systemId": "spycraft2",
-    "systemVersion": "0.3.2"
+    "systemVersion": "0.9.0"
   }
 }

@@ -31,11 +31,15 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
   );
   assert.equal(
     adventure.scenes.reduce((n, s) => n + s.walls.length, 0),
-    70
+    80
   );
   assert.equal(
     adventure.scenes.reduce((n, s) => n + s.lights.length, 0),
-    23
+    26
+  );
+  assert.equal(
+    adventure.scenes.reduce((n, s) => n + (s.notes?.length ?? 0), 0),
+    7
   );
   const roots = new Map(
     Object.entries({
@@ -54,6 +58,9 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
         .get(scene.journal)
         .pages.some(p => p._id === scene.journalEntryPage)
     );
+    for (const note of scene.notes ?? []) {
+      assert.deepEqual(note.levels, [scene.initialLevel]);
+    }
     for (const token of scene.tokens) {
       assert.ok(roots.get("Actor").has(token.actorId));
       assert.equal(token.level, scene.initialLevel);
@@ -75,7 +82,29 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
   }
   for (const path of new Set(serialized.match(/systems\/spycraft2\/[^"<>\s]+\.(?:webp|png|svg|jpg)/g)))
     assert.ok(existsSync(`${ROOT}/${path.replace("systems/spycraft2/", "")}`), path);
-  assert.doesNotMatch(adventure.journal[1].pages[0].text.content, /North Lantern|Batch GL-09|Milo moved it/);
+  assert.doesNotMatch(
+    adventure.journal[1].pages[0].text.content,
+    /Vespera Maritime|North Lantern|Batch GL-09|Milo moved it/
+  );
+  const ada = adventure.actors.find(a => a.flags.spycraft2.glassWake === "ada");
+  assert.equal(ada.prototypeToken.disposition, 1);
+  assert.equal(ada.prototypeToken.actorLink, true);
+  assert.equal(
+    ada.system.npcProfile.qualities.some(q => q.id === "minion"),
+    false
+  );
+  const niko = adventure.actors.find(a => a.flags.spycraft2.glassWake === "niko");
+  assert.equal(niko.prototypeToken.actorLink, true);
+  assert.match(niko.img, /niko-serrin\/portrait\.webp$/);
+  const leilaToken = adventure.scenes[0].tokens.find(t => t.name.startsWith("Leila Sayegh"));
+  assert.equal(leilaToken.disposition, 0);
+  const mainDoor = adventure.scenes[0].walls.find(w => w._id === "85f781d3ea26c07c");
+  assert.equal(mainDoor.ds, 1);
+  const milo = adventure.actors.find(a => a.flags.spycraft2.glassWake === "milo");
+  assert.equal(
+    milo.items.some(i => i.type === "weapon" && i.system.equipped),
+    false
+  );
 });
 
 test("Glass Wake pregens remain complete and NPCs use valid current profiles", () => {

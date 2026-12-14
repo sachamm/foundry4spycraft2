@@ -22,7 +22,7 @@
       },
       "nationality": "Pakistani British",
       "visual": "a Pakistani British woman aged 38, warm brown skin, dark brown eyes, shoulder-length dark brown waves, navy tailored suit and cream blouse, composed patient expression",
-      "background": "A tenants-rights barrister who exposed a shell-company eviction scheme and now negotiates access for an investigative task force. She keeps immaculate notes and remembers who paid the price for every compromise.",
+      "background": "Nadia Rahman spent six years as a London commercial barrister before a routine arbitration in Zurich exposed a shell-shipping syndicate quietly buying off port inspectors. Rather than bury the annex in settlement privilege, she photocopied the signature chain and handed it to the Lantern Office's oversight desk.\n\nIn the field she moves like a senior counsel who still owns the room even when the lights go out. She prefers clean paperwork, quiet leverage, and walking out through the front lobby with everyone thanking her for her time—though she remembers every clerk and witness who paid the price for someone else's signature.",
       "portrait": "systems/spycraft2/assets/agents/nadia-rahman/portrait.webp",
       "token": "systems/spycraft2/assets/agents/nadia-rahman/token.webp",
       "abilities": {
@@ -102,22 +102,22 @@
         {
           "name": "Qasim Holt",
           "rank": 2,
-          "notes": "Legal-Aid Coordinator; known from Nadia Rahman's earlier work. Introduced consultant options: bureaucracy, profession. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Senior clerk at Gray's Inn who still slips Nadia unsealed corporate filings before they hit the press. He asks only that she never put his name in a formal brief. (Consultant: research, law.)"
         },
         {
           "name": "Jo Morrow",
           "rank": 1,
-          "notes": "Tenants Organizer; known from Nadia Rahman's earlier work. Introduced consultant options: networking. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Former sanctions investigator now working compliance for a Rotterdam bank. Trades wire-routing patterns for early warning when her bank's clients are about to make headlines. (Consultant: finance, networking.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Charter still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Zurich Addendum",
+          "notes": "One redacted signatory from Nadia's arbitration file has begun funding shell maritime consultancies across Northern Europe. Finding the real name behind that trust is her unfinished business.",
           "complete": false
         }
       ],
-      "interests": "Pakistani British local history\nPractical first aid",
+      "interests": "19th-century maritime law\nDarjeeling first-flush teas",
       "wealthAllocation": {
         "lifestyle": 3,
         "possessions": 0,
@@ -149,7 +149,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -158,7 +158,7 @@
           "pack": "kits",
           "name": "Forgery Kit I",
           "funding": "mission",
-          "carried": true,
+          "carried": false,
           "category": "T",
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -204,13 +204,19 @@
         "emergency-blanket",
         "utility-cord"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Manchester, United Kingdom"
+      "carryNotes": "Carries her concealed Walther PPK (with live FMJ rounds), tuxedo liner, recorder, camera, and dossier for reception and negotiation work; stows the bulky Forgery Kit I in the Lantern support vehicle or safe house to stay at a Light load.",
+      "birthplace": "Manchester, United Kingdom",
+      "quote": "People sign their worst secrets on page forty-two of a routine addendum.",
+      "tradecraft": [
+        "Reads body language across a conference table before opening her folder; spots rehearsed alibis by what is left unnumbered.",
+        "Prefers institutional covers—arbitrator, compliance auditor, cultural-foundation trustee—that invite people to volunteer records.",
+        "Refuses to burn a civilian whistleblower to protect an operational cover, even when a handler calls it acceptable loss."
+      ]
     },
     {
       "id": "elena-marquez",
       "name": "Elena Marquez",
-      "codename": "Meridian",
+      "codename": "Sextant",
       "classId": "explorer",
       "talent": "Brainy",
       "specialty": "Outdoorsman",
@@ -227,7 +233,7 @@
       },
       "nationality": "Mexican",
       "visual": "a Mexican woman aged 32, olive skin, hazel eyes, short black curls, weathered olive expedition jacket over a plain shirt, curious alert expression",
-      "background": "A museum surveyor who discovered that stolen artifacts were financing private detention sites. She joined the team to follow the shipping trail, carrying a field notebook full of careful drawings.",
+      "background": "Elena Marquez led heritage-site surveys across Oaxaca and the Yucatán until a private logistics firm began routing unmarked crates through her dig's airstrip at midnight. She logged tail numbers in the margins of her excavation sketches and walked them straight to a Lantern Office liaison in Mexico City.\n\nCalm under heat, rain, or altitude, Elena treats cities like unfamiliar valleys—checking drainage lines, sight corridors, and high ground before she ever knocks on a door. She still keeps her pencil-annotated field notebook in her breast pocket, convinced that paper never runs out of battery or leaves a server log.",
       "portrait": "systems/spycraft2/assets/agents/elena-marquez/portrait.webp",
       "token": "systems/spycraft2/assets/agents/elena-marquez/token.webp",
       "abilities": {
@@ -316,17 +322,17 @@
         {
           "name": "Rosa Quintero",
           "rank": 1,
-          "notes": "Museum Registrar; known from Elena Marquez's earlier work. Introduced consultant options: science. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Regional museum curator in Puebla who tracks illicit antiquities shipments and private charter manifests. Trades customs contacts for help recovering looted provenance records. (Consultant: archaeology, logistics.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Meridian still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Unlogged Airstrip",
+          "notes": "The charter company that ran midnight flights past Elena's Oaxaca dig vanished from civil registries overnight, but one of its tail numbers just reappeared on a Baltic cargo manifest.",
           "complete": false
         }
       ],
-      "interests": "Mexican local history\nPractical first aid",
+      "interests": "Pre-Columbian stonework\nTopographic mapmaking",
       "wealthAllocation": {
         "lifestyle": 1,
         "possessions": 0,
@@ -346,7 +352,7 @@
           "pack": "kits",
           "name": "Climbing Kit I",
           "funding": "wealth",
-          "carried": true,
+          "carried": false,
           "category": "T",
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -358,7 +364,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -366,7 +372,7 @@
           "pack": "gear",
           "name": "Field glasses",
           "funding": "wealth",
-          "carried": true,
+          "carried": false,
           "category": "T",
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         }
@@ -385,8 +391,14 @@
         "work-gloves",
         "weather-cover"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Oaxaca, Mexico"
+      "carryNotes": "Carries her concealed Walther PPK (live FMJ), Class IIA vest, and compact binoculars for mobile reconnaissance; stows the heavy tripod Field glasses and Climbing Kit I in the support vehicle to maintain a Light load.",
+      "birthplace": "Oaxaca, Mexico",
+      "quote": "Every border leaves a scar on the terrain if you know how to read the map.",
+      "tradecraft": [
+        "Sketches quick elevation and exit diagrams from memory after a single walk-through of a compound.",
+        "Prefers field-surveyor, cartographer, or UNESCO-liaison covers that explain boots, compasses, and awkward questions.",
+        "Hates abandoning a trail before she knows where it leads; curiosity can pull her one ridge farther than the brief allows."
+      ]
     },
     {
       "id": "luc-moreau",
@@ -408,7 +420,7 @@
       },
       "nationality": "French Senegalese",
       "visual": "a French Senegalese man aged 30, medium brown skin, dark brown eyes, neat short black curls and light stubble, charcoal dinner jacket with open white collar, an easy confident smile",
-      "background": "A former hotel concierge who learned how powerful guests disguise their business. After refusing to erase a missing guest from the register, he began using those same social skills to uncover hidden meetings.",
+      "background": "For eight years Luc Moreau ran the night desk at the Grand Hôtel du Rhône in Geneva, where diplomats, arms brokers, and nervous couriers all assumed the smiling man behind the marble counter was invisible. When a regular guest vanished from Suite 412 and hotel security ordered Luc to scrub the keycard log, he copied the access tape instead and walked out into the rain.\n\nRecruited by the Lantern Office for his effortless multilingual charm, Luc treats high-stakes infiltration like five-star hospitality: learn the room's rhythm, pour the right drink, and leave before anyone checks the bill. He and Mara Voss still share a dry shorthand from a wet Rotterdam dry run where she bypassed a service elevator ten seconds before he talked a floor manager past it.",
       "portrait": "systems/spycraft2/assets/agents/luc-moreau/portrait.webp",
       "token": "systems/spycraft2/assets/agents/luc-moreau/token.webp",
       "abilities": {
@@ -475,17 +487,17 @@
         {
           "name": "Mireille Baptiste",
           "rank": 2,
-          "notes": "Hotel Manager; known from Luc Moreau's earlier work. Introduced consultant options: impress, falsify. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Night manager at the Grand Hôtel du Rhône who covered for Luc the night he walked out. She trades guest manifests and quiet suite keys for discreet help keeping blackmailers out of her lobby. (Consultant: impress, falsify.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Velvet still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Guest in Suite 412",
+          "notes": "The courier who disappeared from Luc's Geneva hotel left behind a blank brass luggage tag stamped with a northern port code. Luc has never stopped looking for who ordered the room scrubbed.",
           "complete": false
         }
       ],
-      "interests": "French Senegalese local history\nPractical first aid\nPublic transit maps",
+      "interests": "Vintage mechanical chronographs\nBelle Époque hotel architecture\nDakar jazz vinyl",
       "wealthAllocation": {
         "lifestyle": 3,
         "possessions": 0,
@@ -495,7 +507,7 @@
       "identities": [
         {
           "id": "luc-moreau-cover-0",
-          "name": "Luc Laurent",
+          "name": "Henri Laurent",
           "professionFocus": "Conference Interpreter",
           "interests": [
             "Chamber music",
@@ -504,20 +516,20 @@
         },
         {
           "id": "luc-moreau-cover-1",
-          "name": "Luc Haddow",
+          "name": "Sébastien Haddow",
           "professionFocus": "Shipping Administrator",
           "interests": [
-            "Freight schedules",
-            "Local football"
+            "Harbor history",
+            "Espresso bars"
           ]
         },
         {
           "id": "luc-moreau-cover-2",
-          "name": "Luc Costa",
+          "name": "Marc Costa",
           "professionFocus": "Arts Buyer",
           "interests": [
-            "Ceramics",
-            "Architecture"
+            "Auction catalogs",
+            "Modern ceramics"
           ]
         }
       ],
@@ -546,7 +558,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -555,7 +567,7 @@
           "pack": "kits",
           "name": "Forgery Kit I",
           "funding": "mission",
-          "carried": true,
+          "carried": false,
           "category": "T",
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -592,8 +604,14 @@
         "emergency-blanket",
         "utility-cord"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Lyon, France"
+      "carryNotes": "Carries his concealed Walther PPK (live FMJ), tuxedo liner, and compact camera for reception work; stows his Disguise Kit I and Forgery Kit I in the Lantern support vehicle or safe house to stay at a Light load.",
+      "birthplace": "Lyon, France",
+      "quote": "A good concierge knows every guest's room number. A great one knows which guests never checked in.",
+      "tradecraft": [
+        "Memorizes staff shift rotations, catering uniforms, and service corridors within five minutes of entering any venue.",
+        "Uses layered aliases with genuine hotel-and-arts etiquette rather than flashy bluffs that invite second glances.",
+        "Tends to over-invest in protecting service staff and bystanders caught in the crossfire of wealthy clients."
+      ]
     },
     {
       "id": "samira-haddad",
@@ -615,7 +633,7 @@
       },
       "nationality": "Lebanese Canadian",
       "visual": "a Lebanese Canadian woman aged 36, light olive skin, green eyes, straight black bob, small round glasses, charcoal coat over a burgundy blouse, watchful thoughtful expression",
-      "background": "A financial correspondent whose source vanished after revealing an off-books security contract. Her cover identities open doors in offices, conference hotels and shipping firms; her own name stays off the byline.",
+      "background": "Samira Haddad cut her teeth as a financial correspondent in Beirut and Marseille, tracing ghost fleets and shell-company re-flags across Mediterranean shipping registries. When an investigative piece on insured-loss fraud got killed an hour before print—and her source's apartment was professionally wiped—she realized a newspaper column was too slow.\n\nWith the Lantern Office she pairs investigative skepticism with chameleon polish. She can slip from an embassy press pool into a port compliance office without changing her cadence, letting arrogant executives talk themselves into confessions while she quietly photographs every stamped page.",
       "portrait": "systems/spycraft2/assets/agents/samira-haddad/portrait.webp",
       "token": "systems/spycraft2/assets/agents/samira-haddad/token.webp",
       "abilities": {
@@ -665,7 +683,7 @@
           "Standard Ground Vehicles"
         ],
         "profession": [
-          "Hotel Concierge",
+          "Financial Analyst",
           "Journalist"
         ],
         "science": [
@@ -676,8 +694,8 @@
       "skillFortes": [
         {
           "skill": "profession",
-          "focus": "Hotel Concierge",
-          "forte": "Guest introductions"
+          "focus": "Journalist",
+          "forte": "Source vetting"
         },
         {
           "skill": "science",
@@ -689,22 +707,22 @@
         {
           "name": "Leena Farah",
           "rank": 3,
-          "notes": "Investigations Editor; known from Samira Haddad's earlier work. Introduced consultant options: investigation, analysis, falsify. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Veteran shipping-desk editor in Marseille who keeps an off-the-record archive of blacklisted hull numbers. Expects exclusive background leads whenever an operation goes public. (Consultant: research, journalism.)"
         },
         {
           "name": "Anton Reed",
           "rank": 3,
-          "notes": "Financial Compliance Officer; known from Samira Haddad's earlier work. Introduced consultant options: bureaucracy, computers, science. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Independent marine surveyor in Antwerp who inspects damaged hulls for insurers. Trades dock access and manifest copies for help flagging fraudulent claims. (Consultant: customs, appraisals.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Ledger still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Killed Column",
+          "notes": "Samira's former Marseille source left an encrypted voicemail naming a maritime broker who paid to spike her story. She wants the broker's real ledger—and proof her source is still alive.",
           "complete": false
         }
       ],
-      "interests": "Lebanese Canadian local history\nPractical first aid",
+      "interests": "Levantine investigative cinema\nMaritime insurance history",
       "wealthAllocation": {
         "lifestyle": 3,
         "possessions": 0,
@@ -714,29 +732,29 @@
       "identities": [
         {
           "id": "samira-haddad-cover-0",
-          "name": "Samira Laurent",
-          "professionFocus": "Conference Interpreter",
+          "name": "Rima Khoury",
+          "professionFocus": "Maritime Insurance Adjuster",
           "interests": [
-            "Chamber music",
-            "Museum openings"
+            "Lloyd's shipping registries",
+            "Levantine cinema"
           ]
         },
         {
           "id": "samira-haddad-cover-1",
-          "name": "Samira Haddow",
-          "professionFocus": "Shipping Administrator",
+          "name": "Claire Mansour",
+          "professionFocus": "Trade Compliance Auditor",
           "interests": [
-            "Freight schedules",
-            "Local football"
+            "Antique brass astrolabes",
+            "Coastal ferries"
           ]
         },
         {
           "id": "samira-haddad-cover-2",
-          "name": "Samira Costa",
-          "professionFocus": "Arts Buyer",
+          "name": "Hana Boulos",
+          "professionFocus": "Cultural Attaché Consultant",
           "interests": [
-            "Ceramics",
-            "Architecture"
+            "Modern Arabic poetry",
+            "Gallery openings"
           ]
         }
       ],
@@ -765,7 +783,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -792,7 +810,7 @@
           "pack": "kits",
           "name": "Forgery Kit I",
           "funding": "mission",
-          "carried": true,
+          "carried": false,
           "category": "T",
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         }
@@ -813,8 +831,14 @@
         "signal-whistle",
         "spare-batteries"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Montreal, Canada"
+      "carryNotes": "Carries her concealed Walther PPK (live FMJ), tuxedo liner, camera, and dossier for cover work; stows her Disguise Kit I and Forgery Kit I in the Lantern support vehicle or safe house to maintain a Light load.",
+      "birthplace": "Montreal, Canada",
+      "quote": "Follow the insurance payout—the cargo manifest always lies, but actuaries never do.",
+      "tradecraft": [
+        "Cross-checks spoken alibis against mundane paperwork—port fees, dry-dock invoices, and underwriters' stamps.",
+        "Rotates cleanly between trade-auditor, insurance-adjuster, and cultural-consultant personas without reusing telltale habits.",
+        "Struggles to walk away from a buried story even when the operational objective is already secured."
+      ]
     },
     {
       "id": "jun-park",
@@ -836,7 +860,7 @@
       },
       "nationality": "Korean Canadian",
       "visual": "a Korean Canadian nonbinary adult aged 27, light warm skin, dark brown eyes, short black undercut with one silver streak, olive hoodie under a plain dark jacket, headphones around the neck, focused friendly expression",
-      "background": "A municipal network engineer who found a surveillance backdoor in an emergency-services upgrade. Jun joined the team to trace its operators and still insists that every borrowed system be left working.",
+      "background": "Jun Park was a municipal network engineer in Vancouver who uncovered an undocumented vendor backdoor sitting quietly inside the city's emergency dispatch switches. Rather than trigger a blind takedown that would have dropped 911 routing, Jun traced the firmware signature, quarantined the leak, and handed the packet capture to the Lantern Office.\n\nIn the field Jun is warm, quick-witted, and fanatical about leaving borrowed infrastructure intact. Luka Petrov has trusted Jun without hesitation ever since Jun talked him through a tripped magnetic stairwell lock over a dying radio during a blackout drill.",
       "portrait": "systems/spycraft2/assets/agents/jun-park/portrait.webp",
       "token": "systems/spycraft2/assets/agents/jun-park/token.webp",
       "abilities": {
@@ -931,17 +955,17 @@
         {
           "name": "Morgan Seo",
           "rank": 1,
-          "notes": "Network Administrator; known from Jun Park's earlier work. Introduced consultant options: computers. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Night-shift fiber technician in Busan and Vancouver telecom circles who tracks grey-market network hardware. Trades firmware dumps for rare synth schematics and quiet favors. (Consultant: computers, electronics.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Patch still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Firmware Signature",
+          "notes": "The same custom surveillance-relay firmware Jun pulled from Vancouver's dispatch switches has started appearing on private harbor-security networks in Europe—including a familiar signature in Glass Meridian's annex.",
           "complete": false
         }
       ],
-      "interests": "Korean Canadian local history\nPractical first aid\nPublic transit maps",
+      "interests": "Modular analog synthesizers\nLate-night ramen counters\nMunicipal transit diagrams",
       "wealthAllocation": {
         "lifestyle": 2,
         "possessions": 0,
@@ -973,7 +997,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -1010,8 +1034,18 @@
         "weather-cover",
         "snack-rations"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Vancouver, Canada"
+      "carryNotes": "Carries their Caliber-II laptop, concealed Walther PPK (live FMJ), tactical radio, and Lockpicking Kit I; stows spare canteen and rations in the Lantern support vehicle to stay comfortably at a Light load.",
+      "birthplace": "Vancouver, Canada",
+      "quote": "If you leave a system cleaner than you found it, the admin blames a patch instead of hunting you.",
+      "tradecraft": [
+        "Listens to a building's Wi-Fi and RFID chatter for sixty seconds before touching a keyboard.",
+        "Patches obvious holes after exfiltrating data so hostile sysadmins mistake the intrusion for routine maintenance.",
+        "Gets irritated by reckless smash-and-grab tactics that wipe logs before the real buyer can be traced."
+      ],
+      "stowedCommonItems": [
+        "canteen",
+        "snack-rations"
+      ]
     },
     {
       "id": "mara-voss",
@@ -1033,7 +1067,7 @@
       },
       "nationality": "German",
       "visual": "a German woman aged 29, pale freckled skin, grey eyes, short auburn pixie haircut, plain black work jacket and dark shirt, practical restrained expression",
-      "background": "A safe technician who once took illicit entry jobs to cover a family debt. She turned witness when a client asked her to disable a hospital alarm, and now plans entries around leaving everyone inside unharmed.",
+      "background": "Mara Voss grew up around Hamburg's Speicherstadt warehouses, learning mechanical safes from an uncle who repaired antique bank vaults—and learning the darker side of the trade from fixers who paid cash for quiet entries. Her break came the night a broker hired her to disable a private clinic's alarm wing; she realized the target was a witness in recovery, relocked the door, and turned the job's dossier over to the Lantern Office.\n\nQuiet, unsentimental, and spring-loaded, Mara reads glass, hinges, and camera arcs the way other people read street signs. She trusts Luc Moreau to draw every eye in a ballroom while she slips through the pantry door behind them.",
       "portrait": "systems/spycraft2/assets/agents/mara-voss/portrait.webp",
       "token": "systems/spycraft2/assets/agents/mara-voss/token.webp",
       "abilities": {
@@ -1106,17 +1140,17 @@
         {
           "name": "Rika Brandt",
           "rank": 2,
-          "notes": "Locksmith; known from Mara Voss's earlier work. Introduced consultant options: security, streetwise. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Retired architectural locksmith in Hamburg who still services heritage brass hardware across Northern Europe. Trades keyway profiles and alarm schematics for discretion and occasional rare blanks. (Consultant: security, urban stealth.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Latch still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Hamburg Ledger",
+          "notes": "Mara's former fixer still holds a promissory note tied to her younger sister's workshop in Altona. Clearing that debt permanently—without putting her sister in the crosshairs—hangs over every job.",
           "complete": false
         }
       ],
-      "interests": "German local history\nPractical first aid",
+      "interests": "19th-century lever locks\nElbe harbor tide charts",
       "wealthAllocation": {
         "lifestyle": 1,
         "possessions": 0,
@@ -1148,7 +1182,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -1176,8 +1210,14 @@
         "weather-cover",
         "snack-rations"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Hamburg, Germany"
+      "carryNotes": "Carries her concealed Walther PPK (live FMJ), Lockpicking Kit I, and compact climbing/entry essentials cleanly at a Light load.",
+      "birthplace": "Hamburg, Germany",
+      "quote": "Locks are just polite agreements. Most people never check the hinges.",
+      "tradecraft": [
+        "Tests doorframes, magnetic reeds, and floorboard creaks with bare fingertips before pulling picks.",
+        "Always establishes a secondary exit—fire escape, dumbwaiter, or roof hatch—before crossing a threshold.",
+        "Keeps her own past guarded and bristles when teammates treat ex-burglars like disposable lockpicks."
+      ]
     },
     {
       "id": "gabriel-okafor",
@@ -1199,7 +1239,7 @@
       },
       "nationality": "Nigerian British",
       "visual": "a Nigerian British man aged 39, dark brown skin, brown eyes, shaved head and neatly trimmed salt-and-pepper beard, navy field jacket over a cream collared shirt, calm reassuring expression",
-      "background": "A former crisis-response instructor who kept a fractured evacuation team together during a communications blackout. He now organizes field operations, making sure each specialist has a clear task and a way home.",
+      "background": "Gabriel Okafor spent a decade running municipal disaster-response coordination in London and Lagos, earning a reputation for keeping overwhelmed teams moving when power and comms collapsed. During a coordinated port blackout in Felixstowe, he recognized that the outage was not a storm failure but a deliberate cover for a container hijack, and his calm radio triage saved three dockworkers—and caught the Lantern Office's eye.\n\nOn an operation Gabriel is the voice in everyone's ear that turns a blown cover into a coordinated pivot. He rarely needs to raise his voice; a steady cadence and a clear next move are usually enough to steady a shaken room.",
       "portrait": "systems/spycraft2/assets/agents/gabriel-okafor/portrait.webp",
       "token": "systems/spycraft2/assets/agents/gabriel-okafor/token.webp",
       "abilities": {
@@ -1289,22 +1329,22 @@
         {
           "name": "Ruth Bello",
           "rank": 2,
-          "notes": "Response-Team Instructor; known from Gabriel Okafor's earlier work. Introduced consultant options: tactics, profession. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Emergency-room triage director in South London who runs off-hours disaster drills with Gabriel. Trades discreet medical staging and ambulance-route info for help keeping her clinic safe. (Consultant: medicine, crisis logistics.)"
         },
         {
           "name": "Isaac Moss",
           "rank": 1,
-          "notes": "Paramedic Supervisor; known from Gabriel Okafor's earlier work. Introduced consultant options: medicine. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Retired civil-defense radio instructor who monitors maritime distress bands from Dover. Trades frequency schedules and relay access for quiet operational updates. (Consultant: communications, tactics.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Anchor still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Felixstowe Blackout",
+          "notes": "The port outage that brought Gabriel to the Lantern Office was timed to the second using an insider's substation key. He wants the name of the official who signed that maintenance order.",
           "complete": false
         }
       ],
-      "interests": "Nigerian British local history\nPractical first aid",
+      "interests": "Classic Afrobeat pressings\nCommunity youth boxing",
       "wealthAllocation": {
         "lifestyle": 2,
         "possessions": 0,
@@ -1336,7 +1376,7 @@
           "category": "W",
           "ammunition": {
             "code": "15M4",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -1391,8 +1431,14 @@
         "emergency-blanket",
         "utility-cord"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "London, United Kingdom"
+      "carryNotes": "Carries his Beretta 92 9mm (live FMJ), tactical radio, and field coordination gear comfortably at a Light load.",
+      "birthplace": "London, United Kingdom",
+      "quote": "Panic is loud. Competence is quiet—and it spreads just as fast.",
+      "tradecraft": [
+        "Assigns fallback rally points and plain-language abort phrases before anyone steps out of the van.",
+        "Watches teammates' breathing and sightlines, shifting roles smoothly before someone gets pinned down.",
+        "Carries quiet guilt over a junior dispatcher lost during an earlier crisis and sometimes absorbs risks himself to spare newer agents."
+      ]
     },
     {
       "id": "priya-raman",
@@ -1414,7 +1460,7 @@
       },
       "nationality": "Indian British",
       "visual": "an Indian British woman aged 34, medium brown skin, brown eyes, long black braid over one shoulder, teal medical scrub top under a simple grey field coat with a stethoscope, steady compassionate expression",
-      "background": "An emergency physician who noticed that several unrelated patients carried the same experimental implant. She follows the medical evidence into the field and treats patients regardless of which side brought them in.",
+      "background": "Dr. Priya Raman was an emergency-medicine attending in Mumbai and Toronto when three unrelated trauma patients arrived over four months bearing identical, uncatalogued ceramic micro-transponders beneath their collarbones. When hospital administrators quietly sealed the surgical pathology logs, Priya copied the mass-spec readouts and brought them to the Lantern Office.\n\nGentle in bedside manner and razor-sharp under fluorescent lights, Priya treats crime scenes and trauma bays with the same calm triage: stabilize the living, preserve the evidence, and never let an adversary dictate the tempo.",
       "portrait": "systems/spycraft2/assets/agents/priya-raman/portrait.webp",
       "token": "systems/spycraft2/assets/agents/priya-raman/token.webp",
       "abilities": {
@@ -1514,17 +1560,17 @@
         {
           "name": "Asha Singh",
           "rank": 2,
-          "notes": "Hospital Administrator; known from Dr. Priya Raman's earlier work. Introduced consultant options: medicine, analysis. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Forensic toxicologist at a university lab in Toronto who runs off-the-books assays for Priya after hours. Asks only that Priya never endanger the lab's accreditation. (Consultant: medicine, chemistry.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Remedy still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "Patient Zero's Serial Number",
+          "notes": "The uncatalogued biometric implant Priya extracted from an unidentified Jane Doe carries a laser-etched batch mark linked to a European biomedical front. She intends to find out who is tagging people like freight.",
           "complete": false
         }
       ],
-      "interests": "Indian British local history\nPractical first aid",
+      "interests": "Carnatic violin recordings\nBotanical toxicology",
       "wealthAllocation": {
         "lifestyle": 2,
         "possessions": 0,
@@ -1556,7 +1602,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -1583,7 +1629,7 @@
           "pack": "kits",
           "name": "Forensics Kit I",
           "funding": "mission",
-          "carried": true,
+          "carried": false,
           "category": "T",
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         }
@@ -1602,13 +1648,24 @@
         "weather-cover",
         "snack-rations"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Chennai, India"
+      "carryNotes": "Carries her First Aid Kit I, Caliber-II laptop, and concealed Walther PPK (live FMJ) for immediate triage; stows the 10-lb Forensics Kit I and spare canteen/rations in the Lantern support vehicle to remain at a Light load.",
+      "birthplace": "Chennai, India",
+      "quote": "Bodies tell the truth long after the paperwork has been burned.",
+      "tradecraft": [
+        "Reads subtle physiological tells—pupil dilation, tremor, sweat patterns—as reliably as a polygraph.",
+        "Carries a spotless field trauma kit and insists on non-lethal stabilization whenever an informant can still talk.",
+        "Will break cover without hesitation to treat a critically injured civilian, even when extraction clocks are ticking."
+      ],
+      "stowedCommonItems": [
+        "canteen",
+        "snack-rations",
+        "backpack"
+      ]
     },
     {
       "id": "tomas-aalto",
       "name": "Tomas Aalto",
-      "codename": "Kestrel",
+      "codename": "Harrier",
       "classId": "scout",
       "talent": "Vigilant",
       "specialty": "Outdoorsman",
@@ -1625,7 +1682,7 @@
       },
       "nationality": "Finnish",
       "visual": "a Finnish man aged 33, fair skin, blue eyes, short blond hair and a close blond beard, forest-green field jacket with a small dog-training whistle on a cord, quiet attentive expression",
-      "background": "A search-and-rescue handler recruited after his dog found a missing witness along a supposedly cleared border road. Tomas reads disturbed ground patiently and never treats Bracken as expendable equipment.",
+      "background": "Tomas Aalto worked fifteen winters as a wilderness search-and-rescue tracker in northern Finland with his sable German Shepherd, Bracken, pulling lost hikers out of whiteouts along the Arctic frontier. When a routine search for a missing surveyor uncovered a covert border-crossing relay hidden inside an abandoned logging cabin, Tomas quietly documented the tracks and handed the coordinates to the Lantern Office.\n\nPatient, soft-spoken, and comfortable with long silences, Tomas works best on the edges of a perimeter—reading boot treads, vehicle tire widths, and Bracken's subtle ear-flicks to tell the team who arrived first and which way they ran.",
       "portrait": "systems/spycraft2/assets/agents/tomas-aalto/portrait.webp",
       "token": "systems/spycraft2/assets/agents/tomas-aalto/token.webp",
       "abilities": {
@@ -1693,22 +1750,22 @@
         {
           "name": "Veera Koski",
           "rank": 1,
-          "notes": "Rescue Dispatcher; known from Tomas Aalto's earlier work. Introduced consultant options: survival. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Regional forestry ranger in Rovaniemi who maintains backcountry cabin logs and winter air-drop schedules. Trades remote-border sightings for help keeping traffickers off her trails. (Consultant: survival, tracking.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Kestrel still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Lapland Relay",
+          "notes": "The missing surveyor Tomas tracked across the snow was carrying an encrypted forestry transponder that still pings once a month from a different European port.",
           "complete": false
         }
       ],
-      "interests": "Finnish local history\nPractical first aid",
+      "interests": "Nordic wood-carving\nWinter trail orienteering",
       "wealthAllocation": {
         "lifestyle": 0,
         "possessions": 0,
         "spendingCash": 0,
-        "dressedForLifestyle": true
+        "dressedForLifestyle": false
       },
       "loadout": [
         {
@@ -1719,7 +1776,7 @@
           "category": "W",
           "ammunition": {
             "code": "10M10",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -1743,7 +1800,7 @@
           "pack": "gear",
           "name": "Field glasses",
           "funding": "wealth",
-          "carried": true,
+          "carried": false,
           "category": "T",
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         }
@@ -1768,8 +1825,19 @@
         "spare-batteries",
         "waterproof-bags"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Oulu, Finland"
+      "carryNotes": "Carries his Ruger 10/22 (with live FMJ stockpile), survival knife, and field tracking essentials at a Light load; stows the 40-lb tripod Field glasses and bulky spare rations/binoculars in the support vehicle.",
+      "birthplace": "Oulu, Finland",
+      "quote": "Snow, gravel, wet concrete—everyone leaves a weight behind. Bracken just reads it faster than I do.",
+      "tradecraft": [
+        "Communicates with Bracken through two-tone brass whistle cues and subtle hand drops that stay nearly silent indoors.",
+        "Checks mud rims, gravel scuffs, and exhaust warmth on parked vehicles before approaching a structure.",
+        "Deeply protective of Bracken and refuses any plan that treats his partner as expendable bait."
+      ],
+      "stowedCommonItems": [
+        "canteen",
+        "snack-rations",
+        "binoculars"
+      ]
     },
     {
       "id": "amina-diallo",
@@ -1791,7 +1859,7 @@
       },
       "nationality": "Senegalese French",
       "visual": "a Senegalese French woman aged 28, dark brown skin, brown eyes, natural black hair tied back neatly, sand-colored field jacket and olive scarf, athletic build and measured observant expression",
-      "background": "A wildlife survey guide who mapped a poaching route and discovered that the same vehicles carried people. She now scouts routes for the team, favoring patience, clear sightlines and quiet departures.",
+      "background": "Amina Diallo spent five years conducting ecological and land-use surveys along the Senegal River corridor before discovering that an armed poaching ring was doubling as a nocturnal smuggling relay for stolen passports and electronics. She mapped their dry-season river crossings from a borrowed motorbike and slipped the route charts to a Lantern Office contact in Dakar.\n\nRestless, observant, and light on her feet, Amina thrives on mobile reconnaissance—shadowing convoys, scouting back alleys ahead of the main team, and slipping out of cordons before anyone realizes she was ever inside the perimeter.",
       "portrait": "systems/spycraft2/assets/agents/amina-diallo/portrait.webp",
       "token": "systems/spycraft2/assets/agents/amina-diallo/token.webp",
       "abilities": {
@@ -1844,7 +1912,7 @@
           "Standard Ground Vehicles"
         ],
         "profession": [
-          "Search and Rescue Handler"
+          "Field Surveyor"
         ],
         "science": [
           "Genetics"
@@ -1856,22 +1924,22 @@
         {
           "name": "Fatou Sarr",
           "rank": 1,
-          "notes": "Park Ranger; known from Amina Diallo's earlier work. Introduced consultant options: survival. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Port-authority logistics clerk in Dakar who tracks westbound container transshipments. Trades bill-of-lading flags for quiet warnings when corrupt brokers target her union. (Consultant: logistics, streetwise.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Drift still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Dry-Season Crossing",
+          "notes": "One of the smugglers' couriers Amina photographed in Dakar was wearing the laminated dock badge of a European maritime consultancy—the same network now surfacing on Lantern Office boards.",
           "complete": false
         }
       ],
-      "interests": "Senegalese French local history\nPractical first aid",
+      "interests": "West African coastal ecology\nLong-distance trail running",
       "wealthAllocation": {
         "lifestyle": 0,
         "possessions": 0,
         "spendingCash": 0,
-        "dressedForLifestyle": true
+        "dressedForLifestyle": false
       },
       "loadout": [
         {
@@ -1882,7 +1950,7 @@
           "category": "W",
           "ammunition": {
             "code": "30M3",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -1921,8 +1989,14 @@
         "utility-cord",
         "signal-whistle"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Dakar, Senegal"
+      "carryNotes": "Carries her Ruger Mini-14 (live FMJ) and mobile reconnaissance kit cleanly at a Light load.",
+      "birthplace": "Dakar, Senegal",
+      "quote": "Speed isn't rushing. Speed is knowing the next three turns before anyone else hears the engine.",
+      "tradecraft": [
+        "Times traffic-light cycles and guard patrol loops on her watch so she can cross open ground without breaking stride.",
+        "Prefers field-surveyor, courier, or aid-logistics covers that make dust and a map case look completely ordinary.",
+        "Gets impatient during long formal receptions and prefers being the eyes outside the glass."
+      ]
     },
     {
       "id": "sofia-rossi",
@@ -1944,7 +2018,7 @@
       },
       "nationality": "Italian",
       "visual": "an Italian woman aged 40, olive skin, brown eyes, dark brown shoulder-length hair with grey at the temples, worn brown leather coat over a simple black blouse, thoughtful determined expression",
-      "background": "A missing-persons investigator who links cases through the small facts other people discard. She works with the team because a witness deserves a usable case, not merely a dramatic rescue.",
+      "background": "Sofia Rossi worked twelve years as a financial-crimes and missing-persons investigator in Milan before resigning when a prosecutor quietly shelved her case against a logistics baron connected to three vanished dock clerks. She kept her duplicate evidence binders in a locked trunk and joined the Lantern Office to finish the work the courts wouldn't touch.\n\nMethodical, dry-humored, and impervious to bluster, Sofia walks into a messy room and sees the sequence of events like a storyboard. She asks quiet second questions after suspects think the conversation is already over.",
       "portrait": "systems/spycraft2/assets/agents/sofia-rossi/portrait.webp",
       "token": "systems/spycraft2/assets/agents/sofia-rossi/token.webp",
       "abilities": {
@@ -2016,22 +2090,22 @@
         {
           "name": "Marco Bassi",
           "rank": 2,
-          "notes": "Retired Magistrate; known from Sofia Rossi's earlier work. Introduced consultant options: bureaucracy, investigation. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Municipal records archivist in Milan who can pull decades-old property deeds and shell-director filings overnight. Expects strict confidentiality and good coffee. (Consultant: bureaucracy, research.)"
         },
         {
           "name": "Elena Costa",
           "rank": 2,
-          "notes": "Crime-Scene Technician; known from Sofia Rossi's earlier work. Introduced consultant options: analysis, search. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Retired carabiniere photographer who restores damaged surveillance stills in her basement darkroom. Trades image enhancement for help on unsolved missing-persons tips. (Consultant: forensics, photography.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Mosaic still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Shelved Milan File",
+          "notes": "One of the three dock clerks from Sofia's buried Milan investigation recently used an emergency bank card in a northern port city—proving at least one witness is still alive and in hiding.",
           "complete": false
         }
       ],
-      "interests": "Italian local history\nPractical first aid",
+      "interests": "Milanese noir paperbacks\nEspresso-machine restoration",
       "wealthAllocation": {
         "lifestyle": 1,
         "possessions": 0,
@@ -2051,7 +2125,7 @@
           "pack": "kits",
           "name": "Forensics Kit I",
           "funding": "wealth",
-          "carried": true,
+          "carried": false,
           "category": "T",
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -2063,7 +2137,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -2106,8 +2180,14 @@
         "sunglasses",
         "small-mirror"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Turin, Italy"
+      "carryNotes": "Carries her concealed Walther PPK (live FMJ), Class IIA vest, and still camera for investigative work; stows the 10-lb Forensics Kit I in the Lantern support vehicle to remain at a Light load.",
+      "birthplace": "Turin, Italy",
+      "quote": "A witness doesn't need a hero. They need a case that holds up in daylight.",
+      "tradecraft": [
+        "Always photographs a room's wastebaskets, coat racks, and thermostat settings before touching a desk.",
+        "Uses patient silence in interviews—letting nervous liars talk themselves into contradicting their own timeline.",
+        "Struggles to delegate evidence handling; she likes verifying every chain-of-custody link with her own eyes."
+      ]
     },
     {
       "id": "daniel-chen",
@@ -2129,7 +2209,7 @@
       },
       "nationality": "Chinese American",
       "visual": "a Chinese American man aged 31, light tan skin, brown eyes, neatly side-parted black hair, square glasses, grey travel jacket with a discreet earpiece, patient analytical expression",
-      "background": "A radio producer who traced a staged news recording to a private intelligence broker. He now builds surveillance plans that capture enough context to distinguish a useful signal from a convincing fabrication.",
+      "background": "Daniel Chen produced investigative radio documentaries in San Francisco until a routine audio-cleanup job on a leaked press clip revealed an artificial room-tone splice—a staged broadcast planted by a private intelligence broker to sink a maritime treaty. When he traced the studio's metadata, the broker's lawyers threatened his station; the Lantern Office offered him better microphones instead.\n\nSoft-spoken and endlessly patient, Daniel reads crowds by ear—separating a nervous guard's radio squelch from ballroom music, or catching the exact second a liar's cadence tightens on an intercept.",
       "portrait": "systems/spycraft2/assets/agents/daniel-chen/portrait.webp",
       "token": "systems/spycraft2/assets/agents/daniel-chen/token.webp",
       "abilities": {
@@ -2211,22 +2291,22 @@
         {
           "name": "Mei Wong",
           "rank": 2,
-          "notes": "Station Engineer; known from Daniel Chen's earlier work. Introduced consultant options: electronics, computers. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Independent broadcast-engineering tech in Oakland who tracks pirated spectrum and directional-mic hardware. Trades signal intercepts for rare audio gear and discretion. (Consultant: electronics, surveillance.)"
         },
         {
           "name": "Alton Price",
           "rank": 2,
-          "notes": "News Editor; known from Daniel Chen's earlier work. Introduced consultant options: investigation, networking. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Freelance diplomatic-press fixer who knows every conference AV booth in Europe. Trades press credentials and soundboard access for quiet tips. (Consultant: media, networking.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Relay still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Staged Broadcast",
+          "notes": "The private broker who commissioned the forged maritime-treaty recording paid through an intermediary linked to Glass Meridian. Daniel still keeps the raw splice tape as proof.",
           "complete": false
         }
       ],
-      "interests": "Chinese American local history\nPractical first aid",
+      "interests": "Field-recording ambient acoustics\nShortwave numbers stations",
       "wealthAllocation": {
         "lifestyle": 1,
         "possessions": 0,
@@ -2258,7 +2338,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -2306,8 +2386,14 @@
         "emergency-blanket",
         "utility-cord"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Seattle, United States"
+      "carryNotes": "Carries his concealed Walther PPK (live FMJ) and compact signals-and-surveillance kit comfortably at a Light load.",
+      "birthplace": "Seattle, United States",
+      "quote": "Nobody whispers when they think the room is empty. You just have to be listening on the right frequency.",
+      "tradecraft": [
+        "Monitors ambient radio bands and acoustic reflections before entering a site, spotting hidden repeaters by ear.",
+        "Blends effortlessly into media crews, AV technicians, and quiet conference observers.",
+        "Sometimes lingers ten seconds too long to capture a clean recording when the team is already signaling exfil."
+      ]
     },
     {
       "id": "luka-petrov",
@@ -2329,7 +2415,7 @@
       },
       "nationality": "Serbian",
       "visual": "a Serbian man aged 35, fair weathered skin, blue eyes, close-cropped dark brown hair and short beard, broad muscular build, olive work shirt under a plain dark field vest, calm protective expression",
-      "background": "A former venue security supervisor who stopped following orders when an employer tried to abandon injured staff. He specializes in getting people through narrow spaces safely and ending a fight before it spreads.",
+      "background": "Luka Petrov spent nine years on diplomatic and maritime close-protection details out of Belgrade and Trieste until a private-security contractor he worked for deliberately thinned a venue cordon so a client's courier could be snatched in the alley. Luka pulled the courier out through a kitchen stairwell, turned in his badge, and answered a quiet call from the Lantern Office.\n\nSteady, broad-shouldered, and economical with words, Luka prefers non-lethal control—blocking sightlines, positioning himself between danger and civilians, and talking hired watchmen down before a fistfight turns into gunfire. He has had Jun Park's back unconditionally since Jun guided him out of a dead-bolted stairwell in the dark.",
       "portrait": "systems/spycraft2/assets/agents/luka-petrov/portrait.webp",
       "token": "systems/spycraft2/assets/agents/luka-petrov/token.webp",
       "abilities": {
@@ -2409,22 +2495,22 @@
         {
           "name": "Milos Jovan",
           "rank": 1,
-          "notes": "Paramedic; known from Luka Petrov's earlier work. Introduced consultant options: medicine. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Former close-protection teammate running a legitimate maritime-safety consultancy in Trieste. Trades private-contractor rosters and venue layouts for honest referrals. (Consultant: security, tactics.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Breakwater still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Thinned Cordon",
+          "notes": "The shift supervisor who ordered Luka's Trieste cordon pulled back now recruits contract guards for private maritime brokers. Luka wants to know who paid him to leave that alley open.",
           "complete": false
         }
       ],
-      "interests": "Serbian local history\nPractical first aid",
+      "interests": "Belgrade park chess clubs\nCoastal rowing",
       "wealthAllocation": {
         "lifestyle": 0,
         "possessions": 0,
         "spendingCash": 0,
-        "dressedForLifestyle": true
+        "dressedForLifestyle": false
       },
       "loadout": [
         {
@@ -2475,8 +2561,14 @@
         "weather-cover",
         "snack-rations"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Belgrade, Serbia"
+      "carryNotes": "Carries his close-protection baton, armor, and field kit cleanly at a Light load.",
+      "birthplace": "Belgrade, Serbia",
+      "quote": "Anyone can stand in front of a door. The job is noticing who's looking at the hinges before they reach it.",
+      "tradecraft": [
+        "Maps every room's hard cover, choke points, and exit bottlenecks within three seconds of crossing the threshold.",
+        "Reads guard spacing to tell instantly whether a security team is protecting a principal or being used as disposable bait.",
+        "Refuses to strike first against frightened watchmen or civilians, even if it costs him half a second of initiative."
+      ]
     },
     {
       "id": "inez-duarte",
@@ -2498,7 +2590,7 @@
       },
       "nationality": "Portuguese",
       "visual": "a Portuguese woman aged 30, light olive skin, brown eyes, dark brown curls tied back, athletic muscular build, muted grey field jacket over a simple protective vest, focused disciplined expression",
-      "background": "A convoy guard who documented diverted relief shipments rather than accept a quiet payoff. She joined the team with a strict preference for clear fields of fire and a plan for everyone behind the target.",
+      "background": "Inez Duarte commanded private convoy-escort teams moving high-value medical and telecom cargo across Iberia and North Africa until her firm accepted a sealed diplomatic pouch that turned out to be off-manifest surveillance hardware bound for an embargoed port. She refused the handoff, locked the crate in customs bond, and found the Lantern Office waiting at the gate.\n\nCrisp, disciplined, and razor-calm under pressure, Inez controls angles and ranges so her teammates can work unhindered. She treats every firearm as a last-resort instrument of precision rather than intimidation.",
       "portrait": "systems/spycraft2/assets/agents/inez-duarte/portrait.webp",
       "token": "systems/spycraft2/assets/agents/inez-duarte/token.webp",
       "abilities": {
@@ -2558,7 +2650,7 @@
           "Standard Ground Vehicles"
         ],
         "profession": [
-          "Security Supervisor"
+          "Convoy Specialist"
         ],
         "science": [
           "Engineering"
@@ -2570,22 +2662,22 @@
         {
           "name": "Diana Pires",
           "rank": 2,
-          "notes": "Freight Coordinator; known from Inez Duarte's earlier work. Introduced consultant options: streetwise, tactics. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Customs freight inspector at the Port of Lisbon who helped Inez impound the forged shipment. Trades container-seal alerts for help exposing corrupt brokers. (Consultant: customs, logistics.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Vector still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Bonded Crate",
+          "notes": "The sealed surveillance crate Inez forced into Lisbon customs bond was quietly released forty-eight hours later on a forged ministry stamp. She is tracing the stamp's serial number.",
           "complete": false
         }
       ],
-      "interests": "Portuguese local history\nPractical first aid",
+      "interests": "Portuguese fado guitar\nLong-range target archery",
       "wealthAllocation": {
         "lifestyle": 0,
         "possessions": 0,
         "spendingCash": 0,
-        "dressedForLifestyle": true
+        "dressedForLifestyle": false
       },
       "loadout": [
         {
@@ -2612,7 +2704,7 @@
           "category": "W",
           "ammunition": {
             "code": "15M4",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -2625,7 +2717,7 @@
           "category": "W",
           "ammunition": {
             "code": "30M3",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         }
@@ -2644,8 +2736,14 @@
         "weather-cover",
         "snack-rations"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Porto, Portugal"
+      "carryNotes": "Carries her Beretta 92 9mm, Ruger Mini-14 (both with live FMJ stockpiles), and protective vest cleanly at a Light load.",
+      "birthplace": "Porto, Portugal",
+      "quote": "If the corridor is clean, nobody has to pull a trigger. That's the whole point of overwatch.",
+      "tradecraft": [
+        "Establishes clean firing lanes and non-lethal containment perimeters before the entry team moves in.",
+        "Inspects vehicle blind spots, loading ramps, and sightlines along every approach road.",
+        "Can come across as blunt during diplomatic briefings; she trusts clear fallback plans more than improvisation."
+      ]
     },
     {
       "id": "mateo-silva",
@@ -2666,8 +2764,8 @@
         "level": 1
       },
       "nationality": "Brazilian",
-      "visual": "a Brazilian man aged 26, tan skin, brown eyes, short curly black hair, black driving jacket over a rust-colored shirt with driving gloves tucked into the collar, energetic confident expression",
-      "background": "A rally mechanic who used a service road to evacuate a threatened union organizer. He drives with an exit route in mind and keeps an annotated street map beside the diagnostic tools.",
+      "visual": "a Brazilian man aged 26, warm tan skin, dark brown eyes, short wavy dark brown hair, light stubble, black quilted-shoulder leather driving jacket with a snap mandarin collar over a rust-colored henley shirt, relaxed confident half-smile",
+      "background": "Mateo Silva built rally engines in São Paulo and ran midnight transport for dockyard labor organizers when hired enforcers began tailing union stewards home from the piers. The night he boxed out two unmarked sedans on a flooded overpass to get a threatened steward to the airport, a Lantern Office observer in the arrival lounge offered him a different kind of wheel.\n\nEasygoing until the ignition turns, Mateo keeps an annotated street map folded in his glovebox and knows every service ramp, one-way alley, and ferry timetable in a city before the team ever steps inside the target building.",
       "portrait": "systems/spycraft2/assets/agents/mateo-silva/portrait.webp",
       "token": "systems/spycraft2/assets/agents/mateo-silva/token.webp",
       "abilities": {
@@ -2746,17 +2844,17 @@
         {
           "name": "Renata Lima",
           "rank": 1,
-          "notes": "Rally Mechanic; known from Mateo Silva's earlier work. Introduced consultant options: mechanics. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Master auto-electrician and garage owner in Santos who tunes discreet fleet cars and strips illegal GPS trackers. Trades clean loaner vehicles for rare performance parts and loyalty. (Consultant: mechanics, streetwise.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Apex still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Flooded Overpass",
+          "notes": "The unmarked sedans Mateo outran in São Paulo were leased through a Panama shipping shell that just opened a branch office in the same harbor district the Lantern Office is watching.",
           "complete": false
         }
       ],
-      "interests": "Brazilian local history\nPractical first aid",
+      "interests": "1980s Group B rally telemetry\nSamba-rock vinyl",
       "wealthAllocation": {
         "lifestyle": 1,
         "possessions": 0,
@@ -2788,7 +2886,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -2816,8 +2914,14 @@
         "work-gloves",
         "weather-cover"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Curitiba, Brazil"
+      "carryNotes": "Carries his concealed firearm (live FMJ) and driving kit comfortably at a Light load; keeps vehicle tools stowed in the support car.",
+      "birthplace": "Curitiba, Brazil",
+      "quote": "Give me two wheels on wet asphalt and a thirty-second head start—the rest is geometry.",
+      "tradecraft": [
+        "Always parks nose-out with two independent escape vectors and a secondary pickup block three minutes away.",
+        "Reads engine pitch and suspension sag on nearby vehicles to spot armored sedans or tail cars instantly.",
+        "Tends to take personal pride in clean getaways and hates abandoning a well-tuned vehicle."
+      ]
     },
     {
       "id": "noor-al-masri",
@@ -2839,7 +2943,7 @@
       },
       "nationality": "Egyptian British",
       "visual": "an Egyptian British woman aged 32, medium olive skin, brown eyes, wavy black hair in a low bun, plain navy flight suit with no insignia and a headset resting around the neck, composed observant expression",
-      "background": "A relief pilot who discovered that her flight schedules were being used to conceal prisoner transfers. She now flies rescue and observation missions, keeping meticulous fuel reserves and alternate landing plans.",
+      "background": "Noor Al-Masri flew medical-relief and coastal-survey helicopters across the eastern Mediterranean until she noticed her charter company's humanitarian flight plans were being cloned to mask late-night private prisoner transfers. She logged the transponder discrepancies, grounded her own manifest, and delivered the flight strips to the Lantern Office.\n\nFocused, unhurried, and quietly fearless in crosswinds or low fog, Noor brings aerial extraction, rooftop scouting, and crisp aviation discipline to the team—always calculating fuel margins, wind shear, and landing zones two moves ahead.",
       "portrait": "systems/spycraft2/assets/agents/noor-al-masri/portrait.webp",
       "token": "systems/spycraft2/assets/agents/noor-al-masri/token.webp",
       "abilities": {
@@ -2895,8 +2999,8 @@
           "Standard Ground Vehicles"
         ],
         "profession": [
-          "Driver",
-          "Vehicle Mechanic"
+          "Bush Pilot",
+          "Airframe Technician"
         ],
         "science": [
           "Engineering"
@@ -2911,8 +3015,8 @@
         },
         {
           "skill": "profession",
-          "focus": "Driver",
-          "forte": "Passenger extraction"
+          "focus": "Bush Pilot",
+          "forte": "Coastal relief approaches"
         },
         {
           "skill": "science",
@@ -2924,17 +3028,17 @@
         {
           "name": "Hana Saleh",
           "rank": 1,
-          "notes": "Air-Operations Dispatcher; known from Noor Al-Masri's earlier work. Introduced consultant options: drive. They expect discretion and an occasional reasonable favor. Grade is purchased with the starting contact choices; these are consultants, not combat followers."
+          "notes": "Air-traffic flight-plan coordinator in Amman and Larnaca charter circles who spots irregular night filings. Trades tail-number alerts for discretion and reliable weather reports. (Consultant: aviation, logistics.)"
         }
       ],
       "subplots": [
         {
-          "name": "An unfinished case",
-          "notes": "Skylark still needs to identify who authorized the incident described in their background. A former colleague may know more.",
+          "name": "The Cloned Transponder",
+          "notes": "The charter company whose humanitarian call signs were hijacked still operates two unregistered helipads along the coast. Noor wants the passenger logs from those ghost flights.",
           "complete": false
         }
       ],
-      "interests": "Egyptian British local history\nPractical first aid",
+      "interests": "Coastal meteorology\nAntique brass aviation slide rules",
       "wealthAllocation": {
         "lifestyle": 1,
         "possessions": 0,
@@ -2966,7 +3070,7 @@
           "category": "W",
           "ammunition": {
             "code": "7M8",
-            "id": "bullet-blank"
+            "id": "bullet-full-metal-jacket-fmj"
           },
           "upgradeDecision": "Use the standard catalog configuration; optional included upgrades are deliberately declined and grant no extra benefit."
         },
@@ -2995,8 +3099,14 @@
         "work-gloves",
         "weather-cover"
       ],
-      "carryNotes": "Large kits and vehicles stay at the Lantern support vehicle or safe house when marked not carried. Carried equipment is the field loadout.",
-      "birthplace": "Alexandria, Egypt"
+      "carryNotes": "Carries her concealed sidearm (live FMJ), flight gear, and headset at a Light load; keeps her Caliber-III observation helicopter staged at a Lantern coastal pad via Custom Ride.",
+      "birthplace": "Alexandria, Egypt",
+      "quote": "Airspace is just trust written on radar—and someone has been forging the signatures.",
+      "tradecraft": [
+        "Cross-checks local NOTAMs, roof obstructions, and coastal fog forecasts before any night operation.",
+        "Uses calm, minimal aviation-style radio brevity that cuts cleanly through chaotic comms.",
+        "Will not fly overloaded or skip a preflight check, even when an anxious handler demands an immediate lift."
+      ]
     }
   ],
   "companions": [
@@ -3068,7 +3178,8 @@
         "rescue",
         "seek-on-command"
       ],
-      "background": "Bracken is a four-year-old working German Shepherd trained for search and rescue. She follows Tomas patiently, alerts quietly to a located person, and waits for a release signal before approaching."
+      "background": "Bracken is a four-year-old sable German Shepherd trained in Finnish wilderness search-and-rescue before joining the Lantern Office alongside Tomas Aalto. Calm in crowds, rain, and stairwell echoes, she reads Tomas's two-tone brass whistle and subtle hand drops—holding motionless on point when she catches a scent trail or an ambush behind a closed door.\n\nA small notch in her left ear is a souvenir from a collapsed chain-link fence during a winter rescue; she still prefers working nose-to-wind ahead of the team and nudging Tomas's knee gently whenever someone in the room is hiding fear.",
+      "visual": "Four-year-old female sable German Shepherd with warm brown eyes, rich tan-and-black coat, upright ears with a small healed notch on the left tip, and a matte olive working harness with silent tabs and no text."
     }
   ],
   "commonSupplies": [

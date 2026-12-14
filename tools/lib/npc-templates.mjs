@@ -63,7 +63,8 @@ export function buildNpcTemplates(
       commonCatalog,
       ammoCatalog,
       iconData,
-      type
+      type,
+      packName
     });
     const items = loadout.items;
     profile.equipment = loadout.equipment;
@@ -87,18 +88,25 @@ export function buildNpcTemplates(
     if (!result.complete) throw new Error(`${template.name}: ${result.warnings.join("; ")}`);
     const actorId = id(packName, "npc", template.id);
     const biography = [
+      ...(template.quote ? [`<blockquote><p>${esc(template.quote)}</p></blockquote>`] : []),
       `<p>${esc(template.description)}</p>`,
+      ...(template.appearance ? [`<h3>Appearance &amp; Tells</h3><p>${esc(template.appearance)}</p>`] : []),
+      ...(template.voice?.length
+        ? [`<h3>Voice</h3><ul>${template.voice.map(line => `<li>${esc(line)}</li>`).join("")}</ul>`]
+        : []),
       `<h3>At the table</h3><p>${esc(template.behavior)}</p>`,
       `<h3>Campaign choices</h3><p>${esc(template.customization)}</p>`,
-      `<p>Import a copy, give it a campaign identity and adjust its graded profile. It follows the active mission's Threat Level; without an active mission it uses its own Threat Level.</p>`,
-      `<h3>Included equipment</h3><ul>${items.map(item => `<li>${esc(item.name)}</li>`).join("")}</ul>`,
-      `<h3>Feats</h3><ul>${featPurchase.selections.map(feat => `<li>${esc(feat.name)}${feat.choice ? ` (${esc(feat.choice)})` : ""}</li>`).join("")}</ul>`,
+      `<h3>Personal effects</h3><p>${(template.personalEffects ?? []).map(esc).join(", ")}.</p>`,
+      `<details><summary>System &amp; NPC Build Notes</summary>`,
+      `<p>Import a copy, give it a campaign identity and adjust its graded profile. It follows the active mission's Threat Level; without an active mission it uses its own Threat Level. Clothing and personal accessories are lifestyle details; they do not grant equipment bonuses.</p>`,
+      `<h4>Included equipment</h4><ul>${items.map(item => `<li>${esc(item.name)}</li>`).join("")}</ul>`,
+      `<h4>Feats</h4><ul>${featPurchase.selections.map(feat => `<li>${esc(feat.name)}${feat.choice ? ` (${esc(feat.choice)})` : ""}</li>`).join("")}</ul>`,
       `<p>Feat purchases add ${featPurchase.xp} XP before any special-NPC multiplier. Required feats are included; numerical requirements are waived under the NPC rules (p.447). Use the attached feat items for their benefits and any GC adjudication.</p>`,
       ...(template.group && profile.equipment.vehicles.length
         ? ["<p>The vehicle pick serves the whole group. Assign one vehicle when placing multiple copies.</p>"]
         : []),
-      `<h3>Personal effects</h3><p>${(template.personalEffects ?? []).map(esc).join(", ")}. Clothing and personal accessories are lifestyle details; they do not grant equipment bonuses.</p>`,
-      "<p>Common Items are recorded separately from priced gear picks. Their weights need GC review when tracking load. Weapon ammunition has its own stockpile entries; quantity counts stockpiles, with the selected ammunition code shown on each weapon.</p>"
+      "<p>Common Items are recorded separately from priced gear picks. Their weights need GC review when tracking load. Weapon ammunition has its own stockpile entries; quantity counts stockpiles, with the selected ammunition code shown on each weapon.</p>",
+      `</details>`
     ].join("");
     return {
       _id: actorId,

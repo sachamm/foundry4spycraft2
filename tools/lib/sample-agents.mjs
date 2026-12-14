@@ -16,7 +16,13 @@ const esc = text =>
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
-const paragraphs = text => `<p>${esc(text)}</p>`;
+const paragraphs = text =>
+  String(text ?? "")
+    .split(/\n{2,}/)
+    .map(p => p.trim())
+    .filter(Boolean)
+    .map(p => `<p>${esc(p)}</p>`)
+    .join("");
 export function sampleAgentState(spec, data) {
   return {
     abilities: Object.fromEntries(Object.entries(spec.abilities).map(([key, base]) => [key, { base, misc: 0 }])),
@@ -221,6 +227,10 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
       }
     }
     items.push(...ammoEntries);
+    for (const stowed of spec.stowedCommonItems ?? []) {
+      if (!spec.commonItems.includes(stowed))
+        throw Error(`${spec.name}: unknown stowedCommonItem ${stowed} (not in commonItems).`);
+    }
     for (const key of spec.commonItems) {
       const common = [...commonCatalog, ...(data.commonSupplies ?? [])].find(c => c.id === key);
       if (!common) throw Error(`${spec.name}: unknown Common Item ${key}`);
@@ -254,7 +264,7 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
           caliber: 0,
           pick: "",
           common: true,
-          carried: key !== "stretcher",
+          carried: key !== "stretcher" && !(spec.stowedCommonItems ?? []).includes(key),
           equipped: false
         },
         folder: null,
@@ -280,8 +290,18 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
     state.actionDice.value = derived.actionDice.max;
     const companions = (data.companions ?? []).filter(c => c.owner === spec.id);
     state.biography = [
+      ...(spec.quote ? [`<blockquote><p>${esc(spec.quote)}</p></blockquote>`] : []),
       paragraphs(spec.background),
-      `<h3>${esc(spec.role)}</h3>`,
+      ...(spec.tradecraft?.length
+        ? [`<h3>Tradecraft &amp; Tells</h3><ul>${spec.tradecraft.map(line => `<li>${esc(line)}</li>`).join("")}</ul>`]
+        : []),
+      ...(spec.visual
+        ? [
+            `<h3>Appearance</h3>${paragraphs(spec.visual.charAt(0).toUpperCase() + spec.visual.slice(1).replace(/\.?$/, "."))}`
+          ]
+        : []),
+      `<details><summary>System &amp; Build Notes</summary>`,
+      `<h4>${esc(spec.role)}</h4>`,
       paragraphs(
         `Level 1 ${cls.name}; ${spec.talent} / ${spec.specialty}. Nationality: ${spec.nationality}. Birthplace: ${spec.birthplace}. Codename: ${spec.codename}.`
       ),
@@ -289,7 +309,7 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
         `This sample uses a 36-point build, maximum first-level vitality, and an example Caliber-II Lantern Office mission. Personal Possessions, mission picks and Common Items are accounted for separately. Optional included upgrades are deliberately declined; they confer no benefit. Starting resources: 2 Reputation; no mission rewards have been earned.`
       ),
       paragraphs(spec.carryNotes),
-      `<h3>Equipment funding</h3><ul>${spec.loadout.map(e => `<li>${esc(e.name)} — ${e.funding === "wealth" ? "Personal Possession" : esc(e.pick) + " mission pick"}${e.carried === false ? "; stowed at support vehicle / safe house" : "; carried"}${e.missionAbility ? "; Custom Ride applies" : ""}</li>`).join("")}</ul>`,
+      `<h4>Equipment funding</h4><ul>${spec.loadout.map(e => `<li>${esc(e.name)} — ${e.funding === "wealth" ? "Personal Possession" : esc(e.pick) + " mission pick"}${e.carried === false ? "; stowed at support vehicle / safe house" : "; carried"}${e.missionAbility ? "; Custom Ride applies" : ""}</li>`).join("")}</ul>`,
       paragraphs(
         `Common Items: ${spec.commonItems.length} of the starting ${derived.commonItems.count} selected. The remaining ${derived.commonItems.count - spec.commonItems.length} starting choices and the normal ${derived.commonItems.perMission} replacements remain available for mission needs.`
       ),
@@ -300,7 +320,8 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
       ),
       paragraphs(
         "The Lantern Office and every biography are original sample campaign material. Change the faction, background or loadout to suit the campaign; later mission allowances remain subject to that mission's Caliber."
-      )
+      ),
+      `</details>`
     ].join("");
     const actor = {
       _id: id(PACK, "agent", spec.id),
@@ -313,7 +334,7 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
         name: `${spec.codename} (${spec.name})`,
         actorLink: true,
         disposition: 1,
-        sight: { enabled: true },
+        sight: { enabled: true, range: 5 },
         displayBars: 40,
         displayName: 30,
         bar1: { attribute: "vitality" },
@@ -408,16 +429,23 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
         disposition: { base: "helpful", toward: {} },
         biography: [
           paragraphs(spec.background),
+          ...(spec.visual
+            ? [
+                `<h3>Appearance</h3>${paragraphs(spec.visual.charAt(0).toUpperCase() + spec.visual.slice(1).replace(/\.?$/, "."))}`
+              ]
+            : []),
+          `<details><summary>System &amp; Companion Notes</summary>`,
           paragraphs(
-            `${spec.size} animal partner of ${owner.name}. Counted XP before two free trained qualities: ${review.xp}; cap ${animalPartnerCap(ownerSystem)}. Free training: Rescue and Seek on Command. Wolf Pack Mastery is the free Medium-size companion grant, not a purchased quality. Health is one grade higher; Threat Level is owner level minus 2, minimum 1. No action dice; the owner may spend theirs.`
-          )
+            `${spec.size} animal partner of ${owner.name}. Counted XP before two free trained qualities: ${review.xp}; cap ${animalPartnerCap(ownerSystem)}. Free training: Rescue and Seek on Command. Wolfpack Mastery is the free Medium-size companion grant, not a purchased quality. Health is one grade higher; Threat Level is owner level minus 2, minimum 1. No action dice; the owner may spend theirs.`
+          ),
+          `</details>`
         ].join("")
       },
       prototypeToken: {
         name: spec.name,
         actorLink: true,
         disposition: 1,
-        sight: { enabled: true },
+        sight: { enabled: true, range: 5 },
         displayBars: 40,
         displayName: 30,
         bar1: { attribute: "vitality" },
@@ -433,6 +461,7 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
         spycraft2: {
           sampleCompanion: spec.id,
           sampleOwner: spec.owner,
+          companionSize: spec.size,
           companionFreeTraining: spec.freeTrainedQualities
         }
       },
