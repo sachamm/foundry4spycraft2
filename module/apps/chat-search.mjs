@@ -95,7 +95,7 @@ export function searchChatRecords(records, { character = "", type = "", text = "
 let sharedParser = null;
 const recordCache = new WeakMap();
 
-function cachedSearchRecord(message) {
+export function cachedSearchRecord(message) {
   if (!readable(message)) return null;
   const includeSecrets = message.speakerActor?.isOwner ?? globalThis.game?.user?.isGM ?? false;
   const flavor = message.flavor ?? "";
@@ -103,7 +103,11 @@ function cachedSearchRecord(message) {
   const speaker = String(message.speaker?.alias || message.alias || message.author?.name || "Unknown speaker");
   const timestamp = Number(message.timestamp) || 0;
   const kind = message.flags?.spycraft2?.checkKind ?? "";
-  const rollsLen = message.rolls?.length ?? 0;
+  const rollKey = JSON.stringify([
+    message.isRoll,
+    message.flags?.core?.initiativeRoll || message.flags?.["core.initiativeRoll"],
+    (message.rolls ?? []).map(roll => [roll.formula, roll.total])
+  ]);
   const prev = recordCache.get(message);
   if (
     prev &&
@@ -113,11 +117,11 @@ function cachedSearchRecord(message) {
     prev.speaker === speaker &&
     prev.timestamp === timestamp &&
     prev.kind === kind &&
-    prev.rollsLen === rollsLen
+    prev.rollKey === rollKey
   )
     return prev.record;
   const record = chatSearchRecord(message, chatHTMLToText);
-  recordCache.set(message, { includeSecrets, flavor, content, speaker, timestamp, kind, rollsLen, record });
+  recordCache.set(message, { includeSecrets, flavor, content, speaker, timestamp, kind, rollKey, record });
   return record;
 }
 

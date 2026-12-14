@@ -144,11 +144,7 @@ function plainText(html) {
   const raw = String(html);
   // Separate block elements so adjacent paragraphs do not run together.
   const spaced = raw.replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, "$& ");
-  if (!spaced.includes("&"))
-    return spaced
-      .replace(/<[^>]+>/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
+  if (!spaced.includes("&") && !spaced.includes("<")) return spaced.replace(/\s+/g, " ").trim();
   browserParser ??= new DOMParser();
   return browserParser.parseFromString(spaced, "text/html").body.textContent.replace(/\s+/g, " ").trim();
 }
@@ -528,14 +524,9 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
       .flat()
       .map(id => game.packs.get(id))
       .filter(Boolean);
-    const indexKey = packs.map(p => p.collection ?? p.metadata?.id ?? "").join("|");
-    if (!this._cachedIndex || this._cachedIndexKey !== indexKey) {
-      this._cachedIndex = (
-        await Promise.all(packs.map(pack => pack.getIndex({ fields: FIELDS[this.itemType] })))
-      ).flatMap(entries => [...entries]);
-      this._cachedIndexKey = indexKey;
-    }
-    const index = this._cachedIndex;
+    const index = (await Promise.all(packs.map(pack => pack.getIndex({ fields: FIELDS[this.itemType] })))).flatMap(
+      entries => [...entries]
+    );
     const cfg = CONFIG.SPYCRAFT;
     const limit = gearCaliberLimit(this.actor?.system);
     const owned = new Set(this.actor?.items.filter(i => i.type === this.itemType).map(i => i.name.toLowerCase()) ?? []);
@@ -863,6 +854,8 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
         this._sc2ListObserver.disconnect();
       }
       this._sc2ListObserver.observe(list);
+      // Rows may reflow inside a fixed-height scrolling list.
+      for (const row of list.querySelectorAll("[data-uuid]")) this._sc2ListObserver.observe(row);
     }
     // The filter controls are drawn once and keep their listeners; only a full draw replaces them.
     for (const row of html.querySelectorAll(".browser-list [data-uuid]")) row.draggable = true;
