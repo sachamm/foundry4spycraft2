@@ -80,7 +80,7 @@ export class RollPipeline {
         if (typeof c[phase] !== "function") continue;
         this.#byPhase[phase].push(c);
         if (phase === "dialog" || phase === "layout" || phase === "read") {
-          for (const d of c.dialogs) {
+          for (const d of new Set(c.dialogs)) {
             let list = this.#byDialog[phase].get(d);
             if (!list) {
               list = [];

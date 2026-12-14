@@ -34,14 +34,14 @@ function compileFormula(raw) {
     const parts = bare[1].split(".");
     return data => lookupParts(data, parts);
   }
+  const stripped = trimmed.replace(/@[A-Za-z0-9_.]+/g, "0").replace(ALLOWED_FN_RE, "");
+  if (!SAFE.test(stripped)) return () => 0;
   const paths = [];
   const expr = trimmed.replace(/@([A-Za-z0-9_.]+)/g, (_, p) => {
     const idx = paths.length;
     paths.push(p.split("."));
-    return `(v[${idx}])`;
+    return `(+v[${idx}])`;
   });
-  const stripped = expr.replace(/\(v\[\d+\]\)/g, "0").replace(ALLOWED_FN_RE, "");
-  if (!SAFE.test(stripped)) return () => 0;
   try {
     const fn = new Function(...ALLOWED_FN, "v", `return (${expr});`);
     return data => {
