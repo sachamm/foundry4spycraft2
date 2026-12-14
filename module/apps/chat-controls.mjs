@@ -1,3 +1,5 @@
+import { cardEntries, projectBoosts } from "../rules/roll-ledger.mjs";
+import { canVoidSpend, voidCardSpend } from "../documents/actor/roll-spends.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
 export { renderDamageResults } from "../rolls/damage-results.mjs";
 /**
@@ -16,7 +18,7 @@ export { renderDamageResults } from "../rolls/damage-results.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { automaticSkillSuccessSources, cunningPlanCheck, manualAdjustmentSource } from "../rules/class-checks.mjs";
 import { rerollEligibility } from "../rules/limited-uses.mjs";
-import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
+import { checkFlavor, checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
 import {
   markedHappy,
   narratedCard,
@@ -29,7 +31,7 @@ import {
 import { shakenRules } from "../rules/shaken.mjs";
 import { actionDieBoostPlan, spendOrderApplying, spendOrderLimit, spendOrderOpen } from "../rules/action-dice.mjs";
 import { applySpendOrder, withdrawSpendOrder } from "./spend-order.mjs";
-import { criticalFundingReason } from "../rules/critical-effects.mjs";
+
 import { countNoun, loc } from "../i18n.mjs";
 import { renderCheckGuidance } from "../rolls/chat-guidance.mjs";
 import { tidyFormulaText } from "../rules/formula-text.mjs";
@@ -348,18 +350,10 @@ core("criticalControl", 9130, ctx => {
     () => actor.activateCritical(message),
     check.checkKind === "attack" ? "primary" : undefined
   );
-  const funding = criticalFundingReason(actor.actionDiceFundingSystem ?? actor.system, check, {
-    message,
-    periods: actor.usagePeriods
-  });
   // A miss is activated by the other side: on a player's card that is the GC's step.
   if (controls[0]) {
     controls[0].gcStep = true;
     controls[0].gcOptional = true;
-  }
-  if (funding) {
-    controls[0].disabled = funding;
-    delete controls[0].emphasis;
   }
   // Bloodbath (p.406): the threat is a critical hit unless the attacker pays a die to hold it back.
   if (actor.bloodbathPending?.(check))
@@ -834,7 +828,7 @@ function row(controls) {
 
 /** Add this system's buttons to a rendered chat message (the `renderChatMessageHTML` hook). */
 export function renderCheckControls(message, html) {
-  const check = message.flags?.spycraft2;
+  let check = message.flags?.spycraft2;
   if (!check?.actorUuid) return;
   if (message.blind && !game.user.isGM) {
     // A secret or passive check hides its result from the player who made it: say where it went.
@@ -855,7 +849,39 @@ export function renderCheckControls(message, html) {
     return;
   }
   // Posted in another language: show this viewer the record's notes in their own.
-  const translated = viewerFlavor(check, game.i18n?.lang);
+  const ledger = cardEntries(message);
+  const projected = projectBoosts(
+    check,
+    ledger.map(r => r.entry)
+  );
+  const translated = projected !== check ? checkFlavor(projected) : viewerFlavor(check, game.i18n?.lang);
+  check = projected;
+  if (game.user.isGM) {
+    for (const { actor: payer, entry } of ledger) {
+      if (entry.state !== "spent") continue;
+      const note = document.createElement("p");
+      note.className = "spycraft2";
+      const balance = payer.system.actionDice?.value ?? 0;
+      note.textContent =
+        (entry.count === 1
+          ? loc`${payer.name} spent 1 action die.`
+          : loc`${payer.name} spent ${entry.count} action dice.`) +
+        (balance < 0 ? " " + loc`Overdrawn by ${-balance}.` : "");
+      html.append(note);
+      if (canVoidSpend(check, entry))
+        html.append(
+          row([
+            {
+              id: "voidSpend",
+              key: entry.id,
+              label: loc`Void spend`,
+              emphasis: "quiet",
+              run: () => voidCardSpend(message, payer.uuid, entry.id)
+            }
+          ])
+        );
+    }
+  }
   const flavor = translated ? html.querySelector(".flavor-text") : null;
   if (flavor) flavor.replaceChildren(safeFlavor(translated, flavor.ownerDocument));
   renderDamageResults(check, html);

@@ -1,3 +1,4 @@
+import { chargedDice } from "../rules/roll-ledger.mjs";
 /**
  * The Actor document. Its behaviour is split by workflow into module/documents/actor/*.mjs; each file adds its
  * methods through a mixin, so everything is still called as actor.method().
@@ -205,6 +206,14 @@ export class SpycraftActor extends ActorRolls(
   async _preUpdate(changed, options, user) {
     if ((await super._preUpdate(changed, options, user)) === false) return false;
     approvalUpdate(this, changed, user);
+    if (
+      changed.system?.actionDice?.value !== undefined &&
+      this.flags?.spycraft2?.rollDicePaid !== undefined &&
+      changed.flags?.spycraft2?.rollDicePaid === undefined &&
+      !changed.flags?.spycraft2?.actionDiePayments
+    ) {
+      ((changed.flags ??= {}).spycraft2 ??= {}).rollDicePaid = chargedDice(this);
+    }
     guardCounterConfiguration(changed, user);
     if (this.type === "agent") {
       normalizedFocusUpdate(changed, CONFIG.SPYCRAFT);

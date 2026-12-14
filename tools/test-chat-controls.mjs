@@ -316,7 +316,7 @@ test("confirmation, critical activation and a required bonus die appear in their
   assert.equal(after.includes("card:Spend required class bonus die"), false);
 });
 
-test("an empty pool disables a paid critical while a zero-cost laser effect remains available", () => {
+test("an empty pool allows a paid critical while a zero-cost laser effect remains available", () => {
   actor = makeActor({ system: { actionDice: { value: 0 }, activeFeatNames: [] } });
   const controls = patch =>
     rollPipeline.chatControls({
@@ -328,8 +328,7 @@ test("an empty pool disables a paid critical while a zero-cost laser effect rema
     });
   const patch = { checkKind: "attack", threatConfirmed: true };
   const paid = controls(patch).find(control => control.label.includes("Activate critical"));
-  assert.match(paid.disabled, /No action dice remain/);
-  assert.equal(paid.emphasis, undefined);
+  assert.equal(paid.disabled, undefined);
   const free = controls({ ...patch, attackContext: { damageType: "laser" } }).find(control =>
     control.label.includes("Activate critical")
   );

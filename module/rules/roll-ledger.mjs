@@ -1,0 +1,138 @@
+import { actionDieBoostResult } from "./action-dice.mjs";
+import { paymentIdValid } from "./action-die-payments.mjs";
+import { actionDicePoolFingerprint } from "./bonus-pools.mjs";
+import { Refusal } from "../error-notices.mjs";
+import { loc } from "../i18n.mjs";
+
+const payments = actor => actor?.flags?.spycraft2?.actionDiePayments ?? {};
+const ordinary = row => row.payments?.find(p => !p.bonusPoolId)?.count ?? 0;
+export const rollEntries = actor =>
+  Object.values(payments(actor)).filter(
+    row => row?.ledger === 1 && row.actorUuid === actor.uuid && paymentIdValid(row.id)
+  );
+export const chargedDice = actor =>
+  rollEntries(actor).reduce((n, row) => n + (["spent", "reviewed"].includes(row.state) ? ordinary(row) : 0), 0);
+
+// The saved value is a cache for older consumers. Two clients writing from the same balance
+// can overwrite that cache, but their distinct receipt keys survive. Count each exactly once.
+export function rollBalance(actor, value) {
+  const included = actor.flags?.spycraft2?.rollDicePaid;
+  return Number.isSafeInteger(included) ? value + included - chargedDice(actor) : value;
+}
+export function rollRecord(actor, message, quote, { purpose, details = {}, faces = [], plan, group, id }) {
+  id ??= globalThis.foundry?.utils?.randomID?.() ?? globalThis.crypto.randomUUID();
+  const check = message.flags.spycraft2;
+  const record = {
+    id,
+    ledger: 1,
+    group: group ?? id,
+    actorUuid: actor.uuid,
+    messageUuid: message.uuid ?? message.id ?? "",
+    userId:
+      message.blind && plan
+        ? (message.author?.id ?? globalThis.game?.user?.id ?? "")
+        : (globalThis.game?.user?.id ?? ""),
+    at: Date.now(),
+    session: String(actor.usagePeriods?.session ?? "initial"),
+    state: "spent",
+    purpose,
+    details,
+    count: quote.cost,
+    payments: quote.payments,
+    allocations: quote.allocations,
+    faces
+  };
+  if (plan) {
+    const { rolls, count, calculating, intelligence, bonusEach, wellRounded, betterLuck, bonusPoolId, die } = plan;
+    record.plan = {
+      rolls,
+      count,
+      calculating,
+      intelligence,
+      bonusEach,
+      wellRounded,
+      betterLuck,
+      bonusPoolId: bonusPoolId ?? "",
+      die
+    };
+    record.base = check.rollSpendBase ?? {
+      boostTotal: check.boostTotal ?? 0,
+      boostSpent: check.boostSpent ?? 0,
+      wellRoundedBoosts: check.wellRoundedBoosts ?? 0,
+      betterLuckRefunds: check.betterLuckRefunds ?? []
+    };
+  }
+  return record;
+}
+export function rollPatch(actor, row, voiding = false) {
+  const patch = {
+    ["flags.spycraft2.actionDiePayments." + row.id]: voiding
+      ? { ...row, state: "void", voidedBy: game.user?.id ?? "" }
+      : row
+  };
+  for (const p of row.payments) {
+    const pool = actor.system.bonusActionDice?.[p.bonusPoolId];
+    if (p.bonusPoolId && (!paymentIdValid(p.bonusPoolId) || actionDicePoolFingerprint(pool) !== p.poolFingerprint))
+      throw new Refusal(loc`The bonus grant changed. Review its current balance.`);
+    const balance = p.bonusPoolId ? pool.remaining : actor.system.actionDice.value;
+    const delta = voiding ? -p.count : p.count;
+    const after = balance - delta;
+    if (p.bonusPoolId) {
+      if (after < 0) throw new Refusal(loc`Not enough dice remain in a selected payment source.`);
+      patch["system.bonusActionDice." + p.bonusPoolId + ".remaining"] = after;
+    } else {
+      patch["system.actionDice.value"] = Math.max(0, after);
+      patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor) + delta + Math.min(0, after);
+    }
+  }
+  return patch;
+}
+
+export function cardEntries(message, resolve = globalThis.fromUuidSync) {
+  const check = message.flags?.spycraft2;
+  const key = message.uuid ?? message.id;
+  if (!key || !check?.actorUuid || !resolve) return [];
+  const ids = new Set([check.actorUuid, check.generousBoost?.donorUuid, check.criticalActivation?.payerUuid]);
+  const rows = [];
+  for (const uuid of ids) {
+    if (!uuid || uuid === "GC") continue;
+    const actor = resolve(uuid);
+    for (const entry of rollEntries(actor)) {
+      if (entry.messageUuid !== key) continue;
+      if (
+        uuid !== check.actorUuid &&
+        entry.id !== check.generousBoost?.paymentReceiptId &&
+        entry.id !== check.criticalActivation?.paymentReceiptId
+      )
+        continue;
+      rows.push({ actor, entry });
+    }
+  }
+  return rows;
+}
+export function projectBoosts(check, rows) {
+  const boosts = rows
+    .filter(r => r.plan && Array.isArray(r.faces) && r.faces.length === r.plan.rolls && r.faces.every(Number.isFinite))
+    .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
+  if (!boosts.length) return check;
+  const base = check.rollSpendBase ?? boosts[0].base;
+  let next = { ...check, ...base, rollSpendBase: base };
+  for (const row of boosts.filter(r => r.state === "spent")) {
+    next = { ...next, ...actionDieBoostResult(next, row.plan, row.faces), lastBoostDice: row.faces };
+    if (row.purpose === "Check boost")
+      next.lastBoostPayment = {
+        id: row.id,
+        bonusPoolId: row.plan.bonusPoolId,
+        die: row.plan.die,
+        count: row.plan.count,
+        surcharge: row.details.surcharge ?? 0,
+        totalCost: row.count,
+        allocations: row.allocations
+      };
+  }
+  if (!boosts.some(r => r.state === "spent")) {
+    const result = actionDieBoostResult(next, { rolls: 0, count: 0, bonusEach: 0 }, []);
+    next = { ...next, ...result, lastBoostDice: [], lastBoostPayment: null };
+  }
+  return next;
+}

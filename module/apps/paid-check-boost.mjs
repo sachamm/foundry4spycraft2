@@ -1,3 +1,5 @@
+import { applyRollSpend } from "../documents/actor/roll-spends.mjs";
+import { rollRecord } from "../rules/roll-ledger.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { actionDieBoostResult } from "../rules/action-dice.mjs";
 import { rollEvidence, checkFlavor } from "../rules/outcomes.mjs";
@@ -19,83 +21,83 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
     plan,
     roll.dice.map(d => d.total)
   );
-  const applied = await actor.payMultipartActionDiceLocked(
-    quote.allocations,
-    async payment => {
-      if (rollEvidence(message.flags?.spycraft2) !== expected)
-        throw new Refusal(loc`The original result changed before its boost was applied.`);
-      const boostPayment = {
-        id: payment.id,
-        bonusPoolId: plan.bonusPoolId ?? "",
-        die: plan.die,
-        count: plan.count,
-        surcharge: quote.surcharge,
-        totalCost: quote.cost,
-        allocations: payment.allocations
-      };
-      const next = {
-        ...check,
-        ...result,
-        lastBoostPayment: boostPayment,
-        ...(plan.bonusPoolId
-          ? {
-              ...(plan.bonusPoolId === check.requiredBonusPoolId
-                ? {
-                    requiredBonusSpent:
-                      payment.payments.find(p => p.bonusPoolId === plan.bonusPoolId).afterBalance === 0
-                  }
-                : {}),
-              bonusBoosts: [
-                ...(check.bonusBoosts ?? []),
-                { poolId: plan.bonusPoolId, label: plan.pool.label, die: plan.die, count: plan.count }
-              ]
-            }
-          : {}),
-        lastBoostDice: roll.dice.map(d => d.total),
-        successConfirmed: null,
-        errorConfirmed: false,
-        threatConfirmed: false,
-        triumphed: false,
-        flawlessSearch: null,
-        automaticSkillSuccess: null,
-        errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined
-      };
-      let restoreWeapon;
-      try {
-        restoreWeapon = await actor.syncRollErrorEffect(next, message.uuid ?? message.id);
-        await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
-      } catch (error) {
-        if (message.flags?.spycraft2?.lastBoostPayment?.id !== payment.id) {
-          try {
-            await restoreWeapon?.();
-          } catch (rollback) {
-            const failure = new AggregateError([error, rollback], loc`The boosted effect needs GC review.`);
-            failure.actionDiceSettlementReview = {
-              purpose: "Check boost effect",
-              messageUuid: message.uuid ?? message.id
-            };
-            throw failure;
+  const row = rollRecord(actor, message, quote, {
+    purpose: "Check boost",
+    faces: roll.dice.map(d => d.total),
+    plan,
+    details: {
+      benefit: "checkBoost",
+      boostCount: plan.count,
+      surcharge: quote.surcharge,
+      conditionGrade: quote.grade,
+      evidenceBefore: expected
+    }
+  });
+  const applied = await applyRollSpend(actor, row, async payment => {
+    if (rollEvidence(message.flags?.spycraft2) !== expected)
+      throw new Refusal(loc`The original result changed before its boost was applied.`);
+    const boostPayment = {
+      id: payment.id,
+      bonusPoolId: plan.bonusPoolId ?? "",
+      die: plan.die,
+      count: plan.count,
+      surcharge: quote.surcharge,
+      totalCost: quote.cost,
+      allocations: payment.allocations
+    };
+    const next = {
+      ...check,
+      ...result,
+      rollSpendBase: row.base,
+      lastBoostPayment: boostPayment,
+      ...(plan.bonusPoolId
+        ? {
+            ...(plan.bonusPoolId === check.requiredBonusPoolId
+              ? {
+                  requiredBonusSpent: payment.payments.find(p => p.bonusPoolId === plan.bonusPoolId).afterBalance === 0
+                }
+              : {}),
+            bonusBoosts: [
+              ...(check.bonusBoosts ?? []),
+              { poolId: plan.bonusPoolId, label: plan.pool.label, die: plan.die, count: plan.count }
+            ]
           }
-          throw error;
+        : {}),
+      lastBoostDice: roll.dice.map(d => d.total),
+      successConfirmed: null,
+      errorConfirmed: false,
+      threatConfirmed: false,
+      triumphed: false,
+      flawlessSearch: null,
+      automaticSkillSuccess: null,
+      errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined
+    };
+    let restoreWeapon;
+    try {
+      restoreWeapon = await actor.syncRollErrorEffect(next, message.uuid ?? message.id);
+      await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+    } catch (error) {
+      if (message.flags?.spycraft2?.lastBoostPayment?.id !== payment.id) {
+        try {
+          await restoreWeapon?.();
+        } catch (rollback) {
+          const failure = new AggregateError([error, rollback], loc`The boosted effect needs GC review.`);
+          failure.actionDiceSettlementReview = {
+            purpose: "Check boost effect",
+            messageUuid: message.uuid ?? message.id
+          };
+          throw failure;
         }
-      }
-      await rememberDamageBoost(actor, message, next);
-      return result;
-    },
-    {
-      message,
-      purpose: "Check boost",
-      details: {
-        benefit: "checkBoost",
-        boostCount: plan.count,
-        surcharge: quote.surcharge,
-        conditionGrade: quote.grade,
-        evidenceBefore: expected
+        throw error;
       }
     }
-  );
+    await rememberDamageBoost(actor, message, next);
+    return result;
+  });
   try {
     await roll.toMessage({
+      ...(message.blind ? { whisper: [message.author?.id, game.user?.id].filter(Boolean) } : {}),
+      flags: { spycraft2: { boostReceipt: message.id } },
       speaker: ChatMessage.getSpeaker({ actor }),
       flavor: loc`Spent ${quote.cost} ${countNoun(quote.cost, loc`action die`, loc`action dice`)}: ${plan.count} boosting ${plan.count === 1 ? "die" : "dice"} and ${quote.surcharge} Shaken surcharge ${quote.surcharge === 1 ? "die" : "dice"}. Rolled ${plan.rolls}; added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`
     });

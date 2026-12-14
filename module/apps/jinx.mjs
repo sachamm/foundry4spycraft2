@@ -1,14 +1,21 @@
-import { Refusal } from "../error-notices.mjs";
 import { jinxUseSpec, jinxUseProof } from "../rules/jinx.mjs";
 import { resourceUsePlan } from "../rules/limited-uses.mjs";
 import { getActionDieSettlementReview, setPendingActionDieReview } from "../rules/action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 const state = a => ({ ...a.system, usagePeriods: a.usagePeriods });
-/** The critical controller already holds both actor resource locks. Do not nest another queue. */
-export async function withJinxReservation(payer, plan, message, perform, { validateCost = () => {} } = {}) {
-  if (getActionDieSettlementReview(payer).needsReview)
-    throw new Refusal(loc`Review the payer’s interrupted payment before using Jinx.`);
+// Only the limited-use counter is serialized locally, independently of ordinary card spending.
+const uses = new WeakMap();
+export function withJinxReservation(payer, ...args) {
+  const result = (uses.get(payer) ?? Promise.resolve()).then(() => reserveJinx(payer, ...args));
+  uses.set(
+    payer,
+    result.catch(() => {})
+  );
+  return result;
+}
+async function reserveJinx(payer, plan, message, perform, { validateCost = () => {} } = {}) {
+  const prior = getActionDieSettlementReview(payer).id;
   const spec = jinxUseSpec(state(payer)),
     use = spec && resourceUsePlan(spec, payer.system.resourceUses, payer.usagePeriods, 0);
   if (!spec || use.blocked) throw new Error(use?.reason ?? loc`Jinx is no longer available.`);
@@ -24,7 +31,7 @@ export async function withJinxReservation(payer, plan, message, perform, { valid
   let reservedAttempted = false;
   const holdReview = async () => {
     const review = getActionDieSettlementReview(payer);
-    if (!review.needsReview) return false;
+    if (!review.needsReview || review.id === prior) return false;
     const next = {
       ...review,
       limitedUseSettlement: [...(review.limitedUseSettlement ?? []).filter(r => r.id !== "jinx"), row]

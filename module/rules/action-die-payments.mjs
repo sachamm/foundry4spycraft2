@@ -42,9 +42,9 @@ export function getActionDieSettlementReview(actor) {
   const token = paymentLockToken(actor);
   for (const record of Object.values(actor.flags?.spycraft2?.actionDiePayments ?? {})) {
     if (
-      record?.state !== "reserved" ||
+      !["reserved", "interrupted"].includes(record?.state) ||
       active.get(actor)?.has(record.id) ||
-      (record.lockToken && record.lockToken === token)
+      (record.state === "reserved" && record.lockToken && record.lockToken === token)
     )
       continue;
     return {
@@ -134,7 +134,7 @@ export function multipartActionDicePlan(
     if (funding.blocked) throw new Refusal(funding.reason);
     const existing = groups.get(bonusPoolId),
       total = (existing?.count ?? 0) + count;
-    if (!Number.isSafeInteger(total) || total > funding.balance)
+    if (!Number.isSafeInteger(total) || ((bonusPoolId || !system.rollSpend) && total > funding.balance))
       throw new Refusal(loc`Not enough dice remain in a selected payment source.`);
     groups.set(bonusPoolId, {
       ...funding,
@@ -223,3 +223,5 @@ rollPipeline.register({
   order: 9610,
   record: ["preRollFunding", "rerollFunding", "rerollReceiptId"]
 });
+
+export const rollFunding = system => ({ ...system, rollSpend: true, actionDiceSettlementReview: null });

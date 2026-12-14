@@ -229,7 +229,7 @@ test("paid activation discounts only the payer cost and leaves the original tabl
   assert.equal(a.system.actionDice.value, 0);
   assert.equal(b.system.resourceUses.jinx.used, 1);
 });
-test("Shaken II and III pay their ordinary unrolled fee after the base becomes zero; forbidden or unaffordable uses do not consume Jinx", async () => {
+test("Shaken II and III pay their ordinary unrolled fee after the base becomes zero; overdraft is allowed while forbidden uses do not consume Jinx", async () => {
   for (const grade of [2, 3]) {
     const { a, b, m } = await fixture();
     b.system.conditionContext = { shakenGrade: grade };
@@ -248,8 +248,8 @@ test("Shaken II and III pay their ordinary unrolled fee after the base becomes z
     b.system.conditionContext = { shakenGrade: grade };
     b.system.actionDice.value = grade === 4 ? 5 : 0;
     await a.activateCritical(m, options(b));
-    assert.equal(!!m.flags.spycraft2.criticalFailure, false);
-    assert.equal(b.system.resourceUses.jinx, undefined);
+    assert.equal(!!m.flags.spycraft2.criticalFailure, grade === 2);
+    assert.equal(b.system.resourceUses.jinx?.used, grade === 2 ? 1 : undefined);
     assert.equal(b.system.actionDice.value, grade === 4 ? 5 : 0);
   }
 });

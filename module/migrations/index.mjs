@@ -1,3 +1,5 @@
+import { isResourceLock, RESOURCE_LOCK_ID } from "../rules/resource-locks.mjs";
+import { paymentIdValid } from "../rules/action-die-payments.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { FEAT_REMINDERS } from "../rules/tables.mjs";
 import { companionRetargets, deltaIsEmpty, isPersonalCharacter } from "../rules/token-delta.mjs";
@@ -28,7 +30,7 @@ import { rescueTokenCharacters } from "../apps/token-links.mjs";
  */
 
 /** The data schema version this build of the system writes. */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** The schema version each published release wrote (see above). */
 export const RELEASE_SCHEMAS = Object.freeze({
@@ -41,7 +43,7 @@ export const RELEASE_SCHEMAS = Object.freeze({
   "0.8.7": 7,
   "0.8.8": 8,
   "0.9.0": 8,
-  "0.10.0": 8
+  "0.10.0": 9
 });
 
 /**
@@ -182,6 +184,25 @@ export async function importPeriodGear(world, periodItems = PERIOD_ITEMS) {
 }
 
 /** Ordered migrations. Version 1 is the first versioned schema, so the list starts at 2. */
+// Already debited. Preserve the payment and its evidence without debiting it again.
+export function migrateRollReceipts(source) {
+  const patch = {};
+  for (const [id, row] of Object.entries(source.flags?.spycraft2?.actionDiePayments ?? {})) {
+    if (!paymentIdValid(id) || row?.state !== "reserved" || row.id !== id) continue;
+    const prefix = "flags.spycraft2.actionDiePayments." + id;
+    patch[prefix + ".state"] = "interrupted";
+    patch[prefix + ".faces"] = [];
+    patch[prefix + ".legacyReserved"] = true;
+  }
+  return Object.keys(patch).length ? patch : null;
+}
+export async function clearOldRollLocks(world) {
+  for (const actor of world.actors ?? []) {
+    const lock = [...(actor.items ?? [])].find(item => item.id === RESOURCE_LOCK_ID && isResourceLock(item));
+    if (lock && !globalThis.game?.users?.get?.(lock.flags.spycraft2.resourceLock.userId)?.active)
+      await actor.deleteEmbeddedDocuments("Item", [lock.id], { spycraft2Migration: 9 });
+  }
+}
 export const MIGRATIONS = [
   { version: 2, label: loc`feat reminders`, item: source => featReminderUpdate(source) },
   { version: 3, label: loc`agent token vision`, actor: agentSightUpdate, token: agentTokenSightUpdate },
@@ -199,7 +220,8 @@ export const MIGRATIONS = [
     label: loc`characters kept on tokens moved to the Actors list`,
     world: world => rescueTokenCharacters(world)
   },
-  { version: 8, label: loc`weapon years from the weapon tables`, item: weaponYearUpdate }
+  { version: 8, label: loc`weapon years from the weapon tables`, item: weaponYearUpdate },
+  { version: 9, label: loc`action-die spend records`, actor: migrateRollReceipts, world: clearOldRollLocks }
 ];
 
 /** Migrations still to run for a world at version `from`, oldest first. */

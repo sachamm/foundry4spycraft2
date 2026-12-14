@@ -114,7 +114,11 @@ export function checkBonusBoostPlan(
   const ad = system.actionDice ?? {},
     die = spentPoolDie(system, pool.die),
     threshold = Math.max(2, die - Math.max(0, (ad.die ?? 4) - (ad.explodeAt ?? ad.die ?? 4)));
-  const virtual = { ...system, actionDice: { ...ad, value: pool.available, die, explodeAt: threshold } };
+  const virtual = {
+    ...system,
+    rollBonusPool: true,
+    actionDice: { ...ad, value: pool.available, die, explodeAt: threshold }
+  };
   // This class's compulsory die may boost its linked passive check; general dice stay prohibited.
   const plan = actionDieBoostPlan(
     virtual,
@@ -389,7 +393,7 @@ export function actionDiceFundingContext(
   if (!bonusPoolId) {
     const balance = ad.value ?? 0,
       die = ad.die ?? 4;
-    if (!Number.isSafeInteger(balance) || balance < 0 || ![4, 6, 8, 10, 12].includes(die))
+    if (!Number.isSafeInteger(balance) || (!system.rollSpend && balance < 0) || ![4, 6, 8, 10, 12].includes(die))
       return { blocked: true, reason: loc`Review the ordinary action-die balance and die type.` };
     return {
       blocked: false,

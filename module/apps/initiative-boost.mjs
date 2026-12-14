@@ -52,6 +52,7 @@ export function boostableInitiative(message, combats = []) {
  */
 export function initiativeBoostPlan(actor, { surchargePaid = 0 } = {}) {
   if (actor?.type !== "agent") return { blocked: true, reason: loc`Only agents spend action dice.` };
+  if (!(actor.system?.actionDice?.value > 0)) return { blocked: true, reason: loc`Not enough action dice remain.` };
   const plan = actionDieBoostPlan(actor.actionDiceFundingSystem ?? actor.system ?? {}, { checkKind: "initiative" }, {});
   if (plan.blocked) return plan;
   const fee = shakenActionDieCost(actor.system ?? {}, { baseCost: 1, surchargePaid });

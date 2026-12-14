@@ -1,0 +1,143 @@
+import { cardEntries, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
+import { checkFlavor } from "../../rules/outcomes.mjs";
+import { usedElsewhere } from "../../rules/narration.mjs";
+
+import { Refusal } from "../../error-notices.mjs";
+import { loc } from "../../i18n.mjs";
+
+const pending = new WeakSet();
+// Suppress simultaneous duplicate clicks locally. No document lock or character queue.
+export async function spendOnCard(message, work) {
+  if (pending.has(message)) return null;
+  pending.add(message);
+  try {
+    await Promise.resolve();
+    return await work();
+  } finally {
+    pending.delete(message);
+  }
+}
+
+export async function applyRollSpend(actor, row, perform) {
+  if (!actor.isOwner) throw new Refusal(loc`You must own the paying character.`);
+  const saved = () => rollEntries(actor).find(r => r.id === row.id);
+  if (saved()) throw new Refusal(loc`This spend has already been recorded.`);
+  try {
+    await actor.update(rollPatch(actor, row));
+  } catch (error) {
+    if (!saved()) throw error;
+    await actor.update(rollPatch(actor, row, true));
+    throw error;
+  }
+  try {
+    return await perform({
+      ...row,
+      ...row.payments[0],
+      id: row.id,
+      cost: row.count,
+      surcharge: row.details.surcharge ?? 0
+    });
+  } catch (error) {
+    if (error.actionDiceSettlementReview) {
+      await actor.markActionDiceSettlementReview(row, error, {
+        ...row.details,
+        purpose: row.purpose,
+        messageUuid: row.messageUuid,
+        ...error.actionDiceSettlementReview
+      });
+      throw error;
+    }
+    try {
+      await actor.update(rollPatch(actor, row, true));
+    } catch (rollback) {
+      await actor.markActionDiceSettlementReview(row, rollback, {
+        ...row.details,
+        purpose: row.purpose,
+        messageUuid: row.messageUuid
+      });
+      throw new AggregateError([error, rollback], loc`The selected balance needs review.`, { cause: rollback });
+    }
+    throw error;
+  }
+}
+
+export function canVoidSpend(check, entry) {
+  return (
+    entry.state === "spent" &&
+    !check.resolved &&
+    !check.superseded &&
+    !check.attackResolution &&
+    !check.damageApplicationStarted &&
+    !check.betterLuckRefunded &&
+    !check.opposed?.outcome &&
+    (entry.plan
+      ? !check.criticalActivation
+      : check.criticalActivation?.paymentReceiptId === entry.id &&
+        !check.schoolOfHardKnocks &&
+        !check.criticalActivation.jinx)
+  );
+}
+
+export async function voidCardSpend(message, actorUuid, id) {
+  return spendOnCard(message, async () => {
+    const check = message.flags.spycraft2;
+    const rows = cardEntries(message);
+    const selected = rows.find(({ actor, entry }) => actor.uuid === actorUuid && entry.id === id);
+    if (!game.user?.isGM || !selected || !canVoidSpend(check, selected.entry) || usedElsewhere(message))
+      throw new Refusal(loc`Review the current roll before undoing this spend.`);
+    const group = rows.filter(({ entry }) => entry.state === "spent" && entry.group === selected.entry.group);
+    const patches = group.map(({ actor, entry }) => {
+      if (!actor.isOwner || entry.session !== String(actor.usagePeriods?.session ?? "initial"))
+        throw new Refusal(loc`Review the original session and paying character.`);
+      return [actor, rollPatch(actor, entry, true)];
+    });
+    const next = {
+      ...projectBoosts(
+        check,
+        rows.map(({ entry }) => (entry.group === selected.entry.group ? { ...entry, state: "void" } : entry))
+      ),
+      happy: null
+    };
+    if (selected.entry.plan) {
+      next.successConfirmed = null;
+      next.errorConfirmed = false;
+      next.threatConfirmed = false;
+      if (check.generousBoost?.paymentReceiptId === id) next.generousBoost = null;
+      if (check.lastBoostPayment?.id === id && next.lastBoostPayment?.id === id) next.lastBoostPayment = null;
+      if (selected.entry.plan.bonusPoolId) {
+        const list = [...(check.bonusBoosts ?? [])];
+        const index = list.findIndex(
+          p => p.poolId === selected.entry.plan.bonusPoolId && p.count === selected.entry.plan.count
+        );
+        if (index >= 0) list.splice(index, 1);
+        next.bonusBoosts = list;
+        if (check.requiredBonusPoolId === selected.entry.plan.bonusPoolId) next.requiredBonusSpent = false;
+      }
+    } else {
+      next.criticalActivation = null;
+      next[check.criticalActivation.kind === "success" ? "criticalSuccess" : "criticalFailure"] = false;
+      if (check.allOrNothingOverturned) {
+        next.allOrNothingOverturned = false;
+        next.successConfirmed = true;
+      }
+    }
+    const completed = [];
+    let restore;
+    try {
+      for (const [actor, patch] of patches) {
+        await actor.update(patch);
+        completed.push(actor);
+      }
+      restore = await fromUuidSync(check.actorUuid)?.syncRollErrorEffect?.(next, message.uuid ?? message.id);
+      await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+    } catch (error) {
+      await restore?.();
+      for (const actor of completed) {
+        const original = group.find(g => g.actor === actor).entry;
+        await actor.update(rollPatch(actor, original));
+      }
+      throw error;
+    }
+    return next;
+  });
+}

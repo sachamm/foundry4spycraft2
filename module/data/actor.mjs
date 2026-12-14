@@ -1,3 +1,4 @@
+import { rollBalance } from "../rules/roll-ledger.mjs";
 import { loc } from "../i18n.mjs";
 import { crewDamageSaveBonus, mountUpPlan } from "../rules/driving-feats.mjs";
 
@@ -1040,6 +1041,7 @@ export class AgentData extends foundry.abstract.TypeDataModel {
         }
       : null;
     this.actionDieAwardReview = this.parent.flags?.spycraft2?.actionDieAwardReview ?? null;
+    this.actionDice.value = rollBalance(this.parent, this.actionDice.value);
     this.actionDiceSettlementReview = getActionDieSettlementReview(this.parent);
     this.worldTime = globalThis.game?.time?.worldTime;
     this.directedBenefits = this.parent?.flags?.spycraft2?.directedBenefits ?? {};
