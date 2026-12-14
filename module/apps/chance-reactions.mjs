@@ -86,8 +86,9 @@ rollPipeline.register({
                 async () => {
                   await message.update({ "flags.spycraft2.misfortune": target.uuid });
                   if (target.type === "agent") {
-                    const left = Math.max(0, (target.system.actionDice?.value ?? 0) - 1);
-                    await target.update({ "system.actionDice.value": left });
+                    const held = target.system.actionDice?.value ?? 0;
+                    if (held <= 0) return say(actor, loc`Misfortune: ${target.name} has no action die to discard.`);
+                    await target.update({ "system.actionDice.value": held - 1 });
                   } else await adjustGCDice(-1, loc`Misfortune: ${target.name} discards an action die`);
                   return say(
                     actor,

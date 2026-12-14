@@ -18,6 +18,7 @@ export const paymentIdValid = id =>
   typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id) && !["constructor", "prototype", "__proto__"].includes(id);
 export const paymentLockToken = actor =>
   [...(actor.items ?? [])].find(i => i.id === RESOURCE_LOCK_ID)?.flags?.spycraft2?.resourceLock?.token ?? null;
+export const activeRollPayments = new Set();
 export function beginActionDiePayment(actor, id) {
   const ids = active.get(actor) ?? new Set();
   if (ids.size) throw new Refusal(loc`Combine this character’s payment sources in one transaction.`);
@@ -34,20 +35,54 @@ export function setPendingActionDieReview(actor, review) {
 export function clearPendingActionDieReview(actor, id) {
   if (local.get(actor)?.id === id) local.delete(actor);
 }
-export function getActionDieSettlementReview(actor) {
+export function getActionDieSettlementReview(actor, includeCards = true) {
+  return pendingReviews(actor, includeCards).next().value ?? actor.flags?.spycraft2?.actionDiceSettlementReview ?? {};
+}
+// The actor write and the card acknowledgement are on different documents.
+// A missing acknowledgement on a surviving card is recoverable after reload.
+export const needsRollReview = (row, check) =>
+  (row.state !== "reviewed" && row.review?.needsReview) || missingRollBenefit(row, check);
+export function missingRollBenefit(record, check) {
+  return (
+    record?.ledger === 1 &&
+    record.state === "spent" &&
+    ["criticalActivation", "generousBoost"].includes(record.awaitingCard) &&
+    !!check &&
+    check[record.awaitingCard]?.paymentReceiptId !== record.group
+  );
+}
+export function* pendingReviews(actor, includeCards = true) {
   const stored = actor.flags?.spycraft2?.actionDiceSettlementReview,
     pending = local.get(actor);
-  if (stored?.needsReview) return stored;
-  if (pending?.needsReview && !(stored?.id === pending.id && stored.needsReview === false)) return pending;
+  if (stored?.needsReview) yield stored;
+  if (
+    pending?.needsReview &&
+    actor.flags?.spycraft2?.actionDiePayments?.[pending.id]?.state !== "reviewed" &&
+    !(stored?.id === pending.id && stored.needsReview === false)
+  )
+    yield pending;
   const token = paymentLockToken(actor);
   for (const record of Object.values(actor.flags?.spycraft2?.actionDiePayments ?? {})) {
+    if (record?.review?.needsReview && record.state !== "reviewed") {
+      yield record.review;
+      continue;
+    }
     if (
-      record?.state !== "reserved" ||
+      (!["reserved", "interrupted"].includes(record?.state) &&
+        !(
+          includeCards &&
+          record?.awaitingCard &&
+          !activeRollPayments.has(record.id) &&
+          missingRollBenefit(
+            record,
+            globalThis.game?.messages?.get?.(record.messageUuid?.split(".").at(-1))?.flags?.spycraft2
+          )
+        )) ||
       active.get(actor)?.has(record.id) ||
-      (record.lockToken && record.lockToken === token)
+      (record.state === "reserved" && record.lockToken && record.lockToken === token)
     )
       continue;
-    return {
+    yield {
       ...structuredClone(record.details ?? {}),
       id: record.id,
       needsReview: true,
@@ -59,7 +94,6 @@ export function getActionDieSettlementReview(actor) {
       reason: loc`An interrupted payment has no final card. Review the benefit and every selected balance before retrying.`
     };
   }
-  return stored ?? {};
 }
 export function multipartActionDicePlan(
   system,
@@ -134,7 +168,7 @@ export function multipartActionDicePlan(
     if (funding.blocked) throw new Refusal(funding.reason);
     const existing = groups.get(bonusPoolId),
       total = (existing?.count ?? 0) + count;
-    if (!Number.isSafeInteger(total) || total > funding.balance)
+    if (!Number.isSafeInteger(total) || ((bonusPoolId || !system.rollSpend) && total > funding.balance))
       throw new Refusal(loc`Not enough dice remain in a selected payment source.`);
     groups.set(bonusPoolId, {
       ...funding,
@@ -223,3 +257,12 @@ rollPipeline.register({
   order: 9610,
   record: ["preRollFunding", "rerollFunding", "rerollReceiptId"]
 });
+
+export function rollFunding(system) {
+  const review = system.actionDiceSettlementReview;
+  const bonusActionDice = { ...system.bonusActionDice };
+  if (review?.needsReview)
+    for (const row of review.payments ?? [review.payment])
+      if (row?.bonusPoolId) delete bonusActionDice[row.bonusPoolId];
+  return { ...system, rollSpend: true, bonusActionDice, actionDiceSettlementReview: null };
+}

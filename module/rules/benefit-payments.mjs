@@ -1,5 +1,5 @@
 import { shakenActionDieCost } from "./shaken.mjs";
-import { multipartActionDicePlan } from "./action-die-payments.mjs";
+import { rollFunding, multipartActionDicePlan } from "./action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 /** Quote after waivers. Explicit split allocations are for unrolled benefits; rolled benefits retain one primary die source. */
@@ -19,7 +19,9 @@ export function actionDieBenefitQuote(
 ) {
   if (!Number.isSafeInteger(baseCost) || baseCost < 0)
     throw new Refusal(loc`Choose a whole nonnegative base action-die cost.`);
-  const system = actor.actionDiceFundingSystem;
+  const system = ["criticalSuccess", "criticalFailure"].includes(benefit)
+    ? rollFunding(actor.actionDiceFundingSystem)
+    : actor.actionDiceFundingSystem;
   if (system.actionDieAwardReview?.needsReview || system.actionDiceSettlementReview?.needsReview)
     throw new Refusal(loc`Resolve the interrupted action-die records before another benefit.`);
   const cost = shakenActionDieCost(system, { baseCost, benefitCount });

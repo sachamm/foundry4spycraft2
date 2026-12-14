@@ -1,3 +1,6 @@
+import { withRollCard, writeGrantBalance, withLimitedBoost } from "../../services/transactions.mjs";
+import { updateRollCard, applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
+import { cardEntries, rollRecord, projectedCard } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
 import { characterName } from "../../rules/token-numbers.mjs";
@@ -8,7 +11,12 @@ import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { validateDamageSaveRoll } from "../../rules/damage-saves.mjs";
 import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
-import { getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";
+import {
+  missingRollBenefit,
+  rollFunding,
+  pendingReviews,
+  getActionDieSettlementReview
+} from "../../rules/action-die-payments.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { campaignSkillDCPlan } from "../../rules/campaign-skill-dc.mjs";
 import { brightIdeaPoolStatus, brightIdeaMigrationPlan } from "../../rules/bright-idea.mjs";
@@ -31,8 +39,8 @@ import {
   cunningPlanCheck,
   withoutFlanking
 } from "../../rules/class-checks.mjs";
-import { confirmLockHeld, queueResources } from "../../services/transactions.mjs";
-import { assertDamageNotStarted } from "./damage-hits.mjs";
+import { queueResources, queueCardResources } from "../../services/transactions.mjs";
+import { rememberDamageBoost, assertDamageNotStarted } from "./damage-hits.mjs";
 import { gcDiceStatus, spendGCDice, gcDiceController, refreshGCDiceTransaction } from "../../services/gc-dice.mjs";
 import { undoHook } from "../undo-hook.mjs";
 import { criticalPlan, bloodbathPending } from "../../rules/criticals.mjs";
@@ -113,7 +121,7 @@ export const ActorOutcomes = Base =>
   class ActorOutcomes extends Base {
     /** Spend action dice on a recorded result, preserving the original roll and its cap. */
     async boostCheck(message, options = {}) {
-      /** Why this result cannot be boosted now, or null. Checked before the dialog and again under the lock. */
+      /** Why this result cannot be boosted now, or null. Checked before the dialog and again before rolling. */
       const blocked = ({ waitForError = false } = {}) => {
         if (!this.isOwner) return loc`You must own the actor spending action dice.`;
         const check = message.flags?.spycraft2;
@@ -130,7 +138,7 @@ export const ActorOutcomes = Base =>
         return null;
       };
       // Every choice is made before the character is locked, so a dialog left open never blocks anyone else's spend.
-      // A choice made in a dialog was made against the result as it stood then; it must still stand under the lock.
+      // A choice made in a dialog was made against the result as it stood then; it must still stand when the choice is submitted.
       let prepared = null,
         preparedShaken = null,
         askedErrorDecision = false;
@@ -166,7 +174,7 @@ export const ActorOutcomes = Base =>
         return this.requestSecretBoost(message, input);
       }
       if (!Object.keys(input).length || input.askOptions) {
-        prepared = rollEvidence(message.flags?.spycraft2 ?? {});
+        prepared = rollEvidence(projectedCard(message) ?? {});
         // The dialog shows the Shaken surcharge as it is now; a different one later must be seen before it is paid.
         preparedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem));
         assertDamageNotStarted(this, message);
@@ -208,6 +216,7 @@ export const ActorOutcomes = Base =>
         askedErrorDecision = true;
       }
       const work = async () => {
+        await reconcileRoll(message);
         assertDamageNotStarted(this, message);
         const reason = blocked();
         if (reason) return refuseStep(reason);
@@ -287,32 +296,21 @@ export const ActorOutcomes = Base =>
             label: plan.pool?.label ?? loc`Ordinary action dice`,
             poolFingerprint: plan.bonusPoolId ? actionDicePoolFingerprint(plan.pool) : null
           },
-          paymentReceiptId =
-            globalThis.foundry?.utils?.randomID?.() ??
-            "boost-" + (this._boostReceiptSequence = (this._boostReceiptSequence ?? 0) + 1),
-          reviewDetails = { purpose: "check boost", messageUuid: message.uuid ?? message.id };
-        await confirmLockHeld(this);
-        try {
-          await this.update({ [paymentPath]: payment.afterBalance });
-        } catch (error) {
-          const observed = plan.bonusPoolId
-            ? this.system.bonusActionDice?.[plan.bonusPoolId]?.remaining
-            : this.system.actionDice.value;
-          if (observed === payment.afterBalance)
-            try {
-              await this.refundActionDicePayment(payment);
-            } catch (rollback) {
-              await this.markActionDiceSettlementReview(payment, rollback, reviewDetails);
-              throw new AggregateError([error, rollback], loc`The interrupted boost payment needs GC review.`, {
-                cause: rollback
-              });
-            }
-          else if (observed !== balance) await this.markActionDiceSettlementReview(payment, error, reviewDetails);
-          throw error;
-        }
+          row = rollRecord(
+            this,
+            message,
+            {
+              cost: plan.count,
+              payments: [payment],
+              allocations: [{ bonusPoolId: payment.bonusPoolId, count: payment.count, scope: "boost" }]
+            },
+            { purpose: "Check boost", plan, faces: roll.dice.map(d => d.total) }
+          ),
+          paymentReceiptId = row.id;
         const next = {
           ...check,
           ...result,
+          rollSpendBase: row.base,
           lastBoostPayment: {
             id: paymentReceiptId,
             bonusPoolId: payment.bonusPoolId,
@@ -324,9 +322,6 @@ export const ActorOutcomes = Base =>
           },
           ...(plan.bonusPoolId
             ? {
-                ...(plan.bonusPoolId === check.requiredBonusPoolId
-                  ? { requiredBonusSpent: balance - plan.count === 0 }
-                  : {}),
                 bonusBoosts: [
                   ...(check.bonusBoosts ?? []),
                   { poolId: plan.bonusPoolId, label: plan.pool.label, die: plan.die, count: plan.count }
@@ -342,36 +337,38 @@ export const ActorOutcomes = Base =>
           automaticSkillSuccess: null,
           errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined
         };
-        let restoreWeapon;
-        try {
-          restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
-          await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
-        } catch (error) {
-          if (message.flags?.spycraft2?.lastBoostPayment?.id !== paymentReceiptId) {
-            try {
-              await restoreWeapon?.();
-            } catch (rollback) {
-              await this.markActionDiceSettlementReview(payment, rollback, reviewDetails);
-              throw new AggregateError([error, rollback], loc`The boosted effect needs GC review.`, {
-                cause: rollback
-              });
+        await applyRollSpend(this, row, async () => {
+          if (plan.bonusPoolId && plan.bonusPoolId === check.requiredBonusPoolId)
+            next.requiredBonusSpent = this.system.bonusActionDice?.[plan.bonusPoolId]?.remaining === 0;
+          let restoreWeapon;
+          try {
+            restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
+            await updateRollCard(message, check, next);
+          } catch (error) {
+            if (message.flags?.spycraft2?.lastBoostPayment?.id !== paymentReceiptId) {
+              try {
+                await restoreWeapon?.();
+              } catch (rollback) {
+                const failure = new AggregateError([error, rollback], loc`The boosted effect needs GC review.`, {
+                  cause: rollback
+                });
+                failure.actionDiceSettlementReview = {
+                  purpose: "Check boost effect",
+                  messageUuid: message.uuid ?? message.id
+                };
+                throw failure;
+              }
+              throw error;
             }
-            try {
-              await this.refundActionDicePayment(payment);
-            } catch (rollback) {
-              await this.markActionDiceSettlementReview(payment, rollback, reviewDetails);
-              throw new AggregateError([error, rollback], loc`The selected boost balance needs GC review.`, {
-                cause: rollback
-              });
-            }
-            throw error;
           }
-        }
-
+        });
         try {
           await roll.toMessage({
+            ...(message.blind ? { whisper: [message.author?.id, game.user?.id].filter(Boolean) } : {}),
             speaker: ChatMessage.getSpeaker({ actor: this }),
-            flavor: loc`Spent ${plan.count} ${plan.bonusPoolId ? "bonus " : ""}action ${plan.count === 1 ? "die" : "dice"}${plan.bonusPoolId ? ` from ${foundry.utils.escapeHTML(plan.pool.label)}` : ""}; rolled ${plan.rolls} ${plan.rolls === 1 ? "die" : "dice"}. Added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`,
+            flavor: message.blind
+              ? loc`Action dice spent on your secret roll.`
+              : loc`Spent ${plan.count} ${plan.bonusPoolId ? "bonus " : ""}action ${plan.count === 1 ? "die" : "dice"}${plan.bonusPoolId ? ` from ${foundry.utils.escapeHTML(plan.pool.label)}` : ""}; rolled ${plan.rolls} ${plan.rolls === 1 ? "die" : "dice"}. Added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`,
             // A record of the spend, not a step: the boosted card stays the one Alt+Enter presses.
             flags: { spycraft2: { boostReceipt: message.id } }
           });
@@ -382,11 +379,19 @@ export const ActorOutcomes = Base =>
         }
         return result;
       };
-      // The GC's client makes a player's secret spend; the transaction's refresh would refuse it to anyone else.
-      return queueResources([this], work, { messages: [message] }).then(async result => {
-        if (result) await actorWorkflow("recheckBoostedAttack", message);
+      return this.applyCardBoost(message, work);
+    }
+    async applyCardBoost(message, work, donor = null) {
+      const apply = async () => {
+        const result = await work();
+        if (result) await rememberDamageBoost(this, message, message.flags.spycraft2);
         return result;
-      });
+      };
+      const result = await spendOnCard(message, () =>
+        withLimitedBoost(this, message, apply, { generous: !!donor, donor })
+      );
+      if (result) await actorWorkflow("recheckBoostedAttack", message);
+      return result;
     }
 
     async boostWithGenerous(message, options = {}) {
@@ -395,11 +400,9 @@ export const ActorOutcomes = Base =>
       if (hiddenMissSettled(message.flags.spycraft2) && !game.user?.isGM) return refuse(hiddenMissBoostReason());
       if (errorDecisionPending(message.flags.spycraft2) && !game.user?.isGM)
         return refuse(loc`The GC must finish the opponents' error decision before this result can be boosted.`);
-      const expected = rollEvidence(message.flags.spycraft2),
+      const expected = rollEvidence(projectedCard(message)),
         expectedShaken = JSON.stringify(shakenRules(this.actionDiceFundingSystem)),
         expectedPaid = paidBoostSurcharge(this, message);
-      if (getActionDieSettlementReview(this).needsReview)
-        return refuse(loc`Resolve this teammate’s interrupted payment before Generous.`);
       let input = options;
       if (!Object.keys(input).length) {
         const donors = [...(game.actors ?? [])].filter(
@@ -430,6 +433,7 @@ export const ActorOutcomes = Base =>
         bonusPoolId = id;
       }
       const work = async () => {
+        await reconcileRoll(message);
         if (rollEvidence(message.flags.spycraft2) !== expected)
           return refuseStep(loc`This result changed while Generous was being prepared. Review the current result.`);
         assertDamageNotStarted(this, message);
@@ -452,19 +456,44 @@ export const ActorOutcomes = Base =>
         let recipientPayment = null,
           donorCallbackStarted = false;
         const check = message.flags.spycraft2,
-          funding = actionDiceFundingContext(donor.actionDiceFundingSystem, {
+          funding = actionDiceFundingContext(rollFunding(donor.actionDiceFundingSystem), {
             bonusPoolId,
             periods: donor.usagePeriods
           });
         if (funding.blocked) return refuseStep(funding.reason);
         const plan = generousBoostPlan(funding.system, check, { ...input, sameActor: donor.uuid === this.uuid });
         if (plan.blocked) return refuseStep(plan.reason);
+        const donorRow = rollRecord(
+          donor,
+          message,
+          {
+            cost: 1,
+            payments: [
+              {
+                bonusPoolId,
+                count: 1,
+                die: plan.die,
+                label: funding.label,
+                paymentPath: funding.paymentPath,
+                balance: funding.balance,
+                afterBalance: funding.balance - 1,
+                poolFingerprint: funding.poolFingerprint ?? null
+              }
+            ],
+            allocations: [{ bonusPoolId, count: 1, scope: "boost" }]
+          },
+          { purpose: "Generous", plan, recipient: this }
+        );
         const donate = async () => {
-          const donated = await donor.payActionDiceLocked(
-            1,
+          const roll = await new Roll(plan.formula).evaluate();
+          if (typeof message.updateSource === "function")
+            await message.update({ ["flags.spycraft2.rollPayers." + donorRow.id]: donor.uuid });
+          const donated = await applyRollSpend(
+            donor,
+            { ...donorRow, faces: roll.dice.map(d => d.total) },
             async payment => {
               donorCallbackStarted = true;
-              const roll = await new Roll(plan.formula).evaluate();
+
               if (
                 JSON.stringify(shakenRules(this.actionDiceFundingSystem)) !== expectedShaken ||
                 surcharge.payments.some(
@@ -488,7 +517,7 @@ export const ActorOutcomes = Base =>
                   throw new Refusal(loc`The donor bonus grant changed during its roll.`);
                 const fresh = actionDiceFundingContext(
                   {
-                    ...donor.actionDiceFundingSystem,
+                    ...rollFunding(donor.actionDiceFundingSystem),
                     bonusActionDice: {
                       ...donor.system.bonusActionDice,
                       [bonusPoolId]: { ...pool, remaining: pool.remaining + 1 }
@@ -512,9 +541,7 @@ export const ActorOutcomes = Base =>
                 throw new Error(stillValid.reason ?? loc`The donor benefit changed during its roll.`);
               const dice = roll.dice.map(d => d.total),
                 result = actionDieBoostResult(check, plan, dice),
-                paymentReceiptId =
-                  globalThis.foundry?.utils?.randomID?.() ??
-                  "generous-" + (donor._generousReceiptSequence = (donor._generousReceiptSequence ?? 0) + 1);
+                paymentReceiptId = donorRow.id;
               const next = {
                 ...check,
                 ...result,
@@ -525,6 +552,7 @@ export const ActorOutcomes = Base =>
                 flawlessSearch: null,
                 automaticSkillSuccess: null,
                 errorActivationDeclined: !!check.errorActivationDeclined || !!input.errorDeclined,
+                rollSpendBase: donorRow.base,
                 generousBoost: {
                   donorUuid: donor.uuid,
                   die: plan.die,
@@ -544,7 +572,7 @@ export const ActorOutcomes = Base =>
               let restoreWeapon;
               try {
                 restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
-                await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+                await updateRollCard(message, check, next);
               } catch (error) {
                 if (message.flags?.spycraft2?.generousBoost?.paymentReceiptId === paymentReceiptId) return result;
                 try {
@@ -561,15 +589,26 @@ export const ActorOutcomes = Base =>
                 throw error;
               }
               return result;
-            },
-            { bonusPoolId }
+            }
           );
           if (!donorCallbackStarted) throw new Refusal(loc`The donor payment changed before Generous.`);
           return donated;
         };
         if (!surcharge.surcharge) return donate();
-        return this.payMultipartActionDiceLocked(
-          surcharge.allocations,
+        return applyRollSpend(
+          this,
+          rollRecord(this, message, surcharge, {
+            purpose: "Generous receiver surcharge",
+            group: donorRow.id,
+            details: {
+              benefit: "checkBoost",
+              boostCount: 0,
+              surcharge: surcharge.surcharge,
+              generousDonorUuid: donor.uuid,
+              conditionGrade: surcharge.grade,
+              evidenceBefore: expected
+            }
+          }),
           async payment => {
             recipientPayment = payment;
             try {
@@ -584,25 +623,10 @@ export const ActorOutcomes = Base =>
                 };
               throw error;
             }
-          },
-          {
-            message,
-            purpose: "Generous receiver surcharge",
-            details: {
-              benefit: "checkBoost",
-              boostCount: 0,
-              surcharge: surcharge.surcharge,
-              generousDonorUuid: donor.uuid,
-              conditionGrade: surcharge.grade,
-              evidenceBefore: expected
-            }
           }
         );
       };
-      return queueResources([this, donor], work, { messages: [message] }).then(async result => {
-        if (result) await actorWorkflow("recheckBoostedAttack", message);
-        return result;
-      });
+      return this.applyCardBoost(message, work, donor);
     }
 
     /** Apply only weapon effects belonging to this roll; unrelated damage is preserved. */
@@ -711,12 +735,18 @@ export const ActorOutcomes = Base =>
       };
     }
 
+    useCardAbility(message, ...args) {
+      return withRollCard(this, message, async () => {
+        await reconcileRoll(message);
+        return this.useLimitedAbility(...args);
+      });
+    }
     async useCunningPlan(message, options = {}) {
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const expected = rollEvidence(message.flags.spycraft2);
+      const expected = rollEvidence(projectedCard(message));
       try {
-        cunningPlanCheck(this.system, message.flags.spycraft2);
+        cunningPlanCheck(this.system, projectedCard(message));
       } catch (e) {
         return refuseOrThrow(e);
       }
@@ -724,7 +754,8 @@ export const ActorOutcomes = Base =>
         const input = await actorPrompt("outcomes.useCunningPlan", this);
         if (!input?.freeActionConfirmed) return null;
       }
-      return this.useLimitedAbility(
+      return this.useCardAbility(
+        message,
         "cunningPlan",
         async () => {
           const check = message.flags.spycraft2;
@@ -756,13 +787,13 @@ export const ActorOutcomes = Base =>
       )
         return refuse(loc`The GC must finish the NPC Defense decision before confirming this attack.`);
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const expected = rollEvidence(message.flags.spycraft2);
+      const expected = rollEvidence(projectedCard(message));
       let succeeded = options.succeeded,
         difficultyClass = options.difficultyClass;
       if (typeof succeeded !== "boolean") {
         // A damage save offers only the outcome supported by its recorded DC and final result.
         const save = message.flags.spycraft2.damageSave,
-          total = Number(message.flags.spycraft2.effectiveTotal);
+          total = Number(projectedCard(message).effectiveTotal);
         const savePreset =
           save && Number.isFinite(Number(save.dc)) && Number.isFinite(total)
             ? total >= Number(save.dc)
@@ -779,6 +810,7 @@ export const ActorOutcomes = Base =>
         difficultyClass = input.difficultyClass;
       }
       const work = async () => {
+        await reconcileRoll(message);
         const check = message.flags?.spycraft2;
         if (!Number.isFinite(check?.rawTotal)) return refuseStep(loc`Choose a logged check result.`);
         const coverContact =
@@ -878,7 +910,7 @@ export const ActorOutcomes = Base =>
         }
         return next;
       };
-      return queueResources([this], work, { messages: [message] });
+      return queueCardResources([this], work, { messages: [message] });
     }
 
     /** Whether this card's threat is a Bloodbath critical hit still waiting to be activated or declined. */
@@ -936,7 +968,7 @@ export const ActorOutcomes = Base =>
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
       // After the GC confirms a payment, the activation runs again against the result the GC saw, not a newer one.
       const { preferredPayerUuid, [CONFIRMED_PAYMENT]: confirmed, ...activationOptions } = options;
-      const expected = confirmed?.evidence ?? rollEvidence(message.flags.spycraft2);
+      const expected = confirmed?.evidence ?? rollEvidence(projectedCard(message));
       let input = activationOptions;
       let paymentReviewed = false;
       if (!Object.keys(input).length) {
@@ -947,7 +979,7 @@ export const ActorOutcomes = Base =>
               game.combat?.combatants?.some(c => c.actor?.uuid === a.uuid) ||
               globalThis.canvas?.scene?.tokens?.some(t => t.actorId === a.id)
           );
-        const check = message.flags.spycraft2,
+        const check = projectedCard(message),
           others = present.length ? present : owned,
           esc = foundry.utils.escapeHTML;
         // Only an opponent pays for a failure: a character on the same side as the acting one (by token disposition)
@@ -1078,15 +1110,37 @@ export const ActorOutcomes = Base =>
         ? input.splitFunding.map(({ bonusPoolId, count }) => ({ bonusPoolId, count }))
         : input.paymentAllocations;
       if (useGC && allocations?.length) return refuse(loc`GC action dice use one GC payment, not character wallets.`);
+      const usesGrant =
+        !useGC &&
+        !!(
+          bonusPoolId ||
+          (surchargeBonusPoolId && surchargeBonusPoolId !== "same") ||
+          (Array.isArray(allocations) && allocations.some(p => p?.bonusPoolId))
+        );
       const expectedShaken = useGC ? null : JSON.stringify(shakenRules(payer.actionDiceFundingSystem));
       const work = async () => {
+        await reconcileRoll(message);
+        const reviews = [...pendingReviews(this), ...(payer && payer !== this ? pendingReviews(payer) : [])];
+        if (
+          cardEntries(message).some(
+            ({ entry }) =>
+              entry.awaitingCard === "criticalActivation" &&
+              (missingRollBenefit(entry, message.flags.spycraft2) ||
+                (entry.state === "reviewed" && entry.benefitRemains))
+          ) ||
+          reviews.some(
+            r =>
+              r.messageUuid &&
+              r.messageUuid === (message.uuid ?? message.id) &&
+              ["School of Hard Knocks credit", "Critical activation"].includes(r.purpose)
+          )
+        )
+          return refuseStep(loc`Review this card’s interrupted activation before repeating it.`);
+        if (!useGC && JSON.stringify(shakenRules(payer.actionDiceFundingSystem)) !== expectedShaken)
+          throw new Refusal(loc`The Shaken condition changed. Review this payment again.`);
         if (npcSuccess && useGC && !npcCriticalAllowed())
           return refuseStep(
             loc`The NPC's critical-enabling quality changed before payment. Review its current profile.`
-          );
-        if (getActionDieSettlementReview(this).needsReview)
-          return refuseStep(
-            loc`Review this character’s interrupted action-die settlement before activating another critical result.`
           );
         assertDamageNotStarted(this, message, { allowCover: true });
         if (rollEvidence(message.flags.spycraft2) !== expected)
@@ -1124,10 +1178,10 @@ export const ActorOutcomes = Base =>
           if (JSON.stringify(fresh) !== JSON.stringify(plan))
             throw new Refusal(loc`The critical effect cost or Jinx source changed before activation.`);
         };
-        if (plan.cost && !allocations?.length) {
+        if (plan.cost && !allocations?.length && (useGC || bonusPoolId)) {
           const funding = useGC
             ? { blocked: false, balance: gcDiceStatus().value }
-            : actionDiceFundingContext(payer.actionDiceFundingSystem, {
+            : actionDiceFundingContext(rollFunding(payer.actionDiceFundingSystem), {
                 bonusPoolId,
                 periods: payer.usagePeriods,
                 message,
@@ -1287,7 +1341,7 @@ export const ActorOutcomes = Base =>
               creditAttempted = true;
               try {
                 await this.update({
-                  "system.actionDice.value": gain.value,
+                  "system.actionDice.value": this.system.actionDice.value + gain.units,
                   ...this.actorRecordRestorePatch(creditPath, credit)
                 });
               } catch (error) {
@@ -1377,7 +1431,7 @@ export const ActorOutcomes = Base =>
           }
           return paidPlan;
         };
-        const pay = () => {
+        const pay = async () => {
           if (!useGC && Number.isSafeInteger(plan.maximumCost)) {
             const quote = shakenActionDieCost(payer.actionDiceFundingSystem, { baseCost: plan.cost });
             if (!quote.blocked && quote.cost > plan.maximumCost)
@@ -1390,21 +1444,23 @@ export const ActorOutcomes = Base =>
               purpose: "Critical activation",
               messageUuid: message.uuid ?? message.id
             });
-          if (!useGC)
-            return payer.payActionDiceBenefitLocked(plan.cost, perform, {
-              bonusPoolId,
-              surchargeBonusPoolId,
-              allocations,
+          if (!useGC) {
+            if (!paymentQuote.cost) return perform();
+            const row = rollRecord(payer, message, paymentQuote, {
+              id: paymentReceiptId,
               purpose: "Critical activation",
-              benefit: plan.kind === "success" ? "criticalSuccess" : "criticalFailure",
-              expectedShaken,
-              message,
               details: {
+                benefit: plan.kind === "success" ? "criticalSuccess" : "criticalFailure",
+                surcharge: paymentQuote.surcharge,
                 actingActorUuid: this.uuid,
                 kind: plan.kind,
                 ...(jinxReservation ? { limitedUseSettlement: [jinxReservation.settlement] } : {})
               }
             });
+            if (payer.uuid !== this.uuid && typeof message.updateSource === "function")
+              await message.update({ ["flags.spycraft2.rollPayers." + row.id]: payer.uuid });
+            return applyRollSpend(payer, row, perform, { grantHeld: usesGrant });
+          }
           return perform();
         };
         if (plan.jinx)
@@ -1417,12 +1473,15 @@ export const ActorOutcomes = Base =>
               jinxReservation = reservation;
               return pay();
             },
-            { validateCost: validateJinxCost }
+            { validateCost: validateJinxCost, paymentId: paymentReceiptId }
           );
         return pay();
       };
-      // One activation at a time across actors avoids reciprocal payment queues deadlocking.
-      const result = await queueResources(useGC ? [this] : [this, payer], work, { messages: [message] });
+      // A critical has a single winner. Refresh the source card after acquiring the acting character’s rule scope.
+      const activate = () => actorWorkflow("queueCriticalActivation", this, payer, message, work);
+      const result = await spendOnCard(message, () =>
+        withRollCard(this, message, () => (usesGrant ? writeGrantBalance(payer, activate) : activate()))
+      );
       const confirm = result?.[CONFIRM_PAYMENT];
       if (!confirm) return result;
       const agreed = await actorPrompt("outcomes.activateCritical2", this, confirm);
@@ -1443,7 +1502,7 @@ export const ActorOutcomes = Base =>
     async finishCheck(message, options = {}) {
       if (!this.isOwner || message.flags?.spycraft2?.actorUuid !== this.uuid) return null;
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const check = message.flags.spycraft2;
+      const check = projectedCard(message);
       if (check.gearAttempt) return actorWorkflow("finishGearAcquisition", this, message, options);
       if (check.coverAwaiting && check.coverInterception?.state !== "complete")
         return refuse(loc`Finish the original cover-save review and target settlement before resolving this attack.`);
@@ -1465,10 +1524,11 @@ export const ActorOutcomes = Base =>
         const result = await this.confirmCheckOutcome(message, options);
         if (!result) return null;
       }
-      const expected = rollEvidence(message.flags.spycraft2);
-      return queueResources(
+      const expected = rollEvidence(projectedCard(message));
+      return queueCardResources(
         [this],
         async () => {
+          await reconcileRoll(message);
           const current = message.flags.spycraft2;
           if (current.resolved || current.superseded)
             return refuseStep(loc`This result is already resolved or replaced.`);
@@ -1626,7 +1686,7 @@ export const ActorOutcomes = Base =>
     /** Better Luck Next Time: return the recorded dice once; the check already records the refund as made. */
     async settleBetterLuck(luck, message) {
       const patch = {
-        ...(luck.ordinary ? { "system.actionDice.value": luck.value } : {}),
+        ...(luck.ordinary ? { "system.actionDice.value": this.system.actionDice.value + luck.ordinary } : {}),
         ...Object.fromEntries(
           Object.entries(luck.pools).map(([id, remaining]) => [`system.bonusActionDice.${id}.remaining`, remaining])
         )
@@ -1814,7 +1874,7 @@ export const ActorOutcomes = Base =>
               attempted = true;
               try {
                 await this.update({
-                  "system.actionDice.value": current.value,
+                  "system.actionDice.value": this.system.actionDice.value + current.units,
                   ...this.actorRecordRestorePatch(path, receipt)
                 });
               } catch (error) {
@@ -1897,7 +1957,7 @@ export const ActorOutcomes = Base =>
       if (message.flags.spycraft2.npcDefensePending)
         return refuse(loc`The attack result is fixed during the NPC Defense decision.`);
       if (message.blind && !game.user?.isGM) return refuse(loc`The GC resolves secret results.`);
-      const expected = rollEvidence(message.flags.spycraft2);
+      const expected = rollEvidence(projectedCard(message));
       let input = options;
       const esc = foundry.utils.escapeHTML;
       if (!input.resource) {
@@ -1905,7 +1965,7 @@ export const ActorOutcomes = Base =>
           spec =>
             spec.workflow === "reroll" &&
             spec.remaining &&
-            rerollEligibility(spec, message.flags.spycraft2, {
+            rerollEligibility(spec, projectedCard(message), {
               failed: true,
               criticalFailure: !!message.flags.spycraft2.criticalFailure
             })
@@ -1915,7 +1975,8 @@ export const ActorOutcomes = Base =>
         if (!input) return null;
       }
       // Re-read and validate inside the spending queue, after any dialog or earlier click.
-      return this.useLimitedAbility(
+      return this.useCardAbility(
+        message,
         input.resource,
         async (status, payment) => {
           const check = message.flags?.spycraft2,

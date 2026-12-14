@@ -1,5 +1,5 @@
 import { shakenActionDieCost } from "./shaken.mjs";
-import { multipartActionDicePlan, paymentIdValid } from "./action-die-payments.mjs";
+import { rollFunding, multipartActionDicePlan, paymentIdValid } from "./action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
 import { Refusal } from "../error-notices.mjs";
 /** Actor receipts, rather than editable counters on the roll, prove this check's previously paid surcharge. */
@@ -50,7 +50,7 @@ export function boostPaymentQuote(
   message,
   { count = 1, bonusPoolId = "", surchargeBonusPoolId, surchargeAllocations } = {}
 ) {
-  const system = actor.actionDiceFundingSystem,
+  const system = rollFunding(actor.actionDiceFundingSystem),
     cost = shakenActionDieCost(system, { baseCost: count, surchargePaid: paidBoostSurcharge(actor, message) });
   if (cost.blocked) throw new Refusal(cost.reason);
   const pool = system.bonusActionDice?.[bonusPoolId],
@@ -78,8 +78,8 @@ export const boostPaymentSignature = quote =>
 
 /** Generous: the receiver pays only their remaining check surcharge; the Pointman supplies the one benefit die. */
 export function generousSurchargeQuote(actor, message, { surchargeBonusPoolId = "", surchargeAllocations } = {}) {
-  const system = actor.actionDiceFundingSystem;
-  if (system.actionDiceSettlementReview?.needsReview || system.actionDieAwardReview?.needsReview)
+  const system = rollFunding(actor.actionDiceFundingSystem);
+  if (system.actionDieAwardReview?.needsReview)
     throw new Refusal(loc`Resolve the teammate’s interrupted action-die records before Generous.`);
   const cost = shakenActionDieCost(system, { baseCost: 0, surchargePaid: paidBoostSurcharge(actor, message) });
   if (cost.blocked) throw new Refusal(cost.reason);

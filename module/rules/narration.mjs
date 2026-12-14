@@ -136,6 +136,9 @@ const CARD_STATE_KEYS = new Set([
   "capped",
   "potentialTriumph",
   "triumphed",
+  "rollSpendBase",
+  "rollPayers",
+  "lastVoidedSpend",
   "lastBoostPayment",
   "lastBoostDice",
   "bonusBoosts",
@@ -179,7 +182,12 @@ export const usedElsewhere = (message, messages = globalThis.game?.messages ?? [
     const flags = other.flags?.spycraft2;
     // A card this one replaced names it only as its replacement (superseded, bonusTransferredTo): nothing depends on
     // that, and a replaced card settles nothing further.
-    if (!flags || flags.superseded) continue;
+    if (
+      !flags ||
+      flags.superseded ||
+      (flags.boostReceipt === message.id && flags.boostReceipt && Object.keys(flags).length === 1)
+    )
+      continue;
     const text = JSON.stringify(flags);
     if (ids.some(id => text.includes(id))) return true;
   }

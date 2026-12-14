@@ -1,3 +1,5 @@
+import { missingRollBenefit } from "../rules/action-die-payments.mjs";
+import { cardActors, cardEntries, projectedCard } from "../rules/roll-ledger.mjs";
 import { characterName } from "../rules/token-numbers.mjs";
 import { primaryWriterFor } from "../writers.mjs";
 import { shakenRules } from "../rules/shaken.mjs";
@@ -6,6 +8,8 @@ import { countNoun, loc } from "../i18n.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import {
   GC_RESOURCE_LOCK_ID,
+  boostCardScope,
+  resourceScope,
   isResourceLock,
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID
@@ -24,7 +28,7 @@ export class ResourceLockedError extends ResourceBusyError {}
 const BACKGROUND_RETRIES = 6;
 const BACKGROUND_DELAY_MS = 350;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-function requireSettledPeriod(allow) {
+export function requireSettledPeriod(allow = false) {
   const stored = globalThis.game?.settings?.get?.("spycraft2", "usagePeriodReview"),
     review = stored?.needsReview ? stored : (globalThis.game?.spycraft2?.pendingUsagePeriodReview ?? stored);
   if (!allow && review?.needsReview)
@@ -353,7 +357,7 @@ export function registerLockRecovery() {
   installLockFence();
   CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}, { user } = {}) => {
     if (!user?.id) return false;
-    if (![RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID].includes(scope)) return false;
+    if (!resourceScope(scope)) return false;
     const actor = typeof actorUuid === "string" ? await fromUuid(actorUuid) : null;
     if (
       actor?.documentName !== "Actor" ||
@@ -410,7 +414,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
   }
   // When the world asks the GC's client to arbitrate, the lock lives in that client's memory and nothing is written
   // to the character (module/rules/gm-locks.mjs). An unreachable GC falls back to the document lock below.
-  if (gmLockingActive()) {
+  if (!boostCardScope(scope) && gmLockingActive()) {
     const gmToken = GM_TOKEN_PREFIX + foundry.utils.randomID();
     const answer = await requestLock("acquire", [lockKey(actor, scope)], gmToken);
     if (answer.ok) {
@@ -688,4 +692,79 @@ export async function refreshRuleStateMessage(actor, message) {
   message.updateSource(fresh.toObject(), { recursive: false });
   if (message.blind && !game.user.isGM) throw new Refusal(loc`The GC resolves secret results.`);
   return message;
+}
+
+// Only the grant write shares the payment mutex with Defense, healing and other grant consumers.
+// Never run a dialog or a second actor payment under it.
+export function writeGrantBalance(actor, write) {
+  if (nativeResourceTransactionsEnabled())
+    return queueResourceScope(actor, RESOURCE_LOCK_ID, async () => {
+      await refreshActor(actor);
+      return write();
+    });
+  const pending = (actor._actionDieQueue ?? Promise.resolve()).catch(() => {}).then(write);
+  actor._actionDieQueue = pending.catch(() => {});
+  return pending;
+}
+
+// Damage, Generous and the Shaken surcharge have per-roll limits. A separate item id leaves other
+// cards independent, including other hits by the same actor. The server admits one holder.
+export function withLimitedBoost(actor, message, work, { generous = false, donor } = {}) {
+  const kind = message.flags?.spycraft2?.checkKind;
+  const damage = kind === "damage";
+
+  // A disconnected roller may have saved the debit without updating the message.
+  const attempt = async () => {
+    if (donor && nativeResourceTransactionsEnabled()) await refreshActor(donor);
+    const current = message.flags.spycraft2;
+    if (
+      (generous || damage) &&
+      cardEntries(message).some(
+        ({ entry }) => entry.awaitingCard === "generousBoost" && missingRollBenefit(entry, current)
+      )
+    )
+      return refuseStep(loc`Review the interrupted donation before repeating it.`);
+    if (
+      generous &&
+      (current.generousBoost ||
+        cardEntries(message).some(
+          ({ entry: r }) => r.purpose === "Generous" && r.state === "reviewed" && r.benefitRemains
+        ))
+    )
+      return refuseStep(loc`This roll has already benefited from Generous, even if another Pointman offers a die.`);
+    if (damage && !current.boostSpent && projectedCard(message)?.boostSpent > 0)
+      return refuseStep(loc`Only one action die may be spent to boost each damage result (p.61).`);
+    return work();
+  };
+  return withRollCard(actor, message, attempt);
+}
+// Card scope is always outside the optional grant and limited-use scopes. No dialog waits under it.
+export function withRollCard(actor, message, work) {
+  if (!nativeResourceTransactionsEnabled()) return work();
+  if (!actor) throw new Refusal(loc`Choose a logged roll made by this actor.`);
+  const kind = message.flags?.spycraft2?.checkKind;
+  const scope = "sc2D" + String(message.id).slice(-12);
+  if (!boostCardScope(scope)) throw new Refusal(loc`Choose a logged roll made by this actor.`);
+  return queueResourceScope(actor, scope, async () => {
+    await refreshActor(actor);
+    const fresh = await readDocument(message);
+    if (
+      fresh.flags?.spycraft2?.actorUuid !== actor.uuid ||
+      fresh.flags.spycraft2.checkKind !== kind ||
+      (fresh.blind && !game.user.isGM)
+    )
+      throw new Refusal(loc`Choose a logged roll made by this actor.`);
+    message.updateSource(fresh.toObject(), { recursive: false });
+    for (const id of cardActors(fresh.flags.spycraft2)) {
+      if (!id || id === "GC" || id === actor.uuid) continue;
+      const payer = globalThis.fromUuidSync?.(id);
+      if (payer?.isOwner) await refreshActor(payer);
+    }
+    return work();
+  });
+}
+
+/** Keep the same lock order for attack decisions and damage reservations. */
+export function queueCardResources([actor], work, { messages: [message] }) {
+  return withRollCard(actor, message, () => queueResources([actor], work, { messages: [message] }));
 }

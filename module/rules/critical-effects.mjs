@@ -179,9 +179,10 @@ export function criticalEffectChoices(check, kind) {
   return kind === "failure" ? criticalMissChoices(check) : criticalHitChoices(check);
 }
 
-/** An empty ordinary pool still permits a free effect or eligible bonus dice. */
+/** An invalid ordinary count still permits a free effect or eligible bonus dice. */
 export function criticalFundingReason(system, check, { message, periods } = {}) {
-  if (!check?.threatConfirmed || check.errorConfirmed || system?.actionDice?.value !== 0) return "";
+  if (!check?.threatConfirmed || check.errorConfirmed || Number.isSafeInteger(system?.actionDice?.value ?? 0))
+    return "";
   if (availableThreatBonusPools(system, message, periods).some(pool => pool.available > 0)) return "";
   const effects = [
     { baseCost: 1, preset: "" },
@@ -203,7 +204,7 @@ export function criticalFundingReason(system, check, { message, periods } = {}) 
     })
   )
     return "";
-  return loc`No action dice remain to pay for a critical effect. Roll damage or finish this result.`;
+  return loc`Review the ordinary action-die balance and die type.`;
 }
 
 /**

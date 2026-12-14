@@ -2,6 +2,8 @@ import { queueRuleState } from "../module/apps/rule-resource-scope.mjs";
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import {
+  withLimitedBoost,
+  queueCardResources,
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID,
   GC_RESOURCE_LOCK_ID,
@@ -1012,4 +1014,79 @@ test("a server id collision reads as a plain retry message", async () => {
   assert.doesNotMatch(text, /sc2ResourceLock1|_id/);
   assert.match(text, /Try again/);
   assert.equal(plainErrorMessage("Roll the save first."), "Roll the save first.");
+});
+
+function cardFixture(actor, checkKind, refresh, defaultId) {
+  return class Card {
+    constructor(id = defaultId, fields = {}) {
+      this.id = id;
+      this.documentName = "ChatMessage";
+      this.flags = { spycraft2: { actorUuid: actor.uuid, checkKind, ...fields } };
+    }
+    static database = { get: async (_, { query }) => [new Card(query._id, refresh(query._id))] };
+    toObject() {
+      return { flags: copy(this.flags) };
+    }
+    updateSource(data) {
+      this.flags = copy(data.flags);
+    }
+  };
+}
+test("separate damage card scopes refresh another client's spend and leave other hits independent", async () => {
+  reset();
+  const a = new NativeActor("damage");
+  game.spycraft2 = { resourceLocks: { native: true } };
+  const first = "aaaa111122223333",
+    second = "aaaa111122224444";
+  const Message = cardFixture(a, "damage", id => ({ boostSpent: Number(id === first) }));
+  const m = new Message(first),
+    other = new Message(second);
+  await withLimitedBoost(a, m, async () => {
+    assert.equal(m.flags.spycraft2.boostSpent, 1);
+    assert.equal(a.items.has(RESOURCE_LOCK_ID), false);
+    await withLimitedBoost(a, other, async () => {
+      assert.equal(other.flags.spycraft2.boostSpent, 0);
+      assert.equal(records.get(a.uuid).items.length, 2);
+    });
+  });
+  assert.equal(records.get(a.uuid).items.length, 0);
+  reset();
+});
+
+test("competing Generous requests refresh the same skill card before another donor pays", async () => {
+  reset();
+  game.spycraft2 = { resourceLocks: { native: true } };
+  const a = new NativeActor("recipient"),
+    id = "abcde12345678900";
+  const donor = new NativeActor("first", 1);
+  globalThis.fromUuidSync = id => (id === donor.uuid ? donor : a);
+  records.get(donor.uuid).system.actionDice.value = 0;
+  let paid = 0;
+  const Message = cardFixture(a, "skill", () => (paid ? { generousBoost: { donorUuid: "Actor.first" } } : {}), id);
+  const donate = () =>
+    withLimitedBoost(
+      a,
+      new Message(),
+      async () => {
+        assert.equal(donor.system.actionDice.value, 0);
+        paid++;
+        return true;
+      },
+      { generous: true, donor }
+    );
+  await Promise.all([donate(), donate()]);
+  assert.equal(paid, 1);
+  assert.equal(donor.system.actionDice.value, 0);
+  game.spycraft2.resourceLocks.run = runNativeResourceTransaction;
+  const order = [];
+  await Promise.all([
+    withLimitedBoost(a, new Message(), async () => {
+      await new Promise(r => setTimeout(r, 15));
+      order.push("boost");
+    }),
+    queueCardResources([a], () => order.push("reservation"), { messages: [new Message()] })
+  ]);
+  assert.deepEqual(order, ["boost", "reservation"]);
+  assert.equal(records.get(a.uuid).items.length, 0);
+  reset();
 });

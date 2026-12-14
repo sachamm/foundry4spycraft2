@@ -1,3 +1,4 @@
+import { projectedCard } from "../rules/roll-ledger.mjs";
 /**
  * The roller's standing order on a skill check ("spend up to N action dice if needed", module/rules/action-dice.mjs).
  * The GC, who knows the DC, applies it from the card: the roller's dice are spent one at a time through the usual
@@ -82,7 +83,7 @@ export async function applySpendOrder(message, actor, { dc, boostInput = () => (
     let spent = resumed,
       reason;
     for (;;) {
-      const current = message.flags.spycraft2;
+      const current = projectedCard(message);
       // Taken back between dice, or the card narrated or replaced meanwhile: nothing more is spent.
       if (!ours()) {
         reason = lost();

@@ -552,3 +552,17 @@ test("a period change refreshes and locks unlinked NPC token counters", async ()
   assert.ok(calls.includes("minion"));
   assert.ok(periodResourceActors().some(a => a.id === "minion"));
 });
+
+test("session resets accept ledger debt and restore it on failure", async () => {
+  reset();
+  const a = game.actors[0];
+  a.system.actionDice.value = -1;
+  a.flags.spycraft2 = { actionDiePayments: { x: { id: "x", ledger: 1, state: "spent", payments: [{ count: 1 }] } } };
+  failActor = "b";
+  await assert.rejects(startUsagePeriod("session"));
+  assert.equal(a.system.actionDice.value, -1);
+  assert.ok(!review.needsReview);
+  failActor = "";
+  await startUsagePeriod("session");
+  assert.equal(a.system.actionDice.value, 3);
+});

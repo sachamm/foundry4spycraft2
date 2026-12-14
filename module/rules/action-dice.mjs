@@ -34,17 +34,13 @@ export function actionDieBoostPlan(
     };
   if (system.actionDieAwardReview?.needsReview)
     return { blocked: true, reason: loc`The GC must review the interrupted award before spending more action dice.` };
-  if (system.actionDiceSettlementReview?.needsReview)
-    return {
-      blocked: true,
-      reason: loc`The GC must review the interrupted action-die settlement before further spending.`
-    };
   const core = new Set(system.coreClassIds ?? []),
     kind = check.checkKind ?? "check",
     skillLike = ["skill", "knowledge"].includes(kind);
-  if (!Number.isSafeInteger(count) || count < 1)
-    return { blocked: true, reason: loc`Spend a positive whole number of action dice.` };
-  if (count > (system.actionDice?.value ?? 0)) return { blocked: true, reason: loc`Not enough action dice remain.` };
+  if (!Number.isSafeInteger(count) || count < 1 || count > 100)
+    return { blocked: true, reason: loc`Choose between 1 and 100 action dice.` };
+  if (system.rollBonusPool && count > (system.actionDice?.value ?? 0))
+    return { blocked: true, reason: loc`Not enough action dice remain.` };
   if (check.criticalFailure)
     return { blocked: true, reason: loc`An activated critical failure cannot be boosted (p.62).` };
   if (errorDecisionPending(check) && !errorDeclined)

@@ -1,4 +1,5 @@
-import { queueResources } from "../../services/transactions.mjs";
+import { projectedCard } from "../../rules/roll-ledger.mjs";
+import { queueResources, queueCardResources } from "../../services/transactions.mjs";
 import {
   attackDamageBasis,
   newDamageHitLedger,
@@ -39,7 +40,7 @@ export function acquireDamageHit(ctx) {
     const lease = {},
       actor = ctx.actor;
     let proof;
-    await queueResources(
+    await queueCardResources(
       [actor],
       async () => {
         const check = flags(source);
@@ -82,6 +83,7 @@ export function acquireDamageHit(ctx) {
       },
       { messages: [source] }
     );
+    if (!leases.has(lease)) return null;
     const settle = async message =>
       change(lease, (row, data) => {
         if (message) {
@@ -198,8 +200,20 @@ export async function reviewDamageHits(actor, source, { legacyUsed, consumeClaim
   );
 }
 
-/** Called inside the spender's resource transaction after a paid damage boost. */
 export async function rememberDamageBoost(actor, message, check) {
+  if (!check.sourceAttack?.claimId && !check.grappleDamage?.claimId) return;
+  const saved = await queueResources(
+    [actor],
+    async () => {
+      await saveDamageBoost(actor, message, check);
+      return true;
+    },
+    { background: true }
+  );
+  if (!saved)
+    ui.notifications.warn(loc`The attack's logged hit count or damage history changed. Ask the GC to review it.`);
+}
+async function saveDamageBoost(actor, message, check) {
   await rememberGrappleDamage(actor, message, check);
   if (check.checkKind !== "damage" || !check.sourceAttack?.claimId) return;
   const source = await fromUuid(check.sourceAttack.uuid);
@@ -219,11 +233,16 @@ export async function markDamageApplicationStart(message, value) {
   }
   const actor = await fromUuid(flags(message)?.actorUuid);
   if (!actor?.isOwner) throw new Refusal(loc`The damage roll's owner or GC must record its application.`);
-  return queueResources(
+  return queueCardResources(
     [actor],
     async () => {
-      await message.update({ "flags.spycraft2.damageApplicationStarted": value });
-      await rememberDamageBoost(actor, message, flags(message));
+      const current = projectedCard(message);
+      await message.update(
+        current === flags(message)
+          ? { "flags.spycraft2.damageApplicationStarted": value }
+          : { "flags.spycraft2": { ...current, damageApplicationStarted: value } }
+      );
+      await saveDamageBoost(actor, message, flags(message));
       return true;
     },
     { messages: [message] }

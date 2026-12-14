@@ -1,3 +1,6 @@
+import { HOLDS_LOCK_QUERY } from "../services/transactions.mjs";
+import { isResourceLock, RESOURCE_LOCK_ID } from "../rules/resource-locks.mjs";
+import { paymentIdValid } from "../rules/action-die-payments.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { FEAT_REMINDERS } from "../rules/tables.mjs";
 import { companionRetargets, deltaIsEmpty, isPersonalCharacter } from "../rules/token-delta.mjs";
@@ -23,12 +26,12 @@ import { rescueTokenCharacters } from "../apps/token-links.mjs";
  * safe to run on data that already has the new shape, because a failed run is retried on the next start.
  *
  * Schema version each release writes, so a world from any of them is brought forward by the migrations above it:
- * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 → 8. Add the new release here when SCHEMA_VERSION changes
+ * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 through 0.10.0 → 8. Development → 9. Add the new release here when SCHEMA_VERSION changes
  * (tools/test-migrations.mjs checks the list).
  */
 
 /** The data schema version this build of the system writes. */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** The schema version each published release wrote (see above). */
 export const RELEASE_SCHEMAS = Object.freeze({
@@ -182,6 +185,50 @@ export async function importPeriodGear(world, periodItems = PERIOD_ITEMS) {
 }
 
 /** Ordered migrations. Version 1 is the first versioned schema, so the list starts at 2. */
+// Already debited. Preserve the payment and its evidence without debiting it again.
+export function migrateRollReceipts(source) {
+  const patch = {};
+  for (const [id, row] of Object.entries(source.flags?.spycraft2?.actionDiePayments ?? {})) {
+    if (!paymentIdValid(id) || row?.state !== "reserved" || row.id !== id) continue;
+    if (
+      !["checkBoost", "criticalSuccess", "criticalFailure"].includes(row.details?.benefit) &&
+      !["Check boost", "Generous receiver surcharge", "Critical activation"].includes(row.purpose)
+    )
+      continue;
+    const prefix = "flags.spycraft2.actionDiePayments." + id;
+    patch[prefix + ".ledger"] = 1;
+    patch[prefix + ".group"] = id;
+    patch[prefix + ".state"] = "interrupted";
+    if (row.faces == null) patch[prefix + ".faces"] = [];
+    patch[prefix + ".legacyReserved"] = true;
+  }
+  return Object.keys(patch).length ? patch : null;
+}
+export async function clearOldRollLocks(world) {
+  for (const actor of world.actors ?? []) {
+    const lock = [...(actor.items ?? [])].find(item => item.id === RESOURCE_LOCK_ID && isResourceLock(item));
+    if (!lock) continue;
+    const { userId, token } = lock.flags.spycraft2.resourceLock;
+    const user = globalThis.game?.users?.get?.(userId);
+    if (user?.active) {
+      if (typeof user.query !== "function") continue;
+      try {
+        if (
+          (await user.query(
+            HOLDS_LOCK_QUERY,
+            { actorUuid: actor.uuid, scope: RESOURCE_LOCK_ID, token },
+            { timeout: 3000 }
+          )) !== false
+        )
+          continue;
+      } catch {
+        continue;
+      }
+    }
+    if ([...actor.items].some(i => i.id === RESOURCE_LOCK_ID && i.flags?.spycraft2?.resourceLock?.token === token))
+      await actor.deleteEmbeddedDocuments("Item", [lock.id], { spycraft2Migration: 9 });
+  }
+}
 export const MIGRATIONS = [
   { version: 2, label: loc`feat reminders`, item: source => featReminderUpdate(source) },
   { version: 3, label: loc`agent token vision`, actor: agentSightUpdate, token: agentTokenSightUpdate },
@@ -199,7 +246,8 @@ export const MIGRATIONS = [
     label: loc`characters kept on tokens moved to the Actors list`,
     world: world => rescueTokenCharacters(world)
   },
-  { version: 8, label: loc`weapon years from the weapon tables`, item: weaponYearUpdate }
+  { version: 8, label: loc`weapon years from the weapon tables`, item: weaponYearUpdate },
+  { version: 9, label: loc`action-die spend records`, actor: migrateRollReceipts, world: clearOldRollLocks }
 ];
 
 /** Migrations still to run for a world at version `from`, oldest first. */

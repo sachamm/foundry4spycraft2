@@ -67,14 +67,14 @@ test("RAW p.29: all eligible doubled-die cores apply to their own contexts and n
   assert.equal(actionDieBoostPlan(system(["brawler"]), { ...check, checkKind: "damage" }).rolls, 1);
 });
 
-test("damage may consume only one action die even when a core rolls two; fixed/resolved results and overspending are blocked", () => {
+test("damage may consume only one action die even when a core rolls two; fixed/resolved results stay blocked and ordinary checks can overdraw", () => {
   const damage = { ...check, checkKind: "damage", unarmed: true };
   assert.equal(actionDieBoostPlan(system(["brawler"]), damage, { count: 1 }).rolls, 2);
   assert.equal(actionDieBoostPlan(system(), damage, { count: 2 }).blocked, true);
   assert.equal(actionDieBoostPlan(system(), { ...damage, boostSpent: 1 }).blocked, true);
   for (const patch of [{ actionDiceAllowed: false }, { resolved: true }])
     assert.equal(actionDieBoostPlan(system(), { ...check, ...patch }).blocked, true);
-  assert.equal(actionDieBoostPlan(system(), check, { count: 6 }).blocked, true);
+  assert.equal(actionDieBoostPlan(system(), check, { count: 6 }).blocked, false);
   assert.equal(actionDieBoostPlan(system(), check, { count: 1.5 }).blocked, true);
 });
 
@@ -561,7 +561,7 @@ test("a player's spend on their own secret roll is made by the GC's client, afte
       const { waitingBoostRefusal } = await import("../module/apps/actor-prompts/outcomes.mjs");
       const held = actor.system.actionDice.value;
       assert.equal(waitingBoostRefusal(actor, pending, { count: held - 2 }), null);
-      assert.match(waitingBoostRefusal(actor, pending, { count: held - 1 }), /Not enough action dice/);
+      assert.equal(waitingBoostRefusal(actor, pending, { count: held - 1 }), null);
       game.user = gc;
     }
     // A request is run with the GC's authority, so one written by hand is checked: a secret card, its own roller

@@ -1,3 +1,6 @@
+import { needsRollReview } from "../rules/action-die-payments.mjs";
+import { cardEntries, projectBoosts } from "../rules/roll-ledger.mjs";
+import { canVoidSpend, voidCardSpend } from "../documents/actor/roll-spends.mjs";
 import { renderDamageResults } from "../rolls/damage-results.mjs";
 export { renderDamageResults } from "../rolls/damage-results.mjs";
 /**
@@ -16,7 +19,7 @@ export { renderDamageResults } from "../rolls/damage-results.mjs";
 import { rollPipeline } from "../rules/roll-pipeline.mjs";
 import { automaticSkillSuccessSources, cunningPlanCheck, manualAdjustmentSource } from "../rules/class-checks.mjs";
 import { rerollEligibility } from "../rules/limited-uses.mjs";
-import { checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
+import { checkFlavor, checkCandidates, errorDecisionPending, viewerFlavor } from "../rules/outcomes.mjs";
 import {
   markedHappy,
   narratedCard,
@@ -834,7 +837,7 @@ function row(controls) {
 
 /** Add this system's buttons to a rendered chat message (the `renderChatMessageHTML` hook). */
 export function renderCheckControls(message, html) {
-  const check = message.flags?.spycraft2;
+  let check = message.flags?.spycraft2;
   if (!check?.actorUuid) return;
   if (message.blind && !game.user.isGM) {
     // A secret or passive check hides its result from the player who made it: say where it went.
@@ -855,7 +858,51 @@ export function renderCheckControls(message, html) {
     return;
   }
   // Posted in another language: show this viewer the record's notes in their own.
-  const translated = viewerFlavor(check, game.i18n?.lang);
+  const ledger = cardEntries(message);
+  const projected = projectBoosts(
+    check,
+    ledger.map(r => r.entry)
+  );
+  const translated = projected !== check ? checkFlavor(projected) : viewerFlavor(check, game.i18n?.lang);
+  check = projected;
+  if (game.user.isGM) {
+    for (const { actor: payer, entry } of ledger) {
+      if (entry.state !== "spent" && !needsRollReview(entry, check)) continue;
+      const note = (html.ownerDocument ?? document).createElement("p");
+      note.className = "spycraft2";
+      const balance = payer.system.actionDice?.value ?? 0;
+      note.textContent =
+        (entry.count === 1
+          ? loc`${payer.name} spent 1 action die.`
+          : loc`${payer.name} spent ${entry.count} action dice.`) +
+        (balance < 0 && entry.payments?.some(p => !p.bonusPoolId) ? " " + loc`Overdrawn by ${-balance}.` : "");
+      html.append(note);
+      if (needsRollReview(entry, check))
+        html.append(
+          row([
+            {
+              id: "reviewSpend",
+              key: entry.id,
+              label: loc`Review interrupted payment`,
+              emphasis: "quiet",
+              run: () => payer.reviewActionDiceSettlement({ receiptId: entry.id })
+            }
+          ])
+        );
+      else if (canVoidSpend(check, entry, ledger))
+        html.append(
+          row([
+            {
+              id: "voidSpend",
+              key: entry.id,
+              label: loc`Void spend`,
+              emphasis: "quiet",
+              run: () => voidCardSpend(message, payer.uuid, entry.id)
+            }
+          ])
+        );
+    }
+  }
   const flavor = translated ? html.querySelector(".flavor-text") : null;
   if (flavor) flavor.replaceChildren(safeFlavor(translated, flavor.ownerDocument));
   renderDamageResults(check, html);

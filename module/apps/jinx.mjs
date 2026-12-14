@@ -1,14 +1,11 @@
-import { Refusal } from "../error-notices.mjs";
 import { jinxUseSpec, jinxUseProof } from "../rules/jinx.mjs";
 import { resourceUsePlan } from "../rules/limited-uses.mjs";
-import { getActionDieSettlementReview, setPendingActionDieReview } from "../rules/action-die-payments.mjs";
+import { pendingReviews, setPendingActionDieReview } from "../rules/action-die-payments.mjs";
 import { loc } from "../i18n.mjs";
 import { same } from "../rules/equal.mjs";
 const state = a => ({ ...a.system, usagePeriods: a.usagePeriods });
-/** The critical controller already holds both actor resource locks. Do not nest another queue. */
-export async function withJinxReservation(payer, plan, message, perform, { validateCost = () => {} } = {}) {
-  if (getActionDieSettlementReview(payer).needsReview)
-    throw new Refusal(loc`Review the payer’s interrupted payment before using Jinx.`);
+// The critical transaction holds both participant scopes through any refund.
+export async function withJinxReservation(payer, plan, message, perform, { validateCost = () => {}, paymentId } = {}) {
   const spec = jinxUseSpec(state(payer)),
     use = spec && resourceUsePlan(spec, payer.system.resourceUses, payer.usagePeriods, 0);
   if (!spec || use.blocked) throw new Error(use?.reason ?? loc`Jinx is no longer available.`);
@@ -23,15 +20,18 @@ export async function withJinxReservation(payer, plan, message, perform, { valid
   };
   let reservedAttempted = false;
   const holdReview = async () => {
-    const review = getActionDieSettlementReview(payer);
-    if (!review.needsReview) return false;
+    const review = [...pendingReviews(payer)].find(r => r.id === paymentId);
+    if (!review) return false;
     const next = {
       ...review,
       limitedUseSettlement: [...(review.limitedUseSettlement ?? []).filter(r => r.id !== "jinx"), row]
     };
     setPendingActionDieReview(payer, next);
     try {
-      await payer.update(payer.actorRecordRestorePatch("flags.spycraft2.actionDiceSettlementReview", next));
+      const patch = { ["flags.spycraft2.actionDiePayments." + paymentId + ".review"]: next };
+      if (payer.flags?.spycraft2?.actionDiceSettlementReview?.id === paymentId)
+        Object.assign(patch, payer.actorRecordRestorePatch("flags.spycraft2.actionDiceSettlementReview", next));
+      await payer.update(patch);
     } catch {
       ui.notifications.warn(loc`Jinx and the interrupted payment remain reserved for the same GC review.`);
     }
