@@ -1,3 +1,4 @@
+import { queueResources } from "../module/services/transactions.mjs";
 import { queueCriticalActivation } from "../module/services/rule-resource-scope.mjs";
 import { actionDicePoolFingerprint } from "../module/rules/bonus-pools.mjs";
 import test from "node:test";
@@ -296,4 +297,23 @@ test("reciprocal critical activations take both scopes in the same order", { tim
     ]),
     [true, true, true]
   );
+});
+
+test("an unrestricted grant consumed by a non-roll payment cannot also fund a card", async () => {
+  const { actor, entry } = fixture();
+  const grant = { id: "grant", remaining: 1, granted: 1, die: 6, unrestricted: true };
+  actor.system.bonusActionDice = { grant };
+  const row = entry("boost", 4);
+  row.payments = [{ bonusPoolId: "grant", count: 1, poolFingerprint: actionDicePoolFingerprint(grant) }];
+  const defense = queueResources([actor], async () => {
+    await new Promise(resolve => setTimeout(resolve, 5));
+    grant.remaining--;
+  });
+  await assert.rejects(
+    applyRollSpend(actor, row, () => assert.fail("grant spent twice")),
+    /Not enough/
+  );
+  await defense;
+  assert.equal(grant.remaining, 0);
+  assert.equal(actor.writes, 0);
 });

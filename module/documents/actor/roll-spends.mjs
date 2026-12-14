@@ -1,4 +1,4 @@
-import { queueRuleState } from "../../services/rule-resource-scope.mjs";
+import { writeGrantBalance } from "../../services/transactions.mjs";
 import { rememberDamageBoost } from "./damage-hits.mjs";
 import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
@@ -20,9 +20,9 @@ export async function spendOnCard(message, work) {
   }
 }
 
-// A grant has a hard limit. Read it again under the rule-state mutex, then release
+// A grant has a hard limit. Read it again under the same mutex as non-roll payments, then release
 // before any second payer is involved. Ordinary entries never need this mutex.
-async function writeSpend(actor, row, voiding, ruleHeld = false) {
+async function writeSpend(actor, row, voiding) {
   const write = async () => {
     const existing = rollEntries(actor).find(r => r.id === row.id);
     if (voiding && existing?.state === "void") return true;
@@ -30,19 +30,19 @@ async function writeSpend(actor, row, voiding, ruleHeld = false) {
     await actor.update(rollPatch(actor, row, voiding));
     return true;
   };
-  if (ruleHeld || !row.payments.some(p => p.bonusPoolId)) return write();
-  if (!(await queueRuleState(actor, write)))
+  if (!row.payments.some(p => p.bonusPoolId)) return write();
+  if (!(await writeGrantBalance(actor, write)))
     throw new Refusal(loc`The bonus grant changed. Review its current balance.`);
 }
-export async function applyRollSpend(actor, row, perform, { ruleHeld = false } = {}) {
+export async function applyRollSpend(actor, row, perform) {
   if (!actor.isOwner) throw new Refusal(loc`You must own the paying character.`);
   const saved = () => rollEntries(actor).find(r => r.id === row.id);
   if (saved()) throw new Refusal(loc`You already spent these dice.`);
   try {
-    await writeSpend(actor, row, false, ruleHeld);
+    await writeSpend(actor, row, false);
   } catch (error) {
     if (!saved()) throw error;
-    await writeSpend(actor, row, true, ruleHeld);
+    await writeSpend(actor, row, true);
     throw error;
   }
   try {
@@ -64,7 +64,7 @@ export async function applyRollSpend(actor, row, perform, { ruleHeld = false } =
       throw error;
     }
     try {
-      await writeSpend(actor, row, true, ruleHeld);
+      await writeSpend(actor, row, true);
     } catch (rollback) {
       await actor.markActionDiceSettlementReview(row, rollback, {
         ...row.details,

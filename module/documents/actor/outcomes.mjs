@@ -1,3 +1,4 @@
+import { withDamageCard } from "../../services/transactions.mjs";
 import { queueCriticalActivation } from "../../services/rule-resource-scope.mjs";
 import { applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
 import { rollRecord } from "../../rules/roll-ledger.mjs";
@@ -368,7 +369,7 @@ export const ActorOutcomes = Base =>
         return result;
       };
       // The GC applies a secret spend on behalf of its roller.
-      return spendOnCard(message, work).then(async result => {
+      return spendOnCard(message, () => withDamageCard(this, message, work)).then(async result => {
         if (result) {
           await reconcileRoll(message);
           await rememberDamageBoost(this, message, message.flags.spycraft2);
@@ -604,7 +605,7 @@ export const ActorOutcomes = Base =>
           }
         );
       };
-      return spendOnCard(message, work).then(async result => {
+      return spendOnCard(message, () => withDamageCard(this, message, work)).then(async result => {
         if (result) {
           await reconcileRoll(message);
           await rememberDamageBoost(this, message, message.flags.spycraft2);
@@ -1424,7 +1425,7 @@ export const ActorOutcomes = Base =>
                 ...(jinxReservation ? { limitedUseSettlement: [jinxReservation.settlement] } : {})
               }
             });
-            return applyRollSpend(payer, row, perform, { ruleHeld: true });
+            return applyRollSpend(payer, row, perform);
           }
           return perform();
         };

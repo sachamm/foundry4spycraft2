@@ -6,6 +6,8 @@ import { countNoun, loc } from "../i18n.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import {
   GC_RESOURCE_LOCK_ID,
+  damageScope,
+  resourceScope,
   isResourceLock,
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID
@@ -353,7 +355,7 @@ export function registerLockRecovery() {
   installLockFence();
   CONFIG.queries[CLEAR_LOCK_QUERY] = async ({ actorUuid, scope } = {}, { user } = {}) => {
     if (!user?.id) return false;
-    if (![RESOURCE_LOCK_ID, RULE_RESOURCE_LOCK_ID, GC_RESOURCE_LOCK_ID].includes(scope)) return false;
+    if (!resourceScope(scope)) return false;
     const actor = typeof actorUuid === "string" ? await fromUuid(actorUuid) : null;
     if (
       actor?.documentName !== "Actor" ||
@@ -410,7 +412,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
   }
   // When the world asks the GC's client to arbitrate, the lock lives in that client's memory and nothing is written
   // to the character (module/rules/gm-locks.mjs). An unreachable GC falls back to the document lock below.
-  if (gmLockingActive()) {
+  if (!damageScope(scope) && gmLockingActive()) {
     const gmToken = GM_TOKEN_PREFIX + foundry.utils.randomID();
     const answer = await requestLock("acquire", [lockKey(actor, scope)], gmToken);
     if (answer.ok) {
@@ -688,4 +690,37 @@ export async function refreshRuleStateMessage(actor, message) {
   message.updateSource(fresh.toObject(), { recursive: false });
   if (message.blind && !game.user.isGM) throw new Refusal(loc`The GC resolves secret results.`);
   return message;
+}
+
+// Only the grant write shares the payment mutex with Defense, healing and other grant consumers.
+// Never run a dialog or a second actor payment under it.
+export function writeGrantBalance(actor, write) {
+  if (nativeResourceTransactionsEnabled())
+    return queueResourceScope(actor, RESOURCE_LOCK_ID, async () => {
+      await refreshActor(actor);
+      return write();
+    });
+  const pending = (actor._actionDieQueue ?? Promise.resolve()).catch(() => {}).then(write);
+  actor._actionDieQueue = pending.catch(() => {});
+  return pending;
+}
+
+// Damage permits one boost per result. A separate item id per chat message leaves other
+// cards independent, including other hits by the same actor. The server admits one holder.
+export function withDamageCard(actor, message, work) {
+  if (message.flags?.spycraft2?.checkKind !== "damage" || !nativeResourceTransactionsEnabled()) return work();
+  const scope = "sc2D" + String(message.id).slice(-12);
+  if (!damageScope(scope)) throw new Refusal(loc`Choose a saved damage roll.`);
+  return queueResourceScope(actor, scope, async () => {
+    await refreshActor(actor);
+    const fresh = await readDocument(message);
+    if (
+      fresh.flags?.spycraft2?.actorUuid !== actor.uuid ||
+      fresh.flags.spycraft2.checkKind !== "damage" ||
+      (fresh.blind && !game.user.isGM)
+    )
+      throw new Refusal(loc`Choose a saved damage roll.`);
+    message.updateSource(fresh.toObject(), { recursive: false });
+    return work();
+  });
 }

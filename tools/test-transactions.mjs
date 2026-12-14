@@ -2,6 +2,7 @@ import { queueRuleState } from "../module/apps/rule-resource-scope.mjs";
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import {
+  withDamageCard,
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID,
   GC_RESOURCE_LOCK_ID,
@@ -1012,4 +1013,38 @@ test("a server id collision reads as a plain retry message", async () => {
   assert.doesNotMatch(text, /sc2ResourceLock1|_id/);
   assert.match(text, /Try again/);
   assert.equal(plainErrorMessage("Roll the save first."), "Roll the save first.");
+});
+
+test("separate damage card scopes refresh another client's spend and leave other hits independent", async () => {
+  reset();
+  const a = new NativeActor("damage");
+  game.spycraft2 = { resourceLocks: { native: true } };
+  const first = "aaaa111122223333",
+    second = "aaaa111122224444";
+  class Message {
+    constructor(id, spent = 0) {
+      this.id = id;
+      this.documentName = "ChatMessage";
+      this.flags = { spycraft2: { actorUuid: a.uuid, checkKind: "damage", boostSpent: spent } };
+    }
+    static database = { get: async (Type, { query }) => [new Message(query._id, query._id === first ? 1 : 0)] };
+    toObject() {
+      return { flags: copy(this.flags) };
+    }
+    updateSource(data) {
+      this.flags = copy(data.flags);
+    }
+  }
+  const m = new Message(first),
+    other = new Message(second);
+  await withDamageCard(a, m, async () => {
+    assert.equal(m.flags.spycraft2.boostSpent, 1);
+    assert.equal(a.items.has(RESOURCE_LOCK_ID), false);
+    await withDamageCard(a, other, async () => {
+      assert.equal(other.flags.spycraft2.boostSpent, 0);
+      assert.equal(records.get(a.uuid).items.length, 2);
+    });
+  });
+  assert.equal(records.get(a.uuid).items.length, 0);
+  reset();
 });
