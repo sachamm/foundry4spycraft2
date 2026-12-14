@@ -27,19 +27,34 @@ export function rememberDisclosures(root, open, { prefix = "", forced = null } =
     stores.set(details, { open, key });
     if (details.dataset.sc2Remembered) continue;
     details.dataset.sc2Remembered = "true";
-    // Buttons in a banner expand it before its action can trigger a synchronous redraw.
-    const summary = details.querySelector?.(":scope > summary[data-expand-actions]");
-    summary?.addEventListener("click", event => {
-      const button = event.target.closest?.("button[data-action]");
-      if (!button || button.closest("summary") !== summary) return;
-      details.open = true;
-      const store = stores.get(details);
-      if (store) store.open[store.key] = true;
-      // Native buttons do not toggle their summary; let the application's action listener receive the click.
-    });
+    // A banner's buttons sit beside its summary (never inside it) in a .gear-section-frame. They expand the section
+    // before their action can trigger a synchronous redraw, and the summary leaves room for them.
+    const actions = details.parentElement?.querySelector?.(":scope > [data-expand-actions]");
+    if (actions && details.parentElement.querySelector(":scope > details[data-key]") === details) {
+      actions.addEventListener("click", event => {
+        if (!event.target.closest?.("button[data-action]")) return;
+        details.open = true;
+        const store = stores.get(details);
+        if (store) store.open[store.key] = true;
+      });
+      fitBannerActions(details, actions);
+    }
     details.addEventListener("toggle", () => {
       const store = stores.get(details);
       if (details.isConnected && store) store.open[store.key] = details.open;
     });
   }
+}
+
+/** Size a section's summary to the actions drawn over its right end, so the title never runs under them. */
+function fitBannerActions(details, actions) {
+  const summary = details.querySelector(":scope > summary");
+  const Observer = globalThis.ResizeObserver;
+  if (!summary || !Observer) return;
+  const fit = () => {
+    summary.style.setProperty("--sc2-banner-actions-width", `${Math.ceil(actions.offsetWidth)}px`);
+    summary.style.setProperty("--sc2-banner-actions-height", `${Math.ceil(actions.offsetHeight)}px`);
+  };
+  new Observer(fit).observe(actions);
+  fit();
 }

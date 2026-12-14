@@ -276,7 +276,7 @@ test("Gear displays the weapon error and its recovery beside the attack", () => 
   assert.match(html, /data-action="clearWeaponError"[^>]*>Clear jam/);
 });
 
-test("Gear heading places Add custom Common Item inside banner controls for gear only", () => {
+test("Gear heading draws its banner actions outside any summary, with Add custom Common Item for gear only", () => {
   const env = createEnvironment();
   const gearHtml = env.render("systems/spycraft2/templates/actor/parts/gear-heading.hbs", {
     title: "SPYCRAFT.Gear",
@@ -285,14 +285,14 @@ test("Gear heading places Add custom Common Item inside banner controls for gear
     browse: "SPYCRAFT.Template.ActorAgentGear.BrowseGear",
     add: "SPYCRAFT.Template.ActorAgentGear.AddGear"
   });
-  const summaryMatch = gearHtml.match(/<summary data-expand-actions>([\s\S]*?)<\/summary>/);
-  assert.ok(summaryMatch, "collapsible gear heading renders inside <summary data-expand-actions>");
-  const controlsMatch = summaryMatch[1].match(/<span class="controls">([\s\S]*?)<\/span>/);
-  assert.ok(controlsMatch, 'gear banner renders <span class="controls"> inside <summary>');
-  assert.match(controlsMatch[1], /data-action="browse"[^>]*data-type="gear"/);
-  assert.match(controlsMatch[1], /data-action="createItem"[^>]*data-type="gear"(?![^>]*data-common)/);
-  assert.match(controlsMatch[1], /data-action="createItem"[^>]*data-type="gear"[^>]*data-common="true"/);
-  assert.doesNotMatch(gearHtml, /<\/summary>[\s\S]*data-common="true"/);
+  assert.doesNotMatch(gearHtml, /<summary|<h3/);
+  const group = gearHtml.match(
+    /<div class="controls gear-banner-actions" role="group"[^>]*data-expand-actions>([\s\S]*?)<\/div>/
+  );
+  assert.ok(group, "collapsible gear heading renders a labelled action group");
+  assert.match(group[1], /data-action="browse"[^>]*data-type="gear"/);
+  assert.match(group[1], /data-action="createItem"[^>]*data-type="gear"(?![^>]*data-common)/);
+  assert.match(group[1], /data-action="createItem"[^>]*data-type="gear"[^>]*data-common="true"/);
 
   const weaponHtml = env.render("systems/spycraft2/templates/actor/parts/gear-heading.hbs", {
     title: "SPYCRAFT.Weapons",
@@ -302,4 +302,33 @@ test("Gear heading places Add custom Common Item inside banner controls for gear
     add: "SPYCRAFT.Template.ActorAgentGear.AddWeapon"
   });
   assert.doesNotMatch(weaponHtml, /data-common="true"/);
+
+  const npcHtml = env.render("systems/spycraft2/templates/actor/parts/gear-heading.hbs", {
+    title: "SPYCRAFT.Weapons",
+    type: "weapon",
+    browse: "SPYCRAFT.Template.ActorAgentGear.BrowseWeapons",
+    add: "SPYCRAFT.Template.ActorAgentGear.AddWeapon"
+  });
+  assert.match(npcHtml, /<h3[^>]*>[^<]*<span class="controls">[\s\S]*data-action="browse"[\s\S]*<\/span>\s*<\/h3>/);
+});
+
+test("Gear tab sections with banner actions keep a plain-text summary and a heading beside it", () => {
+  const text = readFileSync(join(ROOT, "templates/actor/agent-gear.hbs"), "utf8");
+  const frames = text.split('<div class="gear-section-frame">').slice(1);
+  assert.equal(frames.length, 4);
+  for (const frame of frames) {
+    assert.match(frame, /^\s*<h3 class="sc2-visually-hidden">\{\{localize "[^"]+"\}\}<\/h3>/);
+    assert.match(frame, /<summary>\{\{localize "[^"]+"\}\}<\/summary>/);
+  }
+});
+
+test("No template puts a control inside a summary (style guide 6.9)", () => {
+  const dir = join(ROOT, "templates");
+  const offenders = [];
+  for (const file of readdirSync(dir, { recursive: true }).filter(name => String(name).endsWith(".hbs"))) {
+    const text = readFileSync(join(dir, String(file)), "utf8");
+    for (const summary of text.match(/<summary\b[\s\S]*?<\/summary>/g) ?? [])
+      if (/<(button|input|select|textarea|a)\b/.test(summary)) offenders.push(`${file}: ${summary.slice(0, 80)}`);
+  }
+  assert.deepEqual(offenders, []);
 });

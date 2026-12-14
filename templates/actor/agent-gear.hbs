@@ -12,11 +12,14 @@
     <p><button type="button" class="sc2-action" data-action="rollGearAcquisition">{{localize "SPYCRAFT.Template.ActorAgentGear.RequestGearCheck"}}</button>
       <span tabindex="0" {{sc2tip tips.request}}>{{localize "SPYCRAFT.Request"}} {{sc2signed system.requestCheck}}</span> · <span tabindex="0" {{sc2tip tips.gearCheck}}>{{localize "SPYCRAFT.GearCheck"}} {{sc2signed system.gearCheck}}</span></p>
   </details>
-  <details class="gear-section" data-key="gearWeapons" open>
+  <div class="gear-section-frame">
+  <h3 class="sc2-visually-hidden">{{localize "SPYCRAFT.Weapons"}}</h3>
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Weapons"
     collapsible=true type="weapon"
     browse="SPYCRAFT.Template.ActorAgentGear.BrowseWeapons"
     add="SPYCRAFT.Template.ActorAgentGear.AddWeapon"}}
+  <details class="gear-section" data-key="gearWeapons" open>
+    <summary>{{localize "SPYCRAFT.Weapons"}}</summary>
   <ul class="inventory-weapons" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Weapons'}}">
     {{#each weapons}}
     <li class="inventory-weapon" data-item-id="{{item.id}}">
@@ -60,12 +63,16 @@
     {{else}}<li class="inventory-empty">{{localize "SPYCRAFT.Template.ActorAgentGear.NoWeaponsRecordedChooseBrowseWeapons"}}</li>{{/each}}
   </ul>
   </details>
+  </div>
 
-  <details class="gear-section" data-key="gearArmor" open>
+  <div class="gear-section-frame">
+  <h3 class="sc2-visually-hidden">{{localize "SPYCRAFT.Armor"}}</h3>
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Armor"
     collapsible=true type="armor"
     browse="SPYCRAFT.Template.ActorAgentGear.BrowseArmor"
     add="SPYCRAFT.Template.ActorAgentGear.AddArmor"}}
+  <details class="gear-section" data-key="gearArmor" open>
+    <summary>{{localize "SPYCRAFT.Armor"}}</summary>
   <div class="inventory-table-wrap"><table class="items inventory-table" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Armor'}}">
     <thead><tr><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Name"}}</th><th scope="col"><abbr data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.DamageReductionOrdinarySubdual'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.DRShort"}}</abbr></th><th scope="col"><abbr data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.DefensePenaltyHint'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.DefenseShort"}}</abbr></th><th scope="col"><abbr data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.ArmorCheckPenalty'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.ACPShort"}}</abbr></th><th scope="col"><abbr data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.SpeedPenaltyHint'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.SpeedShort"}}</abbr></th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Pick"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Actions"}}</th></tr></thead>
     <tbody>{{#each armor}}
@@ -77,12 +84,16 @@
     {{else}}<tr><td colspan="8" class="inventory-empty">{{localize "SPYCRAFT.Template.ActorAgentGear.NoArmorRecordedUseBrowseArmor"}}</td></tr>{{/each}}</tbody>
   </table></div>
   </details>
+  </div>
 
-  <details class="gear-section" data-key="gearItems" open>
+  <div class="gear-section-frame">
+  <h3 class="sc2-visually-hidden">{{localize "SPYCRAFT.Gear"}}</h3>
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Gear"
     collapsible=true type="gear"
     browse="SPYCRAFT.Template.ActorAgentGear.BrowseGear"
     add="SPYCRAFT.Template.ActorAgentGear.AddGear"}}
+  <details class="gear-section" data-key="gearItems" open>
+    <summary>{{localize "SPYCRAFT.Gear"}}</summary>
   <div class="inventory-table-wrap"><table class="items inventory-table" data-kind="gear" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Gear'}}">
     <thead><tr><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Name"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Quantity"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Pick"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Actions"}}</th></tr></thead>
     <tbody>{{#each gear}}
@@ -93,17 +104,21 @@
     {{else}}<tr><td colspan="5" class="inventory-empty">{{localize "SPYCRAFT.Template.ActorAgentGear.NoGearRecordedUseBrowseGear"}}</td></tr>{{/each}}</tbody>
   </table></div>
   </details>
+  </div>
 
   <details class="gear-section" data-key="gearLoad" open>
     <summary><h3>{{localize "SPYCRAFT.Template.ActorAgentGear.CarriedWeight"}}</h3></summary>
   <p><span tabindex="0" {{sc2tip tips.encumbrance}}>{{localize "SPYCRAFT.Template.ActorAgentGear.CarriedWeight"}} {{system.encumbrance.weight}} {{localize "SPYCRAFT.Template.ActorAgentGear.Lbs"}} · {{system.encumbrance.load}} {{localize "SPYCRAFT.Template.ActorAgentGear.Load"}} {{system.encumbrance.condition}}</span> · <span tabindex="0" data-tooltip="{{damageReduction.tip}}">{{localize "SPYCRAFT.Template.ActorAgentGear.DR"}} {{system.dr.melee}} / {{system.dr.other}} {{localize "SPYCRAFT.Template.ActorAgentGear.MeleeOtherAttacks"}}</span></p>
   </details>
 
-  <details class="gear-section" data-key="gearVehicles" open>
+  <div class="gear-section-frame">
+  <h3 class="sc2-visually-hidden">{{localize "SPYCRAFT.Template.ActorAgentGear.Vehicles"}}</h3>
   {{> "systems/spycraft2/templates/actor/parts/gear-heading.hbs" title="SPYCRAFT.Template.ActorAgentGear.Vehicles"
     collapsible=true type="vehicle"
     browse="SPYCRAFT.Template.ActorAgentGear.BrowseVehicles"
     add="SPYCRAFT.Template.ActorAgentGear.AddVehicle"}}
+  <details class="gear-section" data-key="gearVehicles" open>
+    <summary>{{localize "SPYCRAFT.Template.ActorAgentGear.Vehicles"}}</summary>
   <div class="inventory-table-wrap"><table class="items inventory-table" data-kind="vehicles" aria-label="{{localize 'SPYCRAFT.Template.ActorAgentGear.Vehicles'}}">
     <thead><tr><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Name"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Category"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Caliber"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Pick"}}</th><th scope="col"><abbr data-tooltip="{{localize 'SPYCRAFT.Template.ActorAgentGear.AccelerationTurning'}}">{{localize "SPYCRAFT.Template.ActorAgentGear.AccelTurn"}}</abbr></th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.MPH"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.DefenseSave"}}</th><th scope="col">{{localize "SPYCRAFT.Template.ActorAgentGear.Actions"}}</th></tr></thead>
     <tbody>{{#each vehicles}}
@@ -114,6 +129,7 @@
     {{else}}<tr><td colspan="8" class="inventory-empty">{{localize "SPYCRAFT.Template.ActorAgentGear.NoVehiclesRecordedUseBrowseVehicles"}}</td></tr>{{/each}}</tbody>
   </table></div>
   </details>
+  </div>
   <details class="reference-panel" data-key="gearPlanning"{{#if chaPickOwed}} open data-force-open="chaPick"{{/if}}><summary>{{localize "SPYCRAFT.Template.ActorAgentGear.WealthMissionPlanningAndAcquisitions"}}</summary>
   {{#if favoredGearSessionControl}}<p>{{#if canSettleFavoredGear}}<button type="button" class="sc2-action" data-action="settleFavoredGearSession">{{favoredGearSessionLabel}}</button>{{/if}} {{#if canRecordFavoredLevelChoices}}<button type="button" class="sc2-action" data-action="recordFavoredGearLevelChoices">{{favoredGearLevelLabel}}</button>{{/if}} <button type="button" class="sc2-action" data-action="reviewFavoredGearSession">{{favoredGearReviewLabel}}</button></p>{{/if}}
   <h3>{{localize "SPYCRAFT.Wealth"}} <span class="points {{#if (sc2lt system.wealth.remaining 0)}}bad{{/if}}" tabindex="0" {{sc2tip tips.wealth}}>{{wealthAllocationLabel}}</span></h3>
