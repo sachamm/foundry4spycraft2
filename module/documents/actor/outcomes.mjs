@@ -1,6 +1,6 @@
-import { withDamageCard } from "../../services/transactions.mjs";
+import { withRollCard, writeGrantBalance, withLimitedBoost } from "../../services/transactions.mjs";
 import { queueCriticalActivation } from "../../services/rule-resource-scope.mjs";
-import { applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
+import { updateRollCard, applyRollSpend, reconcileRoll, spendOnCard } from "./roll-spends.mjs";
 import { rollRecord } from "../../rules/roll-ledger.mjs";
 import { actorPrompt } from "./prompts.mjs";
 import { actorWorkflow } from "./workflows.mjs";
@@ -12,7 +12,7 @@ import { jinxCostPlan } from "../../rules/jinx.mjs";
 import { validateDamageSaveRoll } from "../../rules/damage-saves.mjs";
 import { surchargeFundingInput, unrolledPaymentFundingInput } from "../../rules/funding-input.mjs";
 import { boostPaymentQuote, paidBoostSurcharge, generousSurchargeQuote } from "../../rules/boost-payments.mjs";
-import { rollFunding, getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";
+import { rollFunding, pendingReviews, getActionDieSettlementReview } from "../../rules/action-die-payments.mjs";
 import { shakenRules, shakenActionDieCost } from "../../rules/shaken.mjs";
 import { campaignSkillDCPlan } from "../../rules/campaign-skill-dc.mjs";
 import { brightIdeaPoolStatus, brightIdeaMigrationPlan } from "../../rules/bright-idea.mjs";
@@ -319,7 +319,7 @@ export const ActorOutcomes = Base =>
             ...(plan.bonusPoolId
               ? {
                   ...(plan.bonusPoolId === check.requiredBonusPoolId
-                    ? { requiredBonusSpent: balance - plan.count === 0 }
+                    ? { requiredBonusSpent: this.system.bonusActionDice?.[plan.bonusPoolId]?.remaining === 0 }
                     : {}),
                   bonusBoosts: [
                     ...(check.bonusBoosts ?? []),
@@ -339,15 +339,20 @@ export const ActorOutcomes = Base =>
           let restoreWeapon;
           try {
             restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
-            await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+            await updateRollCard(message, check, next);
           } catch (error) {
             if (message.flags?.spycraft2?.lastBoostPayment?.id !== paymentReceiptId) {
               try {
                 await restoreWeapon?.();
               } catch (rollback) {
-                throw new AggregateError([error, rollback], loc`The boosted effect needs GC review.`, {
+                const failure = new AggregateError([error, rollback], loc`The boosted effect needs GC review.`, {
                   cause: rollback
                 });
+                failure.actionDiceSettlementReview = {
+                  purpose: "Check boost effect",
+                  messageUuid: message.uuid ?? message.id
+                };
+                throw failure;
               }
               throw error;
             }
@@ -357,7 +362,9 @@ export const ActorOutcomes = Base =>
           await roll.toMessage({
             ...(message.blind ? { whisper: [message.author?.id, game.user?.id].filter(Boolean) } : {}),
             speaker: ChatMessage.getSpeaker({ actor: this }),
-            flavor: loc`Spent ${plan.count} ${plan.bonusPoolId ? "bonus " : ""}action ${plan.count === 1 ? "die" : "dice"}${plan.bonusPoolId ? ` from ${foundry.utils.escapeHTML(plan.pool.label)}` : ""}; rolled ${plan.rolls} ${plan.rolls === 1 ? "die" : "dice"}. Added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`,
+            flavor: message.blind
+              ? loc`Action dice spent on your secret roll.`
+              : loc`Spent ${plan.count} ${plan.bonusPoolId ? "bonus " : ""}action ${plan.count === 1 ? "die" : "dice"}${plan.bonusPoolId ? ` from ${foundry.utils.escapeHTML(plan.pool.label)}` : ""}; rolled ${plan.rolls} ${plan.rolls === 1 ? "die" : "dice"}. Added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`,
             // A record of the spend, not a step: the boosted card stays the one Alt+Enter presses.
             flags: { spycraft2: { boostReceipt: message.id } }
           });
@@ -369,7 +376,7 @@ export const ActorOutcomes = Base =>
         return result;
       };
       // The GC applies a secret spend on behalf of its roller.
-      return spendOnCard(message, () => withDamageCard(this, message, work)).then(async result => {
+      return spendOnCard(message, () => withLimitedBoost(this, message, work)).then(async result => {
         if (result) {
           await reconcileRoll(message);
           await rememberDamageBoost(this, message, message.flags.spycraft2);
@@ -497,7 +504,7 @@ export const ActorOutcomes = Base =>
                 throw new Refusal(loc`The donor bonus grant changed during its roll.`);
               const fresh = actionDiceFundingContext(
                 {
-                  ...donor.actionDiceFundingSystem,
+                  ...rollFunding(donor.actionDiceFundingSystem),
                   bonusActionDice: {
                     ...donor.system.bonusActionDice,
                     [bonusPoolId]: { ...pool, remaining: pool.remaining + 1 }
@@ -552,7 +559,7 @@ export const ActorOutcomes = Base =>
             let restoreWeapon;
             try {
               restoreWeapon = await this.syncRollErrorEffect(next, message.uuid ?? message.id);
-              await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+              await updateRollCard(message, check, next);
             } catch (error) {
               if (message.flags?.spycraft2?.generousBoost?.paymentReceiptId === paymentReceiptId) return result;
               try {
@@ -605,14 +612,16 @@ export const ActorOutcomes = Base =>
           }
         );
       };
-      return spendOnCard(message, () => withDamageCard(this, message, work)).then(async result => {
-        if (result) {
-          await reconcileRoll(message);
-          await rememberDamageBoost(this, message, message.flags.spycraft2);
-          await actorWorkflow("recheckBoostedAttack", message);
+      return spendOnCard(message, () => withLimitedBoost(this, message, work, { generous: true })).then(
+        async result => {
+          if (result) {
+            await reconcileRoll(message);
+            await rememberDamageBoost(this, message, message.flags.spycraft2);
+            await actorWorkflow("recheckBoostedAttack", message);
+          }
+          return result;
         }
-        return result;
-      });
+      );
     }
 
     /** Apply only weapon effects belonging to this roll; unrelated damage is preserved. */
@@ -739,6 +748,7 @@ export const ActorOutcomes = Base =>
       return this.useLimitedAbility(
         "cunningPlan",
         async () => {
+          await reconcileRoll(message);
           const check = message.flags.spycraft2;
           if (rollEvidence(check) !== expected)
             throw new Refusal(loc`This roll changed before Cunning Plan. Review its current result.`);
@@ -793,6 +803,7 @@ export const ActorOutcomes = Base =>
         difficultyClass = input.difficultyClass;
       }
       const work = async () => {
+        await reconcileRoll(message);
         const check = message.flags?.spycraft2;
         if (!Number.isFinite(check?.rawTotal)) return refuseStep(loc`Choose a logged check result.`);
         const coverContact =
@@ -892,7 +903,7 @@ export const ActorOutcomes = Base =>
         }
         return next;
       };
-      return queueResources([this], work, { messages: [message] });
+      return withRollCard(this, message, () => queueResources([this], work, { messages: [message] }));
     }
 
     /** Whether this card's threat is a Bloodbath critical hit still waiting to be activated or declined. */
@@ -1094,14 +1105,24 @@ export const ActorOutcomes = Base =>
         ? input.splitFunding.map(({ bonusPoolId, count }) => ({ bonusPoolId, count }))
         : input.paymentAllocations;
       if (useGC && allocations?.length) return refuse(loc`GC action dice use one GC payment, not character wallets.`);
+      const usesGrant =
+        !useGC &&
+        !!(
+          bonusPoolId ||
+          (surchargeBonusPoolId && surchargeBonusPoolId !== "same") ||
+          (Array.isArray(allocations) && allocations.some(p => p?.bonusPoolId))
+        );
       const expectedShaken = useGC ? null : JSON.stringify(shakenRules(payer.actionDiceFundingSystem));
       const work = async () => {
-        const interrupted = getActionDieSettlementReview(this);
+        await reconcileRoll(message);
+        const reviews = [...pendingReviews(this), ...(payer && payer !== this ? pendingReviews(payer) : [])];
         if (
-          interrupted.needsReview &&
-          interrupted.messageUuid &&
-          interrupted.messageUuid === (message.uuid ?? message.id) &&
-          ["School of Hard Knocks credit", "Critical activation"].includes(interrupted.purpose)
+          reviews.some(
+            r =>
+              r.messageUuid &&
+              r.messageUuid === (message.uuid ?? message.id) &&
+              ["School of Hard Knocks credit", "Critical activation"].includes(r.purpose)
+          )
         )
           return refuseStep(loc`Review this card’s interrupted activation before repeating it.`);
         if (!useGC && JSON.stringify(shakenRules(payer.actionDiceFundingSystem)) !== expectedShaken)
@@ -1425,7 +1446,7 @@ export const ActorOutcomes = Base =>
                 ...(jinxReservation ? { limitedUseSettlement: [jinxReservation.settlement] } : {})
               }
             });
-            return applyRollSpend(payer, row, perform);
+            return applyRollSpend(payer, row, perform, { grantHeld: usesGrant });
           }
           return perform();
         };
@@ -1439,12 +1460,15 @@ export const ActorOutcomes = Base =>
               jinxReservation = reservation;
               return pay();
             },
-            { validateCost: validateJinxCost }
+            { validateCost: validateJinxCost, paymentId: paymentReceiptId }
           );
         return pay();
       };
       // A critical has a single winner. Refresh the source card after acquiring the acting character’s rule scope.
-      const result = await spendOnCard(message, () => queueCriticalActivation(this, payer, message, work));
+      const activate = () => queueCriticalActivation(this, payer, message, work);
+      const result = await spendOnCard(message, () =>
+        withRollCard(this, message, () => (usesGrant ? writeGrantBalance(payer, activate) : activate()))
+      );
       const confirm = result?.[CONFIRM_PAYMENT];
       if (!confirm) return result;
       const agreed = await actorPrompt("outcomes.activateCritical2", this, confirm);
@@ -1488,39 +1512,42 @@ export const ActorOutcomes = Base =>
         if (!result) return null;
       }
       const expected = rollEvidence(message.flags.spycraft2);
-      return queueResources(
-        [this],
-        async () => {
-          const current = message.flags.spycraft2;
-          if (current.resolved || current.superseded)
-            return refuseStep(loc`This result is already resolved or replaced.`);
-          if (rollEvidence(current) !== expected)
-            return refuseStep(loc`This roll changed before resolution. Review and confirm its current result.`);
-          if (
-            current.requiredBonusPoolId &&
-            bonusPoolForCheck(this.system, current.requiredBonusPoolId, message, { periods: this.usagePeriods })
-              .available
-          )
-            return refuseStep(loc`Spend the required class bonus die before resolving this check.`);
-          const luck = betterLuckSettlement(this.system, current, { periods: this.usagePeriods });
-          const result = await message.update({
-            "flags.spycraft2.resolved": true,
-            // Closed by the GC's Narrate: only such a card can be reopened.
-            ...(options.narrate === true && narratedCard(current) && game.user?.isGM
-              ? {
-                  "flags.spycraft2.narrated": true,
-                  // Why a card closed by itself (module/apps/auto-close.mjs), in the same write.
-                  ...(typeof options.closedBy === "string" ? { "flags.spycraft2.closedBy": options.closedBy } : {})
-                }
-              : {}),
-            ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {}),
-            flavor: checkFlavor({ ...current, resolved: true })
-          });
-          await this.retireCheckBonusPool(message);
-          if (luck) await this.settleBetterLuck(luck, message);
-          return result;
-        },
-        { messages: [message] }
+      return withRollCard(this, message, () =>
+        queueResources(
+          [this],
+          async () => {
+            await reconcileRoll(message);
+            const current = message.flags.spycraft2;
+            if (current.resolved || current.superseded)
+              return refuseStep(loc`This result is already resolved or replaced.`);
+            if (rollEvidence(current) !== expected)
+              return refuseStep(loc`This roll changed before resolution. Review and confirm its current result.`);
+            if (
+              current.requiredBonusPoolId &&
+              bonusPoolForCheck(this.system, current.requiredBonusPoolId, message, { periods: this.usagePeriods })
+                .available
+            )
+              return refuseStep(loc`Spend the required class bonus die before resolving this check.`);
+            const luck = betterLuckSettlement(this.system, current, { periods: this.usagePeriods });
+            const result = await message.update({
+              "flags.spycraft2.resolved": true,
+              // Closed by the GC's Narrate: only such a card can be reopened.
+              ...(options.narrate === true && narratedCard(current) && game.user?.isGM
+                ? {
+                    "flags.spycraft2.narrated": true,
+                    // Why a card closed by itself (module/apps/auto-close.mjs), in the same write.
+                    ...(typeof options.closedBy === "string" ? { "flags.spycraft2.closedBy": options.closedBy } : {})
+                  }
+                : {}),
+              ...(luck ? { "flags.spycraft2.betterLuckRefunded": true } : {}),
+              flavor: checkFlavor({ ...current, resolved: true })
+            });
+            await this.retireCheckBonusPool(message);
+            if (luck) await this.settleBetterLuck(luck, message);
+            return result;
+          },
+          { messages: [message] }
+        )
       );
     }
 

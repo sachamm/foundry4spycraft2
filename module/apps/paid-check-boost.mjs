@@ -1,8 +1,8 @@
-import { applyRollSpend } from "../documents/actor/roll-spends.mjs";
+import { updateRollCard, applyRollSpend } from "../documents/actor/roll-spends.mjs";
 import { rollRecord } from "../rules/roll-ledger.mjs";
 import { Refusal } from "../error-notices.mjs";
 import { actionDieBoostResult } from "../rules/action-dice.mjs";
-import { rollEvidence, checkFlavor } from "../rules/outcomes.mjs";
+import { rollEvidence } from "../rules/outcomes.mjs";
 import { boostPaymentQuote, boostPaymentSignature } from "../rules/boost-payments.mjs";
 import { countNoun, loc } from "../i18n.mjs";
 import { assertDamageNotStarted } from "../documents/actor/damage-hits.mjs";
@@ -54,7 +54,7 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
         ? {
             ...(plan.bonusPoolId === check.requiredBonusPoolId
               ? {
-                  requiredBonusSpent: payment.payments.find(p => p.bonusPoolId === plan.bonusPoolId).afterBalance === 0
+                  requiredBonusSpent: actor.system.bonusActionDice?.[plan.bonusPoolId]?.remaining === 0
                 }
               : {}),
             bonusBoosts: [
@@ -75,7 +75,7 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
     let restoreWeapon;
     try {
       restoreWeapon = await actor.syncRollErrorEffect(next, message.uuid ?? message.id);
-      await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+      await updateRollCard(message, check, next);
     } catch (error) {
       if (message.flags?.spycraft2?.lastBoostPayment?.id !== payment.id) {
         try {
@@ -99,7 +99,9 @@ export async function applyPaidCheckBoost(actor, message, { check, expected, inp
       ...(message.blind ? { whisper: [message.author?.id, game.user?.id].filter(Boolean) } : {}),
       flags: { spycraft2: { boostReceipt: message.id } },
       speaker: ChatMessage.getSpeaker({ actor }),
-      flavor: loc`Spent ${quote.cost} ${countNoun(quote.cost, loc`action die`, loc`action dice`)}: ${plan.count} boosting ${plan.count === 1 ? "die" : "dice"} and ${quote.surcharge} Shaken surcharge ${quote.surcharge === 1 ? "die" : "dice"}. Rolled ${plan.rolls}; added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`
+      flavor: message.blind
+        ? loc`Action dice spent on your secret roll.`
+        : loc`Spent ${quote.cost} ${countNoun(quote.cost, loc`action die`, loc`action dice`)}: ${plan.count} boosting ${plan.count === 1 ? "die" : "dice"} and ${quote.surcharge} Shaken surcharge ${quote.surcharge === 1 ? "die" : "dice"}. Rolled ${plan.rolls}; added +${result.added} after modifiers${result.replaced ? loc` and Calculating` : ""}.`
     });
   } catch {
     ui.notifications.warn(

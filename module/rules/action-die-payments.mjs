@@ -35,19 +35,23 @@ export function clearPendingActionDieReview(actor, id) {
   if (local.get(actor)?.id === id) local.delete(actor);
 }
 export function getActionDieSettlementReview(actor) {
+  return pendingReviews(actor).next().value ?? actor.flags?.spycraft2?.actionDiceSettlementReview ?? {};
+}
+export function* pendingReviews(actor) {
   const stored = actor.flags?.spycraft2?.actionDiceSettlementReview,
     pending = local.get(actor);
-  if (stored?.needsReview) return stored;
-  if (pending?.needsReview && !(stored?.id === pending.id && stored.needsReview === false)) return pending;
+  if (stored?.needsReview) yield stored;
+  if (pending?.needsReview && !(stored?.id === pending.id && stored.needsReview === false)) yield pending;
   const token = paymentLockToken(actor);
   for (const record of Object.values(actor.flags?.spycraft2?.actionDiePayments ?? {})) {
+    if (record?.review?.needsReview && record.state !== "reviewed") yield record.review;
     if (
       !["reserved", "interrupted"].includes(record?.state) ||
       active.get(actor)?.has(record.id) ||
       (record.state === "reserved" && record.lockToken && record.lockToken === token)
     )
       continue;
-    return {
+    yield {
       ...structuredClone(record.details ?? {}),
       id: record.id,
       needsReview: true,
@@ -59,7 +63,6 @@ export function getActionDieSettlementReview(actor) {
       reason: loc`An interrupted payment has no final card. Review the benefit and every selected balance before retrying.`
     };
   }
-  return stored ?? {};
 }
 export function multipartActionDicePlan(
   system,

@@ -1,4 +1,4 @@
-import { writeGrantBalance } from "../../services/transactions.mjs";
+import { withRollCard, writeGrantBalance } from "../../services/transactions.mjs";
 import { rememberDamageBoost } from "./damage-hits.mjs";
 import { cardEntries, projectedCard, projectBoosts, rollPatch, rollEntries } from "../../rules/roll-ledger.mjs";
 import { checkFlavor } from "../../rules/outcomes.mjs";
@@ -22,30 +22,34 @@ export async function spendOnCard(message, work) {
 
 // A grant has a hard limit. Read it again under the same mutex as non-roll payments, then release
 // before any second payer is involved. Ordinary entries never need this mutex.
-async function writeSpend(actor, row, voiding) {
+async function writeSpend(actor, row, voiding, grantHeld = false) {
   const write = async () => {
     const existing = rollEntries(actor).find(r => r.id === row.id);
     if (voiding && existing?.state === "void") return true;
     if (!voiding && existing?.state === "spent") throw new Refusal(loc`You already spent these dice.`);
-    await actor.update(rollPatch(actor, row, voiding));
+    const patch = rollPatch(actor, row, voiding);
+    // Plain document adapters without Foundry data preparation maintain their own effective value.
+    const ordinary = row.payments.find(p => !p.bonusPoolId);
+    if (!actor.system._source && ordinary)
+      patch["system.actionDice.value"] = Math.max(
+        0,
+        actor.system.actionDice.value + (voiding ? 1 : -1) * ordinary.count
+      );
+    await actor.update(patch);
     return true;
   };
-  if (!row.payments.some(p => p.bonusPoolId)) return write();
+  if (grantHeld || !row.payments.some(p => p.bonusPoolId)) return write();
   if (!(await writeGrantBalance(actor, write)))
     throw new Refusal(loc`The bonus grant changed. Review its current balance.`);
 }
-export async function applyRollSpend(actor, row, perform) {
+export async function applyRollSpend(actor, row, perform, { grantHeld = false } = {}) {
   if (!actor.isOwner) throw new Refusal(loc`You must own the paying character.`);
   const saved = () => rollEntries(actor).find(r => r.id === row.id);
   if (saved()) throw new Refusal(loc`You already spent these dice.`);
+  let written = false;
   try {
-    await writeSpend(actor, row, false);
-  } catch (error) {
-    if (!saved()) throw error;
-    await writeSpend(actor, row, true);
-    throw error;
-  }
-  try {
+    await writeSpend(actor, row, false, grantHeld);
+    written = true;
     return await perform({
       ...row,
       ...row.payments[0],
@@ -54,6 +58,7 @@ export async function applyRollSpend(actor, row, perform) {
       surcharge: row.details.surcharge ?? 0
     });
   } catch (error) {
+    if (!written && !saved()) throw error;
     if (error.actionDiceSettlementReview) {
       await actor.markActionDiceSettlementReview(row, error, {
         ...row.details,
@@ -64,7 +69,7 @@ export async function applyRollSpend(actor, row, perform) {
       throw error;
     }
     try {
-      await writeSpend(actor, row, true);
+      await writeSpend(actor, row, true, grantHeld);
     } catch (rollback) {
       await actor.markActionDiceSettlementReview(row, rollback, {
         ...row.details,
@@ -103,79 +108,103 @@ export function canVoidSpend(check, entry, rows = []) {
 }
 
 export async function voidCardSpend(message, actorUuid, id) {
-  return spendOnCard(message, async () => {
-    const check = message.flags.spycraft2;
-    const rows = cardEntries(message);
-    const selected = rows.find(({ actor, entry }) => actor.uuid === actorUuid && entry.id === id);
-    if (!game.user?.isGM || !selected || !canVoidSpend(check, selected.entry, rows) || usedElsewhere(message))
-      throw new Refusal(loc`Review the current roll before undoing this spend.`);
-    const group = rows.filter(({ entry }) => entry.state === "spent" && entry.group === selected.entry.group);
-    const patches = group.map(({ actor, entry }) => {
-      if (!actor.isOwner || entry.session !== String(actor.usagePeriods?.session ?? "initial"))
-        throw new Refusal(loc`Review the original session and paying character.`);
-      return [actor, entry];
-    });
-    const next = {
-      ...projectBoosts(
-        selected.entry.plan ? { ...check, successConfirmed: null } : check,
-        rows.map(({ entry }) => (entry.group === selected.entry.group ? { ...entry, state: "void" } : entry))
-      ),
-      lastVoidedSpend: id,
-      happy: null
-    };
-    if (selected.entry.plan) {
-      next.triumphed = false;
-      next.successConfirmed = null;
-      next.errorConfirmed = false;
-      next.threatConfirmed = false;
-      if (check.generousBoost?.paymentReceiptId === id) next.generousBoost = null;
-      if (check.lastBoostPayment?.id === id && next.lastBoostPayment?.id === id) next.lastBoostPayment = null;
-      if (selected.entry.plan.bonusPoolId) {
-        const list = [...(check.bonusBoosts ?? [])];
-        const index = list.findIndex(
-          p => p.poolId === selected.entry.plan.bonusPoolId && p.count === selected.entry.plan.count
-        );
-        if (index >= 0) list.splice(index, 1);
-        next.bonusBoosts = list;
-        if (check.requiredBonusPoolId === selected.entry.plan.bonusPoolId) next.requiredBonusSpent = false;
-      }
-    } else {
-      next.criticalActivation = null;
-      next[check.criticalActivation.kind === "success" ? "criticalSuccess" : "criticalFailure"] = false;
-      if (check.allOrNothingOverturned) {
-        next.allOrNothingOverturned = false;
-        next.successConfirmed = true;
-      }
-    }
-    const completed = [];
-    let restore;
-    try {
-      for (const [actor, entry] of patches) {
-        try {
-          await writeSpend(actor, entry, true);
-        } catch (error) {
-          const original = group.find(g => g.actor === actor).entry;
-          if (!rollEntries(actor).some(r => r.id === original.id && r.state === "void")) throw error;
+  if (!game.user?.isGM) throw new Refusal(loc`Review the current roll before undoing this spend.`);
+  return spendOnCard(message, () =>
+    withRollCard(fromUuidSync(message.flags.spycraft2.actorUuid), message, async () => {
+      const check = message.flags.spycraft2;
+      const rows = cardEntries(message);
+      const selected = rows.find(({ actor, entry }) => actor.uuid === actorUuid && entry.id === id);
+      if (!game.user?.isGM || !selected || !canVoidSpend(check, selected.entry, rows) || usedElsewhere(message))
+        throw new Refusal(loc`Review the current roll before undoing this spend.`);
+      const group = rows.filter(({ entry }) => entry.state === "spent" && entry.group === selected.entry.group);
+      const patches = group.map(({ actor, entry }) => {
+        if (!actor.isOwner || entry.session !== String(actor.usagePeriods?.session ?? "initial"))
+          throw new Refusal(loc`Review the original session and paying character.`);
+        return [actor, entry];
+      });
+      const next = {
+        ...projectBoosts(
+          selected.entry.plan ? { ...check, successConfirmed: null } : check,
+          rows.map(({ entry }) => (entry.group === selected.entry.group ? { ...entry, state: "void" } : entry))
+        ),
+        lastVoidedSpend: id,
+        happy: null
+      };
+      if (selected.entry.plan) {
+        next.triumphed = false;
+        next.successConfirmed = null;
+        next.errorConfirmed = false;
+        next.threatConfirmed = false;
+        if (check.generousBoost?.paymentReceiptId === id) next.generousBoost = null;
+        if (check.lastBoostPayment?.id === id && next.lastBoostPayment?.id === id) next.lastBoostPayment = null;
+        if (selected.entry.plan.bonusPoolId) {
+          const list = [...(check.bonusBoosts ?? [])];
+          const index = list.findIndex(
+            p => p.poolId === selected.entry.plan.bonusPoolId && p.count === selected.entry.plan.count
+          );
+          if (index >= 0) list.splice(index, 1);
+          next.bonusBoosts = list;
+          if (check.requiredBonusPoolId === selected.entry.plan.bonusPoolId) next.requiredBonusSpent = false;
         }
-        completed.push(actor);
+      } else {
+        next.criticalActivation = null;
+        next[check.criticalActivation.kind === "success" ? "criticalSuccess" : "criticalFailure"] = false;
+        if (check.allOrNothingOverturned) {
+          next.allOrNothingOverturned = false;
+          next.successConfirmed = true;
+        }
       }
-      restore = await fromUuidSync(check.actorUuid)?.syncRollErrorEffect?.(next, message.uuid ?? message.id);
+      const completed = [];
+      let restore;
       try {
-        await message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+        for (const [actor, entry] of patches) {
+          try {
+            await writeSpend(actor, entry, true);
+          } catch (error) {
+            if (!rollEntries(actor).some(r => r.id === entry.id && r.state === "void")) throw error;
+          }
+          completed.push([actor, entry]);
+        }
+        restore = await fromUuidSync(check.actorUuid)?.syncRollErrorEffect?.(next, message.uuid ?? message.id);
+        try {
+          await updateRollCard(message, check, next);
+        } catch (error) {
+          if (message.flags?.spycraft2?.lastVoidedSpend !== id) throw error;
+        }
       } catch (error) {
-        if (message.flags?.spycraft2?.lastVoidedSpend !== id) throw error;
+        const failures = [];
+        try {
+          await restore?.();
+        } catch (rollback) {
+          failures.push(rollback);
+        }
+        for (const [actor, original] of completed.reverse()) {
+          try {
+            await writeSpend(actor, original, false);
+          } catch (rollback) {
+            failures.push(rollback);
+          }
+        }
+        if (failures.length) {
+          const failure = new AggregateError([error, ...failures], loc`The selected balance needs review.`, {
+            cause: error
+          });
+          await Promise.allSettled(
+            completed.map(([actor, entry]) =>
+              actor.markActionDiceSettlementReview(entry, failure, {
+                purpose: entry.purpose,
+                messageUuid: entry.messageUuid
+              })
+            )
+          );
+          throw failure;
+        }
+        throw error;
       }
-    } catch (error) {
-      await restore?.();
-      for (const actor of completed) {
-        const original = group.find(g => g.actor === actor).entry;
-        await writeSpend(actor, original, false);
-      }
-      throw error;
-    }
-    await rememberDamageBoost(fromUuidSync(check.actorUuid), message, next);
-    return next;
-  });
+      await rememberDamageBoost(fromUuidSync(check.actorUuid), message, next);
+      return next;
+    })
+  );
 }
 
 export function reconcileRoll(message) {
@@ -191,5 +220,15 @@ export function reconcileRoll(message) {
       next.boostTotal === check.boostTotal)
   )
     return null;
-  return message.update({ "flags.spycraft2": next, flavor: checkFlavor(next) });
+  return updateRollCard(message, check, next);
+}
+
+// Foundry merges flag updates. Only send fields changed by this action so that
+// independent requests and notes posted during a roll are not replaced.
+export function updateRollCard(message, before, next) {
+  const fields =
+    typeof message.updateSource === "function"
+      ? Object.fromEntries(Object.entries(next).filter(([key, value]) => before[key] !== value))
+      : next;
+  return message.update({ "flags.spycraft2": fields, flavor: checkFlavor(next) });
 }

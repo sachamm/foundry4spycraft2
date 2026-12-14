@@ -30,7 +30,7 @@ export async function markMultipartActionDieReview(actor, payment, error, detail
   const payments = clone(payment.payments ?? [payment]),
     existing = getActionDieSettlementReview(actor),
     rows =
-      existing.needsReview && existing.id !== payment.id
+      !payment.ledger && existing.needsReview && existing.id !== payment.id
         ? [...(existing.payments ?? (existing.payment ? [existing.payment] : [])), ...payments]
         : payments;
   const byPath = new Map();
@@ -58,14 +58,20 @@ export async function markMultipartActionDieReview(actor, payment, error, detail
     payments: [...byPath.values()],
     payment: [...byPath.values()][0],
     markerIds: [
-      ...new Set([...(existing.needsReview ? (existing.markerIds ?? []) : []), ...(payment.id ? [payment.id] : [])])
+      ...new Set([
+        ...(!payment.ledger && existing.needsReview ? (existing.markerIds ?? []) : []),
+        ...(payment.id ? [payment.id] : [])
+      ])
     ],
     purpose: payment.purpose ?? details.purpose ?? "Action-die use",
     messageUuid: payment.messageUuid ?? details.messageUuid ?? ""
   };
   setPendingActionDieReview(actor, review);
   try {
-    await actor.update(actor.actorRecordRestorePatch("flags.spycraft2.actionDiceSettlementReview", review));
+    const patch = payment.ledger ? { ["flags.spycraft2.actionDiePayments." + payment.id + ".review"]: review } : {};
+    if (!payment.ledger || !existing.needsReview || existing.id === payment.id)
+      Object.assign(patch, actor.actorRecordRestorePatch("flags.spycraft2.actionDiceSettlementReview", review));
+    await actor.update(patch);
   } catch {}
   ui.notifications.warn(
     loc`The action-die payment needs GC review. Check the benefit and each selected balance before retrying.`
@@ -392,6 +398,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
         patch["flags.spycraft2.actionDiePayments." + id] = {
           ...actor.flags.spycraft2.actionDiePayments[id],
           state: "reviewed",
+          review: null,
           benefitRemains: input.benefitRemains,
           resolution: completed.resolution
         };
@@ -402,7 +409,7 @@ export async function reviewMultipartActionDice(actor, options = {}) {
       if (!same(actor.flags?.spycraft2?.actionDiceSettlementReview, completed)) throw error;
     }
     clearPendingActionDieReview(actor, review.id);
-    actor.system.actionDiceSettlementReview = completed;
+    actor.system.actionDiceSettlementReview = getActionDieSettlementReview(actor);
     return completed;
   });
 }

@@ -13,16 +13,15 @@ export const rollEntries = actor =>
     row => row?.ledger === 1 && row.actorUuid === actor.uuid && paymentIdValid(row.id)
   );
 export const chargedDice = actor =>
-  rollEntries(actor).reduce(
-    (n, row) => n + (!row.legacyReserved && ["spent", "reviewed"].includes(row.state) ? ordinary(row) : 0),
-    0
-  );
+  Object.values(payments(actor))
+    .filter(r => r?.ledger === 1 && paymentIdValid(r.id))
+    .reduce((n, row) => n + (!row.legacyReserved && ["spent", "reviewed"].includes(row.state) ? ordinary(row) : 0), 0);
 
-// The saved value is a cache for older consumers. Two clients writing from the same balance
-// can overwrite that cache, but their distinct receipt keys survive. Count each exactly once.
+// Only non-roll updates change the base and its checkpoint. Copies retain the original
+// debits even though those historical cards still belong to the original character.
 export function rollBalance(actor, value) {
   const included = actor.flags?.spycraft2?.rollDicePaid;
-  return Number.isSafeInteger(included) ? value + included - chargedDice(actor) : value;
+  return value + (Number.isSafeInteger(included) ? included : 0) - chargedDice(actor);
 }
 export function rollRecord(
   actor,
@@ -101,11 +100,9 @@ export function rollPatch(actor, row, voiding = false) {
     const delta = voiding ? -p.count : p.count;
     const after = balance - delta;
     if (p.bonusPoolId) {
+      if (after > pool.granted) throw new Refusal(loc`The bonus grant changed. Review its current balance.`);
       if (after < 0) throw new Refusal(loc`Not enough dice remain in a selected payment source.`);
       patch["system.bonusActionDice." + p.bonusPoolId + ".remaining"] = after;
-    } else {
-      patch["system.actionDice.value"] = Math.max(0, after);
-      patch["flags.spycraft2.rollDicePaid"] = chargedDice(actor) + delta + Math.min(0, after);
     }
   }
   return patch;
@@ -139,7 +136,7 @@ export function projectBoosts(check, rows) {
     .sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   if (!boosts.length) return check;
   const base = check.rollSpendBase ?? boosts[0].base;
-  let next = { ...check, ...base, rollSpendBase: base };
+  let next = { ...check, ...base, rollSpendBase: base, lastBoostPayment: null };
   const applied = boosts.filter(r => r.state === "spent" || (r.state === "reviewed" && r.benefitRemains === true));
   for (const row of applied) {
     next = { ...next, ...actionDieBoostResult(next, row.plan, row.faces), lastBoostDice: row.faces };
@@ -187,12 +184,7 @@ export function projectedCard(message) {
 export function encodeRollBalance(actor, changes) {
   const path = "system.actionDice.value",
     paid = "flags.spycraft2.rollDicePaid";
-  if (
-    actor.flags?.spycraft2?.rollDicePaid === undefined ||
-    changes[paid] !== undefined ||
-    changes.flags?.spycraft2?.rollDicePaid !== undefined
-  )
-    return changes;
+  if (changes[paid] !== undefined || changes.flags?.spycraft2?.rollDicePaid !== undefined) return changes;
   const value = changes[path] ?? changes.system?.actionDice?.value;
   if (!Number.isSafeInteger(value)) return changes;
   const next = { ...changes, [paid]: chargedDice(actor) + Math.min(0, value) };

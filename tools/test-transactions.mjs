@@ -2,7 +2,7 @@ import { queueRuleState } from "../module/apps/rule-resource-scope.mjs";
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import {
-  withDamageCard,
+  withLimitedBoost,
   RESOURCE_LOCK_ID,
   RULE_RESOURCE_LOCK_ID,
   GC_RESOURCE_LOCK_ID,
@@ -1037,14 +1037,56 @@ test("separate damage card scopes refresh another client's spend and leave other
   }
   const m = new Message(first),
     other = new Message(second);
-  await withDamageCard(a, m, async () => {
+  await withLimitedBoost(a, m, async () => {
     assert.equal(m.flags.spycraft2.boostSpent, 1);
     assert.equal(a.items.has(RESOURCE_LOCK_ID), false);
-    await withDamageCard(a, other, async () => {
+    await withLimitedBoost(a, other, async () => {
       assert.equal(other.flags.spycraft2.boostSpent, 0);
       assert.equal(records.get(a.uuid).items.length, 2);
     });
   });
+  assert.equal(records.get(a.uuid).items.length, 0);
+  reset();
+});
+
+test("competing Generous requests refresh the same skill card before another donor pays", async () => {
+  reset();
+  game.spycraft2 = { resourceLocks: { native: true } };
+  const a = new NativeActor("recipient"),
+    id = "abcde12345678900";
+  let paid = 0;
+  class Message {
+    constructor() {
+      this.id = id;
+      this.documentName = "ChatMessage";
+      this.flags = { spycraft2: { actorUuid: a.uuid, checkKind: "skill" } };
+    }
+    static database = {
+      get: async () => {
+        const fresh = new Message();
+        if (paid) fresh.flags.spycraft2.generousBoost = { donorUuid: "Actor.first" };
+        return [fresh];
+      }
+    };
+    toObject() {
+      return { flags: copy(this.flags) };
+    }
+    updateSource(data) {
+      this.flags = copy(data.flags);
+    }
+  }
+  const donate = () =>
+    withLimitedBoost(
+      a,
+      new Message(),
+      async () => {
+        paid++;
+        return true;
+      },
+      { generous: true }
+    );
+  await Promise.all([donate(), donate()]);
+  assert.equal(paid, 1);
   assert.equal(records.get(a.uuid).items.length, 0);
   reset();
 });

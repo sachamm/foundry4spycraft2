@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { SPYCRAFT as cfg } from "../module/config.mjs";
 import { limitedUseAbilities } from "../module/rules/limited-uses.mjs";
 
-import { getActionDieSettlementReview } from "../module/rules/action-die-payments.mjs";
+import { pendingReviews, getActionDieSettlementReview } from "../module/rules/action-die-payments.mjs";
 import { rollEvidence, rollEvidenceMatches } from "../module/rules/outcomes.mjs";
 let serial = 0,
   posts = [],
@@ -381,4 +381,30 @@ test("the critical dialog exposes an explicit payer-owned Jinx choice and cancel
   } finally {
     foundry.applications.api.DialogV2.input = input;
   }
+});
+
+test("a second interrupted payment preserves an older review and the Jinx reservation separately", async () => {
+  const { a, b, m } = await fixture();
+  b.system.conditionContext = { shakenGrade: 2 };
+  b.system.actionDice.value = 1;
+  const prior = { id: "older", needsReview: true, messageUuid: "ChatMessage.other", purpose: "Earlier payment" };
+  b.flags ??= {};
+  b.flags.spycraft2 ??= {};
+  b.flags.spycraft2.actionDiceSettlementReview = prior;
+  const update = b.update.bind(b);
+  m.update = async () => {
+    throw Error("Critical activation rejected");
+  };
+  b.update = async p => {
+    if (p["system.actionDice.value"] === 1) throw Error("Fee refund failed");
+    return update(p);
+  };
+  await assert.rejects(a.activateCritical(m, options(b)));
+  assert.equal(getActionDieSettlementReview(b).id, "older");
+  const latest = [...pendingReviews(b)].find(r => r.id !== "older");
+  assert.equal(latest.messageUuid, m.uuid);
+  assert.equal(latest.limitedUseSettlement[0].id, "jinx");
+  assert.equal(b.system.resourceUses.jinx.used, 1);
+  assert.equal(await a.activateCritical(m, options(b)), null);
+  assert.equal(b.system.resourceUses.jinx.used, 1);
 });

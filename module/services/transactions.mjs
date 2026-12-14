@@ -7,7 +7,7 @@ import { countNoun, loc } from "../i18n.mjs";
 import { systemDialog } from "../apps/dialog-theme.mjs";
 import {
   GC_RESOURCE_LOCK_ID,
-  damageScope,
+  boostCardScope,
   resourceScope,
   isResourceLock,
   RESOURCE_LOCK_ID,
@@ -413,7 +413,7 @@ async function acquire(actor, scope = RESOURCE_LOCK_ID, { background = false } =
   }
   // When the world asks the GC's client to arbitrate, the lock lives in that client's memory and nothing is written
   // to the character (module/rules/gm-locks.mjs). An unreachable GC falls back to the document lock below.
-  if (!damageScope(scope) && gmLockingActive()) {
+  if (!boostCardScope(scope) && gmLockingActive()) {
     const gmToken = GM_TOKEN_PREFIX + foundry.utils.randomID();
     const answer = await requestLock("acquire", [lockKey(actor, scope)], gmToken);
     if (answer.ok) {
@@ -706,30 +706,39 @@ export function writeGrantBalance(actor, write) {
   return pending;
 }
 
-// Damage permits one boost per result. A separate item id per chat message leaves other
+// Damage, Generous and the Shaken surcharge have per-roll limits. A separate item id leaves other
 // cards independent, including other hits by the same actor. The server admits one holder.
-export function withDamageCard(actor, message, work) {
-  if (message.flags?.spycraft2?.checkKind !== "damage") return work();
+export function withLimitedBoost(actor, message, work, { generous = false } = {}) {
+  const kind = message.flags?.spycraft2?.checkKind;
+  const damage = kind === "damage";
+
   // A disconnected roller may have saved the debit without updating the message.
   const attempt = () => {
     const current = message.flags.spycraft2;
-    if (!current.boostSpent && projectedCard(message)?.boostSpent > 0)
+    if (generous && current.generousBoost)
+      return refuseStep(loc`This roll has already benefited from Generous, even if another Pointman offers a die.`);
+    if (damage && !current.boostSpent && projectedCard(message)?.boostSpent > 0)
       return refuseStep(loc`Only one action die may be spent to boost each damage result (p.61).`);
     return work();
   };
-  if (!nativeResourceTransactionsEnabled()) return attempt();
+  return withRollCard(actor, message, attempt);
+}
+// Card scope is always outside the optional grant and limited-use scopes. No dialog waits under it.
+export function withRollCard(actor, message, work) {
+  if (!nativeResourceTransactionsEnabled()) return work();
+  const kind = message.flags?.spycraft2?.checkKind;
   const scope = "sc2D" + String(message.id).slice(-12);
-  if (!damageScope(scope)) throw new Refusal(loc`Choose a saved damage roll.`);
+  if (!boostCardScope(scope)) throw new Refusal(loc`Choose a logged roll made by this actor.`);
   return queueResourceScope(actor, scope, async () => {
     await refreshActor(actor);
     const fresh = await readDocument(message);
     if (
       fresh.flags?.spycraft2?.actorUuid !== actor.uuid ||
-      fresh.flags.spycraft2.checkKind !== "damage" ||
+      fresh.flags.spycraft2.checkKind !== kind ||
       (fresh.blind && !game.user.isGM)
     )
-      throw new Refusal(loc`Choose a saved damage roll.`);
+      throw new Refusal(loc`Choose a logged roll made by this actor.`);
     message.updateSource(fresh.toObject(), { recursive: false });
-    return attempt();
+    return work();
   });
 }

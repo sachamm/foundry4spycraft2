@@ -1,4 +1,4 @@
-import { withDamageCard, queueResources } from "../module/services/transactions.mjs";
+import { withLimitedBoost, queueResources } from "../module/services/transactions.mjs";
 import { queueCriticalActivation } from "../module/services/rule-resource-scope.mjs";
 import { actionDicePoolFingerprint } from "../module/rules/bonus-pools.mjs";
 import test from "node:test";
@@ -21,7 +21,7 @@ function fixture(value = 1) {
   const actor = {
     uuid: "Actor.roller",
     isOwner: true,
-    system: { actionDice: { value, die: 6 }, actionDiceSettlementReview: { needsReview: true } },
+    system: { _source: {}, actionDice: { value, die: 6 }, actionDiceSettlementReview: { needsReview: true } },
     flags: { spycraft2: { actionDiePayments: {} } },
     writes: 0,
     async update(patch) {
@@ -326,9 +326,23 @@ test("an interrupted damage receipt prevents a second ordinary or Generous die",
   const prior = globalThis.ui;
   globalThis.ui = { notifications: { warn: () => {}, info: () => {} } };
   try {
-    await withDamageCard(actor, message, () => assert.fail("duplicate damage boost"));
+    await withLimitedBoost(actor, message, () => assert.fail("duplicate damage boost"));
   } finally {
     globalThis.ui = prior;
   }
   assert.equal(actor.writes, 1);
+});
+
+test("concurrent base changes survive the first ledger debit in either order and on copies", async () => {
+  for (const value of [2, 4])
+    for (const first of [true, false]) {
+      const { actor, entry } = fixture(3);
+      const debit = rollPatch(actor, entry("key", 3)),
+        change = encodeRollBalance(actor, { "system.actionDice.value": value });
+      assert.deepEqual(Object.keys(debit), ["flags.spycraft2.actionDiePayments.key"]);
+      for (const patch of first ? [debit, change] : [change, debit]) await actor.update(patch);
+      assert.equal(actor.system.actionDice.value, value - 1);
+      await actor.update(encodeRollBalance(actor, { "system.actionDice.value": value }));
+      assert.equal(rollBalance({ ...actor, uuid: "Actor.copy" }, value), value);
+    }
 });
