@@ -227,6 +227,10 @@ export function buildSampleAgents(data, packs, { id, stats, commonCatalog, ammoC
       }
     }
     items.push(...ammoEntries);
+    for (const stowed of spec.stowedCommonItems ?? []) {
+      if (!spec.commonItems.includes(stowed))
+        throw Error(`${spec.name}: unknown stowedCommonItem ${stowed} (not in commonItems).`);
+    }
     for (const key of spec.commonItems) {
       const common = [...commonCatalog, ...(data.commonSupplies ?? [])].find(c => c.id === key);
       if (!common) throw Error(`${spec.name}: unknown Common Item ${key}`);

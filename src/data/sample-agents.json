@@ -1044,7 +1044,7 @@
       ],
       "stowedCommonItems": [
         "canteen",
-        "trail-snacks"
+        "snack-rations"
       ]
     },
     {
@@ -1658,7 +1658,7 @@
       ],
       "stowedCommonItems": [
         "canteen",
-        "trail-snacks",
+        "snack-rations",
         "backpack"
       ]
     },
@@ -1835,7 +1835,7 @@
       ],
       "stowedCommonItems": [
         "canteen",
-        "trail-snacks",
+        "snack-rations",
         "binoculars"
       ]
     },
@@ -2764,7 +2764,7 @@
         "level": 1
       },
       "nationality": "Brazilian",
-      "visual": "Brazilian man aged 26, warm tan skin, dark brown eyes, short wavy dark brown hair, light stubble, black quilted-shoulder leather driving jacket with a snap mandarin collar over a rust-colored henley shirt, relaxed confident half-smile.",
+      "visual": "a Brazilian man aged 26, warm tan skin, dark brown eyes, short wavy dark brown hair, light stubble, black quilted-shoulder leather driving jacket with a snap mandarin collar over a rust-colored henley shirt, relaxed confident half-smile",
       "background": "Mateo Silva built rally engines in São Paulo and ran midnight transport for dockyard labor organizers when hired enforcers began tailing union stewards home from the piers. The night he boxed out two unmarked sedans on a flooded overpass to get a threatened steward to the airport, a Lantern Office observer in the arrival lounge offered him a different kind of wheel.\n\nEasygoing until the ignition turns, Mateo keeps an annotated street map folded in his glovebox and knows every service ramp, one-way alley, and ferry timetable in a city before the team ever steps inside the target building.",
       "portrait": "systems/spycraft2/assets/agents/mateo-silva/portrait.webp",
       "token": "systems/spycraft2/assets/agents/mateo-silva/token.webp",

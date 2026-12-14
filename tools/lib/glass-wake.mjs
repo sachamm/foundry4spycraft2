@@ -117,7 +117,7 @@ export function buildGlassWake(data, packs, { stats }) {
         global: false,
         iconSize: 36,
         fontSize: 24,
-        level: scene.initialLevel
+        levels: [scene.initialLevel]
       })),
       tokens: spec.tokens.map(token => {
         const actor = actorByKey.get(token.actor);

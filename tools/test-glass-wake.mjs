@@ -58,6 +58,9 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
         .get(scene.journal)
         .pages.some(p => p._id === scene.journalEntryPage)
     );
+    for (const note of scene.notes ?? []) {
+      assert.deepEqual(note.levels, [scene.initialLevel]);
+    }
     for (const token of scene.tokens) {
       assert.ok(roots.get("Actor").has(token.actorId));
       assert.equal(token.level, scene.initialLevel);

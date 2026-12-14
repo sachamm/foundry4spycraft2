@@ -47,7 +47,7 @@ export function buildNpcLoadout(
       ...(item.type === "weapon"
         ? {
             useHands: equipped ? (/2h/i.test(item.system.sizeHands ?? "") ? 2 : 1) : 0,
-            fireMode: item.system.fireModes?.includes("single") ? "single" : ""
+            fireMode: item.system.fireModes?.includes("single") ? "single" : (item.system.fireModes?.[0] ?? "")
           }
         : {})
     });
