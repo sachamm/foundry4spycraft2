@@ -69,8 +69,8 @@ export function wireConsoleDialog(element, deliberate = null) {
         confirmed = false;
         return;
       }
-      // A button activates itself; a textarea takes its new line.
-      if (event.target?.closest?.("button") || event.target?.tagName === "TEXTAREA") return;
+      // A button, a fold or a link activates itself; a textarea takes its new line.
+      if (event.target?.closest?.("button, summary, a[href]") || event.target?.tagName === "TEXTAREA") return;
       event.preventDefault();
       event.stopPropagation();
       say(deliberate.hint);
@@ -115,6 +115,8 @@ export function consoleDialog(kind, { deliberate = null, ...options } = {}) {
   if (typeof open !== "function") throw new RangeError(`Unknown dialog kind: ${kind}`);
   return open({
     ...options,
+    // 560px is the house dialog's width already; said here so the rule does not lean on that default.
+    position: { width: 560, ...(options.position ?? {}) },
     classes: [...new Set([...(options.classes ?? []), "gc-console-dialog"])],
     render: (event, dialog) => {
       // Before the theme's own render hook, so a deliberate dialog is marked before Enter-on-select is wired.

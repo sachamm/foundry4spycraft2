@@ -218,7 +218,6 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         this.#guard(entry.panel, () => entry.panel.onRender?.(root.querySelector(".gc-panels"), entry.data, this));
     if (drawn.ok) this.#guard(drawn.view, () => drawn.view.onRender?.(panel, drawn.data, this));
     wireConsoleKeys(root, this, this.#rows);
-    roveTabStops(root, this.#rows);
     this.#applyFind(root);
     this.#restoreFocus(root);
   }
@@ -250,12 +249,13 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         this.toggleFind(false);
         return;
       }
-      const tab = event.target?.closest?.('[role="tab"]');
+      // The frame's own tabs only: a view may draw a tablist of its own.
+      const tab = event.target?.closest?.('.gc-tabs [role="tab"]');
       if (!tab || event.altKey || event.ctrlKey || event.metaKey) return;
       const at = SHELL_VIEWS.indexOf(tab.dataset.view),
         last = SHELL_VIEWS.length - 1,
         to = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at ? at - 1 : last, Home: 0, End: last }[event.key];
-      if (to === undefined) return;
+      if (to === undefined || at < 0) return;
       event.preventDefault();
       const next = SHELL_VIEWS[to];
       this.showView(next, { focus: `[role="tab"][data-view="${next}"]` });
@@ -278,7 +278,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     // Read now, not from the last draw: an action may have moved the state on before asking for a view.
     const shell = shellContext({ missionId: this.missionId });
     await game.settings.set("spycraft2", VIEW_SETTING, { view, state: shell.state, key: shell.key });
-    this.#focusNext = focus;
+    this.focusAfter(focus);
     await this.render();
     return this;
   }
@@ -424,6 +424,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         block.open = false;
       }
     }
+    // After the rows are shown or hidden, so a list's one Tab stop is always on a row in view.
+    roveTabStops(root, this.#rows);
     const results = findResults(query, this.#findEntries()),
       list = box.querySelector(".gc-find-results");
     list.replaceChildren(

@@ -25,8 +25,12 @@ export function pressConsoleAction(name) {
 }
 
 async function openView(view) {
-  await globalThis.game?.spycraft2?.gc?.open?.();
-  await consoleInUse()?.showView?.(view, { focus: `[role="tab"][data-view="${view}"]` });
+  try {
+    await globalThis.game?.spycraft2?.gc?.open?.();
+    await consoleInUse()?.showView?.(view, { focus: `[role="tab"][data-view="${view}"]` });
+  } catch (error) {
+    console.error("spycraft2 | the console could not be opened", error);
+  }
 }
 
 /** [id, name, hint, default keys, handler] */

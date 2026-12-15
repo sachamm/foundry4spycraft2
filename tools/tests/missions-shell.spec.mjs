@@ -598,6 +598,27 @@ test("Alt+Up and Alt+Down reorder a list row, keep the focus on it and announce 
   ]);
 });
 
+test("a row Find has hidden is not shown, is skipped by the arrows and never holds the list's Tab stop", async ({
+  page
+}) => {
+  await openPrep(page);
+  const open = key => page.locator(`[data-action="openScene"][data-key="${key}"]`);
+  await page.evaluate(async origin => {
+    const { roveTabStops } = await import(`${origin}/module/apps/gc/missions/console/keys.mjs`);
+    for (const key of ["k0", "k2"])
+      document.querySelector(`[role="row"][data-key="${key}"]`).toggleAttribute("data-find-hidden", true);
+    roveTabStops(globalThis.__app.element, {});
+  }, ORIGIN);
+  await expect(page.locator('[role="row"][data-key="k0"]')).toBeHidden();
+  await expect(open("k1")).toHaveAttribute("tabindex", "0");
+  expect(await page.locator('[role="grid"] [tabindex="0"]').count()).toBe(1);
+  await open("k1").focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(open("k3")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(open("k1")).toBeFocused();
+});
+
 test("a reorder that is refused says nothing, and the action may name the place itself", async ({ page }) => {
   await openPrep(page);
   const cellar = page.locator('[data-action="openScene"][data-key="k2"]');

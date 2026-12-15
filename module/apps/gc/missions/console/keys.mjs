@@ -39,8 +39,11 @@ import { deferWrite, flushWrites } from "./writes.mjs";
 
 const CONTROLS = "button, input, select, a[href]";
 const usable = control => !control.disabled && !control.closest("[hidden], [data-find-hidden]");
-const rowsOf = grid => [...grid.querySelectorAll('[role="row"]')].filter(row => row.closest('[role="grid"]') === grid);
+const everyRow = grid =>
+  [...grid.querySelectorAll('[role="row"]')].filter(row => row.closest('[role="grid"]') === grid);
 const controlsOf = row => [...row.querySelectorAll(CONTROLS)].filter(usable);
+/** The rows the keyboard can reach: shown (Find may hide some) and with a control to land on. */
+const rowsOf = grid => everyRow(grid).filter(row => controlsOf(row).length > 0);
 const gridId = grid => grid.dataset.grid ?? grid.getAttribute("aria-label") ?? "";
 
 /** Where a reorder lands: the new index, or null when the row is already first or last. */
@@ -73,12 +76,15 @@ export function roveTabStops(root, current = {}) {
   for (const grid of root.querySelectorAll('[role="grid"]')) {
     const rows = rowsOf(grid),
       kept = rows.find(row => row.dataset.key === current[gridId(grid)]) ?? rows[0];
-    for (const row of rows)
-      controlsOf(row).forEach((control, index) => (control.tabIndex = row === kept && index === 0 ? 0 : -1));
+    // Every row's controls, a hidden row's too: only the kept row's first usable control is a Tab stop.
+    const stop = kept ? controlsOf(kept)[0] : null;
+    for (const row of everyRow(grid))
+      for (const control of row.querySelectorAll(CONTROLS)) control.tabIndex = control === stop ? 0 : -1;
   }
   for (const group of root.querySelectorAll('[role="radiogroup"]')) {
     const options = [...group.querySelectorAll('[role="radio"]')],
-      chosen = options.find(option => option.getAttribute("aria-checked") === "true") ?? options[0];
+      open = options.filter(usable),
+      chosen = open.find(option => option.getAttribute("aria-checked") === "true") ?? open[0];
     for (const option of options) option.tabIndex = option === chosen ? 0 : -1;
   }
 }
@@ -109,7 +115,9 @@ function gridKey(event, app, current) {
   if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     const handler = consoleAction(grid.dataset.reorder),
       delta = event.key === "ArrowUp" ? -1 : 1,
-      to = reorderTarget(at, delta, rows.length),
+      // A reorder is by the row's place among all the grid's rows, shown or not.
+      all = everyRow(grid),
+      to = reorderTarget(all.indexOf(row), delta, all.length),
       name = row.dataset.name ?? row.textContent.trim();
     if (!handler) return false;
     if (to === null) app.announce(delta < 0 ? loc`${name} is already first.` : loc`${name} is already last.`);
@@ -130,7 +138,7 @@ function gridKey(event, app, current) {
           // the grid's rows (a fixed first row, say) returns its own `{ to, of }`.
           if (done === false) return;
           const place = Number.isInteger(done?.to) ? done.to : to,
-            of = Number.isInteger(done?.of) ? done.of : rows.length;
+            of = Number.isInteger(done?.of) ? done.of : all.length;
           app.announce(loc`${name} moved to ${place + 1} of ${of}.`);
         });
     }
@@ -187,7 +195,10 @@ function choose(group, option, app) {
       try {
         await handler.call(app, null, group, app, { key, value });
       } finally {
-        app.render();
+        // Awaited, so whoever flushed this save does not start its own redraw over this one.
+        await Promise.resolve(app.render()).catch(error =>
+          console.error("spycraft2 | the console could not be redrawn", error)
+        );
       }
     },
     undefined,
