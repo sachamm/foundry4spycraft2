@@ -55,10 +55,10 @@ import {
   storedDate
 } from "../dates.mjs";
 import { missionReadiness } from "../readiness.mjs";
-import { missionState, stateFields } from "../record.mjs";
+import { missionState, RECORD_KEYS, stateFields } from "../record.mjs";
 import { normalSeason, seasonFixedYear, seasonInForce, seasonSwitchPreview, setSeason } from "../seasons.mjs";
 import { sizeGCDice } from "./start-dice.mjs";
-import { healingPlan } from "./start-healing.mjs";
+import { dayOf, healingPlan } from "./start-healing.mjs";
 
 const ROMAN = ["I", "II", "III", "IV", "V"];
 /** A Caliber as it prints: a Roman numeral (style guide 4.4). */
@@ -293,6 +293,13 @@ export function startPlan(record, world = {}) {
     sessionDice = world.session?.running ? { bonus, levels } : null,
     pool = world.gcDice?.current ? sizeGCDice(world.gcDice, record.caliber) : null,
     gcDice = pool && pool.from !== null && pool.from !== pool.caliber ? { ...pool, before: world.gcDice.value } : null;
+  // The day Start leaves on each team agent's downtime anchor, for End to compare with (contract decision 8).
+  const startAnchors = Object.fromEntries(
+    team.flatMap(agent => {
+      const day = healing.find(entry => entry.id === agent.id)?.anchorTo ?? dayOf(agent.downtimeFrom);
+      return day ? [[agent.id, day]] : [];
+    })
+  );
   const will = [
     {
       id: "period",
@@ -362,8 +369,11 @@ export function startPlan(record, world = {}) {
       threatAdjustApplied: threat.override ? 0 : threat.adjust,
       ...(dates.record.date ? { date: dates.record.date } : {}),
       ...(dates.record.plannedDate ? { plannedDate: dates.record.plannedDate } : {}),
-      playedAt: flashback ? (clock ?? null) : null
+      playedAt: flashback ? (clock ?? null) : null,
+      // Written once the record model knows the key.
+      ...("startAnchors" in RECORD_KEYS ? { startAnchors } : {})
     },
+    startAnchors,
     campaign: campaignPatch ? { seasonId: campaignPatch.seasonId, qualities: campaignPatch.qualities } : null,
     clockTo: dates.clockTo,
     clockAfter,

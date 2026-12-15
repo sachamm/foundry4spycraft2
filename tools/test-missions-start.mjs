@@ -456,6 +456,9 @@ test("Start will: every effect in its order, each with its arithmetic", () => {
     { id: "gannet", name: "Gannet", before: 1, missions: 2, target: 6 }
   ]);
   assert.deepEqual(plan.gcDice, { value: 5, caliber: 2, caliberShortfall: 0, change: -2, from: 3 });
+  // The day left on each team agent's anchor: the clock's for all three here.
+  const day = { year: 1962, month: 10, day: 1 };
+  assert.deepEqual(plan.startAnchors, { kestrel: day, gannet: day, tinker: day });
   // The clock moved to the mission's date before the months were counted.
   assert.deepEqual(plan.clockAfter, d(1962, 10, 1));
 });
@@ -473,6 +476,11 @@ test("an anchor ahead of the clock is a line with its tick", () => {
     at = { agents, clock: d(1962, 10, 1) };
   const line = startPlan(record, world(at)).will.find(entry => entry.id === "anchor:tinker");
   assert.equal(line.text, "Tinker: downtime counted to 1 Jan 1963, after the clock (Oct 1962).");
+  // An anchor ahead of the clock is kept, so that is the day End compares with.
+  assert.deepEqual(startPlan(record, world(at)).startAnchors.tinker, { year: 1963, month: 1, day: 1 });
+  assert.deepEqual(startPlan(record, world({ ...at, clock: null, choices: { setClock: false } })).startAnchors, {
+    tinker: { year: 1963, month: 1, day: 1 }
+  });
   assert.deepEqual(line.tick, { key: "tinker", label: "Count from the clock instead", ticked: false });
   const ticked = startPlan(record, world({ ...at, choices: { fromClock: { tinker: true } } }));
   assert.equal(ticked.will.find(entry => entry.id === "anchor:tinker").tick.ticked, true);
