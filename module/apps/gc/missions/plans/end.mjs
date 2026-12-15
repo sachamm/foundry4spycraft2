@@ -20,7 +20,7 @@
  *
  * End fixes the figures settlements use (`settlementFigures`, `qualitiesAtEnd`), writes `endDate` (left out for a
  * mission with its own year or in a season played as a flashback) and moves each team anchor that still reads the
- * day Start set (`playedAt`, else `date`) on to the clock's day, keeping before and after in `endAnchors`. Resume
+ * anchor Start left on that agent (`startAnchors`; without an entry, the day the mission started) on to the clock's day, keeping before and after in `endAnchors`. Resume
  * clears all of that and puts those anchors back where they still read End's value.
  */
 import { loc } from "../../../../i18n.mjs";
@@ -180,13 +180,15 @@ export function endPlan(record, world = {}, choices = {}) {
   const clockDay = calendarDay(world.clock),
     flashback = startsAsFlashback(record, season),
     endDate = flashback || !clockDay ? null : { ...clockDay, hour: null };
-  // A team anchor moves on only while it still reads the day Start set, and never backwards (4.2).
+  // A team anchor moves on only while it still reads what Start left on that agent (`startAnchors`, contract
+  // decision 8; an agent without an entry is compared with the day the mission started), and never backwards (4.2).
   const startDay = calendarDay(record.playedAt) ?? calendarDay(record.date),
     anchors = {};
-  if (clockDay && startDay)
+  if (clockDay)
     for (const agent of world.team ?? []) {
-      const before = agent?.downtimeFrom ?? null;
-      if (agent?.id && sameDay(calendarDay(before), startDay) && compareDates(clockDay, startDay) > 0)
+      const before = agent?.downtimeFrom ?? null,
+        start = calendarDay(record.startAnchors?.[agent?.id]) ?? startDay;
+      if (agent?.id && start && sameDay(calendarDay(before), start) && compareDates(clockDay, start) > 0)
         anchors[agent.id] = { before, after: clockDay };
     }
 

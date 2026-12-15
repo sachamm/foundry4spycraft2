@@ -213,6 +213,15 @@ test("End moves only the team anchors that still read Start's day, forward, and 
   assert.ok(resumePlan(record).refuse);
 });
 
+test("an anchor is compared with what Start left on that agent, when Start recorded it", () => {
+  // Start left Gannet's anchor on 12 Mar (it was already later than the clock): End moves it; Kestrel's entry no
+  // longer matches his anchor, so his stays.
+  const record = coldLantern({ startAnchors: { gannet: day(1962, 3, 12), kestrel: day(1962, 3, 9) } });
+  assert.deepEqual(endPlan(record, world()).anchors, {
+    gannet: { before: day(1962, 3, 12), after: day(1962, 3, 15) }
+  });
+});
+
 test("a mission with its own year has no end date, and its anchors follow the clock from the day it was played", () => {
   const record = coldLantern({
     ownYear: 1955,

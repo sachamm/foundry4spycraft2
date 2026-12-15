@@ -13,7 +13,7 @@
 import { loc } from "../../../../../i18n.mjs";
 import { AFTER_ACTION_FLAG } from "../../copies.mjs";
 import { registerMissionEffect, registerMissionOp } from "../../ops.mjs";
-import { ENSURE_OPTIONS, hideShownPages } from "../../ownership.mjs";
+import { ensureOptions, hideShownPages } from "../../ownership.mjs";
 import { END_OPS } from "../../plans/end.mjs";
 import { FILE_OPS } from "../../plans/file.mjs";
 import { SETTLE_OPS, rewardKey, settlementPeriod } from "../../plans/settle.mjs";
@@ -48,7 +48,7 @@ registerMissionEffect("afterActionPage", async ({ journalId }) => {
         flags: { spycraft2: { [AFTER_ACTION_FLAG]: true } }
       }
     ],
-    ENSURE_OPTIONS
+    ensureOptions()
   );
 });
 
