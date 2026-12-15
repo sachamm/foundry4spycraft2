@@ -22,7 +22,7 @@
 import { systemDialog } from "../../../dialog-theme.mjs";
 
 /** The confirm button (input and prompt: `ok`; confirm: `yes`; wait: the default button), unless `deliberate.confirm` names another. */
-const CONFIRM = '.form-footer :is(button[data-action="ok"], button[data-action="yes"], button.default)';
+const CONFIRM = ['button[data-action="ok"]', 'button[data-action="yes"]', "button.default"];
 
 /** "Ctrl+Enter", or "⌘+Enter" on macOS: one string for the footer and the status line. */
 export function confirmKeyLabel(
@@ -43,7 +43,11 @@ export function wireConsoleDialog(element, deliberate = null) {
   element.dataset.sc2Deliberate = "true";
   // The house helper's "Enter on a select submits" is not wired on a deliberate dialog.
   element.dataset.sc2EnterSelect = "true";
-  const confirm = () => element.querySelector(deliberate.confirm ?? CONFIRM);
+  // The confirming button by name first; the default button only when there is neither (it may be Cancel).
+  const confirm = () =>
+    deliberate.confirm
+      ? element.querySelector(deliberate.confirm)
+      : CONFIRM.map(button => element.querySelector(`.form-footer ${button}`)).find(Boolean);
   const say = text => {
     let line = element.querySelector(".gc-dialog-status");
     if (!line) {

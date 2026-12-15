@@ -373,6 +373,12 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   deferWrite("late", save("second", 1), 10000);
   await flushing;
   assert.deepEqual(order, ["first:start", "first:end", "second:start", "second:end"]);
+  // Two rows waiting are saved one after the other: both write the same mission.
+  order.length = 0;
+  deferWrite("rowA", save("a", 20), 10000);
+  deferWrite("rowB", save("b", 1), 10000);
+  await flushWrites();
+  assert.deepEqual(order, ["a:start", "a:end", "b:start", "b:end"]);
   // A write of another key that starts and fails while the flush still waits on a slow one stops that flush, and
   // is told once: by the flush, not by its own failure callback.
   const lateTold = [];

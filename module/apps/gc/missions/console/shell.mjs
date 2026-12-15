@@ -379,7 +379,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (!open) input.value = "";
     this.#applyFind(root);
     if (open) {
-      input.focus({ preventScroll: true });
+      // Scrolled into view: Ctrl+F deep in a long view must show the field it opens.
+      input.focus();
       input.select?.();
       return;
     }
@@ -547,7 +548,9 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (!(moved && !idle && MissionsConsole.#busy)) this.#last = now;
     let target = null;
     if (asked) target = find(asked) ?? (kept || idle ? landing() : null);
-    else if (moved && idle) target = landing();
+    // A field the GC is typing in (Find, a quick-add) keeps the keyboard through a change it did not ask for.
+    else if (moved && idle && !(kept?.element?.matches?.("input, textarea, select") && find(kept.selector)))
+      target = landing();
     else if (kept) target = find(kept.selector) ?? landing();
     // A keyboard press that opened a dialog left the focus on the page: the pressed control gets it back.
     else if (pressed && idle) target = find(pressed) ?? landing();

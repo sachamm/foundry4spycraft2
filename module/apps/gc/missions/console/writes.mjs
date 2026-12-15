@@ -35,8 +35,9 @@ function runWrite(key, entry) {
   waiting.delete(key);
   clearTimeout(entry.timer);
   const job = { key, joined: false };
-  // One save at a time per key: a newer choice is written after the older one settles, so it is the one kept.
-  const before = [...running].filter(other => other.key === key).map(other => other.saving.catch(() => null));
+  // One save at a time, whatever the key: two rows of one mission are not written over each other, and a newer
+  // choice is written after the older one settles, so it is the one kept.
+  const before = [...running].map(other => other.saving.catch(() => null));
   job.saving = Promise.all(before)
     .then(() => entry.write())
     .finally(() => running.delete(job));
