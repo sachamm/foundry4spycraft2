@@ -70,7 +70,7 @@ function sampleRegistries(server) {
         pending: {
           then: [
             { setting: "sceneState", patch: { storySceneId: null } },
-            { flag: { uuid: "Actor.rook", path: "downtimeFrom", value: endDate, expect: "start-day" } },
+            { field: { uuid: "Actor.rook", path: "downtimeFrom", value: endDate, expect: "start-day" } },
             { effect: "moveFolder", args: { folderId: "filed" } }
           ]
         }
@@ -133,7 +133,7 @@ function sampleRegistries(server) {
             for (const id of state.setting.pending.choices.agents) {
               if (!stored().done.includes(id)) {
                 if (server.broken === id) throw new Error(`${id}: cannot write`);
-                await tools.world.writeFlag({ uuid: `Actor.${id}`, path: "liquidation", value: stored().rolls[id] });
+                await tools.world.writeField({ uuid: `Actor.${id}`, path: "liquidation", value: stored().rolls[id] });
                 await tools.patchPending({ effects: { ...stored(), done: [...stored().done, id] } });
               }
               // The stored roll is posted once: `posted` is written after the message, which is keyed by agent.
@@ -404,7 +404,7 @@ test("a failure after each write of a Start, then reconciliation, equals an unin
 });
 
 test("relaunch with two GCs: one repair, by the lead", async () => {
-  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  const { server, ana } = table({ users: ["ana", "ben"] });
   server.failAt = 6;
   await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] }).catch(() => {});
   // The world went down before the lead could repair: both clients load again, with fresh queues.
@@ -470,7 +470,7 @@ test("a lead change mid-Start: the old lead finishes, the new lead waits, one op
 });
 
 test("an abandoned lease is repaired by the timer, not before", async () => {
-  const { server, ana, ben } = table({ users: ["ben", "ana"] });
+  const { server, ben } = table({ users: ["ben", "ana"] });
   // Ana (not the lead now) left a Start at its rolls step and her client hangs without disconnecting.
   server.period = 8;
   server.settings.mission = {
@@ -501,11 +501,10 @@ test("an abandoned lease is repaired by the timer, not before", async () => {
   assert.deepEqual(server.flags, { "Actor.rook:liquidation": 11 });
   assert.equal(server.period, 8, "the period is not started twice");
   assert.equal(server.timers.length, 0);
-  void ana;
 });
 
 test("a pending operation whose GC disconnected is repaired at once by the new lead", async () => {
-  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  const { server, ben } = table({ users: ["ana", "ben"] });
   server.settings.mission.pending = {
     op: "end",
     journalId: "cold",
@@ -519,7 +518,6 @@ test("a pending operation whose GC disconnected is repaired at once by the new l
   assert.equal(report.repaired, "end");
   assert.equal(server.settings.mission.pending, null);
   assert.equal(server.settings.sceneState.storySceneId, null);
-  void ana;
 });
 
 test("a pending operation nobody registered still has its remaining writes done", async () => {
@@ -590,7 +588,7 @@ test("a field operation sent during a Start is acknowledged busy, then applied t
 });
 
 test("no acknowledgement gives noAnswer; Apply here runs locally and refuses setting writes while pending", async () => {
-  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  const { server, ben } = table({ users: ["ana", "ben"] });
   server.unanswered.add("ana");
   const silent = await ben.ops.missionOp("addObjective", { title: "x" });
   assert.deepEqual([silent.ok, silent.status, silent.leadId], [false, "noAnswer", "ana"]);
@@ -607,7 +605,6 @@ test("no acknowledgement gives noAnswer; Apply here runs locally and refuses set
   assert.equal(refused.status, "pending");
   const season = await ben.ops.missionOp("setSeason", { id: "s3", name: "Thaw" }, { applyHere: true });
   assert.equal(season.ok, true, "a write that does not touch the mission setting still applies");
-  void ana;
 });
 
 test("the lead mirrors after another client's write, and a lead who leaves answers leadLeft", async () => {

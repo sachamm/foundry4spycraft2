@@ -32,7 +32,7 @@
  * steps, mirrors and clears `pending`. Without `steps` the one step is "do `then`". `then` is a list of writes that
  * are absolute or converge, so doing them twice is harmless:
  *   { setting: "sceneState", patch }                    a top-level patch of sceneState, campaign or seasons
- *   { flag: { uuid, path, value, expect? } }            a document field; with `expect`, only while it still reads that
+ *   { field: { uuid, path, value, expect? } }           a document field; with `expect`, only while it still reads that
  *   { effect: "name", args }                            a converging effect registered with registerMissionEffect
  *
  * A step is `{ id, run(state, tools), done?(state), skip?(state, tools), idempotent? }`. `done` lets a repair pass
@@ -50,6 +50,7 @@
  * the end of a transition is not behind the moment `pending` clears.
  */
 import { loc } from "../../../i18n.mjs";
+import { Refusal } from "../../../error-notices.mjs";
 
 export const OP_QUERY = "spycraft2.missionOp";
 export const OP_RESULT_QUERY = "spycraft2.missionOpResult";
@@ -71,20 +72,20 @@ const effectRegistry = new Map();
 
 /** Register a named operation (see the header). The name is taken once. */
 export function registerMissionOp(name, def, { into = registry } = {}) {
-  if (typeof name !== "string" || !name) throw new Error("A mission operation needs a name.");
-  if (into.has(name)) throw new Error(`Mission operation "${name}" is already registered.`);
-  if (typeof def?.apply !== "function") throw new Error(`Mission operation "${name}" needs an apply function.`);
+  if (typeof name !== "string" || !name) throw new TypeError("A mission operation needs a name.");
+  if (into.has(name)) throw new TypeError(`Mission operation "${name}" is already registered.`);
+  if (typeof def?.apply !== "function") throw new TypeError(`Mission operation "${name}" needs an apply function.`);
   const writes = def.writes ?? [];
   if (!Array.isArray(writes) || !writes.length || writes.some(key => !OP_WRITES.includes(key)))
-    throw new Error(`Mission operation "${name}" must list what it writes: ${OP_WRITES.join(", ")}.`);
+    throw new TypeError(`Mission operation "${name}" must list what it writes: ${OP_WRITES.join(", ")}.`);
   into.set(name, Object.freeze({ ...def, writes: Object.freeze([...writes]) }));
   return name;
 }
 /** Register a converging effect a transition's `then` may name: `fn(args, tools)`, safe to run twice. */
 export function registerMissionEffect(name, fn, { into = effectRegistry } = {}) {
   if (typeof name !== "string" || !name || typeof fn !== "function")
-    throw new Error("A mission effect needs a name and a function.");
-  if (into.has(name)) throw new Error(`Mission effect "${name}" is already registered.`);
+    throw new TypeError("A mission effect needs a name and a function.");
+  if (into.has(name)) throw new TypeError(`Mission effect "${name}" is already registered.`);
   into.set(name, fn);
   return name;
 }
@@ -151,7 +152,7 @@ export function patched(base, patch) {
 
 const refusal = (status, message, extra = {}) => ({ ok: false, status, message, ...extra });
 const messageOf = error => String(error?.message ?? error ?? "");
-const isRefusal = error => error?.name === "Refusal" || error?.refusal === true;
+const isRefusal = error => error instanceof Refusal || error?.name === "Refusal";
 
 /**
  * The write path over one client's view of the world. `world` supplies (ops.mjs has the real one):
@@ -160,8 +161,8 @@ const isRefusal = error => error?.name === "Refusal" || error?.refusal === true;
  *   journal(id), journals()                                 { id, name, folderId, record } or null
  *   updateJournals([{ id, record?, name?, folderId? }])     `record` replaces the flag whole, without a redraw
  *   createJournal({ name, record })                         a mission journal that keeps its record; returns its id
- *   defaultRecord(), validate(record)                       model defaults; false when the record is not valid
- *   writeFlag({ uuid, path, value, expect })                a document field, compare-and-set when `expect` is given
+ *   defaultRecord(), check(record)                          model defaults; the record to write (marked damaged if bad)
+ *   writeField({ uuid, path, value, expect })                a document field, compare-and-set when `expect` is given
  *   query(userId, name, payload, { timeout })               User#query
  *   setTimer(fn, ms), clearTimer(handle), sleep(ms), randomID()
  *   notify(kind, data)                                      "failed" | "abandoned" | "appliedHere" | "reconciled"
@@ -185,11 +186,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   const writeSetting = ({ record, missionId, rev, pending }) =>
     world.setSetting("mission", { ...record, missionId, rev, pending });
 
-  /** A record about to be written: no dotted keys, and marked damaged when the model refuses it. */
+  /** A record about to be written: no dotted keys, and as the model's check returns it (damaged when it fails). */
   function checked(record) {
     const dotted = dottedKeys(record);
-    if (dotted.length) throw new Error(`A mission record key may not contain a dot: ${dotted[0]}.`);
-    return world.validate(record) === false ? { ...record, damaged: true } : record;
+    if (dotted.length) throw new TypeError(`A mission record key may not contain a dot: ${dotted[0]}.`);
+    return world.check(record);
   }
 
   function snapshot(args = {}) {
@@ -251,7 +252,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   }
   async function patchPending(patch) {
     const setting = readSetting();
-    if (!setting.pending) throw new Error("No mission operation is pending.");
+    if (!setting.pending) throw new TypeError("No mission operation is pending.");
     await writeSetting({ ...setting, pending: { ...setting.pending, ...patch, at: world.serverTime() } });
   }
   async function clearPending() {
@@ -268,7 +269,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     return setting.rev + 1;
   }
   async function patchSetting(key, patch) {
-    if (!PATCHED_SETTINGS.includes(key)) throw new Error(`A mission operation may not write the "${key}" setting.`);
+    if (!PATCHED_SETTINGS.includes(key)) throw new TypeError(`A mission operation may not write the "${key}" setting.`);
     const before = world.getSetting(key) ?? {};
     const next = patched(before, patch);
     if (!same(before, next)) await world.setSetting(key, next);
@@ -283,9 +284,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       mirror: mirrorNow,
       /** Start only: the journal's record becomes the setting's, in the write that also sets `pending.then`. */
       async adopt(journalId, record, pendingPatch = {}) {
-        if (!def?.adopts) throw new Error("Only Start writes a journal's record into the setting.");
+        if (!def?.adopts) throw new TypeError("Only Start writes a journal's record into the setting.");
         const setting = readSetting();
-        if (!setting.pending) throw new Error("No mission operation is pending.");
+        if (!setting.pending) throw new TypeError("No mission operation is pending.");
         const { mirrorOf: _mirrorOf, ...own } = record ?? {};
         await writeSetting({
           record: checked(own),
@@ -297,12 +298,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       async doThen() {
         for (const entry of readSetting().pending?.then ?? []) {
           if (entry?.setting) await patchSetting(entry.setting, entry.patch);
-          else if (entry?.flag) await world.writeFlag(entry.flag);
+          else if (entry?.field) await world.writeField(entry.field);
           else if (entry?.effect) {
             const effect = effects.get(entry.effect);
-            if (!effect) throw new Error(`Mission effect "${entry.effect}" is not registered.`);
+            if (!effect) throw new TypeError(`Mission effect "${entry.effect}" is not registered.`);
             await effect(entry.args ?? {}, tools);
-          } else throw new Error("Unknown entry in a mission operation's remaining writes.");
+          } else throw new TypeError("Unknown entry in a mission operation's remaining writes.");
         }
       },
       /** Give the transition up before it changed anything that needs finishing: clears `pending` and says why. */
@@ -310,7 +311,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         const pending = readSetting().pending;
         await clearPending();
         world.notify("abandoned", { op: pending?.op, journalId: pending?.journalId, message });
-        throw Object.assign(new Error(message), { abandoned: true });
+        throw Object.assign(new RangeError(message), { abandoned: true });
       }
     };
     return tools;
@@ -485,7 +486,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         if (toSetting) inPlay = patched(inPlay ?? setting.record, patch);
         else {
           const base = updates.get(id)?.record ?? world.journal(id)?.record;
-          if (!base) throw new Error(loc`That mission's journal is gone.`);
+          if (!base) throw new Refusal(loc`That mission's journal is gone.`);
           const { mirrorOf: _mirrorOf, ...own } = patched(base, patch);
           updates.set(id, { ...updates.get(id), id, record: checked(own) });
         }
@@ -539,7 +540,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     }
     const current = snapshot(args);
     if (def.digest) {
-      if (opts.digest === undefined) throw new Error(`Mission operation "${name}" needs the digest its dialog showed.`);
+      if (opts.digest === undefined)
+        throw new TypeError(`Mission operation "${name}" needs the digest its dialog showed.`);
       const fresh = def.digest(current, args);
       if (fresh !== opts.digest)
         return refusal(
@@ -549,15 +551,16 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           { digest: fresh }
         );
     }
-    let changes;
+    let result;
     try {
-      changes = def.apply(current, args) ?? {};
+      const changes = def.apply(current, args) ?? {};
+      if (changes.refuse) return refusal("refused", String(changes.refuse));
+      result = await commit(def, name, current, changes);
     } catch (error) {
+      // A refusal is thrown before the first write (by `apply`, or for a journal that is gone).
       if (isRefusal(error)) return refusal("refused", messageOf(error));
       throw error;
     }
-    if (changes.refuse) return refusal("refused", String(changes.refuse));
-    const result = await commit(def, name, current, changes);
     if (opts.applyHere && !isLead())
       world.notify("appliedHere", { name, journalId: current.journalId, leadId: world.leadId() });
     return result;
@@ -621,7 +624,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
    */
   async function missionOp(name, args = {}, opts = {}) {
     if (!world.enabled()) return refusal("off", "");
-    if (!ops.has(name)) throw new Error(`Unknown mission operation "${name}".`);
+    if (!ops.has(name)) throw new TypeError(`Unknown mission operation "${name}".`);
     if (!world.isGM()) return refusal("refused", loc`Only the GC can do this.`);
     const lead = world.leadId();
     if (lead === world.userId || opts.applyHere) return runQueued(name, args, opts);

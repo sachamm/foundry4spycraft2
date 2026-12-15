@@ -72,8 +72,9 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
           return id;
         },
         defaultRecord: () => ({ name: "", state: "planned", objectives: [] }),
-        validate: record => record?.objectives === undefined || Array.isArray(record.objectives),
-        async writeFlag({ uuid, path, value, expect }) {
+        check: record =>
+          record?.objectives === undefined || Array.isArray(record.objectives) ? record : { ...record, damaged: true },
+        async writeField({ uuid, path, value, expect }) {
           const key = `${uuid}:${path}`;
           if (expect !== undefined && server.flags[key] !== expect) return false;
           server.write("flag", { key, by: userId });

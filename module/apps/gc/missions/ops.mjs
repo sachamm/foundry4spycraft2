@@ -1,0 +1,209 @@
+/**
+ * The one write path for missions, bound to Foundry (docs/design/gc-console.md 11.2, 4.2, 4.1 "Mirror").
+ *
+ * Every mission write (a mission journal's record, and the `mission`, `sceneState`, `campaign` and `seasons`
+ * settings) is a named operation run on the lead GC (`game.users.activeGM`):
+ *
+ *   import { registerMissionOp, missionOp } from ".../missions/ops.mjs";
+ *   registerMissionOp("addObjective", { writes: ["mission", "journal"], apply: (current, args) => changes });
+ *   const result = await missionOp("addObjective", { journalId, title });      // { ok, status, message?, result? }
+ *
+ * The shapes of an operation, of `current`, of `changes`, of a transition's `pending.then` and steps, and of a
+ * result are in `ops-core.mjs`'s header; that file is the engine, tested in Node. This file supplies the world:
+ * settings, journals, queries between GCs, timers and notices. Nothing here runs unless `spycraft2.missionsNext` is on.
+ *
+ * Also here: the operations `rename` and `mirror`; Foundry's own Rename of a mission journal runs `rename` on the
+ * lead; `reconcileMissions()` on "spycraft2.ready" and whenever a user connects or leaves.
+ */
+import { loc } from "../../../i18n.mjs";
+import { Refusal } from "../../../error-notices.mjs";
+import { replacementEntry } from "../../../rules/record-patch.mjs";
+import { worldMigrating } from "../../../migrations/index.mjs";
+import { missionsNextEnabled } from "./gate.mjs";
+import { checkedMissionRecord, completeMissionRecord, defaultMissionRecord } from "./record.mjs";
+import {
+  MISSION_FLAG,
+  MISSIONS_ROOT_FLAG,
+  isWorldMissionJournal,
+  missionJournals,
+  missionsRootFolder
+} from "./access.mjs";
+import {
+  OP_QUERY,
+  OP_RESULT_QUERY,
+  createMissionOps,
+  digestOf,
+  registerMissionEffect,
+  registerMissionOp
+} from "./ops-core.mjs";
+
+export { digestOf, registerMissionEffect, registerMissionOp, OP_QUERY, OP_RESULT_QUERY };
+
+const SYSTEM = "spycraft2";
+const FLAG_PATH = `flags.${SYSTEM}.${MISSION_FLAG}`;
+const clone = value => (value === undefined ? undefined : foundry.utils.deepClone(value));
+const same = (a, b) => foundry.utils.objectsEqual?.(a, b) ?? JSON.stringify(a) === JSON.stringify(b);
+const journalView = journal => ({
+  id: journal.id,
+  name: journal.name,
+  folderId: journal.folder?.id ?? null,
+  record: clone(journal.flags?.[SYSTEM]?.[MISSION_FLAG]) ?? null
+});
+
+/** The Missions journal folder, made on first use (4.1). */
+async function missionsFolderId() {
+  const found = missionsRootFolder();
+  if (found) return found.id;
+  const folder = await foundry.documents.Folder.implementation.create({
+    name: loc`Missions`,
+    type: "JournalEntry",
+    flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
+  });
+  return folder.id;
+}
+
+function notify(kind, data) {
+  const name = id => game.journal?.get(id)?.name ?? loc`The mission`;
+  if (kind === "failed")
+    ui.notifications?.error(
+      loc`${name(data.journalId)}: a step could not be finished (${data.message}). Open the GC Console to try again or skip it.`,
+      { permanent: true }
+    );
+  else if (kind === "abandoned") ui.notifications?.warn(data.message);
+  else if (kind === "appliedHere") {
+    if (data.leadId)
+      globalThis.ChatMessage?.create({
+        content: loc`${game.user.name} applied a mission change on their own console because the lead GC's did not answer.`,
+        whisper: [data.leadId]
+      });
+  } else if (kind === "reconciled") {
+    for (const id of data.stray ?? [])
+      ui.notifications?.warn(
+        loc`${name(id)} says it is in play but is not. Open it in the GC Console to put it right.`
+      );
+  } else if (kind === "error") console.error(loc`Field Agent's Handbook | Mission write path`, data.error);
+  Hooks.callAll(`spycraft2.missionOps.${kind}`, data);
+}
+
+/** This client's view of the world, as `createMissionOps` reads and writes it. */
+const world = {
+  get userId() {
+    return game.user?.id ?? null;
+  },
+  enabled: missionsNextEnabled,
+  isGM: () => game.user?.isGM === true,
+  leadId: () => game.users?.activeGM?.id ?? null,
+  userActive: id => game.users?.get(id)?.active === true,
+  userIsGM: id => game.users?.get(id)?.isGM === true,
+  serverTime: () => game.time.serverTime,
+  migrating: worldMigrating,
+  getSetting(key) {
+    try {
+      return clone(game.settings.get(SYSTEM, key));
+    } catch {
+      return undefined;
+    }
+  },
+  setSetting: (key, value) => game.settings.set(SYSTEM, key, value),
+  journal(id) {
+    const journal = game.journal?.get(id);
+    return journal && isWorldMissionJournal(journal) ? journalView(journal) : null;
+  },
+  journals: () => missionJournals({ deleted: true }).map(journalView),
+  /** `record` replaces the flag whole (a merge would keep rows the setting no longer has), without a redraw. */
+  async updateJournals(updates) {
+    for (const { id, record, name, folderId } of updates) {
+      const journal = game.journal?.get(id);
+      if (!journal) continue;
+      const change = {};
+      if (record !== undefined) Object.assign(change, Object.fromEntries([replacementEntry(FLAG_PATH, record)]));
+      if (name !== undefined && name !== journal.name) change.name = name;
+      if (folderId !== undefined && folderId !== (journal.folder?.id ?? null)) change.folder = folderId;
+      if (!Object.keys(change).length) continue;
+      const quiet = !("name" in change) && !("folder" in change);
+      await journal.update(change, { ...(quiet ? { render: false } : {}), [SYSTEM]: { missionOp: true } });
+    }
+  },
+  async createJournal({ name, record }) {
+    const journal = await foundry.documents.JournalEntry.implementation.create(
+      { name, folder: await missionsFolderId(), flags: { [SYSTEM]: { [MISSION_FLAG]: record } } },
+      { [SYSTEM]: { keepRecord: true, missionOp: true } }
+    );
+    return journal.id;
+  },
+  defaultRecord: defaultMissionRecord,
+  /** Completed to the current shape first, so a record an older build wrote is not judged for what it lacks. */
+  check(record) {
+    const checked = checkedMissionRecord(completeMissionRecord(record));
+    if (checked.problems.length)
+      console.warn(loc`Field Agent's Handbook | A mission record was repaired as it was written`, checked.problems);
+    return checked.record;
+  },
+  async writeField({ uuid, path, value, expect }) {
+    const document = await fromUuid(uuid);
+    if (!document) return false;
+    const now = foundry.utils.getProperty(document, path);
+    if (expect !== undefined && !same(now ?? null, expect ?? null)) return false;
+    if (same(now, value)) return true;
+    await document.update({ [path]: value });
+    return true;
+  },
+  query: (userId, name, payload, options) => game.users.get(userId).query(name, payload, options),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: handle => clearTimeout(handle),
+  sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  randomID: () => foundry.utils.randomID(),
+  notify
+};
+
+const engine = createMissionOps(world);
+
+/**
+ * Run a named operation on the lead GC. `opts.digest`: the digest the dialog showed (dialog operations).
+ * `opts.applyHere`: run on this GC's client after the lead did not answer. `opts.onStatus(ack)`: the lead queued it.
+ * @returns {Promise<{ ok: boolean, status: string, message?: string, result?: any, rev?: number }>}
+ */
+export const missionOp = (name, args = {}, opts = {}) => engine.missionOp(name, args, opts);
+/** Repair after a crash or a change of lead (4.2); acts on the lead GC only. `{ skip: "step" | "rest" }` answers a step that keeps failing. */
+export const reconcileMissions = (options = {}) => engine.reconcileMissions(options);
+/** Mirror the mission in play to its journal now (the lead GC only). */
+export const mirrorMission = () => engine.mirror();
+/** `fn(report)` runs on the lead at the end of every reconciliation. Returns a function that removes it. */
+export const onMissionsReconciled = fn => engine.onReconcile(fn);
+/** What this client's queue is doing: `{ name, step, journalId }` or null. */
+export const missionOpStatus = () => engine.status();
+
+registerMissionOp("rename", {
+  writes: ["mission", "journal"],
+  apply(current, { name }) {
+    const next = String(name ?? "").trim();
+    if (!current.record) throw new Refusal(loc`That mission's journal is gone.`);
+    if (!next) throw new Refusal(loc`A mission needs a name.`);
+    return { name: next };
+  }
+});
+registerMissionOp("mirror", { writes: ["journal"], apply: () => ({ mirror: "now" }) });
+
+/** Queries, hooks and the start-up repair. Called once in `init`; everything returns at once while the switch is off. */
+export function registerMissionOps() {
+  CONFIG.queries[OP_QUERY] = (request, context) => engine.handleQuery(request, context);
+  CONFIG.queries[OP_RESULT_QUERY] = (request, context) => engine.handleResult(request, context);
+  const quietly = promise => Promise.resolve(promise).catch(error => notify("error", { error }));
+  Hooks.once("spycraft2.ready", () => {
+    if (missionsNextEnabled()) quietly(engine.reconcileMissions());
+  });
+  Hooks.on("userConnected", () => {
+    if (missionsNextEnabled()) quietly(engine.usersChanged());
+  });
+  const settingChanged = setting => {
+    if (setting?.key === `${SYSTEM}.mission` && missionsNextEnabled()) engine.settingChanged();
+  };
+  Hooks.on("createSetting", settingChanged);
+  Hooks.on("updateSetting", settingChanged);
+  // Foundry's own Rename: the record's copy of the name follows, by the `rename` operation on the lead.
+  Hooks.on("updateJournalEntry", (journal, change, options) => {
+    if (!missionsNextEnabled() || !("name" in (change ?? {})) || options?.[SYSTEM]?.missionOp) return;
+    if (game.users?.activeGM?.id !== game.user?.id || !isWorldMissionJournal(journal)) return;
+    quietly(engine.missionOp("rename", { journalId: journal.id, name: journal.name }));
+  });
+}
