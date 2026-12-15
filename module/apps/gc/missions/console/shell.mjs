@@ -10,16 +10,22 @@
  * What a view gets and gives is in registry.mjs. For views, the application offers:
  * - `showView(view, { missionId })`  switch view (and open a mission in Prep);
  * - `announce(text)`  say a line politely to screen readers (a reorder, a state choice);
+ * - `focusAfter(selector)`  where the keyboard goes after the next redraw;
  * - `runAction(handler, event, target)`  what every registered action runs through.
+ * Lists and state choices get their keys from keys.mjs.
  */
 import { loc } from "../../../../i18n.mjs";
 import { refuse } from "../../../../error-notices.mjs";
 import { readSetting } from "../../../../settings.mjs";
 import { placementMoved } from "../../console-view.mjs";
 import { shellContext } from "./context.mjs";
+import { roveTabStops, wireConsoleKeys } from "./keys.mjs";
 import { consoleAction, consolePanels, consoleView } from "./registry.mjs";
 import { SHELL_VIEWS, findMatches, findResults, findStatus, missionFindEntries, viewTitles } from "./shell-view.mjs";
 import { flushWrites } from "./writes.mjs";
+
+// The console's dialogs follow one rule; views open theirs through these.
+export { confirmKeyLabel, consoleDialog, refocusConsoleDialog } from "./dialog.mjs";
 
 const { HandlebarsApplicationMixin } = foundry.applications.api;
 const { AbstractSidebarTab } = foundry.applications.sidebar;
@@ -98,6 +104,9 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   #busy = false;
   #kept = null;
   #focusNext = null;
+  #focusOnlyFrom = null;
+  #pressed = null;
+  #rows = {};
   #last = null;
   #shell = null;
 
@@ -176,7 +185,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   _preRender(context, options) {
     const root = this.element,
       active = root?.ownerDocument?.activeElement;
-    this.#kept = root?.contains?.(active) ? { selector: focusSelector(active) } : null;
+    this.#kept = root?.contains?.(active) ? { selector: focusSelector(active), element: active } : null;
     return super._preRender?.(context, options);
   }
 
@@ -191,8 +200,19 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     const drawn = this._drawn ?? {};
     for (const entry of drawn.panels ?? []) entry.panel.onRender?.(root.querySelector(".gc-panels"), entry.data, this);
     drawn.view?.onRender?.(panel, drawn.data, this);
+    wireConsoleKeys(root, this, this.#rows);
+    roveTabStops(root, this.#rows);
     this.#applyFind(root);
     this.#restoreFocus(root);
+  }
+
+  /**
+   * Where the keyboard goes after the next redraw. With `onlyFrom` (a selector), only if the keyboard is then still
+   * inside that element: a choice written after a pause must not pull the focus back from where the GC went.
+   */
+  focusAfter(selector, { onlyFrom = null } = {}) {
+    this.#focusNext = selector;
+    this.#focusOnlyFrom = onlyFrom;
   }
 
   /** The tablist is one Tab stop: arrows, Home and End move and select. Ctrl+F opens Find from anywhere inside. */
@@ -250,7 +270,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (this.#busy) return;
     this.#busy = true;
     // A keyboard press that opens a dialog leaves the focus on the page; the pressed control gets it back.
-    if (event?.detail === 0) this.#focusNext = focusSelector(target);
+    if (event?.detail === 0) this.#pressed = focusSelector(target);
     target?.setAttribute?.("aria-busy", "true");
     try {
       await flushWrites();
@@ -433,9 +453,13 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       find(".gc-primary:not([disabled]):not([aria-disabled='true'])") ??
       find('[role="grid"] [tabindex="0"]', panel) ??
       panel;
-    const asked = this.#focusNext,
-      kept = this.#kept;
+    const kept = this.#kept,
+      from = this.#focusOnlyFrom,
+      asked = from && !kept?.element?.closest?.(from) ? null : this.#focusNext,
+      pressed = this.#pressed;
     this.#focusNext = null;
+    this.#focusOnlyFrom = null;
+    this.#pressed = null;
     this.#kept = null;
     // With the console both in the sidebar and in its own window, only the window moves the focus by itself.
     const leads = this.isPopout || !this.popout?.rendered;
@@ -445,10 +469,11 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (asked) target = find(asked) ?? (kept || idle ? landing() : null);
     else if (moved && idle) target = landing();
     else if (kept) target = find(kept.selector) ?? landing();
-    // A tool asked for inside a folded section: the section opens, or the tool could not take the focus.
-    if (asked && target)
-      for (let fold = target.closest("details:not([open])"); fold; fold = fold.closest("details:not([open])"))
-        fold.open = true;
+    // A keyboard press that opened a dialog left the focus on the page: the pressed control gets it back.
+    else if (pressed && idle) target = find(pressed) ?? landing();
+    // A control inside a folded section cannot take the focus: its section opens first.
+    for (let fold = target?.closest?.("details:not([open])"); fold; fold = fold.closest("details:not([open])"))
+      fold.open = true;
     target?.focus?.({ preventScroll: target === panel });
   }
 

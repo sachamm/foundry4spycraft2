@@ -35,6 +35,8 @@ import {
   viewTitles
 } from "../module/apps/gc/missions/console/shell-view.mjs";
 import { deferWrite, flushWrites, writesWaiting } from "../module/apps/gc/missions/console/writes.mjs";
+import { letterJump, reorderTarget } from "../module/apps/gc/missions/console/keys.mjs";
+import { pressConsoleAction, registerConsoleKeybindings } from "../module/apps/gc/missions/console/console-keys.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 const HOUR = 3600000;
@@ -379,4 +381,59 @@ test("the frame's text comes from the source, so no language file changes while 
     readFileSync(new URL("../templates/apps/gc/missions/shell.hbs", import.meta.url), "utf8"),
     /localize/
   );
+});
+
+test("a reorder stops at the ends, and a letter jumps to the next row by name, wrapping round", () => {
+  assert.equal(reorderTarget(0, -1, 5), null);
+  assert.equal(reorderTarget(4, 1, 5), null);
+  assert.equal(reorderTarget(2, -1, 5), 1);
+  assert.equal(reorderTarget(2, 1, 5), 3);
+  const names = ["Rooftop meet", "Docks at night", "Cellar", " depot"];
+  assert.equal(letterJump(names, 0, "d"), 1);
+  assert.equal(letterJump(names, 1, "D"), 3);
+  assert.equal(letterJump(names, 3, "d"), 1);
+  assert.equal(letterJump(names, 0, "r"), 0);
+  assert.equal(letterJump(names, 0, "z"), -1);
+});
+
+test("the new shortcuts are registered only while the switch is on: Alt+Shift+N and four unbound view keys, GC only", () => {
+  const before = { game: globalThis.game, ui: globalThis.ui };
+  const made = [];
+  let on = false;
+  globalThis.game = {
+    user: { isGM: true },
+    settings: { get: (scope, key) => (key === "missionsNext" ? on : undefined) },
+    keybindings: { register: (scope, id, config) => made.push({ scope, id, ...config }) }
+  };
+  try {
+    assert.deepEqual(registerConsoleKeybindings(), []);
+    assert.equal(made.length, 0);
+    on = true;
+    assert.deepEqual(registerConsoleKeybindings(), [
+      "nextStoryScene",
+      "consoleCampaign",
+      "consolePrep",
+      "consolePlay",
+      "consoleWrapup"
+    ]);
+    assert.ok(made.every(binding => binding.scope === "spycraft2" && binding.restricted === true));
+    assert.deepEqual(made[0].editable, [{ key: "KeyN", modifiers: ["Alt", "Shift"] }]);
+    assert.ok(made.slice(1).every(binding => binding.editable.length === 0));
+    assert.ok(made.every(binding => /^SPYCRAFT\.Text\./.test(binding.name) && /^SPYCRAFT\.Text\./.test(binding.hint)));
+    // The key presses the registered action through the console in use, and does nothing for a player.
+    resetConsoleRegistry();
+    const ran = [];
+    globalThis.ui = { gc: { runAction: handler => ran.push(handler()) } };
+    assert.equal(made[0].onDown(), false, "no action registered yet");
+    registerConsoleView("play", { template: "play.hbs", actions: { nextStoryScene: () => "next" } });
+    assert.equal(made[0].onDown(), true);
+    assert.deepEqual(ran, ["next"]);
+    globalThis.game.user.isGM = false;
+    assert.equal(pressConsoleAction("nextStoryScene"), false);
+    assert.equal(ran.length, 1);
+  } finally {
+    resetConsoleRegistry();
+    globalThis.game = before.game;
+    globalThis.ui = before.ui;
+  }
 });
