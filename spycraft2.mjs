@@ -36,6 +36,7 @@ import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerCampaignView } from "./module/apps/gc/missions/console/campaign/campaign.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
+import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
@@ -288,6 +289,7 @@ Hooks.once("init", () => {
   registerMissionsGate();
   registerMissionOps();
   registerCampaignView();
+  registerOwnershipHooks();
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
