@@ -37,8 +37,9 @@ const NEW_FILES = {
   "module/apps/gc/missions/copies.mjs": "#482",
   "module/apps/gc/missions/seasons.mjs": "#477"
 };
-/** The write path itself, and the readers that define the flag. */
+/** The write path itself, the readers that define the flag, and the one-time migration that runs before both. */
 const EXEMPT = [
+  "module/apps/gc/missions/migrate.mjs",
   "module/apps/gc/missions/ops.mjs",
   "module/apps/gc/missions/ops-core.mjs",
   "module/apps/gc/missions/access.mjs"
@@ -54,9 +55,10 @@ const sources = ["spycraft2.mjs", ...listed("module"), ...listed("tools/lib").fi
 
 const PATTERNS = [
   /settings\s*\.\s*set\(\s*[\w.$"'`]+\s*,\s*["'`](mission|sceneState|campaign|seasons)["'`]/g,
-  /(?<![\w.$])(setMission|updateMission|setSceneState|setCampaign)\s*\(/g,
+  /(?<![\w$])(setMission|updateMission|setSceneState|setCampaign)\s*\(/g,
   /(?:un)?setFlag\(\s*[\w.$"'`]+\s*,\s*["'`]mission["'`]/g,
   /flags\.spycraft2\.(?:==|-=)?mission(?![\w])/g,
+  /\bspycraft2["'`]?\]?\s*:\s*\{\s*["'`]?(?:==|-=)?mission["'`]?\s*:/g,
   /\bMISSION_FLAG\b/g
 ];
 /** Direct mission writes in a source text; a function's own definition is not a call of it. */
@@ -87,6 +89,8 @@ test("the counter sees each kind of direct mission write and skips comments, imp
   assert.equal(missionWrites('journal.update({ "flags.spycraft2.-=mission": null })'), 1);
   assert.equal(missionWrites('journal.unsetFlag("spycraft2", "mission")'), 1);
   assert.equal(missionWrites("flags: { [SYSTEM]: { [MISSION_FLAG]: record } }"), 1);
+  assert.equal(missionWrites("await state.setMission(next);"), 1);
+  assert.equal(missionWrites("journal.update({ flags: { spycraft2: { mission: record } } })"), 1);
   assert.equal(missionWrites('await missionOp("addObjective", { title })'), 0);
 });
 

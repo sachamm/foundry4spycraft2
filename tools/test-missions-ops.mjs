@@ -1401,6 +1401,72 @@ test("a record that could not reach its deleted journal stays in the setting: no
   assert.equal((await ana.ops.missionOp("setCaliber", { caliber: 4 })).status, "done");
 });
 
+test("skipping a failed step that has no part to set aside runs it again: the steps after it are not run without it", async () => {
+  const { server, ana } = table();
+  server.journals.get("paper").record["a.b"] = 1;
+  const stopped = await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] });
+  assert.deepEqual([stopped.status, stopped.step], ["failed", "record"]);
+  const again = await ana.ops.reconcileMissions(choice(server, "step"));
+  assert.deepEqual([again.status, again.step], ["failed", "record"]);
+  assert.equal(server.settings.mission.missionId, "cold");
+  assert.deepEqual(server.flags, {});
+});
+
+test("with the switch turned off, a mirror already on its timer writes nothing", async () => {
+  const { server, ana } = table();
+  await ana.ops.missionOp("addObjective", { title: "Tail the courier" });
+  ana.world.enabled = () => false;
+  await server.advance(MIRROR_DELAY_MS);
+  assert.equal(server.journals.get("cold").record.mirrorOf, 3);
+});
+
+test("a journal deleted after it took the record, before the setting is emptied, leaves the record in the setting", async () => {
+  const { server, ana } = table();
+  const record = { name: "Cold Lantern", state: "filed", objectives: [], caliber: 2 };
+  server.settings.mission.pending = {
+    op: "file",
+    journalId: "cold",
+    by: "ana",
+    at: server.time,
+    step: 0,
+    then: [
+      { journal: { id: "cold", record } },
+      { journal: { id: "paper", record: { order: 2 } } },
+      { emptySetting: true }
+    ]
+  };
+  const write = server.write;
+  server.write = (kind, detail) => {
+    if (kind === "journals" && detail.ids[0] === "paper") server.journals.delete("cold");
+    return write(kind, detail);
+  };
+  await ana.ops.reconcileMissions();
+  assert.equal(server.settings.mission.pending, null);
+  assert.deepEqual([server.settings.mission.name, server.settings.mission.missionId], ["Cold Lantern", "cold"]);
+  assert.equal(server.notices.filter(notice => notice.kind === "missingJournal").length, 1);
+});
+
+test("a request that waited on an earlier operation another console then took over is sent again, not dropped", async () => {
+  const { server, ana } = table({ users: ["ana", "ben"] });
+  server.settings.mission.pending = {
+    op: "reorder",
+    journalId: "cold",
+    by: "ana",
+    at: server.time,
+    step: 0,
+    then: [{ setting: "campaign", patch: { reordered: true } }]
+  };
+  const write = server.write;
+  server.write = (kind, detail) => {
+    if (kind === "setting" && detail.key === "campaign")
+      server.settings.mission.pending = { ...server.settings.mission.pending, by: "ben", run: "bens" };
+    return write(kind, detail);
+  };
+  const result = await ana.ops.missionOp("addObjective", { title: "Tail the courier" });
+  assert.equal(result.status, "moved");
+  assert.deepEqual(server.settings.mission.objectives, []);
+});
+
 test("a change that is written is done, also when the mirror asked for at once fails; the mirror follows", async () => {
   const { server, ana } = table();
   const write = server.write;
