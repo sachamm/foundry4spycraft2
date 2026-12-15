@@ -72,6 +72,10 @@ function notify(kind, data) {
       { permanent: true }
     );
   else if (kind === "abandoned") ui.notifications?.warn(data.message);
+  else if (kind === "missingJournal")
+    ui.notifications?.warn(
+      loc`A mission journal was deleted while a change to it was being made. That change was left out.`
+    );
   else if (kind === "appliedHere") {
     if (data.leadId)
       Promise.resolve(

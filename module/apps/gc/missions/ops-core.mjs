@@ -51,10 +51,11 @@
  * pending (Apply here while a transition is unfinished) | failed (a step failed twice) | lost (the lead no longer
  * knows the operation: check before sending it again) | takenOver (begun here, finished by another lead after a
  * stale lease; never sent again) | off.
+ * A `{ journal }` write whose journal was deleted meanwhile is passed over with a `missingJournal` notice.
  * A done result may carry `repaired: true` with `result: null`: a write failed outside a step and the operation was
  * finished by the repair, so what `apply` returned as `result` is not passed on. A `noAnswer` carries `uncertain`:
- * false when the lead said it never received the request (and will drop it should it arrive), true when the lead
- * said nothing at all. A `failed` with `step: null` is an operation begun by a build with steps this one lacks.
+ * false when a lead that has not reloaded since said it never received the request (and will drop it should it
+ * arrive), true otherwise. A `failed` with `step: null` is an operation begun by a build whose steps for it differ from this one's.
  *
  * `rev` rises with every write that changes the record; a write of `pending` alone leaves it, so a mirror made at
  * the end of a transition is not behind the moment `pending` clears.
@@ -205,6 +206,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   let settingTail = Promise.resolve();
   let myRun = null;
   const waiting = new Map();
+  /** The run of the transition the operation now in `run` began itself, if it has begun one. */
+  let begunRun = null;
+  /** This console's engine, told apart from the one before a reload. */
+  const boot = world.randomID();
+  const boots = new Map();
   const accepted = new Set();
   const unwanted = new Set();
   const finished = new Map();
@@ -367,8 +373,16 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   }
 
   function toolsFor(def) {
+    // A step's own writes are fenced like the engine's: checked last thing before each one.
+    const mine = () => owned(readSetting());
+    const guarded = Object.assign(Object.create(world), {
+      writeField: entry => world.writeField({ ...entry, guard: mine }),
+      updateJournals: updates => mine() && world.updateJournals(updates),
+      createJournal: entry => mine() && world.createJournal(entry),
+      setSetting: (key, value) => mine() && world.setSetting(key, value)
+    });
     const tools = {
-      world,
+      world: guarded,
       read: () => snapshot({ journalId: readSetting().pending?.journalId }),
       writeRecord: writeInPlayRecord,
       patchPending,
@@ -411,8 +425,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           owned(readSetting());
           if (entry?.setting) await patchSetting(entry.setting, entry.patch, entry.remove ?? []);
           else if (entry?.field) await world.writeField({ ...entry.field, guard: () => owned(readSetting()) });
-          else if (entry?.journal) await world.updateJournals([entry.journal]);
-          else if (entry?.create) {
+          else if (entry?.journal) {
+            // A journal deleted meanwhile cannot be written and never will be: said aloud, and the rest goes on.
+            if (world.journal(entry.journal.id)) await world.updateJournals([entry.journal]);
+            else world.notify("missingJournal", { op: readSetting().pending?.op, journalId: entry.journal.id });
+          } else if (entry?.create) {
             if (!world.journal(entry.create.id)) await world.createJournal(entry.create);
           } else if (entry?.emptySetting) {
             await locked(async () => {
@@ -452,9 +469,15 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     const def = ops.get(first.op);
     const steps = stepsOf(def);
     const tools = toolsFor(def);
-    // Begun by a build that knows steps this one does not: finishing here would drop them, so it is kept for a
-    // console that knows the operation.
-    if (!def && (first.steps ?? 1) > steps.length) {
+    // Begun by a build whose steps for this operation are not this one's: finishing here could drop or repeat
+    // some, so it is kept for a console that knows the operation as it was begun.
+    if (
+      Array.isArray(first.steps) &&
+      !same(
+        first.steps,
+        steps.map(step => step.id)
+      )
+    ) {
       const message = loc`This console does not know the mission step another console began. Reload it, then try again.`;
       world.notify("failed", { op: first.op, journalId: first.journalId, step: null, message });
       return refusal("failed", message, { step: null });
@@ -491,7 +514,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
               await step.skip?.(tools.read(), tools);
               skipFailed = null;
             }
-            if (!passOver && !(await step.done?.(tools.read()))) await step.run(tools.read(), tools);
+            if (!passOver) {
+              const done = await step.done?.(tools.read());
+              // The check may have taken a while: the step is run only if the operation is still this console's.
+              owned(readSetting());
+              if (!done) await step.run(tools.read(), tools);
+            }
           }
         } catch (error) {
           if (error?.abandoned) return refusal("refused", messageOf(error));
@@ -691,10 +719,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         run: (myRun = world.randomID()),
         at: world.serverTime(),
         step: 0,
-        steps: stepsOf(def).length,
+        steps: stepsOf(def).map(step => step.id),
         failed: null,
         then: [...others, ...(changes.pending?.then ?? [])]
       };
+      begunRun = pending.run;
       await lockedWrite({ ...setting, record, rev, pending });
     } else {
       if (recordChanged) await lockedWrite({ ...setting, record, rev, pending: null });
@@ -758,13 +787,15 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   function runQueued(name, args, opts) {
     return enqueue(async () => {
       running = { name, step: null, journalId: args?.journalId ?? null };
+      begunRun = null;
       try {
         return await run(name, args, opts);
       } catch (error) {
-        // A write that threw mid-transition leaves `pending` with this execution's run on it: finish it now, and
-        // answer with how that went, so the caller is not told "failed" about a change that was then made.
+        // A write that threw mid-transition leaves `pending` with this operation's run on it: finish it now, and
+        // answer with how that went, so the caller is not told "failed" about a change that was then made. An
+        // older operation's `pending` is not this one's to answer for: this one never ran, and says so.
         const pending = readSetting().pending;
-        if (!pending || pending.by !== world.userId || pending.run !== myRun) throw error;
+        if (!pending || !begunRun || pending.run !== begunRun || pending.run !== myRun) throw error;
         let settled;
         try {
           settled = await settlePending();
@@ -782,10 +813,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   async function send(leadId, name, args, opts, resent = false) {
     const id = world.randomID();
     const result = new Promise(resolve => waiting.set(id, { resolve, leadId }));
+    const bootBefore = boots.get(leadId);
     let ack = null;
     try {
       ack = await world.query(leadId, OP_QUERY, { id, name, args, digest: opts.digest }, { timeout: ACK_TIMEOUT_MS });
     } catch {}
+    if (ack?.boot) boots.set(leadId, ack.boot);
     const settleLocal = value => {
       waiting.delete(id);
       return value;
@@ -801,10 +834,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       } catch {}
       if (!waiting.has(id)) return again(await result);
       if (asked?.status === "result") return again(settleLocal(asked.result));
+      if (asked?.boot) boots.set(leadId, asked.boot);
+      // "Never seen" is certain only from a console known not to have reloaded since: a reload forgets what it ran.
+      const certain = asked?.status === "unknown" && Boolean(bootBefore) && asked.boot === bootBefore;
       if (asked?.status !== "queued")
-        return settleLocal(
-          refusal("noAnswer", loc`The lead GC did not answer.`, { leadId, uncertain: asked?.status !== "unknown" })
-        );
+        return settleLocal(refusal("noAnswer", loc`The lead GC did not answer.`, { leadId, uncertain: !certain }));
       ack = asked;
     }
     if (ack.status === "moved") {
@@ -815,7 +849,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     }
     if (ack.status !== "queued" && ack.status !== "busy")
       return settleLocal(refusal(ack.status, ack.message ?? "", { leadId }));
-    opts.onStatus?.(ack);
+    const { boot: _boot, ...shown } = ack;
+    opts.onStatus?.(shown);
     // The lead sends the result; should that message be lost, asking for it every few seconds finds it.
     let answer;
     let silent = 0;
@@ -877,8 +912,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   }
 
   /** CONFIG.queries["spycraft2.missionOp"] on every GC client: acknowledge at once, send the result later. */
-  function handleQuery(request = {}, { user } = {}) {
+  function handleQuery(request, context) {
     if (!world.enabled()) return { status: "off" };
+    return { ...answerQuery(request, context), boot };
+  }
+  function answerQuery(request = {}, { user } = {}) {
     if (!world.isGM() || !user?.id || !world.userIsGM(user.id))
       return { status: "refused", message: loc`Only the GC can do this.` };
     const { id, name, args, digest } = request;
