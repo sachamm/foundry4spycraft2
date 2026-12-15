@@ -74,9 +74,12 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
         defaultRecord: () => ({ name: "", state: "planned", objectives: [] }),
         check: record =>
           record?.objectives === undefined || Array.isArray(record.objectives) ? record : { ...record, damaged: true },
-        async writeField({ uuid, path, value, expect }) {
+        async writeField({ uuid, path, value, expect, guard }) {
           const key = `${uuid}:${path}`;
           if (expect !== undefined && server.flags[key] !== expect) return false;
+          // A document lookup takes a moment in Foundry: `beforeField` stands for what happens meanwhile.
+          await server.beforeField?.(userId);
+          guard?.();
           server.write("flag", { key, by: userId });
           server.flags[key] = value;
           return true;

@@ -146,13 +146,16 @@ const world = {
       console.warn(loc`Field Agent's Handbook | A mission record was repaired as it was written`, checked.problems);
     return checked.record;
   },
-  async writeField({ uuid, path, value, expect }) {
+  async writeField({ uuid, path, value, expect, guard }) {
     const document = await fromUuid(uuid);
     if (!document) return false;
     const now = foundry.utils.getProperty(document, path);
     if (expect !== undefined && !same(now ?? null, expect ?? null)) return false;
     if (same(now, value)) return true;
-    await document.update({ [path]: value });
+    guard?.();
+    // An object replaces the old one whole: a merge would keep keys the new value no longer has.
+    const whole = value !== null && typeof value === "object" && !Array.isArray(value);
+    await document.update(whole ? Object.fromEntries([replacementEntry(path, value)]) : { [path]: value });
     return true;
   },
   query: (userId, name, payload, options) => game.users.get(userId).query(name, payload, options),

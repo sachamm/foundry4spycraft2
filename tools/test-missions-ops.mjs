@@ -1165,3 +1165,87 @@ test("a moved answer that arrives before the acknowledgement still sends the ope
   assert.deepEqual(server.settings.mission.objectives, ["Tail the courier"]);
   assert.equal(ana.ops.status(), null);
 });
+
+test("Start with the outgoing mission's journal gone gives it a journal again before its record leaves", async () => {
+  const { server, ana } = table();
+  server.journals.delete("cold");
+  const result = await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] });
+  assert.equal(result.status, "done");
+  assert.equal(server.settings.mission.missionId, "paper");
+  const kept = server.journals.get("cold");
+  assert.deepEqual([kept.name, kept.record.name, kept.record.mirrorOf], ["Cold Lantern", "Cold Lantern", 3]);
+});
+
+test("a field write checks whose operation it is last thing, after the document was looked up", async () => {
+  const { server, ana } = table();
+  // While Ana's console looks the actor up, another lead takes the operation over.
+  server.beforeField = () => {
+    server.beforeField = null;
+    server.settings.mission.pending = { ...server.settings.mission.pending, by: "ben", run: "bens" };
+  };
+  server.flags["Actor.rook:downtimeFrom"] = "start-day";
+  const result = await ana.ops.missionOp("end", { endDate: "day-9" }, { digest: digestOf(["Caliber 2"]) });
+  assert.equal(result.status, "takenOver");
+  assert.equal(server.flags["Actor.rook:downtimeFrom"], "start-day");
+});
+
+test("an unfinished operation with steps this console does not know is kept, not called finished", async () => {
+  const { server, ana } = table();
+  server.settings.mission.pending = {
+    op: "fromANewerBuild",
+    journalId: "cold",
+    by: "zed",
+    at: 1,
+    step: 1,
+    steps: 3,
+    then: []
+  };
+  const report = await ana.ops.reconcileMissions();
+  assert.equal(report.status, "failed");
+  assert.equal(server.settings.mission.pending.op, "fromANewerBuild");
+  assert.equal(server.notices.filter(notice => notice.kind === "failed").length, 1);
+});
+
+test("an acknowledgement lost on the way back does not make the operation look unsent", async () => {
+  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  const query = ben.world.query;
+  let lose = true;
+  ben.world.query = async (to, name, payload, options) => {
+    const answer = await query(to, name, payload, options);
+    if (name === OP_QUERY && !payload.poll && lose) {
+      lose = false;
+      throw new RangeError("timeout");
+    }
+    return answer;
+  };
+  const result = await ben.ops.missionOp("addObjective", { title: "Tail the courier" });
+  assert.equal(result.status, "done");
+  assert.deepEqual(server.settings.mission.objectives, ["Tail the courier"]);
+
+  // A request that never arrived: noAnswer for certain, and the lead drops it should it turn up late.
+  let sentId = null;
+  server.lostQueries = (name, payload) => name === OP_QUERY && !payload.poll && Boolean((sentId = payload.id));
+  const unsent = await ben.ops.missionOp("addObjective", { title: "Photograph the ledger" });
+  assert.deepEqual([unsent.status, unsent.uncertain], ["noAnswer", false]);
+  server.lostQueries = null;
+  const late = ana.ops.handleQuery(
+    { id: sentId, name: "addObjective", args: { title: "Photograph the ledger" } },
+    { user: { id: "ben" } }
+  );
+  assert.equal(late.status, "unknown");
+  await settle();
+  assert.deepEqual(server.settings.mission.objectives, ["Tail the courier"]);
+});
+
+test("a write that fails outside a step is repaired at once, and the caller hears how that went", async () => {
+  const whole = table();
+  await whole.ana.ops.missionOp("reorder", { other: "paper" });
+  const total = whole.server.writes.length;
+  for (let at = 2; at <= total; at += 1) {
+    const { server, ana } = table();
+    server.failAt = at;
+    const result = await ana.ops.missionOp("reorder", { other: "paper" });
+    assert.deepEqual([result.ok, result.status], [true, "done"], `after a failure at write ${at}`);
+    assert.deepEqual(outcome(server), outcome(whole.server), `after a failure at write ${at}`);
+  }
+});

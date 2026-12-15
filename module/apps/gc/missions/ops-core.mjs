@@ -51,6 +51,10 @@
  * pending (Apply here while a transition is unfinished) | failed (a step failed twice) | lost (the lead no longer
  * knows the operation: check before sending it again) | takenOver (begun here, finished by another lead after a
  * stale lease; never sent again) | off.
+ * A done result may carry `repaired: true` with `result: null`: a write failed outside a step and the operation was
+ * finished by the repair, so what `apply` returned as `result` is not passed on. A `noAnswer` carries `uncertain`:
+ * false when the lead said it never received the request (and will drop it should it arrive), true when the lead
+ * said nothing at all. A `failed` with `step: null` is an operation begun by a build with steps this one lacks.
  *
  * `rev` rises with every write that changes the record; a write of `pending` alone leaves it, so a mirror made at
  * the end of a transition is not behind the moment `pending` clears.
@@ -186,7 +190,9 @@ const isRefusal = error => error instanceof Refusal || error?.name === "Refusal"
  *   updateJournals([{ id, record?, name?, folderId? }])     `record` replaces the flag whole, without a redraw
  *   createJournal({ id, name, record })                     a mission journal under that id, keeping its record
  *   defaultRecord(), check(record)                          model defaults; the record to write (marked damaged if bad)
- *   writeField({ uuid, path, value, expect })                a document field, compare-and-set when `expect` is given
+ *   writeField({ uuid, path, value, expect, guard? })        a document field, compare-and-set when `expect` is given;
+ *                                                            `guard()` is called last thing before the write and
+ *                                                            throws when the operation is no longer this console's
  *   query(userId, name, payload, { timeout })               User#query
  *   setTimer(fn, ms), clearTimer(handle), sleep(ms), randomID()
  *   notify(kind, data)                                      "failed" | "abandoned" | "appliedHere" | "reconciled"
@@ -196,11 +202,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   let running = null;
   let leaseTimer = null;
   let mirrorTimer = null;
-  let ownRepairQueued = false;
   let settingTail = Promise.resolve();
   let myRun = null;
   const waiting = new Map();
   const accepted = new Set();
+  const unwanted = new Set();
   const finished = new Map();
   const reconcileListeners = new Set();
 
@@ -376,7 +382,17 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         const { mirrorOf: _mirrorOf, ...own } = record ?? {};
         const next = checked(own);
         // The setting holds the only up-to-date copy of the mission it is about to give up: mirror it first.
-        if (owned(readSetting()) && readSetting().missionId !== journalId) await mirrorNow();
+        const before = readSetting();
+        if (owned(before) && before.missionId && before.missionId !== journalId) {
+          // Its journal is gone: the setting is then the last copy, so it gets a journal again before it leaves.
+          if (!world.journal(before.missionId))
+            await world.createJournal({
+              id: before.missionId,
+              name: before.record.name || loc`Mission`,
+              record: { ...before.record, mirrorOf: before.rev }
+            });
+          else await mirrorNow();
+        }
         await locked(async () => {
           const setting = readSetting();
           const pending = owned(setting);
@@ -394,7 +410,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           // Checked before every write: a console that woke after another lead finished must not write old values.
           owned(readSetting());
           if (entry?.setting) await patchSetting(entry.setting, entry.patch, entry.remove ?? []);
-          else if (entry?.field) await world.writeField(entry.field);
+          else if (entry?.field) await world.writeField({ ...entry.field, guard: () => owned(readSetting()) });
           else if (entry?.journal) await world.updateJournals([entry.journal]);
           else if (entry?.create) {
             if (!world.journal(entry.create.id)) await world.createJournal(entry.create);
@@ -436,6 +452,13 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     const def = ops.get(first.op);
     const steps = stepsOf(def);
     const tools = toolsFor(def);
+    // Begun by a build that knows steps this one does not: finishing here would drop them, so it is kept for a
+    // console that knows the operation.
+    if (!def && (first.steps ?? 1) > steps.length) {
+      const message = loc`This console does not know the mission step another console began. Reload it, then try again.`;
+      world.notify("failed", { op: first.op, journalId: first.journalId, step: null, message });
+      return refusal("failed", message, { step: null });
+    }
     if (running) running.journalId = first.journalId;
     let skipFailed = skip === "step" && first.failed ? first.failed.step : null;
     const stopLease = keepLease();
@@ -668,6 +691,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         run: (myRun = world.randomID()),
         at: world.serverTime(),
         step: 0,
+        steps: stepsOf(def).length,
         failed: null,
         then: [...others, ...(changes.pending?.then ?? [])]
       };
@@ -737,15 +761,18 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       try {
         return await run(name, args, opts);
       } catch (error) {
-        // A write that threw mid-transition leaves `pending` with this client's name on it: repair it at once, once.
-        if (readSetting().pending?.by === world.userId && !ownRepairQueued) {
-          ownRepairQueued = true;
-          enqueue(() => settlePending()).then(
-            () => (ownRepairQueued = false),
-            () => (ownRepairQueued = false)
-          );
+        // A write that threw mid-transition leaves `pending` with this execution's run on it: finish it now, and
+        // answer with how that went, so the caller is not told "failed" about a change that was then made.
+        const pending = readSetting().pending;
+        if (!pending || pending.by !== world.userId || pending.run !== myRun) throw error;
+        let settled;
+        try {
+          settled = await settlePending();
+        } catch {
+          throw error;
         }
-        throw error;
+        if (!settled.ok) return settled;
+        return { ok: true, status: "done", result: null, repaired: true, rev: readSetting().rev };
       } finally {
         running = null;
       }
@@ -765,7 +792,21 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     };
     // Settled already (the result came first, or the lead left): that answer stands, whatever became of the ack.
     if (!waiting.has(id)) return again(await result);
-    if (!ack?.status) return settleLocal(refusal("noAnswer", loc`The lead GC did not answer.`, { leadId }));
+    if (!ack?.status) {
+      // No acknowledgement is not "not received": ask once. A lead that never saw the request drops it should it
+      // still arrive; one that has it is waited for as usual.
+      let asked = null;
+      try {
+        asked = await world.query(leadId, OP_QUERY, { id, poll: true }, { timeout: ACK_TIMEOUT_MS });
+      } catch {}
+      if (!waiting.has(id)) return again(await result);
+      if (asked?.status === "result") return again(settleLocal(asked.result));
+      if (asked?.status !== "queued")
+        return settleLocal(
+          refusal("noAnswer", loc`The lead GC did not answer.`, { leadId, uncertain: asked?.status !== "unknown" })
+        );
+      ack = asked;
+    }
     if (ack.status === "moved") {
       waiting.delete(id);
       const lead = world.leadId();
@@ -843,8 +884,15 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     const { id, name, args, digest } = request;
     if (request.poll === true) {
       if (finished.has(id)) return { status: "result", result: finished.get(id) };
-      return { status: accepted.has(id) ? "queued" : "unknown" };
+      if (accepted.has(id)) return { status: "queued" };
+      // Never seen here: should the request still be on its way, it is no longer wanted.
+      if (typeof id === "string") {
+        unwanted.add(id);
+        if (unwanted.size > KEPT_RESULTS) unwanted.delete(unwanted.values().next().value);
+      }
+      return { status: "unknown" };
     }
+    if (unwanted.has(id)) return { status: "unknown" };
     if (!isLead()) return { status: "moved", leadId: world.leadId() };
     if (typeof id !== "string" || !ops.has(name))
       return { status: "refused", message: loc`Unknown mission operation.` };
