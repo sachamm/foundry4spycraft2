@@ -35,7 +35,8 @@ import {
   createMissionOps,
   digestOf,
   registerMissionEffect,
-  registerMissionOp
+  registerMissionOp,
+  same
 } from "./ops-core.mjs";
 
 export { digestOf, registerMissionEffect, registerMissionOp, OP_QUERY, OP_RESULT_QUERY };
@@ -43,9 +44,9 @@ export { digestOf, registerMissionEffect, registerMissionOp, OP_QUERY, OP_RESULT
 const SYSTEM = "spycraft2";
 const FLAG_PATH = `flags.${SYSTEM}.${MISSION_FLAG}`;
 const clone = value => (value === undefined ? undefined : foundry.utils.deepClone(value));
-const same = (a, b) => foundry.utils.objectsEqual?.(a, b) ?? JSON.stringify(a) === JSON.stringify(b);
-const journalView = journal => ({
+const journalView = (journal, deleted = false) => ({
   id: journal.id,
+  deleted,
   name: journal.name,
   folderId: journal.folder?.id ?? null,
   record: clone(journal.flags?.[SYSTEM]?.[MISSION_FLAG]) ?? null
@@ -112,7 +113,10 @@ const world = {
     const journal = game.journal?.get(id);
     return journal && isWorldMissionJournal(journal) ? journalView(journal) : null;
   },
-  journals: () => missionJournals({ deleted: true }).map(journalView),
+  journals() {
+    const kept = new Set(missionJournals());
+    return missionJournals({ deleted: true }).map(journal => journalView(journal, !kept.has(journal)));
+  },
   /** `record` replaces the flag whole (a merge would keep rows the setting no longer has), without a redraw. */
   async updateJournals(updates) {
     for (const { id, record, name, folderId } of updates) {

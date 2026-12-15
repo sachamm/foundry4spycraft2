@@ -115,3 +115,33 @@ test("a record written with a bad shape is stored repaired and marked damaged", 
   }
   assert.deepEqual([settings.mission.damaged, settings.mission.team], [true, []]);
 });
+
+test("a field write compares lists and objects by content, whatever the order of keys", async () => {
+  const { registerMissionOp } = await import("../module/apps/gc/missions/ops.mjs");
+  const written = [];
+  const actor = {
+    system: { tags: ["a", "b"], pool: { max: 3, value: 1 } },
+    async update(change) {
+      written.push(clone(change));
+      for (const [path, value] of Object.entries(change)) actor.system[path.split(".")[1]] = clone(value);
+    }
+  };
+  globalThis.fromUuid = async uuid => (uuid === "Actor.rook" ? actor : null);
+  const field = (path, value, expect) => ({ field: { uuid: "Actor.rook", path, value, expect } });
+  registerMissionOp("testFields", {
+    writes: ["mission"],
+    apply: (current, { then }) => ({ pending: { then } })
+  });
+  const run = then => missionOp("testFields", { then });
+  // The same values again: nothing is written.
+  assert.equal((await run([field("system.tags", ["a", "b"]), field("system.pool", { value: 1, max: 3 })])).ok, true);
+  assert.deepEqual(written, []);
+  // The expected value matches by content, so the new one is written; a stale expectation leaves the field alone.
+  await run([
+    field("system.tags", ["c"], ["a", "b"]),
+    field("system.pool", { max: 4, value: 4 }, { value: 9, max: 3 })
+  ]);
+  assert.deepEqual(written, [{ "system.tags": ["c"] }]);
+  assert.deepEqual(actor.system.pool, { max: 3, value: 1 });
+  assert.equal(settings.mission.pending, null);
+});

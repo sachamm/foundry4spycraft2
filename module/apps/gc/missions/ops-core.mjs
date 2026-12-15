@@ -15,7 +15,7 @@
  *   });
  *
  * `current` is a plain snapshot the lead took just before: { journalId, inPlay, record, name, inPlayRecord,
- * setting: { missionId, rev, pending }, sceneState, campaign, seasons, journals: [{ id, name, folderId, record }],
+ * setting: { missionId, rev, pending }, sceneState, campaign, seasons, journals: [{ id, name, folderId, record, deleted }],
  * serverTime, userId }. `record` is the target's: the setting's when `args.journalId` is absent or names the mission
  * in play, else that journal's.
  *
@@ -138,7 +138,8 @@ export function digestOf(lines) {
   }
   return `${text.length.toString(36)}-${a.toString(36)}-${b.toString(36)}`;
 }
-const same = (a, b) => stable(a) === stable(b);
+/** Structural equality, whatever the order of keys. */
+export const same = (a, b) => stable(a) === stable(b);
 
 /**
  * Paths of object keys that contain a dot. A document update expands such keys into nested objects, so a journal's
@@ -181,7 +182,7 @@ const isRefusal = error => error instanceof Refusal || error?.name === "Refusal"
  * The write path over one client's view of the world. `world` supplies (ops.mjs has the real one):
  *   userId, enabled(), isGM(), leadId(), userActive(id), userIsGM(id), serverTime(), migrating()
  *   getSetting(key), setSetting(key, value)                 plain values; "mission" includes the envelope
- *   journal(id), journals()                                 { id, name, folderId, record } or null
+ *   journal(id), journals()                                 { id, name, folderId, record, deleted } or null
  *   updateJournals([{ id, record?, name?, folderId? }])     `record` replaces the flag whole, without a redraw
  *   createJournal({ id, name, record })                     a mission journal under that id, keeping its record
  *   defaultRecord(), check(record)                          model defaults; the record to write (marked damaged if bad)
@@ -311,14 +312,17 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     locked(async () => {
       clearLeaseTimer();
       const setting = readSetting();
-      if (setting.pending && owned(setting)) await writeSetting({ ...setting, pending: null });
+      // Also when `pending` is already gone: another lead finished it, and this execution must hear so.
+      owned(setting);
+      await writeSetting({ ...setting, pending: null });
     });
   const writeInPlayRecord = patch =>
     locked(async () => {
       const setting = readSetting();
+      // Only a step writes here, so there is always a pending operation, and it must still be this execution's.
+      const pending = { ...owned(setting), at: world.serverTime() };
       const record = checked(patched(setting.record, patch));
       if (same(record, setting.record)) return setting.rev;
-      const pending = setting.pending ? { ...owned(setting), at: world.serverTime() } : null;
       await writeSetting({ ...setting, record, rev: setting.rev + 1, pending });
       return setting.rev + 1;
     });
@@ -351,7 +355,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       read: () => snapshot({ journalId: readSetting().pending?.journalId }),
       writeRecord: writeInPlayRecord,
       patchPending,
-      mirror: mirrorNow,
+      mirror() {
+        owned(readSetting());
+        return mirrorNow();
+      },
       /** Start only: the journal's record becomes the setting's, in the write that also sets `pending.then`. */
       async adopt(journalId, record, pendingPatch = {}) {
         if (!def?.adopts) throw new TypeError("Only Start writes a journal's record into the setting.");
@@ -396,7 +403,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       },
       /** Give the transition up before it changed anything that needs finishing: clears `pending` and says why. */
       async abandon(message) {
-        const pending = readSetting().pending;
+        const pending = owned(readSetting());
         await clearPending();
         world.notify("abandoned", { op: pending?.op, journalId: pending?.journalId, message });
         throw Object.assign(new RangeError(message), { abandoned: true });
@@ -486,7 +493,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       const pending = readSetting().pending;
       if (!pending) return { ok: true, status: "done" };
       const mine = pending.by === world.userId;
-      const held = !mine && world.userActive(pending.by) && !leaseStale(pending, world.serverTime());
+      // A step that failed its retry has stopped: nothing runs there, so the GC's choice need not wait on its lease.
+      const stopped = pending.failed?.tries >= 2;
+      const held = !mine && !stopped && world.userActive(pending.by) && !leaseStale(pending, world.serverTime());
+      // A console that lost the lead while it waited leaves the repair to the new lead.
+      if (!mine && !isLead()) return refusal("moved", loc`The lead GC changed. Try again.`, { leadId: world.leadId() });
       if (!held) {
         clearLeaseTimer();
         // Take the lease before the first repair write, so a second lead waking at the same moment waits.
@@ -569,7 +580,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorNow();
     report.stray = world
       .journals()
-      .filter(journal => journal.id !== setting.missionId && ["active", "ended"].includes(stateOf(journal.record)))
+      .filter(
+        journal =>
+          !journal.deleted && journal.id !== setting.missionId && ["active", "ended"].includes(stateOf(journal.record))
+      )
       .map(journal => journal.id);
     for (const listener of reconcileListeners) await listener(report);
     world.notify("reconciled", report);
@@ -634,6 +648,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (recordChanged) rev += 1;
     if (transition) {
       const pending = {
+        // The engine's own keys come last: an operation cannot replace the ones the fencing rests on.
+        ...changes.pending,
         op: name,
         journalId: current.journalId,
         by: world.userId,
@@ -641,7 +657,6 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         at: world.serverTime(),
         step: 0,
         failed: null,
-        ...changes.pending,
         then: [...others, ...(changes.pending?.then ?? [])]
       };
       await writeSetting({ ...setting, record, rev, pending });
@@ -736,6 +751,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       waiting.delete(id);
       return value;
     };
+    // Settled already (the result came first, or the lead left): that answer stands, whatever became of the ack.
+    if (!waiting.has(id)) return result;
     if (!ack?.status) return settleLocal(refusal("noAnswer", loc`The lead GC did not answer.`, { leadId }));
     if (ack.status === "moved") {
       waiting.delete(id);
@@ -839,7 +856,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   /** CONFIG.queries["spycraft2.missionOpResult"]: the lead's answer to an operation this client sent. */
   function handleResult({ id, result } = {}, { user } = {}) {
     const entry = waiting.get(id);
-    if (!entry || !user?.id || !world.userIsGM(user.id)) return false;
+    if (!entry || !user?.id || user.id !== entry.leadId || !world.userIsGM(user.id)) return false;
     waiting.delete(id);
     entry.resolve(result ?? refusal("failed", ""));
     return true;
