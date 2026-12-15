@@ -144,9 +144,37 @@ export function missionStanding(mission) {
   };
 }
 
+/**
+ * Where story-scene counts come from (GC Console plan 4.3). The rules layer imports no app code, so the missions
+ * code registers its pure `(mission, { planned }) => mission` here; with nothing registered the record is used as is.
+ */
+let countsSource = null;
+export const setMissionCountsSource = source => (countsSource = typeof source === "function" ? source : null);
+
+/**
+ * p.435: XP of the dramatic-scene complication from how the scripted ones turned out, `{ scripted, ran, bypassed }`.
+ * One scripted is free; none scripted, or none that ran or was bypassed, costs; a bypassed one counts half.
+ */
+export function dramaticOutcomeXP(outcome) {
+  const { noneXP, extraXP } = M.dramaticScenes,
+    ran = count(outcome?.ran),
+    bypassed = count(outcome?.bypassed);
+  if (!(outcome?.scripted > 0) || ran + bypassed === 0) return noneXP;
+  return ran >= 1 ? extraXP * (ran - 1) + halfUp(extraXP) * bypassed : halfUp(extraXP) * Math.max(0, bypassed - 1);
+}
+
 const halfUp = xp =>
   xp >= 0 ? Math.ceil(xp * M.ignoredComplicationFraction) : -Math.ceil(-xp * M.ignoredComplicationFraction);
 const complication = (label, xp, entry) => ({ label, xp: entry?.ignored ? halfUp(xp) : xp, ignored: !!entry?.ignored });
+/** A placed complication counted by story scene (p.435): full for each it was counted in, half for each bypassed. */
+const countedComplication = (name, xp, { full = 0, half = 0 }) => ({
+  label:
+    full + half === 0
+      ? loc`${name} (not counted)`
+      : `${name}${full > 1 || (full && half) ? ` × ${full}` : ""}${half ? (full ? " + " : " × ") + loc`${half} bypassed (half)` : ""}`,
+  xp: xp * full + halfUp(xp) * half,
+  ignored: false
+});
 
 /**
  * Base mission XP before each character's own adjustments (p.440).
@@ -157,6 +185,8 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   const rows = [],
     warnings = [];
   const add = (group, label, xp, extra = {}) => rows.push({ group, label, xp, ...extra });
+  // GC Console plan 4.3: story-scene counts come from the plan and the played record. Dark until the switch-over.
+  if (countsSource) mission = countsSource(mission, { planned });
 
   for (const objective of mission.objectives ?? []) {
     if (!whole(objective.grade, 1, 5)) {
@@ -182,8 +212,17 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
       (critical - M.criticalObjectives.free) * M.criticalObjectives.extraXP
     );
 
-  const dramatic = count(mission.dramaticScenes);
-  if (dramatic === 0) add("Complications", "No scripted dramatic scene", M.dramaticScenes.noneXP);
+  const dramatic = count(mission.dramaticScenes),
+    outcome = planned ? null : mission.dramaticOutcome;
+  if (outcome) {
+    // Each scripted dramatic story scene ran, was bypassed (half) or did not come up (p.435).
+    const xp = dramaticOutcomeXP(outcome);
+    const none = !(outcome.scripted > 0) || !(outcome.ran + outcome.bypassed);
+    if (none)
+      add("Complications", outcome.scripted > 0 ? "No scripted dramatic scene ran" : "No scripted dramatic scene", xp);
+    else if (xp)
+      add("Complications", loc`Scripted dramatic scenes: ${outcome.ran} ran, ${outcome.bypassed} bypassed (half)`, xp);
+  } else if (dramatic === 0) add("Complications", "No scripted dramatic scene", M.dramaticScenes.noneXP);
   else if (dramatic > M.dramaticScenes.free)
     add(
       "Complications",
@@ -204,7 +243,12 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
         continue;
       }
       const times = Math.max(1, count(entry.count ?? 1));
-      rows.push({ group, ...complication(`${found.name}${times > 1 ? ` × ${times}` : ""}`, found.xp * times, entry) });
+      if (entry.counted) rows.push({ group, ...countedComplication(found.name, found.xp, entry.counted) });
+      else
+        rows.push({
+          group,
+          ...complication(`${found.name}${times > 1 ? ` × ${times}` : ""}`, found.xp * times, entry)
+        });
     }
   };
   catalog(
@@ -225,7 +269,9 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
     if (!Number.isFinite(other.xp)) continue;
     rows.push({
       group: "Complications",
-      ...complication(other.name || "Other complication", Math.trunc(other.xp), other)
+      ...(other.counted
+        ? countedComplication(other.name || "Other complication", Math.trunc(other.xp), other.counted)
+        : complication(other.name || "Other complication", Math.trunc(other.xp), other))
     });
   }
 
