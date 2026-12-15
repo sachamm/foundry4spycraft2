@@ -1437,6 +1437,26 @@ test("a step another console began and left is looked at again when its lease ru
   assert.equal(server.settings.campaign.reordered, true);
 });
 
+test("a step another console stopped on, to wait for the GC's choice, is not tried again by the lead's timer", async () => {
+  const { server, ana } = table({ users: ["ana", "ben"] });
+  const pending = {
+    op: "reorder",
+    journalId: "cold",
+    by: "ben",
+    run: "bens",
+    at: server.time,
+    step: 0,
+    then: [{ setting: "campaign", patch: { reordered: true } }]
+  };
+  server.settings.mission.pending = pending;
+  ana.ops.settingChanged();
+  server.settings.mission.pending = { ...pending, failed: { step: "then", message: "no", tries: 2 } };
+  ana.ops.settingChanged();
+  await server.advance(LEASE_MS + 200);
+  assert.equal(server.settings.mission.pending.run, "bens");
+  assert.equal(server.settings.campaign.reordered, undefined);
+});
+
 test("a step's batch of journal writes stops at the journal after a takeover", async () => {
   const { server, ana } = table();
   server.betweenJournals = () => {

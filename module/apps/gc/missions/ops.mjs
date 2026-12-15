@@ -129,7 +129,8 @@ const world = {
   },
   journal(id) {
     const journal = game.journal?.get(id);
-    return journal && isWorldMissionJournal(journal) ? journalView(journal) : null;
+    if (!journal || !isWorldMissionJournal(journal)) return null;
+    return journalView(journal, !missionJournals().includes(journal));
   },
   journals() {
     const kept = new Set(missionJournals());
@@ -220,7 +221,8 @@ registerMissionOp("mirror", { writes: ["journal"], apply: () => ({ mirror: "now"
 
 /** Queries, hooks and the start-up repair. Called once in `init`; everything returns at once while the switch is off. */
 export function registerMissionOps() {
-  // Foundry hands a query handler the sender as `{ user }` (see core's own "dialog" entry in CONFIG.queries).
+  // Foundry hands a query handler the sender as `{ user }`: core's own "dialog" entry in CONFIG.queries, and this
+  // system's shipped handlers in gc-relay.mjs, gm-locks.mjs and transactions.mjs, read it the same way.
   CONFIG.queries[OP_QUERY] = (request, context) => engine.handleQuery(request, context);
   CONFIG.queries[OP_RESULT_QUERY] = (request, context) => engine.handleResult(request, context);
   const quietly = promise => Promise.resolve(promise).catch(error => notify("error", { error }));

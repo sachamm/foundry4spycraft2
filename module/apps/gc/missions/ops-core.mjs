@@ -290,9 +290,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     // the journal unlike the setting: such a record is not mirrored, and the GC's console says why.
     if (dotted(setting)) return false;
     const record = { ...setting.record, mirrorOf: setting.rev };
-    if (same(journal.record, record)) return false;
-    await world.updateJournals([{ id: journal.id, record }]);
-    return true;
+    const behind = !same(journal.record, record);
+    if (behind) await world.updateJournals([{ id: journal.id, record }]);
+    mirrorFailures = 0;
+    return behind;
   }
   /** Mirror 2 s from now (the lead only); writes in between share the one mirror. */
   /**
@@ -787,6 +788,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         }
       }
       if (change.name !== undefined) updates.set(id, { ...updates.get(id), id, name: change.name });
+      if (change.folderId !== undefined && !world.journal(id)) throw new Refusal(loc`That mission's journal is gone.`);
       if (change.folderId !== undefined) updates.set(id, { ...updates.get(id), id, folderId: change.folderId });
     };
     touch(current.journalId, { record: changes.record, name: changes.name });
@@ -949,7 +951,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (ack.status !== "queued" && ack.status !== "busy")
       return settleLocal(refusal(ack.status, ack.message ?? "", { leadId }));
     const { boot: _boot, ...shown } = ack;
-    opts.onStatus?.(shown);
+    try {
+      opts.onStatus?.(shown);
+    } catch (error) {
+      world.notify("error", { error });
+    }
     // The lead sends the result; should that message be lost, asking for it every few seconds finds it.
     let answer;
     let silent = 0;
@@ -1016,7 +1022,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   /** CONFIG.queries["spycraft2.missionOp"] on every GC client: acknowledge at once, send the result later. */
   function handleQuery(request, context) {
     if (!world.enabled()) return { status: "off" };
-    return { ...answerQuery(request, context), boot };
+    return { ...answerQuery(request ?? {}, context ?? {}), boot };
   }
   function answerQuery(request = {}, { user } = {}) {
     if (!world.isGM() || !user?.id || !world.userIsGM(user.id))
@@ -1066,7 +1072,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     return ack;
   }
   /** CONFIG.queries["spycraft2.missionOpResult"]: the lead's answer to an operation this client sent. */
-  function handleResult({ id, result } = {}, { user } = {}) {
+  function handleResult(request, context) {
+    const { id, result } = request ?? {};
+    const user = context?.user;
     const entry = waiting.get(id);
     if (!entry || !user?.id || user.id !== entry.leadId || !world.userIsGM(user.id)) return false;
     waiting.delete(id);
@@ -1091,11 +1099,13 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   function settingChanged() {
     if (!world.enabled() || !isLead()) return;
     const setting = readSetting();
-    // Finished or given up elsewhere: nothing is left for the timer to look at.
-    if (!setting.pending) clearLeaseTimer();
+    // Finished elsewhere, or stopped there on a failed step to wait for the GC's choice: nothing is left for the
+    // timer to look at, and a retry nobody asked for would change the failure the GC is choosing about.
+    const waits = setting.pending && !(setting.pending.failed?.tries >= 2);
+    if (!waits) clearLeaseTimer();
     // Another console's unfinished step (a GC who chose Apply here, then froze): looked at again when its lease
     // would have run out, without waiting for the next operation or connection.
-    if (setting.pending && setting.pending.by !== world.userId && leaseTimer === null)
+    if (waits && setting.pending.by !== world.userId && leaseTimer === null)
       leaseTimer = world.setTimer(() => {
         leaseTimer = null;
         reconcileMissions().catch(error => world.notify("error", { error }));
