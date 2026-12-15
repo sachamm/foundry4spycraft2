@@ -537,3 +537,63 @@ test("a registration that fails leaves the owner's earlier actions in place", ()
   assert.equal(consoleAction("alpha")(), "a2");
   resetConsoleRegistry();
 });
+
+test("a step that is not undone: a plain or held Enter never confirms, Ctrl+Enter and ⌘+Enter press the confirming button", async () => {
+  const { wireConsoleDialog, confirmKeyLabel } = await import("../module/apps/gc/missions/console/dialog.mjs");
+  assert.equal(confirmKeyLabel("MacIntel"), "⌘+Enter");
+  assert.equal(confirmKeyLabel("Win32"), "Ctrl+Enter");
+  // The least of a dialog the rule touches: a footer with a default Cancel before the confirming button.
+  const pressed = [],
+    listeners = {},
+    line = { textContent: "" },
+    button = name => ({ click: () => pressed.push(name) }),
+    found = {
+      '.form-footer button[data-action="ok"]': button("ok"),
+      ".form-footer button.default": button("cancel"),
+      ".gc-dialog-status": line
+    },
+    element = {
+      dataset: {},
+      classList: { add() {} },
+      ownerDocument: { defaultView: { requestAnimationFrame: fill => fill() } },
+      addEventListener: (type, listener) => void (listeners[type] = listener),
+      querySelector: selector => found[selector] ?? null
+    };
+  wireConsoleDialog(element, { hint: "Press Ctrl+Enter to start." });
+  const press = (change = {}) => {
+    const event = {
+      key: "Enter",
+      target: { closest: () => null, tagName: "INPUT" },
+      stopped: false,
+      preventDefault() {
+        this.stopped = true;
+      },
+      stopPropagation() {},
+      ...change
+    };
+    listeners.keydown(event);
+    return event.stopped;
+  };
+  assert.equal(press(), true);
+  assert.equal(line.textContent, "Press Ctrl+Enter to start.");
+  assert.deepEqual(pressed, []);
+  // An Enter held since before the dialog opened is swallowed and says nothing.
+  line.textContent = "";
+  assert.equal(press({ repeat: true }), true);
+  assert.equal(line.textContent, "");
+  // A button, and a textarea's new line, keep their own Enter.
+  assert.equal(press({ target: { closest: () => ({}), tagName: "BUTTON" } }), false);
+  assert.equal(press({ target: { closest: () => null, tagName: "TEXTAREA" } }), false);
+  assert.deepEqual(pressed, []);
+  press({ ctrlKey: true });
+  press({ metaKey: true });
+  assert.deepEqual(pressed, ["ok", "ok"]);
+  // A submit that names no button (Enter in a field, by the browser) is held back; a pressed button's is not.
+  const submit = submitter => {
+    const event = { submitter, held: false, preventDefault: () => (event.held = true), stopImmediatePropagation() {} };
+    listeners.submit(event);
+    return event.held;
+  };
+  assert.equal(submit(null), true);
+  assert.equal(submit({}), false);
+});

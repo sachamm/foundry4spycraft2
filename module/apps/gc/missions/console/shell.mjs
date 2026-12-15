@@ -35,7 +35,7 @@ const VIEW_SETTING = "gcConsoleView";
 /** What Find looks through in the view on screen: its folding sections and any block a view marks. */
 const FIND_BLOCKS = "details.gc-section, [data-find-block]";
 const FOCUSABLE = "summary, button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]";
-const FIND_CONTROLS = "button, [data-search-terms]";
+const FIND_CONTROLS = "button, a[href], input, select, textarea, [data-search-terms]";
 
 const renderTemplate = (path, data) =>
   (foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate)(path, data);
@@ -288,6 +288,11 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     this.focusAfter(focus);
     await this.render();
     return this;
+  }
+
+  /** An action is running, in this window or the other: a state choice waits for it (keys.mjs). */
+  get busy() {
+    return MissionsConsole.#busy;
   }
 
   /** A registered action runs once at a time; a refusal becomes a notice; the console redraws when it settles. */

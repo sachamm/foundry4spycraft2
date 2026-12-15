@@ -167,6 +167,13 @@ function gridKey(event, app, current) {
   const field = event.target.closest("input, select, textarea"),
     text = field?.matches("textarea, input:not([type]), input:is([type=text], [type=search], [type=number])"),
     steps = field?.matches("select, textarea, input[type=number]");
+  // Esc leaves the field for the control beside it, where the arrows move by cell and by row again.
+  if ((text || steps) && event.key === "Escape") {
+    const beside = controls[cell + 1] ?? controls[cell - 1];
+    if (!beside) return false;
+    moveStop(grid, beside);
+    return true;
+  }
   if (text && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return false;
   if (steps && ["ArrowUp", "ArrowDown"].includes(event.key)) return false;
   if (event.key === "ArrowDown") return go(Math.min(at + 1, rows.length - 1), cell);
@@ -199,7 +206,8 @@ function gridKey(event, app, current) {
 /** Select an option of a state choice: shown and announced at once, written after a pause. */
 function choose(group, option, app) {
   // An option that is switched off is neither chosen nor saved.
-  if (!option || !usable(option)) return;
+  // Nor is a choice taken while an action runs: its save would write the mission under that action.
+  if (!option || !usable(option) || app.busy) return;
   if (option.getAttribute("aria-checked") === "true") return option.focus();
   for (const other of group.querySelectorAll('[role="radio"]')) {
     other.setAttribute("aria-checked", String(other === option));
