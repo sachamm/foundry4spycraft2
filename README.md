@@ -287,7 +287,7 @@ ui.notifications.warn(loc`${actor.name}: not enough action dice remain.`);
 The pattern (`{0}: not enough action dice remain.`) is the entry in `lang/text-template.json` under
 `SPYCRAFT.Text`; a translation may move the numbered values. English needs no entry, because the text is already in
 the source, so that file is not loaded by any client and is left out of releases. After adding or changing a `locKey` text, run
-`npm run strings`; a test fails if `lang/en.json` is out of date. `lang/text-template.json` is refreshed the same way before a release or for a translator, not in every pull request (when each one rewrote it, open pull requests conflicted on every merge); `npm run release:check` says when it is behind. Templates use
+`npm run strings`; a test fails if `lang/en.json` is out of date. `lang/text-template.json` is refreshed the same way before a release or for a translator, not in every pull request (when each one rewrote it, open pull requests conflicted on every merge); `npm run release:check`, run locally, says when it is behind. Templates use
 `{{localize "SPYCRAFT.Template.…"}}`. A new language is `lang/en.json` merged with `lang/text-template.json`,
 translated and listed in `system.json`. Text that Foundry localises by itself and that is fixed in `init`, such as a
 setting's name, hint and choices, uses `locKey` instead of `loc`; those few entries are kept in `lang/en.json`. Feats are recognised by a stored rule name, so a feat item may be renamed or translated.
