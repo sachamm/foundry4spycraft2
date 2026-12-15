@@ -36,6 +36,7 @@ import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
 import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
+import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
@@ -288,6 +289,7 @@ Hooks.once("init", () => {
   registerMissionOps();
   registerStorySceneOps();
   registerPlayView();
+  registerOwnershipHooks();
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
