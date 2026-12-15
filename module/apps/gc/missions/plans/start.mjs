@@ -1,0 +1,483 @@
+/**
+ * Start mission as a complete preview (GC Console plan v17, 4.2 "Start effects", 4.8 "The date rule at Start", 6.5).
+ * Pure: plain objects in, plain objects out; the Start dialog draws what `startPlan` returns and the Start operation
+ * carries it out, so the two cannot disagree. Tested by tools/test-missions-start.mjs.
+ *
+ * `startPlan(record, world)` takes the Planned mission's record and what the world holds now:
+ *
+ *   world = {
+ *     journalId, name,                          the mission's journal (its name is the mission's)
+ *     seasons, campaign,                        the two settings as stored
+ *     clock,                                    the game clock's date ({ year, month, day, hour }) or null
+ *     missions: [{ id, name, state, order }],   every mission, for "not the next planned mission"
+ *     inPlay: { id, name } | null,              the mission in the setting while it is Active or Ended
+ *     agents: [{ id, name, level, targeted, liquidationMissions, downtimeFrom, injuries }],
+ *                                               the team, and every other agent with an open injury
+ *                                               (injuries: [{ id, name, dice: { formula, fixed } | null, care }])
+ *     session: { running },                     a session has begun and its dice are out
+ *     gcDice: { current, value, caliber, caliberShortfall },
+ *     maps: { [sceneId]: name }, viewedMap,     maps that exist; the name of the map the players see now
+ *     timers,                                   how many timers are running
+ *     owed: [{ id, name, agents: [{ id, name }] }],   filed missions still to settle, most recently played first
+ *     readiness,                                the `world` argument of `missionReadiness`
+ *     choices: { season, setClock, behind, map, dramatic, fromClock: { [agentId]: true } }
+ *   }
+ *
+ * `choices` are the dialog's ticks; a key left out takes the row's default. The plan it returns:
+ *
+ *   { status: "ready" | "hold" | "refused", message, ... }
+ *
+ *  - "refused": the record is not Planned; `message` says so.
+ *  - "hold": another mission is in play; `message`, `inPlay`.
+ *  - "ready": `identity` (the first lines), `threat`, `owed`, `seasonRow`, `clockRow`, `prices`, `mapRow`,
+ *    `dramaticRow`, `readiness`, `will` (the "Start will" lines, each `{ id, text, tick? }`), `next` (the first
+ *    Planned mission when it is another one), and what the operation writes: `record` (the patch that does not depend
+ *    on the moment of the start), `campaign`, `clockTo`, `sceneState`, `mapId`, `liquidation`, `healing`,
+ *    `sessionDice`, `gcDice`. `lines` holds every line shown, for the digest.
+ *
+ * `startChecks(plan)` gives the Check lines (warnings first, then notes); they inform and never refuse.
+ * `startDigestLines(record, world)` are the lines of the plan with every tick at its default: the digest the dialog
+ * sends and the lead GC compares, so a tick the GC changed never reads as a change in the world.
+ * `startRecord(plan, record, stamp)` is the whole record patch once the start's own moment is known.
+ */
+import { countNoun, loc } from "../../../../i18n.mjs";
+import { threatBonusActionDice, threatLevel } from "../../../../rules/gc/mission.mjs";
+import { storyScenesOf } from "../counts.mjs";
+import {
+  calendarDate,
+  dateLabel,
+  durationLabel,
+  missionYear,
+  startClockRow,
+  startDate,
+  startDateChanges,
+  startsAsFlashback,
+  storedDate
+} from "../dates.mjs";
+import { missionReadiness } from "../readiness.mjs";
+import { missionState, stateFields } from "../record.mjs";
+import { normalSeason, seasonFixedYear, seasonInForce, seasonSwitchPreview, setSeason } from "../seasons.mjs";
+import { sizeGCDice } from "./start-dice.mjs";
+import { healingPlan } from "./start-healing.mjs";
+
+const ROMAN = ["I", "II", "III", "IV", "V"];
+/** A Caliber as it prints: a Roman numeral (style guide 4.4). */
+export const caliberLabel = caliber => ROMAN[caliber - 1] ?? String(caliber ?? "");
+const SHOWN = 3;
+
+const listed = names =>
+  names.length < 2 ? (names[0] ?? "") : loc`${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+const titled = (name, code) => (code ? loc`${name} (${code})` : name);
+const missions = count => `${count} ${countNoun(count, loc`mission`, loc`missions`)}`;
+const fullMonths = count => `${count} ${countNoun(count, loc`full month`, loc`full months`)}`;
+const tidyAverage = value => String(Math.round(value * 10) / 10);
+
+/** The story scene Start puts in play: the first in plan order, with its short name. */
+function firstStoryScene(record) {
+  const scene = storyScenesOf(record).find(entry => !entry.extra) ?? null;
+  if (!scene) return null;
+  const title = scene.kind === "intel" ? loc`Intel Phase` : scene.title || loc`Untitled`;
+  return { id: scene.id, kind: scene.kind, title, mapId: scene.maps?.[0] ?? null };
+}
+
+function identityLines({ record, name, season, clock, row, threat, team }) {
+  const caliber = loc`Caliber ${caliberLabel(record.caliber)}`,
+    title = titled(name, record.code),
+    own = storedDate(record.date),
+    now = calendarDate(clock);
+  let first;
+  if (row.kind === "flashback")
+    first =
+      now.precision === "none"
+        ? loc`${title}: ${row.year}, a flashback; the clock stays unset, ${caliber}`
+        : loc`${title}: ${row.year}, a flashback; the clock stays at ${dateLabel(now)}, ${caliber}`;
+  else if (own) first = loc`${title}: ${dateLabel(own)}, ${caliber}`;
+  else if (row.kind === "noDate") first = loc`${title}: no date, ${caliber}`;
+  else if (row.kind === "fromClock")
+    first = loc`${title}: undated, takes the clock's date, ${dateLabel(now, { precision: "month" })}, ${caliber}`;
+  else first = loc`${title}: undated, takes ${season?.name ?? ""}'s year, ${seasonFixedYear(season)}, ${caliber}`;
+  const seasonLine = season
+    ? loc`Season ${season.name}. Threat Level ${threat.value}, fixed now.`
+    : loc`Threat Level ${threat.value}, fixed now.`;
+  const teamLine = team.length
+    ? loc`Team: ${team.map(agent => agent.name).join(", ")}`
+    : loc`Team: none ticked: Threat Level 1, GC dice for 0 agents`;
+  return { first, season: seasonLine, team: teamLine, aria: `${first}; ${seasonLine} ${teamLine}` };
+}
+
+function seasonRowOf(record, seasons, campaign, choice) {
+  const to = record.seasonId && seasons?.[record.seasonId] ? record.seasonId : null;
+  if (!to || campaign?.seasonId === to) return null;
+  const from = seasonInForce(seasons, campaign),
+    target = { id: to, ...normalSeason(seasons[to]) },
+    preview = seasonSwitchPreview(from, target),
+    earlier = Boolean(from) && target.sort < from.sort,
+    fixed = seasonFixedYear(target);
+  const parts = [
+    ...(fixed !== null ? [loc`Historical ${fixed}`] : []),
+    ...(preview.added.length ? [loc`adds ${preview.added.map(row => row.name).join(", ")}`] : []),
+    ...(preview.removed.length ? [loc`removes ${preview.removed.map(row => row.name).join(", ")}`] : []),
+    ...(earlier ? [loc`goes back to an earlier season`] : [])
+  ];
+  return {
+    toId: to,
+    fromName: from?.name ?? null,
+    toName: target.name,
+    earlier,
+    ticked: choice ?? !earlier,
+    text: parts.length
+      ? loc`Season: switch to ${target.name} (${parts.join("; ")})`
+      : loc`Season: switch to ${target.name}`
+  };
+}
+
+function clockRowOf(row, choices, timers) {
+  if (row.kind === "same") return null;
+  const running =
+    timers > 0 ? ` ${timers} ${countNoun(timers, loc`timer still running`, loc`timers still running`)}.` : "";
+  if (row.kind === "set" || row.kind === "forward")
+    return { ...row, text: `${row.text}.${running}`, ticked: choices.setClock !== false };
+  if (row.kind === "behind") {
+    const chosen = choices.behind === "back" ? "back" : "redate";
+    return { ...row, chosen, options: row.options.map(option => ({ ...option, chosen: option.value === chosen })) };
+  }
+  return { ...row };
+}
+
+function pricesLine(record, season, date) {
+  const dated = { ...record, date: date ?? record.date },
+    year = missionYear(dated, season);
+  if (year === null) return null;
+  const reason = Number.isSafeInteger(record.ownYear)
+    ? loc`its own year`
+    : seasonFixedYear(season) !== null
+      ? loc`the season's year`
+      : loc`the mission's date`;
+  return { year, text: loc`Prices and gear: ${year}, ${reason} (p.407)` };
+}
+
+function liquidationOf(team) {
+  return team.flatMap(agent => {
+    const before = Math.max(0, Math.trunc(Number(agent.liquidationMissions) || 0));
+    if (agent.targeted) return [{ id: agent.id, name: agent.name, before, missions: before + 1, target: 5 + before }];
+    return before > 0 ? [{ id: agent.id, name: agent.name, before, missions: 0, target: null }] : [];
+  });
+}
+
+function healingLines(entry, clock) {
+  const lines = [],
+    since = entry.anchor ? dateLabel(entry.anchor, { weekday: false }) : "";
+  if (entry.anchorState === "ahead" || entry.anchorState === "fromClock")
+    lines.push({
+      id: `anchor:${entry.id}`,
+      text: loc`${entry.name}: downtime counted to ${since}, after the clock (${dateLabel(clock, { precision: "month" })}).`,
+      tick: {
+        key: entry.id,
+        label: loc`Count from the clock instead`,
+        ticked: entry.anchorState === "fromClock"
+      }
+    });
+  else if (entry.anchorState === "none" && (entry.injuries.length || !entry.onTeam))
+    lines.push({ id: `anchor:${entry.id}`, text: loc`${entry.name}: downtime not counted, no earlier mission end.` });
+  for (const injury of entry.injuries) {
+    const what = entry.onTeam
+        ? loc`${entry.name}'s ${injury.name}`
+        : loc`${entry.name}'s ${injury.name} (off the team)`,
+      counted = [
+        ...(entry.onTeam ? [loc`1 for the mission`] : []),
+        ...(entry.months ? [loc`${fullMonths(entry.months)} of downtime since ${since}`] : [])
+      ].join(", ");
+    const text =
+      injury.total === null
+        ? loc`roll the healing time of ${what} (${injury.formula} missions), then count ${missions(injury.steps)} toward it (${counted}, p.332);`
+        : injury.healed
+          ? loc`heal ${what}: ${missions(injury.leftBefore)} left → healed (${counted}, p.332);`
+          : loc`heal ${what}: ${missions(injury.leftBefore)} left → ${injury.leftAfter} (${counted}, p.332);`;
+    lines.push({ id: `injury:${entry.id}:${injury.id}`, text });
+  }
+  return lines;
+}
+
+/** See the header. */
+export function startPlan(record, world = {}) {
+  const name = world.name ?? record?.name ?? "",
+    choices = world.choices ?? {};
+  if (!record || missionState(record) !== "planned")
+    return { status: "refused", message: loc`${name} is not a planned mission, so it cannot be started.` };
+  if (world.inPlay && world.inPlay.id !== world.journalId)
+    return {
+      status: "hold",
+      inPlay: world.inPlay,
+      message: loc`${world.inPlay.name} is still in play. Wrap it up first, then Start ${name}.`
+    };
+
+  const seasons = world.seasons ?? {},
+    campaign = world.campaign ?? {},
+    clock = storedDate(world.clock),
+    season = record.seasonId && seasons[record.seasonId] ? { id: record.seasonId, ...seasons[record.seasonId] } : null,
+    agents = world.agents ?? [],
+    team = (record.team ?? []).map(id => agents.find(agent => agent.id === id)).filter(Boolean),
+    levels = team.map(agent => agent.level).filter(level => Number.isSafeInteger(level) && level > 0),
+    threat = threatLevel(record, levels);
+
+  // The clock and the date (4.8).
+  const rawRow = startClockRow({ ...record, name }, season, clock),
+    clockRow = clockRowOf(rawRow, choices, Number(world.timers) || 0),
+    dates = startDateChanges(record, season, clock, { setClock: choices.setClock, behind: choices.behind }),
+    flashback = startsAsFlashback(record, season),
+    date = dates.record.date ?? storedDate(record.date) ?? (flashback ? null : startDate(record, season, clock)),
+    clockAfter = dates.clockTo ?? clock;
+
+  // The season in force.
+  const seasonRow = seasonRowOf(record, seasons, campaign, choices.season),
+    campaignPatch = seasonRow?.ticked
+      ? (setSeason({ seasons, campaign }, { id: seasonRow.toId }).campaign ?? null)
+      : null;
+
+  // The first story scene and its map.
+  const first = firstStoryScene(record),
+    mapName = first?.mapId ? (world.maps?.[first.mapId] ?? null) : null;
+  let mapRow = null;
+  if (first && mapName)
+    mapRow = {
+      kind: "activate",
+      mapId: first.mapId,
+      ticked: choices.map !== false,
+      text: loc`Activate the first map: ${mapName} (${first.title})`
+    };
+  else if (first)
+    mapRow = {
+      kind: "none",
+      mapId: null,
+      ticked: false,
+      text: world.viewedMap
+        ? loc`${first.title} has no map; players keep seeing ${world.viewedMap}.`
+        : loc`${first.title} has no map.`
+    };
+  const dramaticRow =
+    first?.kind === "dramatic"
+      ? { ticked: choices.dramatic !== false, text: loc`Run it dramatic, as planned (p.435)` }
+      : null;
+
+  // Readiness and owed settlements.
+  const ready = missionReadiness(record, season, world.readiness ?? {}),
+    notes = ready.notes ?? [],
+    readiness = {
+      count: notes.length,
+      title: notes.length ? loc`Readiness: ${notes.length} ${countNoun(notes.length, loc`note`, loc`notes`)}` : "",
+      lines: notes.slice(0, SHOWN).map(note => note.text),
+      more: notes.length > SHOWN ? loc`+${notes.length - SHOWN} more` : ""
+    };
+  const owedAll = (world.owed ?? []).filter(entry => entry?.agents?.length),
+    owed = {
+      missions: owedAll.slice(0, SHOWN).map(entry => ({
+        id: entry.id,
+        name: entry.name,
+        agents: entry.agents,
+        text:
+          entry.agents.length === 1
+            ? loc`${entry.name} (filed): ${entry.agents[0].name} has not settled; they can settle late with its figures.`
+            : loc`${entry.name} (filed): ${listed(entry.agents.map(agent => agent.name))} have not settled; they can settle late with its figures.`
+      })),
+      more: owedAll.length > SHOWN ? loc`+${owedAll.length - SHOWN} more in Campaign` : ""
+    };
+
+  // What Start does, in the order it does it (4.2).
+  const liquidation = liquidationOf(team),
+    healing = healingPlan(agents, {
+      team: team.map(agent => agent.id),
+      clock: clockAfter,
+      fromClock: choices.fromClock ?? {}
+    }),
+    bonus = world.session?.running ? threatBonusActionDice(threat.value, levels) : 0,
+    sessionDice = world.session?.running ? { bonus, levels } : null,
+    pool = world.gcDice?.current ? sizeGCDice(world.gcDice, record.caliber) : null,
+    gcDice = pool && pool.from !== null && pool.from !== pool.caliber ? { ...pool, before: world.gcDice.value } : null;
+  const will = [
+    {
+      id: "period",
+      text: loc`begin a new mission usage period (once-per-mission uses come back);`
+    },
+    ...liquidation.map(entry => ({
+      id: `liquidation:${entry.id}`,
+      text:
+        entry.target === null
+          ? loc`reset ${entry.name}'s liquidation count: no longer targeted (p.440);`
+          : loc`roll for ${entry.name}, targeted: 1d20, ${entry.target} or less (mission ${entry.missions} in a row, p.440);`
+    })),
+    ...healing.flatMap(entry => healingLines(entry, clockAfter)),
+    ...(bonus
+      ? [
+          {
+            id: "sessionDice",
+            text: loc`Threat Level ${threat.value}, team average ${tidyAverage(levels.reduce((sum, level) => sum + level, 0) / levels.length)}: ${bonus} more action ${countNoun(bonus, loc`die`, loc`dice`)} each (p.61);`
+          }
+        ]
+      : []),
+    ...(gcDice
+      ? [
+          {
+            id: "gcDice",
+            text:
+              loc`GC dice ${gcDice.before}, sized for Caliber ${caliberLabel(gcDice.from)}; ${name} is ${caliberLabel(gcDice.caliber)}: ${gcDice.before} → ${gcDice.value} (p.397).` +
+              (gcDice.caliberShortfall
+                ? ` ${loc`${gcDice.caliberShortfall} that could not be taken come off the next rise.`}`
+                : "")
+          }
+        ]
+      : [])
+  ];
+
+  const ordered = [...(world.missions ?? [])]
+      .filter(mission => mission.state === "planned")
+      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.id).localeCompare(String(b.id))),
+    next = ordered.length && ordered[0].id !== world.journalId ? { id: ordered[0].id, name: ordered[0].name } : null;
+
+  const identity = identityLines({ record, name, season, clock, row: rawRow, threat, team }),
+    prices = pricesLine(record, season, date);
+  const plan = {
+    status: "ready",
+    journalId: world.journalId ?? null,
+    name,
+    title: loc`Start mission: ${name}`,
+    confirm: loc`Start ${name}`,
+    identity,
+    threat: { ...threat, levels },
+    team: team.map(agent => ({ id: agent.id, name: agent.name })),
+    next,
+    owed,
+    seasonRow,
+    clockRow,
+    prices,
+    mapRow,
+    dramaticRow,
+    readiness,
+    will,
+    // What the operation writes.
+    record: {
+      ...stateFields("active"),
+      threatLevel: threat.value,
+      threatBase: threat.base,
+      teamLevels: levels,
+      threatAdjustApplied: threat.override ? 0 : threat.adjust,
+      ...(dates.record.date ? { date: dates.record.date } : {}),
+      ...(dates.record.plannedDate ? { plannedDate: dates.record.plannedDate } : {}),
+      playedAt: flashback ? (clock ?? null) : null
+    },
+    campaign: campaignPatch ? { seasonId: campaignPatch.seasonId, qualities: campaignPatch.qualities } : null,
+    clockTo: dates.clockTo,
+    clockAfter,
+    sceneState: { storySceneId: first?.id ?? null, dramatic: dramaticRow?.ticked === true },
+    firstStoryScene: first,
+    mapId: mapRow?.kind === "activate" && mapRow.ticked ? mapRow.mapId : null,
+    liquidation,
+    healing,
+    sessionDice,
+    gcDice: pool
+  };
+  const checks = startChecks(plan);
+  plan.lines = [
+    plan.title,
+    identity.first,
+    identity.season,
+    identity.team,
+    ...checks.map(check => check.text),
+    ...owed.missions.map(entry => entry.text),
+    owed.more,
+    seasonRow?.text,
+    clockRow?.text,
+    ...(clockRow?.options ?? []).map(option => option.text),
+    clockRow?.hint,
+    prices?.text,
+    mapRow?.text,
+    dramaticRow?.text,
+    readiness.title,
+    ...readiness.lines,
+    readiness.more,
+    ...will.flatMap(line => [line.text, line.tick?.label])
+  ].filter(Boolean);
+  return plan;
+}
+
+/**
+ * The Check lines of a plan, warnings first: `[{ id, weight: "warning" | "note", text, action? }]`. They follow the
+ * ticks the plan was made with, inform only and never refuse.
+ */
+export function startChecks(plan) {
+  if (plan?.status !== "ready") return [];
+  const checks = [],
+    clock = plan.clockRow;
+  if (plan.next)
+    checks.push({
+      id: "notNext",
+      weight: "warning",
+      text: loc`Check: not the next planned mission; ${plan.next.name} is next.`,
+      action: { startInstead: plan.next.id, label: loc`Start ${plan.next.name} instead` }
+    });
+  if (clock?.kind === "behind" && clock.chosen === "back")
+    checks.push({
+      id: "clockBack",
+      weight: "warning",
+      text: loc`Check: the clock goes back ${durationLabel(clock.difference)}.`
+    });
+  if (plan.seasonRow?.ticked)
+    checks.push({
+      id: "season",
+      weight: "note",
+      text: plan.seasonRow.fromName
+        ? loc`Note: the season changes, ${plan.seasonRow.fromName} → ${plan.seasonRow.toName}.`
+        : loc`Note: the season changes to ${plan.seasonRow.toName}.`
+    });
+  if (clock?.kind === "forward" && clock.ticked && clock.difference?.years >= 1)
+    checks.push({
+      id: "clockJump",
+      weight: "note",
+      text: loc`Note: the clock jumps ${durationLabel(clock.difference)}.`
+    });
+  return checks;
+}
+
+/** The lines of the preview with every tick at its default: what the digest is made from. */
+export function startDigestLines(record, world = {}) {
+  const plan = startPlan(record, { ...world, choices: {} });
+  return plan.status === "ready" ? plan.lines : [plan.status, plan.message];
+}
+
+/**
+ * The whole record patch of a start, once its moment is known: `stamp = { startedAt, periodKey, playedOrder,
+ * session }`. The first story scene is played from now (`played.order` 1; the Intel Phase is never counted), and a
+ * Marked for Death event an earlier start's roll left is dropped (this start's roll adds its own).
+ */
+export function startRecord(plan, record, { startedAt, periodKey, playedOrder, session = null } = {}) {
+  const first = plan.firstStoryScene,
+    scene = first ? record.storyScenes?.[first.id] : null;
+  return {
+    ...plan.record,
+    startedAt,
+    periodKey,
+    playedOrder,
+    settlementFigures: null,
+    triumphMessageId: null,
+    standingPaid: {},
+    reportPosted: false,
+    scriptedEvents: (record.scriptedEvents ?? []).filter(entry => entry?.source !== "liquidation"),
+    ...(scene
+      ? {
+          storyScenes: {
+            ...record.storyScenes,
+            [first.id]: {
+              ...scene,
+              played: {
+                session,
+                at: startedAt,
+                order: 1,
+                counted: scene.kind !== "intel",
+                ranDramatic: plan.sceneState.dramatic,
+                rows: {}
+              }
+            }
+          }
+        }
+      : {})
+  };
+}

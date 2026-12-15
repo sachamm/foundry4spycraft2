@@ -1,0 +1,348 @@
+/**
+ * The Start operation (GC Console plan v17, 4.2 "Transitions and crashes"): `startPlan` carried out on the lead GC,
+ * in an order a crash can be repaired from by rolling forward. No Foundry here: `startOperation(host)` returns the
+ * operation and its effects for the write path (`ops-core.mjs`), and `host` supplies what only a running world has.
+ * `start-host.mjs` is the real host; tools/test-missions-start-op.mjs drives this file with a stand-in.
+ *
+ *   host = {
+ *     world(current)           what `startPlan` reads beyond the write path's snapshot: { clock, agents, session,
+ *                              gcDice, maps, viewedMap, timers, owed, readiness }
+ *     period()                 the mission usage period running (a plain value, compared with ===)
+ *     startPeriod()            start a new mission usage period; throws a Refusal when it will not
+ *     periodKey(record)        the key rewards of this record are booked under, for the period running
+ *     sessionKey(), sceneKey() the session and scene usage periods running
+ *     now()                    the wall clock, for `startedAt` (read once, in `apply`)
+ *     randomID()
+ *     roll(formula)            evaluate a roll without a message: { total, json }
+ *     agent(id)                { liquidationMissions, downtimeFrom, care: { [injuryId]: care } }, or null when gone
+ *     writeAgent(id, change)   change = { liquidationMissions?, downtimeFrom?, care?: { [injuryId]: { healingTotal,
+ *                              missions } } }; care is merged over what the agent holds now, healed worked out
+ *                              from it; returns what it wrote ({ [path]: value }) or null when the agent is gone
+ *     post(key, kind, data, start)   one chat message per key and start, made only if not posted yet
+ *     adjustSessionDice()      the session's starting-dice adjustment, with its own Undo note (converges)
+ *     setGCDice(pool)          store { value, caliber, caliberShortfall } on the GC's pool
+ *     setClock(date)           move the game clock's date (never world time)
+ *     activateMap(sceneId)
+ *   }
+ *
+ * The steps, each safe to run again after a crash:
+ *
+ *   previous  the mission the setting held is mirrored to its journal before it is replaced
+ *   period    the new mission usage period (not repeatable: passed over once the period moved)
+ *   record    the journal's record becomes the setting's, Active, with the writes still to do in `pending.then`
+ *             and the rest of the plan in `pending.plan`
+ *   then      the season in force, the clock, the story scene in play, the first map
+ *   rolls     every roll is evaluated without a message and stored, with each agent's before-values, in one write
+ *   agents    per agent: the liquidation count, injury care and downtime anchor; a Marked for Death event into the
+ *             record; then the agent's stored rolls are posted
+ *   dice      the session's starting dice and the GC's pool
+ *   notes     the start card, the two Undo notes and the GC's note
+ */
+import { loc } from "../../../../i18n.mjs";
+import { Refusal } from "../../../../error-notices.mjs";
+import { digestOf } from "../ops-core.mjs";
+import { missionState } from "../record.mjs";
+import { sizeGCDice } from "./start-dice.mjs";
+import { startDigestLines, startPlan, startRecord } from "./start.mjs";
+
+const inPlayStates = ["active", "ended"];
+const count = value => Math.max(0, Math.trunc(Number(value) || 0));
+
+export function startOperation(host) {
+  /** Everything `startPlan` reads, from the write path's snapshot and the host. */
+  function worldOf(current, choices = {}) {
+    const held = current.setting.missionId,
+      heldState = held ? missionState(current.inPlayRecord) : "planned";
+    return {
+      ...host.world(current),
+      journalId: current.journalId,
+      name: current.name,
+      seasons: current.seasons,
+      campaign: current.campaign,
+      missions: current.journals.map(journal => ({
+        id: journal.id,
+        name: journal.name,
+        state: missionState(journal.id === held ? current.inPlayRecord : journal.record),
+        order: (journal.id === held ? current.inPlayRecord : journal.record)?.order ?? 0
+      })),
+      inPlay:
+        held && inPlayStates.includes(heldState)
+          ? { id: held, name: current.journals.find(journal => journal.id === held)?.name ?? "" }
+          : null,
+      choices
+    };
+  }
+  const pendingOf = state => state.setting.pending ?? {};
+  const effectsOf = tools => tools.read().setting.pending.effects;
+  /** One message per key and start (`start` names this start, so a repair finds what it already posted). */
+  const post = (state, key, kind, data) =>
+    host.post(key, kind, data, `${state.journalId}:${pendingOf(state).startedAt}`);
+
+  const steps = [
+    {
+      id: "previous",
+      idempotent: true,
+      done: state => !state.setting.missionId || state.setting.missionId === state.journalId,
+      run: (state, tools) => tools.mirror()
+    },
+    {
+      id: "period",
+      done: state => host.period() !== pendingOf(state).beforePeriod,
+      async run(state, tools) {
+        try {
+          await host.startPeriod();
+        } catch (error) {
+          if (!(error instanceof Refusal) && error?.name !== "Refusal") throw error;
+          await tools.abandon(loc`${state.name} did not start; nothing changed. ${error.message}`);
+        }
+      }
+    },
+    {
+      id: "record",
+      done: state => state.setting.missionId === state.journalId && missionState(state.record) === "active",
+      async run(state, tools) {
+        const pending = pendingOf(state),
+          record = state.record;
+        if (!record) await tools.abandon(loc`That mission's journal is gone, so it did not start.`);
+        const plan = startPlan(record, worldOf(state, pending.choices));
+        if (plan.status !== "ready") await tools.abandon(plan.message);
+        const orders = [state.inPlayRecord, ...state.journals.map(journal => journal.record)].map(entry =>
+          count(entry?.playedOrder)
+        );
+        const full = {
+          ...record,
+          ...startRecord(plan, record, {
+            startedAt: pending.startedAt,
+            periodKey: host.periodKey(record),
+            playedOrder: Math.max(0, ...orders) + 1,
+            session: host.sessionKey()
+          })
+        };
+        await tools.adopt(state.journalId, full, {
+          then: [
+            ...(plan.campaign ? [{ setting: "campaign", patch: plan.campaign }] : []),
+            ...(plan.clockTo ? [{ effect: "startClock", args: { to: plan.clockTo } }] : []),
+            { setting: "sceneState", patch: { ...plan.sceneState, scene: host.sceneKey() } },
+            ...(plan.mapId ? [{ effect: "startMap", args: { sceneId: plan.mapId } }] : [])
+          ],
+          plan: {
+            name: plan.name,
+            caliber: record.caliber,
+            threat: plan.threat,
+            team: plan.team,
+            clock: plan.clockTo ? { from: host.world(state).clock ?? null, to: plan.clockTo } : null,
+            liquidation: plan.liquidation,
+            healing: plan.healing,
+            sessionDice: plan.sessionDice
+          }
+        });
+      }
+    },
+    { id: "then", idempotent: true, run: (state, tools) => tools.doThen() },
+    {
+      id: "rolls",
+      done: state => Boolean(pendingOf(state).effects),
+      async run(state, tools) {
+        const plan = pendingOf(state).plan,
+          agents = {};
+        const entryFor = (id, name) =>
+          (agents[id] ??= { name, before: host.agent(id), liquidation: null, care: {}, anchor: null, event: null });
+        for (const row of plan.liquidation) {
+          const entry = entryFor(row.id, row.name);
+          entry.liquidation = { before: row.before, missions: row.missions, target: row.target, roll: null };
+          if (row.target === null) continue;
+          const roll = await host.roll("1d20");
+          entry.liquidation.roll = roll;
+          entry.liquidation.marked = roll.total <= row.target;
+          if (entry.liquidation.marked)
+            entry.event = {
+              key: host.randomID(),
+              id: "marked-for-death",
+              name: loc`Marked for Death: ${row.name}`,
+              actor: row.id,
+              source: "liquidation"
+            };
+        }
+        for (const row of plan.healing) {
+          const entry = entryFor(row.id, row.name);
+          if (row.anchorTo) entry.anchor = row.anchorTo;
+          for (const injury of row.injuries) {
+            // A healing time rolled since the preview was drawn stands: it is never rolled twice.
+            const held = entry.before?.care?.[injury.id]?.healingTotal,
+              known = injury.total ?? (Number.isSafeInteger(held) ? held : null),
+              roll = known === null ? await host.roll(injury.formula) : null;
+            entry.care[injury.id] = {
+              name: injury.name,
+              healingTotal: known ?? roll.total,
+              missions: count(entry.before?.care?.[injury.id]?.missions) + injury.steps,
+              steps: injury.steps,
+              roll
+            };
+          }
+        }
+        await tools.patchPending({ effects: { agents, done: [], posted: [], skipped: [], current: null, wrote: {} } });
+      }
+    },
+    {
+      id: "agents",
+      async run(state, tools) {
+        const plan = pendingOf(state).plan;
+        const setAside = async (id, name) => {
+          const now = effectsOf(tools);
+          await post(state, `gone:${id}`, "agentSkipped", { name, mission: plan.name });
+          await tools.patchPending({
+            effects: {
+              ...now,
+              done: [...new Set([...now.done, id])],
+              skipped: [...new Set([...now.skipped, id])],
+              current: null
+            }
+          });
+        };
+        for (const [id, entry] of Object.entries(effectsOf(tools).agents)) {
+          if (!effectsOf(tools).done.includes(id)) {
+            await tools.patchPending({ effects: { ...effectsOf(tools), current: id } });
+            const wrote = await host.writeAgent(id, {
+              ...(entry.liquidation ? { liquidationMissions: entry.liquidation.missions } : {}),
+              ...(entry.anchor ? { downtimeFrom: entry.anchor } : {}),
+              ...(Object.keys(entry.care).length
+                ? {
+                    care: Object.fromEntries(
+                      Object.entries(entry.care).map(([injuryId, care]) => [
+                        injuryId,
+                        { healingTotal: care.healingTotal, missions: care.missions }
+                      ])
+                    )
+                  }
+                : {})
+            });
+            if (wrote === null) {
+              await setAside(id, entry.name);
+              continue;
+            }
+            if (entry.event) {
+              const events = tools.read().record?.scriptedEvents ?? [];
+              await tools.writeRecord({
+                scriptedEvents: [
+                  ...events.filter(event => !(event?.source === "liquidation" && event.actor === id)),
+                  entry.event
+                ]
+              });
+            }
+            const now = effectsOf(tools);
+            await tools.patchPending({
+              effects: { ...now, done: [...now.done, id], wrote: { ...now.wrote, [id]: wrote }, current: null }
+            });
+          }
+          const now = effectsOf(tools);
+          if (now.posted.includes(id) || now.skipped.includes(id)) continue;
+          if (entry.liquidation?.roll)
+            await post(state, `liquidation:${id}`, "liquidation", { name: entry.name, ...entry.liquidation });
+          for (const [injuryId, care] of Object.entries(entry.care))
+            if (care.roll)
+              await post(state, `healingTime:${id}:${injuryId}`, "healingTime", {
+                actorId: id,
+                name: entry.name,
+                injury: care.name,
+                roll: care.roll
+              });
+          await tools.patchPending({ effects: { ...effectsOf(tools), posted: [...effectsOf(tools).posted, id] } });
+        }
+      },
+      /** Skip this agent: the one being written when the step failed is set aside, with a chat line. */
+      async skip(state, tools) {
+        const now = effectsOf(tools),
+          id = now?.current;
+        if (!id) return;
+        await post(state, `gone:${id}`, "agentSkipped", {
+          name: now.agents[id]?.name ?? "",
+          mission: pendingOf(state).plan.name
+        });
+        await tools.patchPending({
+          effects: { ...now, done: [...now.done, id], skipped: [...now.skipped, id], current: null }
+        });
+      }
+    },
+    {
+      id: "dice",
+      idempotent: true,
+      async run(state) {
+        const plan = pendingOf(state).plan;
+        if (plan.sessionDice) await host.adjustSessionDice();
+        const pool = host.world(state).gcDice;
+        if (!pool?.current) return;
+        const sized = sizeGCDice(pool, plan.caliber);
+        if (
+          sized.value !== pool.value ||
+          sized.caliber !== pool.caliber ||
+          sized.caliberShortfall !== count(pool.caliberShortfall)
+        )
+          await host.setGCDice({
+            value: sized.value,
+            caliber: sized.caliber,
+            caliberShortfall: sized.caliberShortfall
+          });
+      }
+    },
+    {
+      id: "notes",
+      idempotent: true,
+      async run(state) {
+        const pending = pendingOf(state),
+          plan = pending.plan,
+          effects = pending.effects ?? { agents: {}, skipped: [], wrote: {} };
+        const written = Object.entries(effects.agents)
+          .filter(([id]) => effects.wrote?.[id] && !effects.skipped.includes(id))
+          .map(([id, entry]) => ({ id, ...entry, wrote: effects.wrote[id] }));
+        await post(state, "card", "card", {
+          name: plan.name,
+          caliber: plan.caliber,
+          threat: plan.threat,
+          team: plan.team,
+          clock: plan.clock,
+          record: state.record
+        });
+        const liquidation = written.filter(entry => entry.liquidation),
+          healing = written.filter(entry => Object.keys(entry.care).length || entry.anchor);
+        if (liquidation.length) await post(state, "undoLiquidation", "undoLiquidation", { agents: liquidation });
+        if (healing.length) await post(state, "undoHealing", "undoHealing", { agents: healing });
+        await post(state, "gcNote", "gcNote", {
+          name: plan.name,
+          agents: Object.entries(effects.agents).map(([id, entry]) => ({
+            id,
+            ...entry,
+            skipped: effects.skipped.includes(id)
+          })),
+          undoLiquidation: liquidation.length > 0,
+          undoHealing: healing.length > 0
+        });
+      }
+    }
+  ];
+
+  const def = {
+    writes: ["mission", "journal", "sceneState", "campaign"],
+    adopts: true,
+    steps,
+    digest: current => digestOf(startDigestLines(current.record, worldOf(current))),
+    changed: () => loc`Something the Start preview shows changed while it was open. Look again, then start.`,
+    apply(current, args = {}) {
+      if (!current.record || !current.journalId) throw new Refusal(loc`That mission's journal is gone.`);
+      const plan = startPlan(current.record, worldOf(current, args.choices ?? {}));
+      if (plan.status !== "ready") throw new Refusal(plan.message);
+      // The mission the setting still holds keeps the period it was played in, so it can be settled late.
+      const held = current.setting.missionId,
+        stamp = held && held !== current.journalId && current.inPlayRecord?.periodKey == null;
+      return {
+        ...(stamp ? { journals: { [held]: { record: { periodKey: host.periodKey(current.inPlayRecord) } } } } : {}),
+        pending: { beforePeriod: host.period(), choices: args.choices ?? {}, startedAt: host.now() },
+        result: { journalId: current.journalId }
+      };
+    }
+  };
+  const effects = {
+    startClock: ({ to }) => host.setClock(to),
+    startMap: ({ sceneId }) => host.activateMap(sceneId)
+  };
+  return { def, effects, worldOf };
+}
