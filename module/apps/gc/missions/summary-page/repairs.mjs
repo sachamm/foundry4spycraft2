@@ -22,8 +22,10 @@ function gcOnly(ownership) {
  * @param {boolean} [journal.inCompendium]
  * @param {object|null} journal.record   its mission record, or null when it is no mission
  * @param {{_id: string, type: string, name?: string, sort?: number, ownership?: object}[]} journal.pages
- * @returns {{create: object[], update: object[], delete: string[]}} page data to create, updates by `_id`, ids to
- *   delete. All three empty when nothing is wrong, so running it twice changes nothing.
+ * @returns {{create: object[], update: object[], delete: string[]}} page data to create, updates by `_id` (to be
+ *   merged, as a document update does), ids to delete. Carry them out in the order delete, create, update: a page
+ *   of another type found under the summary's id is in both `delete` and `create`. All three are empty when
+ *   nothing is wrong, so running it twice changes nothing.
  */
 export function missionPageRepairs(journal) {
   const repairs = { create: [], update: [], delete: [] };
@@ -60,7 +62,11 @@ export function missionPageRepairs(journal) {
       title: { show: true, level: 1 }
     });
   } else if (!gcOnly(fixed.ownership)) {
-    repairs.update.push({ _id: MISSION_PAGE_ID, ownership: { default: OWNERSHIP.NONE } });
+    // A document update merges `ownership` key by key, so every key that is not NONE is named and set to NONE.
+    const ownership = { default: OWNERSHIP.NONE };
+    for (const [key, level] of Object.entries(fixed.ownership ?? {}))
+      if (key !== "default" && level !== OWNERSHIP.NONE) ownership[key] = OWNERSHIP.NONE;
+    repairs.update.push({ _id: MISSION_PAGE_ID, ownership });
   }
   return repairs;
 }

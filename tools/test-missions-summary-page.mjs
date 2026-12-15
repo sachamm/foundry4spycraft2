@@ -31,12 +31,17 @@ const summary = (extra = {}) => ({
 const text = (id, sort, extra = {}) => ({ _id: id, type: "text", name: id, sort, ownership: { default: 0 }, ...extra });
 const world = (record, pages) => ({ world: true, record, pages });
 
-/** Carry repairs out on plain pages, as the lead's hook does on the journal. */
+/**
+ * Carry repairs out on plain pages as Foundry does: deletes, creates, then updates, an update's `ownership` merged
+ * key by key into the page's (a key the update does not name is kept).
+ */
 function apply(journal, repairs) {
-  const pages = journal.pages
-    .filter(page => !repairs.delete.includes(page._id))
-    .map(page => ({ ...page, ...(repairs.update.find(change => change._id === page._id) ?? {}) }));
-  return { ...journal, pages: [...pages, ...repairs.create] };
+  const pages = [...journal.pages.filter(page => !repairs.delete.includes(page._id)), ...repairs.create].map(page => {
+    const change = repairs.update.find(entry => entry._id === page._id);
+    if (!change) return page;
+    return { ...page, ...change, ownership: { ...page.ownership, ...change.ownership } };
+  });
+  return { ...journal, pages };
 }
 
 test("the fixed id is a valid Foundry document id", () => {
@@ -84,7 +89,7 @@ test("a stray summary goes, and the fixed one takes its name and place when miss
 });
 
 test("a summary whose ownership changed is set back to NONE, its name and place kept", () => {
-  for (const ownership of [{ default: 2 }, { default: 0, mara: 2 }, { default: -1 }, {}, undefined]) {
+  for (const ownership of [{ default: 2 }, { default: -1 }, {}, undefined]) {
     const repairs = missionPageRepairs(world({}, [summary({ ownership, name: "Renamed", sort: 900000 })]));
     assert.deepEqual(repairs, {
       create: [],
@@ -93,6 +98,15 @@ test("a summary whose ownership changed is set back to NONE, its name and place 
     });
   }
   assert.ok(repairsEmpty(missionPageRepairs(world({}, [summary({ ownership: { default: 0, mara: 0 } })]))));
+});
+
+test("a player's own key on the summary is named and set to NONE, since an update merges ownership", () => {
+  const journal = world({}, [summary({ ownership: { default: 0, mara: 2, joss: -1, ana: 0 } })]);
+  const repairs = missionPageRepairs(journal);
+  assert.deepEqual(repairs.update, [{ _id: MISSION_PAGE_ID, ownership: { default: 0, mara: 0, joss: 0 } }]);
+  const after = apply(journal, repairs);
+  assert.deepEqual(after.pages[0].ownership, { default: 0, mara: 0, joss: 0, ana: 0 });
+  assert.ok(repairsEmpty(missionPageRepairs(after)), "the repair converges under a merging update");
 });
 
 test("a journal with no record keeps no summary", () => {
@@ -104,7 +118,7 @@ test("repairs are idempotent, and two leads leave one summary", () => {
   const cases = [
     world({}, []),
     world({}, [text("briefing", 100000), summary({ _id: "strayStrayStray00" }), summary({ _id: "strayStrayStray01" })]),
-    world({}, [summary({ ownership: { default: 3 } }), summary({ _id: "strayStrayStray00" })]),
+    world({}, [summary({ ownership: { default: 3, mara: 2 } }), summary({ _id: "strayStrayStray00" })]),
     world(null, [summary(), summary({ _id: "strayStrayStray00" })]),
     world({}, [text(MISSION_PAGE_ID, 0)])
   ];
@@ -260,6 +274,7 @@ test("dates: a span, a day with its weekday, and no date", () => {
   assert.equal(missionDay({ year: 1962, month: 3, day: 15 }), "Thu 15 Mar 1962");
   assert.equal(missionDay({ year: 1962, month: 3 }), "Mar 1962");
   assert.equal(missionDay(null), null);
+  assert.equal(missionDay({ year: 1962, month: 2, day: 31 }), "Feb 1962", "no weekday for a day the month lacks");
 });
 
 test("story scenes: plan numbers skip the Intel Phase and extra ones", () => {
@@ -291,6 +306,12 @@ test("who a page is shown to", () => {
   assert.equal(pageAudience({ default: 2 }, users), "shown to players");
   assert.equal(pageAudience({ default: 0, mara: 3, ana: 3 }, users), "shown to Mara");
   assert.equal(pageAudience({ default: 1 }, users), "GC only", "a LIMITED page is hidden too");
+  // A key that inherits reads the journal's, for that user first.
+  assert.equal(pageAudience({ default: -1 }, users), "GC only");
+  assert.equal(pageAudience({ default: -1 }, users, { default: 2 }), "shown to players");
+  assert.equal(pageAudience({ default: -1 }, users, { default: 0, mara: 2 }), "shown to Mara");
+  assert.equal(pageAudience({ default: 0, mara: -1 }, users, { default: 0, mara: 2 }), "shown to Mara");
+  assert.equal(pageAudience({ default: 0 }, users, { default: 2 }), "GC only", "an explicit level ignores the journal");
 });
 
 test("a player, and a journal that is no mission, get one line and nothing else", () => {
@@ -311,10 +332,10 @@ test("Planned: Prep's words in Prep's order", () => {
     "Story scene 1: Embassy reception",
     "No map. No objective. Antagonists: Embassy guard.",
     "Story scene 2: The cipher room",
-    "Map: Embassy basement. Notes: The cipher room. Objectives: Photograph the cipher book (grade 3, critical). " +
+    "Map: Embassy basement. Notes: The cipher room. Objectives: Photograph the cipher book (grade III, critical). " +
       "Antagonists: Dr. Anselm Kray, full special; Embassy guard, may turn up. Complications: Alarm grid (security).",
     "Objectives (2) 375 XP · Antagonists (3) 600 XP · Complications (2) 400 XP.",
-    "Objectives not in a story scene: Leave no trace (grade 2, secondary).",
+    "Objectives not in a story scene: Leave no trace (grade II, secondary).",
     "Antagonists not in a story scene: Night porter.",
     "Complications not in a story scene: Flooded cellar.",
     "Mission-wide: Bleak; Time limit.",
@@ -347,7 +368,7 @@ test("a later Planned mission, and one with no story scene but the Intel Phase",
   assert.equal(lineText(view.plan.scenes[0].line), "No map. No briefing page.");
   assert.equal(
     lineText(view.plan.loose[0]),
-    "Objectives not in a story scene: Photograph the cipher book (grade 3, critical); Leave no trace (grade 2, secondary)."
+    "Objectives not in a story scene: Photograph the cipher book (grade III, critical); Leave no trace (grade II, secondary)."
   );
 });
 
@@ -363,7 +384,7 @@ const played = (record, ids, extra = {}) => ({
 
 test("Active and Ended: what is being played, tags, results on loose rows, no Readiness", () => {
   const active = played(paperMoon({ state: "active", threatLevel: 4 }), ["k0", "k1"]);
-  let view = missionSummaryView(active, facts({ inPlay: true, storySceneId: "k2" }));
+  let view = missionSummaryView(active, facts({ storySceneId: "k2" }));
   assert.equal(view.chip, "ACTIVE");
   assert.equal(lineText(view.status), "Being played: The cipher room (2), 1 of 2 played. The plan is changed in Prep.");
   assert.deepEqual(view.button, { view: "play", label: "Open Play", name: "Open Paper Moon (PM) in Play" });
@@ -375,13 +396,13 @@ test("Active and Ended: what is being played, tags, results on loose rows, no Re
   );
   assert.equal(
     lineText(view.plan.loose[0]),
-    "Objectives not in a story scene: Leave no trace (grade 2, secondary, not done)."
+    "Objectives not in a story scene: Leave no trace (grade II, secondary, not done)."
   );
   // Row states stay in Play: a listed row carries none here.
   assert.ok(!lineText(view.plan.scenes[1].line).includes("faced"));
 
   const ended = played(paperMoon({ state: "ended", endDate: { year: 1962, month: 11, day: 3 } }), ["k0", "k1", "k2"]);
-  view = missionSummaryView(ended, facts({ inPlay: true }));
+  view = missionSummaryView(ended, facts());
   assert.equal(view.stateLine, "Paper Moon (PM) · Oct-Nov 1962 · Vienna 1962-63");
   assert.equal(lineText(view.status), "Ended: wrap-up in progress. 2 of 2 played.");
   assert.equal(view.button.view, "wrapup");
@@ -433,7 +454,7 @@ test("Filed: the outcome leads, from the record alone", () => {
     "1 of 2 played. Ended Thu 15 Mar 1962.",
     "Objectives: 1 of 2 done; 1 critical not done. Dramatic: The cipher room (2) did not come up.",
     "Exposure: Gannet, seen on camera (2 Reputation).",
-    "Base XP earned: 1,325, the figure settlements use. (the record now gives 1,375)",
+    "Base XP earned: 1,325, fixed when the mission ended. (1,375 as the mission reads now)",
     "Settled: Kestrel. To settle: Gannet. Won't settle: Tinker. Standing paid to 1 of 3.",
     "After-action notes (empty)"
   ]);
@@ -446,12 +467,12 @@ test("Filed: a bypassed dramatic story scene, equal figures, and an older build'
   record.storyScenes.k2.dramaticBypassed = true;
   let view = missionSummaryView(record, facts());
   assert.ok(lineText(view.outcome[1]).endsWith("Dramatic: The cipher room (2) was bypassed."));
-  assert.equal(lineText(view.outcome[3]), "Base XP earned: 1,375, the figure settlements use.");
+  assert.equal(lineText(view.outcome[3]), "Base XP earned: 1,375, fixed when the mission ended.");
   record.storyScenes.k2.played = { ranDramatic: true, rows: {} };
   view = missionSummaryView(record, facts());
   assert.equal(lineText(view.outcome[1]), "Objectives: 1 of 2 done; 1 critical not done.");
   view = missionSummaryView(filedRecord({ settlementFigures: null }), facts());
-  assert.equal(lineText(view.outcome[3]), "Base XP earned: 1,375, from the record.");
+  assert.equal(lineText(view.outcome[3]), "Base XP earned: 1,375, as the mission reads now.");
 });
 
 test("Filed, after a deleted agent and a season switch: names and base XP stand", () => {
@@ -467,7 +488,7 @@ test("Filed, after a deleted agent and a season switch: names and base XP stand"
   assert.deepEqual(view.facts[0].at(-1), { muted: "Tinker (level 4) (deleted)" });
   assert.equal(
     lineText(view.outcome[3]),
-    "Base XP earned: 1,325, the figure settlements use. (the record now gives 1,100)"
+    "Base XP earned: 1,325, fixed when the mission ended. (1,100 as the mission reads now)"
   );
   // A deleted agent stays under Team and is in no settlement list.
   assert.equal(lineText(view.outcome[4]), "Settled: Kestrel. To settle: Gannet. Standing paid to 1 of 3.");
@@ -484,6 +505,36 @@ test("a missing document with no stored name reads in the console's words", () =
   const noPage = paperMoon();
   noPage.storyScenes.k2.notesPageId = "gone";
   assert.ok(lineText(missionSummaryView(noPage, facts()).plan.scenes[2].line).includes("Notes: page deleted."));
+  // A notes page gone since File keeps the name File stored for it.
+  noPage.names = { "JournalEntry|j1|JournalEntryPage|gone": "Cipher room notes" };
+  assert.ok(
+    lineText(missionSummaryView(noPage, facts()).plan.scenes[2].line).includes("Notes: Cipher room notes (deleted).")
+  );
+  // A deleted NPC whose row kept no name still reads as something.
+  const nameless = paperMoon({ antagonists: [{ id: "a1", uuid: "Actor.gone", full: true }] });
+  assert.ok(
+    lineText(missionSummaryView(nameless, facts()).plan.scenes[2].line).includes(
+      "Antagonists: NPC deleted, full special."
+    )
+  );
+});
+
+test("a record that lost its Caliber, grade or fixed Threat Level says so", () => {
+  let view = missionSummaryView(
+    paperMoon({ caliber: 0, objectives: [{ id: "o1", name: "Tail the courier" }] }),
+    facts()
+  );
+  assert.equal(view.tiles[0].value, "not set");
+  assert.ok(lineText(view.plan.scenes[2].line).includes("Tail the courier (grade not set)"));
+  assert.ok(lineText(missionEmbedView(paperMoon({ caliber: 0 }), facts()).lines[1]).includes("Caliber not set"));
+  // Only a Planned mission has a level "for now": a started one never borrows today's team.
+  for (const state of ["active", "ended", "filed"]) {
+    view = missionSummaryView(paperMoon({ state }), facts());
+    assert.equal(view.tiles[1].value, "not set", state);
+    view = missionSummaryView(paperMoon({ state, threatOverride: 7 }), facts());
+    assert.equal(view.tiles[1].value, "7", state);
+  }
+  assert.equal(missionSummaryView(paperMoon({ threatOverride: 7 }), facts()).tiles[1].value, "7 for now");
 });
 
 test("an older record and a damaged one", () => {

@@ -13,12 +13,11 @@
  *
  * The world facts (`world`), all optional:
  *   isGM                 false gives the one line a player may read
- *   journal              { id, name, inCompendium, deleted, pages: [{ id, uuid, name, type, ownership, afterAction,
- *                        empty }] } in contents order
+ *   journal              { id, name, ownership, inCompendium, deleted, pages: [{ id, uuid, name, type, ownership,
+ *                        afterAction, empty }] } in contents order; a page key that inherits reads the journal's
  *   users                [{ id, name, isGM }], for "shown to Mara"
  *   resolve(uuid)        { name } for a document in the world, else null
  *   label(kind, id)      the catalog name of a quality, security device, gear restriction or exposure objective
- *   inPlay               this record is the `mission` setting's
  *   storySceneId         the story scene being played
  *   season               { name }
  *   planned              { position, of }: its place among the Planned missions
@@ -32,7 +31,7 @@
 import { loc } from "../../../../i18n.mjs";
 import { MISSION_PAGE_TYPE, OWNERSHIP } from "./constants.mjs";
 
-const ROMAN = ["", "I", "II", "III", "IV", "V"];
+const ROMAN = [null, "I", "II", "III", "IV", "V"];
 const number = value => (Number.isFinite(Number(value)) ? Number(value).toLocaleString("en-US") : "");
 const list = value => (Array.isArray(value) ? value : []);
 
@@ -103,6 +102,8 @@ export function missionDay(date) {
   if (!dated(date) || !monthOf(date) || !whole(date.day, 1, 31)) return monthYear(date);
   const day = new Date(0);
   day.setUTCFullYear(date.year, date.month - 1, date.day);
+  // A day the month does not have (31 Feb) rolls over: print the month rather than another day's weekday.
+  if (day.getUTCMonth() !== date.month - 1 || day.getUTCDate() !== date.day) return monthYear(date);
   return `${weekdays()[day.getUTCDay()]} ${date.day} ${monthOf(date)} ${date.year}`;
 }
 
@@ -129,7 +130,7 @@ export function missionTitle(record, journal) {
 export function storyScenesOf(record) {
   const scenes = Object.entries(record?.storyScenes ?? {})
     .filter(([, scene]) => scene && typeof scene === "object")
-    .map(([id, scene]) => ({ id, ...scene }))
+    .map(([id, scene]) => ({ ...scene, id }))
     .sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0));
   let position = 0;
   return scenes.map(scene => {
@@ -173,11 +174,12 @@ function playedText(scenes) {
  * A name File stored for a document. The record keys `names` by the UUID with "|" for each dot (record.mjs,
  * `uuidKey`), since a document update would expand a dotted key; a plain UUID key is read too.
  */
-const storedName = (names, uuid) => names?.[uuid.replaceAll(".", "|")] ?? names?.[uuid] ?? null;
+const storedName = (names, uuid) =>
+  typeof uuid === "string" ? (names?.[uuid.replaceAll(".", "|")] ?? names?.[uuid] ?? null) : null;
 
 /** The parts for a document: a link while it exists, else 4.9's one fallback line. */
 function reference(uuid, record, world, gone) {
-  const live = uuid ? world.resolve?.(uuid) : null;
+  const live = typeof uuid === "string" && uuid ? world.resolve?.(uuid) : null;
   if (live?.name) return { uuid, text: live.name };
   const stored = uuid ? storedName(record.names, uuid) : null;
   return { muted: stored ? loc`${stored} (deleted)` : gone };
@@ -189,11 +191,19 @@ function plainReference(uuid, record, world, gone) {
   return part.uuid ? part.text : part;
 }
 
-/** Who a page is shown to: "GC only", "shown to players", "shown to Mara". */
-export function pageAudience(ownership, users = []) {
-  const level = key => (Number.isInteger(ownership?.[key]) ? ownership[key] : null);
-  if ((level("default") ?? OWNERSHIP.NONE) >= OWNERSHIP.OBSERVER) return loc`shown to players`;
-  const named = users.filter(user => !user.isGM && (level(user.id) ?? OWNERSHIP.NONE) >= OWNERSHIP.OBSERVER);
+/**
+ * Who a page is shown to: "GC only", "shown to players", "shown to Mara". A user's level is their own key, else
+ * the page's default; either may inherit, and then reads the journal's (`parent`) for that user, as Foundry does.
+ */
+export function pageAudience(ownership, users = [], parent = null) {
+  const own = (source, key) => (Number.isInteger(source?.[key]) ? source[key] : null);
+  const level = key => {
+    const page = own(ownership, key) ?? own(ownership, "default") ?? OWNERSHIP.INHERIT;
+    if (page !== OWNERSHIP.INHERIT) return page;
+    return own(parent, key) ?? own(parent, "default") ?? OWNERSHIP.NONE;
+  };
+  if (level("default") >= OWNERSHIP.OBSERVER) return loc`shown to players`;
+  const named = users.filter(user => !user.isGM && level(user.id) >= OWNERSHIP.OBSERVER);
   return named.length ? loc`shown to ${named.map(user => user.name).join(", ")}` : loc`GC only`;
 }
 
@@ -229,7 +239,16 @@ export function missionSummaryView(record, world = {}) {
     results = inPlay || filed,
     figures = world.figures ?? {},
     users = list(world.users),
-    pageOf = id => list(journal.pages).find(page => page.id === id);
+    pageOf = id => list(journal.pages).find(page => page.id === id),
+    audience = page => pageAudience(page.ownership, users, journal.ownership),
+    // A page of this journal that is gone: its stored name if File kept one.
+    lostPage = id =>
+      reference(
+        journal.id ? `JournalEntry.${journal.id}.JournalEntryPage.${id}` : null,
+        record,
+        world,
+        loc`page deleted`
+      );
 
   const view = {
     state,
@@ -302,11 +321,22 @@ export function missionSummaryView(record, world = {}) {
   else view.status = [loc`Filed. Edits in Prep change the record only.`];
 
   // Facts: the four tiles, the team and, while Planned, Readiness.
-  const fixedThreat = whole(record.threatLevel, 1, 20) ? record.threatLevel : null,
-    threat =
-      fixedThreat ??
-      (whole(record.threatOverride, 1, 20) ? record.threatOverride : null) ??
-      (whole(world.threatLevel, 1, 20) ? world.threatLevel : null);
+  // A level "for now" is a Planned mission's only: once started the level is fixed, and a record that lost it
+  // says so rather than borrow today's team.
+  const fixedThreat = whole(record.threatLevel, 1, 20)
+      ? record.threatLevel
+      : state !== "planned" && whole(record.threatOverride, 1, 20)
+        ? record.threatOverride
+        : null,
+    forNow =
+      state === "planned"
+        ? whole(record.threatOverride, 1, 20)
+          ? record.threatOverride
+          : whole(world.threatLevel, 1, 20)
+            ? world.threatLevel
+            : null
+        : null,
+    threat = fixedThreat ?? forNow;
   view.tiles = [
     { label: loc`Caliber`, help: "Caliber", value: ROMAN[record.caliber] ?? loc`not set` },
     {
@@ -339,12 +369,13 @@ export function missionSummaryView(record, world = {}) {
       ...list(record.security).map(row => ({ ...row, kind: loc`security`, catalog: "security" })),
       ...list(record.otherComplications).map(row => ({ ...row, kind: null }))
     ],
-    keyOf = row => row.key ?? row.id,
-    find = (rows, key) => rows.find(row => keyOf(row) === key),
+    keyOf = row => row.key ?? row.id ?? null,
+    find = (rows, key) => (key == null ? undefined : rows.find(row => keyOf(row) === key)),
     catalogName = (kind, row) => row.name || world.label?.(kind, row.id) || row.id || loc`unnamed`;
 
   const objectivePart = (objective, result) => {
-    const tags = [loc`grade ${objective.grade ?? "?"}`];
+    // Grades print in Roman numerals (style guide 4.4).
+    const tags = [ROMAN[objective.grade] ? loc`grade ${ROMAN[objective.grade]}` : loc`grade not set`];
     if (objective.critical) tags.push(loc`critical`);
     else if (objective.secondary) tags.push(loc`secondary`);
     if (result) tags.push(result);
@@ -357,7 +388,12 @@ export function missionSummaryView(record, world = {}) {
     if (listing?.mayTurnUp) notes.push(loc`may turn up`);
     if (result) notes.push(result);
     const name = npc.uuid
-      ? reference(npc.uuid, { names: { ...(npc.name ? { [npc.uuid]: npc.name } : {}), ...record.names } }, world, "")
+      ? reference(
+          npc.uuid,
+          { names: { ...(npc.name ? { [npc.uuid]: npc.name } : {}), ...record.names } },
+          world,
+          loc`NPC deleted`
+        )
       : npc.name || loc`Antagonist`;
     return notes.length ? [name, `, ${notes.join(", ")}`] : [name];
   };
@@ -377,10 +413,10 @@ export function missionSummaryView(record, world = {}) {
     if (notes)
       parts.push(
         scene.intel
-          ? [{ uuid: notes.uuid, text: notes.name }, ` (${pageAudience(notes.ownership, users)})`]
+          ? [{ uuid: notes.uuid, text: notes.name }, ` (${audience(notes)})`]
           : [{ label: loc`Notes:` }, " ", { uuid: notes.uuid, text: notes.name }]
       );
-    else if (scene.notesPageId) parts.push([{ label: loc`Notes:` }, " ", { muted: loc`page deleted` }]);
+    else if (scene.notesPageId) parts.push([{ label: loc`Notes:` }, " ", lostPage(scene.notesPageId)]);
     else if (scene.intel) parts.push([loc`No briefing page`]);
     const handouts = list(scene.handouts).map(uuid => reference(uuid, record, world, loc`page deleted`));
     if (handouts.length) parts.push([{ label: loc`Handouts:` }, " ", ...join(handouts)]);
@@ -491,7 +527,7 @@ export function missionSummaryView(record, world = {}) {
   view.pages = [
     ...(others.length
       ? join(
-          others.map(page => [{ uuid: page.uuid, text: page.name }, `, ${pageAudience(page.ownership, users)}`]),
+          others.map(page => [{ uuid: page.uuid, text: page.name }, `, ${audience(page)}`]),
           " · "
         )
       : [loc`No other page`]),
@@ -547,12 +583,12 @@ function outcomeOf(record, world, { scenes, objectives, team, person }) {
   // Fixed at End: the figure settlements use. A season switch since moves neither it nor this line.
   const settledXP = record.settlementFigures?.baseXP;
   if (Number.isFinite(settledXP)) {
-    const line = [{ label: loc`Base XP earned:` }, " ", loc`${number(settledXP)}, the figure settlements use.`];
+    const line = [{ label: loc`Base XP earned:` }, " ", loc`${number(settledXP)}, fixed when the mission ended.`];
     if (Number.isFinite(figures.record) && figures.record !== settledXP)
-      line.push(" ", { muted: loc`(the record now gives ${number(figures.record)})` });
+      line.push(" ", { muted: loc`(${number(figures.record)} as the mission reads now)` });
     lines.push(line);
   } else if (Number.isFinite(figures.record))
-    lines.push([{ label: loc`Base XP earned:` }, " ", loc`${number(figures.record)}, from the record.`]);
+    lines.push([{ label: loc`Base XP earned:` }, " ", loc`${number(figures.record)}, as the mission reads now.`]);
 
   // Read live from the actors: only who has settled. A deleted agent is in no list.
   const settled = new Set(world.settled ?? []),
