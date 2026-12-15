@@ -1,0 +1,77 @@
+/**
+ * When the Mission summary's repair runs (design 4.9), and the one notice of its own: a deleted summary is put
+ * back. All for world journals only, and all return at once while the missions code is switched off.
+ *
+ * The lead GC writes; the user who acted is told, on their own client. A summary whose ownership changed is set
+ * back by the ownership hooks (ownership-hooks.mjs), which also say so.
+ *
+ * `summaryPageHooks(deps)` returns the handlers by hook name, so Node tests can call them.
+ */
+import { loc } from "../../../../i18n.mjs";
+import { isLeadGM } from "../../../../writers.mjs";
+import { missionRecordOf } from "../access.mjs";
+import { missionsNextEnabled } from "../gate.mjs";
+import { MISSION_PAGE_TYPE } from "./constants.mjs";
+import { ensureMissionPage, plainSummaryJournal } from "./ensure.mjs";
+import { inWorldJournal } from "./model.mjs";
+import { missionPageRepairs, repairsEmpty } from "./repairs.mjs";
+import { missionTitle } from "./view.mjs";
+
+export function summaryPageHooks({
+  enabled = missionsNextEnabled,
+  isLead = isLeadGM,
+  ensure = ensureMissionPage,
+  isWorld = inWorldJournal,
+  recordOf = missionRecordOf,
+  needsRepair = journal => !repairsEmpty(missionPageRepairs(plainSummaryJournal(journal))),
+  me = () => globalThis.game?.user?.id ?? null,
+  notify = text => globalThis.ui?.notifications?.info(text)
+} = {}) {
+  const ours = options => options?.spycraft2?.ensure === true;
+  const repair = journal => {
+    if (isLead()) Promise.resolve(ensure(journal, { ownership: "ifRepaired" })).catch(report);
+  };
+  return {
+    /** A new journal, or an imported one: its summary rode in with it, or is missing. */
+    createJournalEntry(journal) {
+      if (enabled() !== true || !isWorld(journal)) return;
+      if (needsRepair(journal)) repair(journal);
+    },
+
+    /**
+     * Pages replaced by an import, or a record put on or taken off the journal. The mirror writes a journal's
+     * flags every few seconds, so the cheap pure check runs first and the lead writes only when it finds work.
+     */
+    updateJournalEntry(journal, changes, options) {
+      if (enabled() !== true || ours(options) || !isWorld(journal)) return;
+      const touched = "pages" in (changes ?? {}) || changes?.flags?.spycraft2 !== undefined;
+      if (touched && needsRepair(journal)) repair(journal);
+    },
+
+    /** A `mission` page that got past the refusals (an older client, the API with its hooks skipped). */
+    createJournalEntryPage(page, options) {
+      if (enabled() !== true || ours(options) || page?.type !== MISSION_PAGE_TYPE) return;
+      if (isWorld(page.parent)) repair(page.parent);
+    },
+
+    /** Deleting the summary is allowed, and loses nothing: the lead puts it back. */
+    deleteJournalEntryPage(page, options, userId) {
+      if (enabled() !== true || ours(options) || page?.type !== MISSION_PAGE_TYPE) return;
+      const journal = page.parent,
+        record = isWorld(journal) ? recordOf(journal) : null;
+      if (!record) return;
+      if (userId === me())
+        notify(
+          loc`The Mission summary only shows ${missionTitle(record, journal)}'s record, so it was put back; to remove the mission, use Delete… on its Campaign row.`
+        );
+      repair(journal);
+    }
+  };
+}
+
+const report = error => console.error("spycraft2 | Mission summary: repair failed", error);
+
+/** Hand the handlers to Foundry. Called once in `init`. */
+export function registerSummaryPageHooks() {
+  for (const [name, handler] of Object.entries(summaryPageHooks())) globalThis.Hooks.on(name, handler);
+}
