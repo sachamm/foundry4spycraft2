@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missions/record.mjs";
-import { healedCare } from "../module/apps/gc/missions/plans/start-healing.mjs";
+import { agentWrite } from "../module/apps/gc/missions/plans/start-healing.mjs";
 import { startOperation } from "../module/apps/gc/missions/plans/start-op.mjs";
 import { startDigestLines } from "../module/apps/gc/missions/plans/start.mjs";
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
@@ -115,19 +115,23 @@ function table({
         ? { liquidationMissions: agent.liquidationMissions, downtimeFrom: agent.downtimeFrom, care: clone(agent.care) }
         : null;
     },
-    async writeAgent(id, change) {
+    async writeAgent(id, change, before = null) {
       const agent = server.agents[id];
       if (!agent) return null;
       if (server.brokenAgent === id) throw new Error(`${id}: cannot write`);
       server.write("agent", { id });
-      const wrote = {};
-      if ("liquidationMissions" in change)
-        wrote.liquidationMissions = agent.liquidationMissions = change.liquidationMissions;
-      if (change.downtimeFrom) wrote.downtimeFrom = agent.downtimeFrom = change.downtimeFrom;
-      for (const [injuryId, care] of Object.entries(change.care ?? {})) {
-        const now = agent.care[injuryId] ?? {};
-        const next = healedCare({ ...now, missions: 0 }, care.healingTotal, care.missions).care;
-        wrote[`care.${injuryId}`] = agent.care[injuryId] = next;
+      const write = agentWrite(agent, change, before),
+        wrote = {};
+      if ("liquidationMissions" in write)
+        wrote.liquidationMissions = agent.liquidationMissions = write.liquidationMissions;
+      if (write.downtimeFrom) wrote.downtimeFrom = agent.downtimeFrom = write.downtimeFrom;
+      for (const [injuryId, care] of Object.entries(write.care)) {
+        const { healed, ...rest } = care;
+        wrote[`care.${injuryId}`] = agent.care[injuryId] = {
+          ...agent.care[injuryId],
+          ...rest,
+          ...(healed ? { healed } : {})
+        };
       }
       // The write lands and what follows it fails, as when the checkpoint after it cannot be saved.
       if (server.failAfterAgent?.id === id && server.failAfterAgent.times > 0) {
@@ -138,6 +142,7 @@ function table({
     },
     async post(key, kind, data) {
       if (key in server.messages) return;
+      if (server.brokenMessage === key) throw new Error(`${key}: a module stopped the message`);
       server.write("message", { key });
       server.messages[key] = { kind, ...clone(data) };
     },
@@ -432,8 +437,30 @@ test("Skip this agent on an agent already written keeps them written, with their
   assert.equal(report.status, "done");
   assert.equal("gone:gannet" in server.messages, false, "Gannet is not reported as left alone");
   assert.equal(
+    server.journals.get("paper").record.scriptedEvents.filter(event => event.actor === "gannet").length,
+    1,
+    "Gannet's Marked for Death event is on the record once"
+  );
+  assert.equal(
     server.messages.undoLiquidation.agents.some(agent => agent.id === "gannet"),
     true,
     "the liquidation Undo note covers Gannet"
   );
+});
+
+test("a roll message that will not post: Skip gives the message up and keeps the agent written and undoable", async () => {
+  const { server, ana, start } = table();
+  server.brokenMessage = "liquidation:gannet";
+  const failed = await start();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.step, "agents");
+  const report = await ana.ops.reconcileMissions({ skip: "step", failure: { run: failed.run, step: failed.step } });
+  assert.equal(report.status, "done");
+  assert.equal(server.agents.gannet.liquidationMissions, 2);
+  assert.equal("gone:gannet" in server.messages, false);
+  assert.equal(
+    server.messages.undoLiquidation.agents.some(agent => agent.id === "gannet"),
+    true
+  );
+  assert.equal(server.messages.gcNote.agents.find(agent => agent.id === "gannet").unposted, true);
 });

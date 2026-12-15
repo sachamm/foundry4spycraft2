@@ -23,7 +23,7 @@ import { gmRecipients } from "../../ui.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { clockDate, dateLabel } from "../dates.mjs";
 import { digestOf, registerMissionEffect, registerMissionOp } from "../ops.mjs";
-import { healedCare } from "./start-healing.mjs";
+import { agentWrite } from "./start-healing.mjs";
 import { startOperation } from "./start-op.mjs";
 import { caliberLabel, startDigestLines, startPlan } from "./start.mjs";
 
@@ -245,6 +245,10 @@ const POSTS = {
             ? loc`${agent.name}: ${care.name}, healing time rolled ${care.healingTotal}; missions counted ${care.missions - care.steps} → ${care.missions}.`
             : loc`${agent.name}: ${care.name}, missions counted ${care.missions - care.steps} → ${care.missions} of ${care.healingTotal}.`
         );
+      if (agent.unposted)
+        lines.push(loc`${agent.name}: a roll's chat message could not be posted; its result is above.`);
+      if (agent.lostEvent)
+        lines.push(loc`${agent.name}: the Marked for Death event could not be saved on the mission; add it by hand.`);
       if (agent.anchor)
         lines.push(
           loc`${agent.name}: downtime counted from ${agent.before?.downtimeFrom ? dateLabel(agent.before.downtimeFrom, { weekday: false }) : loc`no date`} → ${dateLabel(agent.anchor, { weekday: false })}.`
@@ -291,7 +295,7 @@ const host = {
     };
   },
   /** Returns the pairs `[path, value]` it wrote, or null when the agent is gone. */
-  async writeAgent(id, change) {
+  async writeAgent(id, change, before = null) {
     const actor = game.actors.get(id);
     if (!actor) return null;
     const update = {},
@@ -300,25 +304,16 @@ const host = {
       update[path] = value;
       wrote.push([path, value]);
     };
-    if ("liquidationMissions" in change) set(`${FLAGS}.liquidationMissions`, change.liquidationMissions);
-    if (change.downtimeFrom)
-      for (const [part, value] of pairs(change.downtimeFrom)) set(`${FLAGS}.downtimeFrom.${part}`, value);
-    for (const [injuryId, care] of pairs(change.care)) {
-      // Read again at the write: a Surgery recorded since the preview keeps its place.
-      const now = actor.flags?.[SYSTEM]?.criticalInjuryCare?.[injuryId] ?? {};
-      const next = healedCare({ ...now, healed: false, missions: 0 }, care.healingTotal, care.missions).care,
-        at = `${FLAGS}.criticalInjuryCare.${injuryId}`;
-      if (now.healed === true) {
-        // Healed already. When the count is the one this Start writes, it is this write made again after a failed
-        // checkpoint: nothing is written, and the pairs are reported so the Undo note can still put them back.
-        // Any other count means the injury healed some other way, and Start leaves it alone.
-        if (next.healed && now.missions === next.missions && now.healingTotal === next.healingTotal)
-          wrote.push([`${at}.missions`, next.missions], [`${at}.healed`, true]);
-        continue;
-      }
-      update[`${at}.healingTotal`] = next.healingTotal;
-      set(`${at}.missions`, next.missions);
-      if (next.healed) set(`${at}.healed`, true);
+    // Decided from the agent as it is now: what someone recorded since the rolls were stored is kept.
+    const write = agentWrite(host.agent(id), change, before);
+    if ("liquidationMissions" in write) set(`${FLAGS}.liquidationMissions`, write.liquidationMissions);
+    if (write.downtimeFrom)
+      for (const [part, value] of pairs(write.downtimeFrom)) set(`${FLAGS}.downtimeFrom.${part}`, value);
+    for (const [injuryId, care] of pairs(write.care)) {
+      const at = `${FLAGS}.criticalInjuryCare.${injuryId}`;
+      update[`${at}.healingTotal`] = care.healingTotal;
+      set(`${at}.missions`, care.missions);
+      if (care.healed) set(`${at}.healed`, true);
     }
     // A module's hook can stop an update without an error: Foundry then answers nothing. That is a failed write,
     // so the step stops and the GC can try again or skip this agent.

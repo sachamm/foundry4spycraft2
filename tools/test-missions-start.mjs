@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missions/record.mjs";
 import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { sizeGCDice } from "../module/apps/gc/missions/plans/start-dice.mjs";
-import { dayOf, healedCare, healingPlan, monthsOn } from "../module/apps/gc/missions/plans/start-healing.mjs";
+import {
+  agentWrite,
+  dayOf,
+  healedCare,
+  healingPlan,
+  monthsOn
+} from "../module/apps/gc/missions/plans/start-healing.mjs";
 import { startChecks, startDigestLines, startPlan, startRecord } from "../module/apps/gc/missions/plans/start.mjs";
 import { beginSessionPlan, gcDiceTotal, timeOfDay } from "../module/apps/gc/missions/plans/start-session.mjs";
 import {
@@ -710,4 +716,25 @@ test("the digest changes with a stored downtime day even when the default lines 
   const plain = world => startPlan(record, { ...world, choices: {} }).lines;
   assert.deepEqual(plain(at(20)), plain(at(29)), "the lines alone cannot tell the two days apart");
   assert.notDeepEqual(startDigestLines(record, at(20)), startDigestLines(record, at(29)));
+});
+
+test("a resumed write keeps what was recorded since the rolls: a healing time, a moved downtime day, a count", () => {
+  const before = { downtimeFrom: d(1962, 3, 20), care: { i1: { missions: 1 } } },
+    change = { downtimeFrom: d(1962, 10, 1), care: { i1: { healingTotal: 4, missions: 2, steps: 1 } } };
+  // Nothing changed since: this Start's values go on.
+  assert.deepEqual(agentWrite(before, change, before), {
+    downtimeFrom: d(1962, 10, 1),
+    care: { i1: { healingTotal: 4, missions: 2, healed: false } }
+  });
+  // A healing time recorded meanwhile stands, and the downtime day someone moved on is not taken back.
+  const live = { downtimeFrom: d(1962, 11, 5), care: { i1: { healingTotal: 2, missions: 1 } } };
+  assert.deepEqual(agentWrite(live, change, before), { care: { i1: { healingTotal: 2, missions: 2, healed: true } } });
+  // A count changed meanwhile gets this Start's step added.
+  const counted = { downtimeFrom: d(1962, 3, 20), care: { i1: { missions: 3 } } };
+  assert.equal(agentWrite(counted, change, before).care.i1.missions, 4);
+  // The same write made again changes nothing and still reports itself; an injury healed otherwise is left.
+  const landed = { downtimeFrom: d(1962, 10, 1), care: { i1: { healingTotal: 2, missions: 2, healed: true } } };
+  assert.deepEqual(agentWrite(landed, change, before).care.i1, { healingTotal: 2, missions: 2, healed: true });
+  const elsewhere = { downtimeFrom: d(1962, 3, 20), care: { i1: { healingTotal: 4, missions: 1, healed: true } } };
+  assert.deepEqual(agentWrite(elsewhere, change, before).care, {});
 });

@@ -28,7 +28,7 @@ import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { owedSettlementHandlers, startPreview } from "../../plans/start-host.mjs";
 import { beginSessionPlan, gcDiceTotal } from "../../plans/start-session.mjs";
-import { caliberLabel } from "../../plans/start.mjs";
+import { byPlannedOrder, caliberLabel } from "../../plans/start.mjs";
 import { missionState } from "../../record.mjs";
 import { consoleAction, registerConsoleActions } from "../registry.mjs";
 import { storySceneShort } from "../shell-view.mjs";
@@ -167,7 +167,13 @@ const teamOf = record => (record?.team ?? []).map(id => game.actors?.get(id)).fi
 function sessionMission() {
   const held = missionInPlay(),
     record = held && missionState(held.record) === "active" ? held.record : null;
-  return JSON.stringify([held?.journal?.id ?? null, record?.caliber ?? null, record?.team ?? null]);
+  // The session period too: a second GC who began the session meanwhile must not have it reset under them.
+  return JSON.stringify([
+    held?.journal?.id ?? null,
+    record?.caliber ?? null,
+    record?.team ?? null,
+    game.settings.get("spycraft2", "usagePeriods")?.session ?? null
+  ]);
 }
 
 export async function openBeginSession(app = globalThis.ui?.gc) {
@@ -178,9 +184,10 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     team = teamOf(record),
     shown = sessionMission(),
     planned = missionJournals()
-      .map(journal => ({ name: journal.name, record: missionRecordOf(journal) }))
+      .map(journal => ({ id: journal.id, name: journal.name, record: missionRecordOf(journal) }))
       .filter(entry => entry.record && missionState(entry.record) === "planned")
-      .sort((a, b) => (Number(a.record.order) || 0) - (Number(b.record.order) || 0))[0],
+      .map(entry => ({ ...entry, order: entry.record.order }))
+      .sort(byPlannedOrder)[0],
     stored = game.settings.get("spycraft2", "gcActionDice") ?? {},
     scene = record ? storySceneShort(record, game.settings.get("spycraft2", "sceneState")?.storySceneId) : null;
   const plan = beginSessionPlan({
@@ -227,7 +234,7 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
   // Another GC may have started, ended or changed the mission while this was open: its Caliber sizes the pool, so
   // the dialog is shown again with what is true now instead of beginning on what was.
   if (sessionMission() !== shown) {
-    ui.notifications?.warn(loc`The mission in play changed while this was open. Look again, then begin the session.`);
+    ui.notifications?.warn(loc`The mission or the session changed while this was open. Look again, then begin.`);
     return openBeginSession(app);
   }
   const present = Math.max(1, Math.trunc(Number(input.present)) || plan.present),
@@ -260,7 +267,8 @@ const firstPlannedId = () =>
   missionJournals()
     .map(journal => ({ id: journal.id, record: missionRecordOf(journal) }))
     .filter(entry => entry.record && missionState(entry.record) === "planned")
-    .sort((a, b) => (Number(a.record.order) || 0) - (Number(b.record.order) || 0))[0]?.id ?? null;
+    .map(entry => ({ ...entry, order: entry.record.order }))
+    .sort(byPlannedOrder)[0]?.id ?? null;
 
 registerConsoleActions("start", {
   /** The mission comes from the button (`data-mission-id`, else `data-key`), else the one open in Prep, else the next planned. */

@@ -336,9 +336,7 @@ export function startPlan(record, world = {}) {
       : [])
   ];
 
-  const ordered = [...(world.missions ?? [])]
-      .filter(mission => mission.state === "planned")
-      .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.id).localeCompare(String(b.id))),
+  const ordered = [...(world.missions ?? [])].filter(mission => mission.state === "planned").sort(byPlannedOrder),
     next = ordered.length && ordered[0].id !== world.journalId ? { id: ordered[0].id, name: ordered[0].name } : null;
 
   const identity = identityLines({ record, name, season, clock, row: rawRow, threat, team }),
@@ -446,6 +444,10 @@ export function startChecks(plan) {
     });
   return checks;
 }
+
+/** Planned missions in the order the campaign lists them: by `order`, ties by id, wherever "the next" is read. */
+export const byPlannedOrder = (a, b) =>
+  (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.id).localeCompare(String(b.id));
 
 /** The lines of the preview with every tick at its default: what the digest is made from. */
 export function startDigestLines(record, world = {}) {

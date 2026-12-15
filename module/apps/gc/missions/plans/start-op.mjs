@@ -84,12 +84,20 @@ export function startOperation(host) {
           care: Object.fromEntries(
             Object.entries(entry.care).map(([injuryId, care]) => [
               injuryId,
-              { healingTotal: care.healingTotal, missions: care.missions }
+              { healingTotal: care.healingTotal, missions: care.missions, steps: care.steps }
             ])
           )
         }
       : {})
   });
+  /** An agent's Marked for Death event on the record, once: an earlier copy for the same agent is replaced. */
+  async function writeEvent(tools, id, entry) {
+    if (!entry?.event) return;
+    const events = tools.read().record?.scriptedEvents ?? [];
+    await tools.writeRecord({
+      scriptedEvents: [...events.filter(event => !(event?.source === "liquidation" && event.actor === id)), entry.event]
+    });
+  }
   const pendingOf = state => state.setting.pending ?? {};
   const effectsOf = tools => tools.read().setting.pending.effects;
   /** One message per key and start (`start` names this start, so a repair finds what it already posted). */
@@ -220,23 +228,16 @@ export function startOperation(host) {
         for (const [id, entry] of Object.entries(effectsOf(tools).agents)) {
           if (!effectsOf(tools).done.includes(id)) {
             await tools.patchPending({ effects: { ...effectsOf(tools), current: id } });
-            const wrote = await host.writeAgent(id, changeOf(entry));
+            const wrote = await host.writeAgent(id, changeOf(entry), entry.before);
             if (wrote === null) {
               await setAside(id, entry.name);
               continue;
             }
-            if (entry.event) {
-              const events = tools.read().record?.scriptedEvents ?? [];
-              await tools.writeRecord({
-                scriptedEvents: [
-                  ...events.filter(event => !(event?.source === "liquidation" && event.actor === id)),
-                  entry.event
-                ]
-              });
-            }
+            await writeEvent(tools, id, entry);
             const now = effectsOf(tools);
+            // `current` stays on the agent until their roll messages are out, so a skip can find them.
             await tools.patchPending({
-              effects: { ...now, done: [...now.done, id], wrote: { ...now.wrote, [id]: wrote }, current: null }
+              effects: { ...now, done: [...now.done, id], wrote: { ...now.wrote, [id]: wrote } }
             });
           }
           const now = effectsOf(tools);
@@ -251,7 +252,9 @@ export function startOperation(host) {
                 injury: care.name,
                 roll: care.roll
               });
-          await tools.patchPending({ effects: { ...effectsOf(tools), posted: [...effectsOf(tools).posted, id] } });
+          await tools.patchPending({
+            effects: { ...effectsOf(tools), posted: [...effectsOf(tools).posted, id], current: null }
+          });
         }
       },
       /** Skip this agent: the one being written when the step failed is set aside, with a chat line. */
@@ -259,15 +262,36 @@ export function startOperation(host) {
         const now = effectsOf(tools),
           id = now?.current;
         if (!id) return;
+        // Written already, and it is a roll message that will not post: the message is given up, the agent stays
+        // written and on the Undo notes, and the GC's note says which roll went unannounced.
+        if (now.done.includes(id) && !now.skipped.includes(id)) {
+          await tools.patchPending({
+            effects: { ...now, posted: [...now.posted, id], unposted: [...(now.unposted ?? []), id], current: null }
+          });
+          return;
+        }
         // The agent may have been written before the step stopped (a later write failed). The write is made again,
         // which changes nothing then and reports what it wrote: the agent counts as written, so the Undo notes
         // cover them. Only an agent that still cannot be written is set aside.
-        const wrote = await Promise.resolve(
-          now.agents[id] ? host.writeAgent(id, changeOf(now.agents[id])) : null
-        ).catch(() => null);
+        const entry = now.agents[id],
+          wrote = await Promise.resolve(entry ? host.writeAgent(id, changeOf(entry), entry.before) : null).catch(
+            () => null
+          );
         if (wrote) {
+          // Their Marked for Death event goes on the record as in the plain run. If that is the write that keeps
+          // failing, the agent is still kept and the GC's note says the event has to be added by hand.
+          const lost = await writeEvent(tools, id, entry).then(
+            () => false,
+            () => true
+          );
+          const after = effectsOf(tools);
           await tools.patchPending({
-            effects: { ...now, done: [...now.done, id], wrote: { ...now.wrote, [id]: wrote }, current: null }
+            effects: {
+              ...after,
+              done: [...after.done, id],
+              wrote: { ...after.wrote, [id]: wrote },
+              ...(lost ? { lostEvents: [...(after.lostEvents ?? []), id] } : {})
+            }
           });
           return;
         }
@@ -329,7 +353,9 @@ export function startOperation(host) {
           agents: Object.entries(effects.agents).map(([id, entry]) => ({
             id,
             ...entry,
-            skipped: effects.skipped.includes(id)
+            skipped: effects.skipped.includes(id),
+            unposted: (effects.unposted ?? []).includes(id),
+            lostEvent: (effects.lostEvents ?? []).includes(id)
           })),
           undoLiquidation: liquidation.length > 0,
           undoHealing: healing.length > 0
