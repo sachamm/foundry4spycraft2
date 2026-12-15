@@ -50,13 +50,25 @@ const runningMission = (extra = {}) => ({
 const mirror = plan => plan.journals.create[0].flags.spycraft2.mission;
 
 /** The world's settings and journal index after a plan (or its first `steps` parts) has been carried out. */
-function carryOut(settings, index, plan, { journals = true, settingWrites = true } = {}) {
+function carryOut(settings, index, plan, { journals = true, updates = true, settingWrites = true } = {}) {
   const folders = [...(index.folders ?? []), ...plan.folders.map(({ _id, ...rest }) => ({ id: _id, ...rest }))];
   let entries = [...(index.entries ?? [])];
   if (journals) {
     entries = entries.map(entry => {
-      const update = plan.journals.update.find(change => change._id === entry.id);
-      return update ? { ...entry, flags: { ...entry.flags, spycraft2: update.flags.spycraft2 } } : entry;
+      const update = updates && plan.journals.update.find(change => change._id === entry.id);
+      return update
+        ? {
+            ...entry,
+            flags: {
+              ...entry.flags,
+              spycraft2: {
+                ...entry.flags.spycraft2,
+                ...update.flags.spycraft2,
+                mission: { ...entry.flags.spycraft2?.mission, ...update.flags.spycraft2.mission }
+              }
+            }
+          }
+        : entry;
     });
     entries.push(...plan.journals.create.map(({ _id, ...rest }) => ({ id: _id, createdTime: 9e12, ...rest })));
   }
@@ -237,7 +249,10 @@ test("each draft becomes a Planned journal, oldest first, after the plan in the 
   assert.equal(plan.journals.create[2].flags.spycraft2.mission.dramaticOverride, 0);
   assert.equal(new Set(plan.journals.create.map(entry => entry.flags.spycraft2.mission.recordId)).size, 3);
   assert.equal(new Set(plan.journals.create.map(entry => entry._id)).size, 3);
-  assert.equal(missionsMigrationNotice(plan.counts), "Your mission and 2 drafts are now in the Campaign view.");
+  assert.equal(
+    missionsMigrationNotice(plan.counts),
+    "Your mission is now in the Campaign view. 2 drafts are now planned missions in the Campaign view."
+  );
 });
 
 test("old filed records are numbered by when they were made, then by name, wherever under the folder", () => {
@@ -285,7 +300,7 @@ test("old filed records are numbered by when they were made, then by name, where
   assert.deepEqual(seen.sort(), ["a", "b", "c", "t1", "t2"]);
   assert.equal(plan.ownership.find(row => row.id === "a").repairs.pages[0]._id, "ap");
   assert.equal(plan.ownership.length, 5);
-  assert.equal(missionsMigrationNotice(plan.counts), "5 filed records are now in the Campaign view.");
+  assert.equal(missionsMigrationNotice(plan.counts), "5 filed records are now filed missions in the Campaign view.");
 
   const after = carryOut({ campaign: { qualities: [] } }, index, plan);
   const again = missionsMigrationPlan(after.settings, after.index, {
@@ -318,13 +333,47 @@ test("a run that stopped half-way is finished by the next one, with nothing made
   assert.equal(done.index.entries.filter(entry => entry.flags.spycraft2?.mission).length, 3);
 });
 
+test("old records still come before the mission in play when a run stopped between the two journal writes", () => {
+  const settings = { mission: runningMission(), campaign: { qualities: [] } };
+  const index = {
+    folders: [recordsFolder],
+    entries: [filedEntry("f1", "Cold Lantern", 10), filedEntry("f2", "Glass Harbor", 20)]
+  };
+  const first = missionsMigrationPlan(settings, index, { newId: ids() });
+  assert.equal(mirror(first).playedOrder, 3);
+  // The mission's journal was created; the old entries were not flagged and the settings were not written.
+  const stopped = carryOut(settings, index, first, { updates: false, settingWrites: false });
+  const second = missionsMigrationPlan(stopped.settings, stopped.index, { newId: ids() });
+  assert.deepEqual(
+    second.journals.update.map(update => [update._id, update.flags.spycraft2.mission.playedOrder]),
+    [
+      ["f1", 1],
+      ["f2", 2]
+    ]
+  );
+  assert.deepEqual(second.journals.create, []);
+  assert.equal(second.settings.mission.playedOrder, 3);
+
+  // And when the first run had numbered only some of them, the mission's journal is renumbered after the rest.
+  const one = { ...first, journals: { create: first.journals.create, update: first.journals.update.slice(0, 1) } };
+  const partly = carryOut(settings, index, one, { settingWrites: false });
+  const third = missionsMigrationPlan(partly.settings, partly.index, { newId: ids() });
+  const done = carryOut(partly.settings, partly.index, third);
+  const numbers = Object.fromEntries(
+    done.index.entries.map(entry => [entry.name, entry.flags.spycraft2.mission.playedOrder])
+  );
+  assert.deepEqual(numbers, { "Cold Lantern": 1, "Glass Harbor": 2, "Paper Moon": 3 });
+  assert.equal(done.settings.mission.playedOrder, 3);
+  assert.equal(missionsMigrationPlan(done.settings, done.index, { newId: ids() }).nothing, true);
+});
+
 test("the notice counts everything that moved", () => {
   assert.equal(
     missionsMigrationNotice({ inPlay: 1, planned: 0, drafts: 3, filed: 31 }),
-    "Your mission, 3 drafts and 31 filed records are now in the Campaign view."
+    "Your mission is now in the Campaign view. 3 drafts are now planned missions in the Campaign view. 31 filed records are now filed missions in the Campaign view."
   );
-  assert.equal(missionsMigrationNotice({ drafts: 1 }), "1 draft is now in the Campaign view.");
-  assert.equal(missionsMigrationNotice({ filed: 1 }), "1 filed record is now in the Campaign view.");
+  assert.equal(missionsMigrationNotice({ drafts: 1 }), "1 draft is now a planned mission in the Campaign view.");
+  assert.equal(missionsMigrationNotice({ filed: 1 }), "1 filed record is now a filed mission in the Campaign view.");
 });
 
 /** Carry out an insert and return the ids in played order. */

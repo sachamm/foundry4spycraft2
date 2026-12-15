@@ -43,7 +43,7 @@
  * - No mission codes are made here.
  */
 import { defaultMission, missionPlan } from "../../../rules/gc/mission.mjs";
-import { countNoun, loc } from "../../../i18n.mjs";
+import { loc } from "../../../i18n.mjs";
 
 /** The model version the migrated records are written in (plan 11.1). */
 export const MISSION_RECORD_SCHEMA = 7;
@@ -219,7 +219,9 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
 
   // 6. Old filed records, numbered in the order they were made. (Before step 3, which numbers after them.)
   const inRecords = recordFolderIds(folders);
-  let highest = Math.max(0, ...entries.map(entry => missionFlag(entry)?.playedOrder).filter(whole));
+  // The mission in play is numbered after them; a journal an interrupted run made for it does not count here.
+  const numberedBefore = entries.filter(entry => sourceFlag(entry)?.kind !== "setting");
+  let highest = Math.max(0, ...numberedBefore.map(entry => missionFlag(entry)?.playedOrder).filter(whole));
   const legacy = entries.filter(entry => inRecords.has(entry.folder) && !missionFlag(entry)).sort(byCreation);
   for (const entry of legacy) {
     highest += 1;
@@ -258,7 +260,7 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
       name = mission.name || loc`Unnamed mission`,
       sceneId = newId().slice(0, 8),
       // A journal made by an earlier, interrupted run is the record to keep: it may hold the being-played story scene.
-      record = missionFlag(made) ?? {
+      fresh = {
         ...mission,
         ...addedFields({
           state: mission.active ? "active" : "ended",
@@ -275,7 +277,13 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
           ? { year: clock.year ?? null, month: clock.month ?? null, day: clock.day ?? null, hour: null }
           : { ...NO_DATE },
         qualitiesAtEnd: mission.active ? null : [...(campaign.qualities ?? [])]
-      };
+      },
+      record = made ? { ...missionFlag(made), playedOrder: highest + 1 } : fresh;
+    if (made && missionFlag(made)?.playedOrder !== record.playedOrder)
+      plan.journals.update.push({
+        _id: made.id,
+        flags: { spycraft2: { mission: { playedOrder: record.playedOrder } } }
+      });
     if (!made) plan.journals.create.push(journal(missionId, name, { ...record, mirrorOf: 1 }, source));
     // Every stored key stays, so Undo notes and settlement still match.
     const { mirrorOf: _mirrorOf, ...authority } = record;
@@ -344,18 +352,17 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
   return plan;
 }
 
-/** The GC's one notice after the move, or "" when nothing was moved. */
+/** The GC's one notice after the move, or "" when nothing was moved. Each part is a whole sentence. */
 export function missionsMigrationNotice(counts = {}) {
-  const parts = [],
-    plans = (counts.planned ?? 0) + (counts.inPlay ?? 0);
-  if (plans) parts.push(loc`your mission`);
-  if (counts.drafts) parts.push(`${counts.drafts} ${countNoun(counts.drafts, loc`draft`, loc`drafts`)}`);
-  if (counts.filed) parts.push(`${counts.filed} ${countNoun(counts.filed, loc`filed record`, loc`filed records`)}`);
-  if (!parts.length) return "";
-  const list = parts.length > 1 ? loc`${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0],
-    total = plans + (counts.drafts ?? 0) + (counts.filed ?? 0),
-    sentence = list.charAt(0).toUpperCase() + list.slice(1);
-  return total === 1 ? loc`${sentence} is now in the Campaign view.` : loc`${sentence} are now in the Campaign view.`;
+  const drafts = counts.drafts ?? 0,
+    filed = counts.filed ?? 0,
+    parts = [];
+  if ((counts.planned ?? 0) + (counts.inPlay ?? 0)) parts.push(loc`Your mission is now in the Campaign view.`);
+  if (drafts === 1) parts.push(loc`1 draft is now a planned mission in the Campaign view.`);
+  else if (drafts) parts.push(loc`${drafts} drafts are now planned missions in the Campaign view.`);
+  if (filed === 1) parts.push(loc`1 filed record is now a filed mission in the Campaign view.`);
+  else if (filed) parts.push(loc`${filed} filed records are now filed missions in the Campaign view.`);
+  return parts.join(" ");
 }
 
 /** -1, 0 or 1: two dates compared at the precision both have (a bare year equals any month of it). */
