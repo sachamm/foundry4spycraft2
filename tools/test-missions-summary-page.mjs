@@ -265,16 +265,21 @@ const lines = view => [
 ];
 
 test("dates: a span, a day with its weekday, and no date", () => {
-  assert.equal(missionSpan({ year: 1962, month: 10 }), "Oct 1962");
-  assert.equal(missionSpan({ year: 1962, month: 10 }, { year: 1962, month: 11, day: 3 }), "Oct-Nov 1962");
-  assert.equal(missionSpan({ year: 1962, month: 12 }, { year: 1963, month: 1 }), "Dec 1962-Jan 1963");
-  assert.equal(missionSpan({ year: 1962, month: 3 }, { year: 1962, month: 3, day: 15 }), "Mar 1962");
-  assert.equal(missionSpan({ year: 1983 }), "1983");
-  assert.equal(missionSpan(null), "undated");
+  const span = (date, endDate) => missionSpan({ date, endDate });
+  assert.equal(span({ year: 1962, month: 10 }), "Oct 1962");
+  assert.equal(span({ year: 1962, month: 10 }, { year: 1962, month: 11, day: 3 }), "Oct–Nov 1962");
+  assert.equal(span({ year: 1962, month: 12 }, { year: 1963, month: 1 }), "Dec 1962–Jan 1963");
+  assert.equal(span({ year: 1962, month: 3 }, { year: 1962, month: 3, day: 15 }), "Mar 1962");
+  assert.equal(span({ year: 1983 }), "1983");
+  assert.equal(span(null), "undated");
+  // A mission with its own year, and one in a season played as a flashback, say when they were played.
+  assert.equal(missionSpan({ ownYear: 1955, playedAt: { year: 1964, month: 3 } }), "1955 (played Mar 1964)");
+  const flashback = { qualities: ["historical"], historicalYear: 1955, playedAsFlashback: true };
+  assert.equal(missionSpan({ playedAt: { year: 1964, month: 3 } }, flashback), "1955 (played Mar 1964)");
   assert.equal(missionDay({ year: 1962, month: 3, day: 15 }), "Thu 15 Mar 1962");
   assert.equal(missionDay({ year: 1962, month: 3 }), "Mar 1962");
   assert.equal(missionDay(null), null);
-  assert.equal(missionDay({ year: 1962, month: 2, day: 31 }), "Feb 1962", "no weekday for a day the month lacks");
+  assert.equal(missionDay({ year: 1962, month: 2, day: 31 }), "Wed 28 Feb 1962", "a day past the month's end");
 });
 
 test("story scenes: plan numbers skip the Intel Phase and extra ones", () => {
@@ -403,7 +408,7 @@ test("Active and Ended: what is being played, tags, results on loose rows, no Re
 
   const ended = played(paperMoon({ state: "ended", endDate: { year: 1962, month: 11, day: 3 } }), ["k0", "k1", "k2"]);
   view = missionSummaryView(ended, facts());
-  assert.equal(view.stateLine, "Paper Moon (PM) · Oct-Nov 1962 · Vienna 1962-63");
+  assert.equal(view.stateLine, "Paper Moon (PM) · Oct–Nov 1962 · Vienna 1962-63");
   assert.equal(lineText(view.status), "Ended: wrap-up in progress. 2 of 2 played.");
   assert.equal(view.button.view, "wrapup");
   assert.equal(view.outcome, null);

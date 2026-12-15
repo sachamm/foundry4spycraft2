@@ -136,16 +136,16 @@ export function createRedrawRegistry({
 }
 
 /**
- * The actor changes a full view follows: a name, the reward ledger, or the level progression (career level is
- * its length; a first level in a class also adds a class item, which has its own hooks below). Not wounds, dice
- * or anything else.
+ * The actor changes a full view follows: a name, the reward ledger, the level progression (career level is its
+ * length; a first level in a class also adds a class item, which has its own hooks below), or the standing that
+ * Readiness reads for a burned or targeted agent. Not wounds, dice or anything else.
  */
 export function actorChangeCounts(changes) {
   if (!changes || typeof changes !== "object") return false;
   if ("name" in changes) return true;
   const system = changes.system;
   if (!system || typeof system !== "object") return false;
-  return ["codename", "missionXPRewards", "progression"].some(
+  return ["codename", "missionXPRewards", "progression", "reputation", "netWorth", "affiliationType"].some(
     key => key in system || `-=${key}` in system || `==${key}` in system
   );
 }
@@ -161,28 +161,55 @@ export function flagsChanged(changes) {
 
 /** The world settings whose change redraws every summary. */
 export const REDRAW_SETTINGS = Object.freeze(
-  ["mission", "sceneState", "campaign", "seasons"].map(key => `spycraft2.${key}`)
+  ["mission", "sceneState", "campaign", "seasons", "clock"].map(key => `spycraft2.${key}`)
 );
 
 /**
- * The redraw triggers, by hook name (design 6.12). Not on wounds, dice, tokens, fights, chat or the clock; an embed
- * card never follows an actor.
+ * The redraw triggers, by hook name (design 6.12). Not on wounds, dice, tokens, fights or chat, and on the clock
+ * only when its month changes (Readiness compares a mission's date with it); an embed card never follows an actor.
+ * `clockMonth()` names the month the clock shows ("1962-3"), or null with no date.
  */
-export function redrawHooks({ registry, enabled, isMission, wasMission = isMission }) {
+export function redrawHooks({ registry, enabled, isMission, wasMission = isMission, clockMonth = () => null }) {
+  const full = () => registry.request(view => view.kind === "view");
+  let month;
   const all = () => registry.request();
   const journal = entry => {
     if (enabled() === true && isMission(entry)) all();
   };
+  const readMonth = () => {
+    try {
+      return clockMonth();
+    } catch {
+      return null;
+    }
+  };
   const settingChanged = setting => {
-    if (enabled() === true && REDRAW_SETTINGS.includes(setting?.key)) all();
+    if (enabled() !== true || !REDRAW_SETTINGS.includes(setting?.key)) return;
+    // The date set outright: what the clock shows now is what the next tick is compared with.
+    if (setting.key === "spycraft2.clock") month = readMonth();
+    all();
   };
   const agent = actor => registry.request(view => view.kind === "view" && (view.team ?? []).includes(actor?.id));
   /** An agent's level is the sum of its class items' levels. */
   const classLevel = item => {
     if (enabled() === true && item?.type === "class" && item.parent?.documentName === "Actor") agent(item.parent);
   };
+  /** The Pages list and the briefing Readiness reads: only the views of that page's own journal. */
+  const page = document => {
+    const id = document?.parent?.id;
+    if (enabled() === true && id && isMission(document.parent)) registry.request(view => view.journalId === id);
+  };
+  /** A map made or deleted: Readiness notes a linked map that is gone. */
+  const map = () => {
+    if (enabled() === true) full();
+  };
   return {
     createJournalEntry: journal,
+    createJournalEntryPage: page,
+    updateJournalEntryPage: page,
+    deleteJournalEntryPage: page,
+    createScene: map,
+    deleteScene: map,
     deleteJournalEntry(entry) {
       if (enabled() === true && wasMission(entry)) all();
     },
@@ -198,12 +225,19 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
     updateActor(actor, changes) {
       if (enabled() === true && actorChangeCounts(changes)) agent(actor);
     },
-    /** A team agent restored or imported under its id: its name is back. */
-    createActor(actor) {
-      if (enabled() === true) agent(actor);
-    },
-    deleteActor(actor) {
-      if (enabled() === true) agent(actor);
+    /**
+     * A team agent restored or imported under its id: its name is back. An actor of any kind made or deleted can
+     * also be an antagonist row's, which Readiness notes when it is gone.
+     */
+    createActor: map,
+    deleteActor: map,
+    /** World time moves every round of a fight: only a new month on the clock asks for anything. */
+    updateWorldTime() {
+      if (enabled() !== true) return;
+      const now = readMonth();
+      if (now === month) return;
+      month = now;
+      full();
     },
     createItem: classLevel,
     updateItem: classLevel,

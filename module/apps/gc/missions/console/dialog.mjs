@@ -16,12 +16,13 @@
  * focus first (never the confirm button), and name the keys with `confirmKeyLabel()`.
  *
  * After a redraw of a dialog's content, `refocusConsoleDialog(element, { step, action })` puts the focus back: the
- * same `data-step`, else the filled button, else the same action, else the dialog's heading.
+ * same `data-step`, else the filled button, else the same action, else the dialog's heading. On a deliberate
+ * dialog the confirm button is never chosen: `[data-sc2-first]` stands in for it.
  */
 import { systemDialog } from "../../../dialog-theme.mjs";
 
-/** The confirm button, unless `deliberate.confirm` names another (`button[data-action="start"]`). */
-const CONFIRM = '.form-footer button[data-action="ok"]';
+/** The confirm button (input and prompt: `ok`; confirm: `yes`; wait: the default button), unless `deliberate.confirm` names another. */
+const CONFIRM = ['button[data-action="ok"]', 'button[data-action="yes"]', "button.default"];
 
 /** "Ctrl+Enter", or "⌘+Enter" on macOS: one string for the footer and the status line. */
 export function confirmKeyLabel(
@@ -42,7 +43,11 @@ export function wireConsoleDialog(element, deliberate = null) {
   element.dataset.sc2Deliberate = "true";
   // The house helper's "Enter on a select submits" is not wired on a deliberate dialog.
   element.dataset.sc2EnterSelect = "true";
-  const confirm = () => element.querySelector(deliberate.confirm ?? CONFIRM);
+  // The confirming button by name first; the default button only when there is neither (it may be Cancel).
+  const confirm = () =>
+    deliberate.confirm
+      ? element.querySelector(deliberate.confirm)
+      : CONFIRM.map(button => element.querySelector(`.form-footer ${button}`)).find(Boolean);
   const say = text => {
     let line = element.querySelector(".gc-dialog-status");
     if (!line) {
@@ -51,8 +56,10 @@ export function wireConsoleDialog(element, deliberate = null) {
       line.setAttribute("role", "status");
       (element.querySelector(".form-footer") ?? element).prepend(line);
     }
+    // Emptied now and filled on the next frame: a line just added, or told the same text twice, is still read out.
     line.textContent = "";
-    line.textContent = text;
+    const fill = () => void (line.textContent = text);
+    (element.ownerDocument.defaultView?.requestAnimationFrame ?? setTimeout)(fill);
   };
   let confirmed = false;
   element.addEventListener(
@@ -65,12 +72,15 @@ export function wireConsoleDialog(element, deliberate = null) {
         event.preventDefault();
         event.stopPropagation();
         confirmed = true;
-        confirm()?.click();
-        confirmed = false;
+        try {
+          confirm()?.click();
+        } finally {
+          confirmed = false;
+        }
         return;
       }
-      // A button activates itself; a textarea takes its new line.
-      if (event.target?.closest?.("button") || event.target?.tagName === "TEXTAREA") return;
+      // A button, a fold or a link activates itself; a textarea takes its new line.
+      if (event.target?.closest?.("button, summary, a[href]") || event.target?.tagName === "TEXTAREA") return;
       event.preventDefault();
       event.stopPropagation();
       say(deliberate.hint);
@@ -92,6 +102,7 @@ export function wireConsoleDialog(element, deliberate = null) {
 
 /** After a dialog's content is drawn again: the same step, else the filled button, else the same action, else the heading. */
 export function refocusConsoleDialog(element, { step = null, action = null } = {}) {
+  if (!element?.querySelector) return null;
   const find = selector => {
     try {
       return selector ? element.querySelector(selector) : null;
@@ -99,10 +110,14 @@ export function refocusConsoleDialog(element, { step = null, action = null } = {
       return null;
     }
   };
+  // On a deliberate dialog the confirm button is never given the focus: Enter on it would confirm.
+  const filled = element.dataset.sc2Deliberate
+    ? "[data-sc2-first]:not([disabled])"
+    : ".gc-primary:not([disabled]), .form-footer button.default:not([disabled])";
   const target =
-    find(step && `[data-step="${CSS.escape(step)}"]`) ??
-    find(".gc-primary:not([disabled]), .form-footer button.default:not([disabled])") ??
-    find(action && `[data-action="${CSS.escape(action)}"]`) ??
+    find(step != null && step !== "" && `[data-step="${CSS.escape(step)}"]`) ??
+    find(filled) ??
+    find(action && !element.dataset.sc2Deliberate && `[data-action="${CSS.escape(action)}"]:not([disabled])`) ??
     find("h1, h2, h3, .window-title");
   if (target && target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
   target?.focus?.({ preventScroll: false });
@@ -115,6 +130,8 @@ export function consoleDialog(kind, { deliberate = null, ...options } = {}) {
   if (typeof open !== "function") throw new RangeError(`Unknown dialog kind: ${kind}`);
   return open({
     ...options,
+    // 560px is the house dialog's width already; said here so the rule does not lean on that default.
+    position: { width: 560, ...(options.position ?? {}) },
     classes: [...new Set([...(options.classes ?? []), "gc-console-dialog"])],
     render: (event, dialog) => {
       // Before the theme's own render hook, so a deliberate dialog is marked before Enter-on-select is wired.

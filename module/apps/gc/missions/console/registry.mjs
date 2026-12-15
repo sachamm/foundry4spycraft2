@@ -42,18 +42,29 @@ function checked(kind, id, definition) {
   for (const key of ["prepare", "find", "onRender", "when"])
     if (definition[key] !== undefined && typeof definition[key] !== "function")
       throw new TypeError(`Console ${kind} "${id}": ${key} must be a function.`);
-  return { prepare: () => ({}), ...definition, id, actions: { ...(definition.actions ?? {}) } };
+  return {
+    ...definition,
+    prepare: definition.prepare ?? (() => ({})),
+    id,
+    actions: { ...(definition.actions ?? {}) }
+  };
 }
 
 /** Each action name belongs to one owner; registering an owner again replaces its own actions. */
+/** The frame's own action names: a view's action of the same name would never be reached. */
+export const SHELL_ACTIONS = ["shellView", "shellFind", "shellFindGo", "consoleWindow"];
+
 function claimActions(owner, definition) {
-  for (const [name, known] of actions) if (known.owner === owner) actions.delete(name);
+  // Checked whole before anything changes, so a registration that fails leaves the owner's actions as they were.
   for (const [name, handler] of Object.entries(definition.actions)) {
     if (typeof handler !== "function") throw new TypeError(`Console action "${name}" must be a function.`);
-    if (actions.has(name))
-      throw new RangeError(`Console action "${name}" is already registered by ${actions.get(name).owner}.`);
-    actions.set(name, { owner, handler });
+    if (SHELL_ACTIONS.includes(name)) throw new RangeError(`Console action "${name}" is the frame's own.`);
+    const known = actions.get(name);
+    if (known && known.owner !== owner)
+      throw new RangeError(`Console action "${name}" is already registered by ${known.owner}.`);
   }
+  for (const [name, known] of actions) if (known.owner === owner) actions.delete(name);
+  for (const [name, handler] of Object.entries(definition.actions)) actions.set(name, { owner, handler });
 }
 
 export function registerConsoleView(id, definition) {
@@ -67,8 +78,9 @@ export function registerConsoleView(id, definition) {
 export function registerConsolePanel(id, definition) {
   const panel = checked("panel", id, definition);
   claimActions(`panel:${id}`, panel);
-  panels.set(id, { when: () => true, ...panel });
-  return panel;
+  const kept = { ...panel, when: panel.when ?? (() => true) };
+  panels.set(id, kept);
+  return kept;
 }
 
 /**

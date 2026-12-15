@@ -10,6 +10,9 @@ import { loc } from "../../../../i18n.mjs";
 import { termMeans } from "../../../glossary.mjs";
 import { summaryFacts, withAnchors } from "./context.mjs";
 import { missionSummaryView } from "./view.mjs";
+import { bindConsoleButton, openMissionConsole } from "./console-button.mjs";
+
+export { bindConsoleButton, openMissionConsole };
 
 /** Written out in full: tools/test-templates.mjs checks each partial is preloaded by its full path. */
 export const SUMMARY_TEMPLATES = Object.freeze({
@@ -41,29 +44,6 @@ export function summaryContext(page) {
       editNote: loc`The plan is changed in the GC Console.`
     }
   };
-}
-
-/**
- * Open the GC Console on a mission and view, as Alt+G does. The new console registers its own opener; until it
- * has, today's console opens.
- */
-export function openMissionConsole({ missionId, view }) {
-  const gc = globalThis.game?.spycraft2?.gc;
-  if (typeof gc?.missions?.openConsole === "function") return gc.missions.openConsole({ missionId, view });
-  return gc?.open?.();
-}
-
-/** One click listener per root, so the button still works after the body is redrawn in place. */
-export function bindConsoleButton(root) {
-  if (!root || root.dataset.missionConsoleBound) return;
-  root.dataset.missionConsoleBound = "true";
-  root.addEventListener("click", event => {
-    const button = event.target?.closest?.("button[data-mission-console]");
-    if (!button || !root.contains(button)) return;
-    event.preventDefault();
-    const missionId = button.closest("[data-mission-summary]")?.dataset.missionSummary || root.dataset.missionSummary;
-    openMissionConsole({ missionId, view: button.dataset.missionConsole });
-  });
 }
 
 export function missionSummarySheetClass(
