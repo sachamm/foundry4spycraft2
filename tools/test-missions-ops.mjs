@@ -151,6 +151,7 @@ function sampleRegistries(server) {
   registerMissionOp(
     "start",
     {
+      label: () => "Start",
       writes: ["mission", "journal", "sceneState"],
       adopts: true,
       apply: (current, { agents }) => {
@@ -247,7 +248,7 @@ function table({ users = ["ana"], inPlay = true, time } = {}) {
     }
   };
   const clients = Object.fromEntries(users.map(id => [id, server.client(id, { registries, world })]));
-  return { server, ...clients };
+  return { server, registries, ...clients };
 }
 /** The GC's answer to the failure now shown: the choice, and which failure it answers. */
 const choice = (server, skip) => ({
@@ -1847,4 +1848,89 @@ test("a lead that has dropped old results cannot vouch that a request never ran"
   const unsent = await ben.ops.missionOp("setCaliber", { caliber: 9 });
   assert.deepEqual([unsent.status, unsent.uncertain], ["noAnswer", true]);
   assert.equal(ana.ops.status(), null);
+});
+
+test("give makes a mission of a world journal that holds no record, and only of such a journal", async () => {
+  const { server, ana, registries } = table();
+  server.plain = new Map([["old", { id: "old", name: "Old notes", folderId: null, createdTime: 42 }]]);
+  let seen = null;
+  registries.ops.set("adoptJournal", {
+    writes: ["journal", "campaign"],
+    apply(current, { journalId, order }) {
+      seen = current.target;
+      return {
+        journals: { [journalId]: { record: { name: "Old notes", state: "filed", objectives: [] }, give: true } },
+        ...(order ? { campaign: { order } } : {})
+      };
+    }
+  });
+  // With a second write the pair is stored first, so a write that fails in between is made again.
+  server.failAt = 2;
+  assert.equal((await ana.ops.missionOp("adoptJournal", { journalId: "old", order: ["old"] })).ok, true);
+  assert.deepEqual(seen, { id: "old", name: "Old notes", folderId: null, createdTime: 42 });
+  assert.equal(server.failAt, 0, "the journal write failed once");
+  assert.equal(server.settings.mission.pending, null);
+  assert.deepEqual(server.journals.get("old").record, { name: "Old notes", state: "filed", objectives: [] });
+  assert.deepEqual(server.settings.campaign.order, ["old"]);
+  assert.equal(server.notices.filter(notice => notice.kind === "missingJournal").length, 0);
+  // It holds a mission now: a second give is refused, as is one for a journal that is not there.
+  for (const journalId of ["old", "nowhere", "paper"]) {
+    const again = await ana.ops.missionOp("adoptJournal", { journalId });
+    assert.deepEqual(
+      [again.status, again.message],
+      ["refused", "That journal is gone, or it already holds a mission."]
+    );
+  }
+  assert.equal(seen, null, "a journal that has a record is no target");
+});
+
+test("the stopped step is described for the GC's dialog: its number, its message and whether a part can be skipped", async () => {
+  const { server, ana } = table();
+  assert.equal(ana.ops.failure(), null);
+  server.broken = "tinker";
+  const stopped = await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook", "tinker"] });
+  assert.equal(stopped.status, "failed");
+  const { run } = server.settings.mission.pending;
+  assert.deepEqual(ana.ops.failure(), {
+    op: "start",
+    label: "Start",
+    journalId: "paper",
+    run,
+    step: "agents",
+    number: 5,
+    of: server.settings.mission.pending.steps.length,
+    message: "tinker: cannot write",
+    canSkipPart: true,
+    known: true
+  });
+  // Begun by a build with other steps: nothing about it is known here.
+  server.settings.mission.pending.steps = ["one"];
+  assert.deepEqual((({ known, step, number, canSkipPart }) => [known, step, number, canSkipPart])(ana.ops.failure()), [
+    false,
+    null,
+    0,
+    false
+  ]);
+});
+
+test("a reconcile listener that throws is reported and the others, and the notice, still run", async () => {
+  const { server, ana } = table();
+  const seen = [];
+  ana.ops.onReconcile(() => {
+    throw new Error("listener broke");
+  });
+  ana.ops.onReconcile(report => seen.push(report.status));
+  await ana.ops.reconcileMissions();
+  assert.deepEqual(seen, ["done"]);
+  assert.deepEqual(
+    server.notices.map(notice => notice.kind).filter(kind => kind === "error" || kind === "reconciled"),
+    ["error", "reconciled"]
+  );
+});
+
+test("Apply here tells the lead only of a change that was made", async () => {
+  const { server, ben } = table({ users: ["ana", "ben"] });
+  const refused = await ben.ops.missionOp("addObjective", { journalId: "nowhere", title: "x" }, { applyHere: true });
+  assert.equal(refused.status, "refused");
+  assert.equal(server.notices.filter(notice => notice.kind === "appliedHere").length, 0);
 });

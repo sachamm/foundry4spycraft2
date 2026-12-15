@@ -12,7 +12,9 @@
  * result are in `ops-core.mjs`'s header; that file is the engine, tested in Node. This file supplies the world:
  * settings, journals, queries between GCs, timers and notices. Nothing here runs unless `spycraft2.missionsNext` is on.
  *
- * Also here: the operations `rename` and `mirror`; Foundry's own Rename of a mission journal runs `rename` on the
+ * Also here: the operations `rename`, `mirror` and `makePlanned`; the dialogs that ask a GC (a step that keeps
+ * failing, a lead that does not answer, a stray mission) are in `ops-dialogs.mjs` and are plugged in with
+ * `setMissionOpPresenter`; Foundry's own Rename of a mission journal runs `rename` on the
  * lead; `reconcileMissions()` on "spycraft2.ready" and whenever a user connects or leaves.
  */
 import { loc } from "../../../i18n.mjs";
@@ -21,7 +23,13 @@ import { Refusal } from "../../../error-notices.mjs";
 import { replacementEntry } from "../../../rules/record-patch.mjs";
 import { worldMigrating } from "../../../migrations/index.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
-import { checkedMissionRecord, completeMissionRecord, defaultMissionRecord } from "./record.mjs";
+import {
+  checkedMissionRecord,
+  completeMissionRecord,
+  defaultMissionRecord,
+  missionState,
+  stateFields
+} from "./record.mjs";
 import {
   MISSION_FLAG,
   MISSIONS_ROOT_FLAG,
@@ -57,6 +65,7 @@ const journalView = (journal, deleted = false) => ({
   deleted,
   name: journal.name,
   folderId: journal.folder?.id ?? null,
+  createdTime: journal._stats?.createdTime ?? null,
   record: clone(journal.flags?.[SYSTEM]?.[MISSION_FLAG]) ?? null
 });
 
@@ -73,9 +82,19 @@ async function missionsFolderId(guard) {
   return made(folder).id;
 }
 
+/**
+ * Who asks the GC: `{ failed(data), stray(ids), silentLead(name, args, opts, result) }`, set by `ops-dialogs.mjs`.
+ * Without one (a Node test, a build without the dialogs) the notices below stand in.
+ */
+let presenter = {};
+export function setMissionOpPresenter(next) {
+  presenter = next ?? {};
+}
+
 function notify(kind, data) {
   const name = id => game.journal?.get(id)?.name ?? loc`The mission`;
-  if (kind === "failed")
+  if (kind === "failed" && presenter.failed) presenter.failed(data);
+  else if (kind === "failed")
     ui.notifications?.error(
       loc`${name(data.journalId)}: a step could not be finished (${data.message}). Open the GC Console to try again or skip it.`,
       { permanent: true }
@@ -92,11 +111,13 @@ function notify(kind, data) {
   else if (kind === "appliedHere") {
     if (data.leadId)
       Promise.resolve(
-        globalThis.ChatMessage?.create({
+        foundry.documents?.ChatMessage?.implementation?.create({
           content: loc`${esc(game.user.name)} applied a mission change on their own console because the lead GC's did not answer.`,
           whisper: [data.leadId]
         })
       ).catch(error => console.error(loc`Field Agent's Handbook | Mission write path`, error));
+  } else if (kind === "reconciled" && presenter.stray) {
+    if (data.stray?.length) presenter.stray(data.stray);
   } else if (kind === "reconciled") {
     for (const id of data.stray ?? [])
       ui.notifications?.warn(
@@ -135,6 +156,13 @@ const world = {
     const journal = game.journal?.get(id);
     if (!journal || !isWorldMissionJournal(journal)) return null;
     return journalView(journal, !missionJournals().includes(journal));
+  },
+  /** A world journal that holds no mission record: what an operation's `give` may make a mission of. */
+  plainJournal(id) {
+    const journal = game.journal?.get(id);
+    if (!journal || journal.pack || isWorldMissionJournal(journal)) return null;
+    const { record: _record, deleted: _deleted, ...facts } = journalView(journal);
+    return facts;
   },
   journals() {
     const kept = new Set(missionJournals());
@@ -203,7 +231,14 @@ const engine = createMissionOps(world);
  * `opts.applyHere`: run on this GC's client after the lead did not answer. `opts.onStatus(ack)`: the lead queued it.
  * @returns {Promise<{ ok: boolean, status: string, message?: string, result?: any, rev?: number }>}
  */
-export const missionOp = (name, args = {}, opts = {}) => engine.missionOp(name, args, opts);
+export async function missionOp(name, args = {}, opts = {}) {
+  const result = await engine.missionOp(name, args, opts);
+  // The lead did not acknowledge within 5 s: this GC is asked whether to apply it here (`opts.ask: false` to
+  // get the bare `noAnswer` instead).
+  if (result?.status === "noAnswer" && !opts.applyHere && opts.ask !== false && presenter.silentLead)
+    return presenter.silentLead(name, args, opts, result);
+  return result;
+}
 /** Repair after a crash or a change of lead (4.2); acts on the lead GC only. `{ skip: "step" | "rest", failure: { run, step } }` answers the step that refusal named. */
 export const reconcileMissions = (options = {}) => engine.reconcileMissions(options);
 /** Mirror the mission in play to its journal now (the lead GC only). */
@@ -212,6 +247,8 @@ export const mirrorMission = () => engine.mirror();
 export const onMissionsReconciled = fn => engine.onReconcile(fn);
 /** What this client's queue is doing: `{ name, step, journalId }` or null. */
 export const missionOpStatus = () => engine.status();
+/** The stopped step a GC has to choose about, or null (shape in `ops-core.mjs`, `failure`). */
+export const missionOpFailure = () => engine.failure();
 
 registerMissionOp("rename", {
   writes: ["mission", "journal"],
@@ -220,6 +257,17 @@ registerMissionOp("rename", {
     if (!current.record) throw new Refusal(loc`That mission's journal is gone.`);
     if (!next) throw new Refusal(loc`A mission needs a name.`);
     return { name: next };
+  }
+});
+// A journal that says Active or Ended while another mission, or none, is in play (4.2): back to Planned.
+registerMissionOp("makePlanned", {
+  writes: ["journal"],
+  apply(current) {
+    if (!current.record) throw new Refusal(loc`That mission's journal is gone.`);
+    if (current.inPlay) throw new Refusal(loc`${current.name} is the mission in play. End or file it instead.`);
+    if (!["active", "ended"].includes(missionState(current.record)))
+      throw new Refusal(loc`${current.name} is not marked as in play any more.`);
+    return { record: stateFields("planned") };
   }
 });
 registerMissionOp("mirror", { writes: ["journal"], apply: () => ({ mirror: "now" }) });
