@@ -465,6 +465,8 @@ test("Start will: every effect in its order, each with its arithmetic", () => {
   // The day left on each team agent's anchor: the clock's for all three here.
   const day = { year: 1962, month: 10, day: 1 };
   assert.deepEqual(plan.startAnchors, { kestrel: day, gannet: day, tinker: day });
+  // Start writes them on the record, where End reads them.
+  assert.deepEqual(plan.record.startAnchors, plan.startAnchors);
   // The clock moved to the mission's date before the months were counted.
   assert.deepEqual(plan.clockAfter, d(1962, 10, 1));
 });

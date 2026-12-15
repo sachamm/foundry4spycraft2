@@ -55,7 +55,7 @@ import {
   storedDate
 } from "../dates.mjs";
 import { missionReadiness } from "../readiness.mjs";
-import { missionState, RECORD_KEYS, stateFields } from "../record.mjs";
+import { missionState, stateFields } from "../record.mjs";
 import { normalSeason, seasonFixedYear, seasonInForce, seasonSwitchPreview, setSeason } from "../seasons.mjs";
 import { sizeGCDice } from "./start-dice.mjs";
 import { dayOf, healingPlan } from "./start-healing.mjs";
@@ -370,8 +370,7 @@ export function startPlan(record, world = {}) {
       ...(dates.record.date ? { date: dates.record.date } : {}),
       ...(dates.record.plannedDate ? { plannedDate: dates.record.plannedDate } : {}),
       playedAt: flashback ? (clock ?? null) : null,
-      // Written once the record model knows the key.
-      ...("startAnchors" in RECORD_KEYS ? { startAnchors } : {})
+      startAnchors
     },
     startAnchors,
     campaign: campaignPatch ? { seasonId: campaignPatch.seasonId, qualities: campaignPatch.qualities } : null,

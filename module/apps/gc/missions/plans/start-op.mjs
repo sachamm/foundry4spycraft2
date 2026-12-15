@@ -59,12 +59,15 @@ export function startOperation(host) {
       name: current.name,
       seasons: current.seasons,
       campaign: current.campaign,
-      missions: current.journals.map(journal => ({
-        id: journal.id,
-        name: journal.name,
-        state: missionState(journal.id === held ? current.inPlayRecord : journal.record),
-        order: (journal.id === held ? current.inPlayRecord : journal.record)?.order ?? 0
-      })),
+      // A deleted mission is not one the GC could start instead.
+      missions: current.journals
+        .filter(journal => !journal.deleted)
+        .map(journal => ({
+          id: journal.id,
+          name: journal.name,
+          state: missionState(journal.id === held ? current.inPlayRecord : journal.record),
+          order: (journal.id === held ? current.inPlayRecord : journal.record)?.order ?? 0
+        })),
       inPlay:
         held && inPlayStates.includes(heldState)
           ? { id: held, name: current.journals.find(journal => journal.id === held)?.name ?? "" }
