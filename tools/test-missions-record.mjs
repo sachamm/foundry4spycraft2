@@ -221,6 +221,8 @@ test("reading completes a stored record and never judges it", () => {
   assert.equal(record.later, 1);
   assert.equal(record.damaged, false);
   assert.deepEqual(completeMissionRecord(undefined), defaultMissionRecord());
+  assert.equal(completeMissionRecord({ schema: 9 }).schema, 9, "a newer build's model version is kept");
+  assert.equal(completeMissionRecord({ schema: 3 }).schema, MISSION_SCHEMA);
 });
 
 test("a journal's record is the setting when the setting points at it, else its flag", () => {
@@ -262,6 +264,7 @@ test("before the first Start, defaults come from the first Planned mission", () 
   const journals = [
     journal("j1", "Salt Line", { caliber: 2, order: 2 }, { folder: root }),
     journal("j2", "Quiet Orchard", { caliber: 3, order: 1 }),
+    journal("j5", "Amber Signal", { caliber: 1, order: "first" }),
     journal("j3", "Glass Harbour", { caliber: 5, order: 0 }, { folder: inner }),
     journal("j4", "Iron Vespers", { caliber: 4, order: 0, state: "filed", active: false, ended: false })
   ];
@@ -272,10 +275,10 @@ test("before the first Start, defaults come from the first Planned mission", () 
     assert.equal(missionForDefaults().caliber, 3);
     assert.deepEqual(
       missionJournals().map(entry => entry.id),
-      ["j1", "j2", "j4"],
+      ["j1", "j2", "j5", "j4"],
       "a mission in the Deleted missions folder is left out"
     );
-    assert.equal(missionJournals({ deleted: true }).length, 4);
+    assert.equal(missionJournals({ deleted: true }).length, 5);
     assert.equal(missionsRootFolder(), root);
   } finally {
     installed.restore();
