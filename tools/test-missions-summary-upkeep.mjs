@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MISSION_PAGE_ID, MISSION_PAGE_TYPE } from "../module/apps/gc/missions/summary-page/constants.mjs";
 import { ensureMissionPage, ensureMissionPages } from "../module/apps/gc/missions/summary-page/ensure.mjs";
+import { registerSummaryReconcile } from "../module/apps/gc/missions/summary-page/hooks.mjs";
 import {
   bindConsoleButton,
   openMissionConsole,
@@ -255,5 +256,34 @@ test("the template context: a core content link where Foundry draws one, and the
   } finally {
     globalThis.game = prior.game;
     globalThis.fromUuidSync = prior.find;
+  }
+});
+
+test("after each full repair of the missions the summaries are checked, and a failure there is only reported", async () => {
+  const listeners = new Set();
+  const on = fn => (listeners.add(fn), () => listeners.delete(fn));
+  let runs = 0;
+  const off = registerSummaryReconcile(on, { ensure: async () => (runs += 1) });
+  assert.equal(listeners.size, 1);
+  for (const listener of listeners) await listener({ status: "done" });
+  assert.equal(runs, 1);
+  off();
+  assert.equal(listeners.size, 0);
+
+  const errors = [];
+  const prior = console.error;
+  console.error = (...args) => errors.push(args);
+  try {
+    registerSummaryReconcile(on, {
+      ensure: () => {
+        throw new Error("no journals");
+      }
+    });
+
+    // The write path does not wait on a listener, and nothing it gets back may reject.
+    for (const listener of listeners) await listener({ status: "done" });
+    assert.equal(errors.length, 1);
+  } finally {
+    console.error = prior;
   }
 });

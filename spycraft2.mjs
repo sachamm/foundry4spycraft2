@@ -33,6 +33,7 @@ import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
+import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/guide.mjs";
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
@@ -126,7 +127,7 @@ import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
-import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies.mjs";
+import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies-world.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -290,6 +291,7 @@ Hooks.once("init", () => {
   registerMissionsGate();
   registerMissionOps();
   registerPrepView();
+  registerMissionGuide();
   registerConsoleKeybindings();
   registerOwnershipHooks();
   registerMissionSummaryPage();
