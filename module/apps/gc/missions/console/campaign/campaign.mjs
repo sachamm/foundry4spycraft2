@@ -26,7 +26,7 @@ import { CAMPAIGN_OPS } from "./campaign-ops.mjs";
 import { campaignChoices, campaignMissions, deleteRefusal, journalOpenPage, seasonRows } from "./campaign-view.mjs";
 import { createMission, ensureDeletedFolder } from "./create.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
-import { lastTeam } from "./new-mission.mjs";
+import { lastTeam, newMissionCollides } from "./new-mission.mjs";
 import { openRowMenu } from "./row-menu.mjs";
 import { campaignWorld, missionsRootFolder } from "./world.mjs";
 
@@ -270,6 +270,9 @@ export function registerCampaignView() {
         const journal = await createMission(form, campaignWorld({ prepMissionId: app.missionId }));
         // Foundry answers a create that a module stopped with nothing.
         if (!journal) throw new Refusal(loc`The mission was not made: something on this world stopped its journal.`);
+        // Another GC may have made one in the same moment: the lead gives this one a code and a place of its own.
+        if (newMissionCollides(journal, campaignWorld().missions))
+          await run("placeNewMission", { journalId: journal.id });
         await app.showView("prep", { missionId: journal.id });
       },
       openMission(event, target, app) {

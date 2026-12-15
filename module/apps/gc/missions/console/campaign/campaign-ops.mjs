@@ -13,10 +13,13 @@
  *   (`folderId`, made by the caller). Refused for the mission the setting holds. Result `{ from }`, the folder it left.
  * - `restoreMission` `{ journalId, folderId }`: move it back out, to `folderId` (the Missions folder, or null).
  *
+ * - `placeNewMission` `{ journalId }`: give a just-made mission a code and a planned place no other mission has.
+ *
  * Being in the Deleted missions folder is the deleted state, so neither changes the record.
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
+import { lastOrder, uniqueCode } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
 import { plannedOrderAfterMove } from "./campaign-view.mjs";
 
@@ -63,8 +66,29 @@ export function restoreMission(current, { journalId, folderId = null } = {}) {
   return { journals: { [journalId]: { folderId } }, result: { from: journal.folderId ?? null } };
 }
 
+/**
+ * Two GCs who make a mission in the same moment each read the world before the other's journal existed, so both
+ * can end with the same code or the same place in planned order. The lead GC settles it, one mission at a time.
+ */
+export function placeNewMission(current, { journalId } = {}) {
+  const journal = target(current, journalId);
+  if (!journal?.record) throw new Refusal(loc`That mission's journal is gone.`);
+  const others = (current.journals ?? []).filter(other => other.id !== journalId && other.record && !other.deleted),
+    record = {};
+  if (journal.record.code && others.some(other => other.record.code === journal.record.code))
+    record.code = uniqueCode(
+      journal.record.code,
+      others.map(other => other.record.code)
+    );
+  const planned = others.filter(other => missionState(other.record) === "planned");
+  if (missionState(journal.record) === "planned" && planned.some(other => other.record.order === journal.record.order))
+    record.order = lastOrder(planned.map(other => other.record));
+  return Object.keys(record).length ? { journals: { [journalId]: { record } }, result: record } : { result: {} };
+}
+
 export const CAMPAIGN_OPS = Object.freeze({
   reorderMissions: { writes: ["journal"], apply: reorderMissions },
   deleteMission: { writes: ["journal"], apply: deleteMission },
-  restoreMission: { writes: ["journal"], apply: restoreMission }
+  restoreMission: { writes: ["journal"], apply: restoreMission },
+  placeNewMission: { writes: ["journal"], apply: placeNewMission }
 });

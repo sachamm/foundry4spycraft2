@@ -59,6 +59,23 @@ export function missionSetYear(record, season = null) {
   return calendarDate(record?.date).year ?? missionYear(record, season) ?? null;
 }
 
+/**
+ * The time between two timeline dates when it is more than a year, else null: `{ whole }`, the whole years passed.
+ * It is measured with the parts both dates have, so January 1962 to December 1963 is over a year and two bare
+ * years one apart are not.
+ */
+export function yearsBetween(from, to) {
+  if (!(from.month && to.month)) {
+    const whole = to.year - from.year;
+    return whole > 1 ? { whole } : null;
+  }
+  const days = from.day && to.day ? to.day - from.day : 0,
+    months = (to.year - from.year) * 12 + (to.month - from.month) - (days < 0 ? 1 : 0),
+    whole = Math.floor(months / 12),
+    more = months % 12 > 0 || days !== 0;
+  return whole > 1 || (whole === 1 && more) ? { whole } : null;
+}
+
 /** Where a mission sits on the one timeline: `{ year, month, day }`, parts it lacks null; null when undated. */
 export function timelineDate(record, season = null) {
   const year = missionSetYear(record, season);
@@ -328,9 +345,9 @@ export function missionTimeline(rows, page = 0) {
     lines = [];
   slice.forEach((row, index) => {
     const before = index ? slice[index - 1] : at ? all[at * TIMELINE_PAGE - 1] : null;
-    if (before?.when && row.when && row.when.year - before.when.year > 1) {
-      const years = row.when.year - before.when.year;
-      lines.push({ gap: loc`${years} years pass` });
+    const years = before?.when && row.when ? yearsBetween(before.when, row.when) : null;
+    if (years) {
+      lines.push({ gap: years.whole > 1 ? loc`${years.whole} years pass` : loc`Over a year passes` });
     } else if (!row.when && (!before || before.when)) lines.push({ gap: loc`No in-world date` });
     const { record: _record, ...rest } = row;
     lines.push(rest);

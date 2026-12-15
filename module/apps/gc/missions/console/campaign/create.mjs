@@ -109,6 +109,17 @@ export async function createMission(given, world) {
     options = { keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } };
   }
   const record = data.flags[SYSTEM][MISSION_FLAG];
-  if (form.mapsFolder && !record.mapsFolderId) record.mapsFolderId = (await makeMapsFolder(form.name)).id;
-  return Journal.create(data, options);
+  let madeFolder = null;
+  if (form.mapsFolder && !record.mapsFolderId) {
+    madeFolder = await makeMapsFolder(form.name);
+    record.mapsFolderId = madeFolder.id;
+  }
+  let journal = null;
+  try {
+    journal = await Journal.create(data, options);
+  } finally {
+    // A journal that was not made leaves no empty maps folder behind.
+    if (!journal && madeFolder && !madeFolder.contents?.length) await madeFolder.delete().catch(() => {});
+  }
+  return journal;
 }

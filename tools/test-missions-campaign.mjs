@@ -16,6 +16,7 @@ import {
   campaignMissions,
   deleteRefusal,
   journalOpenPage,
+  yearsBetween,
   missionSetYear,
   timelineDate,
   missionMenu,
@@ -26,6 +27,7 @@ import {
 import {
   lastTeam,
   newMissionModel,
+  newMissionCollides,
   newMissionRecord,
   newMissionRefusal,
   suggestCode,
@@ -35,6 +37,7 @@ import {
 import {
   CAMPAIGN_OPS,
   deleteMission,
+  placeNewMission,
   reorderMissions,
   restoreMission
 } from "../module/apps/gc/missions/console/campaign/campaign-ops.mjs";
@@ -284,6 +287,33 @@ test("a Filed mission's team owes until each has a reward that is not reopened, 
   assert.equal(teamToSettle(record({ ...filed, periodKey: null }), of), 0);
 });
 
+test("a gap is more than a year by the parts both dates have", () => {
+  const d = (year, month = null, day = null) => ({ year, month, day });
+  assert.deepEqual(yearsBetween(d(1962, 1), d(1963, 12)), { whole: 1 });
+  assert.deepEqual(yearsBetween(d(1962, 12, 31), d(1964, 1, 1)), { whole: 1 });
+  assert.equal(yearsBetween(d(1962, 6), d(1963, 6)), null);
+  assert.equal(yearsBetween(d(1962), d(1963, 12)), null, "a bare year next to the following year");
+  assert.deepEqual(yearsBetween(d(1950), d(1970, 3)), { whole: 20 });
+  assert.deepEqual(yearsBetween(d(1962, 12), d(1965, 1)), { whole: 2 });
+});
+
+test("two missions made at once: the lead gives the newer one a code and a planned place of its own", () => {
+  const twins = [
+    { id: "a", name: "Ash", record: record({ order: 4, code: "AS" }) },
+    { id: "b", name: "Ashes", record: record({ order: 4, code: "AS" }) },
+    { id: "f", name: "Filed", record: record({ state: "filed", order: 4, code: "FI" }) }
+  ];
+  assert.equal(newMissionCollides({ id: "b" }, twins), true);
+  assert.equal(newMissionCollides({ id: "f" }, twins), false);
+  const placed = placeNewMission(current(twins), { journalId: "b" });
+  assert.deepEqual(placed.journals.b.record, { code: "AS2", order: 5 });
+  assert.deepEqual(placeNewMission(current(twins), { journalId: "f" }), { result: {} });
+});
+
+test("a season deleted while the dialog was open is refused", () => {
+  assert.match(newMissionRefusal({ name: "X", seasonId: "gone" }, { seasons: SEASONS }), /no longer in this world/);
+});
+
 test("a mission sits on the timeline at its own date, not at its season's pricing year", () => {
   const fixed = { name: "Sixties", qualities: ["historical"], historicalYear: 1968 },
     flashback = { ...fixed, playedAsFlashback: true },
@@ -496,9 +526,10 @@ test("Copy from keeps the copied plan and lays the dialog's fields over it", () 
     base
   );
   assert.equal(intelId, null);
+  // No code typed: it is made from the new name, as the dialog's hint says, not kept from the copy.
   assert.deepEqual(
     [made.name, made.code, made.order, made.recordId, made.copiedFrom, made.caliber, made.seasonId],
-    ["Salt Line again", "SL2", 12, "r9", "sl", 1, "s1"]
+    ["Salt Line again", "SLA", 12, "r9", "sl", 1, "s1"]
   );
   assert.deepEqual(made.team, ["k"]);
   assert.equal(Object.keys(made.storyScenes).length, 4);

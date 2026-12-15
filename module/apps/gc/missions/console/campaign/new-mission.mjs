@@ -149,6 +149,8 @@ export function tidyMissionForm(form = {}) {
 export function newMissionRefusal(form, { seasons = {} } = {}) {
   const tidy = tidyMissionForm(form);
   if (!tidy.name) return loc`A mission needs a name.`;
+  // Another GC may have deleted the season while the dialog was open.
+  if (tidy.seasonId && !seasons[tidy.seasonId]) return loc`That season is no longer in this world. Pick another.`;
   const season = tidy.seasonId && seasons[tidy.seasonId] ? normalSeason(seasons[tidy.seasonId]) : null;
   if (season && seasonUsesMissionDates(season) && !tidy.date)
     return loc`${season.name} takes its prices and gear from each mission's date, so this mission needs a year.`;
@@ -177,8 +179,8 @@ export function newMissionRecord(form, world = {}, base = null) {
     team: tidy.team,
     threatAdjust: tidy.threatAdjust
   });
-  // A copy's own code was already made unique by the copy; a typed or suggested one is checked here.
-  if (tidy.code || !base) record.code = uniqueCode(tidy.code || suggestCode(tidy.name), codes);
+  // The code is the one typed, else one from the new name, as the dialog says; a copy's own code is not kept.
+  record.code = uniqueCode(tidy.code || suggestCode(tidy.name), codes);
   if (base) {
     // The dialog shows the Threat Level from the team and Adjust alone, so a copied fixed level is not kept.
     record.threatOverride = null;
@@ -200,4 +202,21 @@ export function newMissionRecord(form, world = {}, base = null) {
     [intelId]: { ...defaultStoryScene("intel"), sort: 0, notesPageId: briefingId, maps: introMap ? [introMap] : [] }
   };
   return { record, intelId, briefingId };
+}
+
+/**
+ * Does a just-made mission share its code or its planned place with another? (Two GCs made one at once.)
+ * @param {{id: string}} journal
+ * @param {{id: string, record: object, deleted?: boolean}[]} missions  the world as it is now
+ */
+export function newMissionCollides(journal, missions = []) {
+  const mine = missions.find(mission => mission.id === journal?.id)?.record;
+  if (!mine) return false;
+  return missions.some(
+    ({ id, record, deleted }) =>
+      id !== journal.id &&
+      !deleted &&
+      ((mine.code && record.code === mine.code) ||
+        (missionState(record) === "planned" && missionState(mine) === "planned" && record.order === mine.order))
+  );
 }
