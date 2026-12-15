@@ -56,12 +56,14 @@ export function healedCare(care = {}, total, steps) {
 /**
  * What Start writes on one agent, decided at the write from the agent as it is then. `live` and `before` are
  * `{ downtimeFrom, care }` now and when the rolls were stored; `change` is `{ liquidationMissions?, downtimeFrom?,
- * care: { [injuryId]: { healingTotal, missions, steps } } }`. A resumed Start must not write over what someone
+ * care: { [injuryId]: { healingTotal, missions } } }`. A resumed Start must not write over what someone
  * recorded meanwhile:
  *
  *  - a downtime day changed since `before` (and not to the day this Start writes) is left as it is;
  *  - a healing time on the agent stands, whoever recorded it; this Start's roll is used only where there is none;
- *  - a mission count changed since `before` gets this Start's steps added instead of being replaced.
+ *  - an injury whose mission count changed since `before` (and not to the count this Start writes) is left as it
+ *    is: adding this Start's steps to it could not be told apart from the same write made again, and the Undo
+ *    note could not put back a count it never saw.
  *
  * An injury already healed is left alone unless its count is the one this Start writes (the same write made
  * again). Returns `{ liquidationMissions?, downtimeFrom?, care: { [injuryId]: { healingTotal, missions, healed } } }`.
@@ -80,8 +82,8 @@ export function agentWrite(live = {}, change = {}, before = null) {
       total = Number.isSafeInteger(now.healingTotal) ? now.healingTotal : care.healingTotal,
       countedSince =
         before && count(now.missions) !== count(before.care?.[id]?.missions) && count(now.missions) !== care.missions,
-      missions = countedSince ? count(now.missions) + count(care.steps) : care.missions,
-      next = healedCare({ ...now, healed: false, missions: 0 }, total, missions).care;
+      next = healedCare({ ...now, healed: false, missions: 0 }, total, care.missions).care;
+    if (countedSince) continue;
     if (now.healed === true && !(next.healed && now.missions === next.missions)) continue;
     out.care[id] = { healingTotal: total, missions: next.missions, healed: next.healed === true };
   }

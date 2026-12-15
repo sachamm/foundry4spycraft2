@@ -84,7 +84,7 @@ export function startOperation(host) {
           care: Object.fromEntries(
             Object.entries(entry.care).map(([injuryId, care]) => [
               injuryId,
-              { healingTotal: care.healingTotal, missions: care.missions, steps: care.steps }
+              { healingTotal: care.healingTotal, missions: care.missions }
             ])
           )
         }

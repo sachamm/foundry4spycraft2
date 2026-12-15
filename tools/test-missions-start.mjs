@@ -729,9 +729,9 @@ test("a resumed write keeps what was recorded since the rolls: a healing time, a
   // A healing time recorded meanwhile stands, and the downtime day someone moved on is not taken back.
   const live = { downtimeFrom: d(1962, 11, 5), care: { i1: { healingTotal: 2, missions: 1 } } };
   assert.deepEqual(agentWrite(live, change, before), { care: { i1: { healingTotal: 2, missions: 2, healed: true } } });
-  // A count changed meanwhile gets this Start's step added.
+  // An injury whose count changed meanwhile is left as it is, so a write made again never counts twice.
   const counted = { downtimeFrom: d(1962, 3, 20), care: { i1: { missions: 3 } } };
-  assert.equal(agentWrite(counted, change, before).care.i1.missions, 4);
+  assert.deepEqual(agentWrite(counted, change, before).care, {});
   // The same write made again changes nothing and still reports itself; an injury healed otherwise is left.
   const landed = { downtimeFrom: d(1962, 10, 1), care: { i1: { healingTotal: 2, missions: 2, healed: true } } };
   assert.deepEqual(agentWrite(landed, change, before).care.i1, { healingTotal: 2, missions: 2, healed: true });
