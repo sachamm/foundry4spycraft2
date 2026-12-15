@@ -33,6 +33,7 @@ export default defineConfig({
     "missions-shell.spec.mjs",
     "missions-wrapup.spec.mjs",
     "missions-start.spec.mjs",
+    "missions-play.spec.mjs",
     "mission-summary.spec.mjs"
   ],
   fullyParallel: true,

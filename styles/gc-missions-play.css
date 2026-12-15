@@ -1,0 +1,201 @@
+/* The Play view of the new GC Console (plan v17, 6.6 and 6.7): the story scene panel, At stake with its state
+   choices, the main buttons and the two dialogs. Heights are the plan's: 36px a panel line, 28px the At stake
+   heading and each state segment. */
+.gc-shell .gc-view[data-view="play"] .gc-play-panel {
+  padding: 6px 0 4px;
+  border-top: 1px solid var(--sc2-rule);
+  border-bottom: 1px solid var(--sc2-rule);
+}
+:is(.gc-shell, .gc-console-dialog) .gc-play-line,
+:is(.gc-shell, .gc-console-dialog) .gc-stake-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 36px;
+  margin: 0;
+  font-size: var(--sc2-text-m);
+}
+.gc-shell .gc-view[data-view="play"] > .gc-play-line {
+  margin: 0 0 4px;
+}
+.gc-shell .gc-play-none {
+  height: 40px;
+}
+.gc-shell .gc-play-line.gc-stake-head {
+  height: 28px;
+}
+/* The text of a line is cut, never its button. */
+:is(.gc-shell, .gc-console-dialog) :is(.gc-play-text, .gc-stake-name) {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell .gc-play-none > span,
+.gc-shell .gc-play-line.gc-note > span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gc-shell .gc-play-panel[data-read-only="true"] > .gc-play-line.gc-note {
+  height: auto;
+  min-height: 36px;
+}
+.gc-shell .gc-play-title .gc-play-text {
+  font-size: var(--sc2-text-l, 15px);
+  color: var(--sc2-ink-strong);
+}
+:is(.gc-shell, .gc-console-dialog) :is(.gc-play-line, .gc-stake-row) > :is(button, a.button) {
+  flex: 0 0 auto;
+}
+:is(.gc-shell, .gc-console-dialog) .gc-stake-row {
+  padding-inline-start: 10px;
+}
+:is(.gc-shell, .gc-console-dialog) .gc-stake-muted {
+  color: var(--sc2-ink-muted);
+}
+:is(.gc-shell, .gc-console-dialog) .gc-help {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-ink-muted);
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: 50%;
+  cursor: help;
+}
+
+/* A state choice: one segmented control, its pressed segment the state. It never wraps; the name gives way. */
+:is(.gc-console-body.gc-shell, .gc-console-dialog) .gc-choice {
+  display: inline-flex;
+  flex: 0 0 auto;
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: 4px;
+  overflow: hidden;
+}
+:is(.gc-console-body.gc-shell, .gc-console-dialog) .gc-choice > button {
+  width: auto;
+  min-width: 0;
+  min-height: 0;
+  height: 28px;
+  margin: 0;
+  padding: 0 7px;
+  font-size: 13px;
+  line-height: 26px;
+  white-space: nowrap;
+  color: var(--sc2-ink);
+  background: none;
+  border: 0;
+  border-inline-start: 1px solid var(--sc2-rule-strong);
+  border-radius: 0;
+}
+:is(.gc-console-body.gc-shell, .gc-console-dialog) .gc-choice > button:first-child {
+  border-inline-start: 0;
+}
+:is(.gc-console-body.gc-shell, .gc-console-dialog) .gc-choice > button[aria-checked="true"] {
+  font-weight: 700;
+  color: var(--sc2-on-bar);
+  background: var(--sc2-bar);
+  box-shadow: inset 0 -3px 0 var(--sc2-action);
+}
+:is(.gc-console-body.gc-shell, .gc-console-dialog) .gc-choice > button:focus-visible {
+  outline: 2px solid var(--sc2-action);
+  outline-offset: -2px;
+}
+:is(.gc-console-body.gc-shell, .gc-console-dialog) .gc-choice > button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+:is(.gc-console-body.gc-shell, .gc-console-dialog) .gc-choice > button:disabled:not([aria-checked="true"]) {
+  color: var(--sc2-ink-muted);
+}
+
+/* Main buttons: one row of 36px; the ended line shares it. */
+.gc-shell .gc-view[data-view="play"] .gc-play-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.gc-shell .gc-play-ended {
+  flex: 1 1 100%;
+  font-weight: 700;
+}
+
+/* In the 300px sidebar tab a row's choice goes under its name. */
+.gc-shell.gc-narrow .gc-stake-row {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: 36px;
+  padding-inline-start: 0;
+  row-gap: 2px;
+}
+.gc-shell.gc-narrow .gc-stake-row > .gc-stake-name {
+  flex: 1 1 100%;
+}
+.gc-shell.gc-narrow .gc-stake-row > .gc-stake-muted {
+  flex: 1 1 0;
+}
+.gc-shell.gc-narrow .gc-choice > button {
+  padding: 0 5px;
+}
+
+/* ---------- Next story scene and All at stake ---------- */
+.gc-console-dialog .gc-next-scene fieldset {
+  margin: 0 0 8px;
+  padding: 4px 8px 6px;
+  border: 1px solid var(--sc2-rule);
+}
+.gc-console-dialog .gc-next-scene legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+.gc-console-dialog .gc-next-scene .gc-tick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  margin: 0;
+}
+.gc-console-dialog .gc-next-scene .gc-tick > input {
+  flex: 0 0 auto;
+  margin: 0;
+}
+.gc-console-dialog .gc-next-rows {
+  padding-inline-start: 12px;
+}
+.gc-console-dialog .gc-next-scene [hidden] {
+  display: none;
+}
+.gc-console-dialog .gc-next-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px 22px;
+}
+.gc-console-dialog .gc-next-title > input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gc-console-dialog .gc-next-clock > select {
+  width: auto;
+  flex: 0 0 auto;
+}
+.gc-console-dialog .gc-next-scene :is(ol, ul) {
+  margin: 0 0 6px;
+  padding-inline-start: 22px;
+}
+.gc-console-dialog .gc-all-stake.gc-play-panel {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+/* A line's own tool is a compact button, so two lines' tools never touch. */
+:is(.gc-console-body.gc-shell, .gc-console-dialog) :is(.gc-play-line, .gc-stake-row) > :is(button, a.button) {
+  min-height: 0;
+  height: 28px;
+  padding: 0 8px;
+  line-height: 26px;
+}

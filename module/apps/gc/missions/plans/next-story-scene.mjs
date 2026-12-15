@@ -310,3 +310,17 @@ export function undoNextStorySceneChanges(current, args = {}) {
     result: { fromId: undo.fromId ?? null }
   };
 }
+
+/**
+ * Map activation during play (4.6): the story scene a newly active map belongs to, when it is not the one being
+ * played. A map several story scenes list offers the next unplayed one. Null when there is nothing to offer.
+ * @returns {{ storySceneId: string, mapId: string, label: string }|null}
+ */
+export function mapOffer(record, sceneState, mapId) {
+  if (!record || !mapId || missionState(record) !== "active") return null;
+  const playing = storySceneInPlay(record, sceneState);
+  const listing = numberedStoryScenes(record).filter(scene => (scene.maps ?? []).includes(mapId));
+  if (!listing.length || listing.some(scene => scene.id === playing)) return null;
+  const next = listing.find(scene => !scene.played);
+  return next ? { storySceneId: next.id, mapId, label: storySceneLabel(record, next.id) } : null;
+}

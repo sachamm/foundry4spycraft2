@@ -9,6 +9,7 @@
  *
  * Operations:
  *   setRowState         { sceneId?, kind, key, state }   a row's state in a played story scene (default: the one played)
+ *   setFaced            { keys, list? }   NPC rows met in a fight: Faced in the story scene being played
  *   nextStoryScene      see `nextStorySceneChanges`; a dialog operation, digest from `nextStorySceneDigest(record, sceneState)`
  *   undoNextStoryScene  the data its Undo note kept
  *
@@ -32,7 +33,9 @@ import {
 } from "../../../../services/periods.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
-import { rowStateChanges } from "./closing.mjs";
+import { getMission, getSceneState } from "../../state.mjs";
+import { facedChanges, rowStateChanges } from "./closing.mjs";
+import { fightHandoff } from "./fight-handoff.mjs";
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
@@ -119,6 +122,10 @@ registerMissionOp("setRowState", {
   writes: ["mission"],
   apply: (current, args) => ({ record: rowStateChanges(current.record, args, current.sceneState) })
 });
+registerMissionOp("setFaced", {
+  writes: ["mission"],
+  apply: (current, args) => ({ record: facedChanges(current.record, args, current.sceneState) ?? {} })
+});
 registerMissionOp("nextStoryScene", {
   writes: ["mission", "sceneState"],
   digest: current => nextStorySceneDigest(current.record, current.sceneState),
@@ -165,6 +172,32 @@ registerMissionEffect("storySceneUndoNote", async ({ label, undo, period, sceneS
   });
   await tools.patchPending({ notes: { ...(pending?.notes ?? {}), undo: message?.id ?? true } });
 });
+
+/** The antagonist rows of the mission in play that these actors stand for (by actor, token source or compendium source). */
+function rowKeysOf(actors) {
+  const ids = new Set(
+    [...(actors ?? [])]
+      .filter(Boolean)
+      .flatMap(actor => [
+        actor.uuid,
+        actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid,
+        actor._stats?.compendiumSource ?? actor.baseActor?._stats?.compendiumSource ?? null
+      ])
+      .filter(Boolean)
+  );
+  return (getMission().antagonists ?? [])
+    .filter(entry => ids.has(entry.typeKey) || ids.has(entry.uuid))
+    .map(entry => entry.key ?? entry.id);
+}
+/** Mark NPCs met in a fight; nothing is sent when no row would change. */
+async function markFaced(actors, { list = false } = {}) {
+  const keys = rowKeysOf(actors);
+  if (!keys.length || !facedChanges(getMission(), { keys, list }, getSceneState())) return 0;
+  const result = await missionOp("setFaced", { keys, list });
+  return result.ok ? keys.length : 0;
+}
+fightHandoff.faced = actors => markFaced(actors);
+fightHandoff.added = actors => markFaced(actors, { list: true });
 
 /** The chat hook for mission Undo notes. Called once in `init`; it returns at once while the switch is off. */
 export function registerStorySceneOps() {

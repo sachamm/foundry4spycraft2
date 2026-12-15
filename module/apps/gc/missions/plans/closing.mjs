@@ -357,3 +357,52 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
   }
   return { patch, undo };
 }
+
+/**
+ * The `setFaced` operation (4.3 "A fight marks faced"): NPC rows met in a fight are Faced here (a full or promoted
+ * NPC) or Faced (an ordinary type, once per mission) in the story scene being played. With `list`, a row the story
+ * scene does not list is listed there first (the end-of-fight offer). A type faced in an earlier story scene is
+ * left alone, and so is a row already faced here. With no story scene in play the rows are only marked met, as today.
+ * @param {object} record  the mission in play
+ * @param {{ keys: string[], list?: boolean }} args
+ * @returns {object|null} a top-level record patch, or null when nothing changes
+ */
+export function facedChanges(record, { keys = [], list = false } = {}, sceneState = {}) {
+  if (!record || missionState(record) !== "active") return null;
+  const wanted = missionRows(record).filter(row => row.kind === "antagonist" && keys.includes(row.key));
+  if (!wanted.length) return null;
+  const sceneId = storySceneInPlay(record, sceneState);
+  if (!sceneId) {
+    const unmet = new Set(wanted.filter(row => !row.entry.encountered).map(row => row.key));
+    return unmet.size
+      ? {
+          antagonists: record.antagonists.map(entry =>
+            unmet.has(rowKey(entry)) ? { ...entry, encountered: true } : entry
+          )
+        }
+      : null;
+  }
+  const scene = record.storyScenes[sceneId];
+  const states = wanted
+    .filter(row => scene.played.rows?.[row.key] !== "faced")
+    .filter(row => row.full || !closedElsewhere(record, row, sceneId))
+    .map(row => ({ row, state: "faced" }));
+  if (!states.length) return null;
+  const unlisted = list ? states.map(({ row }) => row).filter(row => !listedHere(scene, row)) : [];
+  const listed = unlisted.length
+    ? {
+        ...record,
+        storyScenes: {
+          ...record.storyScenes,
+          [sceneId]: {
+            ...scene,
+            antagonists: [
+              ...(scene.antagonists ?? []),
+              ...unlisted.map(row => ({ key: row.key, place: null, mayTurnUp: false }))
+            ]
+          }
+        }
+      }
+    : record;
+  return withRowStates(listed, sceneId, states);
+}
