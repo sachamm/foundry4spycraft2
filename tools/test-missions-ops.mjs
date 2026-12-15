@@ -996,3 +996,31 @@ test("a lead that lost the lead while it waited on another console's step starts
   assert.equal(result.leadId, "ben");
   assert.deepEqual(server.settings.mission.objectives, ["Photograph the ledger"]);
 });
+
+test("Skip the rest keeps the remaining writes when one of them fails, and the next try finishes", async () => {
+  const { server, ana } = table();
+  server.settings.sceneState = { storySceneId: "s1" };
+  server.settings.mission.pending = {
+    op: "end",
+    journalId: "cold",
+    by: "ana",
+    at: server.time,
+    step: 0,
+    then: [{ setting: "sceneState", patch: { storySceneId: null } }]
+  };
+  // The write fails on the first try and on its one retry.
+  const write = server.write;
+  let failures = 2;
+  server.write = (kind, detail) => {
+    if (kind === "setting" && detail?.key === "sceneState" && failures > 0 && (failures -= 1) >= 0)
+      throw new RangeError("write failed: sceneState");
+    return write(kind, detail);
+  };
+  const report = await ana.ops.reconcileMissions({ skip: "rest" });
+  assert.equal(report.status, "failed");
+  assert.equal(server.settings.mission.pending.then.length, 1, "the unfinished write is kept");
+  assert.equal(server.settings.sceneState.storySceneId, "s1");
+  assert.equal((await ana.ops.reconcileMissions({ skip: "rest" })).status, "done");
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal(server.settings.sceneState.storySceneId, null);
+});

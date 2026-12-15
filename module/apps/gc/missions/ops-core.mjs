@@ -410,7 +410,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   /**
    * Run the pending operation's steps from `pending.step`, then mirror and clear `pending`. `skip`: "step" sets the
    * failed part aside (the step's own `skip`, then the step again; a step without one is passed over); "rest" runs
-   * only the idempotent steps left.
+   * only the idempotent steps left, and one of those that fails still stops here with `pending` kept.
    */
   async function finishPending({ skip = null } = {}) {
     const first = readSetting().pending;
@@ -454,7 +454,6 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         } catch (error) {
           if (error?.abandoned) return refusal("refused", messageOf(error));
           if (error?.lost) throw error;
-          if (skip === "rest") continue;
           const tries = (failedBefore?.step === step.id ? failedBefore.tries : 0) + 1;
           await patchPending({ failed: { step: step.id, message: messageOf(error), tries } });
           if (tries < 2) {
