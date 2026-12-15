@@ -12,11 +12,14 @@ import {
   copyPages,
   copyReset,
   copySourceId,
+  duplicateMission,
   duplicatePlan,
   exactCopyPlace,
+  forgetCopyReservations,
   incomingMission,
   lastOrder,
   placeReturned,
+  recordLinkChange,
   registerMissionCopyHooks,
   rewriteOwnLinks,
   uniqueCode
@@ -71,9 +74,12 @@ function filedRecord(extra = {}) {
     objectives: [{ key: "o1", name: "Find the manifest", grade: "B", complete: true, doneIn: "k2" }],
     antagonists: [{ key: "a1", name: "The broker", mayTurnUp: true, encountered: true, promoted: true, scenes: 2 }],
     security: [{ key: "s1", id: "vault", overcomeIn: "k2" }],
-    otherComplications: [{ key: "c1", name: "Storm", overcomeIn: "k1", overcome: true }],
+    otherComplications: [{ key: "c1", name: "Storm", xp: 100, overcomeIn: "k1", overcome: true, ignored: true }],
+    gearRestrictions: [{ id: "no-guns", ignored: true }],
+    exposure: [{ id: "press", ignored: true }],
+    timeLimit: { hours: 12, ignored: true },
     qualities: [
-      { id: "bloodbath", scripted: true },
+      { id: "bloodbath", scripted: true, ignored: true },
       { id: "paid-in-play", scripted: false }
     ],
     scriptedEvents: [
@@ -224,6 +230,12 @@ test("copyReset keeps the plan and rebuilds every result from the defaults", () 
   assert.deepEqual(copy.storyScenes.k2.antagonists, source.storyScenes.k2.antagonists);
   for (const list of [copy.objectives, copy.antagonists, copy.security, copy.otherComplications])
     for (const row of list) for (const key of ROW_RESULT_KEYS) assert.ok(!(key in row), `${key} left on a row`);
+  // A complication ignored in play (half XP, pp.435-439) is whole again in a copy.
+  assert.deepEqual(copy.otherComplications, [{ key: "c1", name: "Storm", xp: 100 }]);
+  assert.deepEqual(copy.gearRestrictions, [{ id: "no-guns" }]);
+  assert.deepEqual(copy.exposure, [{ id: "press" }]);
+  assert.deepEqual(copy.timeLimit, { hours: 12 });
+  assert.equal(copyReset({ ...source, timeLimit: false }).timeLimit, false);
   assert.equal(copy.antagonists[0].mayTurnUp, true);
   assert.equal(copy.antagonists[0].scenes, 2);
   assert.deepEqual(copy.qualities, [{ id: "bloodbath", scripted: true }]);
@@ -297,7 +309,7 @@ test("a Filed own-year source: Run it again now, and Exact copy", () => {
     { id: id("planned4"), order: 5 }
   ]);
   assert.equal(exact.toast, "Salt Line (SL2): exact copy, 2nd planned");
-  assert.deepEqual(exact.options, { keepId: true, spycraft2: { keepRecord: true } });
+  assert.deepEqual(exact.options, { keepId: true, keepEmbeddedIds: true, spycraft2: { keepRecord: true } });
 
   const never = filedRecord({ plannedDate: null }),
     plain = duplicatePlan({ id: SOURCE, entry: journal(never) }, world, { mode: "exact" });
@@ -347,6 +359,15 @@ test("console Duplicate: one create, pages kept by id, nothing shown, every own 
   ]);
   assert.match(plan.toast, /^Salt Line \(SL2\): copy, 2nd planned$/);
   assert.equal(source.flags.spycraft2.mission.state, "planned", "the source is untouched");
+  // A record on its way in (no journal yet) is counted for codes and order, and never asked to move.
+  const filedSource = journal(filedRecord()),
+    pending = { id: null, pageIds: [], record: { ...defaultMissionRecord(), order: 7, code: "X" } },
+    crowded = duplicatePlan(
+      { id: SOURCE, entry: filedSource },
+      { newId, missions: [...worldOf(filedSource).missions, pending] },
+      { mode: "exact" }
+    );
+  assert.ok(crowded.shifts.every(shift => shift.id));
   // The mission in play is copied from the authority's record, not its journal mirror.
   const live = duplicatePlan(
     { id: SOURCE, entry: source, record: { ...filedRecord(), state: "active", caliber: 5 } },
@@ -383,6 +404,13 @@ test("a Foundry Duplicate is a copy, and the lead points its links at it", () =>
   // No duplicateSource in the hook: the world mission sharing the copy's ordinary page ids.
   delete data._stats;
   assert.equal(copySourceId(data, worldOf(source)), SOURCE);
+  // A mission and its copy share page ids: the source is the one the arriving journal's links name.
+  const B = id("copyB"),
+    second = applyLinks({ ...structuredClone(source), _id: B }, B, { fromId: SOURCE }),
+    fromB = { ...structuredClone(second), _id: undefined };
+  assert.equal(copySourceId(fromB, worldOf(source, second)), B);
+  assert.equal(copySourceId(fromB, worldOf(second, source)), B);
+  assert.equal(copySourceId(data, worldOf(second, source)), SOURCE);
   // The shared Mission summary id alone names no source.
   const bare = { pages: [{ _id: SUMMARY_PAGE_ID }] };
   assert.equal(copySourceId(bare, worldOf(source)), null);
@@ -448,6 +476,14 @@ test("a journal back under a new id with its source gone still links to its own 
   assert.ok(uuidKey(link(BACK, PHOTO)) in back.flags.spycraft2.mission.names, "names keys follow");
   assert.equal(back.flags.spycraft2.mission.names[uuidKey(`Actor.${AGENT}`)], "Gannet");
   assert.ok(back.pages.find(page => page._id === NOTES).text.content.includes(link(OTHER, PHOTO)));
+  // The entry update deletes each renamed names key, since a document update merges objects.
+  const change = recordLinkChange(archived.flags.spycraft2.mission, back.flags.spycraft2.mission);
+  assert.deepEqual(change["flags.spycraft2.mission.names"], {
+    [uuidKey(link(BACK, PHOTO))]: "Station photo",
+    [uuidKey(`Actor.${AGENT}`)]: "Gannet",
+    [`-=${uuidKey(link(SOURCE, PHOTO))}`]: null
+  });
+  assert.deepEqual(change["flags.spycraft2.mission.storyScenes"].k1.handouts, [link(BACK, BRIEF)]);
   // Nothing to do: no update at all.
   assert.deepEqual(copyLinkUpdates(back, BACK, { known: journalId => journalId === OTHER }), {
     record: null,
@@ -464,7 +500,16 @@ test("rewriteOwnLinks leaves the shared summary page and other journals alone", 
     `${link(COPY, BRIEF)} ${link(SOURCE, SUMMARY_PAGE_ID)} ${link(SOURCE, PHOTO)} JournalEntry.${SOURCE}`
   );
   assert.equal(rewriteOwnLinks(text, own, COPY, { fromId: OTHER }), text);
+  // A copy that was itself made from a copy: `copiedFrom` names an ancestor, yet a link to the journal it was
+  // archived from, gone from this world, still follows it.
+  assert.equal(
+    rewriteOwnLinks(link(SOURCE, BRIEF), own, COPY, { fromId: OTHER, known: journalId => journalId === OTHER }),
+    link(COPY, BRIEF)
+  );
   assert.equal(rewriteOwnLinks(undefined, own, COPY), undefined);
+  // A compendium UUID ends in the same words and is not a world link.
+  const packed = `Compendium.world.archive.${link(SOURCE, BRIEF)}`;
+  assert.equal(rewriteOwnLinks(packed, own, COPY, { fromId: SOURCE, known: () => false }), packed);
 });
 
 test("placeReturned: undated records follow the undated", () => {
@@ -521,6 +566,12 @@ test("an Adventure import never replaces a mission record", () => {
   assert.equal(moved.name, "Salt Line");
   assert.notEqual(moved._id, SOURCE, "a new id");
   assert.equal(moved.flags.spycraft2.mission.keepFolder, true, "its maps folder comes along");
+  // A maps folder the import only updates is a world mission's already: the copy does not share it.
+  const shared = adventureImportPlan(
+    { toCreate: {}, toUpdate: { JournalEntry: [journal(filedRecord())], Folder: [{ _id: FOLDER, flags: {} }] } },
+    { newId }
+  );
+  assert.equal(shared.toCreate.JournalEntry[0].flags.spycraft2.mission.keepFolder, false);
   assert.ok(assertLinksResolve(moved, { foreign: [OTHER] }) >= 5);
   assert.deepEqual(plan.moved, ["Salt Line"]);
   assert.deepEqual(plan.inPlayLinks, { mission: "Paper Moon", scenes: ["The pier"], actors: ["Gannet"] });
@@ -535,6 +586,17 @@ test("an Adventure import never replaces a mission record", () => {
   assert.equal(made.record.mapsFolderId, FOLDER);
   assert.equal(made.record.keepFolder, false);
   assert.equal(made.sourceId, SOURCE);
+
+  // The world's own Missions folder, updated by the import, keeps its flag; a rival folder does not.
+  const own = adventureImportPlan(
+    {
+      toCreate: { Folder: [{ _id: id("rival"), flags: { spycraft2: { missionsRoot: true } } }] },
+      toUpdate: { Folder: [{ _id: id("root"), flags: { spycraft2: { missionsRoot: true } } }] }
+    },
+    { newId, folderFlags: { missionsRoot: id("root"), sharedMaps: null } }
+  );
+  assert.deepEqual(own.toUpdate.Folder[0].flags.spycraft2, { missionsRoot: true });
+  assert.deepEqual(own.toCreate.Folder[0].flags.spycraft2, {});
 
   // Nothing about missions in the import: lists come back equal.
   const none = adventureImportPlan({ toCreate: { Actor: [{ _id: "x" }] }, toUpdate: {} }, { newId });
@@ -574,8 +636,21 @@ function hookWorld({ enabled = true, journals = [] } = {}) {
   globalThis.game.journal = Object.assign(docs, { has: journalId => docs.some(doc => doc.id === journalId) });
   globalThis.game.folders = [];
   globalThis.CONFIG = {
-    JournalEntry: { documentClass: { updateDocuments: async changes => world.batch.push(...changes) } }
+    JournalEntry: {
+      documentClass: {
+        updateDocuments: async changes => {
+          await new Promise(resolve => setImmediate(resolve));
+          world.batch.push(...changes);
+          for (const change of changes) {
+            const record = docs.find(doc => doc.id === change._id)?.flags.spycraft2.mission;
+            if (record && "flags.spycraft2.mission.playedOrder" in change)
+              record.playedOrder = change["flags.spycraft2.mission.playedOrder"];
+          }
+        }
+      }
+    }
   };
+  forgetCopyReservations();
   registerMissionCopyHooks();
   return world;
 }
@@ -621,7 +696,7 @@ test("the create hooks reset a Foundry Duplicate and the lead rewrites its links
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(world.updates.length, 1, "handouts go in one entry update");
     assert.equal(world.pageUpdates.length, 1, "page text in one batch");
-    data.flags.spycraft2.mission = world.updates[0].changes["flags.spycraft2.mission"];
+    data.flags.spycraft2.mission.storyScenes = world.updates[0].changes["flags.spycraft2.mission.storyScenes"];
     for (const change of world.pageUpdates[0].changes)
       data.pages.find(page => page._id === change._id).text.content = change["text.content"];
     assert.ok(assertLinksResolve(data, { foreign: [OTHER] }) >= 4);
@@ -633,6 +708,98 @@ test("the create hooks reset a Foundry Duplicate and the lead rewrites its links
     world.sourceUpdates.length = 0;
     Hooks.callAll("preCreateJournalEntry", keptDoc, kept, { spycraft2: { keepRecord: true } }, "user1");
     assert.deepEqual(world.sourceUpdates, []);
+  } finally {
+    world.restore();
+  }
+});
+
+test("journals created in one batch get different codes, places and no shared record", () => {
+  const source = journal(filedRecord({ state: "planned", order: 1 })),
+    world = hookWorld({ journals: [source] });
+  try {
+    const made = ["A", "B"].map(letter => {
+      const data = { ...structuredClone(source), _id: id(`batch${letter}`), name: `Salt Line ${letter}` };
+      Hooks.callAll("preCreateJournalEntry", fakeDoc(data, world), data, { keepId: true }, "user1");
+      return data.flags.spycraft2.mission;
+    });
+    assert.deepEqual(
+      made.map(record => record.code),
+      ["SL2", "SL3"]
+    );
+    assert.deepEqual(
+      made.map(record => record.order),
+      [2, 3]
+    );
+    assert.notEqual(made[0].recordId, made[1].recordId);
+  } finally {
+    world.restore();
+  }
+});
+
+test("a batch of dated records around the filed missions ends in date order", async () => {
+  const filed = (name, year, playedOrder) =>
+      journal(
+        {
+          ...defaultMissionRecord(),
+          state: "filed",
+          name,
+          recordId: `rec-${name}`,
+          playedOrder,
+          date: { year, month: 1, day: null, hour: null }
+        },
+        { _id: id(`y${year}`) }
+      ),
+    settled = [filed("F1", 1965, 1), filed("F2", 1966, 2)],
+    world = hookWorld({ journals: settled });
+  try {
+    // The last Filed mission sits in the setting; that is not a mission in play.
+    world.settings.mission = { ...settled[1].flags.spycraft2.mission, missionId: settled[1]._id, ended: true };
+    Hooks.callAll("preImportAdventure", {}, {}, {}, { Scene: [{ _id: id("scenePier"), name: "The pier" }] });
+    assert.deepEqual(world.notices, []);
+
+    const back = [filed("R1", 1962, 1), filed("R2", 1967, 2)],
+      docs = back.map(data => fakeDoc(data, world));
+    for (const [i, doc] of docs.entries())
+      Hooks.callAll("preCreateJournalEntry", doc, back[i], { fromCompendium: true });
+    globalThis.game.journal.push(...docs);
+    for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    const order = [...settled, ...back]
+      .sort((a, b) => a.flags.spycraft2.mission.playedOrder - b.flags.spycraft2.mission.playedOrder)
+      .map(data => `${data.name} ${data.flags.spycraft2.mission.playedOrder}`);
+    assert.deepEqual(order, ["R1 1", "F1 2", "F2 3", "R2 4"]);
+    assert.equal(world.settings.mission.playedOrder, 3);
+  } finally {
+    world.restore();
+  }
+});
+
+test("the Adventure warning finds an antagonist's NPC by its UUID", () => {
+  const world = hookWorld();
+  try {
+    world.settings.mission = {
+      active: true,
+      name: "Paper Moon",
+      team: [],
+      antagonists: [
+        { name: "The broker", uuid: `Actor.${id("npcBroker")}`, typeKey: `Actor.${id("npcBroker")}` },
+        {
+          name: "Guard",
+          uuid: `Scene.${id("scenePier")}.Token.${id("tokenGuard")}`,
+          typeKey: `Actor.${id("npcGuard")}`
+        },
+        { name: "Unnamed", uuid: null, typeKey: null }
+      ]
+    };
+    const toUpdate = {
+      Actor: [
+        { _id: id("npcBroker"), name: "The broker" },
+        { _id: id("npcGuard"), name: "Dock guard" },
+        { _id: id("npcOther"), name: "Bystander" }
+      ]
+    };
+    Hooks.callAll("preImportAdventure", {}, {}, {}, toUpdate);
+    assert.match(world.notices[0].message, /Paper Moon uses in play: The broker, Dock guard\.$/);
   } finally {
     world.restore();
   }
@@ -658,11 +825,91 @@ test("a Filed record back from a pack keeps its record and makes room in played 
     );
     assert.match(world.notices.at(-1).message, /Salt Line is back as a filed record, 5th played\./);
 
-    // Its number was free here; when a filed mission holds it, the lead moves that one and the later ones up.
+    // The lead settles it again: with its number held by a filed mission, an undated record goes after the
+    // last undated one, and nothing else moves.
     record.playedOrder = 4;
+    globalThis.game.journal.push(doc);
     Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(world.batch, [{ _id: id("coldLantern"), "flags.spycraft2.mission.playedOrder": 5 }]);
+    for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(world.batch, [{ _id: id("backAgain"), "flags.spycraft2.mission.playedOrder": 5 }]);
+  } finally {
+    world.restore();
+  }
+});
+
+test("two Filed records back in one batch end with different played orders", async () => {
+  const filed = (name, playedOrder, journalId) =>
+      journal(
+        { ...defaultMissionRecord(), state: "filed", name, recordId: `rec-${name}`, playedOrder },
+        { _id: journalId }
+      ),
+    existing = filed("Cold Lantern", 1, id("coldLantern")),
+    world = hookWorld({ journals: [existing] });
+  try {
+    const back = [filed("Back one", 1, id("backOne")), filed("Back two", 1, id("backTwo"))],
+      docs = back.map(data => fakeDoc(data, world));
+    // Both arrive holding the number a filed mission has, as two hooks reading one world would leave them.
+    globalThis.game.journal.push(...docs);
+    for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    const orders = [existing, ...back].map(data => data.flags.spycraft2.mission.playedOrder);
+    assert.equal(new Set(orders).size, 3, `played orders ${orders} are all different`);
+    assert.deepEqual([...orders].sort(), [1, 2, 3]);
+
+    // The last Filed mission is still in the setting: its authority moves with its mirror.
+    existing.flags.spycraft2.mission.date = { year: 1970, month: 1, day: null, hour: null };
+    world.settings.mission = { ...existing.flags.spycraft2.mission, missionId: existing._id, rev: 4 };
+    const held = world.settings.mission.playedOrder,
+      third = filed("Back three", held, id("backThree"));
+    third.flags.spycraft2.mission.date = { year: 1950, month: 1, day: null, hour: null };
+    const thirdDoc = fakeDoc(third, world);
+    globalThis.game.journal.push(thirdDoc);
+    Hooks.callAll("createJournalEntry", thirdDoc, { fromCompendium: true }, "user1");
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    assert.ok(third.flags.spycraft2.mission.playedOrder < world.settings.mission.playedOrder);
+    assert.equal(world.settings.mission.playedOrder, existing.flags.spycraft2.mission.playedOrder);
+    assert.notEqual(world.settings.mission.playedOrder, held);
+    assert.equal(world.settings.mission.rev, 4, "the envelope is kept");
+  } finally {
+    world.restore();
+  }
+});
+
+test("two dated records back in one batch keep the order their dates give", async () => {
+  const filed = (name, year, playedOrder, journalId) =>
+      journal(
+        {
+          ...defaultMissionRecord(),
+          state: "filed",
+          name,
+          recordId: `rec-${name}`,
+          playedOrder,
+          date: { year, month: 1, day: null, hour: null }
+        },
+        { _id: journalId }
+      ),
+    existing = filed("Sixty-five", 1965, 1, id("y1965")),
+    world = hookWorld({ journals: [existing] });
+  try {
+    const back = [filed("Sixty", 1960, 1, id("y1960")), filed("Sixty-one", 1961, 1, id("y1961"))],
+      docs = back.map(data => fakeDoc(data, world));
+    for (const [i, doc] of docs.entries())
+      Hooks.callAll("preCreateJournalEntry", doc, back[i], { fromCompendium: true });
+    assert.deepEqual(
+      back.map(data => data.flags.spycraft2.mission.playedOrder),
+      [1, 2]
+    );
+    globalThis.game.journal.push(...docs);
+    for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    const order = [...back, existing]
+      .sort((a, b) => a.flags.spycraft2.mission.playedOrder - b.flags.spycraft2.mission.playedOrder)
+      .map(data => data.name);
+    assert.deepEqual(order, ["Sixty", "Sixty-one", "Sixty-five"]);
+    assert.deepEqual(
+      [...back, existing].map(data => data.flags.spycraft2.mission.playedOrder),
+      [1, 2, 3]
+    );
   } finally {
     world.restore();
   }
@@ -689,6 +936,35 @@ test("the Adventure hook changes core's own lists in place and names what the mi
     );
     assert.match(world.notices[0].message, /Paper Moon uses in play: The pier/);
     assert.match(world.notices[1].message, /never replaces a mission: Salt Line/);
+  } finally {
+    world.restore();
+  }
+});
+
+test("duplicateMission makes one create call, moves the planned missions below and says where", async () => {
+  const source = journal(filedRecord()),
+    below = journal({ ...defaultMissionRecord(), name: "Next up", order: 3, code: "NU" }, { _id: id("nextUp") }),
+    world = hookWorld({ journals: [source, below] });
+  try {
+    const created = [];
+    CONFIG.JournalEntry.documentClass.create = async (data, options) => {
+      created.push({ data, options });
+      return { id: data._id };
+    };
+    // The setting is the authority for the last Filed mission: its record is the one copied.
+    world.settings.mission = { ...source.flags.spycraft2.mission, missionId: SOURCE, caliber: 4 };
+    const copy = await duplicateMission(globalThis.game.journal[0], { mode: "exact" });
+    assert.equal(created.length, 1);
+    assert.equal(copy.id, created[0].data._id);
+    assert.deepEqual(created[0].options, { keepId: true, keepEmbeddedIds: true, spycraft2: { keepRecord: true } });
+    assert.equal(created[0].data.flags.spycraft2.mission.caliber, 4);
+    assert.equal(created[0].data.flags.spycraft2.mission.order, 3);
+    assert.deepEqual(world.batch, [{ _id: id("nextUp"), "flags.spycraft2.mission.order": 4 }]);
+    assert.match(world.notices.at(-1).message, /^Salt Line \(SL2\): exact copy, 1st planned$/);
+
+    world.settings.missionsNext = false;
+    assert.equal(await duplicateMission(globalThis.game.journal[0]), null);
+    assert.equal(created.length, 1);
   } finally {
     world.restore();
   }
