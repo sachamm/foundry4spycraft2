@@ -121,7 +121,13 @@ export class SpycraftActor extends ActorRolls(
       // maximums, so a pool it had spent to 0 stays at 0 instead of being filled as if new. An import starts fresh.
       const carried = (data.flags?.spycraft2 ?? this.flags?.spycraft2 ?? {})[POOL_MAX_FLAG];
       const duplicate = !!(data._stats?.duplicateSource ?? this._source?._stats?.duplicateSource);
-      const recorded = duplicate && carried && Object.values(carried).some(value => Number(value) > 0) ? carried : null;
+      const keepCarried =
+        (duplicate || options?.spycraft2KeepPoolMax === true) &&
+        carried &&
+        (options?.spycraft2KeepPoolMax === true
+          ? Object.values(carried).some(value => Number.isSafeInteger(value))
+          : Object.values(carried).some(value => Number(value) > 0));
+      const recorded = keepCarried ? carried : null;
       const flags = {
         ...(data.flags ?? this.flags ?? {}),
         spycraft2: {

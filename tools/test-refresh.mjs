@@ -5,7 +5,7 @@
 import { enrich } from "../module/sheets/enrich.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderOpenSheet } from "../module/services/refresh.mjs";
+import { renderOpenSheet, readyRefreshActors } from "../module/services/refresh.mjs";
 import { refreshUsagePeriodActors } from "../module/services/periods.mjs";
 import { registerGCSettings } from "../module/apps/gc/state.mjs";
 import { readFileSync } from "node:fs";
@@ -150,4 +150,30 @@ test("enrichment retains the editor receiver and reads fresh embedded content", 
   } finally {
     globalThis.foundry = prior;
   }
+});
+
+test("readyRefreshActors selects only agents with cross-document startup dependencies", () => {
+  const idle = { uuid: "Actor.idle", type: "agent", system: {} };
+  const npc = { uuid: "Actor.npc", type: "npc", system: { fortuneTeammateIds: ["Actor.x"] } };
+  const fighter = { uuid: "Actor.fighter", type: "agent", system: {} };
+  const driver = { uuid: "Actor.driver", type: "agent", system: {} };
+  const vehicle = { uuid: "Actor.veh", type: "vehicle", system: { driver: "Actor.driver" } };
+  const teammate = { uuid: "Actor.team", type: "agent", system: { fortuneTeammateIds: ["Actor.idle"] } };
+  const companion = { uuid: "Actor.comp", type: "agent", system: { companionOf: { ownerUuid: "Actor.idle" } } };
+  const stance = { uuid: "Actor.stance", type: "agent", system: { combatStance: { combatId: "c1" } } };
+  const pool = {
+    uuid: "Actor.pool",
+    type: "agent",
+    system: { bonusActionDice: { b1: { messageUuid: "ChatMessage.1" } } }
+  };
+  const actors = [idle, npc, fighter, driver, vehicle, teammate, companion, stance, pool];
+  const selected = readyRefreshActors({
+    actors,
+    worldActors: actors,
+    combats: [{ combatants: [{ actor: fighter }] }]
+  });
+  assert.deepEqual(
+    selected.map(a => a.uuid),
+    ["Actor.fighter", "Actor.driver", "Actor.team", "Actor.comp", "Actor.stance", "Actor.pool"]
+  );
 });
