@@ -15,6 +15,7 @@ import {
   consolePanels,
   consoleView,
   registerConsoleFact,
+  registerConsoleActions,
   registerConsolePanel,
   registerConsoleView,
   resetConsoleRegistry
@@ -25,6 +26,7 @@ import {
   inPlay,
   missionFindEntries,
   numberedStoryScenes,
+  prepMissionOf,
   primaryAction,
   sessionAge,
   sessionDay,
@@ -35,6 +37,8 @@ import {
   viewTitles
 } from "../module/apps/gc/missions/console/shell-view.mjs";
 import { deferWrite, flushWrites, writesWaiting } from "../module/apps/gc/missions/console/writes.mjs";
+import { letterJump, reorderTarget } from "../module/apps/gc/missions/console/keys.mjs";
+import { pressConsoleAction, registerConsoleKeybindings } from "../module/apps/gc/missions/console/console-keys.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 const HOUR = 3600000;
@@ -91,6 +95,13 @@ test("a panel is drawn while its test holds, and a fact falls back when nobody r
   assert.equal(panel.when({ fight: null }), false);
   assert.equal(panel.when({ fight: { started: true } }), true);
   assert.equal(typeof consoleAction("nextTurn"), "function");
+  // Actions with no view of their own (dialogs) register under an owner, and share the one set of names.
+  registerConsoleActions("start", { startMission: () => "start" });
+  assert.equal(consoleAction("startMission")(), "start");
+  assert.throws(() => registerConsoleActions("other", { startMission() {} }), /already registered by actions:start/);
+  registerConsoleActions("start", { beginSession: () => "begin" });
+  assert.equal(consoleAction("startMission"), null);
+  assert.equal(consoleAction("beginSession")(), "begin");
   assert.equal(consoleFact("guide", "none"), "none");
   registerConsoleFact("guide", () => ({ shown: true, nextStep: 3 }));
   assert.deepEqual(consoleFact("guide"), { shown: true, nextStep: 3 });
@@ -304,6 +315,22 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   });
   await assert.rejects(flushWrites(), /did not answer/);
   assert.equal(writesWaiting(), 0);
+  // A save the pause already started is still awaited by a flush, so nothing acts on stale data.
+  let done = false;
+  deferWrite(
+    "slow",
+    async () => {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      done = true;
+    },
+    1
+  );
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(done, false);
+  assert.equal(writesWaiting(), 1);
+  await flushWrites();
+  assert.equal(done, true);
+  assert.equal(writesWaiting(), 0);
   // Left alone, a write saves itself after its pause.
   deferWrite("soon", async () => saved.push("soon"), 5);
   await new Promise(resolve => setTimeout(resolve, 30));
@@ -363,4 +390,73 @@ test("the frame's text comes from the source, so no language file changes while 
     readFileSync(new URL("../templates/apps/gc/missions/shell.hbs", import.meta.url), "utf8"),
     /localize/
   );
+});
+
+test("a reorder stops at the ends, and a letter jumps to the next row by name, wrapping round", () => {
+  assert.equal(reorderTarget(0, -1, 5), null);
+  assert.equal(reorderTarget(4, 1, 5), null);
+  assert.equal(reorderTarget(2, -1, 5), 1);
+  assert.equal(reorderTarget(2, 1, 5), 3);
+  const names = ["Rooftop meet", "Docks at night", "Cellar", " depot"];
+  assert.equal(letterJump(names, 0, "d"), 1);
+  assert.equal(letterJump(names, 1, "D"), 3);
+  assert.equal(letterJump(names, 3, "d"), 1);
+  assert.equal(letterJump(names, 0, "r"), 0);
+  assert.equal(letterJump(names, 0, "z"), -1);
+});
+
+test("the new shortcuts are registered only while the switch is on: Alt+Shift+N and four unbound view keys, GC only", () => {
+  const before = { game: globalThis.game, ui: globalThis.ui };
+  const made = [];
+  let on = false;
+  globalThis.game = {
+    user: { isGM: true },
+    settings: { get: (scope, key) => (key === "missionsNext" ? on : undefined) },
+    keybindings: { register: (scope, id, config) => made.push({ scope, id, ...config }) }
+  };
+  try {
+    assert.deepEqual(registerConsoleKeybindings(), []);
+    assert.equal(made.length, 0);
+    on = true;
+    assert.deepEqual(registerConsoleKeybindings(), [
+      "nextStoryScene",
+      "consoleCampaign",
+      "consolePrep",
+      "consolePlay",
+      "consoleWrapup"
+    ]);
+    assert.ok(made.every(binding => binding.scope === "spycraft2" && binding.restricted === true));
+    assert.deepEqual(made[0].editable, [{ key: "KeyN", modifiers: ["Alt", "Shift"] }]);
+    assert.ok(made.slice(1).every(binding => binding.editable.length === 0));
+    assert.ok(made.every(binding => /^SPYCRAFT\.Text\./.test(binding.name) && /^SPYCRAFT\.Text\./.test(binding.hint)));
+    // The key presses the registered action through the console in use, and does nothing for a player.
+    resetConsoleRegistry();
+    const ran = [];
+    globalThis.ui = { gc: { runAction: handler => ran.push(handler()) } };
+    assert.equal(made[0].onDown(), false, "no action registered yet");
+    registerConsoleView("play", { template: "play.hbs", actions: { nextStoryScene: () => "next" } });
+    assert.equal(made[0].onDown(), true);
+    assert.deepEqual(ran, ["next"]);
+    globalThis.game.user.isGM = false;
+    assert.equal(pressConsoleAction("nextStoryScene"), false);
+    assert.equal(ran.length, 1);
+  } finally {
+    resetConsoleRegistry();
+    globalThis.game = before.game;
+    globalThis.ui = before.ui;
+  }
+});
+
+test("Prep shows the mission opened, else the one in play, else the first Planned", () => {
+  const missions = [
+    { id: "a", state: "filed" },
+    { id: "b", state: "active" },
+    { id: "c", state: "planned" },
+    { id: "d", state: "planned" }
+  ];
+  assert.equal(prepMissionOf(missions, "d", "b").id, "d");
+  assert.equal(prepMissionOf(missions, "gone", "b").id, "b");
+  assert.equal(prepMissionOf(missions, null, null).id, "c");
+  assert.equal(prepMissionOf([{ id: "a", state: "filed" }]), null);
+  assert.equal(prepMissionOf([]), null);
 });

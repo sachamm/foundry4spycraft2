@@ -84,7 +84,7 @@ async function prepare(shell) {
       inPlayId: shell.record?.missionId ?? null,
       missions: shell.missions
     });
-  // The view's own choice becomes the window's, so the shell's filled button and Find agree with what is shown.
+  // The mission shown becomes the window's, so this view's actions act on it.
   if (app && missionId && app.missionId !== missionId) app.missionId = missionId;
   const t = labels(),
     found = missionId ? prepWorld(missionId) : null;
@@ -92,13 +92,6 @@ async function prepare(shell) {
   if (kept.removed && kept.removed.missionId !== missionId) kept.removed = null;
   const guide = consoleFact("guide", null);
   const model = prepModel({ ...found, shell, guide, open: kept.open });
-  // The shell works its filled button out before the view chose a mission: the first Planned one shown by default
-  // is the one the button belongs to (8).
-  if (model.start && !shell.primary && shell.missionId !== missionId) {
-    const first = shell.missions.find(mission => mission.state === "planned");
-    model.start.filled =
-      !shell.fight && !found.world.inPlay && first?.id === missionId && !guide?.holdsReadiness && shell.view === "prep";
-  }
   for (const row of model.scenes.rows) row.menuOpen = kept.menu === row.id;
   return {
     ...model,
