@@ -2,6 +2,8 @@
 import { Refusal } from "../../error-notices.mjs";
 import { renderOpenSheet } from "../../services/refresh.mjs";
 import { defaultMission, threatLevel, threatBonusActionDice, missionBaseXP } from "../../rules/gc/mission.mjs";
+import { setMissionCountsSource } from "../../rules/gc/mission.mjs";
+import { engineCounts } from "./missions/counts.mjs";
 import { activeQualities, campaignEffects } from "../../rules/gc/campaign.mjs";
 import { setCampaignRulesSource } from "../../rules/campaign-rules.mjs";
 import { setGearRestrictionSource, missionGearRestrictions } from "../../rules/gear-restrictions.mjs";
@@ -222,6 +224,7 @@ export const qualitiesInForce = () =>
 export const currentCampaignEffects = () => campaignEffects(qualitiesInForce());
 // The rules read the qualities in force through this source (module/rules/campaign-rules.mjs).
 setCampaignRulesSource(() => currentCampaignEffects().effects);
+setMissionCountsSource(engineCounts); // GC Console plan 4.3: story-scene counts, dark until missionsNext is on
 // Gear Restrictions scripted into the mission under way take picks from every agent (Table 7.8, p.437).
 setGearRestrictionSource(() => missionGearRestrictions(getMission(), GC_DATA.tables.gearRestrictions));
 setOrganizationToolsSource(() =>
@@ -302,3 +305,5 @@ export async function saveConflicts(updates) {
   await game.settings.set(SYSTEM, "conflicts", all);
   return all;
 }
+
+export { missionReadiness, storySceneXP } from "./missions/readiness.mjs"; // GC Console plan 11.4
