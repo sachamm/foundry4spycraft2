@@ -28,7 +28,14 @@ import { clockEpoch, clockYear } from "../../game-clock.mjs";
 import { getSceneState } from "../state.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
 import { missionState } from "./record.mjs";
-import { ensureSeasons, getSeasons, registerSeasonsSetting, seasonFixedYear, seasonIsFlashback } from "./seasons.mjs";
+import {
+  ensureSeasons,
+  getSeasons,
+  registerSeasonsSetting,
+  seasonById,
+  seasonFixedYear,
+  seasonIsFlashback
+} from "./seasons.mjs";
 
 /* -------------------------------------------- */
 /*  The calendar                                 */
@@ -268,11 +275,13 @@ export function yearInForce({
   clockYear = null
 } = {}) {
   if (recordInPlay(mission)) {
-    const scene = storySceneId ? mission.storyScenes?.[storySceneId] : null;
-    const year = whole(scene?.ownYear, 1, 9999) ?? missionYear(mission, seasons?.[mission.seasonId] ?? null);
+    const scenes = mission.storyScenes,
+      scene =
+        typeof storySceneId === "string" && scenes && Object.hasOwn(scenes, storySceneId) ? scenes[storySceneId] : null;
+    const year = whole(scene?.ownYear, 1, 9999) ?? missionYear(mission, seasonById(seasons, mission.seasonId));
     if (year !== null) return year;
   }
-  return seasonFixedYear(seasons?.[campaign?.seasonId] ?? null) ?? whole(clockYear, 1, 9999);
+  return seasonFixedYear(seasonById(seasons, campaign?.seasonId)) ?? whole(clockYear, 1, 9999);
 }
 
 /* -------------------------------------------- */
@@ -413,11 +422,17 @@ export function refreshForYear(year = campaignYear()) {
   const changed = lastYear !== undefined && year !== lastYear;
   lastYear = year;
   if (!changed) return false;
-  for (const actor of globalThis.game?.actors ?? [])
-    if (actor.type === "agent") {
-      actor.reset();
-      if (actor.sheet?.rendered) actor.sheet.render(false);
-    }
+  // Linked agents, and unlinked agent tokens on every map (their actors are not in the world's list).
+  const seen = new Set();
+  const reset = actor => {
+    if (!actor || actor.type !== "agent" || seen.has(actor)) return;
+    seen.add(actor);
+    actor.reset();
+    if (actor.sheet?.rendered) actor.sheet.render(false);
+  };
+  for (const actor of globalThis.game?.actors ?? []) reset(actor);
+  for (const scene of globalThis.game?.scenes ?? [])
+    for (const token of scene.tokens ?? []) if (token.actor?.isToken) reset(token.actor);
   for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? [])
     if (app.rendered && typeof app.refreshForClock === "function") app.refreshForClock();
   return true;
@@ -432,8 +447,8 @@ export function clockDate() {
     parts = calendar.timeToComponents(time + epoch);
   return storedDate({
     year: parts?.year,
-    month: Number(parts?.month) + 1,
-    day: Number(parts?.dayOfMonth) + 1,
+    month: parts?.month == null ? null : Number(parts.month) + 1,
+    day: parts?.dayOfMonth == null ? null : Number(parts.dayOfMonth) + 1,
     hour: parts?.hour
   });
 }
@@ -454,7 +469,10 @@ export function currentYearInForce() {
   return cachedYear;
 }
 
-const YEAR_SETTINGS = new Set(["clock", "campaign", "seasons", "sceneState", "mission"].map(key => `spycraft2.${key}`));
+// `usagePeriods` is here because a new scene period ends the story scene being played without a `sceneState` write.
+const YEAR_SETTINGS = new Set(
+  ["clock", "campaign", "seasons", "sceneState", "mission", "usagePeriods"].map(key => `spycraft2.${key}`)
+);
 
 /**
  * Register the `seasons` setting and, while the new missions code is switched on, make the year in force the
@@ -464,6 +482,9 @@ const YEAR_SETTINGS = new Set(["clock", "campaign", "seasons", "sceneState", "mi
 export function installMissionYear() {
   const redraw = () => globalThis.game?.spycraft2?.gc?.console?.render?.(false);
   registerSeasonsSetting(redraw);
+  // A fresh install starts from no year, so its first reading only notes the year.
+  lastYear = undefined;
+  cachedYear = undefined;
   setCampaignYearSource(() => (missionsNextEnabled() ? currentYearInForce() : clockYear()));
   const changed = () => {
     if (!missionsNextEnabled()) return;

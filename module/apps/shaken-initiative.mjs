@@ -115,41 +115,81 @@ async function writePlan(c, plan, expected, { updates = {}, options = {} } = {})
     return plan;
   });
 }
+function combatantNeedsReconcile(c) {
+  const plan = planFor(c);
+  if (plan.needsReview) {
+    const saved = c.flags?.spycraft2?.shakenInitiative;
+    const matchesCurrent =
+      saved?.needsReview === true &&
+      saved.version === 1 &&
+      typeof saved.id === "string" &&
+      saved.count === c.initiative &&
+      saved.reason === plan.reason;
+    if (!matchesCurrent) return true;
+    return localReviews.has(c) && JSON.stringify(saved) !== JSON.stringify(localReviews.get(c));
+  }
+  return Boolean(plan.changed);
+}
+const activeReconciles = new Map();
+function reconcileKey(actor) {
+  return actor?.uuid ?? actor?.id ?? actor;
+}
 export function reconcileShakenInitiative(actor) {
-  return queueResources(
-    [actor],
-    async () => {
-      for (const c of combatants(actor)) {
-        const expected = shakenInitiativeEvidence(c),
-          plan = planFor(c);
-        if (plan.needsReview) {
-          const held = hold(c, plan.reason);
-          if (JSON.stringify(c.flags?.spycraft2?.shakenInitiative) !== JSON.stringify(held))
-            await c.update({ "flags.spycraft2.shakenInitiative": held });
-          continue;
-        }
-        if (!plan.changed) continue;
-        try {
-          const before = c.initiative;
-          await writePlan(c, plan, expected);
-          if (globalThis.ChatMessage?.create)
-            await ChatMessage.create({
-              speaker: ChatMessage.getSpeaker({ actor }),
-              content: `<div class="spycraft2 chat-note"><p>${loc`${foundry.utils.escapeHTML(characterName(actor))}: Shaken changes Initiative Count ${before} → ${c.initiative}.`}</p></div>`
-            }).catch(() => null);
-        } catch (error) {
-          const held = hold(c, loc`The Shaken Initiative Count update could not be verified: ${error.message}`);
+  const key = reconcileKey(actor);
+  // Most preparations and world loads change no Shaken penalty: skip acquiring the actor's resource lock when
+  // settled and no earlier reconciliation for this actor is still queued or in flight.
+  if (!activeReconciles.get(key) && !combatants(actor).some(combatantNeedsReconcile)) return Promise.resolve();
+  activeReconciles.set(key, (activeReconciles.get(key) ?? 0) + 1);
+  const release = () => {
+    const remaining = (activeReconciles.get(key) ?? 1) - 1;
+    if (remaining > 0) activeReconciles.set(key, remaining);
+    else activeReconciles.delete(key);
+  };
+  let queued;
+  try {
+    queued = queueResources(
+      [actor],
+      async () => {
+        let touched = false;
+        for (const c of combatants(actor)) {
+          const expected = shakenInitiativeEvidence(c),
+            plan = planFor(c);
+          if (plan.needsReview) {
+            const held = hold(c, plan.reason);
+            if (JSON.stringify(c.flags?.spycraft2?.shakenInitiative) !== JSON.stringify(held)) {
+              await c.update({ "flags.spycraft2.shakenInitiative": held });
+              touched = true;
+            }
+            continue;
+          }
+          if (!plan.changed) continue;
           try {
-            await c.update({ "flags.spycraft2.shakenInitiative": held });
-          } catch {}
-          throw error;
+            const before = c.initiative;
+            await writePlan(c, plan, expected);
+            touched = true;
+            if (globalThis.ChatMessage?.create)
+              await ChatMessage.create({
+                speaker: ChatMessage.getSpeaker({ actor }),
+                content: `<div class="spycraft2 chat-note"><p>${loc`${foundry.utils.escapeHTML(characterName(actor))}: Shaken changes Initiative Count ${before} → ${c.initiative}.`}</p></div>`
+              }).catch(() => null);
+          } catch (error) {
+            const held = hold(c, loc`The Shaken Initiative Count update could not be verified: ${error.message}`);
+            try {
+              await c.update({ "flags.spycraft2.shakenInitiative": held });
+            } catch {}
+            throw error;
+          }
         }
-      }
-      renderOpenSheet(actor);
-    },
-    // Runs from a hook after any change to the character, often while its player's own action holds the lock.
-    { allowPeriodReview: true, background: true }
-  );
+        if (touched) renderOpenSheet(actor);
+      },
+      // Runs from a hook after any change to the character, often while its player's own action holds the lock.
+      { allowPeriodReview: true, background: true }
+    );
+  } catch (error) {
+    release();
+    throw error;
+  }
+  return queued.finally(release);
 }
 export async function reviewShakenInitiative(actor, combatId, combatantId, options = {}) {
   if (!game.user.isGM) throw new Refusal(loc`Only the GC can review an existing Initiative Count.`);

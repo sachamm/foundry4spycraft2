@@ -13,6 +13,7 @@ import {
   seasonFixedYear,
   seasonInForce,
   seasonIsFlashback,
+  seasonMissionCounts,
   seasonSwitchPreview,
   seasonUsesMissionDates,
   setSeason,
@@ -127,13 +128,59 @@ test("creating and editing a season", () => {
     { id: "s1", changes: { qualities: ["gritty", "bleak"] } }
   );
   assert.deepEqual(live.campaign, { qualities: ["gritty", "bleak"], seasonId: "s1" });
-  assert.deepEqual(live.undo, { seasonId: "s1", qualities: ["gritty"] });
+  assert.deepEqual(live.undo, { seasonId: "s1", qualities: ["gritty"], season: SEASONS.s1 });
   // A rename of the season in force writes only the season.
   assert.equal(
     updateSeason({ seasons: SEASONS, campaign: CAMPAIGN }, { id: "s1", changes: { name: "Pilot" } }).campaign,
     undefined
   );
   assert.throws(() => updateSeason({ seasons: SEASONS, campaign: CAMPAIGN }, { id: "gone", changes: {} }), Refusal);
+});
+
+test("undoing an edit to the season in force puts the season and the qualities in force back together", () => {
+  const current = { seasons: SEASONS, campaign: { qualities: ["historical"], seasonId: "b" } },
+    edited = updateSeason(current, { id: "b", changes: { qualities: [] } });
+  assert.equal(edited.seasons.b.historicalYear, null);
+  assert.deepEqual(edited.campaign.qualities, []);
+  const undone = restoreSeasonInForce({ seasons: edited.seasons, campaign: edited.campaign }, edited.undo);
+  assert.deepEqual(undone.campaign, current.campaign);
+  assert.deepEqual(undone.seasons.b, SEASONS.b);
+  assert.equal(seasonFixedYear(undone.seasons.b), 1968);
+  // A later rename no longer brings the undone change back.
+  const renamed = updateSeason(
+    { seasons: undone.seasons, campaign: undone.campaign },
+    { id: "b", changes: { name: "Berlin" } }
+  );
+  assert.equal(renamed.campaign, undefined);
+});
+
+test("ids match stored seasons only, and loose input is tidied", () => {
+  assert.equal(seasonInForce(SEASONS, { seasonId: "constructor" }), null);
+  assert.equal(
+    newMissionSeasonId({ prepRecord: { seasonId: "toString" }, seasons: SEASONS, campaign: CAMPAIGN }),
+    "s1"
+  );
+  assert.throws(() => setSeason({ seasons: SEASONS, campaign: CAMPAIGN }, { id: "constructor" }), Refusal);
+  assert.equal(
+    createSeason({ seasons: SEASONS }, { id: "constructor", season: { name: "X" } }).seasons.constructor.name,
+    "X"
+  );
+  const blank = createSeason(
+    { seasons: SEASONS },
+    { id: "n", season: { name: "X", qualities: ["historical"], historicalYear: "  " } }
+  );
+  assert.equal(blank.seasons.n.historicalYear, EACH_MISSION_DATE);
+  assert.deepEqual(
+    moveSeasonMissions({ seasons: SEASONS, missions: [{ id: "m", seasonId: undefined }] }, { to: "b" }),
+    {}
+  );
+  // A season whose id is a built-in property name counts and deletes like any other.
+  const odd = { ...SEASONS, constructor: { name: "Odd", qualities: [], sort: 9 } };
+  assert.equal(seasonMissionCounts([{ id: "m", seasonId: "constructor" }]).constructor, 1);
+  assert.deepEqual(
+    Object.keys(deleteSeason({ seasons: odd, campaign: CAMPAIGN, missions: [] }, { id: "constructor" }).seasons),
+    ["s1", "v", "b"]
+  );
 });
 
 test("a season is deleted only when no mission uses it and it is not in force", () => {
@@ -167,12 +214,29 @@ test("switching the season in force copies its qualities and keeps an undo", () 
   assert.deepEqual(changes.undo, { seasonId: "s1", qualities: ["gritty"] });
   assert.deepEqual(setSeason(current, { id: "s1" }), {});
   assert.throws(() => setSeason(current, { id: "gone" }), Refusal);
-  assert.deepEqual(restoreSeasonInForce({ campaign: changes.campaign }, changes.undo).campaign, current.campaign);
   assert.deepEqual(
-    restoreSeasonInForce({ campaign: { seasonId: "v", qualities: [] } }, { seasonId: null, qualities: ["bleak"] }),
-    {
-      campaign: { qualities: ["bleak"] }
-    }
+    restoreSeasonInForce({ seasons: SEASONS, campaign: changes.campaign }, changes.undo).campaign,
+    current.campaign
+  );
+  // The earlier season was edited since: it returns with the qualities it has now.
+  const edited = { ...SEASONS, s1: { ...SEASONS.s1, qualities: ["bleak"] } };
+  assert.deepEqual(
+    restoreSeasonInForce({ seasons: edited, campaign: changes.campaign }, changes.undo).campaign.qualities,
+    ["bleak"]
+  );
+  // It was deleted since: refused, so no season id is left pointing at nothing.
+  const rest = { v: SEASONS.v, b: SEASONS.b };
+  assert.throws(() => restoreSeasonInForce({ seasons: rest, campaign: changes.campaign }, changes.undo), Refusal);
+  assert.throws(
+    () => restoreSeasonInForce({ seasons: rest, campaign: changes.campaign }, { ...changes.undo, season: SEASONS.s1 }),
+    Refusal
+  );
+  assert.deepEqual(
+    restoreSeasonInForce(
+      { seasons: SEASONS, campaign: { seasonId: "v", qualities: [] } },
+      { seasonId: null, qualities: ["bleak"] }
+    ),
+    { campaign: { qualities: ["bleak"] } }
   );
 });
 
