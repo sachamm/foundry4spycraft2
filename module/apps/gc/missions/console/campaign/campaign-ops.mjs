@@ -4,7 +4,7 @@
 
 /**
  * The Campaign view's named operations (docs/design/gc-console.md 6.1, 4.2 "Delete…", 11.2), as pure functions of
- * the write path's `current`, registered once with `registerMissionOp`:
+ * the write path's `current`, registered by the view's module (`campaign.mjs`):
  *
  * - `reorderMissions` `{ id, to, deletedFolderId? }`: move a Planned mission to index `to` of the planned order.
  *   Result `{ place, of }`.
@@ -16,7 +16,6 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
-import { registerMissionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
 import { plannedOrderAfterMove } from "./campaign-view.mjs";
 
@@ -68,11 +67,3 @@ export const CAMPAIGN_OPS = Object.freeze({
   deleteMission: { writes: ["journal"], apply: deleteMission },
   restoreMission: { writes: ["journal"], apply: restoreMission }
 });
-
-let registered = false;
-/** Register the operations once (the view's module calls it at load). */
-export function registerCampaignOps() {
-  if (registered) return;
-  registered = true;
-  for (const [name, definition] of Object.entries(CAMPAIGN_OPS)) registerMissionOp(name, definition);
-}

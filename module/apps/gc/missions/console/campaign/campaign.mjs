@@ -18,10 +18,10 @@ import { systemDialog } from "../../../../dialog-theme.mjs";
 import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { duplicateMission } from "../../copies.mjs";
-import { missionOp } from "../../ops.mjs";
+import { missionOp, registerMissionOp } from "../../ops.mjs";
 import { seasonInForce } from "../../seasons.mjs";
 import { consoleAction, consoleFact, registerConsoleView } from "../registry.mjs";
-import { registerCampaignOps } from "./campaign-ops.mjs";
+import { CAMPAIGN_OPS } from "./campaign-ops.mjs";
 import { campaignChoices, campaignMissions, deleteRefusal, journalOpenPage, seasonRows } from "./campaign-view.mjs";
 import { createMission, ensureDeletedFolder } from "./create.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
@@ -215,7 +215,7 @@ const find = () => [
 
 /** Register the Campaign view and its operations. Called once in `init`. */
 export function registerCampaignView() {
-  registerCampaignOps();
+  for (const [name, definition] of Object.entries(CAMPAIGN_OPS)) registerMissionOp(name, definition);
   registerConsoleView("campaign", {
     template: CAMPAIGN_TEMPLATE,
     prepare,
