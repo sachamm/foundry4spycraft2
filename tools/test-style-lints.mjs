@@ -9,6 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { collectStrings } from "./extract-strings.mjs";
 
 const flat = (object, prefix = "", out = {}) => {
   for (const [key, value] of Object.entries(object))
@@ -18,8 +19,9 @@ const flat = (object, prefix = "", out = {}) => {
 };
 const read = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 const en = flat(JSON.parse(read("lang/en.json")));
-// Every `loc` string in the code, as `npm run strings` collects them.
-const text = flat(JSON.parse(read("lang/text-template.json")));
+// Every `loc` string in the code, collected from the source itself: lang/text-template.json is refreshed before a
+// release, not in every change, so reading it here would let a new string slip past these lints.
+const text = flat({ SPYCRAFT: { Text: Object.fromEntries(collectStrings()) } });
 const strings = Object.entries({ ...en, ...text });
 const files = (dir, ext) =>
   fs
