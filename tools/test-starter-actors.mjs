@@ -281,3 +281,48 @@ test("starter setup batches folder and actor creation and stamps prepared poolMa
   assert.equal(f.actors.length, 28);
   assert.equal(settingWrites, 3, "actorFolderSetup + pending + done (not one write per actor)");
 });
+
+test("partial Actor.createDocuments batch matches receipts by flag and imports omitted actors on retry", async () => {
+  const f = fixture();
+  let omitIndex = 5;
+  let omittedKey = null;
+  globalThis.Folder.createDocuments = async list => {
+    const out = [];
+    for (const data of list) out.push(await globalThis.Folder.create(data));
+    return out;
+  };
+  globalThis.Actor.createDocuments = async list => {
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      if (i === omitIndex) {
+        const flags = list[i].flags.spycraft2;
+        omittedKey = flags.sampleNpc ? `sampleNpc:${flags.sampleNpc}` : `sampleAgent:${flags.sampleAgent}`;
+        continue;
+      }
+      out.push(await globalThis.Actor.create(list[i]));
+    }
+    omitIndex = -1;
+    return out;
+  };
+  const log = console.error;
+  console.error = () => {};
+  try {
+    await setupActorFolders();
+    const state = f.settings.get("sampleActorSetup");
+    assert.equal(state.status, "pending");
+    assert.equal(f.actors.length, 27);
+    assert.equal(Object.keys(state.imported).length, 27);
+    assert.equal(state.imported[omittedKey], undefined, "omitted actor has no receipt");
+    for (const [key, id] of Object.entries(state.imported)) {
+      const [flag, slug] = key.split(":");
+      const actor = f.actors.find(a => a.id === id);
+      assert.equal(actor?.getFlag("spycraft2", flag), slug, `receipt ${key} points at matching actor`);
+    }
+    await setupActorFolders();
+    assert.equal(f.actors.length, 28);
+    assert.equal(f.settings.get("sampleActorSetup").status, "done");
+    assert.ok(f.settings.get("sampleActorSetup").imported[omittedKey]);
+  } finally {
+    console.error = log;
+  }
+});

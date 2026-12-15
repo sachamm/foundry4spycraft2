@@ -44,7 +44,16 @@ export async function setupSampleScenes() {
       toCreate.push(data);
     }
     if (toCreate.length > 1 && typeof globalThis.Scene?.createDocuments === "function") {
-      await globalThis.Scene.createDocuments(toCreate);
+      const created = (await globalThis.Scene.createDocuments(toCreate)) ?? [];
+      const createdSlugs = new Set(
+        created.map(doc => doc?.getFlag?.(SYSTEM, "sampleScene") ?? doc?.flags?.[SYSTEM]?.sampleScene).filter(Boolean)
+      );
+      for (const data of toCreate) {
+        const slug = data.flags[SYSTEM].sampleScene;
+        if (!createdSlugs.has(slug) && !game.scenes.some(scene => scene.getFlag(SYSTEM, "sampleScene") === slug)) {
+          throw new Error("Sample scene batch creation was incomplete.");
+        }
+      }
     } else {
       for (const data of toCreate) await globalThis.Scene.create(data);
     }

@@ -91,11 +91,12 @@ test("the chat log counts as shown when its sidebar tab is visible or it has its
   delete globalThis.ui;
 });
 
-test("renderChatMessageHTML skips layout queries for persisted cards and GM clients", async t => {
+test("renderChatMessageHTML skips layout queries for persisted cards and GM clients, and notifies on fresh player cards", async t => {
   const { installPendingCardCue } = await import("../module/apps/pending-card-cue.mjs");
   const original = { game: globalThis.game, ui: globalThis.ui, Hooks: globalThis.Hooks, document: globalThis.document };
   t.after(() => Object.assign(globalThis, original));
   const callbacks = {};
+  const notices = [];
   let layoutReads = 0;
   globalThis.Hooks = {
     on: (key, fn) => {
@@ -107,13 +108,36 @@ test("renderChatMessageHTML skips layout queries for persisted cards and GM clie
   globalThis.document = {
     querySelector: () => {
       layoutReads++;
-      return { checkVisibility: () => true, getBoundingClientRect: () => ({ left: 0, right: 300, width: 300 }) };
+      return { checkVisibility: () => false, getBoundingClientRect: () => ({ left: 0, right: 300, width: 300 }) };
     }
   };
+  globalThis.ui = { notifications: { info: text => notices.push(text) } };
   globalThis.game = { user: player, messages: [] };
-  globalThis.ui = { notifications: { info() {} } };
   installPendingCardCue({ primaryStep: () => null });
+
+  // 1. Persisted card on startup: skipped before scheduling or layout queries.
   for (const fn of callbacks.renderChatMessageHTML ?? []) fn({ id: "persisted-card", author: "u1" }, card(step("Go")));
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(layoutReads, 0, "persisted cards on startup should not query chat layout");
+  assert.equal(notices.length, 0);
+
+  // 2. Fresh GM-authored card on a GM client: skipped before layout queries.
+  const gm = { id: "gm1", isGM: true };
+  globalThis.game.user = gm;
+  const gmMsg = { id: "fresh-gm-card", author: gm };
+  for (const fn of callbacks.createChatMessage ?? []) fn(gmMsg);
+  for (const fn of callbacks.renderChatMessageHTML ?? []) fn(gmMsg, card(step("Resolve")));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(layoutReads, 0, "GM clients should not query chat layout for pending card cues");
+  assert.equal(notices.length, 0);
+
+  // 3. Positive control: fresh player-authored card with hidden chat log queries layout and notifies once.
+  globalThis.game.user = player;
+  const freshPlayerMsg = { id: "fresh-player-card", author: player };
+  for (const fn of callbacks.createChatMessage ?? []) fn(freshPlayerMsg);
+  for (const fn of callbacks.renderChatMessageHTML ?? []) fn(freshPlayerMsg, card(step("Roll damage")));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(layoutReads > 0, "fresh player card checks whether chat log is visible");
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /Roll damage/);
 });

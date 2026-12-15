@@ -120,7 +120,13 @@ function combatantNeedsReconcile(c) {
   if (plan.needsReview) {
     const saved = c.flags?.spycraft2?.shakenInitiative;
     if (localReviews.has(c)) return JSON.stringify(saved) !== JSON.stringify(localReviews.get(c));
-    return !(saved?.needsReview === true && saved.count === c.initiative && saved.reason === plan.reason);
+    return !(
+      saved?.needsReview === true &&
+      saved.version === 1 &&
+      typeof saved.id === "string" &&
+      saved.count === c.initiative &&
+      saved.reason === plan.reason
+    );
   }
   return Boolean(plan.changed);
 }

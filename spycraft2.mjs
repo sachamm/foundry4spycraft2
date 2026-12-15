@@ -10,7 +10,7 @@ import { installTokenMovement } from "./module/apps/token-movement.mjs";
 import { nextTurnAllowed } from "./module/apps/gc/console-turn.mjs";
 import { installNpcImport } from "./module/apps/npc-import.mjs";
 import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
-import { renderOpenSheet } from "./module/services/refresh.mjs";
+import { renderOpenSheet, readyRefreshActors } from "./module/services/refresh.mjs";
 import { installUITooltipHooks } from "./module/apps/ui-tooltips.mjs";
 import { installNumberFieldHooks } from "./module/apps/number-fields.mjs";
 import { installFocusReturn } from "./module/apps/focus-return.mjs";
@@ -465,41 +465,17 @@ function refreshCombatActorData(scope = null) {
 }
 /** The agents taking part in a combat: what a change to that combat can affect. */
 const combatActors = combat => [...(combat?.combatants ?? [])].map(combatant => combatant.actor).filter(Boolean);
-/** Agents whose derived numbers read another world document that may have initialized after them during setup. */
-function readyRefreshActors() {
-  const inCombat = new Set([...(game.combats ?? [])].flatMap(combat => combatActors(combat)).map(actor => actor.uuid));
-  const vehicleDrivers = new Set(
-    [...(game.actors ?? [])]
-      .filter(actor => actor?.type === "vehicle" && actor.system?.driver)
-      .map(actor => actor.system.driver)
-  );
-  return periodResourceActors().filter(actor => {
-    if (actor?.type !== "agent") return false;
-    const sys = actor.system;
-    if (!sys) return false;
-    if (inCombat.has(actor.uuid) || vehicleDrivers.has(actor.uuid)) return true;
-    if (sys.fortuneTeammateIds?.length || sys.companionOf?.ownerUuid || sys.mentalLeaps?.length) return true;
-    if (sys.bonusActionDice && Object.keys(sys.bonusActionDice).length) return true;
-    return Boolean(
-      sys.defenseBoost?.combatId ||
-      sys.combatStance?.combatId ||
-      sys.intenseStance?.combatId ||
-      sys.fightDefensively?.combatId ||
-      sys.totalDefense?.combatId ||
-      sys.superiorCover?.combatId ||
-      sys.combatExpertise?.combatId ||
-      sys.fortunesOfWarBoost?.combatId ||
-      sys.noFearBoost?.combatId
-    );
-  });
-}
 // Display names that come from the rules data are translated once the language is known.
 Hooks.once("i18nInit", () => {
   localizeConfig(CONFIG.SPYCRAFT);
   nameSystemStatuses();
 });
 Hooks.once("ready", () => {
-  for (const actor of readyRefreshActors()) {
+  for (const actor of readyRefreshActors({
+    actors: periodResourceActors(),
+    combats: game.combats ?? [],
+    worldActors: game.actors ?? []
+  })) {
     actor.reset();
     renderOpenSheet(actor);
   }

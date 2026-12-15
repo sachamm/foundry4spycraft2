@@ -67,10 +67,22 @@ async function importMissingTables() {
       }
     }
     if (pendingCreates.length > 1 && typeof globalThis.RollTable?.createDocuments === "function") {
-      await globalThis.RollTable.createDocuments(pendingCreates.map(item => item.data));
-      created += pendingCreates.length;
-      for (const { entry } of pendingCreates) installed.add(entry.key);
-      await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
+      const createdDocs = (await globalThis.RollTable.createDocuments(pendingCreates.map(item => item.data))) ?? [];
+      let missingCount = 0;
+      for (const { entry } of pendingCreates) {
+        const confirmed =
+          createdDocs.some(doc => sourceMatches(doc, entry)) || game.tables.some(table => sourceMatches(table, entry));
+        if (confirmed) {
+          installed.add(entry.key);
+          created++;
+        } else {
+          missingCount++;
+        }
+      }
+      if (installed.size !== (Array.isArray(saved.installed) ? saved.installed.length : 0)) {
+        await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
+      }
+      if (missingCount > 0) throw new Error("GC table batch creation was incomplete.");
     } else {
       for (const { entry, data } of pendingCreates) {
         await globalThis.RollTable.create(data);

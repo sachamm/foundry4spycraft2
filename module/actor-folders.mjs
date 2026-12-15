@@ -81,13 +81,14 @@ async function seedActors() {
     if (missingFolders.length) {
       const created =
         missingFolders.length > 1 && typeof globalThis.Folder?.createDocuments === "function"
-          ? await globalThis.Folder.createDocuments(missingFolders)
+          ? ((await globalThis.Folder.createDocuments(missingFolders)) ?? [])
           : await (async () => {
               const out = [];
               for (const spec of missingFolders) out.push(await globalThis.Folder.create(spec));
               return out;
             })();
-      for (const folder of created) folders.set(folder.name, folder);
+      for (const folder of created) if (folder?.name) folders.set(folder.name, folder);
+      for (const name of FOLDERS) if (!folders.has(name)) throw new Error(`Missing starter Actor folder: ${name}`);
     }
     await game.settings.set(SYSTEM, SETTING, true);
     state = { status: "pending", imported: { ...state.imported } };
@@ -138,15 +139,33 @@ async function seedActors() {
     }
 
     if (pendingCreates.length > 1 && typeof globalThis.Actor?.createDocuments === "function") {
-      const created = await globalThis.Actor.createDocuments(
-        pendingCreates.map(({ document, folder }) => starterActorData(document, folder)),
-        { spycraft2KeepPoolMax: true }
-      );
-      for (let i = 0; i < pendingCreates.length; i++) {
-        const actor = created[i];
+      const created =
+        (await globalThis.Actor.createDocuments(
+          pendingCreates.map(({ document, folder }) => starterActorData(document, folder)),
+          { spycraft2KeepPoolMax: true }
+        )) ?? [];
+      const createdByKey = new Map();
+      for (const actor of created) {
+        for (const flag of ["sampleNpc", "sampleAgent"]) {
+          const slug = actor?.getFlag?.(SYSTEM, flag) ?? actor?.flags?.[SYSTEM]?.[flag];
+          if (slug) createdByKey.set(`${flag}:${slug}`, actor);
+        }
+      }
+      let missingCount = 0;
+      for (const { flag, slug, key } of pendingCreates) {
+        const actor =
+          createdByKey.get(key) ?? game.actors.find(candidate => candidate.getFlag(SYSTEM, flag) === slug) ?? null;
+        if (!actor) {
+          missingCount++;
+          continue;
+        }
         const companionResult = await ensureSampleCompanions(actor);
         if (companionResult?.error) throw companionResult.error;
-        state.imported[pendingCreates[i].key] = actor.id;
+        state.imported[key] = actor.id;
+      }
+      if (missingCount > 0) {
+        await game.settings.set(SYSTEM, SAMPLES, structuredClone(state));
+        throw new Error(`Starter Actor batch creation omitted ${missingCount} actor(s).`);
       }
     } else {
       for (const { document, folder, key } of pendingCreates) {

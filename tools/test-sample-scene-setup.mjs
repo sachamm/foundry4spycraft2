@@ -83,11 +83,42 @@ test("sample scene setup uses Scene.createDocuments when available", async () =>
   let batches = 0;
   globalThis.Scene.createDocuments = async list => {
     batches++;
-    for (const data of list) await globalThis.Scene.create(data);
-    return list;
+    const created = [];
+    for (const data of list) {
+      await globalThis.Scene.create(data);
+      created.push(f.scenes.at(-1));
+    }
+    return created;
   };
   await setupSampleScenes();
   assert.equal(batches, 1);
   assert.equal(f.scenes.length, 3);
   assert.equal(f.state.status, "done");
+});
+test("partial Scene.createDocuments batch stays pending and imports the missing scene on retry", async () => {
+  const f = fixture();
+  let omitMiddle = true;
+  globalThis.Scene.createDocuments = async list => {
+    const kept = omitMiddle ? [list[0], list[2]] : list;
+    omitMiddle = false;
+    const created = [];
+    for (const data of kept) {
+      await globalThis.Scene.create(data);
+      created.push(f.scenes.at(-1));
+    }
+    return created;
+  };
+  const log = console.error;
+  console.error = () => {};
+  try {
+    await setupSampleScenes();
+    assert.equal(f.state.status, "pending");
+    assert.equal(f.scenes.length, 2);
+    await setupSampleScenes();
+    assert.equal(f.state.status, "done");
+    assert.equal(f.scenes.length, 3);
+    assert.deepEqual(f.scenes.map(s => s.getFlag("spycraft2", "sampleScene")).sort(), ["a", "b", "c"]);
+  } finally {
+    console.error = log;
+  }
 });

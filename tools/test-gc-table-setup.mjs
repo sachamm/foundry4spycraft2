@@ -143,13 +143,46 @@ test("setup batches RollTable.createDocuments and writes the installed receipt o
   };
   globalThis.RollTable.createDocuments = async list => {
     batches++;
-    for (const data of list) await globalThis.RollTable.create(data);
-    return list;
+    const created = [];
+    for (const data of list) {
+      await globalThis.RollTable.create(data);
+      created.push(f.tables.at(-1));
+    }
+    return created;
   };
   assert.deepEqual(await setupGCTables(), { created: 36 });
   assert.equal(batches, 1);
   assert.equal(settingWrites, 1);
   assert.equal(f.state.installed.length, 36);
+});
+test("partial RollTable.createDocuments batch records only confirmed tables and retries the remainder", async () => {
+  const f = fixture();
+  let omitFirst = true;
+  globalThis.RollTable.createDocuments = async list => {
+    const kept = omitFirst ? list.slice(0, 10).concat(list.slice(12)) : list;
+    omitFirst = false;
+    const created = [];
+    for (const data of kept) {
+      await globalThis.RollTable.create(data);
+      created.push(f.tables.at(-1));
+    }
+    return created;
+  };
+  const log = console.error;
+  console.error = () => {};
+  try {
+    const first = await setupGCTables();
+    assert.ok(first.error, "partial batch reports failure for retry");
+    assert.equal(f.tables.length, 34);
+    assert.equal(f.state.installed.length, 34);
+    const second = await setupGCTables();
+    assert.deepEqual(second, { created: 2 });
+    assert.equal(f.tables.length, 36);
+    assert.equal(f.state.installed.length, 36);
+    assert.equal(new Set(f.tables.map(t => t.flags.spycraft2.gcTable)).size, 36);
+  } finally {
+    console.error = log;
+  }
 });
 class NativeTable {
   constructor(input = false) {
