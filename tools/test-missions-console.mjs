@@ -357,6 +357,15 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   deferWrite("same", save("new", 1), 10000);
   await flushWrites();
   assert.deepEqual(order, ["old:start", "old:end", "new:start", "new:end"]);
+  // A choice made while a flush waits on a slow save is saved by that same flush.
+  order.length = 0;
+  deferWrite("late", save("first", 30), 10000);
+  const flushing = flushWrites();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  deferWrite("late", save("second", 1), 10000);
+  await flushing;
+  assert.deepEqual(order, ["first:start", "first:end", "second:start", "second:end"]);
+  assert.equal(writesWaiting(), 0);
   // Left alone, a write saves itself after its pause.
   deferWrite("soon", async () => saved.push("soon"), 5);
   await new Promise(resolve => setTimeout(resolve, 30));

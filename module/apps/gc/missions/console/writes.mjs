@@ -46,13 +46,17 @@ function runWrite(key, entry) {
  * they are saved; the first failure is thrown.
  */
 export async function flushWrites(key = null) {
-  const entries = key === null ? [...waiting] : waiting.has(key) ? [[key, waiting.get(key)]] : [];
-  for (const [name, entry] of entries) runWrite(name, entry);
-  const under = [...running].filter(job => key === null || job.key === key);
-  for (const job of under) job.joined = true;
-  const results = await Promise.allSettled(under.map(job => job.saving));
-  const failed = results.find(result => result.status === "rejected");
-  if (failed) throw failed.reason;
+  const mine = name => key === null || name === key;
+  // Round after round, until nothing is left: a choice made while a save was under way is saved too.
+  for (;;) {
+    for (const [name, entry] of [...waiting]) if (mine(name)) runWrite(name, entry);
+    const under = [...running].filter(job => mine(job.key));
+    if (!under.length) return;
+    for (const job of under) job.joined = true;
+    const results = await Promise.allSettled(under.map(job => job.saving));
+    const failed = results.find(result => result.status === "rejected");
+    if (failed) throw failed.reason;
+  }
 }
 
 export const writesWaiting = () => waiting.size + running.size;
