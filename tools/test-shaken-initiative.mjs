@@ -580,3 +580,23 @@ test("Count commit proof rejects extra source-provenance rows even if the numeri
   assert.equal(c.initiative, 16);
   assert.equal(shakenInitiativeReviews(a).length, 1);
 });
+test("settled combatants skip resource locking when reconciling Shaken Initiative", async () => {
+  const { a, c, setGrade } = fixture();
+  let lockRuns = 0;
+  globalThis.game.spycraft2 = {
+    resourceLocks: {
+      run: async (_actors, work) => {
+        lockRuns++;
+        return work();
+      }
+    }
+  };
+  await reconcileShakenInitiative(a);
+  assert.equal(lockRuns, 0, "settled combatant should not acquire a resource lock");
+  setGrade(2);
+  await reconcileShakenInitiative(a);
+  assert.equal(lockRuns, 1, "changed Shaken state acquires the resource lock");
+  assert.equal(c.initiative, 16);
+  await reconcileShakenInitiative(a);
+  assert.equal(lockRuns, 1, "already-reconciled Shaken state skips the lock");
+});

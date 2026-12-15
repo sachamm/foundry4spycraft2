@@ -44,6 +44,8 @@ async function importMissingTables() {
       if (!documents.some(doc => doc.id === entry.id)) throw new Error(loc`GC Tables compendium is incomplete.`);
     let folder,
       created = 0;
+    const byId = new Map(documents.map(doc => [doc.id, doc]));
+    const pendingCreates = [];
     for (const entry of missing) {
       if (!game.tables.some(table => sourceMatches(table, entry))) {
         folder ??= game.folders.find(f => f.type === "RollTable" && f.getFlag(SYSTEM, "gcTables"));
@@ -53,17 +55,32 @@ async function importMissingTables() {
           type: "RollTable",
           flags: { spycraft2: { gcTables: true } }
         });
-        const data = documents.find(doc => doc.id === entry.id).toObject();
+        const data = byId.get(entry.id).toObject();
         delete data._id;
         data.folder = folder.id;
         data.ownership = { default: 0 };
         data.flags = { ...data.flags, spycraft2: { ...data.flags?.spycraft2, gcTable: entry.key } };
         data._stats = { ...data._stats, compendiumSource: sourceUuid(entry.id) };
+        pendingCreates.push({ entry, data });
+      } else {
+        installed.add(entry.key);
+      }
+    }
+    if (pendingCreates.length > 1 && typeof globalThis.RollTable?.createDocuments === "function") {
+      await globalThis.RollTable.createDocuments(pendingCreates.map(item => item.data));
+      created += pendingCreates.length;
+      for (const { entry } of pendingCreates) installed.add(entry.key);
+      await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
+    } else {
+      for (const { entry, data } of pendingCreates) {
         await globalThis.RollTable.create(data);
         created++;
+        installed.add(entry.key);
+        await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
       }
-      installed.add(entry.key);
-      await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
+      if (!pendingCreates.length && installed.size !== (Array.isArray(saved.installed) ? saved.installed.length : 0)) {
+        await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
+      }
     }
     if (created) ui.notifications.info(loc`${created} GC tables added to the Rollable Tables tab.`);
     return { created };

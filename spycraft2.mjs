@@ -424,10 +424,15 @@ Hooks.once("init", () => {
 
   // Partials are loaded by the sheet part that uses them (PARTS.x.templates), when that sheet first renders.
   registerSystemHelpers(Handlebars);
-  // Roll dialogs drawn from templates are compiled now, so each one renders at once when it opens.
-  loadRollDialogTemplates().catch(error =>
-    console.error(loc`Field Agent's Handbook | Roll dialog templates failed to load`, error)
-  );
+  // Roll dialog templates compile lazily on first sheet render or before the first roll dialog opens, avoiding
+  // eager WebSocket template fetches during world startup.
+  const warmRollTemplates = () => {
+    loadRollDialogTemplates().catch(error =>
+      console.error(loc`Field Agent's Handbook | Roll dialog templates failed to load`, error)
+    );
+  };
+  Hooks.once("renderSpycraftAgentSheet", warmRollTemplates);
+  Hooks.once("renderSpycraftNpcSheet", warmRollTemplates);
 });
 
 // Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs).
@@ -460,12 +465,45 @@ function refreshCombatActorData(scope = null) {
 }
 /** The agents taking part in a combat: what a change to that combat can affect. */
 const combatActors = combat => [...(combat?.combatants ?? [])].map(combatant => combatant.actor).filter(Boolean);
+/** Agents whose derived numbers read another world document that may have initialized after them during setup. */
+function readyRefreshActors() {
+  const inCombat = new Set([...(game.combats ?? [])].flatMap(combat => combatActors(combat)).map(actor => actor.uuid));
+  const vehicleDrivers = new Set(
+    [...(game.actors ?? [])]
+      .filter(actor => actor?.type === "vehicle" && actor.system?.driver)
+      .map(actor => actor.system.driver)
+  );
+  return periodResourceActors().filter(actor => {
+    if (actor?.type !== "agent") return false;
+    const sys = actor.system;
+    if (!sys) return false;
+    if (inCombat.has(actor.uuid) || vehicleDrivers.has(actor.uuid)) return true;
+    if (sys.fortuneTeammateIds?.length || sys.companionOf?.ownerUuid || sys.mentalLeaps?.length) return true;
+    if (sys.bonusActionDice && Object.keys(sys.bonusActionDice).length) return true;
+    return Boolean(
+      sys.defenseBoost?.combatId ||
+      sys.combatStance?.combatId ||
+      sys.intenseStance?.combatId ||
+      sys.fightDefensively?.combatId ||
+      sys.totalDefense?.combatId ||
+      sys.superiorCover?.combatId ||
+      sys.combatExpertise?.combatId ||
+      sys.fortunesOfWarBoost?.combatId ||
+      sys.noFearBoost?.combatId
+    );
+  });
+}
 // Display names that come from the rules data are translated once the language is known.
 Hooks.once("i18nInit", () => {
   localizeConfig(CONFIG.SPYCRAFT);
   nameSystemStatuses();
 });
-Hooks.once("ready", () => refreshCombatActorData());
+Hooks.once("ready", () => {
+  for (const actor of readyRefreshActors()) {
+    actor.reset();
+    renderOpenSheet(actor);
+  }
+});
 // One ordered start-up on the lead GC's client: bring stored world data up to this build's schema version
 // (module/migrations/index.mjs) first, then add the sample scenes, folders, tables and soundtrack, so nothing is
 // imported into data that is still being migrated. "spycraft2.ready" then tells the reconcilers to catch up.
@@ -483,12 +521,15 @@ Hooks.once("ready", async () => {
       loc`The Field Agent's Handbook could not update this world's data. See the console for details.`
     );
   }
-  for (const setup of [setupSampleScenes, setupActorFolders, setupGCTables, setupSoundtrack])
-    try {
-      await setup();
-    } catch (error) {
-      console.error(loc`Field Agent's Handbook | A first-load setup step failed`, error);
-    }
+  await Promise.all(
+    [setupSampleScenes, setupActorFolders, setupGCTables, setupSoundtrack].map(async setup => {
+      try {
+        await setup();
+      } catch (error) {
+        console.error(loc`Field Agent's Handbook | A first-load setup step failed`, error);
+      }
+    })
+  );
   Hooks.callAll("spycraft2.ready");
 });
 Hooks.on("updateWorldTime", () => refreshCombatActorData());

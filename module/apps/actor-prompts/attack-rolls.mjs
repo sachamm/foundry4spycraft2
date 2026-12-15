@@ -9,6 +9,7 @@ import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
 import { characterName, numberedName } from "../../rules/token-numbers.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
+import { loadRollDialogTemplates } from "../../rolls/dialog-templates.mjs";
 import { restoreChoices, choiceKey } from "../remembered-choices.mjs";
 import { measureInto } from "../map.mjs";
 import { cqbRangedWeapon, recordedAttackDistance } from "../../rules/cqb.mjs";
@@ -45,8 +46,9 @@ registerActorPrompts({
       defaultYes: false,
       rejectClose: false
     }),
-  "attack-rolls.rollAttack": (actor, { item, needsCQB, options, reachChecked, beyond }) =>
-    systemDialog.input({
+  "attack-rolls.rollAttack": async (actor, { item, needsCQB, options, reachChecked, beyond }) => {
+    await loadRollDialogTemplates();
+    return systemDialog.input({
       // The dialog names the attack it rolls, in its title and on its main button.
       window: { title: loc`${numberedName(characterName(actor), actor)}: ${item.name} attack` },
       position: { width: 560 },
@@ -215,7 +217,8 @@ registerActorPrompts({
         (reachChecked
           ? `<label class="sc2-check" data-beyond-reach${beyond ? "" : " hidden"}><input type="checkbox" name="beyondReach" /> <span data-beyond-text>${foundry.utils.escapeHTML(beyond)}</span> ${loc`Attack anyway.`}</label>`
           : "")
-    }),
+    });
+  },
   "attack-rolls.rollAttack2": actor =>
     systemDialog.wait({
       window: { title: loc`Cover Fire` },
@@ -268,8 +271,9 @@ registerActorPrompts({
         ]
       })
     }),
-  "attack-rolls.rollRangedAttack": (actor, { item, esc, options, preview }) =>
-    systemDialog.input({
+  "attack-rolls.rollRangedAttack": async (actor, { item, esc, options, preview }) => {
+    await loadRollDialogTemplates();
+    return systemDialog.input({
       window: { title: loc`Ranged attack: ${item.name}` },
       rejectClose: false,
       render: (event, dialog) => {
@@ -285,7 +289,8 @@ registerActorPrompts({
         });
       },
       content: rollPipeline.dialog({ dialog: "rangedAttack", actor: actor, esc, item, options, preview })
-    }),
+    });
+  },
   "attack-rolls.resolveUnnerving": actor =>
     systemDialog.input({
       window: { title: loc`Unnerving: additional stress` },
@@ -308,11 +313,12 @@ registerActorPrompts({
     askFollowUp(systemDialog, "mortarDamage", { actor: actor, item, options }),
   "attack-rolls.rollDamage2": (actor, { item, options }) =>
     askFollowUp(systemDialog, "launcherDamage", { actor: actor, item, options }),
-  "attack-rolls.rollDamage3": (
+  "attack-rolls.rollDamage3": async (
     actor,
     { attackBonusHits, item, automaticAttackBonus, sideHits, targetChoices, trickSneakHit, options }
-  ) =>
-    systemDialog.input({
+  ) => {
+    await loadRollDialogTemplates();
+    return systemDialog.input({
       window: { title: attackBonusHits.length ? loc`Damage and attack benefits` : loc`Damage and sneak attack` },
       rejectClose: false,
       content: rollPipeline.dialog({
@@ -329,7 +335,8 @@ registerActorPrompts({
           ? (fromUuidSync(options.sourceAttack.uuid)?.flags?.spycraft2?.attackContext ?? null)
           : null
       })
-    }),
+    });
+  },
   "attack-rolls.rollDamage4": actor =>
     systemDialog.input({
       window: { title: loc`Laser damage — distance` },

@@ -78,3 +78,16 @@ test("interrupted import resumes without duplicating completed scenes", async ()
     console.error = log;
   }
 });
+test("sample scene setup uses Scene.createDocuments when available", async () => {
+  const f = fixture();
+  let batches = 0;
+  globalThis.Scene.createDocuments = async list => {
+    batches++;
+    for (const data of list) await globalThis.Scene.create(data);
+    return list;
+  };
+  await setupSampleScenes();
+  assert.equal(batches, 1);
+  assert.equal(f.scenes.length, 3);
+  assert.equal(f.state.status, "done");
+});

@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RollPipeline } from "../module/rules/roll-pipeline.mjs";
 import { rollPipeline } from "../module/rolls/index.mjs";
-import { renderRollDialog } from "../module/rolls/dialog-templates.mjs";
+import { ROLL_DIALOG_TEMPLATES, renderRollDialog } from "../module/rolls/dialog-templates.mjs";
 
 const names = html => [...html.matchAll(/name="([^"]+)"/g)].map(m => m[1]);
 
@@ -285,4 +285,31 @@ test("the real skill dialog closes its wrapper after the secret box and keeps th
   assert.ok(names(html).includes("targetDisposition"));
   const density = html.slice(html.indexOf('name="obscurantDensity"'));
   assert.ok(!density.slice(0, density.indexOf("</select>")).includes("<label"));
+});
+
+test("loadRollDialogTemplates fetches each unique template file once even under concurrent callers", async () => {
+  const fresh = await import(`../module/rolls/dialog-templates.mjs?dedupe=${Date.now()}`);
+  const priorFoundry = globalThis.foundry;
+  const fetched = [];
+  globalThis.foundry = {
+    applications: {
+      handlebars: {
+        getTemplate: async path => {
+          fetched.push(path);
+          return () => `<p>${path}</p>`;
+        }
+      }
+    }
+  };
+  try {
+    await Promise.all([fresh.loadRollDialogTemplates(), fresh.loadRollDialogTemplates()]);
+    const uniqueCount = new Set(Object.values(ROLL_DIALOG_TEMPLATES)).size;
+    assert.equal(fetched.length, uniqueCount);
+    assert.equal(fetched.length < Object.keys(ROLL_DIALOG_TEMPLATES).length, true);
+    await fresh.loadRollDialogTemplates();
+    assert.equal(fetched.length, uniqueCount);
+    assert.match(fresh.renderRollDialog("mortarDamage", {}), /follow-up-options\.hbs/);
+  } finally {
+    globalThis.foundry = priorFoundry;
+  }
 });

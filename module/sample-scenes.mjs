@@ -31,6 +31,7 @@ export async function setupSampleScenes() {
     if (!pack) throw new Error(loc`Sample Scenes compendium is unavailable.`);
     const documents = await pack.getDocuments();
     if (documents.length !== 3) throw new Error(loc`Sample Scenes compendium is incomplete.`);
+    const toCreate = [];
     for (const document of documents) {
       const slug = document.getFlag(SYSTEM, "sampleScene");
       if (!slug) throw new Error(loc`Sample scene identifier is missing.`);
@@ -40,7 +41,12 @@ export async function setupSampleScenes() {
       data.folder = null;
       data.active = false;
       data.navigation = true;
-      await globalThis.Scene.create(data);
+      toCreate.push(data);
+    }
+    if (toCreate.length > 1 && typeof globalThis.Scene?.createDocuments === "function") {
+      await globalThis.Scene.createDocuments(toCreate);
+    } else {
+      for (const data of toCreate) await globalThis.Scene.create(data);
     }
     await game.settings.set(SYSTEM, SETTING, { status: "done" });
     ui.notifications.info(loc`Three sample scenes are ready in the Scenes tab.`);

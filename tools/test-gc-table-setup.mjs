@@ -132,6 +132,25 @@ test("new catalog entries are delivered to established worlds and simultaneous s
   await Promise.all([setupGCTables(), setupGCTables()]);
   assert.equal(f.creates, 32);
 });
+test("setup batches RollTable.createDocuments and writes the installed receipt once when available", async () => {
+  const f = fixture();
+  let batches = 0,
+    settingWrites = 0;
+  const origSet = game.settings.set;
+  game.settings.set = async (s, k, v) => {
+    settingWrites++;
+    return origSet(s, k, v);
+  };
+  globalThis.RollTable.createDocuments = async list => {
+    batches++;
+    for (const data of list) await globalThis.RollTable.create(data);
+    return list;
+  };
+  assert.deepEqual(await setupGCTables(), { created: 36 });
+  assert.equal(batches, 1);
+  assert.equal(settingWrites, 1);
+  assert.equal(f.state.installed.length, 36);
+});
 class NativeTable {
   constructor(input = false) {
     this.input = input;

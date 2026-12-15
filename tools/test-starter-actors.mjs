@@ -237,3 +237,47 @@ test("automatic PC setup includes the real Scout animal partner in Sample PCs, l
   await setupActorFolders();
   assert.equal(f.calls, 29);
 });
+
+test("starter setup batches folder and actor creation and stamps prepared poolMax when createDocuments exists", async () => {
+  const f = fixture();
+  let folderBatches = 0,
+    actorBatches = 0,
+    settingWrites = 0,
+    keptPoolMax = false;
+  const origSet = game.settings.set;
+  game.settings.set = async (s, k, v) => {
+    settingWrites++;
+    return origSet(s, k, v);
+  };
+  for (const pack of game.packs.values()) {
+    const origGet = pack.getDocuments;
+    pack.getDocuments = async () =>
+      (await origGet()).map(doc => ({
+        ...doc,
+        type: doc.toObject().type,
+        system: { vitality: { max: 10 }, wounds: { max: 12 }, actionDice: { max: 3 } }
+      }));
+  }
+  globalThis.Folder.createDocuments = async list => {
+    folderBatches++;
+    const out = [];
+    for (const data of list) out.push(await globalThis.Folder.create(data));
+    return out;
+  };
+  globalThis.Actor.createDocuments = async (list, opts) => {
+    actorBatches++;
+    keptPoolMax = opts?.spycraft2KeepPoolMax === true;
+    const out = [];
+    for (const data of list) {
+      assert.ok(data.flags?.spycraft2?.poolMax, `stamped poolMax on ${data.name}`);
+      out.push(await globalThis.Actor.create(data));
+    }
+    return out;
+  };
+  await setupActorFolders();
+  assert.equal(folderBatches, 1);
+  assert.equal(actorBatches, 1);
+  assert.equal(keptPoolMax, true);
+  assert.equal(f.actors.length, 28);
+  assert.equal(settingWrites, 3, "actorFolderSetup + pending + done (not one write per actor)");
+});

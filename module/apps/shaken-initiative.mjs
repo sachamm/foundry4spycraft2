@@ -115,23 +115,38 @@ async function writePlan(c, plan, expected, { updates = {}, options = {} } = {})
     return plan;
   });
 }
+function combatantNeedsReconcile(c) {
+  const plan = planFor(c);
+  if (plan.needsReview) {
+    const saved = c.flags?.spycraft2?.shakenInitiative;
+    if (localReviews.has(c)) return JSON.stringify(saved) !== JSON.stringify(localReviews.get(c));
+    return !(saved?.needsReview === true && saved.count === c.initiative && saved.reason === plan.reason);
+  }
+  return Boolean(plan.changed);
+}
 export function reconcileShakenInitiative(actor) {
+  // Most preparations and world loads change no Shaken penalty: skip acquiring the actor's resource lock when settled.
+  if (!combatants(actor).some(combatantNeedsReconcile)) return Promise.resolve();
   return queueResources(
     [actor],
     async () => {
+      let touched = false;
       for (const c of combatants(actor)) {
         const expected = shakenInitiativeEvidence(c),
           plan = planFor(c);
         if (plan.needsReview) {
           const held = hold(c, plan.reason);
-          if (JSON.stringify(c.flags?.spycraft2?.shakenInitiative) !== JSON.stringify(held))
+          if (JSON.stringify(c.flags?.spycraft2?.shakenInitiative) !== JSON.stringify(held)) {
             await c.update({ "flags.spycraft2.shakenInitiative": held });
+            touched = true;
+          }
           continue;
         }
         if (!plan.changed) continue;
         try {
           const before = c.initiative;
           await writePlan(c, plan, expected);
+          touched = true;
           if (globalThis.ChatMessage?.create)
             await ChatMessage.create({
               speaker: ChatMessage.getSpeaker({ actor }),
@@ -145,7 +160,7 @@ export function reconcileShakenInitiative(actor) {
           throw error;
         }
       }
-      renderOpenSheet(actor);
+      if (touched) renderOpenSheet(actor);
     },
     // Runs from a hook after any change to the character, often while its player's own action holds the lock.
     { allowPeriodReview: true, background: true }

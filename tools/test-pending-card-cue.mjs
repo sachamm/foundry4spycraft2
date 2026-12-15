@@ -90,3 +90,30 @@ test("the chat log counts as shown when its sidebar tab is visible or it has its
   assert.equal(chatLogShown(doc(false)), true);
   delete globalThis.ui;
 });
+
+test("renderChatMessageHTML skips layout queries for persisted cards and GM clients", async t => {
+  const { installPendingCardCue } = await import("../module/apps/pending-card-cue.mjs");
+  const original = { game: globalThis.game, ui: globalThis.ui, Hooks: globalThis.Hooks, document: globalThis.document };
+  t.after(() => Object.assign(globalThis, original));
+  const callbacks = {};
+  let layoutReads = 0;
+  globalThis.Hooks = {
+    on: (key, fn) => {
+      callbacks[key] ??= [];
+      callbacks[key].push(fn);
+    },
+    once: () => {}
+  };
+  globalThis.document = {
+    querySelector: () => {
+      layoutReads++;
+      return { checkVisibility: () => true, getBoundingClientRect: () => ({ left: 0, right: 300, width: 300 }) };
+    }
+  };
+  globalThis.game = { user: player, messages: [] };
+  globalThis.ui = { notifications: { info() {} } };
+  installPendingCardCue({ primaryStep: () => null });
+  for (const fn of callbacks.renderChatMessageHTML ?? []) fn({ id: "persisted-card", author: "u1" }, card(step("Go")));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(layoutReads, 0, "persisted cards on startup should not query chat layout");
+});

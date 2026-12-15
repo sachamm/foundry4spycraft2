@@ -26,13 +26,24 @@ export const ROLL_DIALOG_TEMPLATES = Object.freeze({
 });
 
 const compiled = new Map();
+let pending = null;
 
 /** Compile every roll dialog template through Foundry, once, before the first dialog opens. */
-export async function loadRollDialogTemplates() {
-  const { getTemplate } = foundry.applications.handlebars;
-  await Promise.all(
-    Object.entries(ROLL_DIALOG_TEMPLATES).map(async ([id, path]) => compiled.set(id, await getTemplate(path)))
-  );
+export function loadRollDialogTemplates() {
+  if (Object.keys(ROLL_DIALOG_TEMPLATES).every(id => compiled.has(id))) return Promise.resolve();
+  if (pending) return pending;
+  const getTemplate = globalThis.foundry?.applications?.handlebars?.getTemplate;
+  if (typeof getTemplate !== "function") return Promise.resolve();
+  const unique = [...new Set(Object.values(ROLL_DIALOG_TEMPLATES))];
+  pending = Promise.all(unique.map(async path => [path, await getTemplate(path)]))
+    .then(entries => {
+      const byPath = new Map(entries);
+      for (const [id, path] of Object.entries(ROLL_DIALOG_TEMPLATES)) compiled.set(id, byPath.get(path));
+    })
+    .finally(() => {
+      pending = null;
+    });
+  return pending;
 }
 
 /** Use an already compiled template for a dialog (the test harness compiles the real files). */
