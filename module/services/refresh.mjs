@@ -15,3 +15,37 @@ export function renderOpenSheet(document) {
   sheet.render(false);
   return true;
 }
+
+/** Agents whose derived numbers read another world document that may have initialized after them during setup. */
+export function readyRefreshActors({ actors = [], combats = [], worldActors = [] } = {}) {
+  const inCombat = new Set(
+    [...combats]
+      .flatMap(combat => [...(combat?.combatants ?? [])])
+      .map(combatant => combatant?.actor?.uuid)
+      .filter(Boolean)
+  );
+  const vehicleDrivers = new Set(
+    [...worldActors]
+      .filter(actor => actor?.type === "vehicle" && actor.system?.driver)
+      .map(actor => actor.system.driver)
+  );
+  return [...actors].filter(actor => {
+    if (actor?.type !== "agent") return false;
+    const sys = actor.system;
+    if (!sys) return false;
+    if (inCombat.has(actor.uuid) || vehicleDrivers.has(actor.uuid)) return true;
+    if (sys.fortuneTeammateIds?.length || sys.companionOf?.ownerUuid || sys.mentalLeaps?.length) return true;
+    if (sys.bonusActionDice && Object.keys(sys.bonusActionDice).length) return true;
+    return Boolean(
+      sys.defenseBoost?.combatId ||
+      sys.combatStance?.combatId ||
+      sys.intenseStance?.combatId ||
+      sys.fightDefensively?.combatId ||
+      sys.totalDefense?.combatId ||
+      sys.superiorCover?.combatId ||
+      sys.combatExpertise?.combatId ||
+      sys.fortunesOfWarBoost?.combatId ||
+      sys.noFearBoost?.combatId
+    );
+  });
+}

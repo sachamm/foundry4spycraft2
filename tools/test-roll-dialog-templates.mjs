@@ -4,7 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RollPipeline } from "../module/rules/roll-pipeline.mjs";
 import { rollPipeline } from "../module/rolls/index.mjs";
-import { renderRollDialog } from "../module/rolls/dialog-templates.mjs";
+import { ROLL_DIALOG_TEMPLATES, renderRollDialog, setRollDialogTemplate } from "../module/rolls/dialog-templates.mjs";
+import { installRollDialogTemplates } from "./lib/roll-dialog-templates.mjs";
+import { actorPrompt } from "../module/documents/actor/prompts.mjs";
+import "../module/apps/actor-prompts/attack-rolls.mjs";
 
 const names = html => [...html.matchAll(/name="([^"]+)"/g)].map(m => m[1]);
 
@@ -285,4 +288,118 @@ test("the real skill dialog closes its wrapper after the secret box and keeps th
   assert.ok(names(html).includes("targetDisposition"));
   const density = html.slice(html.indexOf('name="obscurantDensity"'));
   assert.ok(!density.slice(0, density.indexOf("</select>")).includes("<label"));
+});
+
+test("loadRollDialogTemplates fetches each unique template file once even under concurrent callers", async () => {
+  const fresh = await import(`../module/rolls/dialog-templates.mjs?dedupe=${Date.now()}`);
+  const priorFoundry = globalThis.foundry;
+  const fetched = [];
+  globalThis.foundry = {
+    applications: {
+      handlebars: {
+        getTemplate: async path => {
+          fetched.push(path);
+          return () => `<p>${path}</p>`;
+        }
+      }
+    }
+  };
+  try {
+    await Promise.all([fresh.loadRollDialogTemplates(), fresh.loadRollDialogTemplates()]);
+    const uniqueCount = new Set(Object.values(ROLL_DIALOG_TEMPLATES)).size;
+    assert.equal(fetched.length, uniqueCount);
+    assert.equal(fetched.length < Object.keys(ROLL_DIALOG_TEMPLATES).length, true);
+    await fresh.loadRollDialogTemplates();
+    assert.equal(fetched.length, uniqueCount);
+    assert.match(fresh.renderRollDialog("mortarDamage", {}), /follow-up-options\.hbs/);
+  } finally {
+    globalThis.foundry = priorFoundry;
+  }
+});
+
+test("one failed roll dialog template does not block unrelated dialogs and retries without refetching cached ones", async () => {
+  const fresh = await import(`../module/rolls/dialog-templates.mjs?partial=${Date.now()}`);
+  const priorFoundry = globalThis.foundry;
+  const counts = new Map();
+  let failFollowUp = true;
+  const followUpPath = ROLL_DIALOG_TEMPLATES.mortarDamage;
+  globalThis.foundry = {
+    applications: {
+      handlebars: {
+        getTemplate: async path => {
+          counts.set(path, (counts.get(path) ?? 0) + 1);
+          if (path === followUpPath && failFollowUp) throw new Error("temporary failure");
+          return () => `<p>${path}</p>`;
+        }
+      }
+    }
+  };
+  try {
+    await assert.rejects(() => fresh.loadRollDialogTemplates(), /temporary failure/);
+    await fresh.loadRollDialogTemplate("save");
+    assert.match(fresh.renderRollDialog("save", {}), /save-options\.hbs/);
+    assert.equal(counts.get(ROLL_DIALOG_TEMPLATES.save), 1);
+    await assert.rejects(() => fresh.loadRollDialogTemplate("mortarDamage"), /temporary failure/);
+    assert.equal(counts.get(ROLL_DIALOG_TEMPLATES.save), 1, "cached template was not refetched");
+    failFollowUp = false;
+    await fresh.loadRollDialogTemplate("mortarDamage");
+    assert.match(fresh.renderRollDialog("mortarDamage", {}), /follow-up-options\.hbs/);
+    assert.equal(counts.get(followUpPath), 3, "only the failed template was retried");
+    assert.equal(counts.get(ROLL_DIALOG_TEMPLATES.save), 1, "unrelated cached template stayed cached");
+  } finally {
+    globalThis.foundry = priorFoundry;
+  }
+});
+
+test("attack-rolls.rollAttack loads both attack and rangedAttack templates for ranged weapons before rendering", async () => {
+  const priorFoundry = globalThis.foundry;
+  const fetched = [];
+  let dialogContent = "";
+  setRollDialogTemplate("attack", null);
+  setRollDialogTemplate("rangedAttack", null);
+  globalThis.foundry = {
+    utils: { escapeHTML: s => String(s) },
+    applications: {
+      api: {
+        DialogV2: {
+          input: async ({ content }) => {
+            dialogContent = content;
+            return null;
+          }
+        }
+      },
+      handlebars: {
+        getTemplate: async path => {
+          fetched.push(path);
+          return ctx =>
+            path.includes("ranged-attack")
+              ? `<label>Light <input name="light" /></label>`
+              : `<div class="attack">${ctx.measuredShot ?? ""}</div>`;
+        }
+      }
+    }
+  };
+  const actor = {
+    name: "Agent",
+    type: "agent",
+    system: {},
+    items: [],
+    weaponAttack: () => ({}),
+    getFlag: () => undefined
+  };
+  try {
+    await actorPrompt("attack-rolls.rollAttack", actor, {
+      item: { id: "w1", name: "Pistol", system: { range: 20 } },
+      needsCQB: false,
+      options: {},
+      reachChecked: false,
+      beyond: ""
+    });
+    assert.ok(fetched.includes(ROLL_DIALOG_TEMPLATES.attack), "loaded attack template");
+    assert.ok(fetched.includes(ROLL_DIALOG_TEMPLATES.rangedAttack), "loaded rangedAttack template");
+    assert.match(dialogContent, /sc2-measured-shot/, "rendered measured shot fields using rangedAttack template");
+  } finally {
+    globalThis.foundry = priorFoundry;
+    installRollDialogTemplates();
+  }
 });

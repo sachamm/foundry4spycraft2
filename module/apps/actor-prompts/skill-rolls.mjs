@@ -7,16 +7,18 @@ import { systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
+import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
 import { rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
 import { enhanceSkillDialog, focusGearQuestion } from "../skill-dialog-ux.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
 
 registerActorPrompts({
-  "skill-rolls.rollSkill": (
+  "skill-rolls.rollSkill": async (
     actor,
     { skill, validate, abilities, choices, esc, key, options, restraintRollSource, memoryKey, checks }
-  ) =>
-    systemDialog.input({
+  ) => {
+    await loadRollDialogTemplate("skill");
+    return systemDialog.input({
       window: { title: skill.name },
       position: { width: 560 },
       rejectClose: false,
@@ -50,7 +52,8 @@ registerActorPrompts({
         restraintRollSource,
         skill
       })
-    }),
+    });
+  },
   "skill-rolls.useFinalDeduction": (actor, { study, esc }) =>
     systemDialog.input({
       window: { title: loc`Final Deduction study` },
@@ -142,10 +145,12 @@ registerActorPrompts({
         ]
       })
     }),
-  "skill-rolls.rollKnowledge": (actor, { esc }) =>
-    systemDialog.input({
+  "skill-rolls.rollKnowledge": async (actor, { esc }) => {
+    await loadRollDialogTemplate("knowledge");
+    return systemDialog.input({
       window: { title: loc`Knowledge` },
       rejectClose: false,
       content: rollPipeline.dialog({ dialog: "knowledge", actor: actor, esc })
-    })
+    });
+  }
 });

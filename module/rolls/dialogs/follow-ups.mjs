@@ -6,7 +6,7 @@
 import { rollPipeline } from "../../rules/roll-pipeline.mjs";
 import { enteredDistance } from "../../rules/cqb.mjs";
 import { loc } from "../../i18n.mjs";
-import { renderRollDialog } from "../dialog-templates.mjs";
+import { renderRollDialog, loadRollDialogTemplate } from "../dialog-templates.mjs";
 
 /** dialog id → { title(context), validate? }. Their fields are in templates/rolls/follow-up-options.hbs (#248). */
 export const FOLLOW_UP_DIALOGS = {
@@ -66,6 +66,7 @@ rollPipeline.register({
 export async function askFollowUp(dialogs, id, context = {}) {
   const spec = FOLLOW_UP_DIALOGS[id];
   if (!spec) throw new Error(`Unknown follow-up dialog "${id}".`);
+  await loadRollDialogTemplate(id);
   const input = await dialogs.input({
     window: { title: spec.title(context) },
     rejectClose: false,
