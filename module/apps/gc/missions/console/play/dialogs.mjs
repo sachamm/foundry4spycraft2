@@ -1,0 +1,266 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The Play view's two dialogs (docs/design/gc-console.md 6.6 and 6.7; workstream M, #487): Next story scene and All
+ * at stake. The lines come from the pure plan (`plans/next-story-scene.mjs`); the confirm is one `nextStoryScene`
+ * operation carrying the digest of those lines, so a line another GC changed meanwhile is shown again, not overwritten.
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { refuse } from "../../../../../error-notices.mjs";
+import { systemDialog } from "../../../../dialog-theme.mjs";
+import { clockSteps } from "../../../../game-clock.mjs";
+import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
+import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
+import { GC_SPENDS } from "../../../../../rules/gc/gc-spend.mjs";
+import { damageSaveState, npcIsSpecial } from "../../../npc-play.mjs";
+import { spendGCDice } from "../../../spend.mjs";
+import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
+import { missionOp } from "../../ops.mjs";
+import { nextStoryScenePlan } from "../../plans/next-story-scene.mjs";
+import { nextStorySceneDigest, scenePeriodBlock, scenePeriodNow } from "../../plans/next-story-scene-ops.mjs";
+import { roman } from "./play-view.mjs";
+
+const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
+const HOUR = 3600;
+const renderTemplate = (path, data) =>
+  (foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate)(path, data);
+
+/** Names of the standard NPCs, in the sidebar or on any map, whose accumulated damage a new story scene clears. */
+function carryingDamage() {
+  const actors = [...(game.actors ?? [])].flatMap(actor => [
+    actor,
+    ...[...(game.scenes ?? [])].flatMap(scene =>
+      [...(scene.tokens ?? [])]
+        .filter(token => !token.actorLink && token.actorId === actor.id)
+        .map(token => token.actor)
+        .filter(Boolean)
+    )
+  ]);
+  return actors
+    .filter(
+      actor => actor?.type === "npc" && !npcIsSpecial(actor) && (damageSaveState(actor).track.accumulated ?? 0) > 0
+    )
+    .map(actor => actor.name);
+}
+
+/** The mission's base XP as a record would earn it, season qualities included (as `missionXP` counts it). */
+function baseXP(record) {
+  const season = getCampaign().qualities.map(id => ({ id: typeof id === "string" ? id : id.id, scripted: true }));
+  return missionBaseXP({ ...record, qualities: [...season, ...(record.qualities ?? [])] }, missionCatalog, {}).total;
+}
+
+/** What the world adds to the plan's lines. */
+function planWorld() {
+  const record = getMission();
+  const mapNames = Object.fromEntries([...(game.scenes ?? [])].map(scene => [scene.id, scene.name]));
+  return {
+    sceneState: getSceneState(),
+    fight: !!game.combat,
+    carrying: carryingDamage(),
+    mapNames,
+    caliber: roman(record?.caliber),
+    dramaticCost: GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4,
+    baseXP,
+    number: value => Number(value).toLocaleString(game.i18n?.lang ?? "en")
+  };
+}
+
+const labels = () => ({
+  ending: loc`Ending:`,
+  countHint: loc`Untick for a brief transition the table did not play out`,
+  countedIn: loc`Counted in it`,
+  countedHelp: loc`A row pays once for each played story scene in which it is counted. Untick a row that did not come up here.`,
+  openHelp: loc`An open objective pays only once it is Done.`,
+  next: loc`Next:`,
+  title: loc`Its title`,
+  endMission: loc`End mission…`,
+  clock: loc`Move the clock on`,
+  clockBy: loc`How far the clock moves`,
+  changes: loc`What changes:`
+});
+
+/** Wire the dialog's local ticks: the lines under "Next" follow the chosen story scene. */
+function wire(root, plan) {
+  const form = root.querySelector(".gc-next-scene");
+  if (!form) return;
+  const one = selector => form.querySelector(selector);
+  const choiceOf = id => plan.choices.find(choice => choice.id === id) ?? plan.extra;
+  const dramatic = one('[name="dramatic"]');
+  const refresh = ({ chosen = false } = {}) => {
+    const id = one('[name="next"]:checked')?.value ?? "";
+    const choice = choiceOf(id);
+    one(".gc-next-title").hidden = id !== "";
+    const skips = one(".gc-next-skips");
+    skips.hidden = !choice.skips;
+    skips.textContent = choice.skips ?? "";
+    // A planned dramatic story scene starts ticked; a paid one starts unticked.
+    if (chosen) dramatic.checked = !!choice.dramatic.planned;
+    one(".gc-next-dramatic").textContent = choice.dramatic.label;
+    const unticked = one(".gc-next-unticked");
+    unticked.hidden = !(choice.dramatic.planned && !dramatic.checked);
+    unticked.textContent = choice.dramatic.unticked ?? "";
+    const map = one(".gc-next-map");
+    map.hidden = !choice.map;
+    if (choice.map) map.querySelector("span").textContent = loc`Activate its map for players: ${choice.map.name}`;
+    one(".gc-next-clock").hidden = !choice.clock;
+    const ok = root.querySelector('.form-footer button[data-action="ok"]');
+    if (ok) ok.textContent = id ? loc`Go to ${choice.short}` : loc`Go to the extra story scene`;
+  };
+  form.addEventListener("change", event => {
+    const target = event.target;
+    if (target.name === "next") refresh({ chosen: true });
+    else if (target.name === "dramatic") refresh();
+    else if (target.name === "counted") {
+      const rows = one(".gc-next-rows");
+      if (rows) rows.hidden = !target.checked;
+    } else if (target.name === "row") {
+      const note = target.closest("label")?.querySelector(".gc-next-note");
+      const was = target.dataset.was === "true";
+      if (note) note.textContent = target.checked === was ? note.dataset.note : note.dataset.other;
+    }
+  });
+  refresh({ chosen: true });
+}
+
+/** What the GC chose, read from the dialog's form. */
+function readChoices(form, plan) {
+  const data = new FormData(form);
+  const rows = {};
+  for (const box of form.querySelectorAll('[name="row"]'))
+    if (box.checked !== (box.dataset.was === "true")) rows[box.value] = box.checked;
+  const id = String(data.get("next") ?? "");
+  const choice = plan.choices.find(entry => entry.id === id) ?? plan.extra;
+  return {
+    next: id ? { id } : { extra: { id: foundry.utils.randomID(8), title: String(data.get("title") ?? "") } },
+    counted: plan.ending?.countLabel ? data.has("counted") : true,
+    rows,
+    dramatic: data.has("dramatic"),
+    paidDramatic: data.has("dramatic") && !choice.dramatic.planned,
+    activateMap: choice.map && data.has("activateMap") ? choice.map.id : null,
+    clock: choice.clock && data.has("clock") ? Number(data.get("clockStep")) || 0 : 0
+  };
+}
+
+/**
+ * Open Next story scene. `storySceneId` chooses that story scene instead of the planned next one (the map menu and
+ * the map line). Resolves to the operation's result, or null when the GC cancels or the dialog may not open.
+ */
+export async function openNextStoryScene({ storySceneId = null } = {}) {
+  const blocked = scenePeriodBlock();
+  if (blocked) return refuse(blocked);
+  let message = null;
+  for (;;) {
+    const record = getMission(),
+      world = planWorld(),
+      plan = nextStoryScenePlan(record, world);
+    if (plan.refuse) return refuse(plan.refuse);
+    const digest = nextStorySceneDigest(record, world.sceneState);
+    const first = plan.choices.find(choice => choice.id === storySceneId) ?? plan.choices[0] ?? null;
+    const steps = clockSteps();
+    const content = await renderTemplate(`${TEMPLATES}/next-story-scene.hbs`, {
+      ...plan,
+      choices: plan.choices.map(choice => ({ ...choice, chosen: choice === first })),
+      extra: { ...plan.extra, chosen: !first },
+      clockSteps: steps.map(step => ({ ...step, chosen: step.seconds === HOUR })),
+      t: labels()
+    });
+    let endMission = false;
+    const choices = await systemDialog.input({
+      window: { title: loc`Next story scene` },
+      classes: ["gc-console-dialog"],
+      position: { width: 560 },
+      rejectClose: false,
+      content: message
+        ? `<p class="gc-note bad" role="alert">${foundry.utils.escapeHTML(message)}</p>${content}`
+        : content,
+      ok: {
+        label: loc`Go to the next story scene`,
+        callback: (event, button) => readChoices(button.form, plan)
+      },
+      render: (event, dialog) => {
+        const root = dialog?.element ?? event?.target;
+        wire(root, plan);
+        root.querySelector("[data-next-end]")?.addEventListener("click", () => {
+          endMission = true;
+          dialog.close();
+        });
+        // Enter confirms: the keyboard starts on the filled button (5.1).
+        setTimeout(() => root.querySelector('.form-footer button[data-action="ok"]')?.focus(), 0);
+      }
+    });
+    if (endMission) return ui.gc?.element?.querySelector?.('[data-action="endMission"]')?.click() ?? null;
+    if (!choices || choices === "cancel") return null;
+    const now = game.time.worldTime;
+    const result = await missionOp(
+      "nextStoryScene",
+      {
+        fromId: plan.ending?.id ?? null,
+        next: choices.next,
+        counted: choices.counted,
+        rows: choices.rows,
+        dramatic: choices.dramatic,
+        activateMap: choices.activateMap,
+        mapBefore: [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null,
+        ...(choices.clock ? { clockTo: now + choices.clock, clockFrom: now } : {}),
+        session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
+        at: now,
+        scenePeriod: scenePeriodNow()
+      },
+      { digest }
+    );
+    if (result.ok) {
+      // A dramatic scene bought with GC dice is today's spend; it never changes the scripted count (p.398).
+      if (choices.paidDramatic) await spendGCDice({ id: "dramaticScene" });
+      ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
+      return result;
+    }
+    // A shown line changed while the dialog was open: say which, and show the fresh lines.
+    if (result.status !== "changed") return refuse(result.message ?? loc`The next story scene could not be begun.`);
+    message = result.message;
+  }
+}
+
+/**
+ * All at stake: every row of the mission with its state choice in the story scene being played. `rowsHtml()` draws
+ * the rows afresh; `setRowState({ kind, key, state })` writes one. The dialog redraws its rows after each press.
+ */
+export async function openAllAtStake({ rowsHtml, setRowState }) {
+  const draw = async () =>
+    renderTemplate(`${TEMPLATES}/all-at-stake.hbs`, {
+      rowsHtml: await rowsHtml(),
+      intro: loc`Every objective, complication and NPC of the mission. A row counted here adds this story scene to what it pays.`
+    });
+  return systemDialog.wait({
+    window: { title: loc`All at stake` },
+    classes: ["gc-console-dialog"],
+    position: { width: 560 },
+    rejectClose: false,
+    content: await draw(),
+    buttons: [{ action: "close", label: loc`Close`, default: true }],
+    render: (event, dialog) => {
+      const root = dialog?.element ?? event?.target;
+      root.addEventListener("click", async press => {
+        const option = press.target.closest('[role="radio"], [data-action="countHere"]');
+        if (!option || option.disabled) return;
+        press.preventDefault();
+        press.stopPropagation();
+        const group = option.closest("[data-choice]");
+        const change = group
+          ? { kind: group.dataset.kind, key: group.dataset.rowKey, state: option.dataset.value }
+          : { kind: option.dataset.kind, key: option.dataset.key, state: null };
+        const focus = option.closest("[data-row]")?.dataset.row;
+        await setRowState(change);
+        const body = root.querySelector(".gc-all-stake");
+        if (!body) return;
+        body.outerHTML = await draw();
+        root
+          .querySelector(
+            `[data-row="${CSS.escape(focus ?? "")}"] [aria-checked="true"], [data-row="${CSS.escape(focus ?? "")}"] button`
+          )
+          ?.focus();
+      });
+    }
+  });
+}

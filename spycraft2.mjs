@@ -34,6 +34,7 @@ import { registerMigrationSettings, runWorldMigrations } from "./module/migratio
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
+import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
@@ -285,6 +286,7 @@ Hooks.once("init", () => {
   registerMissionsGate();
   registerMissionOps();
   registerStorySceneOps();
+  registerPlayView();
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);

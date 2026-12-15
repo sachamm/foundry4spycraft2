@@ -1,0 +1,32 @@
+{{!-- Next story scene (plan 6.7). Ticks stay local until confirm; the script in dialogs.mjs swaps the lines that
+     depend on the choice. --}}
+<div class="gc-next-scene">
+  {{#if ending}}
+  <fieldset class="gc-next-ending">
+    <legend>{{t.ending}} {{ending.label}}</legend>
+    {{#if ending.countLabel}}<label class="gc-tick"><input type="checkbox" name="counted" checked data-tooltip="{{t.countHint}}"> {{ending.countLabel}}</label>{{/if}}
+    {{#if ending.rows.length}}<div class="gc-next-rows"{{#if ending.intel}} hidden{{/if}}>
+      <p class="sc2-caption">{{t.countedIn}} <span class="gc-help" tabindex="0" role="note" aria-label="{{t.countedHelp}}" data-tooltip="{{t.countedHelp}}">?</span></p>
+      {{#each ending.rows}}<label class="gc-tick"><input type="checkbox" name="row" value="{{id}}"{{#if ticked}} checked{{/if}} data-was="{{ticked}}">
+        <span>{{name}} (<span class="gc-next-note" data-note="{{note}}" data-other="{{other}}">{{note}}</span>)</span>{{#if paysWhenDone}}
+        <span class="gc-help" tabindex="0" role="note" aria-label="{{@root.t.openHelp}}" data-tooltip="{{@root.t.openHelp}}">?</span>{{/if}}</label>{{/each}}
+    </div>{{/if}}
+  </fieldset>
+  {{/if}}
+  <fieldset class="gc-next-choices">
+    <legend>{{t.next}}</legend>
+    {{#if noneLeft}}<p class="gc-note">{{noneLeft}} <button type="button" class="sc2-action" data-next-end>{{t.endMission}}</button></p>{{/if}}
+    {{#each choices}}<label class="gc-tick"><input type="radio" name="next" value="{{id}}"{{#if chosen}} checked{{/if}}> {{label}}</label>{{/each}}
+    <label class="gc-tick"><input type="radio" name="next" value=""{{#if extra.chosen}} checked{{/if}}> {{extra.label}}</label>
+    <label class="gc-next-title" hidden><span class="sc2-caption">{{t.title}}</span> <input type="text" name="title" maxlength="80"></label>
+    <p class="gc-note gc-next-skips" role="status" hidden></p>
+    <label class="gc-tick"><input type="checkbox" name="dramatic"> <span class="gc-next-dramatic"></span></label>
+    <p class="gc-note gc-next-unticked" hidden></p>
+    <label class="gc-tick gc-next-map" hidden><input type="checkbox" name="activateMap" checked> <span></span></label>
+    <label class="gc-tick gc-next-clock"><input type="checkbox" name="clock"> {{t.clock}}
+      <select name="clockStep" aria-label="{{t.clockBy}}">{{#each clockSteps}}<option value="{{seconds}}"{{#if chosen}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+  </fieldset>
+  {{#if reminders.length}}<ul class="gc-next-reminders">{{#each reminders}}<li>{{this}}</li>{{/each}}</ul>{{/if}}
+  <p class="sc2-caption">{{t.changes}}</p>
+  <ol class="gc-next-changes">{{#each changes}}<li>{{this}}</li>{{/each}}</ol>
+</div>
