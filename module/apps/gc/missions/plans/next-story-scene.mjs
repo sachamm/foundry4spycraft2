@@ -1,0 +1,312 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * Play's story-scene rules without Foundry (docs/design/gc-console.md 4.3, 6.6 and 6.7; workstream M, #487): what
+ * is at stake in the story scene being played, the state choice of each row, and the Next story scene dialog with
+ * the changes its confirm makes. Pure functions over plain records shaped as plan 11.1.
+ *
+ *   atStake(record, sceneId)                    the At stake rows of one story scene and of the whole mission
+ *   rowStateChanges(record, args)               the `setRowState` operation: one row's state in one story scene
+ *   nextStoryScenePlan(record, world)           every line the Next story scene dialog shows
+ *   nextStorySceneLines(record, sceneState)     the lines its digest is made from
+ *   nextStorySceneChanges(current, args)        the `nextStoryScene` operation
+ *   undoNextStorySceneChanges(current, args)    the `undoNextStoryScene` operation, from the Undo note's data
+ *
+ * Shapes this file settles (the plan leaves them to the owner):
+ * - A row is named by its kind ("objective" | "complication" | "antagonist") and its key (`rowKey`).
+ * - `played` of a story scene: `{ session, at, order, counted, ranDramatic, rows }`. `session` is the id of the
+ *   session usage period and `at` the game clock in world seconds, both as the caller read them (null when unknown).
+ * - A state choice also keeps the engine's gates in step: Done sets the objective's `complete` and `doneIn`,
+ *   Overcome the complication's `overcomeIn`, Faced the NPC's `encountered`. Leaving such a state clears the mark
+ *   unless another played story scene still gives it.
+ * - `nextStoryScene` args: `{ fromId, next: { id } | { extra: { id, title } }, counted, rows: { [kind:key]: boolean },
+ *   dramatic, activateMap, clockTo, session, at, scenePeriod }`. `rows` holds only the ticks the GC changed.
+ */
+import { loc } from "../../../../i18n.mjs";
+import { Refusal } from "../../../../error-notices.mjs";
+import { rowKey } from "../counts.mjs";
+import { numberedStoryScenes } from "../console/shell-view.mjs";
+import { defaultStoryScene, missionState } from "../record.mjs";
+import {
+  CLOSING,
+  atStake,
+  closeStoryScene,
+  closingRows,
+  endedLine,
+  findRow,
+  markOf,
+  missionRows,
+  storySceneInPlay,
+  storySceneLabel,
+  withEntry
+} from "./closing.mjs";
+
+/**
+ * Every line of the Next story scene dialog (6.7).
+ *
+ * `world` (all optional): `sceneState` (`{ storySceneId, dramatic }`), `fight` (a fight is on), `carrying` (names of
+ * standard NPCs whose damage clears), `mapNames` (`{ sceneId: name }`), `fought` (`{ rowId: "fought in rounds 1-3" }`),
+ * `caliberRose` (the new Caliber as a Roman numeral, when it rose in this story scene), `caliber` (Roman numeral),
+ * `dramaticCost` (GC dice a paid dramatic scene costs), `baseXP(record)` (the mission's base XP, for the dramatic
+ * line), `number(n)` (a number as the console prints it).
+ *
+ * Returns `{ refuse }` when the dialog may not open, else `{ ending, choices, extra, noneLeft, changes, reminders,
+ * lines }`. `ending` is null when no story scene is being played (a mission with no plan). Each choice carries the
+ * lines that depend on it: `dramatic` (`{ planned, label, unticked }`), `map` (`{ id, name }` or null), `skips`
+ * (the line for the planned story scenes it passes over) and `clock` (false for a flashback style).
+ */
+export function nextStoryScenePlan(record, world = {}) {
+  const state = record ? missionState(record) : "planned";
+  if (state === "ended") return { refuse: loc`${endedLine(record.name)} Go to Wrap-up, or Resume the mission.` };
+  if (state !== "active") return { refuse: loc`No mission is in play.` };
+  if (world.fight) return { refuse: loc`A fight is running. End combat first, then go to the next story scene.` };
+
+  const number = world.number ?? (value => String(value));
+  const endingId = storySceneInPlay(record, world.sceneState);
+  const numbered = numberedStoryScenes(record);
+  const ending = endingId ? closingRows(record, endingId, { fought: world.fought }) : null;
+
+  const unplayed = numbered.filter(scene => !scene.played);
+  const mapOf = scene => {
+    const id = (scene.maps ?? []).find(map => world.mapNames?.[map]) ?? null;
+    return id ? { id, name: world.mapNames[id] } : null;
+  };
+  const xp = variant => (typeof world.baseXP === "function" ? world.baseXP(variant) : null);
+  const dramaticOf = scene => {
+    if (scene?.kind !== "dramatic")
+      return {
+        planned: false,
+        label: loc`Make it dramatic (${world.dramaticCost ?? 4} GC dice, no XP, p.398)`,
+        unticked: null
+      };
+    const as = change => ({
+      ...record,
+      storyScenes: { ...record.storyScenes, [scene.id]: { ...record.storyScenes[scene.id], ...change } }
+    });
+    const begun = { session: null, at: null, order: 0, counted: true, ranDramatic: false, rows: {} };
+    const bypassed = xp(as({ played: begun, dramaticBypassed: true })),
+      notUp = xp(as({ played: begun, dramaticBypassed: false })),
+      planned = xp(as({ played: { ...begun, ranDramatic: true } }));
+    return {
+      planned: true,
+      label: loc`Run it dramatic, as planned (p.435)`,
+      unticked:
+        bypassed == null || notUp == null
+          ? loc`At End: mark it bypassed (half) or did not come up (p.435).`
+          : bypassed === planned
+            ? loc`At End: bypassed ${number(bypassed)}, as planned; did not come up ${number(notUp)} (p.435)`
+            : loc`At End: bypassed ${number(bypassed)}; did not come up ${number(notUp)} (p.435)`
+    };
+  };
+  const choices = unplayed.map((scene, index) => {
+    const label = storySceneLabel(record, scene.id);
+    const skipped = unplayed.slice(0, index).map(entry => storySceneLabel(record, entry.id));
+    return {
+      id: scene.id,
+      label: [
+        label,
+        ...(index === 0 ? [loc`planned next`] : []),
+        ...(scene.kind === "dramatic" ? [loc`dramatic`] : [])
+      ].join(", "),
+      short: label,
+      dramatic: dramaticOf(scene),
+      map: mapOf(scene),
+      skips: skipped.length
+        ? skipped.length === 1
+          ? loc`${skipped[0]} has not been played. It stays in the plan and earns nothing unless played.`
+          : loc`${skipped.join(", ")} have not been played. They stay in the plan and earn nothing unless played.`
+        : null,
+      clock: !/flashback/i.test(String(scene.style ?? ""))
+    };
+  });
+
+  const changes = [
+    loc`Abilities usable once per story scene come back.`,
+    ...(world.carrying?.length
+      ? [loc`Standard NPCs' damage clears: ${[...new Set(world.carrying)].join(", ")}.`]
+      : [loc`Standard NPCs' damage clears.`]),
+    loc`The dramatic state ends, if one was running.`
+  ];
+  const reminders = [
+    ...(ending?.intel
+      ? [
+          world.caliber
+            ? loc`Mission gear: agents spend their picks on their sheets (Caliber ${world.caliber}, p.423)`
+            : loc`Mission gear: agents spend their picks on their sheets (p.423)`
+        ]
+      : []),
+    ...(world.caliberRose ? [loc`Caliber rose to ${world.caliberRose}: the team may swap mission gear (p.398)`] : [])
+  ];
+  return {
+    ending,
+    choices,
+    extra: { label: loc`An extra story scene`, dramatic: dramaticOf(null), map: null, skips: null, clock: true },
+    noneLeft: unplayed.length ? null : loc`All planned story scenes are played. When the operation is over:`,
+    changes,
+    reminders,
+    lines: nextStorySceneLines(record, world.sceneState)
+  };
+}
+
+/**
+ * The lines the dialog's digest is made from: what another GC can change under an open dialog (the story scene being
+ * played, each row's state, the story scenes still to play). Ticks are choices and are left out (11.2).
+ */
+export function nextStorySceneLines(record, sceneState) {
+  const endingId = storySceneInPlay(record, sceneState);
+  return [
+    missionState(record ?? {}),
+    endingId ?? "",
+    ...(endingId
+      ? atStake(record, endingId)
+          .here.filter(row => row.choices)
+          .map(row => `${row.id}=${row.state}`)
+          .sort()
+      : []),
+    ...numberedStoryScenes(record)
+      .filter(scene => !scene.played)
+      .map(scene => `${scene.id}:${scene.kind}:${scene.title ?? ""}:${(scene.maps ?? []).join("+")}`)
+  ];
+}
+
+/** The refusal that names what changed while the dialog was open. */
+export function nextStorySceneChanged(current, args = {}) {
+  const record = current.record;
+  const playing = storySceneInPlay(record, current.sceneState);
+  if ((args.fromId ?? null) !== playing)
+    return playing
+      ? loc`The story scene being played is now ${storySceneLabel(record, playing)}. Look again, then confirm.`
+      : loc`The story scene being played changed while this was open. Look again, then confirm.`;
+  return loc`A row's state or the story-scene plan changed while this was open. Look again, then confirm.`;
+}
+
+const nextOrder = scenes => 1 + Math.max(0, ...Object.values(scenes).map(scene => Number(scene?.played?.order) || 0));
+
+/**
+ * The `nextStoryScene` operation (6.7): the ending story scene's ticks and count, the next one begun, and what is
+ * left to do after the record is written (`pending.then`: the scene usage period with the scene state, the map, the
+ * clock and the Undo note, each a registered effect).
+ */
+export function nextStorySceneChanges(current, args = {}) {
+  const record = current.record;
+  const plan = nextStoryScenePlan(record, { sceneState: current.sceneState });
+  if (plan.refuse) throw new Refusal(plan.refuse);
+  const fromId = plan.ending?.id ?? null;
+  if ((args.fromId ?? null) !== fromId) throw new Refusal(nextStorySceneChanged(current, args));
+
+  let patch = {};
+  let undo = { fromId: null, fromPlayed: null, marks: [], scenesPlayed: 0 };
+  if (fromId) ({ patch, undo } = closeStoryScene(record, fromId, { counted: args.counted, rows: args.rows }));
+  else if (args.counted !== false) {
+    // No story scene is being played (a mission with no plan): counted as today's Next scene counts.
+    undo.scenesPlayed = 1;
+    patch.scenesPlayed = (Number(record.scenesPlayed) || 0) + 1;
+  }
+  const scenes = { ...(patch.storyScenes ?? record.storyScenes ?? {}) };
+  undo = { ...undo, toId: null, created: false };
+
+  let toId = args.next?.id ?? null;
+  if (toId) {
+    const to = scenes[toId];
+    if (!to) throw new Refusal(loc`That story scene is no longer in the plan. Look again, then confirm.`);
+    if (to.played) throw new Refusal(loc`${storySceneLabel(record, toId)} has already been played.`);
+  } else {
+    toId = String(args.next?.extra?.id ?? "");
+    if (!toId || toId.includes(".") || scenes[toId]) throw new RangeError("An extra story scene needs a new id.");
+    const sort = 1 + Math.max(0, ...Object.values(scenes).map(scene => Number(scene?.sort) || 0));
+    const title = String(args.next.extra.title ?? "").trim() || loc`Extra story scene`;
+    scenes[toId] = { ...defaultStoryScene("standard"), sort, title, extra: true };
+    undo.created = true;
+  }
+  const ranDramatic = scenes[toId].kind === "dramatic" && args.dramatic !== false;
+  scenes[toId] = {
+    ...scenes[toId],
+    played: {
+      session: args.session ?? null,
+      at: Number.isFinite(args.at) ? args.at : null,
+      order: nextOrder(scenes),
+      counted: true,
+      ranDramatic,
+      rows: {}
+    }
+  };
+  undo.toId = toId;
+  const mapId = args.activateMap ? ((scenes[toId].maps ?? []).find(id => id === args.activateMap) ?? null) : null;
+  const label = storySceneLabel({ ...record, storyScenes: scenes }, toId);
+  return {
+    record: { ...patch, storyScenes: scenes },
+    mirror: "now",
+    pending: {
+      then: [
+        {
+          effect: "storyScenePeriod",
+          args: {
+            before: args.scenePeriod ?? null,
+            sceneState: { storySceneId: toId, dramatic: ranDramatic, source: ranDramatic ? "scripted" : null }
+          }
+        },
+        ...(mapId ? [{ effect: "storySceneMap", args: { sceneId: mapId } }] : []),
+        ...(Number.isFinite(args.clockTo) ? [{ effect: "storySceneClock", args: { to: args.clockTo } }] : []),
+        {
+          effect: "storySceneUndoNote",
+          args: {
+            label,
+            undo,
+            period: args.scenePeriod ?? null,
+            sceneState: current.sceneState ?? null,
+            // What the map and clock steps moved from, so the note can put them back.
+            mapId: mapId ? (args.mapBefore ?? null) : null,
+            clockTo: Number.isFinite(args.clockTo) && Number.isFinite(args.clockFrom) ? args.clockFrom : null
+          }
+        }
+      ]
+    },
+    result: { toId, label, ranDramatic }
+  };
+}
+
+/**
+ * The `undoNextStoryScene` operation: the record as it was before a Next story scene, field by field. `args.undo` is
+ * the data its Undo note kept. Refuses once a later story scene has begun.
+ */
+export function undoNextStorySceneChanges(current, args = {}) {
+  const record = current.record,
+    undo = args.undo ?? {};
+  const scenes = { ...(record?.storyScenes ?? {}) };
+  const to = scenes[undo.toId];
+  if (!record || storySceneInPlay(record, current.sceneState) !== undo.toId || !to?.played)
+    throw new Refusal(loc`A later story scene has begun since, so that Next story scene can no longer be taken back.`);
+  if (missionState(record) !== "active")
+    throw new Refusal(loc`${endedLine(record.name)} Resume it before taking back a Next story scene.`);
+  // Marks the new story scene gave (a fight that faced an NPC, a Done) go with it.
+  const given = missionRows(record).filter(row => to.played.rows?.[row.key] === CLOSING[row.kind]);
+  if (undo.created) delete scenes[undo.toId];
+  else scenes[undo.toId] = { ...to, played: null };
+  if (undo.fromId && scenes[undo.fromId]) scenes[undo.fromId] = { ...scenes[undo.fromId], played: undo.fromPlayed };
+  let patch = { storyScenes: scenes };
+  for (const row of given) {
+    const now = findRow({ ...record, ...patch }, row.kind, row.key);
+    patch = { ...patch, ...withEntry({ ...record, ...patch }, now, markOf(scenes, row)) };
+  }
+  for (const mark of undo.marks ?? []) {
+    const list = patch[mark.list] ?? record[mark.list] ?? [];
+    patch[mark.list] = list.map(entry => (rowKey(entry) === mark.key ? { ...entry, ...mark.before } : entry));
+  }
+  if (undo.scenesPlayed) patch.scenesPlayed = Math.max(0, (Number(record.scenesPlayed) || 0) - undo.scenesPlayed);
+  return {
+    record: patch,
+    mirror: "now",
+    pending: {
+      then: [
+        { effect: "storySceneRevert", args: { period: args.period ?? null, sceneState: args.sceneState ?? null } },
+        ...(args.mapId ? [{ effect: "storySceneMap", args: { sceneId: args.mapId } }] : []),
+        ...(Number.isFinite(args.clockTo)
+          ? [{ effect: "storySceneClock", args: { to: args.clockTo, back: true } }]
+          : [])
+      ]
+    },
+    result: { fromId: undo.fromId ?? null }
+  };
+}
