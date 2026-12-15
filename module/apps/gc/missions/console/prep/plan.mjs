@@ -5,7 +5,7 @@
 /**
  * Editing a mission's story-scene plan (docs/design/gc-console.md, 4.3, 6.3 and 6.4), as named operations for the
  * one write path (11.2). Each entry of `PLAN_OPS` is `{ writes, apply(current, args) => changes }`, pure over the
- * plain snapshot the write path hands it; `ops.mjs` in this folder registers them. Every caller passes
+ * plain snapshot the write path hands it; `prep.mjs` in this folder registers them. Every caller passes
  * `journalId`, since Prep may show a mission that is not the one in play.
  *
  * Order: the Intel Phase sorts first (0), the planned story scenes 1..n, extra ones (made in play) after them.
@@ -199,8 +199,8 @@ const rowsOf = (record, list) => LISTS[list].rows.flatMap(name => record[name] ?
 function listInStoryScene(current, { id, list, key, listed = true, place, mayTurnUp, keepCounting = false } = {}) {
   const record = recordOf(current),
     scene = sceneOf(record, id),
-    spec = LISTS[list];
-  if (!spec) throw new RangeError(`A story scene has no list "${list}".`);
+    spec = Object.hasOwn(LISTS, list) ? LISTS[list] : null;
+  if (!Object.hasOwn(LISTS, list)) throw new RangeError(`A story scene has no list "${list}".`);
   const entry = String(key ?? "");
   if (!entry) throw new TypeError("listInStoryScene needs a key.");
   const row = spec.rows ? rowsOf(record, list).find(candidate => rowKey(candidate) === entry) : null;

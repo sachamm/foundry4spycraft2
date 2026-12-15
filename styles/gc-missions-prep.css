@@ -3,19 +3,25 @@
 .gc-shell .gc-view[data-view="prep"] .gc-prep-banner {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
   min-height: var(--sc2-control);
-  padding: 0 8px;
+  padding: 1px 8px;
   border: 1px solid var(--sc2-rule-strong);
   border-radius: 4px;
   background: var(--sc2-raised);
 }
+/* The words keep a readable width: in a narrow console the buttons go under them. */
 .gc-shell .gc-view[data-view="prep"] .gc-prep-banner-text {
-  flex: 1 1 auto;
+  flex: 1 1 12em;
   min-width: 0;
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-banner button {
-  flex: none;
+  flex: 0 1 auto;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Header: state, mission picker, date, Start, menu. The picker gives way first, then the Start button's name. */
@@ -95,15 +101,16 @@
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-notes > li {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
   min-height: var(--sc2-control);
   margin: 0;
   padding: 0 0 0 6px;
   border: 0;
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-notes .gc-row-text {
-  flex: 1 1 auto;
+  flex: 1 1 10em;
   min-width: 0;
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-notes .gc-row-actions {
@@ -159,6 +166,8 @@
   width: 100%;
   min-width: 0;
   height: var(--sc2-control);
+  /* A row with more tags and missing things than its width shows what fits; the tooltip and name say it all. */
+  overflow: hidden;
   padding: 0 6px;
   font-weight: 400;
   text-align: start;

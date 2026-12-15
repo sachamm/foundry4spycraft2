@@ -185,10 +185,11 @@ export function fixButton(note, { missionId, hasIntel = true } = {}) {
       return fix.id === "intel" && !hasIntel
         ? { ...base, label: fix.label || loc`Add it`, action: "addIntelPhase" }
         : { ...base, action: "focusStoryScenes" };
+    // A fix that opens a story scene needs to know which: without one there is no button.
     case "storyScene":
-      return { ...base, action: "openStoryScene", sceneId: fix.id ?? "" };
+      return fix.id ? { ...base, action: "openStoryScene", sceneId: fix.id } : null;
     case "briefing":
-      return { ...base, action: "openStoryScene", sceneId: fix.id ?? "", spot: "briefing" };
+      return fix.id ? { ...base, action: "openStoryScene", sceneId: fix.id, spot: "briefing" } : null;
     case "objectives":
     case "antagonists":
       return { ...base, action: "prepSection", section: fix.at, row: fix.id ?? "" };

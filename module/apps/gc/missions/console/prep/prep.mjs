@@ -99,7 +99,10 @@ function prepared(shell, missionId, found) {
   if (!found) return { none: true, t, newMissionAction: "newMission" };
   if (kept.removed && kept.removed.missionId !== missionId) kept.removed = null;
   // Another mission, however it was reached: a copy shares its story scenes' ids, so no row menu stays open.
-  if (kept.missionId !== missionId) kept.menu = null;
+  if (kept.missionId !== missionId) {
+    kept.menu = null;
+    kept.draft = "";
+  }
   kept.missionId = missionId;
   // The guide holds Readiness for the mission this console shows (the sidebar and the window each have their own).
   const guide = consoleFact("guide", null, { missionId });
@@ -190,16 +193,13 @@ const VIEW = {
         title = fromField ? (input?.value.trim() ?? "") : "";
       if (!title) {
         // The section's own button, or an empty field: go to the field rather than refuse.
-        const draft = input?.value ?? "";
         memory(app).open.storyScenes = true;
         await app.showView("prep", { focus: QUICK_ADD });
-        // The redraw made a new field: what was typed goes back into it.
-        const field = app.element.querySelector(QUICK_ADD);
-        if (field && draft) field.value = draft;
         return;
       }
       await runPlanOp("addStoryScene", { journalId: app.missionId, id: newId(), title });
       input.value = "";
+      memory(app).draft = "";
       app.announce(loc`Added ${title}.`);
     },
     async addIntelPhase(event, target, app) {
@@ -223,6 +223,7 @@ const VIEW = {
       if (op === "clearDate") return runPlanOp("clearDate", { journalId });
       if (op === "setSeasonFlashback") {
         const seasonId = prepWorld(journalId)?.record.seasonId;
+        if (!seasonId) return;
         return runPlanOp("updateSeason", { id: seasonId, changes: { playedAsFlashback: true } });
       }
       throw new RangeError(`Unknown Readiness answer: ${op}`);
@@ -287,6 +288,11 @@ function onRender(element, context, app) {
     app.showView("prep", { missionId: event.target.value, focus: 'select[name="prepMission"]' });
   });
   const input = element.querySelector(QUICK_ADD);
+  // A title half typed outlives a redraw (onRender makes a new field each time).
+  if (input && kept.draft && !input.value) input.value = kept.draft;
+  input?.addEventListener("input", () => {
+    kept.draft = input.value;
+  });
   input?.addEventListener("keydown", event => {
     if (event.key !== "Enter" || event.isComposing) return;
     event.preventDefault();

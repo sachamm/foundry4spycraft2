@@ -34,11 +34,11 @@
   <ul class="gc-rows gc-prep-notes">{{#each readiness.notes}}
     <li class="gc-row{{#if info}} gc-prep-info{{/if}}" data-note="{{id}}"><span class="gc-row-text">{{text}}</span>
       <span class="gc-row-actions">{{#if fix}}<button type="button" class="sc2-action" data-action="{{fix.action}}"
-        {{#if fix.sceneId}}data-key="{{fix.sceneId}}" data-mission-id="{{fix.key}}"{{else}}data-key="{{fix.key}}"{{/if}}
+        data-focus-key="fix-{{id}}" {{#if fix.sceneId}}data-key="{{fix.sceneId}}" data-mission-id="{{fix.key}}"{{else}}data-key="{{fix.key}}"{{/if}}
         aria-label="{{fix.name}}"{{#if fix.field}} data-field="{{fix.field}}"{{/if}}{{#if fix.spot}}
         data-at="{{fix.spot}}"{{/if}}{{#if fix.section}} data-section="{{fix.section}}"{{/if}}{{#if fix.row}} data-row="{{fix.row}}"{{/if}}>{{fix.label}}</button>{{/if}}{{#each answers}}
       <button type="button" class="sc2-action" data-action="readinessFix" data-key="{{key}}" data-op="{{op}}"{{#if year}} data-year="{{year}}"{{/if}}
-        aria-label="{{name}}">{{label}}</button>{{/each}}</span></li>{{/each}}
+        data-focus-key="answer-{{../id}}-{{op}}" aria-label="{{name}}">{{label}}</button>{{/each}}</span></li>{{/each}}
   </ul>
 </details>
 <div class="gc-prep-frame">
@@ -48,10 +48,11 @@
       <button type="button" class="sc2-action" data-action="undoSceneRemove">{{t.undo}}</button></p>{{/if}}
     {{#if scenes.none}}<p class="gc-note">{{t.noScenes}}</p>{{else}}
     <div role="grid" class="gc-prep-grid" aria-label="{{t.storyScenes}}" data-grid="storyScenes" data-reorder="reorderStoryScene"
-      data-tooltip="{{t.reorderHint}}" data-tooltip-direction="UP">{{#each scenes.rows}}
+      aria-description="{{t.reorderHint}}">{{#each scenes.rows}}
       <div role="row" class="gc-prep-scene" data-key="{{id}}" data-name="{{title}}"{{#if movable}} draggable="true"{{/if}}>
         <div role="gridcell" class="gc-prep-scene-main"><button type="button" class="gc-prep-open" data-action="openStoryScene"
-          data-key="{{id}}" aria-label="{{full}}" data-tooltip="{{full}}"><span class="gc-prep-mark">{{mark}}</span><span
+          data-key="{{id}}" aria-label="{{full}}" data-tooltip="{{full}}"><span class="gc-prep-mark"{{#if movable}}
+          data-tooltip="{{@root.t.reorderHint}}"{{/if}}>{{mark}}</span><span
           class="gc-prep-title">{{title}}</span>{{#each tags}}<span class="tag" data-tag="{{id}}">{{text}}</span>{{/each}}{{#each facts}}<span
           class="gc-prep-fact{{#if lacking}} gc-prep-lacking{{/if}}">{{text}}</span>{{/each}}</button></div>
         <div role="gridcell"><button type="button" class="sc2-action" data-row-menu data-action="storySceneMenu" data-key="{{id}}"

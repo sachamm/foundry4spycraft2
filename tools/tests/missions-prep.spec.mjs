@@ -475,6 +475,35 @@ test("the picker opens another mission; a Planned mission behind the first has a
   ]);
 });
 
+test("the sidebar tab: a long banner and a dramatic story scene with nothing listed stay inside the panel", async ({
+  page
+}) => {
+  const playing = coldLantern();
+  playing.name = "The long night of the cold lantern over the harbour at Trieste";
+  const planned = paperMoon();
+  planned.storyScenes.e = scene(5, "dramatic", "Rooftop");
+  await openPrep(page, { records: { cl: playing, pm: planned }, inPlay: "cl" }, { popout: false, width: 300 });
+  await view(page).locator('select[name="prepMission"]').selectOption("pm");
+  const banner = view(page).locator(".gc-prep-banner");
+  await expect(banner).toContainText("is in play.");
+  const body = await box(page.locator(".gc-console-body"));
+  // The words keep a line of their own; the button goes under them and is cut short, never past the edge.
+  const words = await box(banner.locator(".gc-prep-banner-text")),
+    back = await box(banner.locator("button"));
+  expect(words.width).toBeGreaterThan(150);
+  expect(back.top).toBeGreaterThanOrEqual(words.bottom - 1);
+  expect(back.right).toBeLessThanOrEqual(body.right);
+  expect(back.height).toBeGreaterThanOrEqual(28);
+  // Mark, title, "dramatic", "no map", "no objective": more than the row holds. Nothing lies over the row menu.
+  const row = rows(page).filter({ hasText: "Rooftop" }),
+    open = await box(row.locator(".gc-prep-open")),
+    menu = await box(row.locator("[data-row-menu]"));
+  expect(open.right).toBeLessThanOrEqual(menu.left);
+  expect(await row.locator(".gc-prep-open").evaluate(el => getComputedStyle(el).overflow)).toBe("hidden");
+  expect((await box(row)).height).toBe(36);
+  expect(await fits(page.locator(".gc-console-body"))).toBe(true);
+});
+
 test("with a mission in play: its own Prep says so, and a Planned one gets the banner line back to it", async ({
   page
 }) => {

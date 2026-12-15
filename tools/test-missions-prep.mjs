@@ -727,8 +727,11 @@ test("Prep's other states: a banner, a held Readiness, an open row menu, a remov
   );
 
   const fix = render(model({ record: { storyScenes: { a: scene(1, "standard", "Only one") } } }));
-  assert.match(fix, /data-action="addIntelPhase"\s+data-key="pm"/);
-  assert.match(fix, /data-action="openStoryScene"\s+data-key="a" data-mission-id="pm"\s+aria-label="Fix: /);
+  assert.match(fix, /data-action="addIntelPhase"\s+data-focus-key="fix-[^"]+" data-key="pm"/);
+  assert.match(
+    fix,
+    /data-action="openStoryScene"\s+data-focus-key="fix-[^"]+" data-key="a" data-mission-id="pm"\s+aria-label="Fix: /
+  );
 
   const none = render({
     none: true,

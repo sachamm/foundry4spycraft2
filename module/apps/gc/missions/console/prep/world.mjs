@@ -119,7 +119,7 @@ export function prepWorld(missionId) {
       copy: copy ? { id: copy.other.id, name: copy.other.name, code: copy.copied.code ?? "" } : null,
       // Late settlement and Undo file belong to Wrap-up's workstream; it says when they apply.
       settle: safe(() => consoleFact("prepSettleBanner", null)?.(missionId), null),
-      canUndoFile: !!consoleAction("undoFile") && consoleFact("canUndoFile", true) !== false,
+      canUndoFile: safe(() => !!consoleAction("undoFile") && consoleFact("canUndoFile", true) !== false, false),
       nowId:
         playing?.id === missionId && state === "active" ? (safe(() => getSceneState(), {}).storySceneId ?? null) : null,
       briefingEmpty,
