@@ -165,7 +165,8 @@ async function openShell(page, world, { popout = true, width = 480, height = 752
       globalThis.__writes = writes;
       const slow = name => async () => {
         globalThis.__ran.push(`${name}:start`);
-        await new Promise(resolve => setTimeout(resolve, 60));
+        // Held open by a test's own gate when it sets one; else a short wait.
+        await (globalThis.__gate ?? new Promise(resolve => setTimeout(resolve, 60)));
         globalThis.__ran.push(`${name}:end`);
       };
       registry.registerConsoleView("play", {
@@ -475,11 +476,19 @@ test("a view's action runs once at a time, saves a waiting write first, and a ke
   const next = page.locator('[data-action="nextStoryScene"]');
   await expect(next).toHaveClass(/gc-primary/);
   await next.focus();
-  const before = await page.evaluate(() => globalThis.__renders);
+  const before = await page.evaluate(() => {
+    // The first action stays open until the test lets it go.
+    globalThis.__gate = new Promise(resolve => (globalThis.__open = resolve));
+    return globalThis.__renders;
+  });
   await page.keyboard.press("Enter");
   await expect(next).toHaveAttribute("aria-busy", "true");
   // A second press, and another tool, are dropped while the first is still working.
   await page.locator('[data-action="clockAdvance"]').click();
+  await page.evaluate(() => {
+    globalThis.__open();
+    globalThis.__gate = null;
+  });
   await expect.poll(() => page.evaluate(() => globalThis.__renders)).toBe(before + 1);
   expect(await page.evaluate(() => globalThis.__ran)).toEqual(["write", "nextStoryScene:start", "nextStoryScene:end"]);
   await expect(next).not.toHaveAttribute("aria-busy", "true");
@@ -566,8 +575,11 @@ test("a list is one Tab stop: arrows move by row and to the menu cell, Shift+F10
   await page.keyboard.press("d");
   await expect(open("k4")).toBeFocused();
   // Enter opens the row; Tab leaves the list in one step, and Shift+Tab comes back to the row left.
+  const last = await open("k4").elementHandle();
   await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["menu:k1", "open:k4"]);
+  // The action's redraw is done before the next key: it puts the focus back on the row.
+  await page.waitForFunction(element => !element.isConnected, last);
   await expect(open("k4")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(page.locator('[role="radio"][aria-checked="true"]')).toBeFocused();
@@ -601,6 +613,16 @@ test("Alt+Up and Alt+Down reorder a list row, keep the focus on it and announce 
     "k3",
     "k4"
   ]);
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(live(page)).toHaveText("Cellar moved to 2 of 5.");
+  await expect(cellar).toBeFocused();
+  expect(await page.evaluate(() => globalThis.__scenes.map(scene => scene.key))).toEqual([
+    "k0",
+    "k2",
+    "k1",
+    "k3",
+    "k4"
+  ]);
 });
 
 test("a row Find has hidden is not shown, is skipped by the arrows and never holds the list's Tab stop", async ({
@@ -628,9 +650,13 @@ test("a reorder that is refused says nothing, and the action may name the place 
   await openPrep(page);
   const cellar = page.locator('[data-action="openScene"][data-key="k2"]');
   await cellar.focus();
+  const order = () => page.locator('[data-action="openScene"]').allTextContents();
+  const [before, renders] = [await order(), await page.evaluate(() => globalThis.__renders)];
   await page.evaluate(() => void (globalThis.__reorder = "refuse"));
   await page.keyboard.press("Alt+ArrowUp");
-  await expect(page.locator('[data-action="openScene"]').first()).toHaveText("Rooftop meet");
+  // Once the refused action and its redraw are done: nothing moved, and nothing was said.
+  await expect.poll(() => page.evaluate(() => globalThis.__renders)).toBe(renders + 1);
+  expect(await order()).toEqual(before);
   await expect(cellar).toBeFocused();
   await expect(live(page)).toHaveCount(0);
   await page.evaluate(() => void (globalThis.__reorder = "own"));
@@ -897,15 +923,17 @@ test("the sidebar tab and its pop-out run one action at a time between them", as
   await openPrep(page);
   const ran = await page.evaluate(async () => {
     const app = globalThis.__app,
-      other = new app.constructor({ popout: true }),
+      other = new app.constructor({ popout: false }),
       order = [];
-    let release;
+    let release, begun;
+    const started = new Promise(resolve => (begun = resolve));
     const first = app.runAction(async () => {
       order.push("first:start");
+      begun();
       await new Promise(resolve => (release = resolve));
       order.push("first:end");
     });
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await started;
     const second = await other.runAction(async () => void order.push("second"));
     release();
     await first;
