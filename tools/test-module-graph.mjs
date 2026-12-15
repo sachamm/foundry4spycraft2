@@ -65,9 +65,14 @@ test("every system module is reachable from spycraft2.mjs", () => {
     for (const dep of graph.get(file) ?? []) walk(dep);
   };
   walk("spycraft2.mjs");
-  // dialog-kit is a one-import kit for new dialog code; existing files import the helpers directly.
+  const unwired = new Set([
+    // dialog-kit is a one-import kit for new dialog code; existing files import the helpers directly.
+    "module/apps/dialog-kit.mjs",
+    // The missions migration is a pure plan until the console switch-over wires it into module/migrations (#479).
+    "module/apps/gc/missions/migrate.mjs"
+  ]);
   assert.deepEqual(
-    [...graph.keys()].filter(file => !seen.has(file) && file !== "module/apps/dialog-kit.mjs"),
+    [...graph.keys()].filter(file => !seen.has(file) && !unwired.has(file)),
     []
   );
 });
