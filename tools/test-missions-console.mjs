@@ -100,6 +100,10 @@ test("a panel is drawn while its test holds, and a fact falls back when nobody r
   assert.equal(consoleAction("startMission")(), "start");
   assert.throws(() => registerConsoleActions("other", { startMission() {} }), /already registered by actions:start/);
   registerConsoleActions("start", { beginSession: () => "begin" });
+  // A hook given as undefined keeps its default.
+  const loose = registerConsolePanel("loose", { template: "x.hbs", prepare: undefined, when: undefined });
+  assert.deepEqual(loose.prepare(), {});
+  assert.equal(loose.when(), true);
   // The frame's own action names are not a view's to take: its handler would never be reached.
   assert.throws(() => registerConsoleActions("start", { shellFind() {} }), /the frame's own/);
   assert.equal(consoleAction("beginSession")(), "begin");

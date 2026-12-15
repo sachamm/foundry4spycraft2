@@ -34,7 +34,8 @@ const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 const VIEW_SETTING = "gcConsoleView";
 /** What Find looks through in the view on screen: its folding sections and any block a view marks. */
 const FIND_BLOCKS = "details.gc-section, [data-find-block]";
-const FOCUSABLE = "summary, button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]";
+const FOCUSABLE =
+  'summary, a[href], :is(button, input, select, textarea, [tabindex]):not([disabled], [aria-disabled="true"])';
 const FIND_CONTROLS = "button, a[href], input, select, textarea, [data-search-terms]";
 
 const renderTemplate = (path, data) =>
@@ -449,9 +450,18 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     const query = this.#find.open ? this.#find.query.trim() : "";
     const found = [];
     for (const hit of root.querySelectorAll(".sc2-search-hit")) hit.classList.remove("sc2-search-hit");
-    for (const block of root.querySelectorAll(FIND_BLOCKS)) {
+    // Inner blocks first: a block that holds others is found by one of them, or by its own heading alone (its
+    // whole text would match words spread over blocks that are each hidden, and show an empty section).
+    for (const block of [...root.querySelectorAll(FIND_BLOCKS)].reverse()) {
       const hits = query ? [...block.querySelectorAll(FIND_CONTROLS)].filter(c => findMatches(wordsOf(c), query)) : [];
-      const matches = !query || hits.length > 0 || findMatches(wordsOf(block), query);
+      const inner = [...block.querySelectorAll(FIND_BLOCKS)],
+        heading = block.querySelector(":scope > summary"),
+        byName = inner.length > 0 && !!heading && findMatches(wordsOf(heading), query),
+        text = inner.length ? byName : findMatches(wordsOf(block), query);
+      const matches = !query || hits.length > 0 || inner.some(each => found.includes(each)) || text;
+      // Found by its heading only: everything in it is shown.
+      if (query && byName && !inner.some(each => found.includes(each)))
+        for (const each of inner) each.removeAttribute("data-find-hidden");
       block.toggleAttribute("data-find-hidden", !matches);
       for (const hit of hits) hit.classList.add("sc2-search-hit");
       if (query && matches) found.push(block);
@@ -526,9 +536,16 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       shell = this.#shell ?? {},
       now = { state: shell.setting, fight: !!shell.fight },
       before = this.#last;
+    // Something that can take the focus: not switched off, not hidden. A closed section is opened further down.
     const find = (selector, within = root) => {
       try {
-        return selector ? within.querySelector(selector) : null;
+        const all = selector ? [...within.querySelectorAll(selector)] : [];
+        return (
+          all.find(
+            el =>
+              !el.disabled && el.getAttribute("aria-disabled") !== "true" && !el.closest("[hidden], [data-find-hidden]")
+          ) ?? null
+        );
       } catch {
         return null;
       }

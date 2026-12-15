@@ -37,7 +37,7 @@ import { refuse } from "../../../../error-notices.mjs";
 import { consoleAction } from "./registry.mjs";
 import { deferWrite, flushWrites } from "./writes.mjs";
 
-const CONTROLS = "button, input, select, a[href]";
+const CONTROLS = "button, input, select, textarea, a[href]";
 const usable = control =>
   !control.disabled &&
   control.getAttribute("aria-disabled") !== "true" &&

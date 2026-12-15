@@ -42,7 +42,12 @@ function checked(kind, id, definition) {
   for (const key of ["prepare", "find", "onRender", "when"])
     if (definition[key] !== undefined && typeof definition[key] !== "function")
       throw new TypeError(`Console ${kind} "${id}": ${key} must be a function.`);
-  return { prepare: () => ({}), ...definition, id, actions: { ...(definition.actions ?? {}) } };
+  return {
+    ...definition,
+    prepare: definition.prepare ?? (() => ({})),
+    id,
+    actions: { ...(definition.actions ?? {}) }
+  };
 }
 
 /** Each action name belongs to one owner; registering an owner again replaces its own actions. */
@@ -73,7 +78,7 @@ export function registerConsoleView(id, definition) {
 export function registerConsolePanel(id, definition) {
   const panel = checked("panel", id, definition);
   claimActions(`panel:${id}`, panel);
-  const kept = { when: () => true, ...panel };
+  const kept = { ...panel, when: panel.when ?? (() => true) };
   panels.set(id, kept);
   return kept;
 }
