@@ -237,6 +237,17 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     return world.check(record);
   }
 
+  /** True, and said once per revision, when the setting's record has a key no journal can hold. */
+  function dotted(setting) {
+    const keys = dottedKeys(setting.record);
+    if (keys.length && dottedSaid !== setting.rev)
+      world.notify("error", {
+        error: new TypeError(`A mission record key may not contain a dot: ${keys[0]}. It is not mirrored.`)
+      });
+    if (keys.length) dottedSaid = setting.rev;
+    return keys.length > 0;
+  }
+
   function snapshot(args = {}) {
     const setting = readSetting();
     const journalId = args?.journalId ?? setting.missionId ?? null;
@@ -277,21 +288,27 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (!journal) return false;
     // A key with a dot (a macro or an older build wrote it) would be taken apart by the journal update and leave
     // the journal unlike the setting: such a record is not mirrored, and the GC's console says why.
-    const dotted = dottedKeys(setting.record);
-    if (dotted.length) {
-      if (dottedSaid !== setting.rev)
-        world.notify("error", {
-          error: new TypeError(`A mission record key may not contain a dot: ${dotted[0]}. It is not mirrored.`)
-        });
-      dottedSaid = setting.rev;
-      return false;
-    }
+    if (dotted(setting)) return false;
     const record = { ...setting.record, mirrorOf: setting.rev };
     if (same(journal.record, record)) return false;
     await world.updateJournals([{ id: journal.id, record }]);
     return true;
   }
   /** Mirror 2 s from now (the lead only); writes in between share the one mirror. */
+  /**
+   * Mirror at once. The setting already holds the record, so a journal that will not take it (a module stopped the
+   * update) fails nothing and keeps no operation open: it is said once and tried again shortly.
+   */
+  async function mirrorOrLater() {
+    try {
+      return await mirrorNow();
+    } catch (error) {
+      if (error?.lost) throw error;
+      world.notify("error", { error });
+      mirrorSoon();
+      return false;
+    }
+  }
   function mirrorSoon() {
     if (mirrorTimer !== null || !isLead()) return;
     // After a failed mirror the wait doubles each time, up to about a minute, until one goes through.
@@ -597,7 +614,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         await patchPending({ step: index + 1, failed: null });
       }
       owned(readSetting());
-      await mirrorNow();
+      await mirrorOrLater();
       await clearPending();
       return { ok: true, status: "done" };
     }
@@ -677,7 +694,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     }
     let setting = readSetting();
     if (setting.missionId && !world.journal(setting.missionId)) report.missingJournal = setting.missionId;
-    else if (!setting.missionId && hasContent(setting.record)) {
+    else if (!setting.missionId && hasContent(setting.record) && !dotted(setting)) {
       // An older build or a macro wrote the setting: give it a journal (plan 4.2).
       const state = stateOf(setting.record);
       const inPlay = state === "active" || state === "ended";
@@ -709,7 +726,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       report.adopted = id;
       setting = readSetting();
     }
-    if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorNow();
+    if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorOrLater();
     report.stray = world
       .journals()
       .filter(
@@ -814,13 +831,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       const finished = await finishPending();
       if (!finished.ok) return finished;
     } else if (changes.mirror === "now") {
-      // The change itself is written: a mirror that fails is tried again shortly, and is not this change's failure.
-      try {
-        await mirrorNow();
-      } catch (error) {
-        world.notify("error", { error });
-        mirrorSoon();
-      }
+      await mirrorOrLater();
     } else if (rev !== setting.rev) mirrorSoon();
     return { ok: true, status: "done", result: changes.result ?? null, rev: readSetting().rev };
   }
@@ -888,7 +899,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         }
         if (!settled.ok) return settled;
         if (opts?.applyHere && !isLead())
-          world.notify("appliedHere", { name, journalId: args?.journalId ?? null, leadId: world.leadId() });
+          world.notify("appliedHere", { name, journalId: pending.journalId ?? null, leadId: world.leadId() });
         return { ok: true, status: "done", result: null, repaired: true, rev: readSetting().rev };
       } finally {
         running = null;
@@ -919,8 +930,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         asked = await world.query(leadId, OP_QUERY, { id, poll: true }, { timeout: ACK_TIMEOUT_MS });
       } catch {}
       if (!waiting.has(id)) return again(await result);
-      if (asked?.status === "result") return again(settleLocal(asked.result));
       if (asked?.boot) boots.set(leadId, asked.boot);
+      if (asked?.status === "result") return again(settleLocal(asked.result));
       // "Never seen" is certain only from a console known not to have reloaded since: a reload forgets what it ran.
       const certain =
         asked?.status === "unknown" && asked.sure === true && Boolean(bootBefore) && asked.boot === bootBefore;

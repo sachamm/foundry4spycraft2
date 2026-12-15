@@ -220,6 +220,7 @@ registerMissionOp("mirror", { writes: ["journal"], apply: () => ({ mirror: "now"
 
 /** Queries, hooks and the start-up repair. Called once in `init`; everything returns at once while the switch is off. */
 export function registerMissionOps() {
+  // Foundry hands a query handler the sender as `{ user }` (see core's own "dialog" entry in CONFIG.queries).
   CONFIG.queries[OP_QUERY] = (request, context) => engine.handleQuery(request, context);
   CONFIG.queries[OP_RESULT_QUERY] = (request, context) => engine.handleResult(request, context);
   const quietly = promise => Promise.resolve(promise).catch(error => notify("error", { error }));

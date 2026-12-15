@@ -747,6 +747,13 @@ test("a setting with content and no journal gets one: in play keeps the setting,
   const empty = table({ inPlay: false });
   empty.server.settings.mission = { name: "", objectives: [], recordId: "r2" };
   assert.equal((await empty.ana.ops.reconcileMissions()).adopted, null);
+
+  // A key no journal can hold: the repair says so and goes on, instead of failing at every connection.
+  const odd = table({ inPlay: false });
+  odd.server.settings.mission = { name: "Glass Wake", active: true, "a.b": 1 };
+  const passed = await odd.ana.ops.reconcileMissions();
+  assert.deepEqual([passed.status, passed.adopted], ["done", null]);
+  assert.equal(odd.server.settings.mission.name, "Glass Wake");
 });
 
 test("Start mirrors the outgoing mission before its record leaves the setting", async () => {
@@ -1267,6 +1274,8 @@ test("a write that fails outside a step is repaired at once, and the caller hear
     server.failAt = at;
     const result = await ana.ops.missionOp("reorder", { other: "paper" });
     assert.deepEqual([result.ok, result.status], [true, "done"], `after a failure at write ${at}`);
+    // A mirror that failed follows on its timer.
+    await server.advance(MIRROR_DELAY_MS * 4);
     assert.deepEqual(outcome(server), outcome(whole.server), `after a failure at write ${at}`);
   }
 });
@@ -1282,11 +1291,11 @@ test("an operation queued behind a repair that fails is not reported as done", a
     step: 1,
     then: []
   };
-  // The older operation's mirror fails once: the new request has not run, and must not say it has.
+  // The older operation's last setting write fails once: the new request has not run, and must not say it has.
   const write = server.write;
-  let failures = 1;
+  let settingWrites = 0;
   server.write = (kind, detail) => {
-    if (kind === "journals" && failures > 0 && (failures -= 1) >= 0) throw new RangeError("write failed: journals");
+    if (kind === "setting" && (settingWrites += 1) === 2) throw new RangeError("write failed: setting");
     return write(kind, detail);
   };
   server.settings.mission.rev = 9;
@@ -1296,6 +1305,24 @@ test("an operation queued behind a repair that fails is not reported as done", a
   // The next operation repairs the older one first, then runs.
   assert.equal((await ana.ops.missionOp("addObjective", { title: "Tail the courier" })).status, "done");
   assert.deepEqual(server.settings.mission.objectives, ["Tail the courier"]);
+});
+
+test("a journal that will not take the mirror does not keep a finished operation open", async () => {
+  const { server, ana } = table();
+  const write = server.write;
+  server.write = (kind, detail) => {
+    if (kind === "journals") throw new RangeError("write failed: journals");
+    return write(kind, detail);
+  };
+  server.settings.mission.pending = { op: "end", journalId: "cold", by: "ana", at: server.time, step: 1, then: [] };
+  server.settings.mission.rev = 9;
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal((await ana.ops.missionOp("addObjective", { title: "Tail the courier" })).status, "done");
+  // Once the journal takes writes again the mirror catches up by itself.
+  server.write = write;
+  await server.advance(MIRROR_DELAY_MS * 70);
+  assert.equal(server.journals.get("cold").record.mirrorOf, server.settings.mission.rev);
 });
 
 test("an operation begun with other steps than this build's is kept, also when its name is known", async () => {
