@@ -16,6 +16,7 @@ const users = new Map([["ana", { id: "ana", active: true, isGM: true, name: "Ana
 let ids = 0;
 const confirms = [];
 let confirmAnswer = true;
+let whileAsking = null;
 const blockedScenes = new Set();
 const blockedFolders = new Set();
 
@@ -86,7 +87,7 @@ globalThis.foundry = {
     sidebar: { tabs: { SceneDirectory, ActorDirectory } },
     api: {
       DialogV2: {
-        confirm: async options => (confirms.push(options.content), confirmAnswer),
+        confirm: async options => (confirms.push(options.content), await whileAsking?.(), confirmAnswer),
         prompt: async () => true,
         input: async () => null
       }
@@ -179,8 +180,16 @@ test("a maps folder is made inside Missions, made first, and linked to the missi
   const [first, second] = await Promise.all([maps.makeMapsFolder("twin"), maps.makeMapsFolder("twin")]);
   assert.equal(first, second);
   assert.equal(folders.size, 3);
+  // Another GC linked a folder while this client was making its own: theirs stays, ours is taken away again.
+  const theirs = folderDoc({ name: "Twin (theirs)", type: "Scene" });
+  const kept = await missionOp("setMapsFolder", { journalId: "twin", folderId: theirs.id });
+  assert.equal(kept.ok, true);
+  const late = await missionOp("setMapsFolder", { journalId: "twin", folderId: "mine", ifNone: true });
+  assert.equal(late.ok, true);
+  assert.equal(recordOf("twin").mapsFolderId, theirs.id);
   journals.delete("twin");
   folders.delete(first);
+  folders.delete(theirs.id);
   assert.deepEqual(await maps.createMapInMapsFolder("pm"), { created: { folder: id } });
 });
 
@@ -200,6 +209,15 @@ test("linking and unlinking a map are operations that edit one story scene's map
   assert.deepEqual(maps.unlistedMaps("pm"), [{ id: "spare", name: "Old mill" }]);
   const deleted = await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "deleted" });
   assert.deepEqual([deleted.ok, deleted.message], [false, "That map is no longer in the world."]);
+  // A mission filed while the menu was open keeps its links.
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  const before = recordOf("pm");
+  await journals.get("pm").update({ "flags.spycraft2.==mission": { ...before, ...stateFields("filed") } });
+  for (const name of ["linkMap", "unlinkMap"]) {
+    const refused = await missionOp(name, { journalId: "pm", storySceneId: "a", sceneId: "docks" });
+    assert.deepEqual([refused.ok, refused.message], [false, "Paper Moon has been filed since this menu opened."]);
+  }
+  await journals.get("pm").update({ "flags.spycraft2.==mission": before });
   const gone = await missionOp("linkMap", { journalId: "pm", storySceneId: "zz", sceneId: "docks" });
   assert.deepEqual([gone.ok, gone.message], [false, "That story scene is no longer in the plan."]);
   assert.equal((await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" })).ok, true);
@@ -232,6 +250,15 @@ test("renaming the mission offers to rename a folder that still has its old name
   assert.equal(confirms.length, 1);
   assert.match(confirms[0], /Rename the folder to "Paper Sun" too\?/);
   assert.equal(folder.name, "Paper Sun");
+  // A folder renamed by hand while the question is open keeps the hand's name, whatever the answer.
+  whileAsking = () => folder.update({ name: "Renamed meanwhile" });
+  await journals.get("pm").update({ name: "Paper Star" });
+  await new Promise(resolve => setImmediate(resolve));
+  whileAsking = null;
+  assert.equal(confirms.length, 2);
+  assert.equal(folder.name, "Renamed meanwhile");
+  await journals.get("pm").update({ name: "Paper Sun" });
+  confirms.length = 1;
   confirmAnswer = false;
   await folder.update({ name: "My maps" });
   await journals.get("pm").update({ name: "Paper Moon" });

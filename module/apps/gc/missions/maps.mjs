@@ -29,6 +29,7 @@ import { systemDialog } from "../../dialog-theme.mjs";
 import { esc } from "../../../html.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
 import { missionInPlay, missionJournals, missionRecordOf } from "./access.mjs";
+import { missionState } from "./record.mjs";
 import { missionOp, registerMissionEffect, registerMissionOp } from "./ops.mjs";
 import { registerConsoleFact } from "./console/registry.mjs";
 import {
@@ -100,9 +101,13 @@ const targetRecord = current => {
 
 registerMissionOp("setMapsFolder", {
   writes: ["mission", "journal"],
-  apply(current, { folderId = null }) {
+  // `ifNone` (a newly made folder): a folder another GC linked meanwhile stays, and the answer names it.
+  apply(current, { folderId = null, ifNone = false }) {
     const record = targetRecord(current);
-    return record.mapsFolderId === folderId ? {} : { record: { mapsFolderId: folderId } };
+    const has = record.mapsFolderId;
+    if (ifNone && has && has !== folderId && (!globalThis.game?.folders || game.folders.get(has)))
+      return { result: { folderId: has } };
+    return has === folderId ? { result: { folderId } } : { record: { mapsFolderId: folderId }, result: { folderId } };
   }
 });
 
@@ -110,6 +115,9 @@ const linkOp = linked => ({
   writes: ["mission", "journal"],
   apply(current, { storySceneId, sceneId }) {
     const record = targetRecord(current);
+    // These two serve the Scenes directory, which offers them for missions in play and Planned only.
+    if (missionState(record) === "filed")
+      throw new Refusal(loc`${current.name} has been filed since this menu opened.`);
     if (!record.storyScenes?.[storySceneId]) throw new Refusal(loc`That story scene is no longer in the plan.`);
     // The lead checks the map still exists: it may have been deleted while the dialog was open. Unlinking needs no map.
     if (linked && globalThis.game?.scenes && !game.scenes.get(sceneId))
@@ -187,14 +195,14 @@ async function makeMapsFolderNow(journalId, { name } = {}) {
     type: "Scene",
     folder: parent
   });
-  const result = await missionOp("setMapsFolder", { journalId, folderId: folder.id });
-  if (!result.ok) {
-    // The folder is not the mission's: take it away again rather than leave an empty one behind.
-    await folder.delete?.();
-    if (result.message) ui.notifications?.warn(result.message);
-    return null;
-  }
-  return folder.id;
+  const result = await missionOp("setMapsFolder", { journalId, folderId: folder.id, ifNone: true });
+  // Another GC may have linked a folder in the meantime: the record says whose folder won.
+  const linked = result.ok ? (missionRecordOf(game.journal?.get(journalId))?.mapsFolderId ?? null) : null;
+  if (linked === folder.id) return folder.id;
+  // The folder is not the mission's: take it away again rather than leave an empty one behind.
+  await folder.delete?.();
+  if (!result.ok && result.message) ui.notifications?.warn(result.message);
+  return linked;
 }
 
 /** The picker's "Create a map in Paper Moon's maps folder…": Foundry's own Create Scene dialog, in that folder. */
@@ -240,7 +248,10 @@ async function offerFolderRename(journal) {
     no: { label: loc`Keep its name` },
     rejectClose: false
   });
-  if (yes) await game.folders?.get(offer.folderId)?.update({ name: offer.to });
+  // Asked again after the answer: the folder may have been renamed or unlinked while the question was open.
+  const still = yes ? mapsFolderRename(mapsWorld(), journal.id, before, journal.name) : null;
+  if (still?.folderId === offer.folderId && still.to === offer.to)
+    await game.folders?.get(offer.folderId)?.update({ name: offer.to });
 }
 
 /** The rename offer. Called once in `init`; the hooks return at once while the switch is off. */
