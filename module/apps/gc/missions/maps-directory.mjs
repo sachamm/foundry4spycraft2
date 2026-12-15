@@ -228,6 +228,32 @@ export function actorMenuEntry() {
   };
 }
 
+/** The drag data of a mission row in the Campaign view: `{ type, id: journalId, name }`. */
+export const MISSION_DRAG = "spycraft2.mission";
+/** The macro a mission row makes on the hotbar: it opens the console's Prep view on that mission. */
+export const prepMacroCommand = journalId =>
+  `await game.spycraft2.gc.open();\nui.gc?.showView?.("prep", { missionId: ${JSON.stringify(journalId)} });`;
+
+/** `hotbarDrop`: a mission row makes (or finds) its macro. Returns false when it took the drop. */
+export function onMissionHotbarDrop(_bar, data, slot) {
+  if (!active() || data?.type !== MISSION_DRAG || !/^[A-Za-z0-9]+$/.test(data.id ?? "")) return true;
+  const journal = game.journal?.get(data.id);
+  if (!journal) return true;
+  const command = prepMacroCommand(journal.id);
+  (async () => {
+    let macro = game.macros.find(entry => entry.command === command && entry.isOwner);
+    macro ??= await Macro.create({
+      name: loc`Open ${journal.name} in Prep`,
+      type: "script",
+      img: "icons/svg/book.svg",
+      command,
+      flags: { [SYSTEM]: { missionPrep: journal.id } }
+    });
+    return game.user.assignHotbarMacro(macro, slot);
+  })().catch(error => console.error(loc`Field Agent's Handbook | Maps`, error));
+  return false;
+}
+
 /** Hooks for the directories. Called once in `init`. */
 export function registerMissionMapsDirectory() {
   Hooks.on("renderSceneDirectory", (app, html) => {
@@ -247,6 +273,7 @@ export function registerMissionMapsDirectory() {
     const Directory = foundry.applications?.sidebar?.tabs?.ActorDirectory;
     if (Directory && app instanceof Directory) entries.push(actorMenuEntry());
   });
+  Hooks.on("hotbarDrop", onMissionHotbarDrop);
   const settingChanged = setting => {
     if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`, `${SYSTEM}.missionsNext`].includes(setting?.key)) refreshBadges();
   };

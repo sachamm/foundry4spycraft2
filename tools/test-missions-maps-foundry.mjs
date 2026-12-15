@@ -266,6 +266,27 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), false);
 });
 
+test("a mission row dropped on the hotbar makes one macro that opens Prep on it", async () => {
+  const macros = [];
+  const assigned = [];
+  globalThis.Macro = { create: async data => (macros.push({ ...data, isOwner: true }), macros.at(-1)) };
+  game.macros = macros;
+  game.user.assignHotbarMacro = async (macro, slot) => assigned.push([macro.name, slot]);
+  const drop = data => hooks.hotbarDrop.map(fn => fn(null, data, 3));
+  assert.deepEqual(drop({ type: "Item", uuid: "x" }), [true]);
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "nobody" }), [true]);
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(macros.length, 1);
+  assert.match(macros[0].command, /showView\?\.\("prep", \{ missionId: "pm" \}\)/);
+  assert.deepEqual(assigned, [
+    ["Open Paper Moon in Prep", 3],
+    ["Open Paper Moon in Prep", 3]
+  ]);
+});
+
 test("badges are drawn once per map and a redraw replaces them", () => {
   const made = [];
   const element = (dataset = {}) => {
