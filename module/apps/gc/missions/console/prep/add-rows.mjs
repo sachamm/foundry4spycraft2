@@ -74,7 +74,7 @@ export async function addObjectiveDialog({ missionId, sceneId = null, another = 
     sceneId
   });
   if (!input.another) return added;
-  ui.notifications.info(loc`Added ${added.name}.`);
+  if (added?.name) ui.notifications.info(loc`Added ${added.name}.`);
   return (await addObjectiveDialog({ missionId, sceneId, another: true })) ?? added;
 }
 
@@ -242,6 +242,6 @@ export async function addAntagonistDialog({ missionId, sceneId = null, uuid = ""
     ...antagonistArgs(input, actor, input.uuid)
   });
   if (!input.another) return added;
-  ui.notifications.info(loc`Added ${added.name}.`);
+  if (added?.name) ui.notifications.info(loc`Added ${added.name}.`);
   return (await addAntagonistDialog({ missionId, sceneId, another: true })) ?? added;
 }

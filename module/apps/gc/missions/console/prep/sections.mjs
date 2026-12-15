@@ -269,6 +269,8 @@ export const SECTIONS = {
     async prepRemoveRow(event, target, app) {
       const { list, key, name } = target.dataset;
       const removed = await runPlanOp("removeRow", { journalId: app.missionId, list, key });
+      // A change the lead GC found already made answers with no result: then there is nothing to undo from here.
+      if (!removed?.row) return;
       kept(app).removed = { missionId: app.missionId, ...removed, name: name || loc`the row` };
       app.focusAfter?.('[data-action="prepUndoRow"]');
       app.announce(loc`Removed ${name || loc`the row`}.`);
