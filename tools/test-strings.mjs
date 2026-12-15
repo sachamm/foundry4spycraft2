@@ -56,11 +56,16 @@ test("patterns, slugs and keys are stable", () => {
   assert.match(keyOf("Focus, forte and synergy"), /^FocusForteAndSynergy_[0-9a-z]{7}$/);
 });
 
-test("the translator template holds exactly the strings written in the source, and English loads only Foundry's keys", async () => {
+test("the translator template is well formed, and English loads only Foundry's keys", async () => {
   const lang = JSON.parse(await readFile(new URL("../lang/text-template.json", import.meta.url), "utf8"));
   const inSource = Object.fromEntries(collectStrings());
   assert.ok(Object.keys(inSource).length > 5000, "expected thousands of source strings");
-  assert.deepEqual(lang.SPYCRAFT.Text, inSource, "run `npm run strings` to refresh lang/text-template.json");
+  // The template is a translator's copy that no client loads. It is refreshed with `npm run strings` before a
+  // release or for a translator, not in every change: when each pull request rewrote it, open pull requests
+  // conflicted with one another on every merge. So it need only be well formed here; `npm run strings -- --check`
+  // and `npm run release:check` say when it is behind.
+  assert.equal(typeof lang.SPYCRAFT.Text, "object");
+  for (const [key, pattern] of Object.entries(lang.SPYCRAFT.Text)) assert.equal(typeof pattern, "string", key);
   // English text is already in the source, so the loaded file carries only what Foundry localises by itself
   // (settings names, hints and choices written with locKey). Every such key must be there, or Foundry shows the key.
   const english = JSON.parse(await readFile(new URL("../lang/en.json", import.meta.url), "utf8"));
@@ -109,10 +114,10 @@ test("display names from the rules data are translated in place, and only when a
   assert.equal(cfg.bonusTargets["skills.sneak.misc"], "Discrétion");
   assert.equal(cfg.skills.sneak.checks[0].name, "Hide");
   assert.equal(cfg.featTrees.chase, "Chase");
-  // The real configuration lists its names, and every one is in the language file.
+  // The real configuration lists its names, and every one is collected for the translator's template.
   const { SPYCRAFT } = await import("../module/config.mjs");
   const names = configStrings(SPYCRAFT);
   assert.ok(names.length > 150, `only ${names.length} data names`);
-  const lang = JSON.parse(await readFile(new URL("../lang/text-template.json", import.meta.url), "utf8")).SPYCRAFT.Text;
-  for (const name of names) assert.equal(lang[keyOf(name)], name, name);
+  const collected = Object.fromEntries(collectStrings());
+  for (const name of names) assert.equal(collected[keyOf(name)], name, name);
 });
