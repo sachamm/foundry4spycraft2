@@ -19,6 +19,7 @@ const INHERIT = -1,
   OBSERVER = 2,
   OWNER = 3;
 const players = ["mara", "joss"];
+const ENSURE_MARK = { spycraft2: { ensure: true } };
 const page = (id, ownership, type = "text") => ({ id, name: id, type, ownership });
 const journal = (ownership, pages, extra = {}) => ({ id: "j1", name: "Paper Moon", ownership, pages, ...extra });
 const summary = (ownership = { default: NONE }) => page("sc2MissionSummry", ownership, "mission");
@@ -412,8 +413,15 @@ test("hooks: dark while the gate is off, skip the system's own writes, and only 
     updateSource: () => assert.fail("kept")
   };
   hooks.preCreateJournalEntryPage(kept, { ownership: { default: OBSERVER } }, {}, "gm");
-  const own = { type: "mission", parent: entry, updateSource: () => assert.fail("summary") };
+  const own = {
+    type: "mission",
+    parent: entry,
+    ownership: {},
+    updateSource: c => Object.assign(own.ownership, c.ownership)
+  };
   hooks.preCreateJournalEntryPage(own, {}, {}, "gm");
+  assert.deepEqual(own.ownership, { default: NONE }, "a summary made without a level never inherits");
+  hooks.preCreateJournalEntryPage(own, {}, ENSURE_MARK, "gm");
 });
 
 test("hooks: a GC who does not lead writes nothing and is told what the lead sets back", () => {

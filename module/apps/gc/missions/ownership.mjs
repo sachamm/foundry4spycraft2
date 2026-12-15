@@ -211,7 +211,7 @@ export function ownershipNotices(notices, entry) {
     const list = notice.pages.join(", ");
     return {
       level: notice.level,
-      text: loc`${name}: ${list} had no level of its own and is now GC only. To show a page, use Show to players or the page's own ownership.`
+      text: loc`${name}: ${list} had no level of their own: now GC only. To show a page, use Show to players or the page's own ownership.`
     };
   });
 }
@@ -232,7 +232,7 @@ export function ensureOwnership(entry, { cause = null, inherit = "none", notify 
     if (!isWorldJournal(entry)) return null;
     const repairs = ownershipRepairs(plainJournal(entry), { players: playerIds(), cause, inherit });
     if (repairs.pages.length) await entry.updateEmbeddedDocuments("JournalEntryPage", repairs.pages, ensureOptions());
-    if (repairs.entry) await entry.update(repairs.entry, ensureOptions());
+    if (repairs.entry && isWorldJournal(entry)) await entry.update(repairs.entry, ensureOptions());
     if (notify)
       for (const { level: kind, text } of ownershipNotices(repairs.notices, entry))
         globalThis.ui?.notifications?.[kind]?.(text);
@@ -250,7 +250,7 @@ export function ensureOwnership(entry, { cause = null, inherit = "none", notify 
  * follow, and open the page on those players' screens. Unlike Foundry's own Show Players, the page then stays in
  * the players' Journal.
  * @param {JournalEntryPage} page
- * @param {Array<User|string>|null} [users]  users or ids; none: every player
+ * @param {Array<User|string>|null} [users]  users or ids; null or an empty list: every player (as core's Show Players)
  * @returns {Promise<boolean>} false when refused (not a GC, a Mission summary, a journal outside the world or in
  *   Deleted missions).
  */
