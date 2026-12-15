@@ -30,6 +30,7 @@
  */
 import { loc } from "../../../../i18n.mjs";
 import { MISSION_PAGE_TYPE, OWNERSHIP } from "./constants.mjs";
+import { rowState as effectiveRowState } from "../counts.mjs";
 
 const ROMAN = [null, "I", "II", "III", "IV", "V"];
 const number = value => (Number.isFinite(Number(value)) ? Number(value).toLocaleString("en-US") : "");
@@ -419,7 +420,9 @@ export function missionSummaryView(record, world = {}) {
 
   const listed = { objectives: new Set(), antagonists: new Set(), complications: new Set() };
   const sceneBlock = scene => {
-    const rowState = key => (filed ? (ROW_STATES()[scene.played?.rows?.[key]] ?? null) : null),
+    // A listed row with nothing recorded is in its start state, as the counts read it (counts.mjs).
+    const rowState = (kind, key) =>
+        filed ? (ROW_STATES()[effectiveRowState(record, scene, kind, key)] ?? null) : null,
       parts = [];
     const maps = list(scene.maps).map(id => plainReference(`Scene.${id}`, record, world, loc`map deleted`));
     parts.push(maps.length ? [{ label: loc`Map:` }, " ", ...join(maps)] : [loc`No map`]);
@@ -439,7 +442,7 @@ export function missionSummaryView(record, world = {}) {
       .map(key => {
         listed.objectives.add(key);
         const objective = find(objectives, key);
-        return objective ? objectivePart(objective, rowState(key)) : null;
+        return objective ? objectivePart(objective, rowState("objective", key)) : null;
       })
       .filter(Boolean);
     if (sceneObjectives.length) parts.push([{ label: loc`Objectives:` }, " ", ...join(sceneObjectives, "; ")]);
@@ -449,7 +452,7 @@ export function missionSummaryView(record, world = {}) {
       .map(listing => {
         listed.antagonists.add(listing?.key);
         const npc = find(antagonists, listing?.key);
-        return npc ? antagonistPart(npc, listing, rowState(listing.key)) : null;
+        return npc ? antagonistPart(npc, listing, rowState("antagonist", listing.key)) : null;
       })
       .filter(Boolean);
     if (sceneAntagonists.length) parts.push([{ label: loc`Antagonists:` }, " ", ...join(sceneAntagonists, "; ")]);
@@ -459,7 +462,7 @@ export function missionSummaryView(record, world = {}) {
       .map(key => {
         listed.complications.add(key);
         const row = find(placed, key);
-        return row ? complicationPart(row, rowState(key)) : null;
+        return row ? complicationPart(row, rowState("complication", key)) : null;
       })
       .filter(Boolean);
     if (sceneComplications.length) parts.push([{ label: loc`Complications:` }, " ", ...join(sceneComplications, "; ")]);

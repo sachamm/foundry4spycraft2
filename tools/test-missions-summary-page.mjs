@@ -538,6 +538,19 @@ test("an antagonist's link keeps the name the GC gave its row", () => {
   assert.ok(scene({}, "Commando").includes("Antagonists: Commando,"));
 });
 
+test("Filed: a listed row with nothing recorded reads in its start state", () => {
+  const record = played({ ...paperMoon(), state: "filed" }, ["k1", "k2"], {
+    k1: { rows: {} },
+    k2: { rows: { o1: "done" } }
+  });
+  const scenes = missionSummaryView(record, facts()).plan.scenes.map(scene => lineText(scene.line));
+  assert.ok(scenes[1].includes("Embassy guard, not faced"), scenes[1]);
+  assert.ok(scenes[2].includes("critical, done)"), scenes[2]);
+  assert.ok(scenes[2].includes("Alarm grid (security, counted)"), scenes[2]);
+  // A story scene never played states nothing.
+  assert.ok(!scenes[0].includes("open"), scenes[0]);
+});
+
 test("a record that lost its Caliber, grade or fixed Threat Level says so", () => {
   let view = missionSummaryView(
     paperMoon({ caliber: 0, objectives: [{ id: "o1", name: "Tail the courier" }] }),
