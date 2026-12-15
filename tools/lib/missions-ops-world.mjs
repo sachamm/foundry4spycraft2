@@ -71,7 +71,9 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
             await server.betweenJournals?.(userId);
           }
         },
-        async createJournal({ id, name, record }) {
+        async createJournal({ id, name, record }, { guard } = {}) {
+          await server.beforeCreate?.(userId);
+          guard?.();
           server.write("createJournal", { name, by: userId });
           server.journals.set(id, { id, name, folderId: null, record: clone(record) });
           return id;

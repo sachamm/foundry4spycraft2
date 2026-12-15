@@ -192,7 +192,7 @@ const isRefusal = error => error instanceof Refusal || error?.name === "Refusal"
  *   updateJournals([{ id, record?, name?, folderId? }], { guard? })
  *                                                            `record` replaces the flag whole, without a redraw;
  *                                                            `guard()` is called before each journal's write
- *   createJournal({ id, name, record })                     a mission journal under that id, keeping its record
+ *   createJournal({ id, name, record }, { guard? })                 a mission journal under that id, keeping its record
  *   defaultRecord(), check(record)                          model defaults; the record to write (marked damaged if bad)
  *   writeField({ uuid, path, value, expect, guard? })        a document field, compare-and-set when `expect` is given;
  *                                                            `guard()` is called last thing before the write and
@@ -392,7 +392,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     const guarded = Object.assign(Object.create(world), {
       writeField: entry => world.writeField({ ...entry, guard: mine }),
       updateJournals: updates => world.updateJournals(updates, { guard: mine }),
-      createJournal: entry => mine() && world.createJournal(entry),
+      createJournal: entry => world.createJournal(entry, { guard: mine }),
       setSetting: (key, value) => mine() && world.setSetting(key, value)
     });
     const tools = {
@@ -414,12 +414,28 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         if (owned(before) && before.missionId && before.missionId !== journalId) {
           // Its journal is gone: the setting is then the last copy, so it gets a journal again before it leaves.
           if (!world.journal(before.missionId))
-            await world.createJournal({
-              id: before.missionId,
-              name: before.record.name || loc`Mission`,
-              record: { ...before.record, mirrorOf: before.rev }
-            });
+            await world.createJournal(
+              {
+                id: before.missionId,
+                name: before.record.name || loc`Mission`,
+                record: { ...before.record, mirrorOf: before.rev }
+              },
+              { guard: mine }
+            );
           else await mirrorNow();
+        } else if (!before.missionId && hasContent(before.record)) {
+          // A macro or an older build wrote a mission into the setting since the last reconciliation: it has no
+          // journal yet. Its journal's id is stored first, so a repeat of this step makes no second one.
+          let id = before.pending.keptAs;
+          if (!id) {
+            id = world.randomID();
+            await patchPending({ keptAs: id });
+          }
+          if (!world.journal(id))
+            await world.createJournal(
+              { id, name: before.record.name || loc`Mission`, record: checked(before.record) },
+              { guard: mine }
+            );
         }
         await locked(async () => {
           const setting = readSetting();
@@ -449,7 +465,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
               world.notify("missingJournal", { op: readSetting().pending?.op, journalId: entry.journal.id });
             }
           } else if (entry?.create) {
-            if (!world.journal(entry.create.id)) await world.createJournal(entry.create);
+            if (!world.journal(entry.create.id)) await world.createJournal(entry.create, { guard: mine });
           } else if (entry?.emptySetting) {
             if (keepSetting) continue;
             await locked(async () => {
@@ -528,7 +544,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
             // Left undone by the GC's choice.
           } else {
             // A step with its own `skip` sets the failing part aside and runs again; one without is passed over.
-            const passOver = skipFailed === step.id && !step.skip;
+            // A repeat-safe step holds writes that must be made: it is never passed over, only run again.
+            const passOver = skipFailed === step.id && !step.skip && !step.idempotent;
             if (skipFailed === step.id) {
               // Cleared only once it worked: a retry after a failed write sets the part aside again.
               await step.skip?.(tools.read(), tools);
@@ -1014,7 +1031,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     const setting = readSetting();
     // Another console's unfinished step (a GC who chose Apply here, then froze): looked at again when its lease
     // would have run out, without waiting for the next operation or connection.
-    if (setting.pending && setting.pending.by !== world.userId && leaseTimer === null && !running)
+    if (setting.pending && setting.pending.by !== world.userId && leaseTimer === null)
       leaseTimer = world.setTimer(() => {
         leaseTimer = null;
         reconcileMissions().catch(error => world.notify("error", { error }));

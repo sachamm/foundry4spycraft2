@@ -1430,3 +1430,45 @@ test("a delayed mirror that fails is tried again by itself, a little later each 
   assert.equal(server.journals.get("cold").record.mirrorOf, 4);
   assert.equal(server.timers.length, 0);
 });
+
+test("Start over a mission a macro wrote into the setting gives that mission a journal first", async () => {
+  const { server, ana } = table({ inPlay: false });
+  // Written after the last reconciliation: content, and no journal of its own.
+  server.settings.mission = { name: "Night Ferry", state: "planned", objectives: ["Reach the lighthouse"], rev: 2 };
+  const result = await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] });
+  assert.equal(result.status, "done");
+  assert.equal(server.settings.mission.missionId, "paper");
+  const kept = [...server.journals.values()].filter(journal => journal.name === "Night Ferry");
+  assert.equal(kept.length, 1);
+  assert.deepEqual(kept[0].record.objectives, ["Reach the lighthouse"]);
+});
+
+test("Skip this step never drops the remaining writes of a plain operation: they are tried again", async () => {
+  const { server, ana } = table();
+  const write = server.write;
+  let broken = true;
+  server.write = (kind, detail) => {
+    if (kind === "journals" && broken) throw new RangeError("write failed: journals");
+    return write(kind, detail);
+  };
+  const failed = await ana.ops.missionOp("reorder", { other: "paper" });
+  assert.equal(failed.status, "failed");
+  assert.equal((await ana.ops.reconcileMissions({ skip: "step" })).status, "failed");
+  assert.equal(server.settings.mission.pending.op, "reorder", "still unfinished");
+  broken = false;
+  assert.equal((await ana.ops.reconcileMissions({ skip: "step" })).status, "done");
+  assert.equal(server.journals.get("paper").name, "Paper Moon (first)");
+  assert.equal(server.settings.campaign.reordered, true);
+});
+
+test("a journal is not created by a console that lost the operation while it looked for the folder", async () => {
+  const { server, ana } = table({ inPlay: false });
+  server.settings.mission = { name: "Night Ferry", state: "planned", objectives: ["Reach the lighthouse"], rev: 2 };
+  server.beforeCreate = () => {
+    server.beforeCreate = null;
+    server.settings.mission.pending = { ...server.settings.mission.pending, by: "ben", run: "bens" };
+  };
+  const report = await ana.ops.reconcileMissions();
+  assert.equal(report.status, "takenOver");
+  assert.equal(server.journals.size, 1);
+});

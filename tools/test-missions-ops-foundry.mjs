@@ -130,6 +130,7 @@ test("a field write compares lists and objects by content, whatever the order of
       written.push(clone(change));
       for (const [path, value] of Object.entries(change))
         actor.system[path.split(".")[1].replace("==", "")] = clone(value);
+      return actor;
     }
   };
   globalThis.fromUuid = async uuid => (uuid === "Actor.rook" ? actor : null);
@@ -143,15 +144,17 @@ test("a field write compares lists and objects by content, whatever the order of
   assert.equal((await run([field("system.tags", ["a", "b"]), field("system.pool", { value: 1, max: 3 })])).ok, true);
   assert.deepEqual(written, []);
   // The expected value matches by content, so the new one is written; a stale expectation leaves the field alone.
-  await run([
+  const second = await run([
     field("system.tags", ["c"], ["a", "b"]),
     field("system.pool", { max: 4, value: 4 }, { value: 9, max: 3 })
   ]);
+  assert.equal(second.status, "done");
   assert.deepEqual(written, [{ "system.tags": ["c"] }]);
   assert.deepEqual(actor.system.pool, { max: 3, value: 1 });
   assert.equal(settings.mission.pending, null);
   // An object with fewer keys replaces the old one whole.
-  await run([field("system.pool", { max: 5 })]);
+  assert.equal((await run([field("system.pool", { max: 5 })])).status, "done");
+  assert.equal(written.length, 2, "each write was made once");
   assert.deepEqual(written.at(-1), { "system.==pool": { max: 5 } });
 });
 
