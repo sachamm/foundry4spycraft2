@@ -1333,3 +1333,23 @@ test("a remaining write to a journal deleted meanwhile is passed over aloud, and
     ["gone"]
   );
 });
+
+test("a record that could not reach its deleted journal stays in the setting: nothing blocked, nothing lost", async () => {
+  const { server, ana } = table();
+  const record = { name: "Cold Lantern", state: "filed", objectives: [], caliber: 2 };
+  server.journals.delete("cold");
+  server.settings.mission.pending = {
+    op: "file",
+    journalId: "cold",
+    by: "ana",
+    at: server.time,
+    step: 0,
+    then: [{ journal: { id: "cold", record } }, { emptySetting: true }]
+  };
+  const report = await ana.ops.reconcileMissions();
+  assert.equal(server.settings.mission.pending, null);
+  assert.deepEqual([server.settings.mission.name, server.settings.mission.missionId], ["Cold Lantern", "cold"]);
+  assert.equal(report.missingJournal, "cold");
+  assert.equal(server.notices.filter(notice => notice.kind === "missingJournal").length, 1);
+  assert.equal((await ana.ops.missionOp("setCaliber", { caliber: 4 })).status, "done");
+});

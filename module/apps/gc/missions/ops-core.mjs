@@ -51,7 +51,8 @@
  * pending (Apply here while a transition is unfinished) | failed (a step failed twice) | lost (the lead no longer
  * knows the operation: check before sending it again) | takenOver (begun here, finished by another lead after a
  * stale lease; never sent again) | off.
- * A `{ journal }` write whose journal was deleted meanwhile is passed over with a `missingJournal` notice.
+ * A `{ journal }` write whose journal was deleted meanwhile is passed over with a `missingJournal` notice, and when
+ * it carried a record, an `{ emptySetting }` after it is not run: the setting keeps what may be the only copy.
  * A done result may carry `repaired: true` with `result: null`: a write failed outside a step and the operation was
  * finished by the repair, so what `apply` returned as `result` is not passed on. A `noAnswer` carries `uncertain`:
  * false when a lead that has not reloaded since said it never received the request (and will drop it should it
@@ -420,6 +421,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         });
       },
       async doThen() {
+        let keepSetting = false;
         for (const entry of readSetting().pending?.then ?? []) {
           // Checked before every write: a console that woke after another lead finished must not write old values.
           owned(readSetting());
@@ -428,10 +430,15 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           else if (entry?.journal) {
             // A journal deleted meanwhile cannot be written and never will be: said aloud, and the rest goes on.
             if (world.journal(entry.journal.id)) await world.updateJournals([entry.journal]);
-            else world.notify("missingJournal", { op: readSetting().pending?.op, journalId: entry.journal.id });
+            else {
+              // A record that did not reach its journal may now live only in the setting: it stays there.
+              if (entry.journal.record) keepSetting = true;
+              world.notify("missingJournal", { op: readSetting().pending?.op, journalId: entry.journal.id });
+            }
           } else if (entry?.create) {
             if (!world.journal(entry.create.id)) await world.createJournal(entry.create);
           } else if (entry?.emptySetting) {
+            if (keepSetting) continue;
             await locked(async () => {
               const setting = readSetting();
               const record = world.defaultRecord() ?? {};
