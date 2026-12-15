@@ -172,15 +172,20 @@ function choose(group, option, app) {
   if (!handler) return;
   const scope = `[role="radiogroup"][data-key="${CSS.escape(key)}"]`;
   app.focusAfter(`${scope} [role="radio"][data-value="${CSS.escape(value)}"]`, { onlyFrom: scope });
-  deferWrite(`choice:${gridId(group)}:${key}`, async () => {
-    // A choice that could not be saved is said, and the redraw shows the row as it really is.
-    try {
-      await handler.call(app, null, group, app, { key, value });
-    } catch (error) {
-      refuse(error.message);
-    }
-    app.render();
-  });
+  deferWrite(
+    `choice:${gridId(group)}:${key}`,
+    async () => {
+      // A choice that could not be saved: the redraw shows the row as it really is, and whoever waits on the save
+      // (an action, a change of view) is stopped and says why.
+      try {
+        await handler.call(app, null, group, app, { key, value });
+      } finally {
+        app.render();
+      }
+    },
+    undefined,
+    error => refuse(error.message)
+  );
 }
 
 function choiceKey(event, app) {
@@ -219,6 +224,8 @@ export function wireConsoleKeys(root, app, current = {}) {
   root.addEventListener("focusout", event => {
     const group = event.target.closest?.('[role="radiogroup"]');
     if (!group || group.contains(event.relatedTarget)) return;
+    // Onto a console button: its action saves first and does not run if the save fails; else the pause saves.
+    if (event.relatedTarget?.closest?.("[data-action]") && root.contains(event.relatedTarget)) return;
     flushWrites(`choice:${gridId(group)}:${group.dataset.key}`).catch(error => refuse(error.message));
   });
 }

@@ -218,6 +218,7 @@ async function openShell(page, world, { popout = true, width = 480, height = 752
             if (globalThis.__reorder === "own") return { to: 0, of: 4 };
           },
           async setRowState(event, group, app, { key, value }) {
+            if (globalThis.__state === "refuse") throw new RangeError("Not saved.");
             globalThis.__ran.push(`state:${key}:${value}`);
             alarm = value;
           }
@@ -624,6 +625,23 @@ test("a state choice is one Tab stop: Left and Right select and announce at once
   await expect
     .poll(() => page.evaluate(() => globalThis.__ran.slice(-3)))
     .toEqual(["state:sec1:counted", "afterList:start", "afterList:end"]);
+});
+
+test("a state choice that cannot be saved stops the action that waited on it, and is told once", async ({ page }) => {
+  await openPrep(page);
+  const option = value => page.locator(`[role="radio"][data-value="${value}"]`);
+  await page.evaluate(() => void (globalThis.__state = "refuse"));
+  await option("overcome").click();
+  await page.locator('[data-action="afterList"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__notices)).toEqual(["Not saved."]);
+  // The row shows what is really stored, and the action did not run on it.
+  await expect(option("counted")).toHaveAttribute("aria-checked", "true");
+  expect(await page.evaluate(() => globalThis.__ran)).toEqual([]);
+  // Left alone, the failed save tells it itself.
+  await option("overcome").click();
+  await expect.poll(() => page.evaluate(() => globalThis.__notices)).toEqual(["Not saved.", "Not saved."]);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__notices.length)).toBe(2);
 });
 
 /** A dialog as Foundry's DialogV2 builds it: a form holding the content and a footer of buttons. */
