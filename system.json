@@ -25,6 +25,7 @@
     "styles/sheet-npc.css",
     "styles/sheet-item.css",
     "styles/gc-console.css",
+    "styles/gc-missions-summary.css",
     "styles/chat.css",
     "styles/chat-search.css",
     "styles/chat-dice.css"
@@ -37,6 +38,9 @@
     }
   ],
   "documentTypes": {
+    "JournalEntryPage": {
+      "mission": {}
+    },
     "Actor": {
       "agent": {
         "htmlFields": [

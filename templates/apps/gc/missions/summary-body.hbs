@@ -1,0 +1,43 @@
+{{#if summary.only}}
+<p class="only">{{summary.only}}</p>
+{{else}}
+<p class="state-line"><span class="sc2-chip state" data-state="{{summary.state}}">{{summary.chip}}</span> <span class="name">{{summary.stateLine}}</span>{{#if summary.mark}} <span class="muted">{{summary.mark}}</span>{{/if}}</p>
+{{#if summary.banner}}<p class="banner">{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=summary.banner}}</p>{{/if}}
+<div class="status">
+  <p>{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=summary.status}}</p>
+  {{#if summary.button}}<button type="button" class="sc2-action" data-mission-console="{{summary.button.view}}" aria-label="{{summary.button.name}}">{{summary.button.label}}</button>{{/if}}
+</div>
+{{#if summary.note}}<p class="muted">{{summary.note}}</p>{{/if}}
+{{#if summary.tiles.length}}
+<dl class="facts">
+  {{#each summary.tiles}}
+  <div class="sc2-field"><dt>{{this.label}}{{#if this.means}} <i class="fa-solid fa-circle-question term" data-tooltip="{{this.means}}" aria-label="{{this.means}}" role="img" tabindex="0"></i>{{/if}}</dt><dd>{{this.value}}</dd></div>
+  {{/each}}
+</dl>
+{{/if}}
+{{#each summary.facts}}
+<p>{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=this}}</p>
+{{/each}}
+{{#if summary.outcome}}
+<h2>{{labels.outcome}}</h2>
+{{#each summary.outcome}}
+<p>{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=this}}</p>
+{{/each}}
+{{/if}}
+{{#if summary.plan}}
+<h2>{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=summary.plan.heading}}</h2>
+{{#each summary.plan.scenes}}
+<h3>{{this.heading}}{{#each this.tags}} <span class="sc2-chip tag">{{this}}</span>{{/each}}</h3>
+<p>{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=this.line}}</p>
+{{/each}}
+{{#if summary.plan.empty}}<p>{{summary.plan.empty}}</p>{{/if}}
+<p class="sums">{{summary.plan.sums}}</p>
+{{#each summary.plan.loose}}
+<p>{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=this}}</p>
+{{/each}}
+{{/if}}
+{{#if summary.pages}}
+<h2>{{labels.pages}}</h2>
+<p>{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=summary.pages}}</p>
+{{/if}}
+{{/if}}
