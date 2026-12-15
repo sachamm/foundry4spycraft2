@@ -370,6 +370,15 @@ test("with the switch on, the campaign year is the year in force and follows the
   // A story scene id left from an earlier scene period is not read.
   await game.settings.set("spycraft2", "sceneState", { scene: "p0", storySceneId: "k2" });
   assert.equal(campaignYear(), 1962);
+  // Leaving the flashback by a new scene period (no sceneState write) is seen too, and unlinked agent tokens follow.
+  await game.settings.set("spycraft2", "sceneState", { scene: "p1", storySceneId: "k2" });
+  const tokenAgent = { type: "agent", isToken: true, reset: () => resets.push("token") };
+  game.scenes = [{ tokens: [{ actor: tokenAgent }, { actor: tokenAgent }, { actor: { type: "npc", isToken: true } }] }];
+  resets.length = 0;
+  await game.settings.set("spycraft2", "usagePeriods", { scene: "p2" });
+  assert.equal(campaignYear(), 1962);
+  assert.deepEqual(resets, ["agent", "token"]);
+  await game.settings.set("spycraft2", "sceneState", { scene: "p2", storySceneId: null });
   // A write that leaves the year alone recomputes nothing.
   resets.length = 0;
   await game.settings.set("spycraft2", "campaign", { qualities: [], seasonId: "v" });

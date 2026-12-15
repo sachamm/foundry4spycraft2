@@ -413,11 +413,17 @@ export function refreshForYear(year = campaignYear()) {
   const changed = lastYear !== undefined && year !== lastYear;
   lastYear = year;
   if (!changed) return false;
-  for (const actor of globalThis.game?.actors ?? [])
-    if (actor.type === "agent") {
-      actor.reset();
-      if (actor.sheet?.rendered) actor.sheet.render(false);
-    }
+  // Linked agents, and unlinked agent tokens on every map (their actors are not in the world's list).
+  const seen = new Set();
+  const reset = actor => {
+    if (!actor || actor.type !== "agent" || seen.has(actor)) return;
+    seen.add(actor);
+    actor.reset();
+    if (actor.sheet?.rendered) actor.sheet.render(false);
+  };
+  for (const actor of globalThis.game?.actors ?? []) reset(actor);
+  for (const scene of globalThis.game?.scenes ?? [])
+    for (const token of scene.tokens ?? []) if (token.actor?.isToken) reset(token.actor);
   for (const app of globalThis.foundry?.applications?.instances?.values?.() ?? [])
     if (app.rendered && typeof app.refreshForClock === "function") app.refreshForClock();
   return true;
@@ -454,7 +460,10 @@ export function currentYearInForce() {
   return cachedYear;
 }
 
-const YEAR_SETTINGS = new Set(["clock", "campaign", "seasons", "sceneState", "mission"].map(key => `spycraft2.${key}`));
+// `usagePeriods` is here because a new scene period ends the story scene being played without a `sceneState` write.
+const YEAR_SETTINGS = new Set(
+  ["clock", "campaign", "seasons", "sceneState", "mission", "usagePeriods"].map(key => `spycraft2.${key}`)
+);
 
 /**
  * Register the `seasons` setting and, while the new missions code is switched on, make the year in force the
