@@ -39,7 +39,7 @@ const WEIGHT = {
 export function storyScenesOf(record) {
   return Object.entries(record?.storyScenes ?? {})
     .filter(([, scene]) => scene && typeof scene === "object")
-    .map(([id, scene]) => ({ id, ...scene }))
+    .map(([id, scene]) => ({ ...scene, id }))
     .sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0) || a.id.localeCompare(b.id));
 }
 
@@ -94,9 +94,11 @@ function countRow(record, scenes, kind, entry) {
 
   if (kind !== "complication" && whole(entry.scenesOverride))
     return { ...base, source: "override", count: entry.scenesOverride, full: entry.scenesOverride, half: 0 };
-  if (!listedIn.length && !statedIn.length)
+  // A row no story scene lists keeps its typed number in the plan, even once Count here has given it a state.
+  const isPlan = (record.state ?? "planned") === "planned";
+  if (!listedIn.length && (isPlan || !statedIn.length))
     return { ...base, source: "typed", count: typedCount, full: typedCount, half: 0 };
-  if ((record.state ?? "planned") === "planned")
+  if (isPlan)
     // A complication keeps a floor of 1 in the plan, as an objective and an NPC do in the engine.
     return {
       ...base,
@@ -136,6 +138,9 @@ export function dramaticOutcome(record) {
 }
 
 /** The scripted dramatic scenes the engine counts: the GC's override, else the plan's, else the stored number. */
+/** True when the GC set the number of scripted dramatic scenes by hand. */
+export const hasDramaticOverride = record => whole(record?.dramaticOverride);
+
 export function scriptedDramaticScenes(record) {
   if (!countsFromPlan(record)) return record?.dramaticScenes;
   if (whole(record.dramaticOverride)) return record.dramaticOverride;
@@ -176,7 +181,16 @@ export function missionCounts(record) {
     out.antagonists[key] =
       entry.full || entry.promoted
         ? countRow(record, scenes, "antagonist", entry)
-        : { key, source: "once", count: 1, full: 1, half: 0, planned: 1, typed: 1, listedIn: [] };
+        : {
+            key,
+            source: "once",
+            count: 1,
+            full: 1,
+            half: 0,
+            planned: 1,
+            typed: 1,
+            listedIn: scenes.filter(scene => listing(scene, "antagonist", key)).map(scene => scene.id)
+          };
   }
   for (const list of PLACED_LISTS)
     for (const entry of record[list] ?? []) {

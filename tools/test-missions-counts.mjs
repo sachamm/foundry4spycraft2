@@ -198,6 +198,15 @@ test("Count here pays for a row the story scene does not list", () => {
   assert.equal(row(xp(plan), "Alarm").xp, 35);
 });
 
+test("a row no story scene lists keeps its typed count in the plan after Count here", () => {
+  const typed = record({
+    objectives: [{ id: "obj", name: "Courier", grade: 2, critical: true, scenes: 3, complete: true }]
+  });
+  const plan = withScenes(typed, { s1: { played: played(1, { obj: "done" }) } });
+  assert.equal(row(xp(plan, { planned: true }), "Courier").xp, 150);
+  assert.equal(row(xp(plan), "Courier").xp, 50);
+});
+
 test("scripted dramatic story scenes: ran, bypassed, did not come up (p.435)", () => {
   const table = [
     [{ scripted: 1, ran: 1, bypassed: 0 }, 0],
@@ -263,6 +272,12 @@ test("story-scene XP adds up to the planned base XP", () => {
   const sum = result.scenes.reduce((total, entry) => total + entry.xp, 0);
   assert.equal(result.total, 100 + 300 + 20 + 35 + 50);
   assert.equal(Math.round(sum), result.total);
+  // An override below the listings is shared over them, so the story scenes still add up.
+  const fewer = { ...plan, objectives: [{ ...plan.objectives[0], scenesOverride: 1 }] };
+  const shared = storySceneXP(withScenes(fewer, { s1: { objectives: ["obj", "obj"] } }));
+  assert.equal(shared.total, result.total - 50);
+  assert.equal(Math.round(shared.scenes.reduce((total, entry) => total + entry.xp, 0)), shared.total);
+  assert.equal(shared.scenes[0].xp, 25 + 20 + 12.5);
   // Time limit (50) spread over 4 story scenes; the NPC type in its first story scene only.
   assert.deepEqual(
     result.scenes.map(entry => entry.xp),
@@ -368,6 +383,16 @@ test("readiness: a sound plan has no notes; each rule gives one", () => {
     ids(sound, { ...berlin, playedAsFlashback: true }, { ...world, clock: { year: 1968, month: 1 } }),
     []
   );
+  // A dated mission inside a season played as a flashback is not asked about, unless it predates the season.
+  const prequel = { ...berlin, playedAsFlashback: true };
+  const late = { ...world, clock: { year: 1968, month: 1 } };
+  assert.deepEqual(ids({ ...sound, date: { year: 1956, month: 5 } }, prequel, late), []);
+  assert.deepEqual(ids({ ...sound, date: { year: 1950, month: 5 } }, prequel, late), ["flashback"]);
+  // Full and promoted NPCs count as special types.
+  const fullOnes = sound.antagonists.map(npc =>
+    npc.type === "special" ? { id: npc.id, name: npc.name, full: true } : npc
+  );
+  assert.deepEqual(ids({ ...sound, antagonists: fullOnes }), []);
   const ahead = missionReadiness(sound, { name: "Berlin 1968", historicalYear: 1968 }, world);
   assert.equal(ahead.notes[0].text, "Start will set the clock forward to 1968, Berlin 1968's year.");
   assert.equal(ahead.notes[0].info, true);

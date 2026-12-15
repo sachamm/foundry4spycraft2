@@ -19,7 +19,7 @@
 import { loc } from "../../../i18n.mjs";
 import { GC_DATA } from "../../../rules/gc-tables.mjs";
 import { antagonistReward, missionBaseXP } from "../../../rules/gc/mission.mjs";
-import { rowKey as keyOf, storyScenesOf, withMissionCounts } from "./counts.mjs";
+import { hasDramaticOverride, missionCounts, rowKey as keyOf, storyScenesOf, withMissionCounts } from "./counts.mjs";
 
 const M = GC_DATA.core.mission;
 const SHOWN = 3;
@@ -28,6 +28,9 @@ const NO_OBJECTIVE_STYLES = new Set(["cutscene", "dream", "montage"]);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const isYear = value => Number.isSafeInteger(value);
+const isGrade = value => Number.isSafeInteger(value) && value >= 1 && value <= 5;
+const isSpecial = npc => npc.type === "special" || !!(npc.full || npc.promoted);
+const typeOf = npc => npc.typeKey || npc.uuid || npc.name || keyOf(npc);
 const styleId = scene =>
   String(scene.style ?? "")
     .toLowerCase()
@@ -69,20 +72,36 @@ export function storySceneXP(record, world = {}) {
     placed.set(keyOf(entry), Number.isFinite(entry.xp) ? entry.xp : lookup.security?.(entry.id)?.xp);
   for (const entry of record.otherComplications ?? []) placed.set(keyOf(entry), Math.trunc(entry.xp));
 
+  // What one listing pays: a row's planned count (an override included) shared over the story scenes listing it,
+  // so the story scenes add up to the planned base XP.
+  const counts = missionCounts({ ...record, state: "planned" });
+  const listings = (kind, key) =>
+    planned.filter(scene =>
+      kind === "objective"
+        ? (scene.objectives ?? []).includes(key)
+        : (scene.antagonists ?? []).some(listed => listed?.key === key && !listed.mayTurnUp)
+    ).length;
+  const share = (kind, key, unit) => {
+    const row = (kind === "objective" ? counts.objectives : counts.antagonists)[key],
+      listed = listings(kind, key);
+    return listed ? (unit * Math.max(1, Math.floor(row?.count ?? listed))) / listed : 0;
+  };
   const typesPaid = new Set();
   const own = planned.map(scene => {
     let xp = 0;
-    for (const key of scene.objectives ?? []) {
+    for (const key of new Set(scene.objectives ?? [])) {
       const grade = objectives.get(key)?.grade;
-      if (Number.isSafeInteger(grade) && grade >= 1 && grade <= 5) xp += grade * M.objectiveGradeXP;
+      if (isGrade(grade)) xp += share("objective", key, grade * M.objectiveGradeXP);
     }
-    for (const key of scene.complications ?? []) if (Number.isFinite(placed.get(key))) xp += placed.get(key);
+    for (const key of new Set(scene.complications ?? [])) if (Number.isFinite(placed.get(key))) xp += placed.get(key);
+    const seen = new Set();
     for (const listed of scene.antagonists ?? []) {
       const npc = antagonists.get(listed?.key);
-      if (!npc || listed.mayTurnUp) continue;
-      if (npc.full || npc.promoted) xp += M.fullSpecialXPPerScene;
+      if (!npc || listed.mayTurnUp || seen.has(listed.key)) continue;
+      seen.add(listed.key);
+      if (npc.full || npc.promoted) xp += share("antagonist", listed.key, M.fullSpecialXPPerScene);
       else if (Number.isFinite(npc.xp) && npc.xp >= 0) {
-        const type = npc.typeKey || npc.uuid || npc.name || listed.key;
+        const type = typeOf(npc);
         if (typesPaid.has(type)) continue;
         typesPaid.add(type);
         xp += antagonistReward(npc).total;
@@ -162,7 +181,7 @@ export function missionReadiness(record, season = null, world = {}) {
     });
 
   // A dramatic story scene (p.435), unless the GC set the count by hand.
-  if (record.dramaticOverride == null && !planned.some(scene => scene.kind === "dramatic"))
+  if (!hasDramaticOverride(record) && !planned.some(scene => scene.kind === "dramatic"))
     note("dramatic", loc`No story scene is dramatic (${M.dramaticScenes.noneXP} XP).`, {
       page: 435,
       fix: { at: "storyScenes", id: "dramatic" }
@@ -171,7 +190,7 @@ export function missionReadiness(record, season = null, world = {}) {
   // Secondary objectives at most a fifth of objective XP (p.430).
   const counted = plannedRecord(record, world).objectives ?? [];
   const objectiveXP = entry =>
-    Number.isSafeInteger(entry.grade) ? entry.grade * M.objectiveGradeXP * Math.max(1, entry.scenes ?? 1) : 0;
+    isGrade(entry.grade) ? entry.grade * M.objectiveGradeXP * Math.max(1, entry.scenes ?? 1) : 0;
   const allXP = counted.reduce((sum, entry) => sum + objectiveXP(entry), 0),
     secondaryXP = counted.filter(entry => entry.secondary).reduce((sum, entry) => sum + objectiveXP(entry), 0);
   if (allXP > 0 && secondaryXP / allXP > SECONDARY_SHARE)
@@ -184,7 +203,7 @@ export function missionReadiness(record, season = null, world = {}) {
   // No story scene over the per-scene maximum (p.440); hidden for a published mission.
   if (!record.published)
     for (const scene of storySceneXP(record, world).scenes)
-      if (scene.xp > M.sceneXPMaximum)
+      if (Math.round(scene.xp) > M.sceneXPMaximum)
         note(
           `sceneXP:${scene.id}`,
           loc`${scene.title} is about ${Math.round(scene.xp)} base XP: over ${M.sceneXPMaximum} (p.440 aims at about ${M.sceneXPTarget}).`,
@@ -193,10 +212,7 @@ export function missionReadiness(record, season = null, world = {}) {
 
   // About 1 special and 1 standard NPC type per story scene (p.440): a note only.
   if (planned.length && antagonists.length) {
-    const types = kind =>
-      new Set(
-        antagonists.filter(npc => (npc.type === "special") === kind).map(npc => npc.typeKey || npc.uuid || npc.name)
-      ).size;
+    const types = kind => new Set(antagonists.filter(npc => isSpecial(npc) === kind).map(typeOf)).size;
     const special = types(true),
       standard = types(false);
     if (Math.round(special / planned.length) !== 1 || Math.round(standard / planned.length) !== 1)
@@ -245,7 +261,8 @@ export function missionReadiness(record, season = null, world = {}) {
 
   // A date well behind the clock, or before its season's year, with no own year: a flashback? (p.407)
   if (!isYear(record.ownYear) && date) {
-    const behindClock = clock && monthsBehind(date, clock) >= 12,
+    // In a season played as a flashback the clock is meant to be ahead.
+    const behindClock = clock && !season?.playedAsFlashback && monthsBehind(date, clock) >= 12,
       beforeSeason = fixedYear !== null && date.year < fixedYear;
     if (behindClock || beforeSeason)
       note(
