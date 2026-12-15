@@ -58,7 +58,7 @@ const PATTERNS = [
   /(?<![\w$])(setMission|updateMission|setSceneState|setCampaign)\s*\(/g,
   /(?:un)?setFlag\(\s*[\w.$"'`]+\s*,\s*["'`]mission["'`]/g,
   /flags\.spycraft2\.(?:==|-=)?mission(?![\w])/g,
-  /\bspycraft2["'`]?\]?\s*:\s*\{\s*["'`]?(?:==|-=)?mission["'`]?\s*:/g,
+  /(?:\bspycraft2["'`]?|\[SYSTEM)\]?\s*:\s*\{\s*["'`]?(?:==|-=)?mission["'`]?\s*[:,}]/g,
   /\bMISSION_FLAG\b/g
 ];
 /** Direct mission writes in a source text; a function's own definition is not a call of it. */
@@ -91,6 +91,8 @@ test("the counter sees each kind of direct mission write and skips comments, imp
   assert.equal(missionWrites("flags: { [SYSTEM]: { [MISSION_FLAG]: record } }"), 1);
   assert.equal(missionWrites("await state.setMission(next);"), 1);
   assert.equal(missionWrites("journal.update({ flags: { spycraft2: { mission: record } } })"), 1);
+  assert.equal(missionWrites("journal.update({ flags: { [SYSTEM]: { mission: record } } })"), 1);
+  assert.equal(missionWrites("journal.update({ flags: { spycraft2: { mission } } })"), 1);
   assert.equal(missionWrites('await missionOp("addObjective", { title })'), 0);
 });
 

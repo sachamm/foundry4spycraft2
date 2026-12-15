@@ -1446,6 +1446,51 @@ test("a journal deleted after it took the record, before the setting is emptied,
   assert.equal(server.notices.filter(notice => notice.kind === "missingJournal").length, 1);
 });
 
+test("a journal changed after it took the record is written again before the setting is emptied", async () => {
+  const { server, ana } = table();
+  const record = { name: "Cold Lantern", state: "filed", objectives: [], caliber: 2 };
+  server.settings.mission.pending = {
+    op: "file",
+    journalId: "cold",
+    by: "ana",
+    at: server.time,
+    step: 0,
+    then: [{ journal: { id: "cold", record } }, { emptySetting: true }]
+  };
+  // A hook that cuts the record down, once.
+  const write = server.write;
+  let cut = true;
+  server.write = (kind, detail) => {
+    write(kind, detail);
+    if (kind === "journals" && cut) queueMicrotask(() => (server.journals.get("cold").record = { name: "Cold" }));
+    if (kind === "journals") cut = false;
+  };
+  await ana.ops.reconcileMissions();
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal(server.settings.mission.missionId, null);
+  assert.deepEqual(server.journals.get("cold").record, record);
+});
+
+test("a rename made in Foundry while a step was unfinished reaches the record at the next repair", async () => {
+  const { server, ana } = table({ users: ["ana", "ben"] });
+  server.settings.mission.pending = {
+    op: "end",
+    journalId: "cold",
+    by: "ben",
+    run: "bens",
+    at: server.time,
+    step: 0,
+    then: []
+  };
+  assert.equal((await ana.ops.reconcileMissions()).status, "busy");
+  // Ben's console finishes; the lead, which was waiting the lease out, completes the repair without another event.
+  server.journals.get("cold").name = "Cold Lantern II";
+  server.settings.mission.pending = null;
+  ana.ops.settingChanged();
+  await server.advance(0);
+  assert.equal(server.settings.mission.name, "Cold Lantern II");
+});
+
 test("a request that waited on an earlier operation another console then took over is sent again, not dropped", async () => {
   const { server, ana } = table({ users: ["ana", "ben"] });
   server.settings.mission.pending = {

@@ -468,10 +468,14 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
             id = world.randomID();
             await patchPending({ keptAs: id });
           }
+          // A journal found there from an earlier try is trusted only for the record it holds.
+          const record = checked(before.record);
           if (!world.journal(id))
-            await world.createJournal(
-              { id, name: before.record.name || loc`Mission`, record: checked(before.record) },
-              { guard: mine }
+            await world.createJournal({ id, name: record.name || loc`Mission`, record }, { guard: mine });
+          else await world.updateJournals([{ id, record }], { guard: mine });
+          if (!same(world.journal(id)?.record, record))
+            throw new RangeError(
+              loc`The mission in play could not be saved to its journal, so it was not replaced. Nothing is lost.`
             );
         }
         await locked(async () => {
@@ -501,18 +505,24 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           else if (entry?.field) await world.writeField({ ...entry.field, guard: () => owned(readSetting()) });
           else if (entry?.journal) {
             // A journal deleted meanwhile cannot be written and never will be: said aloud, and the rest goes on.
-            if (entry.journal.record) holders.push(entry.journal.id);
+            if (entry.journal.record) holders.push(entry.journal);
             if (world.journal(entry.journal.id)) await world.updateJournals([entry.journal], { guard: mine });
             else missing(entry.journal.id);
           } else if (entry?.create) {
-            holders.push(entry.create.id);
+            holders.push(entry.create);
+            // One left by an earlier try is brought to the record it was made for.
             if (!world.journal(entry.create.id)) await world.createJournal(entry.create, { guard: mine });
+            else await world.updateJournals([{ id: entry.create.id, record: entry.create.record }], { guard: mine });
           } else if (entry?.emptySetting) {
             // Looked at again here, not only when written: a journal deleted since would leave the setting as the
             // last copy of the record, so it stays there.
-            const gone = holders.filter(id => !world.journal(id));
-            gone.forEach(missing);
+            const gone = holders.filter(({ id }) => !world.journal(id));
+            gone.forEach(({ id }) => missing(id));
             if (gone.length) continue;
+            // Changed since it was written (a module's hook, a macro): the step fails, and its retry writes the
+            // record again before the setting lets go of it.
+            if (holders.some(({ id, record }) => !same(world.journal(id).record, record)))
+              throw new RangeError(loc`A mission journal no longer holds the record written to it. Try again.`);
             await locked(async () => {
               const setting = readSetting();
               const record = world.defaultRecord() ?? {};
@@ -731,6 +741,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       const finished = await finishPending();
       if (!finished.ok) return { ...report, ...finished };
       report.adopted = id;
+      setting = readSetting();
+    }
+    // Foundry's own Rename while a step was unfinished never became an operation: the journal's name is the newer.
+    const named = setting.missionId ? world.journal(setting.missionId)?.name : null;
+    if (named && named !== setting.record.name) {
+      await lockedWrite({ ...setting, record: checked({ ...setting.record, name: named }), rev: setting.rev + 1 });
       setting = readSetting();
     }
     if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorOrLater();
@@ -1114,7 +1130,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     // Finished elsewhere, or stopped there on a failed step to wait for the GC's choice: nothing is left for the
     // timer to look at, and a retry nobody asked for would change the failure the GC is choosing about.
     const waits = setting.pending && !(setting.pending.failed?.tries >= 2);
+    // The transition this console was waiting out has finished elsewhere: the rest of the repair (missing journal,
+    // strays, listeners) is done now, since no later event would start it.
+    const waited = leaseTimer !== null && !setting.pending;
     if (!waits) clearLeaseTimer();
+    if (waited) reconcileMissions().catch(error => world.notify("error", { error }));
     // Another console's unfinished step (a GC who chose Apply here, then froze): looked at again when its lease
     // would have run out, without waiting for the next operation or connection.
     if (waits && setting.pending.by !== world.userId && leaseTimer === null)
