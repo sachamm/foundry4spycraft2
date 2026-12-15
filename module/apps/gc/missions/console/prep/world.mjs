@@ -11,6 +11,7 @@ import { missionBaseXP, threatLevel } from "../../../../../rules/gc/mission.mjs"
 import { standingStatus } from "../../../../../rules/standing.mjs";
 import { getSceneState, teamLevels } from "../../../state.mjs";
 import { DELETED_MISSIONS_FLAG, missionInPlay, missionJournals, missionRecordOf } from "../../access.mjs";
+import { withMissionCounts } from "../../counts.mjs";
 import { clockDate } from "../../dates.mjs";
 import { missionReadiness, storySceneXP } from "../../readiness.mjs";
 import { missionState } from "../../record.mjs";
@@ -48,13 +49,15 @@ export function seasonOf(record) {
 /** The season's qualities as `missionBaseXP` takes them, ahead of the mission's own (p.435). */
 const seasonQualities = season => (season ? seasonQualityIds(season).map(id => ({ id, scripted: true })) : []);
 
-/** The XP rows of a mission as it reads now: planned for a Planned one, earned so far otherwise. */
+/**
+ * The XP rows of a mission as planned, whatever its state: the rows behind Prep's Base XP fact, which is the
+ * planned total (`storySceneXP`). What a played mission earned is Wrap-up's to show.
+ */
 export function missionXPRows(record, season = seasonOf(record)) {
-  return missionBaseXP(
-    { ...record, qualities: [...seasonQualities(season), ...(record.qualities ?? [])] },
-    missionCatalog,
-    { planned: missionState(record) === "planned" }
-  );
+  const qualities = [...seasonQualities(season), ...(record.qualities ?? [])];
+  return missionBaseXP(withMissionCounts({ ...record, qualities, state: "planned" }), missionCatalog, {
+    planned: true
+  });
 }
 
 /**
@@ -71,7 +74,9 @@ export function prepWorld(missionId) {
     playing = safe(() => missionInPlay(), null),
     inSetting = !!record.missionId || playing?.id === missionId,
     intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
-    briefing = intel?.notesPageId ? journal.pages?.get(intel.notesPageId) : null,
+    briefing = intel?.notesPageId ? (journal.pages?.get(intel.notesPageId) ?? null) : null,
+    // An Intel Phase whose Briefing page was never made, or is gone, has no briefing either.
+    briefingEmpty = !!intel && pageEmpty(briefing),
     agents = [...(globalThis.game?.actors ?? [])].filter(actor => actor.type === "agent");
   const lookup = missionCatalog;
   const readiness = missionReadiness(record, season, {
@@ -85,7 +90,7 @@ export function prepWorld(missionId) {
       const standing = safe(() => standingStatus(actor.system), {});
       return { id: actor.id, name: actor.name, burned: !!standing.burned, targeted: !!standing.liquidation };
     }),
-    ...(briefing ? { briefingEmpty: pageEmpty(briefing) } : {}),
+    briefingEmpty,
     lookup,
     qualities
   });
@@ -116,7 +121,7 @@ export function prepWorld(missionId) {
       canUndoFile: !!consoleAction("undoFile") && consoleFact("canUndoFile", true) !== false,
       nowId:
         playing?.id === missionId && state === "active" ? (safe(() => getSceneState(), {}).storySceneId ?? null) : null,
-      briefingEmpty: briefing ? pageEmpty(briefing) : false,
+      briefingEmpty,
       threatLevel:
         (state !== "planned" && Number.isSafeInteger(record.threatLevel) ? record.threatLevel : null) ??
         safe(() => threatLevel(record, teamLevels(record)).value, null),

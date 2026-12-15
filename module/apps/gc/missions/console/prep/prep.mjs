@@ -90,7 +90,8 @@ async function prepare(shell) {
     found = missionId ? prepWorld(missionId) : null;
   if (!found) return { none: true, t, newMissionAction: "newMission" };
   if (kept.removed && kept.removed.missionId !== missionId) kept.removed = null;
-  const guide = consoleFact("guide", null);
+  // The guide holds Readiness for the mission this console shows (the sidebar and the window each have their own).
+  const guide = consoleFact("guide", null, { missionId });
   const model = prepModel({ ...found, shell, guide, open: kept.open });
   for (const row of model.scenes.rows) row.menuOpen = kept.menu === row.id;
   return {
@@ -152,12 +153,14 @@ const VIEW = {
     },
     /** A removal a tick cannot put back leaves a line with Undo (6.4). */
     async sceneRemove(event, target, app) {
-      const kept = memory(app);
+      const kept = memory(app),
+        // Read before the wait: the picker can show another mission while the operation runs.
+        missionId = app.missionId;
       kept.menu = null;
-      const removed = await runPlanOp("removeStoryScene", { journalId: app.missionId, id: target.dataset.key });
+      const removed = await runPlanOp("removeStoryScene", { journalId: missionId, id: target.dataset.key });
       // A change the lead GC found already made answers with no result: then there is nothing to undo from here.
       if (!removed?.scene) return;
-      kept.removed = { missionId: app.missionId, ...removed, title: sceneTitle(removed.scene) };
+      kept.removed = { missionId, ...removed, title: sceneTitle(removed.scene) };
       app.announce(loc`Removed ${sceneTitle(removed.scene)}.`);
     },
     async undoSceneRemove(event, target, app) {
@@ -293,10 +296,11 @@ function onRender(element, context, app) {
     dragged = null;
     if (!key || !row || row.dataset.key === key) return;
     event.preventDefault();
-    const order = plannedIds(prepWorld(app.missionId)?.record),
+    const record = prepWorld(app.missionId)?.record,
+      order = plannedIds(record),
       over = order.indexOf(row.dataset.key);
     // Dropped on the Intel Phase: first place. On an extra story scene: last.
-    const to = over >= 0 ? over : row.dataset.kind === "intel" ? 0 : order.length - 1;
+    const to = over >= 0 ? over : record?.storyScenes?.[row.dataset.key]?.kind === "intel" ? 0 : order.length - 1;
     app.runAction(() => VIEW.actions.reorderStoryScene(event, row, app, { key, planned: to }), event, row);
   });
 }

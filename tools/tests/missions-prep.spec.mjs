@@ -397,6 +397,14 @@ test("dragging a story scene onto another changes the planned order", async ({ p
   expect(await ops(page)).toEqual(["moveStoryScene"]);
 });
 
+test("a story scene dropped on the Intel Phase becomes the first numbered one", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await rows(page).nth(4).dragTo(rows(page).nth(0));
+  await expect(rows(page).nth(0)).toContainText("IntelControl's office");
+  await expect(rows(page).nth(1)).toContainText("1Border crossing");
+  expect(await ops(page)).toEqual(["moveStoryScene"]);
+});
+
 test("Alt+Up and Alt+Down move a story scene among the numbered ones; the Intel Phase stays first", async ({
   page
 }) => {
