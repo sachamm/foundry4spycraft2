@@ -229,6 +229,33 @@ test("a mission XP settlement leaves an Undo note that takes the XP and the sett
   await actor.settleMissionXP({ ...options, baseXP: 200 });
   assert.equal(actor.system.xp, 610);
 });
+test("a mission settled late books under its own period, and the mission running now still settles (GC Console 11.1)", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  // Two awards were recorded during the earlier mission, one in the mission running now.
+  actor.system.actionDieAwards.old = { mission: "old", count: 2, events: [] };
+  await actor.awardActionDice({ count: 1, reason: "This mission" });
+  const late = { settlement: { periodKey: "old", baseXP: 300, threatLevel: 3 } };
+  await actor.settleMissionXP({ ...late, baseXP: 300, threatLevel: 3, missionCompleteConfirmed: true });
+  assert.equal(actor.system.missionXPRewards.old.mission, "old");
+  assert.equal(actor.system.missionXPRewards.old.awardedDice, 2);
+  assert.equal(Object.hasOwn(actor.system.missionXPRewards, "m"), false);
+  const afterLate = actor.system.xp;
+  // The running mission is not judged settled by the late one, and takes awards and its own settlement.
+  await actor.awardActionDice({ count: 1, reason: "Still this mission" });
+  await actor.settleMissionXP({ baseXP: 100, threatLevel: 3, missionCompleteConfirmed: true });
+  assert.equal(actor.system.missionXPRewards.m.awardedDice, 2);
+  assert.ok(actor.system.xp > afterLate);
+  // Each is settled once.
+  await assert.rejects(
+    actor.settleMissionXP({ ...late, baseXP: 300, threatLevel: 3, missionCompleteConfirmed: true }),
+    /already settled/
+  );
+  await assert.rejects(
+    actor.settleMissionXP({ baseXP: 100, threatLevel: 3, missionCompleteConfirmed: true }),
+    /already settled/
+  );
+});
 test("settlement applies the p.440 total once, records its components and excludes later awards until a new mission", async () => {
   reset();
   const actor = new SpycraftActor();

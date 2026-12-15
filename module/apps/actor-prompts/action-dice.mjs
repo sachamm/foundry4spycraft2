@@ -117,7 +117,7 @@ registerActorPrompts({
         ]
       })
     }),
-  "action-dice.settleMissionXP": (actor, { xpPolicy }) =>
+  "action-dice.settleMissionXP": (actor, { xpPolicy, figures = missionSettlementDefaults(), awards = null }) =>
     systemDialog.input({
       window: { title: loc`Settle mission XP — p.440` },
       ok: { label: loc`Settle mission XP` },
@@ -125,13 +125,13 @@ registerActorPrompts({
       content: optionsMarkup({
         fields: [
           {
-            note: loc`(Base mission XP + 25 per awarded die, max 25 × Career Level) × the lower of Career Level and Threat Level. Awards so far: ${actor.system.actionDieAwardSummary?.count ?? 0}.`
+            note: loc`(Base mission XP + 25 per awarded die, max 25 × Career Level) × the lower of Career Level and Threat Level. Awards so far: ${awards ?? actor.system.actionDieAwardSummary?.count ?? 0}.`
           },
           raw(
-            `<label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${missionSettlementDefaults().baseXP}" required /></label>`
+            `<label>${loc`Base mission XP before action-die awards`} <input type="number" name="baseXP" min="0" value="${figures.baseXP}" required /></label>`
           ),
           raw(
-            `<label>${loc`Team Threat Level`} <input type="number" name="threatLevel" min="1" value="${missionSettlementDefaults().threatLevel ?? Math.max(1, actor.system.level)}" required /></label>`
+            `<label>${loc`Team Threat Level`} <input type="number" name="threatLevel" min="1" value="${figures.threatLevel ?? Math.max(1, actor.system.level)}" required /></label>`
           ),
           { number: "additionalXP", label: loc`Other post-multiplier XP (exclude Crossroads)`, min: 0, value: 0 },
           raw(
