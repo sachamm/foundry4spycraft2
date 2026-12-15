@@ -127,7 +127,10 @@ function gridKey(event, app, current) {
           (e, target) => {
             // Set here, so a press dropped while another action runs does not move that action's focus.
             current[gridId(grid)] = row.dataset.key;
-            app.focusAfter(`[role="row"][data-key="${CSS.escape(row.dataset.key)}"] :is(${CONTROLS})`);
+            const within = grid.dataset.grid ? `[data-grid="${CSS.escape(grid.dataset.grid)}"] ` : "";
+            app.focusAfter(
+              `${within}[role="row"][data-key="${CSS.escape(row.dataset.key)}"] :is(${CONTROLS}):not(:disabled)`
+            );
             return handler.call(app, e, target, app, { key: row.dataset.key, delta, to });
           },
           event,
@@ -145,6 +148,12 @@ function gridKey(event, app, current) {
     return true;
   }
   if (event.altKey) return false;
+  // A field keeps the keys it edits with: the caret's in a text field, the option's in a select or a number.
+  const field = event.target.closest("input, select, textarea"),
+    text = field?.matches("textarea, input:not([type]), input:is([type=text], [type=search], [type=number])"),
+    steps = field?.matches("select, textarea, input[type=number]");
+  if (text && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return false;
+  if (steps && ["ArrowUp", "ArrowDown"].includes(event.key)) return false;
   if (event.key === "ArrowDown") return go(Math.min(at + 1, rows.length - 1), cell);
   if (event.key === "ArrowUp") return go(Math.max(at - 1, 0), cell);
   if (event.key === "Home") return go(0);

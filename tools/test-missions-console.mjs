@@ -486,3 +486,15 @@ test("Prep shows the mission opened, else the one in play, else the first Planne
   assert.equal(prepMissionOf([{ id: "a", state: "filed" }]), null);
   assert.equal(prepMissionOf([]), null);
 });
+
+test("a registration that fails leaves the owner's earlier actions in place", () => {
+  resetConsoleRegistry();
+  registerConsoleActions("one", { alpha: () => "a" });
+  registerConsoleActions("two", { beta: () => "b" });
+  assert.throws(() => registerConsoleActions("one", { gamma: () => "c", beta: () => "x" }), RangeError);
+  assert.equal(consoleAction("alpha")(), "a");
+  assert.equal(consoleAction("gamma"), null);
+  registerConsoleActions("one", { alpha: () => "a2" });
+  assert.equal(consoleAction("alpha")(), "a2");
+  resetConsoleRegistry();
+});

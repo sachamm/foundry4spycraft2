@@ -133,6 +133,12 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     }
   }
 
+  /** A view's name: its own `title` when it registered one, else the plan's. */
+  #viewTitle(id, titles) {
+    const own = consoleView(id)?.title;
+    return this.#guard({ id }, () => (typeof own === "function" ? own() : own), null) || titles[id];
+  }
+
   /** A hook of a registered block (`when`, `onRender`) that throws is logged and does not take the frame down. */
   #guard(definition, run, fallback = undefined) {
     try {
@@ -149,10 +155,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     shell.app = this;
     this.#shell = shell;
     const titles = viewTitles(),
-      title = id => {
-        const own = consoleView(id)?.title;
-        return (typeof own === "function" ? own() : own) || titles[id];
-      };
+      title = id => this.#viewTitle(id, titles);
     const view = consoleView(shell.view),
       drawn = view ? await this.#draw(view, shell) : null,
       panels = [];
@@ -288,15 +291,24 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (this.#busy) return false;
     let result = false;
     this.#busy = true;
-    // A keyboard press that opens a dialog leaves the focus on the page; the pressed control gets it back.
-    if (event?.detail === 0) this.#pressed = focusSelector(target);
+    // A keyboard press that opens a dialog leaves the focus on the page; the pressed control gets it back. Kept
+    // here until the action's own redraw: a redraw in between (a save, the world moving on) would use it up.
+    const selector = focusSelector(target),
+      pressed = event?.detail === 0 ? selector : null;
     target?.setAttribute?.("aria-busy", "true");
     try {
       await flushWrites();
+      // A waiting save redraws the console: the action is handed the control as it is drawn now.
+      if (target && !target.isConnected && selector) {
+        const drawn = this.#guard({ id: "action" }, () => this.element?.querySelector(selector), null);
+        if (drawn) target = drawn;
+        target.setAttribute?.("aria-busy", "true");
+      }
       result = (await handler.call(this, event, target, this)) ?? true;
     } catch (error) {
       refuse(error.message);
     }
+    this.#pressed = pressed;
     // Busy until the redraw is done: a second press must not act on the rows of the old drawing.
     try {
       await this.render();
@@ -381,7 +393,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   /** Entries Find lists besides what is on screen: the missions, and what the other views answer to. */
   #findEntries() {
     const shell = this.#shell ?? {},
-      titles = viewTitles(),
+      named = viewTitles(),
+      titles = Object.fromEntries(SHELL_VIEWS.map(id => [id, this.#viewTitle(id, named)])),
       entries = missionFindEntries(shell.missions ?? []);
     for (const id of SHELL_VIEWS) {
       if (id === shell.view) continue;
@@ -505,7 +518,13 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     // A keyboard press that opened a dialog left the focus on the page: the pressed control gets it back.
     else if (pressed && idle) target = find(pressed) ?? landing();
     // A control inside a folded section cannot take the focus: its section opens first.
-    for (let fold = target?.closest?.("details:not([open])"); fold; fold = fold.closest("details:not([open])"))
+    // Its own fold's summary can, closed as it is: the folds are looked for from outside that one.
+    const inside = target?.matches?.("summary") ? target.parentElement?.parentElement : target;
+    for (
+      let fold = inside?.closest?.("details:not([open])");
+      fold;
+      fold = fold.parentElement?.closest("details:not([open])")
+    )
       fold.open = true;
     target?.focus?.({ preventScroll: target === panel });
   }

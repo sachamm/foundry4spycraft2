@@ -16,7 +16,8 @@
  * focus first (never the confirm button), and name the keys with `confirmKeyLabel()`.
  *
  * After a redraw of a dialog's content, `refocusConsoleDialog(element, { step, action })` puts the focus back: the
- * same `data-step`, else the filled button, else the same action, else the dialog's heading.
+ * same `data-step`, else the filled button, else the same action, else the dialog's heading. On a deliberate
+ * dialog the confirm button is never chosen: `[data-sc2-first]` stands in for it.
  */
 import { systemDialog } from "../../../dialog-theme.mjs";
 
@@ -99,10 +100,14 @@ export function refocusConsoleDialog(element, { step = null, action = null } = {
       return null;
     }
   };
+  // On a deliberate dialog the confirm button is never given the focus: Enter on it would confirm.
+  const filled = element.dataset.sc2Deliberate
+    ? "[data-sc2-first]"
+    : ".gc-primary:not([disabled]), .form-footer button.default:not([disabled])";
   const target =
     find(step && `[data-step="${CSS.escape(step)}"]`) ??
-    find(".gc-primary:not([disabled]), .form-footer button.default:not([disabled])") ??
-    find(action && `[data-action="${CSS.escape(action)}"]`) ??
+    find(filled) ??
+    find(action && !element.dataset.sc2Deliberate && `[data-action="${CSS.escape(action)}"]`) ??
     find("h1, h2, h3, .window-title");
   if (target && target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
   target?.focus?.({ preventScroll: false });

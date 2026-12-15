@@ -47,13 +47,15 @@ function checked(kind, id, definition) {
 
 /** Each action name belongs to one owner; registering an owner again replaces its own actions. */
 function claimActions(owner, definition) {
-  for (const [name, known] of actions) if (known.owner === owner) actions.delete(name);
+  // Checked whole before anything changes, so a registration that fails leaves the owner's actions as they were.
   for (const [name, handler] of Object.entries(definition.actions)) {
     if (typeof handler !== "function") throw new TypeError(`Console action "${name}" must be a function.`);
-    if (actions.has(name))
-      throw new RangeError(`Console action "${name}" is already registered by ${actions.get(name).owner}.`);
-    actions.set(name, { owner, handler });
+    const known = actions.get(name);
+    if (known && known.owner !== owner)
+      throw new RangeError(`Console action "${name}" is already registered by ${known.owner}.`);
   }
+  for (const [name, known] of actions) if (known.owner === owner) actions.delete(name);
+  for (const [name, handler] of Object.entries(definition.actions)) actions.set(name, { owner, handler });
 }
 
 export function registerConsoleView(id, definition) {
