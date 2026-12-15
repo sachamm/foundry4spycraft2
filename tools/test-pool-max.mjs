@@ -448,3 +448,44 @@ test("a plan that a write leaves unchanged is written once, however often the ac
     game.spycraft2 = locks;
   }
 });
+
+test("starter setup preserves stamped poolMax through _preCreate (including zero NPC maxima) while ordinary imports reset", async () => {
+  const agent = new SpycraftActor();
+  agent.system.vitality = { value: 6, max: 6 };
+  agent.system.wounds = { value: 10, max: 10 };
+  agent.system.actionDice = { value: 2, max: 2 };
+  const agentData = {
+    type: "agent",
+    system: structuredClone(agent.system),
+    flags: { spycraft2: { poolMax: { vitality: 6, wounds: 10, actionDice: 2 } } }
+  };
+  await agent._preCreate(agentData, { spycraft2KeepPoolMax: true }, {});
+  assert.deepEqual(agent.flags.spycraft2.poolMax, { vitality: 6, wounds: 10, actionDice: 2 });
+  assert.equal(await followPoolMax(agent), null, "settled starter agent triggers zero poolMax writes");
+
+  // Standard NPC starter with zero maxima also preserves its stamped poolMax.
+  const npc = new SpycraftActor();
+  npc.type = "npc";
+  npc.system = { vitality: { value: 0, max: 0 }, wounds: { value: 0, max: 0 }, abilities: {} };
+  const npcData = {
+    type: "npc",
+    system: structuredClone(npc.system),
+    flags: { spycraft2: { poolMax: { vitality: 0, wounds: 0 } } }
+  };
+  await npc._preCreate(npcData, { spycraft2KeepPoolMax: true }, {});
+  assert.deepEqual(npc.flags.spycraft2.poolMax, { vitality: 0, wounds: 0 });
+  assert.equal(await followPoolMax(npc), null, "standard starter NPC triggers zero poolMax writes");
+
+  // Ordinary non-duplicate import without spycraft2KeepPoolMax keeps the existing fresh-import behavior.
+  const imported = new SpycraftActor();
+  imported.system.vitality = { value: 0, max: 6 };
+  imported.system.wounds = { value: 0, max: 10 };
+  imported.system.actionDice = { value: 0, max: 2 };
+  const importData = {
+    type: "agent",
+    system: structuredClone(imported.system),
+    flags: { spycraft2: { poolMax: { vitality: 6, wounds: 10, actionDice: 2 } } }
+  };
+  await imported._preCreate(importData, {}, {});
+  assert.deepEqual(imported.flags.spycraft2.poolMax, { vitality: 0, wounds: 0, actionDice: 0 });
+});

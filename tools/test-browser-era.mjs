@@ -30,6 +30,8 @@ globalThis.game = {
 const { SPYCRAFT } = await import("../module/config.mjs");
 globalThis.CONFIG = { SPYCRAFT };
 const { SpycraftBrowser } = await import("../module/apps/browser.mjs");
+// The browser reads the campaign year; the game clock registers itself as its source, as it does when the system loads.
+await import("../module/apps/game-clock.mjs");
 const { setCampaignRulesSource } = await import("../module/rules/campaign-rules.mjs");
 
 async function rows(effects, filters = {}) {

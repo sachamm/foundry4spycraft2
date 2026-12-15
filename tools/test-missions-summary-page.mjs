@@ -547,8 +547,11 @@ test("Filed: a listed row with nothing recorded reads in its start state", () =>
   assert.ok(scenes[1].includes("Embassy guard, not faced"), scenes[1]);
   assert.ok(scenes[2].includes("critical, done)"), scenes[2]);
   assert.ok(scenes[2].includes("Alarm grid (security, counted)"), scenes[2]);
-  // A story scene never played states nothing.
-  assert.ok(!scenes[0].includes("open"), scenes[0]);
+  // A story scene never played states nothing, and a gone actor leaves the row its own name.
+  const early = played({ ...paperMoon(), state: "filed", names: { "Actor|kray": "Scientist" } }, ["k1"]);
+  const unplayed = lineText(missionSummaryView(early, facts({ resolve: () => null })).plan.scenes[2].line);
+  assert.ok(unplayed.includes("Dr. Anselm Kray (deleted), full special;"), unplayed);
+  assert.ok(!/not faced|counted|open/.test(unplayed), unplayed);
 });
 
 test("a record that lost its Caliber, grade or fixed Threat Level says so", () => {

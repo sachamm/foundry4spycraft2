@@ -84,7 +84,7 @@ export function missionInPlay() {
   const setting = storedSetting();
   const state = missionState(setting);
   if (state !== "active" && state !== "ended") return null;
-  const id = setting.missionId || null;
+  const id = typeof setting.missionId === "string" && setting.missionId ? setting.missionId : null;
   const journal = (id && globalThis.game?.journal?.get?.(id)) || null;
   const record = completeMissionRecord(setting);
   return { id, journal, record: journal?.name ? { ...record, name: journal.name } : record };

@@ -542,7 +542,17 @@ export async function installSheetShim({
         HandlebarsApplicationMixin,
         DialogV2: globalThis.foundry.applications.api.DialogV2
       },
-      sheets: { ActorSheetV2: StubActorSheetV2, ItemSheetV2: StubItemSheetV2 },
+      sheets: {
+        ActorSheetV2: StubActorSheetV2,
+        ItemSheetV2: StubItemSheetV2,
+        journal: {
+          JournalEntryPageHandlebarsSheet: class extends StubApplicationV2 {
+            static EDIT_PARTS = { header: {}, content: {}, footer: {} };
+            static VIEW_PARTS = { content: {} };
+          }
+        }
+      },
+      apps: { DocumentSheetConfig: { registerSheet() {} } },
       sidebar: { AbstractSidebarTab: StubAbstractSidebarTab },
       ux: {
         TextEditor: {
@@ -637,6 +647,7 @@ export async function installSheetShim({
     ChatMessage: { batchSize: 100 },
     Actor: { documentClass: StubActor, dataModels: {} },
     Item: { documentClass: StubDocument, dataModels: {} },
+    JournalEntryPage: { documentClass: StubDocument, dataModels: {}, typeIcons: {} },
     ...Object.fromEntries(
       ["ActiveEffect", "Combat", "Combatant", "Folder", "JournalEntry", "RollTable"].map(k => [
         k,

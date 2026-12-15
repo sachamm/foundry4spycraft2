@@ -3,7 +3,8 @@
  *
  * Triggers, all for world mission journals only: a page created or deleted, a page's ownership changed, the
  * journal created, the journal's ownership, pages or folder changed (imports included; the folder because a journal
- * in Deleted missions is shown to nobody), and a journal folder moved or flagged, for every mission journal in it. A page added by hand starts GC only. Writes marked
+ * in Deleted missions is shown to nobody), and a journal folder moved or flagged, for every mission journal in it.
+ * A page made without a level of its own starts GC only. Writes marked
  * options.spycraft2.ensure are the system's own and are skipped.
  *
  * The lead GC writes. The GC who made the change is told what was set back, on their own client, whether or not
@@ -54,7 +55,8 @@ export function ownershipHooks({
 
   return {
     preCreateJournalEntryPage(page, data, options) {
-      if (!applies(page?.parent, options) || page.type === "mission") return;
+      // The Mission summary is included: made without a level, it must not inherit even for a moment.
+      if (!applies(page?.parent, options)) return;
       const own = data?.ownership?.default;
       if (own === undefined || own === INHERIT) page.updateSource({ ownership: { default: NONE } });
     },
