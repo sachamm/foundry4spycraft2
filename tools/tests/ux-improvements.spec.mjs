@@ -27,7 +27,7 @@ const browserSource = data(
     )
     .replace('import { describe } from "../rules/prerequisites.mjs";', 'const describe = () => "";')
     .replace('import { VEHICLE_RULES } from "../rules/tables.mjs";', "const VEHICLE_RULES = {};")
-    .replace('import { clockYear } from "./game-clock.mjs";', "const clockYear = () => null;")
+    .replace('import { campaignYear } from "../rules/period-money.mjs";', "const campaignYear = () => null;")
     .replace('import { enhanceTooltips } from "./ui-tooltips.mjs";', "const enhanceTooltips = () => null;")
     .replace(
       'import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";',
