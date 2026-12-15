@@ -3,6 +3,7 @@
  * between the registry and the sheet, the embed card and the hooks.
  */
 import { isWorldMissionJournal, missionRecordOf } from "../access.mjs";
+import { clockDate } from "../dates.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { embedContext } from "./embed.mjs";
 import { MISSION_PAGE_TYPE } from "./constants.mjs";
@@ -118,6 +119,10 @@ export function registerSummaryRedraw() {
     registry: { request: matches => summaryRedraws().request(matches) },
     enabled: missionsNextEnabled,
     isMission: isWorldMissionJournal,
+    clockMonth: () => {
+      const date = clockDate();
+      return date ? `${date.year}-${date.month ?? ""}` : null;
+    },
     // A journal just deleted is no longer in the world; its own flag still says what it was.
     wasMission: entry => !entry?.pack && entry?.inCompendium !== true && missionRecordOf(entry) !== null
   });

@@ -186,7 +186,7 @@ test("what redraws every summary: a mission journal's flag, name or folder, one 
   assert.deepEqual(requests, Array(11).fill(3));
 });
 
-test("what redraws nothing: other journals, other settings, the clock, fights, chat", () => {
+test("what redraws nothing: other journals, other settings, core time, fights, chat", () => {
   const { handlers, requests } = hooked();
   handlers.updateJournalEntry({ mission: false }, { name: "Handouts" });
   handlers.updateJournalEntry(mission, { ownership: { default: 2 } });
@@ -215,7 +215,8 @@ test("what redraws nothing: other journals, other settings, the clock, fights, c
     "updateItem",
     "updateJournalEntry",
     "updateJournalEntryPage",
-    "updateSetting"
+    "updateSetting",
+    "updateWorldTime"
   ]);
 });
 
@@ -226,7 +227,8 @@ test("an agent's name, level or reward redraws the full views of that team only,
   handlers.deleteActor({ id: "gannet" });
   handlers.updateItem({ type: "class", parent: { documentName: "Actor", id: "kestrel" } });
   handlers.updateActor({ id: "stranger" }, { name: "Nobody" });
-  assert.deepEqual(requests, [1, 1, 1, 1, 0]);
+  // A deleted actor may also be an antagonist row's: every full view, and still no card.
+  assert.deepEqual(requests, [1, 1, 2, 1, 0]);
 });
 
 test("every trigger returns at once while the missions code is switched off", () => {
@@ -238,6 +240,10 @@ test("every trigger returns at once while the missions code is switched off", ()
   handlers.updateActor({ id: "kestrel" }, { name: "x" });
   handlers.deleteActor({ id: "kestrel" });
   handlers.deleteItem({ type: "class", parent: { documentName: "Actor", id: "kestrel" } });
+  handlers.createActor({ id: "kestrel" });
+  handlers.createScene({ id: "s1" });
+  handlers.updateWorldTime();
+  handlers.updateJournalEntryPage({ parent: mission }, {});
   assert.deepEqual(requests, []);
 });
 
@@ -425,13 +431,13 @@ test("closed views leave the list when another view joins", () => {
   assert.equal(registry.size, 2);
 });
 
-test("a team agent restored under its id redraws its mission's page", () => {
+test("an actor restored under its id redraws the full pages: a team agent's name or an antagonist is back", () => {
   const asked = [];
   const open = { kind: "view", team: ["kestrel"] };
   const handlers = redrawHooks({ registry: { request: matches => asked.push(matches(open)) }, enabled: () => true });
   handlers.createActor({ id: "kestrel" });
   handlers.createActor({ id: "stranger" });
-  assert.deepEqual(asked, [true, false]);
+  assert.deepEqual(asked, [true, true]);
   const off = redrawHooks({ registry: { request: () => asked.push("off") }, enabled: () => false });
   off.createActor({ id: "kestrel" });
   assert.equal(asked.length, 2);
@@ -498,4 +504,50 @@ test("a page made, changed or deleted redraws the views of its own mission journ
 test("the standing Readiness reads counts among an agent's changes", () => {
   for (const key of ["reputation", "netWorth", "affiliationType"])
     assert.equal(actorChangeCounts({ system: { [key]: 1 } }), true, key);
+});
+
+test("the clock redraws full views when its month changes, or its date is set, and not for each round", () => {
+  const asked = [];
+  const views = [{ kind: "view" }, { kind: "embed" }];
+  let month = "1962-3";
+  const handlers = redrawHooks({
+    registry: { request: matches => asked.push(matches ? views.map(view => matches(view)) : "all") },
+    enabled: () => true,
+    isMission: () => false,
+    clockMonth: () => month
+  });
+  handlers.updateWorldTime();
+  assert.deepEqual(asked, [[true, false]], "the first reading");
+  // Rounds of a fight, a day's travel inside the month.
+  handlers.updateWorldTime();
+  handlers.updateWorldTime();
+  assert.equal(asked.length, 1);
+  month = "1962-4";
+  handlers.updateWorldTime();
+  assert.deepEqual(asked[1], [true, false]);
+  // The date set outright, or taken off.
+  handlers.updateSetting({ key: "spycraft2.clock" });
+  assert.equal(asked[2], "all");
+  month = null;
+  handlers.updateWorldTime();
+  assert.equal(asked.length, 4);
+});
+
+test("an actor of any kind made or deleted redraws full views: it may be an antagonist row's", () => {
+  const asked = [];
+  const views = [
+    { kind: "view", team: ["kestrel"] },
+    { kind: "embed", team: [] }
+  ];
+  const handlers = redrawHooks({
+    registry: { request: matches => asked.push(views.map(view => matches(view))) },
+    enabled: () => true,
+    isMission: () => false
+  });
+  handlers.deleteActor({ id: "villain", type: "npc" });
+  handlers.createActor({ id: "villain", type: "npc" });
+  assert.deepEqual(asked, [
+    [true, false],
+    [true, false]
+  ]);
 });

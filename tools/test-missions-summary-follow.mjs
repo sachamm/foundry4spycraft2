@@ -6,11 +6,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { followEmbed, followView, summaryRedraws } from "../module/apps/gc/missions/summary-page/follow.mjs";
 
-const card = (connected = true) => ({
-  isConnected: connected,
-  matches: selector => selector === "[data-mission-summary]",
-  ownerDocument: { addEventListener() {}, getSelection: () => null }
-});
+const made = [];
+const card = () => {
+  const element = {
+    isConnected: true,
+    matches: selector => selector === "[data-mission-summary]",
+    ownerDocument: { addEventListener() {}, getSelection: () => null }
+  };
+  made.push(element);
+  return element;
+};
 const page = () => {
   const journal = { id: "j1", name: "Paper Moon", pages: new Map(), flags: {} };
   const summary = { id: "p1", type: "mission", parent: journal };
@@ -18,7 +23,10 @@ const page = () => {
   return summary;
 };
 
-/** A world with the switch on, a renderer that never settles, and the list emptied before and after. */
+/**
+ * A world with the switch on and a renderer that never settles. Afterwards the cards the test made are taken out
+ * of the document and the list is checked to be empty.
+ */
 async function withWorld(run, { on = true } = {}) {
   const prior = { game: globalThis.game, foundry: globalThis.foundry };
   globalThis.game = {
@@ -29,6 +37,13 @@ async function withWorld(run, { on = true } = {}) {
   globalThis.foundry = { applications: { handlebars: { renderTemplate: () => new Promise(() => {}) } } };
   try {
     await run(summaryRedraws());
+    for (const element of made.splice(0)) element.isConnected = false;
+    // Adding one more card drops those; its own signal then takes it off too.
+    const sweep = new AbortController();
+    followEmbed(page(), card(), { signal: sweep.signal });
+    sweep.abort();
+    made.length = 0;
+    assert.equal(summaryRedraws().size, 0);
   } finally {
     globalThis.game = prior.game;
     globalThis.foundry = prior.foundry;

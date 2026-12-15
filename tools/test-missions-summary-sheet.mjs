@@ -165,6 +165,30 @@ test("a Planned mission's Readiness count and season are read as Prep reads them
     assert.equal(world.readinessNotes, expected.length);
     briefing.text.content = "<p>Meet at dawn.</p>";
     assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, expected.length - 1);
+    // A linked map that is gone, an antagonist whose actor no longer resolves, a burned agent on the team.
+    const base = summaryFacts({ parent: journal }).world.readinessNotes;
+    mission.storyScenes.k1 = { id: "k1", kind: "scene", order: 1, maps: ["m1"], objectives: ["o1"] };
+    const withMap = summaryFacts({ parent: journal }).world.readinessNotes;
+    globalThis.game.scenes = [{ id: "m1" }];
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, withMap - 1, "the map exists again");
+    mission.antagonists = [{ id: "n1", name: "The Courier", uuid: "Actor.villain", xp: 10 }];
+    const prior = globalThis.fromUuidSync;
+    try {
+      globalThis.fromUuidSync = () => null;
+      const gone = summaryFacts({ parent: journal }).world.readinessNotes;
+      globalThis.fromUuidSync = uuid => (uuid === "Actor.villain" ? { id: "villain", name: "The Courier" } : null);
+      assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, gone - 1, "the actor resolves again");
+    } finally {
+      globalThis.fromUuidSync = prior;
+    }
+    delete mission.antagonists;
+    const calm = summaryFacts({ parent: journal }).world.readinessNotes;
+    const agent = { id: "a", name: "Kestrel", type: "agent", system: { reputation: -3 } };
+    globalThis.game.actors = Object.assign([agent], { get: id => (id === "a" ? agent : undefined) });
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, calm + 1, "a burned agent is noted");
+    globalThis.game.actors = Object.assign([], { get: () => undefined });
+    delete mission.storyScenes.k1;
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, base);
     // A season id this world does not hold, by a built-in property's name: no season.
     mission.seasonId = "constructor";
     assert.equal(summaryFacts({ parent: journal }).world.season, null);
