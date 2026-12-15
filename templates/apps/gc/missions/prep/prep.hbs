@@ -28,6 +28,8 @@
   <button type="button" class="sc2-field" data-action="{{action}}" data-key="{{key}}"{{#if field}} data-field="{{field}}"{{/if}}
     data-fact="{{id}}" data-tooltip="{{tooltip}}"><span class="sc2-caption">{{label}}</span><span class="sc2-value">{{value}}</span></button>{{/each}}
 </div>
+{{#if seasonLine}}<p class="gc-note gc-prep-season gc-wide"><span>{{seasonLine.text}}</span>{{#if seasonLine.button}}
+  <button type="button" class="sc2-action" data-action="{{seasonLine.button.action}}" data-key="{{seasonLine.button.key}}">{{seasonLine.button.label}}</button>{{/if}}</p>{{/if}}
 <div class="gc-wide" data-guide-slot hidden></div>
 <details class="gc-section gc-prep-readiness" data-section="readiness"{{#if readiness.open}} open{{/if}}>
   <summary><span class="gc-section-title">{{readiness.summary}}</span></summary>

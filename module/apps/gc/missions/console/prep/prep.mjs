@@ -109,12 +109,18 @@ function prepared(shell, missionId, found) {
   kept.missionId = missionId;
   // The guide holds Readiness for the mission this console shows (the sidebar and the window each have their own).
   const guide = consoleFact("guide", null, { missionId });
-  const model = prepModel({ ...found, shell, guide, open: kept.open });
+  const model = prepModel({
+    ...found,
+    world: { ...found.world, canSwitchSeason: !!consoleAction("switchSeason") },
+    shell,
+    guide,
+    open: kept.open
+  });
   for (const row of model.scenes.rows) row.menuOpen = kept.menu === row.id;
   const lower = prepSections({
     record: found.record,
     missionId,
-    xpRows: missionXPRows(found.record, found.season).rows,
+    xpRows: missionXPRows(found.record, found.xpSeason).rows,
     lookup: missionCatalog,
     open: kept.open,
     guide,
@@ -285,7 +291,7 @@ const VIEW = {
     async prepXPBreakdown(event, target, app) {
       const found = prepWorld(target.dataset.key || app.missionId);
       if (!found) return;
-      const xp = missionXPRows(found.record, found.season),
+      const xp = missionXPRows(found.record, found.xpSeason),
         groups = [...new Set(xp.rows.map(row => row.group))];
       const body = groups
         .map(

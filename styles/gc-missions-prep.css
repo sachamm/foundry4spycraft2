@@ -461,3 +461,17 @@
 .gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-rows .gc-row-text {
   flex-basis: 100%;
 }
+
+/* The season line of the mission in play: what its XP is read with, and the switch. */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-season {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-height: var(--sc2-control);
+  margin: 0 0 4px;
+  padding: 0 6px;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-season > span {
+  flex: 1 1 12em;
+}

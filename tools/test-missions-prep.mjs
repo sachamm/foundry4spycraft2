@@ -24,6 +24,7 @@ import {
   prepMissionId,
   prepModel,
   readinessBlock,
+  seasonLine,
   startButton,
   storySceneRows,
   storyScenesSummary
@@ -863,4 +864,27 @@ test("Prep's other states: a banner, a held Readiness, an open row menu, a remov
     /data-action="shellView" data-view="campaign">Go to Campaign<\/button>\s*<button type="button" data-action="newMission">New mission…/
   );
   assert.doesNotMatch(none, /gc-prep-header/);
+});
+
+test("the mission in play says when its XP is read with another season's qualities, and offers the switch", () => {
+  const record = paperMoon({ seasonId: "vienna" }),
+    season = { id: "vienna", name: "Vienna 1962-63" },
+    inForce = { id: "s1", name: "Season 1" };
+  const line = seasonLine({ record, season, state: "active", inSetting: true, inForce, canSwitch: true });
+  assert.equal(line.text, "XP uses the qualities in force (Season 1), not those of Vienna 1962-63.");
+  assert.deepEqual(line.button, { action: "switchSeason", key: "vienna", label: "Switch…" });
+  // Until the season views are registered there is no button to press.
+  assert.equal(seasonLine({ record, season, state: "active", inSetting: true, inForce }).button, null);
+  // A Planned mission uses its own season's qualities; the same season needs no line.
+  assert.equal(seasonLine({ record, season, state: "planned", inSetting: false, inForce, canSwitch: true }), null);
+  assert.equal(
+    seasonLine({ record, season, state: "active", inSetting: true, inForce: season, canSwitch: true }),
+    null
+  );
+  assert.equal(seasonLine({ record, season, state: "active", inSetting: true, inForce: null }), null);
+  assert.equal(seasonLine({ record, season, state: "filed", inSetting: true, inForce }), null);
+  const html = render({ ...model(), seasonLine: line });
+  assert.match(html, /class="gc-note gc-prep-season gc-wide"><span>XP uses the qualities in force/);
+  assert.match(html, /data-action="switchSeason" data-key="vienna">Switch…<\/button>/);
+  assert.doesNotMatch(render(model()), /gc-prep-season/);
 });
