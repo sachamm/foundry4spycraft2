@@ -132,6 +132,10 @@ test("the world facts: a Threat Level as a number, and a reopened reward is not 
     assert.equal(world.threatLevel, 3);
     assert.deepEqual(world.settled, ["a"]);
     assert.equal(missionSummaryView(record, world).tiles[1].value, "3 for now");
+    // A compendium copy's team ids are another world's: actors here with the same ids count for nothing.
+    const copy = summaryFacts({ parent: { ...journal, pack: "world.missions" } });
+    assert.equal(copy.world.threatLevel, null);
+    assert.equal(copy.world.settled, undefined);
   });
 });
 
@@ -197,6 +201,8 @@ function hooks(extra = {}) {
     // As the pure repairs judge it: a mission with no summary, or a summary with no mission.
     needsRepair: journal =>
       Boolean(journal.record) !== (journal.pages ?? []).some(page => page.type === MISSION_PAGE_TYPE),
+    hasSummary: journal =>
+      (journal.pages ?? []).some(page => page.id === MISSION_PAGE_ID && page.type === MISSION_PAGE_TYPE),
     ensure: (journal, options) => calls.ensure.push([journal.id, options]),
     notify: text => calls.notices.push(text),
     ...extra
@@ -228,6 +234,23 @@ test("a deleted summary comes back with the name and place it had", () => {
   });
   assert.equal(repairs.create[0].name, "Dossier");
   assert.equal(repairs.create[0].sort, 250000);
+});
+
+test("a stray second summary deleted by hand brings nothing back and says nothing", () => {
+  const { handlers, calls } = hooks();
+  const journal = mission({ pages: [{ id: MISSION_PAGE_ID, type: MISSION_PAGE_TYPE }] });
+  handlers.deleteJournalEntryPage({ id: "strayStrayStray00", type: MISSION_PAGE_TYPE, parent: journal }, {}, "ana");
+  assert.deepEqual(calls, { ensure: [], notices: [] });
+});
+
+test("a stray summary deleted from a journal that needs another repair is repaired without the notice", () => {
+  const { handlers, calls } = hooks({ needsRepair: () => true });
+  const journal = mission({ pages: [{ id: MISSION_PAGE_ID, type: MISSION_PAGE_TYPE }] });
+  handlers.deleteJournalEntryPage({ id: "strayStrayStray00", type: MISSION_PAGE_TYPE, parent: journal }, {}, "ana");
+  assert.deepEqual(calls, { ensure: [["j1", { ownership: "ifRepaired" }]], notices: [] });
+  // The summary itself, deleted from the same journal: said.
+  handlers.deleteJournalEntryPage({ id: MISSION_PAGE_ID, type: MISSION_PAGE_TYPE, parent: journal }, {}, "ana");
+  assert.equal(calls.notices.length, 1);
 });
 
 test("a summary renamed or moved is checked again, and a namespace taken off the journal too", () => {
