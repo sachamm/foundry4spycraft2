@@ -32,7 +32,7 @@ const VIEWS = {
       <div role="gridcell"><button type="button" data-row-menu data-action="sceneMenu" data-key="{{key}}" aria-label="Menu for {{name}}">:</button></div></div>{{/each}}</div>
   <div role="radiogroup" aria-label="Alarm grid" data-key="sec1" data-choice="setRowState">{{#each states}}
     <button type="button" role="radio" aria-checked="{{on}}" data-value="{{value}}">{{label}}</button>{{/each}}</div>
-  <p class="controls"><button type="button" data-action="afterList">Add story scene</button></p>`
+  <p class="controls">{{#unless add.gone}}<button type="button" data-action="afterList"{{#if add.off}} disabled{{/if}}>Add story scene</button>{{/unless}}</p>`
 };
 const hbs = createEnvironment({ sources: VIEWS });
 
@@ -202,6 +202,7 @@ async function openShell(page, world, { popout = true, width = 480, height = 752
         template: "fixture/prep.hbs",
         prepare: () => ({
           rows: scenes,
+          add: { gone: globalThis.__add === "gone", off: globalThis.__add === "off" },
           states: ["counted", "overcome", "bypassed"].map(value => ({
             value,
             label: value[0].toUpperCase() + value.slice(1),
@@ -220,6 +221,9 @@ async function openShell(page, world, { popout = true, width = 480, height = 752
           },
           async setRowState(event, group, app, { key, value }) {
             if (globalThis.__state === "refuse") throw new RangeError("Not saved.");
+            if (globalThis.__state === "slow") await new Promise(resolve => setTimeout(resolve, 300));
+            // Saving this choice takes the Add button away, or switches it off.
+            if (globalThis.__state === "gone" || globalThis.__state === "off") globalThis.__add = globalThis.__state;
             globalThis.__ran.push(`state:${key}:${value}`);
             alarm = value;
           }
@@ -707,6 +711,55 @@ test("a mission ended from a dialog: a redraw while the dialog has the keyboard 
     );
   });
   await expect(page.locator(".gc-primary")).toBeFocused();
+});
+
+for (const how of ["gone", "off"])
+  test(`a button pressed over a waiting save does nothing when that save's redraw leaves it ${how}`, async ({
+    page
+  }) => {
+    await openPrep(page);
+    await page.evaluate(state => void (globalThis.__state = state), how);
+    await page.locator('[role="radio"][data-value="overcome"]').click();
+    await page.locator('[data-action="afterList"]').click();
+    await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["state:sec1:overcome"]);
+    await page.waitForTimeout(150);
+    expect(await page.evaluate(() => globalThis.__ran)).toEqual(["state:sec1:overcome"]);
+    if (how === "gone") await expect(page.locator('[data-action="afterList"]')).toHaveCount(0);
+    else await expect(page.locator('[data-action="afterList"]')).toBeDisabled();
+  });
+
+test("a choice made while an older one is being saved stays shown across a redraw, and is the one kept", async ({
+  page
+}) => {
+  await openPrep(page);
+  const option = value => page.locator(`[role="radio"][data-value="${value}"]`);
+  await page.evaluate(() => void (globalThis.__state = "slow"));
+  await option("overcome").click();
+  await page.locator("#outside").focus();
+  // The save of "overcome" is under way; the GC picks again and the world redraws the console meanwhile.
+  await option("bypassed").click();
+  await page.evaluate(() => globalThis.__app.render());
+  await expect(option("bypassed")).toHaveAttribute("aria-checked", "true");
+  // Back to the option that was stored at the start: it is a new choice, not "already chosen".
+  await option("counted").click();
+  await expect(option("counted")).toHaveAttribute("aria-checked", "true");
+  await page.locator("#outside").focus();
+  // Each save waits for the one before it; the last choice is the last one written.
+  await expect.poll(() => page.evaluate(() => globalThis.__ran.at(-1)), { timeout: 3000 }).toBe("state:sec1:counted");
+  expect(await page.evaluate(() => globalThis.__ran[0])).toBe("state:sec1:overcome");
+  await expect(option("counted")).toHaveAttribute("aria-checked", "true");
+});
+
+test("Find reaches a button that stands outside any section", async ({ page }) => {
+  await openShell(page, playing());
+  await page.locator('[data-action="clockAdvance"]').focus();
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("ask for");
+  const ask = page.locator('[data-action="refuseMe"]');
+  await expect(ask).toHaveClass(/sc2-search-hit/);
+  await expect(page.locator(".gc-find-status")).toHaveText("1 match");
+  await page.keyboard.press("Enter");
+  await expect(ask).toBeFocused();
 });
 
 test("a redraw while the keyboard is on a state choice leaves it there", async ({ page }) => {

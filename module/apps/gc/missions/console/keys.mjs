@@ -68,6 +68,10 @@ export function letterJump(names, from, letter) {
   return -1;
 }
 
+/** State choices shown but not yet saved, by write key: a redraw in between must not show the old one again. */
+const unsaved = new Map();
+const writeKeyOf = group => `choice:${gridId(group)}:${group.dataset.key}`;
+
 /**
  * After a draw: each list is one Tab stop (the row the GC was on, else the first), and each state choice's stop is
  * its chosen option. `current` remembers each list's row by `data-grid`.
@@ -84,7 +88,10 @@ export function roveTabStops(root, current = {}) {
   for (const group of root.querySelectorAll('[role="radiogroup"]')) {
     const options = [...group.querySelectorAll('[role="radio"]')],
       open = options.filter(usable),
-      chosen = open.find(option => option.getAttribute("aria-checked") === "true") ?? open[0];
+      waiting = unsaved.get(writeKeyOf(group));
+    if (waiting && options.some(option => option.dataset.value === waiting.value))
+      for (const option of options) option.setAttribute("aria-checked", String(option.dataset.value === waiting.value));
+    const chosen = open.find(option => option.getAttribute("aria-checked") === "true") ?? open[0];
     for (const option of options) option.tabIndex = option === chosen ? 0 : -1;
   }
 }
@@ -200,14 +207,19 @@ function choose(group, option, app) {
   if (!handler) return;
   const scope = `[role="radiogroup"][data-key="${CSS.escape(key)}"]`;
   app.focusAfter(`${scope} [role="radio"][data-value="${CSS.escape(value)}"]`, { onlyFrom: scope });
+  const writeKey = writeKeyOf(group),
+    mine = { value };
+  unsaved.set(writeKey, mine);
   deferWrite(
-    `choice:${gridId(group)}:${key}`,
+    writeKey,
     async () => {
       // A choice that could not be saved: the redraw shows the row as it really is, and whoever waits on the save
       // (an action, a change of view) is stopped and says why.
       try {
         await handler.call(app, null, group, app, { key, value });
       } finally {
+        // Saved or refused, the row now shows what is stored, unless a newer choice is waiting its turn.
+        if (unsaved.get(writeKey) === mine) unsaved.delete(writeKey);
         // Awaited, so whoever flushed this save does not start its own redraw over this one.
         await Promise.resolve(app.render()).catch(error =>
           console.error("spycraft2 | the console could not be redrawn", error)
@@ -262,6 +274,6 @@ export function wireConsoleKeys(root, app, current = {}) {
     if (!group || group.contains(event.relatedTarget)) return;
     // Onto a console button: its action saves first and does not run if the save fails; else the pause saves.
     if (event.relatedTarget?.closest?.("[data-action]") && root.contains(event.relatedTarget)) return;
-    flushWrites(`choice:${gridId(group)}:${group.dataset.key}`).catch(error => refuse(error.message));
+    flushWrites(writeKeyOf(group)).catch(error => refuse(error.message));
   });
 }

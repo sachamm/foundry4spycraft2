@@ -300,12 +300,17 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     try {
       await flushWrites();
       // A waiting save redraws the console: the action is handed the control as it is drawn now.
+      let stands = true;
       if (target && !target.isConnected && selector) {
         const drawn = this.#guard({ id: "action" }, () => this.element?.querySelector(selector), null);
-        if (drawn) target = drawn;
-        target.setAttribute?.("aria-busy", "true");
+        // The redraw took the control away, or switched it off: what was pressed no longer stands.
+        stands = !!drawn && !drawn.disabled && drawn.getAttribute("aria-disabled") !== "true";
+        if (stands) {
+          target = drawn;
+          target.setAttribute("aria-busy", "true");
+        }
       }
-      result = (await handler.call(this, event, target, this)) ?? true;
+      if (stands) result = (await handler.call(this, event, target, this)) ?? true;
     } catch (error) {
       refuse(error.message);
     }
@@ -445,6 +450,13 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         block.open = false;
       }
     }
+    // A control that stands alone (outside any section) is found too: it is marked, counted and reached by Enter.
+    if (query)
+      for (const control of root.querySelectorAll(`:is(.gc-view, .gc-panels) :is(${FIND_CONTROLS})`)) {
+        if (control.closest(FIND_BLOCKS) || !findMatches(wordsOf(control), query)) continue;
+        control.classList.add("sc2-search-hit");
+        shown++;
+      }
     // After the rows are shown or hidden, so a list's one Tab stop is always on a row in view.
     roveTabStops(root, this.#rows);
     const results = findResults(query, this.#findEntries()),
