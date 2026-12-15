@@ -34,11 +34,13 @@ const inDeleted = journal => {
   return false;
 };
 const rewardKey = period => encodeURIComponent(String(period)).replaceAll(".", "%2E");
+/** A plan position for sorting: a record without one sorts last. */
+const orderOf = record => (Number.isFinite(record?.order) ? record.order : Number.MAX_SAFE_INTEGER);
 const sum = rows => rows.reduce((total, row) => total + row.xp, 0);
 
 /** Base XP figures for the facts tiles and the sums line, from today's engine. */
 function figuresOf(record, season) {
-  const seasonal = (season?.qualities ?? []).map(entry => ({
+  const seasonal = (Array.isArray(season?.qualities) ? season.qualities : []).filter(Boolean).map(entry => ({
     id: typeof entry === "string" ? entry : entry.id,
     scripted: true
   }));
@@ -93,7 +95,10 @@ export function summaryFacts(page) {
         type: other.type,
         ownership: { ...other.ownership },
         afterAction: other.flags?.[SYSTEM]?.[AFTER_ACTION_FLAG] === true,
-        empty: !String(other.text?.content ?? "").trim()
+        // An emptied editor leaves markup behind ("<p></p>").
+        empty: !String(other.text?.content ?? "")
+          .replace(/<[^>]*>|&nbsp;/g, "")
+          .trim()
       }))
   };
   world.users = [...(game?.users ?? [])].map(user => ({ id: user.id, name: user.name, isGM: user.isGM }));
@@ -108,7 +113,7 @@ export function summaryFacts(page) {
   world.season = setting("seasons", {})?.[record.seasonId] ?? null;
   world.figures = figuresOf(record, world.season);
 
-  const team = (record.team ?? []).map(id => game?.actors?.get(id)).filter(Boolean),
+  const team = (Array.isArray(record.team) ? record.team : []).map(id => game?.actors?.get(id)).filter(Boolean),
     levels = team.map(actor => actor.system?.level).filter(level => Number.isSafeInteger(level) && level > 0);
   try {
     world.threatLevel = levels.length ? threatLevel(record, levels).value : null;
@@ -131,7 +136,7 @@ export function summaryFacts(page) {
       .filter(other => other.record);
     if (state === "planned") {
       const planned = [{ journal, record }, ...others.filter(other => missionState(other.record) === "planned")].sort(
-        (a, b) => a.record.order - b.record.order || String(a.journal.name).localeCompare(String(b.journal.name))
+        (a, b) => orderOf(a.record) - orderOf(b.record) || String(a.journal.name).localeCompare(String(b.journal.name))
       );
       world.planned = { position: planned.findIndex(entry => entry.journal === journal) + 1, of: planned.length };
     }

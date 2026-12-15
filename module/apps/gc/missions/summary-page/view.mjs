@@ -403,7 +403,7 @@ export function missionSummaryView(record, world = {}) {
       return { muted: kept ? loc`${kept} (deleted)` : loc`NPC deleted` };
     };
     const found = npc.uuid ? reference(npc.uuid, record, world, null) : null,
-      linked = found && !found.uuid ? goneName() : found;
+      linked = !npc.uuid ? null : found?.uuid ? found : goneName();
     // The link keeps the name the GC gave the row, as the console does: the actor's own name leads only once
     // it has been renamed since the row was recorded.
     const name = linked?.uuid

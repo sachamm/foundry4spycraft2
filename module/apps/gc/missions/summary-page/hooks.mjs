@@ -44,7 +44,8 @@ export function summaryPageHooks({
      */
     updateJournalEntry(journal, changes, options) {
       if (enabled() !== true || ours(options) || !isWorld(journal)) return;
-      const touched = "pages" in (changes ?? {}) || changes?.flags?.spycraft2 !== undefined;
+      // Any change under `flags` counts: a whole namespace can go as "-=spycraft2".
+      const touched = "pages" in (changes ?? {}) || Boolean(changes?.flags);
       if (touched && needsRepair(journal)) repair(journal);
     },
 
@@ -52,6 +53,13 @@ export function summaryPageHooks({
     createJournalEntryPage(page, options) {
       if (enabled() !== true || ours(options) || page?.type !== MISSION_PAGE_TYPE) return;
       if (isWorld(page.parent)) repair(page.parent);
+    },
+
+    /** A summary renamed in its Edit window, or a page dragged above it in the list of pages. */
+    updateJournalEntryPage(page, changes, options) {
+      if (enabled() !== true || ours(options) || !isWorld(page?.parent)) return;
+      const touched = ["name", "sort", "type"].some(key => key in (changes ?? {}));
+      if (touched && needsRepair(page.parent)) repair(page.parent);
     },
 
     /** Deleting the summary is allowed, and loses nothing: the lead puts it back. */

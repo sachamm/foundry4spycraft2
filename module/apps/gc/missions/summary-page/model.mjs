@@ -28,7 +28,7 @@ export const inWorldJournal = journal =>
 export function summaryCreateRuling({ world, mission, hasOne, id, ensure, name }) {
   // Outside the world (a compendium journal) nothing is refused and nothing repaired.
   if (!world) return { allow: true };
-  if (hasOne)
+  if (mission && hasOne)
     return {
       allow: false,
       notice: loc`${name} already has its Mission summary; to copy the mission, use Duplicate on its Campaign row.`

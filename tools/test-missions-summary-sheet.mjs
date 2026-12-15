@@ -39,6 +39,8 @@ test("create: only the system makes the summary, one per mission journal, under 
   );
   const stays =
     "A Mission summary stays in its mission's journal; to show a mission here, drag its summary into a page's text.";
+  // A journal that is no mission never reads as one, even with a stray summary in it.
+  assert.equal(ruling({ mission: false, hasOne: true }).notice, stays);
   assert.deepEqual(ruling({ mission: false }), { allow: false, notice: stays });
   assert.deepEqual(ruling({ mission: false, ensure: true }), { allow: false, notice: stays });
   assert.equal(ruling({}).allow, false, "by hand, even in a mission journal that has none");
@@ -212,6 +214,21 @@ test("every hook returns at once while the missions code is switched off", () =>
   assert.deepEqual(calls, { ensure: [], notices: [] });
 });
 
+test("a summary renamed or moved is checked again, and a namespace taken off the journal too", () => {
+  const { handlers, calls } = hooks({ needsRepair: () => true });
+  const journal = mission();
+  handlers.updateJournalEntryPage({ type: "text", parent: journal }, { sort: 5 }, {});
+  handlers.updateJournalEntryPage(summaryPage(journal), { name: "Notes" }, {});
+  assert.equal(calls.ensure.length, 2);
+  // Our own write, a change to a page's text, or a journal outside the world: nothing.
+  handlers.updateJournalEntryPage(summaryPage(journal), { name: "Notes" }, { spycraft2: { ensure: true } });
+  handlers.updateJournalEntryPage(summaryPage(journal), { text: { content: "x" } }, {});
+  handlers.updateJournalEntryPage(summaryPage(mission({ world: false })), { name: "Notes" }, {});
+  assert.equal(calls.ensure.length, 2);
+  handlers.updateJournalEntry(journal, { flags: { "-=spycraft2": null } }, {});
+  assert.equal(calls.ensure.length, 3);
+});
+
 test("a deleted summary is put back by the lead, and the user who deleted it is told", () => {
   const { handlers, calls } = hooks();
   handlers.deleteJournalEntryPage(summaryPage(mission()), {}, "ana");
@@ -279,6 +296,18 @@ const strip = html =>
     .replace(/\s+/g, " ")
     .replace(/ ([.,;)])/g, "$1")
     .trim();
+
+test("the console button finds its mission in the page view and in the Edit window", () => {
+  const [, record, world] = states()[0];
+  const summary = missionSummaryView(record, world);
+  assert.ok(summary.button);
+  for (const template of [SUMMARY_TEMPLATES.page, SUMMARY_TEMPLATES.edit]) {
+    const html = env.render(template, { journalId: "j1", summary, labels });
+    const holder = html.indexOf('data-mission-summary="j1"'),
+      button = html.indexOf("data-mission-console=");
+    assert.ok(holder >= 0 && button > holder, template);
+  }
+});
 
 test("the page template prints every line of the view, and nothing a view-only page may not hold", () => {
   for (const [name, record, world] of states()) {
