@@ -62,6 +62,7 @@ const PATTERNS = [
 /** Direct mission writes in a source text; a function's own definition is not a call of it. */
 export function missionWrites(text) {
   const code = text
+    .replace(/^\s*import\b[^;]*?\bfrom\s*["'][^"']+["'];?/gm, "")
     .split("\n")
     .filter(line => !/^\s*(\/\/|\*|\/\*)/.test(line))
     .filter(line => !/\bfunction\s+(setMission|updateMission|setSceneState|setCampaign)\s*\(/.test(line))
@@ -77,6 +78,7 @@ test("the counter sees each kind of direct mission write and skips comments, imp
   assert.equal(missionWrites("await updateMission({ notes });\n  return setSceneState({ dramatic: true });"), 2);
   assert.equal(missionWrites("export async function setMission(mission) {"), 0);
   assert.equal(missionWrites('import { setMission } from "./state.mjs";'), 0);
+  assert.equal(missionWrites('import {\n  MISSION_FLAG,\n  setMission\n} from "./access.mjs";\nsetMission(x);'), 1);
   assert.equal(missionWrites("// setMission(x) was here"), 0);
   assert.equal(missionWrites('journal.setFlag("spycraft2", "mission", record)'), 1);
   assert.equal(missionWrites('journal.update({ "flags.spycraft2.mission": record })'), 1);

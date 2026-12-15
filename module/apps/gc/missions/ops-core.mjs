@@ -285,6 +285,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     settingTail = done.catch(() => {});
     return done;
   };
+  /** A setting write from outside a step: it takes its turn behind any lease renewal still on its way. */
+  const lockedWrite = value => locked(() => writeSetting(value));
   /**
    * The pending operation, if this execution still owns it. Another lead that found the lease stale takes the
    * operation over under a new `run`; the execution it replaced must then stop writing.
@@ -294,10 +296,13 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       throw Object.assign(new RangeError("Another GC's console took this mission step over."), { lost: true });
     return setting.pending;
   }
+  /** The keys the fencing rests on: a step's patch cannot replace them. */
+  const engineKeys = ({ op, journalId, by, run }) => ({ op, journalId, by, run, at: world.serverTime() });
   const patchPending = patch =>
     locked(async () => {
       const setting = readSetting();
-      await writeSetting({ ...setting, pending: { ...owned(setting), ...patch, at: world.serverTime() } });
+      const pending = owned(setting);
+      await writeSetting({ ...setting, pending: { ...pending, ...patch, ...engineKeys(pending) } });
     });
   /** Take an unfinished operation over (repair): a new `run`, so its earlier execution is fenced off. */
   const takePending = patch =>
@@ -329,18 +334,24 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   /** Renew the lease while a step runs, so a long step is not taken for an abandoned one. */
   function keepLease() {
     let timer = null;
+    let stopped = false;
+    // This execution's run, not whichever one this console holds when a late beat gets its turn.
+    const run = myRun;
     const beat = () => {
       timer = world.setTimer(() => {
         locked(async () => {
           const setting = readSetting();
-          if (setting.pending?.run === myRun)
+          if (!stopped && setting.pending?.run === run)
             await writeSetting({ ...setting, pending: { ...setting.pending, at: world.serverTime() } });
         }).catch(() => {});
         beat();
       }, LEASE_RENEW_MS);
     };
     beat();
-    return () => world.clearTimer(timer);
+    return () => {
+      stopped = true;
+      world.clearTimer(timer);
+    };
   }
   async function patchSetting(key, patch, remove = []) {
     if (!PATCHED_SETTINGS.includes(key)) throw new TypeError(`A mission operation may not write the "${key}" setting.`);
@@ -374,7 +385,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
             record: next,
             missionId: journalId,
             rev: setting.rev + 1,
-            pending: { ...pending, ...pendingPatch, then, at: world.serverTime() }
+            pending: { ...pending, ...pendingPatch, then, ...engineKeys(pending) }
           });
         });
       },
@@ -453,8 +464,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
             // A step with its own `skip` sets the failing part aside and runs again; one without is passed over.
             const passOver = skipFailed === step.id && !step.skip;
             if (skipFailed === step.id) {
-              skipFailed = null;
+              // Cleared only once it worked: a retry after a failed write sets the part aside again.
               await step.skip?.(tools.read(), tools);
+              skipFailed = null;
             }
             if (!passOver && !(await step.done?.(tools.read()))) await step.run(tools.read(), tools);
           }
@@ -557,7 +569,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         name: record.name || loc`Mission`,
         record: inPlay ? { ...record, mirrorOf: setting.rev } : record
       };
-      await writeSetting({
+      await lockedWrite({
         ...setting,
         record: inPlay ? record : setting.record,
         missionId: inPlay ? id : null,
@@ -659,9 +671,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         failed: null,
         then: [...others, ...(changes.pending?.then ?? [])]
       };
-      await writeSetting({ ...setting, record, rev, pending });
+      await lockedWrite({ ...setting, record, rev, pending });
     } else {
-      if (recordChanged) await writeSetting({ ...setting, record, rev, pending: null });
+      if (recordChanged) await lockedWrite({ ...setting, record, rev, pending: null });
       for (const entry of others) {
         if (entry.journal) await world.updateJournals([entry.journal]);
         else await patchSetting(entry.setting, entry.patch, entry.remove);
@@ -752,7 +764,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       return value;
     };
     // Settled already (the result came first, or the lead left): that answer stands, whatever became of the ack.
-    if (!waiting.has(id)) return result;
+    if (!waiting.has(id)) return again(await result);
     if (!ack?.status) return settleLocal(refusal("noAnswer", loc`The lead GC did not answer.`, { leadId }));
     if (ack.status === "moved") {
       waiting.delete(id);
@@ -795,12 +807,14 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         break;
       }
     }
-    if (answer?.status === "moved" && !resent) {
+    return again(answer);
+    /** A lead that changed before the operation began gets it once more, by itself. */
+    function again(given) {
+      if (given?.status !== "moved" || resent) return given;
       const lead = world.leadId();
       if (lead === world.userId) return runQueued(name, args, opts);
-      if (lead) return send(lead, name, args, opts, true);
+      return lead ? send(lead, name, args, opts, true) : given;
     }
-    return answer;
   }
 
   /**
@@ -812,6 +826,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (!world.enabled()) return refusal("off", "");
     if (!ops.has(name)) throw new TypeError(`Unknown mission operation "${name}".`);
     if (!world.isGM()) return refusal("refused", loc`Only the GC can do this.`);
+    // The same error on every console, before anything is sent.
+    if (ops.get(name).digest && opts.digest === undefined)
+      throw new TypeError(`Mission operation "${name}" needs the digest its dialog showed.`);
     const lead = world.leadId();
     if (lead === world.userId || opts.applyHere) return runQueued(name, args, opts);
     if (!lead) return refusal("noAnswer", loc`No lead GC is connected.`, { leadId: null });
@@ -888,7 +905,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     usersChanged,
     settingChanged,
     /** Mirror now, on the lead (the `mirror` operation and tests). */
-    mirror: () => enqueue(() => (isLead() ? mirrorNow() : false)),
+    mirror: () =>
+      world.enabled()
+        ? enqueue(() => (isLead() && !readSetting().pending ? mirrorNow() : false))
+        : Promise.resolve(false),
     /** What this client's queue is doing: { name, step, journalId } or null. */
     status: () => (running ? { ...running } : null),
     /** `fn(report)` runs on the lead at the end of every reconciliation (the summary page's repairs hang here). */

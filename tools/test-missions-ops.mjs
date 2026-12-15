@@ -93,6 +93,7 @@ function sampleRegistries(server) {
             const { call } = state.setting.pending;
             if (call === "writeRecord") await tools.writeRecord({ caliber: server.caliber });
             else if (call === "abandon") await tools.abandon("gave up");
+            else if (call === "forge") await tools.patchPending({ run: "forged", by: "forged", op: "forged", note: 1 });
             else await tools.mirror();
           }
         }
@@ -1113,4 +1114,54 @@ test("a deleted mission that was once played is not reported as stray", async ()
   Object.assign(server.journals.get("paper"), { deleted: true });
   server.journals.get("paper").record.state = "ended";
   assert.deepEqual((await ana.ops.reconcileMissions()).stray, []);
+});
+
+test("a step's patch cannot replace the keys the fencing rests on", async () => {
+  const { server, ana } = table();
+  const result = await ana.ops.missionOp("slow", { call: "forge" });
+  assert.equal(result.status, "done");
+  assert.equal(server.settings.mission.pending, null);
+});
+
+test("mirroring by hand waits out an unfinished step", async () => {
+  const { server, ana } = table({ users: ["ana", "cy"] });
+  server.settings.mission.rev = 9;
+  server.settings.mission.pending = { op: "end", journalId: "cold", by: "cy", at: server.time, step: 0, then: [] };
+  assert.equal(await ana.ops.mirror(), false);
+  assert.equal(server.journals.get("cold").record.mirrorOf, 3);
+});
+
+test("a dialog operation without its digest is an error on every console, before anything is sent", async () => {
+  const { server, ben } = table({ users: ["ana", "ben"] });
+  const writes = server.writes.length;
+  await assert.rejects(ben.ops.missionOp("end", { endDate: "day-9" }), /needs the digest/);
+  assert.equal(server.writes.length, writes);
+});
+
+test("a Skip whose own write fails is tried again before the step runs", async () => {
+  const { server, ana } = table();
+  server.broken = "rook";
+  await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook", "tinker"] });
+  // Write 1 takes the step up again; write 2 is the Skip's own, and it fails once.
+  server.failAt = 2;
+  const report = await ana.ops.reconcileMissions({ skip: "step" });
+  assert.equal(report.status, "done");
+  assert.equal(server.settings.mission.pending, null);
+  assert.deepEqual(server.flags, { "Actor.tinker:liquidation": 12 });
+});
+
+test("a moved answer that arrives before the acknowledgement still sends the operation on, once", async () => {
+  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  const query = ben.world.query;
+  ben.world.query = async (to, name, payload, options) => {
+    if (to !== "ana" || payload.poll) return query(to, name, payload, options);
+    // Ana stopped leading: her answer reaches Ben, her acknowledgement does not.
+    Object.defineProperty(server, "leadId", { get: () => "ben" });
+    ben.ops.handleResult({ id: payload.id, result: { ok: false, status: "moved" } }, { user: { id: "ana" } });
+    throw new RangeError("timeout");
+  };
+  const result = await ben.ops.missionOp("addObjective", { title: "Tail the courier" });
+  assert.equal(result.status, "done");
+  assert.deepEqual(server.settings.mission.objectives, ["Tail the courier"]);
+  assert.equal(ana.ops.status(), null);
 });

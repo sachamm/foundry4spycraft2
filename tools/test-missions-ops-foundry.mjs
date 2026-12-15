@@ -65,6 +65,7 @@ test("with the switch off nothing runs: no operation, no repair, and the hooks r
   assert.equal(typeof CONFIG.queries[OP_RESULT_QUERY], "function");
   assert.deepEqual(await missionOp("rename", { name: "x" }), { ok: false, status: "off", message: "" });
   assert.deepEqual(await reconcileMissions(), { status: "off" });
+  assert.equal(await mirrorMission(), false);
   assert.deepEqual(CONFIG.queries[OP_QUERY]({ id: "q", name: "rename" }, { user: { id: "ana" } }), { status: "off" });
   hooks["spycraft2.ready"].forEach(fn => fn());
   hooks.userConnected.forEach(fn => fn());
