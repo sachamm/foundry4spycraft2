@@ -63,11 +63,12 @@ export function installTokenNumbers() {
   globalThis.Hooks?.on?.("canvasReady", canvas => {
     const scene = canvas?.scene ?? globalThis.canvas?.scene;
     refresh(scene);
+    if (!isLeadGM()) return;
     const names = new Set();
     for (const token of scene?.tokens ?? [])
       if (!names.has(token.name)) {
         names.add(token.name);
-        fix(token, "");
+        if (tokenNumberUpdates(token, { newestId: "" }).length) fix(token, "");
       }
   });
 }
