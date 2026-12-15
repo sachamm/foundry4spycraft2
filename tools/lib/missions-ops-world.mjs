@@ -62,9 +62,14 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
         },
         journal: id => clone(server.journals.get(id)) ?? null,
         journals: () => [...server.journals.values()].map(clone),
-        async updateJournals(updates) {
-          server.write("journals", { ids: updates.map(update => update.id), by: userId });
-          for (const { id, ...change } of clone(updates)) Object.assign(server.journals.get(id), change);
+        async updateJournals(updates, { guard } = {}) {
+          // One write per journal, as in Foundry, with `betweenJournals` for what happens in between.
+          for (const { id, ...change } of clone(updates)) {
+            guard?.();
+            server.write("journals", { ids: [id], by: userId });
+            Object.assign(server.journals.get(id), change);
+            await server.betweenJournals?.(userId);
+          }
         },
         async createJournal({ id, name, record }) {
           server.write("createJournal", { name, by: userId });

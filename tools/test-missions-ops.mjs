@@ -93,6 +93,11 @@ function sampleRegistries(server) {
             const { call } = state.setting.pending;
             if (call === "writeRecord") await tools.writeRecord({ caliber: server.caliber });
             else if (call === "abandon") await tools.abandon("gave up");
+            else if (call === "twoJournals")
+              await tools.world.updateJournals([
+                { id: "cold", folderId: "shelf" },
+                { id: "paper", folderId: "shelf" }
+              ]);
             else if (call === "forge") await tools.patchPending({ run: "forged", by: "forged", op: "forged", note: 1 });
             else await tools.mirror();
           }
@@ -1394,4 +1399,34 @@ test("a step another console began and left is looked at again when its lease ru
   await server.advance(LEASE_MS + 200);
   assert.equal(server.settings.mission.pending, null);
   assert.equal(server.settings.campaign.reordered, true);
+});
+
+test("a step's batch of journal writes stops at the journal after a takeover", async () => {
+  const { server, ana } = table();
+  server.betweenJournals = () => {
+    server.betweenJournals = null;
+    server.settings.mission.pending = { ...server.settings.mission.pending, by: "ben", run: "bens" };
+  };
+  const result = await ana.ops.missionOp("slow", { call: "twoJournals" });
+  assert.equal(result.status, "takenOver");
+  assert.deepEqual([server.journals.get("cold").folderId, server.journals.get("paper").folderId], ["shelf", null]);
+});
+
+test("a delayed mirror that fails is tried again by itself, a little later each time", async () => {
+  const { server, ana } = table();
+  const write = server.write;
+  let failures = 2;
+  server.write = (kind, detail) => {
+    if (kind === "journals" && failures > 0 && (failures -= 1) >= 0) throw new RangeError("write failed: journals");
+    return write(kind, detail);
+  };
+  await ana.ops.missionOp("addObjective", { title: "Tail the courier" });
+  await server.advance(MIRROR_DELAY_MS);
+  assert.equal(server.journals.get("cold").record.mirrorOf, 3);
+  assert.equal(server.timers.length, 1, "the next try is set");
+  await server.advance(MIRROR_DELAY_MS * 2);
+  assert.equal(server.journals.get("cold").record.mirrorOf, 3);
+  await server.advance(MIRROR_DELAY_MS * 4);
+  assert.equal(server.journals.get("cold").record.mirrorOf, 4);
+  assert.equal(server.timers.length, 0);
 });

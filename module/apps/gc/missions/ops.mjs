@@ -130,7 +130,7 @@ const world = {
     return missionJournals({ deleted: true }).map(journal => journalView(journal, !kept.has(journal)));
   },
   /** `record` replaces the flag whole (a merge would keep rows the setting no longer has), without a redraw. */
-  async updateJournals(updates) {
+  async updateJournals(updates, { guard } = {}) {
     for (const { id, record, name, folderId } of updates) {
       const journal = game.journal?.get(id);
       if (!journal) continue;
@@ -140,6 +140,7 @@ const world = {
       if (folderId !== undefined && folderId !== (journal.folder?.id ?? null)) change.folder = folderId;
       if (!Object.keys(change).length) continue;
       const quiet = !("name" in change) && !("folder" in change);
+      guard?.();
       made(await journal.update(change, { ...(quiet ? { render: false } : {}), [SYSTEM]: { missionOp: true } }));
     }
   },

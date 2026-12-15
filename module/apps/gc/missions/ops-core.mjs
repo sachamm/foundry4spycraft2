@@ -189,7 +189,9 @@ const isRefusal = error => error instanceof Refusal || error?.name === "Refusal"
  *   userId, enabled(), isGM(), leadId(), userActive(id), userIsGM(id), serverTime(), migrating()
  *   getSetting(key), setSetting(key, value)                 plain values; "mission" includes the envelope
  *   journal(id), journals()                                 { id, name, folderId, record, deleted } or null
- *   updateJournals([{ id, record?, name?, folderId? }])     `record` replaces the flag whole, without a redraw
+ *   updateJournals([{ id, record?, name?, folderId? }], { guard? })
+ *                                                            `record` replaces the flag whole, without a redraw;
+ *                                                            `guard()` is called before each journal's write
  *   createJournal({ id, name, record })                     a mission journal under that id, keeping its record
  *   defaultRecord(), check(record)                          model defaults; the record to write (marked damaged if bad)
  *   writeField({ uuid, path, value, expect, guard? })        a document field, compare-and-set when `expect` is given;
@@ -259,6 +261,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
 
   // ---------------------------------------------------------------------------------------------------- mirror
 
+  let mirrorFailures = 0;
   function cancelMirror() {
     if (mirrorTimer !== null) world.clearTimer(mirrorTimer);
     mirrorTimer = null;
@@ -278,12 +281,19 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   /** Mirror 2 s from now (the lead only); writes in between share the one mirror. */
   function mirrorSoon() {
     if (mirrorTimer !== null || !isLead()) return;
+    // After a failed mirror the wait doubles each time, up to about a minute, until one goes through.
+    const wait = MIRROR_DELAY_MS * 2 ** Math.min(mirrorFailures, 5);
     mirrorTimer = world.setTimer(() => {
       mirrorTimer = null;
       enqueue(async () => {
         if (isLead() && !readSetting().pending) await mirrorNow();
-      }).catch(error => world.notify("error", { error }));
-    }, MIRROR_DELAY_MS);
+        mirrorFailures = 0;
+      }).catch(error => {
+        world.notify("error", { error });
+        mirrorFailures += 1;
+        mirrorSoon();
+      });
+    }, wait);
   }
 
   // ------------------------------------------------------------------------------------------- pending and steps
@@ -381,7 +391,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     const mine = () => owned(readSetting());
     const guarded = Object.assign(Object.create(world), {
       writeField: entry => world.writeField({ ...entry, guard: mine }),
-      updateJournals: updates => mine() && world.updateJournals(updates),
+      updateJournals: updates => world.updateJournals(updates, { guard: mine }),
       createJournal: entry => mine() && world.createJournal(entry),
       setSetting: (key, value) => mine() && world.setSetting(key, value)
     });
@@ -432,7 +442,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           else if (entry?.field) await world.writeField({ ...entry.field, guard: () => owned(readSetting()) });
           else if (entry?.journal) {
             // A journal deleted meanwhile cannot be written and never will be: said aloud, and the rest goes on.
-            if (world.journal(entry.journal.id)) await world.updateJournals([entry.journal]);
+            if (world.journal(entry.journal.id)) await world.updateJournals([entry.journal], { guard: mine });
             else {
               // A record that did not reach its journal may now live only in the setting: it stays there.
               if (entry.journal.record) keepSetting = true;
