@@ -50,7 +50,7 @@ Keep rule changes small. A guide that changes every week is not a guide.
 Copy into the PR description for any UI change. The full checklist is in section 11.
 
 - [ ] Resolves through tokens, the map and chat cards where possible, rather than adding sheet, console or dialog controls (principle 5).
-- [ ] One primary action per region; every other button is secondary or quiet.
+- [ ] At most one primary action per region; every other button is secondary or quiet.
 - [ ] Terms from the glossary (4.2); no banned variants; strings are whole sentences with placeholders.
 - [ ] Colours, sizes and spacing come from `styles/tokens.css`; no new literals.
 - [ ] State is never shown by colour alone.
@@ -97,7 +97,7 @@ There are two modes, and a surface is always in exactly one of them.
 - **Play** (default for a finished character, every NPC and the console during a session): glance values are read-only text; actions are buttons; build controls are hidden.
 - **Prep/Edit** (building a character, editing an NPC, recording a mission): inputs, budgets, browsers and the builder.
 
-The agent and NPC sheets already have the switch (`.play-mode` / `.edit-mode`, `styles/retro.css:145-146`). The GC Console still needs one (7.7); for now it moves Combat to the top while a combat exists. An unfinished agent reopens in Edit; a pregenerated or sample agent opens in Play with no setup reminders.
+The agent and NPC sheets already have the switch (`.play-mode` / `.edit-mode`, `styles/retro.css:145-146`). The GC Console has four views in place of a switch (7.7): Campaign and Prep are its Prep/Edit mode, Play and Wrap-up its Play mode, and Combat comes first in every view while a fight runs. An unfinished agent reopens in Edit; a pregenerated or sample agent opens in Play with no setup reminders.
 
 ### 3.3 Progressive disclosure
 
@@ -150,8 +150,21 @@ Definitions are our own short summaries for the `?` tooltip. They say what the t
 | **gear picks**, **Caliber**                                        | What you may requisition for a mission, by category and quality.                        | requisition points, budget                           |
 | **subdual**, **stress**                                            | Non-lethal damage to body and mind; each has a threshold.                               | —                                                    |
 | **Shaken**, **Baffled**, **Incompetent**                           | Named conditions; show the grade as a Roman numeral (Shaken II).                        | —                                                    |
+| **mission**                                                        | One operation, planned or played.                                                       | adventure, module                                    |
+| **story scene**                                                    | A stretch of play the rules treat as one scene: scene uses, the dramatic state and XP follow it. | "scene" alone, sc                                    |
+| **extra story scene**                                              | A story scene added in play that the plan did not have.                                 | unplanned scene                                      |
+| **Intel Phase**                                                    | The briefing every mission opens with.                                                  | prologue, scene 0                                    |
+| **map**                                                            | A Foundry Scene: the place tokens stand on.                                             | scene, battle map                                    |
+| **maps folder**                                                    | The Scenes folder that holds one mission's maps.                                        | scene folder                                         |
+| **season**                                                         | A run of linked missions that share their campaign qualities.                           | campaign (for a season)                              |
+| **in play**                                                        | The one mission Play and Wrap-up work on.                                               | current, loaded, slot                                |
+| **counted**                                                        | This row earns XP for this story scene; an objective only once it is done.              | —                                                    |
+| **filed**                                                          | Finished and kept.                                                                      | archived, closed                                     |
+| **Mission summary**                                                | The view-only page that shows a mission to GCs in its journal.                          | mission page, plan page                              |
 
 "GC pool", "session pool", "AD", "HP", "saving throw", "Tyre" and "next GM launch" were removed from user-facing strings in the first pass; the banned-terms lint in 11.2 is what keeps them out.
+
+A story scene has two name forms. The long form ("Story scene 2: Docks at night") is for headings only: a panel title, a dialog's title bar, an "Ending:" line. Everywhere else use the short form ("Docks at night (2)"), which truncates the title before the number. The Intel Phase is "Intel Phase"; an extra story scene is "Extra: Back alley". Directory badges carry the mission's code and the number alone (7.11). Mission states are the four words Planned, Active, Ended and Filed, shown as chips (6.7).
 
 Capitalisation: **Defense**, **Initiative**, **Threat Level**, **Caliber**, **Career Level** and save names are always capitalised. **vitality**, **wounds**, **flat-footed**, **action dice** are lower case in running text and capitalised only as a field label or heading.
 
@@ -160,6 +173,8 @@ Character names in notices, dialogs and cards use `characterName`: the token's n
 ### 4.3 Words that never reach a player
 
 Internal mechanics vocabulary describes how the code works, not what happened at the table. Do not use these in user-facing strings: _receipt, actual, recorded, settlement, candidate, supported, adjudication, RAW, client, relay, lock, flags, record_ (as a noun for game state), _npm_. Write "this attack", "the damage already applied", "the roll on this card" instead. Developer errors (`Roll contributor … flags must return an object`) go to `console.warn`, never to `lang/en.json`.
+
+Two of these words have a mission sense, and only that sense is allowed. **Settle** is the verb the console uses for mission XP ("Settle…", "settled", "to settle", "Won't settle", "who settles"); the noun "settlement" stays banned. **Record** may name a filed mission's written account ("Its written record", "(older record)", the "Mission records" folder) and nothing else: stored data is "this mission" ("This mission has missing parts", not "This record…"). Code names such as `settlementFigures` and `MissionRecord` are not user-facing and are unaffected.
 
 ### 4.4 Numbers and ranges
 
@@ -321,7 +336,8 @@ Motion is limited to colour transitions of 120ms or less, inside `@media (prefer
 | Danger    | `.sc2-action.sc2-danger` (new)                       | Danger text and border, never filled     | Destructive, irreversible                   |
 | GC only   | any of the above + "GC" badge                        | —                                        | Visible only to the GC                      |
 
-- **One primary per region.** A region is a card, a dialog footer, a console section or the sheet's act tier. The primary is the most likely next step, not the first one in code order.
+- **At most one primary per region.** A region is a card, a dialog footer, a console view or the sheet's act tier. The primary is the most likely next step, not the first one in code order. A region may have none when no step is clearly next (7.7).
+- **A button never truncates its label.** When room is short, the text beside the button gives way first. The one exception is a mission's name on a Start button ("Start Paper Moon…"): CSS clips the name with an ellipsis, and the accessible name, the tooltip and the dialog title keep it whole.
 - Every button is a real `<button type="button">` with one of these classes. Do not add new ad hoc button classes; `.sc2-btn` is unused and can go.
 - Destructive buttons name what they destroy ("Clear mission record (objectives, antagonists, complications)") and ask once.
 - An action with a time cost shows it as a tag (`data-sc2-cost`, `sheet-agent.css:132-135`).
@@ -374,7 +390,7 @@ Vitality and wounds are meters (`.sc2-meter`) with current/max. Damage saves, ve
 
 ### 6.9 Disclosures
 
-Use `<details>`/`<summary>` with a plain-text summary (no headings or controls inside a summary). A section's banner can still carry buttons, but they sit beside the summary, never inside it. The summary is itself the toggle, so a button inside it is a control within a control: screen readers announce it poorly, and one click or Enter can both fold the section and run the action. On the agent's Gear tab, a `.gear-section-frame` draws the `.gear-banner-actions` group over the right end of the summary bar, so the buttons look part of the banner; pressing one opens a folded section first (`disclosure-memory.mjs`). Headings follow the same rule: the summary holds the plain title, and a heading that names the section (visually hidden if the summary already shows the name) goes beside it. A template test fails on any control inside a summary. Summaries are at least 44px tall (`components.css:287`). The summary names the content and, when closed, shows a count or status ("Combat tools · 3 pinned"). Disclosures remember their state per sheet (`data-key`). Rare actions go in a small "More" disclosure beside the common ones: `.rail-more` on the agent rail, "More actions" on the NPC sheet, `.gc-more` ("More mission tools") in the console.
+Use `<details>`/`<summary>` with a plain-text summary (no headings or controls inside a summary). A section's banner can still carry buttons, but they sit beside the summary, never inside it. The summary is itself the toggle, so a button inside it is a control within a control: screen readers announce it poorly, and one click or Enter can both fold the section and run the action. On the agent's Gear tab, a `.gear-section-frame` draws the `.gear-banner-actions` group over the right end of the summary bar, so the buttons look part of the banner; pressing one opens a folded section first (`disclosure-memory.mjs`). Headings follow the same rule: the summary holds the plain title, and a heading that names the section (visually hidden if the summary already shows the name) goes beside it. A template test fails on any control inside a summary. Summaries are at least 44px tall (`components.css:287`). The summary names the content and, when closed, shows a count or status ("Combat tools · 3 pinned"). Disclosures remember their state per sheet (`data-key`). In the console these banner buttons are **section actions**: they sit in a banner-actions group beside the summary, come after it in Tab order, and pressing one opens a folded section before it acts. Rare actions go in a small "More" disclosure beside the common ones: `.rail-more` on the agent rail, "More actions" on the NPC sheet, `.gc-more` ("More mission tools") in the console.
 
 ### 6.10 Empty states
 
@@ -386,6 +402,15 @@ An empty list says what goes there and offers the one button that fills it: "No 
 - `warn`: a rule refusal or a needed action. Also shown inline where the user acted (4.6).
 - `error`: a fault. Ends with "Please report this".
 - Never toast an event that is already visible on a card the user is looking at.
+
+### 6.12 State choices
+
+A row whose states exclude one another (an objective that is Open, Done or Not here) shows them as one **segmented choice**: a `role="radiogroup"` named for the row, each state a `role="radio"` segment with its word as the label, exactly one pressed. Use it in place of a select or a set of toggle buttons when there are two to four states and the GC changes them during play.
+
+- The first segment is the state the row starts in, so the usual case needs no press.
+- The group is one Tab stop. Left and Right move and select; a click saves at once, and a keyboard change saves after a short pause or when focus leaves, announced in a `role="status"` line ("Alarm grid: Overcome"). A change still waiting is saved before any dialog opens or the view changes.
+- Segments are at least 28px tall with 13px text. The row's name truncates; the choice never wraps. In a 300px column the choice goes under the name.
+- The accessible name gives the row, its kind, the state and the other choices ("Alarm grid, security: Counted. Choose Overcome, Bypassed or Not here"). The pressed state is shown by fill and weight, never by colour alone.
 
 ---
 
@@ -528,18 +553,27 @@ A PR that pushes one of these over budget explains why.
 
 ### 7.7 GC Console and tools
 
-- **Prep | Play switch** at the top. Play hides mission editing and keeps one summary line (TL, Caliber, XP so far); Prep shows the mission, objectives, antagonists, complications and campaign qualities.
-- **Status strip** (`gc-now`): Scene, GC dice, Round, and "Pending N" (player requests + unresolved attack cards + open threats and errors), which jumps to the oldest. Add the team's action dice. Time already shows on the clock badge.
-- **During a combat, Combat comes first**, directly under the strip and the one-row view switch (`templates/apps/gc-console-combat.hbs`, rendered at the top while a combat exists and in its usual place otherwise; the view switch stays above it so Prep and Wrap-up are never below a long fight, the first-session note and the search follow it, and "What the system does for you" moves to the end). A running fight opens with the **turn bar** (Next turn, Previous turn, Spend GC dice), sticky at the top of the console, so Next turn never moves. Then the acting combatant: Defense, half actions left, health and conditions as one compact block, one button per weapon ("Attack +5 · 2d6", Shift-click semantics against the T-target), "Card: next step" (it reads "Card: apply damage to {target}" while that combatant's newest card is damage not yet applied), Delay and Ready, and the bookkeeping (Spend, Give back, Damage save) under "Turn actions". Alt+1 and Alt+2 press the first two weapon buttons on a standing NPC's turn. Every acting button carries `data-combatant` and does nothing, with a notice, once the turn has moved. The order is a name and Count list; a row press selects and pans to the token, a double press (or the acting name) opens the sheet, and hovering a row lights its token. Before the fight: the Initiative rolls first, then the list, then Begin combat on its own row, which says how many have not rolled; Add selected tokens and Combat references beside each other, and End combat in a closed "Fight tools". With no fight, Combat stays open in Play and offers "Start a fight with the selected tokens". During a fight, End combat sits under the order in danger style.
-- **One primary per view and state**, chosen by `primaryAction()` in `module/apps/gc/console-view.mjs`: the first-session step, else Start/Edit mission in Prep; before a fight Roll NPC Initiative while an NPC has no Count, else Begin combat (a disabled button is never the primary); Next turn during one; Begin session, else Spend dice, in Play; End mission, else XP report, in Wrap-up. Section "Add" buttons are secondary and name their object.
+- **Four views** in one tablist (6.3) under the status strip: **Campaign** (all missions, seasons, agents, organizations), **Prep** (one mission's plan), **Play** (the story scene being played, fights, checks, GC dice) and **Wrap-up** (the closing steps). The console opens in Campaign with nothing in play, in Play while a mission is Active and in Wrap-up once it has Ended, and then keeps the GC's own choice. Views are registered with `registerConsoleView` (`module/apps/gc/missions/console/registry.mjs`); each owns one module folder, one template folder and one CSS file.
+- **Status strip**, two lines, 46px. Line 1: the mission in play, its state chip, the story scene being played in its short form (4.2), a `DRAMATIC` chip, and the played count; the mission's title truncates first and the tooltip has the full text. Line 2: GC dice, the Round during a fight, Requests (hidden at 0). With nothing in play it names the next planned mission. The mission's name opens Prep and the story scene opens Play.
+- **The console never says "scene" alone**: a rules scene is a story scene and a Foundry Scene is a map (4.2).
+- **At most one primary per view and state**, chosen by `primaryAction()` in `module/apps/gc/missions/console/shell-view.mjs`: Next turn in a fight; before one, Roll NPC Initiative while an NPC has no Count, else Begin combat (a disabled button is never the primary); New mission… in an empty Campaign; the first planned mission's Start; Begin session… on a new session day, else Next story scene, in Play; and each open Wrap-up step in turn. A view has **no** primary when no step is clearly next: a mission in play seen from Campaign or Prep, a Planned mission that is not next, or while the first mission guide's next step is a planning step. The guide never adds a primary. Section "Add" buttons are secondary and name their object.
+- **Section actions** follow 6.9: beside the summary, never inside it.
+- **During a combat, Combat comes first**, directly under the strip and the tabs (`templates/apps/gc-console-combat.hbs`); the story scene panel folds into the strip. A running fight opens with the **turn bar** (Next turn, Previous turn, Spend GC dice), sticky at the top of the console, so Next turn never moves. Then the acting combatant: Defense, half actions left, health and conditions as one compact block, one button per weapon ("Attack +5 · 2d6", Shift-click semantics against the T-target), "Card: next step" (it reads "Card: apply damage to {target}" while that combatant's newest card is damage not yet applied), Delay and Ready, and the bookkeeping (Spend, Give back, Damage save) under "Turn actions". Alt+1 and Alt+2 press the first two weapon buttons on a standing NPC's turn. Every acting button carries `data-combatant` and does nothing, with a notice, once the turn has moved. The order is a name and Count list; a row press selects and pans to the token, a double press (or the acting name) opens the sheet, and hovering a row lights its token. Before the fight: the Initiative rolls first, then the list, then Begin combat on its own row, which says how many have not rolled; Add selected tokens and Combat references beside each other, and End combat in a closed "Fight tools". With no fight, Combat stays open in Play and offers "Start a fight with the selected tokens". During a fight, End combat sits under the order in danger style.
+- **Console dialogs, one rule** (`consoleDialog` in `module/apps/gc/missions/console/dialog.mjs`): 560px wide, at most the viewport less 16px tall; the body scrolls and the button row is a sticky footer. Focus starts on the first thing that needs the GC (a choice with no default; an optional tick never takes it), else the first field, else the primary. Enter and the deliberate confirm follow 9.1.
+- **A step that cannot be undone previews everything first** (8.2). Start mission lists every effect with its arithmetic before anything is written, keeps its warning in the sticky footer, and never starts on a plain Enter.
+- **Lists of missions and story scenes** are `role="grid"` with a roving tabindex: one Tab stop, Up and Down move, Enter opens, Right reaches the row's menu, Alt+Up and Alt+Down reorder with the new place announced in a `role="status"` line.
+- **Rows with exclusive states** use the segmented state choice (6.12).
+- **A live editor** (the story scene editor) saves each change as it is made and has Close, not Save and Cancel; Close and Esc save the field being edited first.
+- **Spacing**: every top-level block of the console body has `margin: 0 0 4px`; a raised panel keeps `padding: 6px 8px` and a 1px border; rows inside a block stack with no gap. Block heights: strip 46, tab row 36, section summary 44, a row or button row 36 (`--sc2-control`), a panel heading 28. `npm run test:layout` measures each view at 480×752 and 480×800.
+- **Sidebar tab** (300px): the same views; rows put their facts on a second line, and Find moves to the strip's second line.
 - Alt+G opens the console as a window by default, so the chat log stays in the sidebar (client setting "GC Console in its own window"); the sidebar tab sits after Combat.
-- Rare tools (Recalculate TL, Clear record, exposure infractions) sit under "More mission tools".
-- Facts are label and value pairs in a `.gc-facts` grid of `.sc2-field` tiles (Threat Level, Caliber, standing reward, XP, GC action dice). A value with several parts is one string with placeholders (`SPYCRAFT.Console.*`).
-- Row buttons are verbs in sentence case with no dash before them: "Mark done", "Mark faced", "Remove". A toggle carries `aria-pressed` and shows its on state; each row button's accessible name includes the row ("Remove Steal the ledger"). Remove is `.gc-danger`, set apart, shown in Prep only, and leaves an Undo note.
+- Rare tools (Recalculate Threat Level, exposure infractions, Show the first mission guide) sit under "More mission tools".
+- Facts are label and value pairs in a `.gc-facts` grid of `.sc2-field` tiles (Caliber, Threat Level, base XP, per story scene). A value with several parts is one string with placeholders.
+- Row buttons are verbs in sentence case with no dash before them: "Count here", "Remove". Each row button's accessible name includes the row ("Remove Steal the ledger"). Remove is `.gc-danger`, set apart, shown in Prep only, and leaves an Undo line or note.
 - Section titles are 13px sentence case, set by one rule.
-- Every button that changes world state has a tooltip saying what it changes (the `Console.NextSceneHint` style).
-- Console search matches labels and hidden synonyms (`data-search-terms`): "npc", "add enemy", "initiative", "turn", "damage", "xp", "dice".
-- Each section header has a `?` linking to the matching GC guide section.
+- Every button that changes world state has a tooltip saying what it changes.
+- **Find** (Ctrl+F while the console has focus) matches labels, hidden synonyms (`data-search-terms`: "npc", "add enemy", "initiative", "turn", "damage", "xp", "dice") and mission names. Esc closes it and returns focus.
+- Glossary terms carry a `?` on first appearance in a view and in New mission (4.7).
 
 ### 7.8 NPC builder
 
@@ -552,6 +586,25 @@ Two panes (list, preview). Rows about 36px with name, one-line summary and an Ad
 ### 7.10 Settings
 
 Name in sentence case; hint one sentence, 160 characters at most, ending with a page cite where the setting chooses between rule readings. Interpretive rules default to the common reading, and the card notes which reading applied. Client conveniences (Shift-click swap, hide the resolution guide) are client scope; table rules are world scope.
+
+### 7.11 Foundry directories
+
+The system adds **badges and menu entries only** to Foundry's own directories (Scenes, Actors, Journal). It never changes how a directory sorts, opens, drags or deletes, and adds no buttons or panels there. Everything added is GC only.
+
+- A **badge** is a short text chip on an entry: a mission's code and a story scene's number ("CL 2"), "Intel", "CL extra", or "now" on the main map of the story scene being played. At most two show, then "+N"; the tooltip gives the full names. Badges are added in the directory's render hook, removed and redrawn each time, and never carry state by colour alone.
+- A **menu entry** is added to the entry's context menu, named as a button would be, with its object ("Link this map to a story scene…", "Unlink from Cold Lantern: Cellar (3)"). Foundry's menu has no disabled state, so an entry that cannot act now answers with a notice that says why.
+- Dragging a directory entry onto a console row is the console's side of the same rule: the row accepts the drop; the directory is unchanged.
+
+### 7.12 Journal page sheets
+
+A journal page type the system supplies (the Mission summary) is a **view-only document**, written in Prep's words and Prep's order.
+
+- No input, tick, menu or pencil, and nothing styled as a row button. It has at most one button, secondary, which opens the console on what the page shows.
+- Everything wraps and nothing truncates; headings follow 9.4 under the page title Foundry draws.
+- CSS hangs on `.journal-entry-page.<type>` (Foundry strips the sheet root's own classes) and uses the system's tokens, in both themes.
+- GC content sits behind the sheet's own GC test, because Foundry's Show Players, links and embeds do not check ownership. A player who reaches the page sees one line saying it is for the GC.
+- The page stores nothing, so it needs no confirm and no Undo: deleting it puts it back, with a one-sentence notice that names the way to do what the user probably meant.
+- A missing document it names reads as its last known name, muted, with "(deleted)".
 
 ---
 
@@ -605,15 +658,18 @@ Only show controls that are legal now (principle 4). Boost Defense outside the r
 ### 9.1 Keyboard
 
 - Every interactive element is a `<button>`, input, select or summary, in a logical Tab order. Templates no longer author `<a data-action>` (0 today); keep it that way.
-- The sheet tablist is one Tab stop that hands off to the panel. Dialogs trap focus and return it on close; focus starts in the first meaningful field, or on the primary if there is none. Enter submits; Esc cancels. Chat card buttons are reachable by Tab.
+- The sheet tablist is one Tab stop that hands off to the panel. Dialogs trap focus and return it on close; focus starts in the first meaningful field, or on the primary if there is none. Enter submits from any control except a button (which activates itself) and a textarea; Esc cancels. A step that cannot be undone (Start mission) is confirmed deliberately: Ctrl+Enter (⌘+Enter on macOS, one platform-labelled string), a click, or Enter on its focused button. Focus never starts on that button, a plain Enter elsewhere writes a reminder to a `role="status"` line in the footer, and the warning sits in the sticky footer. Chat card buttons are reachable by Tab.
 - Focus is shown by one rule: a 3px `--sc2-focus-color` outline, offset 3px (the `:focus-visible` rule in `components.css`). Do not add other focus styles; the warm ring on icon buttons was the last one and has been removed.
 
-**Keybindings** (registered in `module/apps/keybindings.mjs` with `game.keybindings.register`, all rebindable under Configure Controls, documented in `docs/gc-tools.md`):
+**Keybindings** (registered in `module/apps/keybindings.mjs` and, for the console's own, `module/apps/gc/missions/console/console-keys.mjs`, with `game.keybindings.register`, all rebindable under Configure Controls, documented in `docs/gc-tools.md`):
 
 | Action                                      | Default   | Who |
 | ------------------------------------------- | --------- | --- |
 | Next turn / Previous turn                   | Alt+N / P | GC  |
 | Open or focus the GC Console                | Alt+G     | GC  |
+| Next story scene (not during a fight)       | Alt+Shift+N | GC  |
+| Find in the console (while it has focus)    | Ctrl+F    | GC  |
+| Open the console on Campaign, Prep, Play or Wrap-up | unbound | GC  |
 | Open the active combatant's sheet           | Alt+S     | GC  |
 | End my turn (only while the acting combatant is yours) | Alt+E | All |
 | Open my character sheet                     | Alt+C     | All |
@@ -630,6 +686,7 @@ A new shortcut is added to that file's table, marked `restricted` when it is for
 - Supported: 1366×768 (Foundry's stated minimum) and 1280×720, plus landscape tablets. Phones are not a goal.
 - At 1280×720: the agent rail does not scroll in Play; the attack dialog footer is visible; an NPC sheet and the console leave the tokens of a six-token encounter clickable.
 - Containers, not viewports, decide layout (`container-type: inline-size` on sheets).
+- The console window is 480px wide (752px tall at 1366×768) and its sidebar tab 300px. Each top-level block of the console body is separated by `margin: 0 0 4px` and nothing else, so a view's height is the sum of its blocks plus 4px each (7.7). Past 720px wide, Campaign and Prep use two columns.
 
 ### 9.3 Colour-blind safety and contrast
 
@@ -725,7 +782,7 @@ Two constraints met along the way, for whoever continues:
 
 - [ ] Resolves through tokens, the map and chat cards where possible instead of adding sheet, console or dialog buttons (principle 5).
 - [ ] Glance / act / look-up tiers respected; rare tools behind a named disclosure.
-- [ ] One primary per region; primary is the next step and names its object.
+- [ ] At most one primary per region; primary is the next step and names its object.
 - [ ] Controls the character lacks are not rendered; controls not legal now are disabled with a reason.
 - [ ] Play mode: no editable glance values except current vitality/wounds.
 - [ ] Every card write is undoable by the GC from the card; automatic results have a GC override.
