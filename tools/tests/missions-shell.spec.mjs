@@ -912,3 +912,55 @@ test("the sidebar tab and its pop-out run one action at a time between them", as
   });
   expect(ran).toEqual({ order: ["first:start", "first:end"], second: false });
 });
+
+test("a click from one row's state choice straight to another row's does not save and redraw under the click", async ({
+  page
+}) => {
+  await openPrep(page);
+  const option = (key, value) =>
+    page.locator(`[role="radiogroup"][data-key="${key}"] [role="radio"][data-value="${value}"]`);
+  // A second row, as a view with two state rows would draw it.
+  await page.locator('[role="radiogroup"][data-key="sec1"]').evaluate(group => {
+    const second = group.cloneNode(true);
+    second.dataset.key = "sec2";
+    group.after(second);
+  });
+  await option("sec1", "overcome").click();
+  await option("sec2", "bypassed").click();
+  expect(await page.evaluate(() => globalThis.__ran)).toEqual([]);
+  await expect(option("sec2", "bypassed")).toHaveAttribute("aria-checked", "true");
+  await expect
+    .poll(() => page.evaluate(() => [...globalThis.__ran].sort()))
+    .toEqual(["state:sec1:overcome", "state:sec2:bypassed"]);
+});
+
+test("after a dialog's content is drawn again the focus returns by step, filled button, action, then heading", async ({
+  page
+}) => {
+  await openDialog(page, null);
+  const where = await page.evaluate(async origin => {
+    const { refocusConsoleDialog, confirmKeyLabel } = await import(
+      `${origin}/module/apps/gc/missions/console/dialog.mjs`
+    );
+    const dialog = document.querySelector(".gc-console-dialog"),
+      ok = dialog.querySelector('[data-action="ok"]'),
+      name = el => el?.dataset.action ?? el?.getAttribute("name") ?? el?.tagName ?? null,
+      out = [];
+    dialog.querySelector('[name="scene"]').dataset.step = "2";
+    ok.classList.add("default");
+    out.push(name(refocusConsoleDialog(dialog, { step: "2" })), name(document.activeElement));
+    out.push(name(refocusConsoleDialog(dialog, { step: "9", action: "cancel" })));
+    ok.disabled = true;
+    out.push(name(refocusConsoleDialog(dialog, { action: "cancel" })));
+    // A deliberate dialog never hands the focus to its confirm button.
+    ok.disabled = false;
+    dialog.dataset.sc2Deliberate = "true";
+    const first = dialog.querySelector("[data-sc2-first]");
+    out.push(refocusConsoleDialog(dialog, { action: "ok" }) === first);
+    first.removeAttribute("data-sc2-first");
+    out.push(name(refocusConsoleDialog(dialog, { action: "ok" })) === "ok");
+    out.push(refocusConsoleDialog(null), confirmKeyLabel("MacIntel"), confirmKeyLabel("Win32"));
+    return out;
+  }, ORIGIN);
+  expect(where).toEqual(["scene", "scene", "ok", "cancel", true, false, null, "⌘+Enter", "Ctrl+Enter"]);
+});

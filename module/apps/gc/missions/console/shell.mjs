@@ -383,7 +383,10 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       input.select?.();
       return;
     }
-    const back = (this.#find.opener && root.querySelector(this.#find.opener)) ?? root.querySelector(".gc-find-toggle");
+    // What opened Find gets the keyboard back, unless a redraw since left it gone, switched off or folded away.
+    const opener = this.#find.opener && root.querySelector(this.#find.opener),
+      away = !opener || opener.disabled || opener.closest("[hidden], details:not([open]) > :not(summary)"),
+      back = away ? root.querySelector(".gc-find-toggle") : opener;
     this.#find.opener = null;
     back?.focus?.({ preventScroll: true });
   }
@@ -391,7 +394,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   #wireFind(root) {
     const box = root.querySelector(".gc-find"),
       input = box?.querySelector("input");
-    if (!input) return;
+    if (!input || box.dataset.sc2Find) return;
+    box.dataset.sc2Find = "true";
     input.addEventListener("input", () => {
       this.#find.query = input.value;
       this.#applyFind(root);

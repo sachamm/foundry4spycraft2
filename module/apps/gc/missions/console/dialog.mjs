@@ -52,8 +52,10 @@ export function wireConsoleDialog(element, deliberate = null) {
       line.setAttribute("role", "status");
       (element.querySelector(".form-footer") ?? element).prepend(line);
     }
+    // Emptied now and filled on the next frame: a line just added, or told the same text twice, is still read out.
     line.textContent = "";
-    line.textContent = text;
+    const fill = () => void (line.textContent = text);
+    (element.ownerDocument.defaultView?.requestAnimationFrame ?? setTimeout)(fill);
   };
   let confirmed = false;
   element.addEventListener(
@@ -106,7 +108,7 @@ export function refocusConsoleDialog(element, { step = null, action = null } = {
   };
   // On a deliberate dialog the confirm button is never given the focus: Enter on it would confirm.
   const filled = element.dataset.sc2Deliberate
-    ? "[data-sc2-first]"
+    ? "[data-sc2-first]:not([disabled])"
     : ".gc-primary:not([disabled]), .form-footer button.default:not([disabled])";
   const target =
     find(step != null && step !== "" && `[data-step="${CSS.escape(step)}"]`) ??

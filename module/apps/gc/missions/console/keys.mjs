@@ -281,7 +281,9 @@ export function wireConsoleKeys(root, app, current = {}) {
     const group = event.target.closest?.('[role="radiogroup"]');
     if (!group || group.contains(event.relatedTarget)) return;
     // Onto a console button: its action saves first and does not run if the save fails; else the pause saves.
-    if (event.relatedTarget?.closest?.("[data-action]") && root.contains(event.relatedTarget)) return;
+    // Onto another row's choice or a fold: saving now would redraw under the click and lose it; the pause saves.
+    if (event.relatedTarget?.closest?.('[data-action], [role="radio"], summary') && root.contains(event.relatedTarget))
+      return;
     flushWrites(writeKeyOf(group)).catch(error => refuse(error.message));
   });
 }

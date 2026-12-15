@@ -42,6 +42,7 @@ export function shellView(state, stored = null, key = null) {
 
 const bySort = scenes =>
   Object.entries(scenes ?? {})
+    .filter(([, scene]) => scene && typeof scene === "object")
     .map(([id, scene]) => ({ id, ...scene }))
     .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id.localeCompare(b.id));
 

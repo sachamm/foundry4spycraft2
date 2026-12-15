@@ -46,10 +46,14 @@ function checked(kind, id, definition) {
 }
 
 /** Each action name belongs to one owner; registering an owner again replaces its own actions. */
+/** The frame's own action names: a view's action of the same name would never be reached. */
+export const SHELL_ACTIONS = ["shellView", "shellFind", "shellFindGo", "consoleWindow"];
+
 function claimActions(owner, definition) {
   // Checked whole before anything changes, so a registration that fails leaves the owner's actions as they were.
   for (const [name, handler] of Object.entries(definition.actions)) {
     if (typeof handler !== "function") throw new TypeError(`Console action "${name}" must be a function.`);
+    if (SHELL_ACTIONS.includes(name)) throw new RangeError(`Console action "${name}" is the frame's own.`);
     const known = actions.get(name);
     if (known && known.owner !== owner)
       throw new RangeError(`Console action "${name}" is already registered by ${known.owner}.`);

@@ -100,6 +100,14 @@ test("a panel is drawn while its test holds, and a fact falls back when nobody r
   assert.equal(consoleAction("startMission")(), "start");
   assert.throws(() => registerConsoleActions("other", { startMission() {} }), /already registered by actions:start/);
   registerConsoleActions("start", { beginSession: () => "begin" });
+  // The frame's own action names are not a view's to take: its handler would never be reached.
+  assert.throws(() => registerConsoleActions("start", { shellFind() {} }), /the frame's own/);
+  assert.equal(consoleAction("beginSession")(), "begin");
+  // A story scene entry that holds nothing is not a planned story scene.
+  assert.deepEqual(
+    numberedStoryScenes({ storyScenes: { a: { sort: 1 }, gone: null } }).map(scene => scene.id),
+    ["a"]
+  );
   assert.equal(consoleAction("startMission"), null);
   assert.equal(consoleAction("beginSession")(), "begin");
   assert.equal(consoleFact("guide", "none"), "none");
