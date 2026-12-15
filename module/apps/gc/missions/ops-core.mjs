@@ -22,7 +22,8 @@
  * `changes` (every key optional):
  *   record     top-level patch of the target record (a key set to undefined is removed)
  *   name       the journal's new name, also copied to record.name
- *   journals   { [id]: { record?: patch, name?, folderId? } } for other missions (in play: routed to the setting)
+ *   journals   { [id]: { record?: patch, name?, folderId? } } for other missions (in play: routed to the setting);
+ *              { record: wholeRecord, give: true } makes a mission of a world journal that holds no record yet
  *   sceneState, campaign, seasons   top-level patches of those settings (undefined removes a key)
  *   pending    makes it a transition: extra keys for `pending` ({ then: [...], choices, beforePeriod, … })
  *   mirror     "now" to mirror at once instead of 2 s later (Next story scene)
@@ -199,7 +200,7 @@ const isRefusal = error => error instanceof Refusal || error?.name === "Refusal"
  *                                                            throws when the operation is no longer this console's
  *   query(userId, name, payload, { timeout })               User#query
  *   setTimer(fn, ms), clearTimer(handle), sleep(ms), randomID()
- *   notify(kind, data)                                      "failed" | "abandoned" | "appliedHere" | "reconciled"
+ *   notify(kind, data)                                      "failed" | "abandoned" | "appliedHere" | "reconciled" | "journalTaken"
  */
 export function createMissionOps(world, { ops = registry, effects = effectRegistry } = {}) {
   let tail = Promise.resolve();
@@ -259,6 +260,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       journalId,
       inPlay,
       record,
+      // A world journal named by `args.journalId` that holds no mission record (yet): what `give` would write to.
+      target: journalId && !journal ? (world.plainJournal?.(journalId) ?? null) : null,
       name: journal?.name ?? record?.name ?? "",
       inPlayRecord: setting.record,
       setting: { missionId: setting.missionId, rev: setting.rev, pending: setting.pending },
@@ -516,8 +519,16 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           } else if (entry?.journal) {
             // A journal deleted meanwhile cannot be written and never will be: said aloud, and the rest goes on.
             if (entry.journal.record) holders.push(entry.journal);
-            if (world.journal(entry.journal.id)) await world.updateJournals([entry.journal], { guard: mine });
-            else missing(entry.journal.id);
+            // `give`: the journal holds no record before this write, and holds this one after an earlier try.
+            const { give, ...write } = entry.journal;
+            const there = world.journal(write.id);
+            // A record that is there and is not the one being given was put there by something else since (a
+            // module, a macro): it is not written over. Said aloud, and the rest goes on.
+            if (give && there && !same(there.record, write.record))
+              world.notify("journalTaken", { op: readSetting().pending?.op, journalId: write.id });
+            else if (there || (give && world.plainJournal?.(write.id)))
+              await world.updateJournals([write], { guard: mine });
+            else missing(write.id);
           } else if (entry?.create) {
             holders.push(entry.create);
             // One left by an earlier try is brought to the record it was made for.
@@ -818,7 +829,14 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       // Listeners run after the queue has moved on, so one that runs an operation of its own is not waiting on
       // the reconciliation that is waiting on it.
       if (report.status !== "done" || !("stray" in report)) return report;
-      for (const listener of reconcileListeners) await listener(report);
+      for (const listener of reconcileListeners) {
+        // One listener's failure is said aloud and does not keep the others, or the notice below, from running.
+        try {
+          await listener(report);
+        } catch (error) {
+          world.notify("error", { error });
+        }
+      }
       world.notify("reconciled", report);
       return report;
     });
@@ -832,8 +850,28 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     let inPlay = null;
     const updates = new Map();
     const touch = (id, change) => {
+      // A `give` with nothing to give is a mistake in the operation: the whole of it is refused, not this part left out.
+      if (change?.give && !change.record) throw new Refusal(loc`That journal is gone, or it already holds a mission.`);
       if (!change || (!change.record && change.name === undefined && change.folderId === undefined)) return;
       if (!id) throw new Refusal(loc`No mission is in play. Choose a mission first.`);
+      if (change.give) {
+        // A whole record for a world journal that holds none; a journal that has one meanwhile is not written over.
+        if (!change.record || world.journal(id) || !world.plainJournal?.(id))
+          throw new Refusal(loc`That journal is gone, or it already holds a mission.`);
+        // A name given with it is the journal's new name and the record's copy of it; a folder moves the journal.
+        const { mirrorOf: _mirrorOf, ...own } = {
+          ...change.record,
+          ...(change.name !== undefined ? { name: change.name } : {})
+        };
+        updates.set(id, {
+          id,
+          record: checked(own),
+          give: true,
+          ...(change.name !== undefined ? { name: change.name } : {}),
+          ...(change.folderId !== undefined ? { folderId: change.folderId } : {})
+        });
+        return;
+      }
       const toSetting = id === setting.missionId;
       if (change.record || change.name !== undefined) {
         const patch = { ...(change.record ?? {}), ...(change.name !== undefined ? { name: change.name } : {}) };
@@ -882,7 +920,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     } else {
       if (recordChanged) await lockedWrite({ ...setting, record, rev, pending: null });
       for (const entry of others) {
-        if (entry.journal) await world.updateJournals([entry.journal]);
+        if (entry.journal) await world.updateJournals([(({ give: _give, ...write }) => write)(entry.journal)]);
         else await patchSetting(entry.setting, entry.patch, entry.remove);
       }
     }
@@ -937,7 +975,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (isRefusal(error)) return refusal("refused", messageOf(error));
       throw error;
     }
-    if (opts.applyHere && !isLead())
+    // Only a change that was made is told to the lead, not one refused or stopped.
+    if (opts.applyHere && !isLead() && result.ok)
       world.notify("appliedHere", { name, journalId: current.journalId, leadId: world.leadId() });
     return result;
   }
@@ -1195,6 +1234,36 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         : Promise.resolve(false),
     /** What this client's queue is doing: { name, step, journalId } or null. */
     status: () => (running ? { ...running } : null),
+    /**
+     * The stopped step a GC has to choose about, or null: `{ op, label, journalId, run, step, number, of, message,
+     * canSkipPart, known }`. `number` counts from 1; `known` is false (and `step` null) for an operation begun by a
+     * build whose steps differ from this console's; `canSkipPart` says the step has a part it can set aside;
+     * `label` is the operation's own `label` (a string or a function giving one: "Start"), else null.
+     */
+    failure() {
+      const pending = readSetting().pending;
+      if (!pending?.op) return null;
+      const steps = stepsOf(ops.get(pending.op));
+      const ids = steps.map(step => step.id);
+      const matches = !Array.isArray(pending.steps) || same(pending.steps, ids);
+      if (matches && !(pending.failed?.tries >= 2)) return null;
+      const index = matches && ops.has(pending.op) ? ids.indexOf(pending.failed.step) : -1;
+      // An operation this console has not registered, or a step it does not have, is as unknown as other steps.
+      const known = index >= 0;
+      const label = ops.get(pending.op)?.label;
+      return {
+        op: pending.op,
+        label: (typeof label === "function" ? label() : label) ?? null,
+        journalId: pending.journalId ?? null,
+        run: pending.run ?? null,
+        step: known ? pending.failed.step : null,
+        number: index + 1,
+        of: steps.length,
+        message: known ? String(pending.failed.message ?? "") : "",
+        canSkipPart: known && typeof steps[index].skip === "function",
+        known
+      };
+    },
     /** `fn(report)` runs on the lead at the end of every reconciliation (the summary page's repairs hang here). */
     onReconcile(fn) {
       reconcileListeners.add(fn);

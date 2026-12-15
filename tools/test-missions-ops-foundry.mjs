@@ -219,3 +219,77 @@ test("a repair that repeats a journal write already made goes on to the writes a
     []
   );
 });
+
+test("a stray mission is handed to the presenter and Make it Planned changes only its state", async () => {
+  const { setMissionOpPresenter } = await import("../module/apps/gc/missions/ops.mjs");
+  const stray = { ...completeMissionRecord({ name: "Glass Wake", active: true }), caliber: 4 };
+  journals.set("glass", journalDoc("glass", "Glass Wake", stray));
+  const seen = [];
+  setMissionOpPresenter({ stray: ids => seen.push(ids) });
+  try {
+    assert.equal((await reconcileMissions()).status, "done");
+    assert.deepEqual(seen, [["glass"]]);
+    assert.equal((await missionOp("makePlanned", { journalId: "cold" })).status, "refused");
+    assert.equal((await missionOp("makePlanned", { journalId: "glass" })).ok, true);
+    const now = journals.get("glass").flags.spycraft2.mission;
+    assert.deepEqual([now.state, now.active, now.ended, now.caliber], ["planned", false, false, 4]);
+    assert.equal((await missionOp("makePlanned", { journalId: "glass" })).status, "refused");
+    assert.deepEqual((await reconcileMissions()).stray, []);
+  } finally {
+    setMissionOpPresenter(null);
+  }
+});
+
+test("an operation sees a plain world journal as its target and can give it a whole record", async () => {
+  const { registerMissionOp } = await import("../module/apps/gc/missions/ops.mjs");
+  const plain = journalDoc("notes", "Old notes", undefined);
+  plain._stats = { createdTime: 1234 };
+  journals.set("notes", plain);
+  const record = { ...completeMissionRecord({ name: "Old notes" }), state: "filed", active: false, ended: false };
+  let target;
+  registerMissionOp("testGive", {
+    writes: ["journal"],
+    apply(current, { journalId }) {
+      target = current.target;
+      assert.equal(current.journals.find(journal => journal.id === "cold").createdTime, null);
+      return { journals: { [journalId]: { record, give: true } } };
+    }
+  });
+  assert.equal((await missionOp("testGive", { journalId: "notes" })).ok, true);
+  assert.deepEqual(target, { id: "notes", name: "Old notes", folderId: null, createdTime: 1234 });
+  assert.equal(journals.get("notes").flags.spycraft2.mission.state, "filed");
+  assert.equal((await missionOp("testGive", { journalId: "notes" })).status, "refused");
+});
+
+test("a lead that does not acknowledge is handed to the presenter, unless the caller asks for the bare answer", async t => {
+  const { setMissionOpPresenter } = await import("../module/apps/gc/missions/ops.mjs");
+  const ben = { id: "ben", active: true, isGM: true, name: "Ben" };
+  // Foundry's own timeout: a query nobody answers is rejected when its time is up.
+  ben.query = (name, payload, { timeout }) =>
+    new Promise((resolve, reject) => setTimeout(() => reject(new Error("timed out")), timeout));
+  const wait = async sent => {
+    for (let round = 0; round < 2; round += 1) {
+      await new Promise(resolve => setImmediate(resolve));
+      t.mock.timers.tick(5000);
+    }
+    return sent;
+  };
+  users.set("ben", ben);
+  users.activeGM = ben;
+  const asked = [];
+  setMissionOpPresenter({
+    silentLead: (name, args, opts, result) => asked.push([name, result.status]) && { ...result, cancelled: true }
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    assert.equal((await wait(missionOp("rename", { name: "Cold Lantern IV" }))).cancelled, true);
+    assert.deepEqual(asked, [["rename", "noAnswer"]]);
+    assert.equal((await wait(missionOp("rename", { name: "Cold Lantern IV" }, { ask: false }))).status, "noAnswer");
+    assert.equal(asked.length, 1);
+  } finally {
+    t.mock.timers.reset();
+    setMissionOpPresenter(null);
+    users.delete("ben");
+    users.activeGM = users.get("ana");
+  }
+});
