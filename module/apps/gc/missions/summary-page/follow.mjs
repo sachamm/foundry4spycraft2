@@ -5,7 +5,7 @@
 import { isWorldMissionJournal, missionRecordOf } from "../access.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { embedContext } from "./embed.mjs";
-import { createRedrawRegistry, redrawHooks, selectionInside, writeSummary } from "./redraw.mjs";
+import { createRedrawRegistry, redrawHooks, selectionInside, showsSummary, writeSummary } from "./redraw.mjs";
 import { summaryContext, SUMMARY_TEMPLATES } from "./sheet.mjs";
 
 const renderTemplate = (path, context) => globalThis.foundry.applications.handlebars.renderTemplate(path, context);
@@ -42,7 +42,25 @@ function follow(view) {
   return remove;
 }
 
-const teamOf = page => [...(missionRecordOf(page?.parent)?.team ?? [])];
+const teamOf = page => {
+  const team = missionRecordOf(page?.parent)?.team;
+  return Array.isArray(team) ? [...team] : [];
+};
+
+/**
+ * Note what a view shows now, so that a redraw with nothing new touches nothing. The world may have changed between
+ * the draw and this call: only HTML the element really shows is noted, and anything else is redrawn.
+ */
+function noteShown(view, template, context, unwrap) {
+  renderTemplate(template, context).then(
+    html => {
+      if (view.html !== null) return;
+      if (showsSummary(view.element, html, { unwrap })) view.html = html;
+      else summaryRedraws().request(other => other === view);
+    },
+    () => {}
+  );
+}
 
 /** A page view was rendered: follow the element that holds its body. A redraw by Foundry makes a new element. */
 export function followView(sheet) {
@@ -61,11 +79,7 @@ export function followView(sheet) {
       html: null
     };
   follow(view);
-  // What it shows now, so that a redraw with nothing new touches nothing.
-  renderTemplate(SUMMARY_TEMPLATES.body, summaryContext(page)).then(
-    html => (view.html ??= html),
-    () => {}
-  );
+  noteShown(view, SUMMARY_TEMPLATES.body, summaryContext(page), false);
 }
 
 /** An embed card was attached: follow it until its signal aborts. A card never follows an actor. */
@@ -76,10 +90,7 @@ export function followEmbed(page, element, { signal } = {}) {
   const view = { kind: "embed", page, element: card, journalId: page.parent?.id ?? null, team: [], html: null };
   const remove = follow(view);
   signal?.addEventListener?.("abort", remove, { once: true });
-  renderTemplate(SUMMARY_TEMPLATES.embed, embedContext(page)).then(
-    html => (view.html ??= html),
-    () => {}
-  );
+  noteShown(view, SUMMARY_TEMPLATES.embed, embedContext(page), true);
 }
 
 /** Hand the redraw triggers to Foundry. Called once in `init`; each returns at once while the switch is off. */

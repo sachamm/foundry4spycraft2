@@ -219,6 +219,27 @@ test("a redraw writes the new page in place, keeps focus on the button and waits
   expect(await overflow(page)).toEqual({ scroll: 0, wide: [] });
 });
 
+test("what a view is noted as showing is what its element really shows", async ({ page }) => {
+  const [, record, world] = states()[2];
+  const body = w => env.render(`${TEMPLATES}summary-body.hbs`, { summary: missionSummaryView(record, w), labels });
+  await open(page, article(pageHtml(record, world)));
+  const [same, newer] = await page.evaluate(
+    async ([url, shown, later]) => {
+      const { showsSummary } = await import(url);
+      const element = document.querySelector("[data-mission-summary]");
+      return [showsSummary(element, shown), showsSummary(element, later)];
+    },
+    [
+      uiModuleUrl("module/apps/gc/missions/summary-page/redraw.mjs"),
+      body(world),
+      body({ ...world, storySceneId: "k3" })
+    ]
+  );
+  // The world moved on between the draw and the registration: the newer HTML is not taken for what is on screen.
+  expect(same).toBe(true);
+  expect(newer).toBe(false);
+});
+
 test("an embed card is redrawn inside its own element", async ({ page }) => {
   const [, record, world] = states()[2];
   const card = w => env.render(`${TEMPLATES}summary-embed.hbs`, { journalId: "j1", card: missionEmbedView(record, w) });

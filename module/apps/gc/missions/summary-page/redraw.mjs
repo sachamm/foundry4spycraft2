@@ -102,17 +102,27 @@ export function createRedrawRegistry({
      * `html` is what it shows now, when known. Returns the function that takes it off the list.
      */
     add(view) {
+      // Closed views go as new ones come, not only at the next redraw.
+      for (const other of views) if (!connected(other)) views.delete(other);
       views.add(view);
       return () => views.delete(view);
     },
     /** Ask for a redraw of the views `matches` accepts (default: all). */
     request(matches = () => true) {
       let any = false;
-      for (const view of views)
-        if (matches(view)) {
+      for (const view of views) {
+        let wanted = false;
+        // A view whose own record cannot be read does not keep the others from being asked.
+        try {
+          wanted = Boolean(matches(view));
+        } catch (error) {
+          report(error);
+        }
+        if (wanted) {
           view.dirty = true;
           any = true;
         }
+      }
       if (any) schedule();
     },
     /** Resolves when the redraws under way are done. For tests. */
@@ -233,4 +243,30 @@ export function writeSummary(element, html, { unwrap = false } = {}) {
   if (!key) return;
   const again = element.querySelectorAll(key.selector);
   (again[key.index] ?? again[0])?.focus?.({ preventScroll: true });
+}
+
+/** A copy of `node` with the white space between its tags left out: a partial is indented where it is called. */
+function tidied(node) {
+  const copy = node.cloneNode(true);
+  const walker = copy.ownerDocument.createTreeWalker(copy, 4 /* NodeFilter.SHOW_TEXT */);
+  const texts = [];
+  while (walker.nextNode()) texts.push(walker.currentNode);
+  for (const text of texts) {
+    const value = text.nodeValue.replace(/\s+/g, " ").trim();
+    if (value) text.nodeValue = value;
+    else text.remove();
+  }
+  copy.normalize();
+  return copy;
+}
+
+/**
+ * True when `element` already shows `html` (for `unwrap`, the children of its one root): the new markup is parsed
+ * into a copy of the element and the two are compared node by node, white space between tags aside.
+ */
+export function showsSummary(element, html, { unwrap = false } = {}) {
+  const fragment = element.ownerDocument.createRange().createContextualFragment(html);
+  const copy = element.cloneNode(false);
+  copy.replaceChildren(...(unwrap ? (fragment.firstElementChild ?? fragment) : fragment).childNodes);
+  return tidied(copy).isEqualNode(tidied(element));
 }

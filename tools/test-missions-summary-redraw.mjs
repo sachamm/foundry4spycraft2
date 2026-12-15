@@ -381,3 +381,39 @@ test("a level gained in a class the agent already has redraws its mission's page
   assert.equal(actorChangeCounts({ system: { progression: [{ classId: "soldier" }] } }), true);
   assert.equal(actorChangeCounts({ system: { wounds: { value: 3 } } }), false);
 });
+
+test("a view whose team cannot be read does not keep the others from being asked", async () => {
+  const state = { timers: [], applied: [], errors: 0 };
+  const priorError = console.error;
+  console.error = () => (state.errors += 1);
+  try {
+    const registry = createRedrawRegistry({
+      render: async () => "new",
+      apply: entry => state.applied.push(entry.id),
+      setTimer: fn => state.timers.push(fn)
+    });
+    registry.add({ id: "bad", kind: "view", team: null, html: "old" });
+    registry.add({ id: "good", kind: "view", team: ["gannet"], html: "old" });
+    registry.request(entry => entry.team.includes("gannet"));
+    state.timers.splice(0).forEach(fn => fn());
+    await registry.settled();
+    assert.deepEqual(state.applied, ["good"]);
+    assert.equal(state.errors, 1);
+  } finally {
+    console.error = priorError;
+  }
+});
+
+test("closed views leave the list when another view joins", () => {
+  const gone = new Set();
+  const registry = createRedrawRegistry({
+    render: async () => "",
+    apply() {},
+    connected: entry => !gone.has(entry.id)
+  });
+  registry.add({ id: "a" });
+  registry.add({ id: "b" });
+  gone.add("a");
+  registry.add({ id: "c" });
+  assert.equal(registry.size, 2);
+});
