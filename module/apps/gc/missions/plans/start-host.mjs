@@ -20,7 +20,7 @@ import { clockEpoch, sharedTimers } from "../../../game-clock.mjs";
 import { postUndo } from "../../../undo.mjs";
 import { applySessionDiceAdjustments } from "../../mission.mjs";
 import { gcSay, gmRecipients } from "../../ui.mjs";
-import { missionRecordOf } from "../access.mjs";
+import { missionJournals, missionRecordOf } from "../access.mjs";
 import { clockDate, dateLabel } from "../dates.mjs";
 import { digestOf, registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { healedCare } from "./start-healing.mjs";
@@ -280,9 +280,16 @@ const host = {
     for (const [injuryId, care] of pairs(change.care)) {
       // Read again at the write: a Surgery recorded since the preview keeps its place.
       const now = actor.flags?.[SYSTEM]?.criticalInjuryCare?.[injuryId] ?? {};
-      if (now.healed === true) continue;
-      const next = healedCare({ ...now, missions: 0 }, care.healingTotal, care.missions).care,
+      const next = healedCare({ ...now, healed: false, missions: 0 }, care.healingTotal, care.missions).care,
         at = `${FLAGS}.criticalInjuryCare.${injuryId}`;
+      if (now.healed === true) {
+        // Healed already. When the count is the one this Start writes, it is this write made again after a failed
+        // checkpoint: nothing is written, and the pairs are reported so the Undo note can still put them back.
+        // Any other count means the injury healed some other way, and Start leaves it alone.
+        if (next.healed && now.missions === next.missions && now.healingTotal === next.healingTotal)
+          wrote.push([`${at}.missions`, next.missions], [`${at}.healed`, true]);
+        continue;
+      }
       update[`${at}.healingTotal`] = next.healingTotal;
       set(`${at}.missions`, next.missions);
       if (next.healed) set(`${at}.healed`, true);
@@ -305,14 +312,21 @@ const host = {
     else if (made) await ChatMessage.create({ ...made, flags: { [SYSTEM]: { missionStart: stamp } } });
   },
   adjustSessionDice: () => applySessionDiceAdjustments({ quiet: true }),
-  setGCDice: pool =>
-    withGCDicePool(stored =>
-      game.settings.set(SYSTEM, "gcActionDice", {
-        ...stored,
-        ...pool,
-        lastReason: loc`Sized for Caliber ${caliberLabel(pool.caliber)}`
-      })
-    ),
+  /**
+   * Change the GC's dice under the pool's lock: `change(pool)` reads the pool as it is then, so a die spent or
+   * awarded while Start ran is kept, and returns the fields to write or null for none.
+   */
+  changeGCDice: change =>
+    withGCDicePool(stored => {
+      const patch = change(stored);
+      return patch
+        ? game.settings.set(SYSTEM, "gcActionDice", {
+            ...stored,
+            ...patch,
+            lastReason: loc`Sized for Caliber ${caliberLabel(patch.caliber)}`
+          })
+        : null;
+    }),
   /** Move the date the clock shows; world time is untouched, so timers keep their remaining time. */
   async setClock(date) {
     const calendar = game.time.calendar,
@@ -346,7 +360,8 @@ export function startPreview(journalId, choices = {}) {
   const journal = game.journal?.get(journalId),
     record = journal ? missionRecordOf(journal) : null,
     held = readSetting("mission", {}) ?? {},
-    journals = [...(game.journal ?? [])].flatMap(entry => {
+    // Without the deleted missions, as the operation compares: the two digests must agree.
+    journals = missionJournals().flatMap(entry => {
       const found = missionRecordOf(entry);
       return found ? [{ id: entry.id, name: entry.name, record: found }] : [];
     });

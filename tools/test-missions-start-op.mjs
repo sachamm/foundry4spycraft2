@@ -139,9 +139,13 @@ function table({
       server.write("sessionDice", {});
       server.sessionAdjusted = 1;
     },
-    async setGCDice(pool) {
+    async changeGCDice(change) {
+      // The pool as it is at the write, which may differ from the one the step read.
+      if (server.beforeDiceWrite) server.beforeDiceWrite(server.gcDice);
+      const patch = change(clone(server.gcDice));
+      if (!patch) return;
       server.write("gcDice", {});
-      Object.assign(server.gcDice, pool);
+      Object.assign(server.gcDice, patch);
     },
     async setClock(date) {
       server.write("clock", {});
@@ -384,4 +388,15 @@ test("the GC's dice are sized once: running the dice step again changes nothing"
   assert.deepEqual(server.gcDice, { current: true, value: 0, caliber: 2, caliberShortfall: 3 });
   const writes = server.writes.filter(write => write.kind === "gcDice").length;
   assert.equal(writes, 1);
+});
+
+test("a GC die spent while Start runs is kept: the dice are sized from the pool at the write", async () => {
+  const { server, start } = table();
+  // Between the step reading the pool (7) and its write, the GC spends one.
+  server.beforeDiceWrite = pool => {
+    pool.value = 6;
+    server.beforeDiceWrite = null;
+  };
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(server.gcDice, { current: true, value: 4, caliber: 2, caliberShortfall: 0 });
 });

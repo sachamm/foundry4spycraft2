@@ -272,19 +272,16 @@ export function startOperation(host) {
       async run(state) {
         const plan = pendingOf(state).plan;
         if (plan.sessionDice) await host.adjustSessionDice();
-        const pool = host.world(state).gcDice;
-        if (!pool?.current) return;
-        const sized = sizeGCDice(pool, plan.caliber);
-        if (
-          sized.value !== pool.value ||
-          sized.caliber !== pool.caliber ||
-          sized.caliberShortfall !== count(pool.caliberShortfall)
-        )
-          await host.setGCDice({
-            value: sized.value,
-            caliber: sized.caliber,
-            caliberShortfall: sized.caliberShortfall
-          });
+        if (!host.world(state).gcDice?.current) return;
+        // Sized from the pool as it is under its lock, so a die spent or awarded meanwhile is kept.
+        await host.changeGCDice(pool => {
+          const sized = sizeGCDice(pool, plan.caliber);
+          return sized.value !== pool.value ||
+            sized.caliber !== pool.caliber ||
+            sized.caliberShortfall !== count(pool.caliberShortfall)
+            ? { value: sized.value, caliber: sized.caliber, caliberShortfall: sized.caliberShortfall }
+            : null;
+        });
       }
     },
     {
