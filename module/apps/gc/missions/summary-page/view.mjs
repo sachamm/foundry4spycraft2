@@ -381,7 +381,7 @@ export function missionSummaryView(record, world = {}) {
     ],
     keyOf = row => row.key ?? row.id ?? null,
     find = (rows, key) => (key == null ? undefined : rows.find(row => keyOf(row) === key)),
-    catalogName = (kind, row) => row.name || world.label?.(kind, row.id) || row.id || loc`unnamed`;
+    catalogName = (kind, row) => row.name || world.label?.(kind, row.id) || (kind ? row.id : null) || loc`unnamed`;
 
   const objectivePart = (objective, result) => {
     // Grades print in Roman numerals (style guide 4.4).
@@ -397,14 +397,13 @@ export function missionSummaryView(record, world = {}) {
     else if (npc.full) notes.push(loc`full special`);
     if (listing?.mayTurnUp) notes.push(loc`may turn up`);
     if (result) notes.push(result);
-    const linked = npc.uuid
-      ? reference(
-          npc.uuid,
-          { names: { ...(npc.name ? { [npc.uuid]: npc.name } : {}), ...record.names } },
-          world,
-          loc`NPC deleted`
-        )
-      : null;
+    // Once the actor is gone the row's own name still leads, over the actor name File stored.
+    const goneName = () => {
+      const kept = antagonistName(npc, storedName(record.names, npc.uuid));
+      return { muted: kept ? loc`${kept} (deleted)` : loc`NPC deleted` };
+    };
+    const found = npc.uuid ? reference(npc.uuid, record, world, null) : null,
+      linked = !npc.uuid ? null : found?.uuid ? found : goneName();
     // The link keeps the name the GC gave the row, as the console does: the actor's own name leads only once
     // it has been renamed since the row was recorded.
     const name = linked?.uuid
