@@ -2240,6 +2240,8 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
   });
   if (!ok) return null;
   const unrecorded = unrecordedOpposition(fight);
+  // The story scene the fight was in, read before the offer below: another GC may begin the next one meanwhile.
+  const foughtIn = missionsNextEnabled() ? (fightHandoff.scene?.() ?? null) : null;
   await fight.delete();
   ui.notifications.info(
     rounds > 0
@@ -2279,7 +2281,7 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     let count = 0;
     for (const actor of picked) if (await recordAntagonist(actor, { encountered: true })) count++;
     // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the switch-over.
-    if (count && missionsNextEnabled()) await fightHandoff.added?.(picked);
+    if (count && missionsNextEnabled()) await fightHandoff.added?.(picked, foughtIn);
     if (count) ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
   }
   return true;

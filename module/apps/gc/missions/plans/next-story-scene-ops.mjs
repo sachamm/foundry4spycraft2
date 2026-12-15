@@ -37,7 +37,7 @@ import { spendGCDice } from "../../spend.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { getMission, getSceneState } from "../../state.mjs";
-import { facedChanges, rowStateChanges } from "./closing.mjs";
+import { facedChanges, rowStateChanges, storySceneInPlay } from "./closing.mjs";
 import { fightHandoff } from "./fight-handoff.mjs";
 import {
   nextStorySceneChanged,
@@ -205,12 +205,18 @@ registerMissionEffect("storySceneDramatic", async ({ cost }, tools) => {
     if (!paid)
       ui.notifications.warn(loc`The story scene began, but it was not made dramatic: use Spend dice to try again.`);
   }
-  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), paid: paid ? cost : 0 } });
+  const session = String(periods().session ?? "initial");
+  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), paid: paid ? cost : 0, paidSession: session } });
 });
 /** Undo's refund of that purchase, once. */
-registerMissionEffect("storySceneRefund", async ({ amount, label }, tools) => {
+registerMissionEffect("storySceneRefund", async ({ amount, label, session = null }, tools) => {
   const pending = tools.read().setting.pending;
   if (pending?.notes?.refunded || !(amount > 0)) return;
+  // The dice went from the pool of the session that paid: a later session's pool is never topped up.
+  if (session !== null && String(periods().session ?? "initial") !== String(session)) {
+    ui.notifications.info(loc`The dramatic scene's dice were spent in an earlier session, so none are refunded.`);
+    return;
+  }
   // The reason names the story scene: when the pool's last change is this refund, only recording it failed.
   const reason = loc`Undo: dramatic scene, ${label ?? loc`story scene`}`;
   if (refundOwed(gcDiceStatus(), reason)) await adjustGCDice(amount, reason);
@@ -238,7 +244,8 @@ registerMissionEffect(
       mapAfter,
       clockTo,
       clockAfter,
-      dramaticPaid: Number(pending?.notes?.paid) || 0
+      dramaticPaid: Number(pending?.notes?.paid) || 0,
+      dramaticSession: pending?.notes?.paidSession ?? null
     });
     await tools.patchPending({ notes: { ...(pending?.notes ?? {}), undo: message?.id ?? true } });
   }
@@ -261,14 +268,16 @@ function rowKeysOf(actors) {
     .map(entry => entry.key ?? entry.id);
 }
 /** Mark NPCs met in a fight; nothing is sent when no row would change. */
-async function markFaced(actors, { list = false } = {}) {
+async function markFaced(actors, { list = false, sceneId } = {}) {
   const keys = rowKeysOf(actors);
-  if (!keys.length || !facedChanges(getMission(), { keys, list }, getSceneState())) return 0;
-  const result = await missionOp("setFaced", { keys, list });
+  const args = { keys, list, ...(sceneId !== undefined ? { sceneId } : {}) };
+  if (!keys.length || !facedChanges(getMission(), args, getSceneState())) return 0;
+  const result = await missionOp("setFaced", args);
   return result.ok ? keys.length : 0;
 }
 fightHandoff.faced = actors => markFaced(actors);
-fightHandoff.added = actors => markFaced(actors, { list: true });
+fightHandoff.added = (actors, sceneId) => markFaced(actors, { list: true, sceneId });
+fightHandoff.scene = () => storySceneInPlay(getMission(), getSceneState());
 
 /** The chat hook for mission Undo notes. Called once in `init`; it returns at once while the switch is off. */
 export function registerStorySceneOps() {

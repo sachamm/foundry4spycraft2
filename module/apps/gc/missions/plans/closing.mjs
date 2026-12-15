@@ -196,9 +196,11 @@ export function withEntry(record, row, change) {
 /** The mark the engine reads for a row, worked out again from the played story scenes. */
 export function markOf(scenes, row) {
   const closing = CLOSING[row.kind];
+  // An NPC's reward needs a story scene that counts: one closed uncounted, or the Intel Phase, faced it for nothing.
+  const pays = scene => row.kind !== "antagonist" || (scene.played.counted !== false && scene.kind !== "intel");
   const where =
     Object.entries(scenes)
-      .filter(([, scene]) => scene?.played?.rows?.[row.key] === closing)
+      .filter(([, scene]) => scene?.played?.rows?.[row.key] === closing && pays(scene))
       .sort(([, a], [, b]) => (a.played.order ?? 0) - (b.played.order ?? 0))[0]?.[0] ?? null;
   if (row.kind === "objective") return { complete: !!where, doneIn: where };
   if (row.kind === "complication") return { overcomeIn: where };
@@ -352,27 +354,36 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
   if (ticks.length && counts) {
     patch = withRowStates(record, sceneId, ticks);
     scenes = patch.storyScenes;
-    // Only the marks this step changed, each as it was and as it was left: Undo puts a mark back only while it
-    // still reads what this step left, so a correction made since is kept.
-    for (const { row } of ticks) {
-      const after = (patch[row.list] ?? []).find(entry => rowKey(entry) === row.key);
-      if (!after) continue;
-      const changed = MARKS.filter(mark => (row.entry[mark] ?? null) !== (after[mark] ?? null));
-      if (!changed.length) continue;
-      undo.marks.push({
-        list: row.list,
-        key: row.key,
-        // A mark the entry did not carry is named in `absent`, since a stored note cannot hold undefined.
-        before: Object.fromEntries(
-          changed.filter(mark => row.entry[mark] !== undefined).map(mark => [mark, row.entry[mark]])
-        ),
-        absent: changed.filter(mark => row.entry[mark] === undefined),
-        after: Object.fromEntries(changed.map(mark => [mark, after[mark] ?? null]))
-      });
-    }
   }
   const played = { ...scenes[sceneId].played, counted: counts, closed: true };
   patch = { ...patch, storyScenes: { ...scenes, [sceneId]: { ...scenes[sceneId], played } } };
+  // The count decides whether an NPC faced here keeps its reward: worked out again with the count as it now is.
+  for (const row of missionRows(record).filter(
+    row => row.kind === "antagonist" && played.rows?.[row.key] === "faced"
+  )) {
+    const now = findRow({ ...record, ...patch }, row.kind, row.key);
+    const mark = markOf(patch.storyScenes, row);
+    if (now && !!now.entry.encountered !== mark.encountered)
+      patch = { ...patch, ...withEntry({ ...record, ...patch }, now, mark) };
+  }
+  // Only the marks this step changed, each as it was and as it was left: Undo puts a mark back only while it
+  // still reads what this step left, so a correction made since is kept.
+  for (const row of missionRows(record)) {
+    const after = patch[row.list]?.find(entry => rowKey(entry) === row.key);
+    if (!after) continue;
+    const changed = MARKS.filter(mark => (row.entry[mark] ?? null) !== (after[mark] ?? null));
+    if (!changed.length) continue;
+    undo.marks.push({
+      list: row.list,
+      key: row.key,
+      // A mark the entry did not carry is named in `absent`, since a stored note cannot hold undefined.
+      before: Object.fromEntries(
+        changed.filter(mark => row.entry[mark] !== undefined).map(mark => [mark, row.entry[mark]])
+      ),
+      absent: changed.filter(mark => row.entry[mark] === undefined),
+      after: Object.fromEntries(changed.map(mark => [mark, after[mark] ?? null]))
+    });
+  }
   // What this step left, so its Undo can tell an edit made since.
   undo.fromAfter = played;
   const wasCounted = before.closed === true && before.counted !== false && !closing.intel;
@@ -390,14 +401,20 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
  * scene does not list is listed there first (the end-of-fight offer). A type faced in an earlier story scene is
  * left alone, and so is a row already faced here. With no story scene in play the rows are only marked met, as today.
  * @param {object} record  the mission in play
- * @param {{ keys: string[], list?: boolean }} args
+ * @param {{ keys: string[], list?: boolean, sceneId?: string|null }} args
  * @returns {object|null} a top-level record patch, or null when nothing changes
  */
-export function facedChanges(record, { keys = [], list = false } = {}, sceneState = {}) {
+export function facedChanges(record, { keys = [], list = false, sceneId: foughtIn } = {}, sceneState = {}) {
   if (!record || missionState(record) !== "active") return null;
   const wanted = missionRows(record).filter(row => row.kind === "antagonist" && keys.includes(row.key));
   if (!wanted.length) return null;
-  const sceneId = storySceneInPlay(record, sceneState);
+  // `sceneId` is the story scene the fight was in, when the caller kept it (null: none was being played).
+  const kept = foughtIn !== undefined;
+  const sceneId = kept
+    ? record.storyScenes?.[foughtIn]?.played
+      ? foughtIn
+      : null
+    : storySceneInPlay(record, sceneState);
   if (!sceneId) {
     const unmet = new Set(wanted.filter(row => !row.entry.encountered).map(row => row.key));
     return unmet.size

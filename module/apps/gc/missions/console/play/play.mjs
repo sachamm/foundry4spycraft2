@@ -407,6 +407,14 @@ export function registerPlayView() {
     offered = record && mapOffer(record, sceneState, scene.id) ? scene.id : null;
     if (ui.gc?.rendered) ui.gc.render();
   });
+  // On the map and Not placed read the map being viewed and its tokens: redraw when either changes.
+  const mapChanged = foundry.utils.debounce(() => {
+    if (game.user?.isGM && missionsNextEnabled() && ui.gc?.rendered) ui.gc.render();
+  }, 100);
+  for (const hook of ["canvasReady", "createToken", "deleteToken"]) Hooks.on(hook, mapChanged);
+  Hooks.on("updateToken", (token, changes) => {
+    if ("hidden" in (changes ?? {}) || "actorId" in (changes ?? {})) mapChanged();
+  });
   Hooks.once("setup", () => {
     if (!missionsNextEnabled()) return;
     loadTemplates([

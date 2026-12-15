@@ -474,6 +474,37 @@ test("a type faced in a story scene closed uncounted can still be faced, and pai
   assert.equal(facedChanges(counted, { keys: ["guard"] }, later), null);
 });
 
+test("closing a story scene uncounted takes back the reward of an NPC faced only there; counting it again gives it back", () => {
+  const record = set(mission(), "antagonist", "guard", "faced");
+  assert.equal(record.antagonists[1].encountered, true);
+  const closed = closeStoryScene(record, "a2", { counted: false });
+  const off = apply(record, closed.patch);
+  assert.equal(off.antagonists[1].encountered, false);
+  assert.deepEqual(closed.undo.marks, [
+    { list: "antagonists", key: "guard", before: { encountered: true }, absent: [], after: { encountered: false } }
+  ]);
+  // End, Resume, End counted: the reward is back.
+  assert.equal(apply(off, closeStoryScene(off, "a2", {}).patch).antagonists[1].encountered, true);
+  // Faced in another counted story scene too: the reward stays.
+  const twice = set(mission(), "antagonist", "kray", "faced");
+  twice.storyScenes.a1.played.rows = { kray: "faced" };
+  assert.equal(apply(twice, closeStoryScene(twice, "a2", { counted: false }).patch).antagonists[0].encountered, true);
+});
+
+test("the end-of-fight offer marks NPCs in the story scene the fight was in, whatever is being played by then", () => {
+  const record = mission();
+  record.storyScenes.a2.played = begun(3, { closed: true });
+  record.storyScenes.a3.played = begun(4);
+  const later = { storySceneId: "a3", dramatic: false };
+  const patch = facedChanges(record, { keys: ["kray"], sceneId: "a2" }, later);
+  assert.equal(patch.storyScenes.a2.played.rows.kray, "faced");
+  assert.equal(patch.storyScenes.a3.played.rows.kray, undefined);
+  // No story scene was being played when the fight ended: the row is only marked met, as today.
+  const met = facedChanges(record, { keys: ["kray"], sceneId: null }, later);
+  assert.equal(met.storyScenes, undefined);
+  assert.equal(met.antagonists[0].encountered, true);
+});
+
 test("the digest moves when the story scene being played was ended and resumed with another count", () => {
   const record = mission();
   const closed = mission();
@@ -514,11 +545,16 @@ test("a dramatic scene bought in the dialog is a step of the operation, and its 
   const after = apply(current.record, nextStorySceneChanges(current, args).record);
   const undone = undoNextStorySceneChanges(
     { record: after, sceneState: { storySceneId: "a4" } },
-    { undo: { toId: "a4", fromId: "a2", fromPlayed: current.record.storyScenes.a2.played }, dramaticPaid: 4 }
+    {
+      undo: { toId: "a4", fromId: "a2", fromPlayed: current.record.storyScenes.a2.played },
+      dramaticPaid: 4,
+      dramaticSession: "s1"
+    }
   );
   assert.deepEqual(undone.pending.then[1], {
     effect: "storySceneRefund",
-    args: { amount: 4, label: "Rooftop escape (4)" }
+    // The session that paid goes with it: a later session's pool is not topped up.
+    args: { amount: 4, label: "Rooftop escape (4)", session: "s1" }
   });
 });
 

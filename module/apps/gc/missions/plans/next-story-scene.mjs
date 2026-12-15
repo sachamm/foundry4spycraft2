@@ -376,7 +376,11 @@ export function undoNextStorySceneChanges(current, args = {}) {
           ? [
               {
                 effect: "storySceneRefund",
-                args: { amount: Number(args.dramaticPaid), label: storySceneLabel(record, undo.toId) }
+                args: {
+                  amount: Number(args.dramaticPaid),
+                  label: storySceneLabel(record, undo.toId),
+                  session: args.dramaticSession ?? null
+                }
               }
             ]
           : []),
