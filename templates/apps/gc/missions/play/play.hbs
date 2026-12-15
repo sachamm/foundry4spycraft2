@@ -18,7 +18,7 @@
   {{#if onMap}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{t.onMap}} {{onMap}}"><span class="sc2-caption">{{t.onMap}}</span> {{onMap}}</span></p>{{/if}}
   {{#if intel}}
   {{#each intel.handouts}}<p class="gc-play-line"><span class="gc-play-text">{{text}}{{#if shown}} <span class="gc-note">{{shown}}</span>{{/if}}</span>
-    <button type="button" class="sc2-action" data-action="openHandout" data-id="{{id}}">{{@root.t.open}}</button></p>{{/each}}
+    {{#if empty}}<button type="button" class="sc2-action" data-action="openHandout" data-id="{{id}}">{{@root.t.open}}</button>{{else}}<button type="button" class="sc2-action" data-action="showHandout" data-id="{{id}}">{{@root.t.show}}</button>{{/if}}</p>{{/each}}
   {{#if intel.more}}<p class="gc-play-line gc-note">{{intel.more}}</p>{{/if}}
   <p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{intel.gearTooltip}}">{{intel.gear}}</span></p>
   <p class="gc-play-line"><span class="gc-play-text">{{intel.qualities}}</span></p>

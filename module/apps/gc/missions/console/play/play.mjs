@@ -22,6 +22,7 @@ import { missionOp } from "../../ops.mjs";
 import { countHereState, storySceneInPlay } from "../../plans/closing.mjs";
 import { mapOffer } from "../../plans/next-story-scene.mjs";
 import { missionState } from "../../record.mjs";
+import { playerIds, plainJournal, showToPlayers, shownPages } from "../../ownership.mjs";
 import { consoleFact, registerConsolePanel, registerConsoleView } from "../registry.mjs";
 import { flushWrites } from "../writes.mjs";
 import { allAtStake, playPanel } from "./play-view.mjs";
@@ -155,8 +156,20 @@ function handoutsOf(scene) {
     id: page.uuid,
     name: page.name,
     empty: !String(page.text?.content ?? "").trim() && !page.src,
-    shown: null
+    shown: shownLine(page)
   }));
+}
+
+/** "shown to all" or "shown to Mara", from the page's ownership (plan 4.1); null while only the GC reads it. */
+function shownLine(page) {
+  const entry = page.parent;
+  if (!entry) return null;
+  const players = playerIds();
+  const row = shownPages(plainJournal(entry), { players }).find(shown => shown.id === page.id);
+  if (!row) return null;
+  if (row.all) return loc`shown to all`;
+  const names = row.users.map(id => game.users?.get(id)?.name).filter(Boolean);
+  return names.length ? loc`shown to ${names.join(", ")}` : null;
 }
 
 const labels = () => ({
@@ -170,6 +183,7 @@ const labels = () => ({
   activateHint: loc`Shows this map to every player`,
   onMap: loc`On the map:`,
   open: loc`Open`,
+  show: loc`Show to players`,
   place: loc`Place on map…`,
   countHere: loc`Count here`,
   choose: loc`Choose what is at stake…`,
@@ -312,6 +326,13 @@ registerConsoleView("play", {
     openHandout: async (event, target) => {
       const page = await fromUuid(target.dataset.id);
       return page ? page.parent.sheet.render(true, { pageId: page.id }) : refuse(loc`That page is gone.`);
+    },
+    showHandout: async (event, target, app) => {
+      const page = await fromUuid(target.dataset.id);
+      if (!page) return refuse(loc`That page is gone.`);
+      if (!(await showToPlayers(page))) return refuse(loc`That page could not be shown to the players.`);
+      // The row's "shown to" note is read from the page's ownership, which no mission write announces.
+      return app?.render?.();
     },
     goToMapStoryScene: (event, target) => {
       const storySceneId = target.dataset.id;

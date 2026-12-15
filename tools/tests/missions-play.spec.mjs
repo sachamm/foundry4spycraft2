@@ -24,6 +24,7 @@ const T = {
   activate: "Activate for players",
   onMap: "On the map:",
   open: "Open",
+  show: "Show to players",
   place: "Place on map…",
   choose: "Choose what is at stake…",
   spend: "Spend…",
@@ -185,12 +186,14 @@ test("the Intel Phase fits its seven rows", async ({ page }) => {
   record.storyScenes.a0.played = begun(1, { counted: false });
   const handouts = [
     { id: "p1", name: "Briefing", empty: true },
-    { id: "p2", name: "Harbor photo" }
+    { id: "p2", name: "Harbor photo", shown: "shown to all" }
   ];
   await openView(page, playHtml(record, docks({ sceneState: { storySceneId: "a0" }, handouts, notPlaced: [] })));
   expect(await fits(page.locator(".gc-console-body"))).toBe(true);
   await expect(page.locator(".gc-play-panel > .gc-play-line")).toHaveCount(7);
   expect((await box(page.locator(".gc-play-panel"))).height).toBeLessThanOrEqual(266);
+  await expect(page.locator('[data-action="showHandout"]')).toHaveCount(1);
+  await expect(page.locator('[data-action="openHandout"]')).toHaveCount(1);
   await shot(page, "intel");
 });
 
