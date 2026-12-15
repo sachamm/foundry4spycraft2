@@ -442,6 +442,15 @@ const afterAction = {
   empty: true
 };
 
+test("Filed, with no rewards to read (a compendium copy): nobody is named as settled or owed", () => {
+  const world = facts({ journal: { id: "j1", name: "Paper Moon", pages } });
+  delete world.settled;
+  const view = missionSummaryView(filedRecord(), world);
+  const text = view.outcome.map(lineText).join(" ");
+  assert.ok(!/Settled:|To settle:|Won't settle:/.test(text), text);
+  assert.ok(text.includes("Standing paid to 1 of 3."), text);
+});
+
 test("Filed: the outcome leads, from the record alone", () => {
   const world = facts({
     settled: ["kestrel"],
