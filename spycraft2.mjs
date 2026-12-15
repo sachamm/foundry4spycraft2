@@ -32,6 +32,7 @@ import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/app
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
+import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
@@ -285,6 +286,7 @@ Hooks.once("init", () => {
   });
   registerGCSettings();
   registerMissionsGate();
+  registerConsoleKeybindings();
   registerOwnershipHooks();
   registerMissionSummaryPage();
   registerGCConsoleTab();
