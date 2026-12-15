@@ -141,8 +141,9 @@ function stepTarget(number, mission, readiness) {
 /**
  * The guide for one draw.
  * @param {object} input
- * @param {Array<{id: string, name: string, state?: string, record: object, migrated?: boolean}>} input.missions
- *   every mission in planned order; the mission in play carries the setting's record
+ * @param {Array<{id: string, name: string, state?: string, record: object, migrated?: boolean, deleted?: boolean}>} input.missions
+ *   every mission in planned order; the mission in play carries the setting's record, and one in Deleted missions
+ *   carries `deleted: true`
  * @param {string|null} [input.prepMissionId]  the mission open in Prep
  * @param {string|null} [input.view]  the view on screen; null asks only for the facts every view shares
  * @param {{closed?: boolean|null, mapSkipped?: boolean}} [input.user]  what this user chose
@@ -153,14 +154,16 @@ function stepTarget(number, mission, readiness) {
  *   `holdsReadiness` and `quickstart` (no mission has been filed yet)
  */
 export function guideState({
-  missions = [],
+  missions: every = [],
   prepMissionId = null,
   view = null,
   user = {},
   fold = null,
   readiness = null
 } = {}) {
-  const available = !guideUnderWay(missions),
+  // A deleted mission still shows that a first mission was played; it is no target for a step.
+  const missions = every.filter(mission => !mission.deleted),
+    available = !guideUnderWay(every),
     closed = typeof user?.closed === "boolean" ? user.closed : guideStartsClosed(missions),
     shown = available && !closed,
     inPlay = missions.some(playing),

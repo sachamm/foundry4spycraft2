@@ -263,6 +263,23 @@ test("the guide goes for good once a story scene after the Intel Phase is played
   });
 });
 
+test("a deleted mission still proves a first mission was played, and is never a step's target", () => {
+  const played = paperMoon({ i: intel(), a: scene(1, { played: { order: 2 } }) }, "filed");
+  const next = mission("sl", "Salt Line", "planned");
+  const state = guideState({ missions: [{ ...played, deleted: true }, next], view: "prep", user: { closed: false } });
+  assert.equal(state.available, false);
+  assert.equal(state.visible, false);
+  assert.equal(state.holdsReadiness, false);
+  // A deleted mission that was never played is simply not there.
+  const unplayed = guideState({
+    missions: [{ ...paperMoon({ i: intel(), a: scene(1), b: scene(2) }), deleted: true }],
+    view: "campaign"
+  });
+  assert.equal(unplayed.mission, null);
+  assert.equal(unplayed.nextStep, 1);
+  assert.equal(unplayed.open, true);
+});
+
 test("all six done before the first story scene: no next step", () => {
   const all = paperMoon(
     { i: intel(), a: scene(1, { maps: ["Scene.m"], objectives: ["o1"], antagonists: [{ key: "n1" }] }), b: scene(2) },

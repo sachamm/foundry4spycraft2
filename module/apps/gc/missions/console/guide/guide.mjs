@@ -55,8 +55,10 @@ function worldMissions() {
 }
 
 function readMissions() {
-  const inPlay = safe(() => missionInPlay(), null);
-  return safe(() => [...missionJournals()], [])
+  const inPlay = safe(() => missionInPlay(), null),
+    live = new Set(safe(() => [...missionJournals()], []).map(journal => journal.id));
+  // Deleted missions come along, marked: one of them may be the proof that a first mission was played.
+  return safe(() => [...missionJournals({ deleted: true })], [])
     .map(journal => {
       const record = journal.id === inPlay?.id ? inPlay.record : safe(() => missionRecordOf(journal), null);
       return record
@@ -66,7 +68,8 @@ function readMissions() {
             state: missionState(record),
             order: record.order ?? 0,
             record,
-            migrated: Boolean(journal.flags?.[SYSTEM]?.missionSource)
+            migrated: Boolean(journal.flags?.[SYSTEM]?.missionSource),
+            deleted: !live.has(journal.id)
           }
         : null;
     })
@@ -85,7 +88,10 @@ const keepChoice = change => globalThis.game.user.setFlag(SYSTEM, USER_FLAG, { .
  */
 function readGuide(view = null, prepMissionId = globalThis.ui?.gc?.missionId ?? null) {
   const missions = worldMissions(),
-    mission = guideMission(missions, prepMissionId),
+    mission = guideMission(
+      missions.filter(entry => !entry.deleted),
+      prepMissionId
+    ),
     // Wherever Start is on offer (it can be before step 6 is next), its note carries the Readiness count.
     readiness = mission ? safe(() => consoleFact("readinessCount", null)?.(mission.id), null) : null;
   return guideState({ missions, prepMissionId, view, user: userChoices(), fold: folds.get(view) ?? null, readiness });

@@ -39,7 +39,7 @@ export function shellContext({ stored = null, missionId = null } = {}) {
   const first = missions.find(m => m.state === "planned") ?? null;
   return { view, state, key: null, setting, record: setting === "none" ? null : record, missions, missionId, fight: null,
     strip: statusStrip({ record, nextPlanned: first, missions: missions.length, gcDice: 0, requests: 0 }),
-    primary: primaryAction({ view, guide: consoleFact("guide", null), missions: missions.length, setting,
+    primary: primaryAction({ view, guide: consoleFact("guide", null, { missionId }), missions: missions.length, setting,
       firstPlannedId: first?.id ?? null, prepMission: missions.find(m => m.id === missionId) ?? null, anyStarted: false }) };
 }`;
 
@@ -348,20 +348,18 @@ test("a mission in play: the guide stays in Prep only, and goes once a story sce
   await expect(page.locator(".gc-guide")).toHaveCount(0);
 });
 
-test("each console draws the guide for the mission open in its own Prep", async ({ page }) => {
-  const saltLine = {
-    id: "sl",
-    name: "Salt Line",
-    record: { state: "planned", order: 2, storyScenes: { ...twoScenes } }
-  };
-  await openGuide(page, [paperMoon(), saltLine], { view: "prep", missionId: "sl" });
-  // Another console (the sidebar tab behind this window) has Paper Moon open.
+test("each console draws the guide, and fills its button, for the mission open in its own Prep", async ({ page }) => {
+  const saltLine = { id: "sl", name: "Salt Line", record: { state: "planned", order: 0, storyScenes: { ...ready } } };
+  await openGuide(page, [saltLine, paperMoon()], { view: "prep", missionId: "sl" });
+  // Another console (the sidebar tab behind this window) has Paper Moon open, which is still at step 2.
   await page.evaluate(async () => {
     globalThis.ui.gc = { missionId: "pm" };
     await globalThis.__app.render();
   });
-  await expect(page.locator(".gc-guide summary")).toHaveText("First mission guide: 2 of 6 done");
+  await expect(page.locator(".gc-guide summary")).toHaveText("First mission guide: 5 of 6 done");
   await expect(page.locator('.gc-guide-next [data-action="guideStep"]')).toHaveAttribute("data-mission-id", "sl");
+  // Salt Line is at step 6, so this console's Start is filled; Paper Moon's step 2 does not hold it back.
+  await expect(page.locator(".gc-view .gc-primary")).toHaveCount(1);
 });
 
 test("a world moved from the old console starts with the guide closed", async ({ page }) => {
