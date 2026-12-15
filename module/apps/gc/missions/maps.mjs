@@ -111,12 +111,23 @@ const linkOp = linked => ({
   apply(current, { storySceneId, sceneId }) {
     const record = targetRecord(current);
     if (!record.storyScenes?.[storySceneId]) throw new Refusal(loc`That story scene is no longer in the plan.`);
+    // The lead checks the map still exists: it may have been deleted while the dialog was open. Unlinking needs no map.
+    if (linked && globalThis.game?.scenes && !game.scenes.get(sceneId))
+      throw new Refusal(loc`That map is no longer in the world.`);
     const change = linkChange(record, { storySceneId, sceneId, linked });
     return change ? { record: change } : {};
   }
 });
 registerMissionOp("linkMap", linkOp(true));
 registerMissionOp("unlinkMap", linkOp(false));
+
+/** Folder work on this client runs one piece at a time, so two requests never make the same folder twice. */
+let folderWork = Promise.resolve();
+const oneAtATime = fn => {
+  const run = folderWork.then(fn, fn);
+  folderWork = run.catch(() => {});
+  return run;
+};
 
 /** The id of the Scene folder that carries `flag`, made inside `parentId` when the world has none. */
 async function flaggedFolderId(flag, name, parentId) {
@@ -136,7 +147,8 @@ async function flaggedFolderId(flag, name, parentId) {
 const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
 
 /** File's folder moves (4.4), safe to run twice: shared maps to Shared maps, then the folder into Filed. */
-export async function fileMaps({ journalId }) {
+export const fileMaps = args => oneAtATime(() => fileMapsNow(args));
+async function fileMapsNow({ journalId }) {
   const plan = filingMoves(mapsWorld(), journalId);
   if (!plan.offered || !plan.ticked) return false;
   const rootId = await rootFolderId();
@@ -162,7 +174,8 @@ registerMissionEffect(FILE_MAPS_EFFECT, fileMaps);
  * the top level when Missions sits too deep), and link it. A mission that has a folder keeps it.
  * @returns {Promise<string|null>} the folder's id, or null when the mission is gone or the link was refused
  */
-export async function makeMapsFolder(journalId, { name } = {}) {
+export const makeMapsFolder = (journalId, options) => oneAtATime(() => makeMapsFolderNow(journalId, options));
+async function makeMapsFolderNow(journalId, { name } = {}) {
   const journal = game.journal?.get(journalId);
   const record = missionRecordOf(journal);
   if (!record) return null;
@@ -176,6 +189,8 @@ export async function makeMapsFolder(journalId, { name } = {}) {
   });
   const result = await missionOp("setMapsFolder", { journalId, folderId: folder.id });
   if (!result.ok) {
+    // The folder is not the mission's: take it away again rather than leave an empty one behind.
+    await folder.delete?.();
     if (result.message) ui.notifications?.warn(result.message);
     return null;
   }
@@ -195,7 +210,8 @@ export async function moveMapsFolderOutOfFiled(folderId) {
   const world = mapsWorld();
   if (!folder || !inFiledMaps(world, folderId)) return false;
   await folder.update({ folder: mapsFolders(world).root?.id ?? null });
-  return true;
+  // A module's hook can stop the move without an error: answer by where the folder is now.
+  return !inFiledMaps(mapsWorld(), folderId);
 }
 
 /** Show a mission's maps folder in the Scenes directory, opened. */

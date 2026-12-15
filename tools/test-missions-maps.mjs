@@ -170,6 +170,15 @@ test("badges: a mission without a code shows the story scene alone, and no badge
     ["1"]
   );
   assert.equal(badges.slx, undefined);
+  // Two missions without codes at their first story scene are two badges, not one.
+  world.missions[0].record.code = "";
+  world.missions[0].record.storyScenes.a.maps = ["loose"];
+  world.missions[1].record.code = "";
+  world.missions[1].record.storyScenes.a.maps = ["loose"];
+  assert.deepEqual(
+    mapBadges(world).loose.badges.map(badge => badge.text),
+    ["1", "1", "+1"]
+  );
 });
 
 test("unlisted maps are those in the maps folder, sub-folders included, that no story scene lists", () => {

@@ -17,6 +17,7 @@ let ids = 0;
 const confirms = [];
 let confirmAnswer = true;
 const blockedScenes = new Set();
+const blockedFolders = new Set();
 
 function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1)}`) {
   const doc = {
@@ -29,7 +30,11 @@ function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1
     get folder() {
       return folders.get(doc.parentId) ?? null;
     },
+    async delete() {
+      folders.delete(id);
+    },
     async update(change) {
+      if (blockedFolders.has(id)) return undefined;
       if ("folder" in change) doc.parentId = change.folder;
       if ("name" in change) doc.name = change.name;
       return doc;
@@ -169,6 +174,13 @@ test("a maps folder is made inside Missions, made first, and linked to the missi
   assert.equal(await maps.makeMapsFolder("pm"), id, "a mission that has a folder keeps it");
   assert.equal(folders.size, 2);
   assert.equal(await maps.makeMapsFolder("nobody"), null);
+  // Two requests at once make one Missions folder and one maps folder.
+  journalDoc("twin", "Twin", planned("Twin"));
+  const [first, second] = await Promise.all([maps.makeMapsFolder("twin"), maps.makeMapsFolder("twin")]);
+  assert.equal(first, second);
+  assert.equal(folders.size, 3);
+  journals.delete("twin");
+  folders.delete(first);
   assert.deepEqual(await maps.createMapInMapsFolder("pm"), { created: { folder: id } });
 });
 
@@ -186,6 +198,8 @@ test("linking and unlinking a map are operations that edit one story scene's map
   assert.equal((await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" })).ok, true);
   assert.deepEqual(recordOf("pm").storyScenes.a.maps, ["docks"]);
   assert.deepEqual(maps.unlistedMaps("pm"), [{ id: "spare", name: "Old mill" }]);
+  const deleted = await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "deleted" });
+  assert.deepEqual([deleted.ok, deleted.message], [false, "That map is no longer in the world."]);
   const gone = await missionOp("linkMap", { journalId: "pm", storySceneId: "zz", sceneId: "docks" });
   assert.deepEqual([gone.ok, gone.message], [false, "That story scene is no longer in the plan."]);
   assert.equal((await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" })).ok, true);
@@ -273,6 +287,11 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), true);
   assert.equal(folders.get(clFolder).parentId, root.id);
   assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), false);
+  // A move another module stops is answered false.
+  await folders.get(clFolder).update({ folder: filed.id });
+  blockedFolders.add(clFolder);
+  assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), false);
+  blockedFolders.clear();
   // A folder the GC sorted deeper inside Filed comes out too.
   const season = folderDoc({ name: "Season 1", type: "Scene", folder: filed.id });
   await folders.get(clFolder).update({ folder: season.id });

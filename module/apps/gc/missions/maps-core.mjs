@@ -162,10 +162,13 @@ const filedLine = (count, alone) => {
  */
 export function mapBadges(world, uses = mapUses(world)) {
   const result = {};
-  const entry = id => (result[id] ??= { badges: [], lines: [], filed: new Set() });
-  const add = (id, text, kind) => {
-    const badges = entry(id).badges;
-    if (text && !badges.some(badge => badge.text === text)) badges.push({ text, kind });
+  const entry = id => (result[id] ??= { badges: [], lines: [], filed: new Set(), seen: new Set() });
+  // "now" and "Intel" show once per map; any other badge once per mission, so two missions' "1" are two badges.
+  const add = (id, text, kind, owner = "") => {
+    const { badges, seen } = entry(id);
+    if (!text || seen.has(`${owner}|${text}`)) return;
+    seen.add(`${owner}|${text}`);
+    badges.push({ text, kind });
   };
   for (const [sceneId, list] of Object.entries(uses)) {
     if (list.some(use => use.now && use.main)) add(sceneId, loc`now`, "now");
@@ -174,14 +177,15 @@ export function mapBadges(world, uses = mapUses(world)) {
         entry(sceneId).filed.add(use.missionId);
         continue;
       }
-      add(sceneId, use.kind === "intel" ? use.short : [use.code, use.short].filter(Boolean).join(" "), "use");
+      if (use.kind === "intel") add(sceneId, use.short, "use");
+      else add(sceneId, [use.code, use.short].filter(Boolean).join(" "), "use", use.missionId);
       entry(sceneId).lines.push(use.dramatic ? loc`${use.name}: ${use.long}, dramatic` : loc`${use.name}: ${use.long}`);
     }
   }
   for (const mission of [...(world.missions ?? [])].sort(byOrder)) {
     if (!live(missionState(mission.record))) continue;
     for (const scene of unlistedMapsOf(world, mission.id)) {
-      add(scene.id, mission.record.code ?? "", "folder");
+      add(scene.id, mission.record.code ?? "", "folder", mission.id);
       entry(scene.id).lines.push(loc`In ${mission.name}'s maps folder, not in a story scene`);
     }
   }
