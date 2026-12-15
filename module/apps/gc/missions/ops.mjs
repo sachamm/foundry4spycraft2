@@ -61,15 +61,16 @@ const journalView = (journal, deleted = false) => ({
 });
 
 /** The Missions journal folder, made on first use (4.1). */
-async function missionsFolderId() {
+async function missionsFolderId(guard) {
   const found = missionsRootFolder();
   if (found) return found.id;
+  guard?.();
   const folder = await foundry.documents.Folder.implementation.create({
     name: loc`Missions`,
     type: "JournalEntry",
     flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
   });
-  return folder.id;
+  return made(folder).id;
 }
 
 function notify(kind, data) {
@@ -140,7 +141,10 @@ const world = {
       const journal = game.journal?.get(id);
       if (!journal) continue;
       const change = {};
-      if (record !== undefined) Object.assign(change, Object.fromEntries([replacementEntry(FLAG_PATH, record)]));
+      // A record the journal already holds (a repair doing a write again) is left out: Foundry answers an update
+      // that changes nothing with nothing, which `made` would read as a write a module stopped.
+      if (record !== undefined && !same(record, journal.flags?.[SYSTEM]?.[MISSION_FLAG] ?? null))
+        Object.assign(change, Object.fromEntries([replacementEntry(FLAG_PATH, record)]));
       if (name !== undefined && name !== journal.name) change.name = name;
       if (folderId !== undefined && folderId !== (journal.folder?.id ?? null)) change.folder = folderId;
       if (!Object.keys(change).length) continue;
@@ -150,7 +154,7 @@ const world = {
     }
   },
   async createJournal({ id, name, record }, { guard } = {}) {
-    const folder = await missionsFolderId();
+    const folder = await missionsFolderId(guard);
     guard?.();
     const journal = await foundry.documents.JournalEntry.implementation.create(
       { _id: id, name, folder, flags: { [SYSTEM]: { [MISSION_FLAG]: record } } },

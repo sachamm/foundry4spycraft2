@@ -426,7 +426,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         const before = readSetting();
         if (owned(before) && before.missionId && before.missionId !== journalId) {
           // Its journal is gone: the setting is then the last copy, so it gets a journal again before it leaves.
-          if (!world.journal(before.missionId))
+          if (!world.journal(before.missionId) && !dottedKeys(before.record).length)
             await world.createJournal(
               {
                 id: before.missionId,
@@ -435,7 +435,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
               },
               { guard: mine }
             );
-          else await mirrorNow();
+          else if (world.journal(before.missionId)) await mirrorNow();
           // Whatever the mirror did or declined to do: the setting is given up only once its journal holds it.
           const kept = world.journal(before.missionId)?.record;
           if (!same(kept, { ...readSetting().record, mirrorOf: readSetting().rev }))
@@ -518,25 +518,25 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
    * failed part aside (the step's own `skip`, then the step again; a step without one is passed over); "rest" runs
    * only the idempotent steps left, and one of those that fails still stops here with `pending` kept.
    */
+  /**
+   * Begun by a build whose steps for this operation are not this one's: finishing here could drop or repeat some,
+   * so it is kept, untouched, for a console that knows the operation as it was begun.
+   */
+  function unknownSteps(pending) {
+    const mine = stepsOf(ops.get(pending.op)).map(step => step.id);
+    if (!Array.isArray(pending.steps) || same(pending.steps, mine)) return null;
+    const message = loc`This console does not know the mission step another console began. Reload it, then try again.`;
+    world.notify("failed", { op: pending.op, journalId: pending.journalId, step: null, message });
+    return refusal("failed", message, { step: null, run: pending.run ?? null });
+  }
   async function finishPending({ skip = null } = {}) {
     const first = readSetting().pending;
     if (!first) return { ok: true, status: "done" };
     const def = ops.get(first.op);
     const steps = stepsOf(def);
     const tools = toolsFor(def);
-    // Begun by a build whose steps for this operation are not this one's: finishing here could drop or repeat
-    // some, so it is kept for a console that knows the operation as it was begun.
-    if (
-      Array.isArray(first.steps) &&
-      !same(
-        first.steps,
-        steps.map(step => step.id)
-      )
-    ) {
-      const message = loc`This console does not know the mission step another console began. Reload it, then try again.`;
-      world.notify("failed", { op: first.op, journalId: first.journalId, step: null, message });
-      return refusal("failed", message, { step: null });
-    }
+    const unknown = unknownSteps(first);
+    if (unknown) return unknown;
     if (running) running.journalId = first.journalId;
     let skipFailed = skip === "step" && first.failed ? first.failed.step : null;
     const stopLease = keepLease();
@@ -612,7 +612,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       const pending = readSetting().pending;
       if (!pending) return { ok: true, status: "done" };
       // A choice answers one failure: after another try, another lead or another operation it no longer applies.
-      if (skip && (pending.run !== failure?.run || (pending.failed?.step ?? null) !== (failure?.step ?? null)))
+      if (
+        skip &&
+        ((pending.run ?? null) !== (failure?.run ?? null) || (pending.failed?.step ?? null) !== (failure?.step ?? null))
+      )
         return refusal("changed", loc`That step is no longer waiting for this choice. Look again, then choose.`, {
           run: pending.run ?? null,
           step: pending.failed?.step ?? null
@@ -625,6 +628,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (!mine && !isLead()) return refusal("moved", loc`The lead GC changed. Try again.`, { leadId: world.leadId() });
       if (!held) {
         clearLeaseTimer();
+        // Checked before the lease is taken: a console that cannot finish it leaves it as it found it.
+        const unknown = unknownSteps(pending);
+        if (unknown) return unknown;
         // Take the lease before the first repair write, so a second lead waking at the same moment waits.
         // Each repair, and each choice the GC makes, gives the step its one retry again.
         const failed = pending.failed ? { ...pending.failed, tries: 0 } : null;
@@ -881,6 +887,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           throw error;
         }
         if (!settled.ok) return settled;
+        if (opts?.applyHere && !isLead())
+          world.notify("appliedHere", { name, journalId: args?.journalId ?? null, leadId: world.leadId() });
         return { ok: true, status: "done", result: null, repaired: true, rev: readSetting().rev };
       } finally {
         running = null;
@@ -1072,6 +1080,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   function settingChanged() {
     if (!world.enabled() || !isLead()) return;
     const setting = readSetting();
+    // Finished or given up elsewhere: nothing is left for the timer to look at.
+    if (!setting.pending) clearLeaseTimer();
     // Another console's unfinished step (a GC who chose Apply here, then froze): looked at again when its lease
     // would have run out, without waiting for the next operation or connection.
     if (setting.pending && setting.pending.by !== world.userId && leaseTimer === null)

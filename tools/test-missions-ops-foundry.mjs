@@ -16,6 +16,11 @@ function journalDoc(id, name, record) {
     async update(change, options) {
       // A module's preUpdate hook that returns false: Foundry resolves with nothing and writes nothing.
       if (prevented.has(id)) return undefined;
+      // An update that changes nothing: Foundry writes nothing and resolves with nothing as well.
+      const unchanged = Object.entries(change).every(([key, value]) =>
+        key === "name" ? doc.name === value : JSON.stringify(doc.flags.spycraft2.mission) === JSON.stringify(value)
+      );
+      if (unchanged) return undefined;
       updates.push({ id, change: clone(change), options: clone(options) });
       for (const [key, value] of Object.entries(change)) {
         if (key === "name") doc.name = value;
@@ -186,4 +191,31 @@ test("a setting write a module prevented counts as a failed write too", async ()
   assert.equal((await reconcileMissions()).status, "done");
   assert.equal(settings.sceneState.storySceneId, "s2");
   assert.equal(settings.mission.pending, null);
+});
+
+test("a repair that repeats a journal write already made goes on to the writes after it", async () => {
+  const planned = { ...completeMissionRecord({}), order: 4 };
+  journals.set("plan", journalDoc("plan", "Paper Trail", planned));
+  const before = updates.length;
+  settings.mission = {
+    ...settings.mission,
+    pending: {
+      op: "rename",
+      journalId: "cold",
+      by: "ana",
+      at: 5000,
+      step: 0,
+      then: [
+        { journal: { id: "plan", record: planned, name: "Paper Trail" } },
+        { setting: "campaign", patch: { reordered: true } }
+      ]
+    }
+  };
+  assert.equal((await reconcileMissions()).status, "done");
+  assert.equal(settings.mission.pending, null);
+  assert.equal(settings.campaign.reordered, true);
+  assert.deepEqual(
+    updates.slice(before).filter(update => update.id === "plan"),
+    []
+  );
 });

@@ -1217,10 +1217,14 @@ test("an unfinished operation with steps this console does not know is kept, not
     steps: ["one", "two", "three"],
     then: []
   };
+  const begun = structuredClone(server.settings.mission.pending);
   const report = await ana.ops.reconcileMissions();
   assert.equal(report.status, "failed");
-  assert.equal(server.settings.mission.pending.op, "fromANewerBuild");
-  assert.equal(server.notices.filter(notice => notice.kind === "failed").length, 1);
+  // Left as it was found: no lease taken, so a console that knows these steps can repair it at once.
+  assert.deepEqual(server.settings.mission.pending, begun);
+  assert.deepEqual(await ana.ops.reconcileMissions({ skip: "rest", failure: { run: null, step: null } }), report);
+  assert.deepEqual(server.settings.mission.pending, begun);
+  assert.equal(server.notices.filter(notice => notice.kind === "failed").length, 2);
 });
 
 test("an acknowledgement lost on the way back does not make the operation look unsent", async () => {
