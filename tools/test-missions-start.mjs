@@ -726,9 +726,15 @@ test("a resumed write keeps what was recorded since the rolls: a healing time, a
     downtimeFrom: d(1962, 10, 1),
     care: { i1: { healingTotal: 4, missions: 2, healed: false } }
   });
-  // A healing time recorded meanwhile stands, and the downtime day someone moved on is not taken back.
-  const live = { downtimeFrom: d(1962, 11, 5), care: { i1: { healingTotal: 2, missions: 1 } } };
-  assert.deepEqual(agentWrite(live, change, before), { care: { i1: { healingTotal: 2, missions: 2, healed: true } } });
+  // A healing time recorded meanwhile stands, and this Start's count is worked out with it.
+  const timed = { downtimeFrom: d(1962, 3, 20), care: { i1: { healingTotal: 2, missions: 1 } } };
+  assert.deepEqual(agentWrite(timed, change, before), {
+    downtimeFrom: d(1962, 10, 1),
+    care: { i1: { healingTotal: 2, missions: 2, healed: true } }
+  });
+  // A downtime day someone moved meanwhile is not taken back, and the healing counted from the old day is not applied.
+  const moved = { downtimeFrom: d(1962, 11, 5), care: { i1: { missions: 1 } } };
+  assert.deepEqual(agentWrite(moved, change, before), { care: {} });
   // An injury whose count changed meanwhile is left as it is, so a write made again never counts twice.
   const counted = { downtimeFrom: d(1962, 3, 20), care: { i1: { missions: 3 } } };
   assert.deepEqual(agentWrite(counted, change, before).care, {});

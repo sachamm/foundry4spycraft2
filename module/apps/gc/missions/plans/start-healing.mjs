@@ -59,7 +59,8 @@ export function healedCare(care = {}, total, steps) {
  * care: { [injuryId]: { healingTotal, missions } } }`. A resumed Start must not write over what someone
  * recorded meanwhile:
  *
- *  - a downtime day changed since `before` (and not to the day this Start writes) is left as it is;
+ *  - a downtime day changed since `before` (and not to the day this Start writes) is left as it is, and so are the
+ *    agent's injuries, whose healing was counted from the old day;
  *  - a healing time on the agent stands, whoever recorded it; this Start's roll is used only where there is none;
  *  - an injury whose mission count changed since `before` (and not to the count this Start writes) is left as it
  *    is: adding this Start's steps to it could not be told apart from the same write made again, and the Undo
@@ -75,7 +76,9 @@ export function agentWrite(live = {}, change = {}, before = null) {
   if (change.downtimeFrom) {
     const now = dayOf(live?.downtimeFrom);
     const movedSince = before && !same(now, dayOf(before.downtimeFrom)) && !same(now, dayOf(change.downtimeFrom));
-    if (!movedSince) out.downtimeFrom = change.downtimeFrom;
+    // The months of healing were counted from the day that has since changed, so they are not applied either.
+    if (movedSince) return out;
+    out.downtimeFrom = change.downtimeFrom;
   }
   for (const [id, care] of Object.entries(change.care ?? {})) {
     const now = live?.care?.[id] ?? {},

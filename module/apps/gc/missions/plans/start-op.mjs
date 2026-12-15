@@ -43,6 +43,7 @@ import { Refusal } from "../../../../error-notices.mjs";
 import { digestOf } from "../ops-core.mjs";
 import { missionState } from "../record.mjs";
 import { sizeGCDice } from "./start-dice.mjs";
+import { agentWrite } from "./start-healing.mjs";
 import { startDigestLines, startPlan, startRecord } from "./start.mjs";
 
 const inPlayStates = ["active", "ended"];
@@ -90,6 +91,18 @@ export function startOperation(host) {
         }
       : {})
   });
+  /**
+   * Write one agent: what goes on them is decided here, from the agent as they are now (`agentWrite`), and the
+   * host only applies it. Returns `{ write, wrote }` (what was decided, and the host's account of what it wrote
+   * for the Undo notes), or null when the agent is gone.
+   */
+  async function writeAgent(id, entry) {
+    const live = host.agent(id);
+    if (!live) return null;
+    const write = agentWrite(live, changeOf(entry), entry.before),
+      wrote = await host.writeAgent(id, write);
+    return wrote === null ? null : { write, wrote };
+  }
   /** An agent's Marked for Death event on the record, once: an earlier copy for the same agent is replaced. */
   async function writeEvent(tools, id, entry) {
     if (!entry?.event) return;
@@ -191,6 +204,9 @@ export function startOperation(host) {
         }
         for (const row of plan.healing) {
           const entry = entryFor(row.id, row.name);
+          // The downtime day the plan counted from is the one "before": had someone moved it between the plan and
+          // this step, the write sees a day changed since and leaves the agent's healing alone (see `agentWrite`).
+          if (entry.before) entry.before = { ...entry.before, downtimeFrom: row.anchor ?? null };
           if (row.anchorTo) entry.anchor = row.anchorTo;
           for (const injury of row.injuries) {
             // A healing time rolled since the preview was drawn stands: it is never rolled twice.
@@ -206,7 +222,9 @@ export function startOperation(host) {
             };
           }
         }
-        await tools.patchPending({ effects: { agents, done: [], posted: [], skipped: [], current: null, wrote: {} } });
+        await tools.patchPending({
+          effects: { agents, done: [], posted: [], skipped: [], current: null, wrote: {}, applied: {} }
+        });
       }
     },
     {
@@ -228,8 +246,8 @@ export function startOperation(host) {
         for (const [id, entry] of Object.entries(effectsOf(tools).agents)) {
           if (!effectsOf(tools).done.includes(id)) {
             await tools.patchPending({ effects: { ...effectsOf(tools), current: id } });
-            const wrote = await host.writeAgent(id, changeOf(entry), entry.before);
-            if (wrote === null) {
+            const made = await writeAgent(id, entry);
+            if (made === null) {
               await setAside(id, entry.name);
               continue;
             }
@@ -237,17 +255,23 @@ export function startOperation(host) {
             const now = effectsOf(tools);
             // `current` stays on the agent until their roll messages are out, so a skip can find them.
             await tools.patchPending({
-              effects: { ...now, done: [...now.done, id], wrote: { ...now.wrote, [id]: wrote } }
+              effects: {
+                ...now,
+                done: [...now.done, id],
+                wrote: { ...now.wrote, [id]: made.wrote },
+                applied: { ...now.applied, [id]: made.write }
+              }
             });
           }
           const now = effectsOf(tools);
           if (now.posted.includes(id) || now.skipped.includes(id)) continue;
           if (entry.liquidation?.roll)
             await post(state, `liquidation:${id}`, "liquidation", { name: entry.name, ...entry.liquidation });
-          // A healing time someone recorded since the roll stands (see `agentWrite`), so its roll is not announced.
-          const kept = host.agent(id)?.care ?? {};
+          // A roll is announced only when its result is the healing time that went on the agent: one that someone
+          // recorded since the roll stands instead (see `agentWrite`).
+          const applied = now.applied?.[id]?.care ?? {};
           for (const [injuryId, care] of Object.entries(entry.care))
-            if (care.roll && (kept[injuryId]?.healingTotal ?? care.healingTotal) === care.healingTotal)
+            if (care.roll && applied[injuryId]?.healingTotal === care.healingTotal)
               await post(state, `healingTime:${id}:${injuryId}`, "healingTime", {
                 actorId: id,
                 name: entry.name,
@@ -276,10 +300,8 @@ export function startOperation(host) {
         // which changes nothing then and reports what it wrote: the agent counts as written, so the Undo notes
         // cover them. Only an agent that still cannot be written is set aside.
         const entry = now.agents[id],
-          wrote = await Promise.resolve(entry ? host.writeAgent(id, changeOf(entry), entry.before) : null).catch(
-            () => null
-          );
-        if (wrote) {
+          made = await Promise.resolve(entry ? writeAgent(id, entry) : null).catch(() => null);
+        if (made) {
           // Their Marked for Death event goes on the record as in the plain run. If that is the write that keeps
           // failing, the agent is still kept and the GC's note says the event has to be added by hand.
           const lost = await writeEvent(tools, id, entry).then(
@@ -291,7 +313,8 @@ export function startOperation(host) {
             effects: {
               ...after,
               done: [...after.done, id],
-              wrote: { ...after.wrote, [id]: wrote },
+              wrote: { ...after.wrote, [id]: made.wrote },
+              applied: { ...after.applied, [id]: made.write },
               ...(lost ? { lostEvents: [...(after.lostEvents ?? []), id] } : {})
             }
           });
@@ -356,6 +379,8 @@ export function startOperation(host) {
             id,
             ...entry,
             skipped: effects.skipped.includes(id),
+            // What went on the agent, which can be less than was planned.
+            applied: effects.applied?.[id] ?? null,
             unposted: (effects.unposted ?? []).includes(id),
             lostEvent: (effects.lostEvents ?? []).includes(id)
           })),

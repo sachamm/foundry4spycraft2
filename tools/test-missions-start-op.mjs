@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missions/record.mjs";
-import { agentWrite } from "../module/apps/gc/missions/plans/start-healing.mjs";
 import { startOperation } from "../module/apps/gc/missions/plans/start-op.mjs";
 import { startDigestLines } from "../module/apps/gc/missions/plans/start.mjs";
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
@@ -111,19 +110,19 @@ function table({
     },
     agent(id) {
       const agent = server.agents[id];
+      // Something recorded on the agent after the rolls were stored and before the write reads them.
+      if (agent && server.beforeAgentWrite && server.settings.mission.pending?.effects)
+        server.beforeAgentWrite(id, agent);
       return agent
         ? { liquidationMissions: agent.liquidationMissions, downtimeFrom: agent.downtimeFrom, care: clone(agent.care) }
         : null;
     },
-    async writeAgent(id, change, before = null) {
+    async writeAgent(id, write) {
       const agent = server.agents[id];
       if (!agent) return null;
       if (server.brokenAgent === id) throw new Error(`${id}: cannot write`);
-      // Something recorded on the agent after the rolls were stored and before this write.
-      if (server.beforeAgentWrite) server.beforeAgentWrite(id, agent);
       server.write("agent", { id });
-      const write = agentWrite(agent, change, before),
-        wrote = {};
+      const wrote = {};
       if ("liquidationMissions" in write)
         wrote.liquidationMissions = agent.liquidationMissions = write.liquidationMissions;
       if (write.downtimeFrom) wrote.downtimeFrom = agent.downtimeFrom = write.downtimeFrom;
@@ -475,4 +474,22 @@ test("a healing time recorded after the roll stands, and the superseded roll is 
   assert.equal((await start()).ok, true);
   assert.equal(server.agents.tinker.care.i1.healingTotal, 2);
   assert.equal("healingTime:tinker:i1" in server.messages, false);
+  // The GC's note is given what went on the agent (2), not the roll that was planned (4).
+  assert.equal(server.messages.gcNote.agents.find(agent => agent.id === "tinker").applied.care.i1.healingTotal, 2);
+});
+
+test("a downtime day moved between the plan and the write is kept, with the healing counted from the old day", async () => {
+  const { server, start } = table();
+  const moved = { year: 1999, month: 1, day: 1 };
+  server.beforeAgentWrite = (id, agent) => {
+    if (id === "tinker") agent.downtimeFrom = moved;
+  };
+  const whole = table();
+  assert.equal((await whole.start()).ok, true);
+  assert.notDeepEqual(whole.server.agents.tinker.downtimeFrom, moved, "Start would have moved Tinker's day");
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(server.agents.tinker.downtimeFrom, moved);
+  const applied = server.messages.gcNote.agents.find(agent => agent.id === "tinker").applied;
+  assert.equal("downtimeFrom" in applied, false);
+  assert.deepEqual(applied.care, {});
 });

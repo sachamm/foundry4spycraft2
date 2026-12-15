@@ -23,7 +23,6 @@ import { gmRecipients } from "../../ui.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { clockDate, dateLabel } from "../dates.mjs";
 import { digestOf, registerMissionEffect, registerMissionOp } from "../ops.mjs";
-import { agentWrite } from "./start-healing.mjs";
 import { startOperation } from "./start-op.mjs";
 import { caliberLabel, startDigestLines, startPlan } from "./start.mjs";
 
@@ -239,17 +238,28 @@ const POSTS = {
             ? loc`${agent.name}: liquidation count ${agent.liquidation.before} → ${agent.liquidation.missions}; rolled ${agent.liquidation.roll.total}, needing ${agent.liquidation.target} or less.`
             : loc`${agent.name}: liquidation count ${agent.liquidation.before} → 0.`
         );
-      for (const care of Object.values(agent.care ?? {}))
-        lines.push(
-          care.roll
-            ? loc`${agent.name}: ${care.name}, healing time rolled ${care.healingTotal}; missions counted ${care.missions - care.steps} → ${care.missions}.`
-            : loc`${agent.name}: ${care.name}, missions counted ${care.missions - care.steps} → ${care.missions} of ${care.healingTotal}.`
-        );
+      // From what went on the agent, not from what was planned: a healing time, a count or a downtime day that
+      // someone recorded since the preview is kept, and the note says so.
+      const applied = agent.applied ?? {};
+      for (const [injuryId, care] of Object.entries(agent.care ?? {})) {
+        const done = applied.care?.[injuryId];
+        if (!done) lines.push(loc`${agent.name}: ${care.name}, changed since the preview and left as it is.`);
+        else if (care.roll && done.healingTotal === care.healingTotal)
+          lines.push(
+            loc`${agent.name}: ${care.name}, healing time rolled ${done.healingTotal}; missions counted ${done.missions - care.steps} → ${done.missions}.`
+          );
+        else
+          lines.push(
+            loc`${agent.name}: ${care.name}, missions counted ${done.missions - care.steps} → ${done.missions} of ${done.healingTotal}.`
+          );
+      }
       if (agent.unposted)
         lines.push(loc`${agent.name}: a roll's chat message could not be posted; its result is above.`);
       if (agent.lostEvent)
         lines.push(loc`${agent.name}: the Marked for Death event could not be saved on the mission; add it by hand.`);
-      if (agent.anchor)
+      if (agent.anchor && !applied.downtimeFrom)
+        lines.push(loc`${agent.name}: downtime day changed since the preview and left as it is.`);
+      else if (agent.anchor)
         lines.push(
           loc`${agent.name}: downtime counted from ${agent.before?.downtimeFrom ? dateLabel(agent.before.downtimeFrom, { weekday: false }) : loc`no date`} → ${dateLabel(agent.anchor, { weekday: false })}.`
         );
@@ -294,8 +304,8 @@ const host = {
       care: foundry.utils.deepClone(flags?.criticalInjuryCare ?? {})
     };
   },
-  /** Returns the pairs `[path, value]` it wrote, or null when the agent is gone. */
-  async writeAgent(id, change, before = null) {
+  /** Applies what `agentWrite` decided. Returns the pairs `[path, value]` it wrote, or null when the agent is gone. */
+  async writeAgent(id, write) {
     const actor = game.actors.get(id);
     if (!actor) return null;
     const update = {},
@@ -304,8 +314,6 @@ const host = {
       update[path] = value;
       wrote.push([path, value]);
     };
-    // Decided from the agent as it is now: what someone recorded since the rolls were stored is kept.
-    const write = agentWrite(host.agent(id), change, before);
     if ("liquidationMissions" in write) set(`${FLAGS}.liquidationMissions`, write.liquidationMissions);
     if (write.downtimeFrom)
       for (const [part, value] of pairs(write.downtimeFrom)) set(`${FLAGS}.downtimeFrom.${part}`, value);
