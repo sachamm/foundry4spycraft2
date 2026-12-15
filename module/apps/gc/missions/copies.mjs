@@ -372,19 +372,20 @@ export function incomingMission(entry, options = {}, world = {}) {
 /* Adventure import                                                    */
 /* ------------------------------------------------------------------ */
 
-const FOLDER_FLAGS = ["missionsRoot", "sharedMaps"];
+const FOLDER_FLAGS = ["missionsRoot", "sharedMaps", "filedMaps"];
 
 /**
  * What an Adventure import may do to missions (plan 4.7). `lists` is `{ toCreate, toUpdate }` as the
  * `preImportAdventure` hook gives them (plain data by document name); `world` is `{ missions, newId,
- * folderFlags: { missionsRoot, sharedMaps } (the id of the world folder holding each flag, or null), inPlay: {
+ * folderFlags: { missionsRoot, sharedMaps, filedMaps } (the id of the world folder holding each flag, or null), inPlay: {
  * name, sceneIds, actorIds } }`.
  *
  * - A mission journal the world already holds moves from `toUpdate` to `toCreate` under a new id, so an import
  *   never replaces a mission record; its own links follow it.
  * - Each incoming mission record is marked `keepFolder` when its maps folder comes along; the create hook then
  *   resets it as it does any copy.
- * - Incoming `missionsRoot` and `sharedMaps` folder flags are dropped when the world has such a folder.
+ * - Incoming `missionsRoot`, `sharedMaps` and `filedMaps` folder flags are dropped when the world has such a
+ *   folder.
  *
  * Returns new lists and what to tell the GC: `moved` (names) and `inPlayLinks` (`{ scenes, actors }` names the
  * import will overwrite while the mission in play links them).

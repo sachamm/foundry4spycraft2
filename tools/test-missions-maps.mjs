@@ -235,6 +235,9 @@ test("who uses a map names every mission, filed included, and a season's Intel P
     ["Gannet (filed)", "Cold Lantern (in play): Docks (1)"]
   );
   assert.deepEqual(missionsUsingActor(world, "Actor.nobody"), []);
+  // A row recorded from an unlinked token names the token in `uuid` and the world NPC in `typeKey`.
+  world.missions[0].record.antagonists.push({ key: "tok", uuid: "Scene.s.Token.t.Actor.a", typeKey: "Actor.thug" });
+  assert.equal(missionsUsingActor(world, "Actor.thug").length, 1);
 });
 
 test("link choices list missions in play and Planned with their story scenes", () => {

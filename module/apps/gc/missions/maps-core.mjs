@@ -236,12 +236,13 @@ function usingLine({ name, state }, places) {
 
 /**
  * Who lists an NPC as an antagonist, for "Missions using this NPC": `[{ missionId, name, state, line }]`. A row
- * names its actor by `uuid`; the story scenes that place the row are named after the mission.
+ * names its actor by `uuid`, and one recorded from an unlinked token also names the world NPC in `typeKey`; the
+ * story scenes that place the row are named after the mission.
  */
 export function missionsUsingActor(world, actorUuid) {
   const lines = [];
   for (const { id, name, record } of [...(world.missions ?? [])].sort(byOrder)) {
-    const rows = (record?.antagonists ?? []).filter(row => row.uuid === actorUuid);
+    const rows = (record?.antagonists ?? []).filter(row => row.uuid === actorUuid || row.typeKey === actorUuid);
     if (!rows.length) continue;
     const keys = new Set(rows.map(row => row.key ?? row.id));
     const labels = storySceneLabels(record);
