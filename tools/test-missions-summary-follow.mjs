@@ -27,14 +27,14 @@ const page = () => {
  * A world with the switch on and a renderer that never settles. Afterwards the cards the test made are taken out
  * of the document and the list is checked to be empty.
  */
-async function withWorld(run, { on = true } = {}) {
+async function withWorld(run, { on = true, renderTemplate = () => new Promise(() => {}) } = {}) {
   const prior = { game: globalThis.game, foundry: globalThis.foundry };
   globalThis.game = {
     user: { id: "ana", isGM: true },
     settings: { get: (scope, key) => (key === "missionsNext" ? on : {}) },
     journal: new Map()
   };
-  globalThis.foundry = { applications: { handlebars: { renderTemplate: () => new Promise(() => {}) } } };
+  globalThis.foundry = { applications: { handlebars: { renderTemplate } } };
   try {
     await run(summaryRedraws());
     for (const element of made.splice(0)) element.isConnected = false;
@@ -91,4 +91,24 @@ test("nothing is followed while the missions code is switched off", async () => 
     },
     { on: false }
   );
+});
+
+test("a card that cannot be compared with its first draw is left on the list, with nothing thrown", async () => {
+  const unhandled = [];
+  const note = reason => unhandled.push(reason);
+  process.on("unhandledRejection", note);
+  try {
+    await withWorld(
+      async registry => {
+        // The stub has no nodes to clone, so comparing what it shows with the draw throws.
+        followEmbed(page(), card(), {});
+        await new Promise(resolve => setTimeout(resolve, 5));
+        assert.equal(registry.size, 1);
+        assert.deepEqual(unhandled, []);
+      },
+      { renderTemplate: async () => "<div data-mission-summary>Paper Moon</div>" }
+    );
+  } finally {
+    process.off("unhandledRejection", note);
+  }
 });

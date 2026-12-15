@@ -176,8 +176,18 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
   const journal = entry => {
     if (enabled() === true && isMission(entry)) all();
   };
+  const readMonth = () => {
+    try {
+      return clockMonth();
+    } catch {
+      return null;
+    }
+  };
   const settingChanged = setting => {
-    if (enabled() === true && REDRAW_SETTINGS.includes(setting?.key)) all();
+    if (enabled() !== true || !REDRAW_SETTINGS.includes(setting?.key)) return;
+    // The date set outright: what the clock shows now is what the next tick is compared with.
+    if (setting.key === "spycraft2.clock") month = readMonth();
+    all();
   };
   const agent = actor => registry.request(view => view.kind === "view" && (view.team ?? []).includes(actor?.id));
   /** An agent's level is the sum of its class items' levels. */
@@ -224,12 +234,7 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
     /** World time moves every round of a fight: only a new month on the clock asks for anything. */
     updateWorldTime() {
       if (enabled() !== true) return;
-      let now;
-      try {
-        now = clockMonth();
-      } catch {
-        now = null;
-      }
+      const now = readMonth();
       if (now === month) return;
       month = now;
       full();

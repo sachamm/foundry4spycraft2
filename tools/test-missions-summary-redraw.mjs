@@ -551,3 +551,20 @@ test("an actor of any kind made or deleted redraws full views: it may be an anta
     [true, false]
   ]);
 });
+
+test("a clock set back and then run forward into the month it showed before is still a new month", () => {
+  const asked = [];
+  let month = "1962-4";
+  const handlers = redrawHooks({
+    registry: { request: () => asked.push(month) },
+    enabled: () => true,
+    isMission: () => false,
+    clockMonth: () => month
+  });
+  handlers.updateWorldTime();
+  month = "1962-3";
+  handlers.updateSetting({ key: "spycraft2.clock" });
+  month = "1962-4";
+  handlers.updateWorldTime();
+  assert.deepEqual(asked, ["1962-4", "1962-3", "1962-4"]);
+});
