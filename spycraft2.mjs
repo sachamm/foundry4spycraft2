@@ -34,6 +34,7 @@ import { registerMigrationSettings, runWorldMigrations } from "./module/migratio
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
+import "./module/apps/gc/missions/console/start/index.mjs";
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";

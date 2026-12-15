@@ -1,0 +1,386 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
+import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missions/record.mjs";
+import { healedCare } from "../module/apps/gc/missions/plans/start-healing.mjs";
+import { startOperation } from "../module/apps/gc/missions/plans/start-op.mjs";
+import { startDigestLines } from "../module/apps/gc/missions/plans/start.mjs";
+import { makeServer, settle } from "./lib/missions-ops-world.mjs";
+
+class Refusal extends Error {
+  name = "Refusal";
+}
+const d = (year, month = null, day = null, hour = null) => ({ year, month, day, hour });
+const clone = value => structuredClone(value);
+const SEASONS = {
+  s1: { name: "Season 1", qualities: [], sort: 1 },
+  vienna: { name: "Vienna 1962-63", qualities: ["historical"], historicalYear: 1962, sort: 2 }
+};
+const DICE = { formula: "1d4", fixed: null };
+
+/** A table: Cold Lantern filed in the setting, Paper Moon planned, and a host that keeps what a world would. */
+function table({
+  agents = {},
+  rolls = { "1d20": 3, "1d4": 4 },
+  gcDice = { current: true, value: 7, caliber: 3 }
+} = {}) {
+  const cold = { ...defaultMissionRecord(), name: "Cold Lantern", state: "filed", playedOrder: 3, order: 1 };
+  const paper = {
+    ...defaultMissionRecord(),
+    name: "Paper Moon",
+    code: "PM",
+    order: 2,
+    caliber: 2,
+    seasonId: "vienna",
+    date: d(1962, 10, 1),
+    team: ["kestrel", "gannet", "tinker"],
+    storyScenes: { a: { ...defaultStoryScene("intel"), sort: 1, maps: ["m1"] } }
+  };
+  const server = makeServer({
+    mission: { ...cold, missionId: "cold", rev: 3, pending: null },
+    journals: {
+      cold: { name: "Cold Lantern", record: { ...cold, mirrorOf: 2 } },
+      paper: { name: "Paper Moon", record: paper }
+    }
+  });
+  Object.assign(server.settings, { seasons: clone(SEASONS), campaign: { seasonId: "s1", qualities: [] } });
+  Object.assign(server, {
+    period: 7,
+    clock: d(1962, 3, 15, 9),
+    map: null,
+    messages: {},
+    rolled: [],
+    gcDice: clone(gcDice),
+    sessionAdjusted: 0,
+    refusePeriod: false,
+    brokenAgent: null,
+    agents: {
+      kestrel: { name: "Kestrel", level: 3, targeted: false, liquidationMissions: 2, downtimeFrom: null, care: {} },
+      gannet: { name: "Gannet", level: 3, targeted: true, liquidationMissions: 1, downtimeFrom: null, care: {} },
+      tinker: {
+        name: "Tinker",
+        level: 3,
+        targeted: false,
+        liquidationMissions: 0,
+        downtimeFrom: d(1962, 3, 20),
+        care: { i1: {} },
+        injuries: { i1: "broken limb" }
+      },
+      ...clone(agents)
+    }
+  });
+  const host = {
+    world: () => ({
+      clock: clone(server.clock),
+      agents: Object.entries(server.agents).map(([id, agent]) => ({
+        id,
+        name: agent.name,
+        level: agent.level,
+        targeted: agent.targeted,
+        liquidationMissions: agent.liquidationMissions,
+        downtimeFrom: agent.downtimeFrom,
+        injuries: Object.entries(agent.injuries ?? {}).map(([injuryId, name]) => ({
+          id: injuryId,
+          name,
+          dice: DICE,
+          care: agent.care[injuryId] ?? {}
+        }))
+      })),
+      session: { running: true },
+      gcDice: clone(server.gcDice),
+      maps: { m1: "Control's office" },
+      viewedMap: null,
+      timers: 0,
+      owed: []
+    }),
+    period: () => server.period,
+    async startPeriod() {
+      if (server.refusePeriod) throw new Refusal("Review the interrupted start first.");
+      server.write("period", {});
+      server.period += 1;
+    },
+    periodKey: () => `p${server.period}`,
+    sessionKey: () => "s1",
+    sceneKey: () => "sc1",
+    now: () => 123456,
+    randomID: () => `id${(server.serial += 1)}`,
+    async roll(formula) {
+      server.rolled.push(formula);
+      return { total: rolls[formula], json: `${formula}=${rolls[formula]}` };
+    },
+    agent(id) {
+      const agent = server.agents[id];
+      return agent
+        ? { liquidationMissions: agent.liquidationMissions, downtimeFrom: agent.downtimeFrom, care: clone(agent.care) }
+        : null;
+    },
+    async writeAgent(id, change) {
+      const agent = server.agents[id];
+      if (!agent) return null;
+      if (server.brokenAgent === id) throw new Error(`${id}: cannot write`);
+      server.write("agent", { id });
+      const wrote = {};
+      if ("liquidationMissions" in change)
+        wrote.liquidationMissions = agent.liquidationMissions = change.liquidationMissions;
+      if (change.downtimeFrom) wrote.downtimeFrom = agent.downtimeFrom = change.downtimeFrom;
+      for (const [injuryId, care] of Object.entries(change.care ?? {})) {
+        const now = agent.care[injuryId] ?? {};
+        const next = healedCare({ ...now, missions: 0 }, care.healingTotal, care.missions).care;
+        wrote[`care.${injuryId}`] = agent.care[injuryId] = next;
+      }
+      return wrote;
+    },
+    async post(key, kind, data) {
+      if (key in server.messages) return;
+      server.write("message", { key });
+      server.messages[key] = { kind, ...clone(data) };
+    },
+    async adjustSessionDice() {
+      server.write("sessionDice", {});
+      server.sessionAdjusted = 1;
+    },
+    async setGCDice(pool) {
+      server.write("gcDice", {});
+      Object.assign(server.gcDice, pool);
+    },
+    async setClock(date) {
+      server.write("clock", {});
+      server.clock = clone(date);
+    },
+    async activateMap(sceneId) {
+      server.write("map", {});
+      server.map = sceneId;
+    }
+  };
+  const { def, effects, worldOf } = startOperation(host);
+  const registries = { ops: new Map([["start", def]]), effects: new Map(Object.entries(effects)) };
+  const ana = server.client("ana", { registries });
+  const digest = (choices = {}) => {
+    const setting = server.settings.mission;
+    const current = {
+      journalId: "paper",
+      name: "Paper Moon",
+      record: server.journals.get("paper").record,
+      inPlayRecord: setting,
+      setting: { missionId: setting.missionId },
+      seasons: server.settings.seasons,
+      campaign: server.settings.campaign,
+      journals: [...server.journals.values()]
+    };
+    return digestOf(startDigestLines(current.record, worldOf(current, choices)));
+  };
+  const start = (choices = {}, opts = {}) =>
+    ana.ops.missionOp("start", { journalId: "paper", choices }, { digest: digest(), ...opts });
+  return { server, ana, host, start, digest };
+}
+
+// A roll whose stored result was lost with a failed write was seen by nobody and is made again, so the number of
+// rolls evaluated and the ids made on the way are not part of the outcome; what was posted and written is.
+const outcome = server => JSON.parse(JSON.stringify(outcomeOf(server)).replace(/"id\d+"/g, '"id"'));
+const outcomeOf = server => ({
+  mission: { ...server.settings.mission, rev: undefined },
+  sceneState: server.settings.sceneState,
+  campaign: server.settings.campaign,
+  journals: [...server.journals.values()].map(journal => ({
+    ...journal,
+    record: { ...journal.record, mirrorOf: undefined }
+  })),
+  agents: server.agents,
+  messages: server.messages,
+  period: server.period,
+  clock: server.clock,
+  map: server.map,
+  gcDice: server.gcDice
+});
+
+test("Start carries out its preview: record, season, clock, story scene, map, agents, dice and notes", async () => {
+  const { server, start } = table();
+  const result = await start();
+  assert.equal(result.ok, true, result.message);
+  assert.deepEqual(result.result, { journalId: "paper" });
+  const mission = server.settings.mission;
+  assert.equal(mission.missionId, "paper");
+  assert.equal(mission.pending, null);
+  assert.equal(mission.state, "active");
+  assert.equal(mission.active, true);
+  assert.equal(mission.threatLevel, 2);
+  assert.equal(mission.startedAt, 123456);
+  assert.equal(mission.periodKey, "p8");
+  assert.equal(mission.playedOrder, 4);
+  assert.equal(mission.storyScenes.a.played.order, 1);
+  assert.equal(mission.storyScenes.a.played.counted, false);
+  assert.equal(server.period, 8);
+  // The mission the setting held was stamped with the period it was played in and mirrored before it was replaced.
+  const cold = server.journals.get("cold").record;
+  assert.equal(cold.periodKey, "p7");
+  assert.equal(cold.state, "filed");
+  assert.equal(cold.mirrorOf, 4);
+  assert.equal(server.journals.get("paper").record.mirrorOf, mission.rev);
+  assert.deepEqual(server.settings.campaign, { seasonId: "vienna", qualities: ["historical"] });
+  assert.deepEqual(server.clock, d(1962, 10, 1));
+  assert.deepEqual(server.settings.sceneState, { storySceneId: "a", dramatic: false, scene: "sc1" });
+  assert.equal(server.map, "m1");
+  // Liquidation: Kestrel's count resets, Gannet's rises and the roll of 3 against 6 marks him.
+  assert.equal(server.agents.kestrel.liquidationMissions, 0);
+  assert.equal(server.agents.gannet.liquidationMissions, 2);
+  assert.deepEqual(
+    mission.scriptedEvents.map(event => [event.id, event.actor, event.source]),
+    [["marked-for-death", "gannet", "liquidation"]]
+  );
+  // Healing: a time of 4 is rolled once, then 1 for the mission and 6 full months heal it.
+  assert.deepEqual(server.agents.tinker.care.i1, { healingTotal: 4, missions: 7, healed: true });
+  assert.deepEqual(server.agents.tinker.downtimeFrom, { year: 1962, month: 10, day: 1 });
+  assert.deepEqual(server.agents.kestrel.downtimeFrom, { year: 1962, month: 10, day: 1 });
+  assert.deepEqual(server.rolled, ["1d20", "1d4"]);
+  assert.equal(server.sessionAdjusted, 1);
+  assert.deepEqual(server.gcDice, { current: true, value: 5, caliber: 2, caliberShortfall: 0 });
+  assert.deepEqual(Object.keys(server.messages).sort(), [
+    "card",
+    "gcNote",
+    "healingTime:tinker:i1",
+    "liquidation:gannet",
+    "undoHealing",
+    "undoLiquidation"
+  ]);
+  assert.deepEqual(
+    server.messages.undoLiquidation.agents.map(agent => [agent.id, agent.before.liquidationMissions, agent.wrote]),
+    [
+      ["kestrel", 2, { liquidationMissions: 0, downtimeFrom: { year: 1962, month: 10, day: 1 } }],
+      ["gannet", 1, { liquidationMissions: 2, downtimeFrom: { year: 1962, month: 10, day: 1 } }]
+    ]
+  );
+  assert.deepEqual(
+    server.messages.undoHealing.agents.map(agent => agent.id),
+    ["kestrel", "gannet", "tinker"]
+  );
+});
+
+test("a failure after each write of a Start, then reconciliation, equals an uninterrupted run", async () => {
+  const whole = table();
+  assert.equal((await whole.start()).ok, true);
+  const total = whole.server.writes.length;
+  assert.ok(total > 20);
+  for (let at = 2; at <= total; at += 1) {
+    const { server, ana, start } = table();
+    server.failAt = at;
+    await start().then(
+      result => assert.equal(result.ok, true, `write ${at}: a failed step is retried once`),
+      error => assert.match(error.message, /write failed/)
+    );
+    await settle();
+    const report = await ana.ops.reconcileMissions();
+    assert.equal(report.status, "done", `write ${at}`);
+    assert.deepEqual(outcome(server), outcome(whole.server), `after a failure at write ${at}`);
+  }
+  // The first write is the setting with `pending`: when it fails nothing was begun.
+  const untouched = table();
+  untouched.server.failAt = 1;
+  await assert.rejects(untouched.start());
+  assert.equal(untouched.server.period, 7);
+  assert.equal(untouched.server.settings.mission.missionId, "cold");
+});
+
+test("the period that will not start abandons the Start with nothing changed", async () => {
+  const { server, start } = table();
+  server.refusePeriod = true;
+  const result = await start();
+  assert.equal(result.ok, false);
+  assert.equal(result.status, "refused");
+  assert.match(result.message, /^Paper Moon did not start; nothing changed\./);
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal(server.settings.mission.missionId, "cold");
+  assert.equal(server.journals.get("paper").record.state, "planned");
+  assert.deepEqual(server.messages, {});
+});
+
+test("another mission in play refuses the Start before anything is written", async () => {
+  const { server, start } = table();
+  Object.assign(server.settings.mission, { state: "ended", ended: true });
+  const result = await start();
+  assert.equal(result.status, "refused");
+  assert.equal(result.message, "Cold Lantern is still in play. Wrap it up first, then Start Paper Moon.");
+  assert.equal(server.writes.length, 0);
+});
+
+test("a line of the preview that changed while it was open refuses with a fresh digest; a tick does not", async () => {
+  const { server, start, digest } = table();
+  const shown = digest();
+  server.agents.kestrel.targeted = true;
+  const refused = await start({}, { digest: shown });
+  assert.equal(refused.status, "changed");
+  assert.equal(refused.digest, digest());
+  assert.equal(server.writes.length, 0);
+  // The GC's own ticks are sent as choices and never read as a change.
+  const ticked = await start({ season: false, map: false, setClock: false });
+  assert.equal(ticked.ok, true);
+  assert.deepEqual(server.settings.campaign, { seasonId: "s1", qualities: [] });
+  assert.equal(server.map, null);
+  assert.deepEqual(server.clock, d(1962, 3, 15, 9));
+});
+
+test("an agent deleted between the rolls and the writes is skipped with a chat line", async () => {
+  const { server, host, start } = table();
+  const roll = host.roll;
+  host.roll = async formula => {
+    if (formula === "1d4") delete server.agents.gannet;
+    return roll(formula);
+  };
+  const result = await start();
+  assert.equal(result.ok, true);
+  assert.equal(server.messages["gone:gannet"].kind, "agentSkipped");
+  assert.equal("liquidation:gannet" in server.messages, false);
+  assert.deepEqual(server.settings.mission.scriptedEvents, []);
+  assert.equal(server.agents.tinker.care.i1.healed, true);
+  assert.deepEqual(
+    server.messages.gcNote.agents.filter(agent => agent.skipped).map(agent => agent.id),
+    ["gannet"]
+  );
+});
+
+test("an agent that cannot be written stops the Start; Skip this agent sets it aside and finishes", async () => {
+  const { server, ana, start } = table();
+  server.brokenAgent = "gannet";
+  const failed = await start();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.step, "agents");
+  assert.equal(server.settings.mission.pending.failed.step, "agents");
+  const report = await ana.ops.reconcileMissions({ skip: "step" });
+  assert.equal(report.status, "done");
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal(server.agents.gannet.liquidationMissions, 1, "Gannet was not written");
+  assert.equal(server.messages["gone:gannet"].kind, "agentSkipped");
+  assert.equal(server.agents.kestrel.liquidationMissions, 0);
+  assert.equal(server.agents.tinker.care.i1.healed, true);
+  assert.equal("gcNote" in server.messages, true);
+});
+
+test("a rolled healing time stands when the healing note is pressed: the next Start rolls nothing", async () => {
+  // The first Start rolled 4; its Undo note put the missions back and kept the healing time.
+  const { server, start } = table({
+    agents: {
+      tinker: {
+        name: "Tinker",
+        level: 3,
+        targeted: false,
+        liquidationMissions: 0,
+        downtimeFrom: null,
+        care: { i1: { healingTotal: 4 } },
+        injuries: { i1: "broken limb" }
+      }
+    },
+    rolls: { "1d20": 20, "1d4": 1 }
+  });
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(server.rolled, ["1d20"]);
+  assert.deepEqual(server.agents.tinker.care.i1, { healingTotal: 4, missions: 1 });
+  assert.equal("healingTime:tinker:i1" in server.messages, false);
+  assert.deepEqual(server.settings.mission.scriptedEvents, []);
+});
+
+test("the GC's dice are sized once: running the dice step again changes nothing", async () => {
+  const { server, start } = table({ gcDice: { current: true, value: 1, caliber: 4 } });
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(server.gcDice, { current: true, value: 0, caliber: 2, caliberShortfall: 3 });
+  const writes = server.writes.filter(write => write.kind === "gcDice").length;
+  assert.equal(writes, 1);
+});
