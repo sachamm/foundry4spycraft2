@@ -32,7 +32,8 @@ export default defineConfig({
     "dialog-space.spec.mjs",
     "missions-shell.spec.mjs",
     "missions-wrapup.spec.mjs",
-    "missions-start.spec.mjs"
+    "missions-start.spec.mjs",
+    "mission-summary.spec.mjs"
   ],
   fullyParallel: true,
   workers: 2,
