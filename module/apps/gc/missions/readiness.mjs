@@ -19,7 +19,7 @@
 import { loc } from "../../../i18n.mjs";
 import { GC_DATA } from "../../../rules/gc-tables.mjs";
 import { antagonistReward, missionBaseXP } from "../../../rules/gc/mission.mjs";
-import { storyScenesOf, withMissionCounts } from "./counts.mjs";
+import { rowKey as keyOf, storyScenesOf, withMissionCounts } from "./counts.mjs";
 
 const M = GC_DATA.core.mission;
 const SHOWN = 3;
@@ -27,7 +27,6 @@ const SECONDARY_SHARE = 0.2;
 const NO_OBJECTIVE_STYLES = new Set(["cutscene", "dream", "montage"]);
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-const keyOf = entry => entry?.key ?? entry?.id ?? null;
 const isYear = value => Number.isSafeInteger(value);
 const styleId = scene =>
   String(scene.style ?? "")

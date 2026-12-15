@@ -20,7 +20,9 @@
  * - Records without story scenes, and `legacy` ones, are left exactly as they are.
  */
 
-const keyOf = entry => entry?.key ?? entry?.id ?? null;
+/** A row's key, for every row kind: `row.key ?? row.id`. Story-scene lists and `played.rows` hold this key. */
+export const rowKey = row => row?.key ?? row?.id ?? null;
+const keyOf = rowKey;
 const whole = value => Number.isSafeInteger(value) && value >= 0 && value <= 1000;
 
 /** Row lists of the record that a story scene may list, by the kind of row. */
