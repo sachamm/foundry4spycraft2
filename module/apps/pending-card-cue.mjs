@@ -123,7 +123,10 @@ export function installPendingCardCue({ primaryStep } = {}) {
   Hooks.on("updateChatMessage", redrawSaveSheet);
   Hooks.on("deleteChatMessage", redrawSaveSheet);
   // After the system's own hooks have added the card's buttons.
-  Hooks.on("renderChatMessageHTML", (message, html) =>
+  Hooks.on("renderChatMessageHTML", (message, html) => {
+    const user = globalThis.game?.user;
+    if (!message?.id || !user || user.isGM || !fresh.has(message.id)) return;
+    if ((message.author?.id ?? message.author) !== user.id) return;
     setTimeout(() => {
       const text = pendingCardNotice(message, html, {
         user: game.user,
@@ -134,6 +137,6 @@ export function installPendingCardCue({ primaryStep } = {}) {
         ui.notifications.info(text);
         announce(text);
       }
-    }, 0)
-  );
+    }, 0);
+  });
 }

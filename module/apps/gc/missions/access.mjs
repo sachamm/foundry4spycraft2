@@ -42,6 +42,8 @@ export function isWorldMissionJournal(journal) {
 /**
  * The record of a mission journal, the one accessor (4.9): the `mission` setting when its `missionId` is this
  * journal, else the journal's flag. A compendium copy always reads its flag. The name is the journal's.
+ * A record read from the setting also carries the setting's envelope (`ENVELOPE_KEYS` in record.mjs); one read from
+ * a flag does not.
  * @returns {object|null} null when the journal carries no mission record
  */
 export function missionRecordOf(journal) {
@@ -82,11 +84,14 @@ export function missionInPlay() {
   const setting = storedSetting();
   const state = missionState(setting);
   if (state !== "active" && state !== "ended") return null;
-  const id = setting.missionId ?? null;
+  const id = typeof setting.missionId === "string" && setting.missionId ? setting.missionId : null;
   const journal = (id && globalThis.game?.journal?.get?.(id)) || null;
   const record = completeMissionRecord(setting);
   return { id, journal, record: journal?.name ? { ...record, name: journal.name } : record };
 }
+
+/** A record's planned order; one without a usable number sorts last. */
+const plannedOrder = record => (Number.isFinite(record.order) ? record.order : Number.MAX_VALUE);
 
 /** True when the stored setting holds a mission at all (in play, or the last one filed). */
 const settingHoldsMission = setting =>
@@ -105,7 +110,7 @@ export function missionForDefaults() {
   const planned = missionJournals()
     .map(journal => missionRecordOf(journal))
     .filter(record => record && missionState(record) === "planned")
-    .sort((a, b) => a.order - b.order || String(a.name).localeCompare(String(b.name)));
+    .sort((a, b) => plannedOrder(a) - plannedOrder(b) || String(a.name).localeCompare(String(b.name)));
   return planned[0] ?? completeMissionRecord({});
 }
 
