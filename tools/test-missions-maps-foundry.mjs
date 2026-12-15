@@ -84,7 +84,11 @@ class ActorDirectory {}
 globalThis.HTMLElement = class {};
 globalThis.CONST = { FOLDER_MAX_DEPTH: 4 };
 globalThis.foundry = {
-  utils: { deepClone: clone, randomID: () => `r${(ids += 1)}`, escapeHTML: text => text },
+  utils: {
+    deepClone: clone,
+    randomID: () => `r${(ids += 1)}`,
+    escapeHTML: text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  },
   applications: {
     sidebar: { tabs: { SceneDirectory, ActorDirectory } },
     api: {
@@ -476,6 +480,13 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
     ["Open Paper Moon in Prep", 3],
     ["Open Paper Moon in Prep", 3]
   ]);
+  // A macro a module would not let be made leaves the slot alone.
+  macros.length = 0;
+  assigned.length = 0;
+  globalThis.Macro = { create: async () => undefined };
+  drop({ type: "spycraft2.mission", id: "pm" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(assigned, []);
 });
 
 test("badges are drawn once per map and a redraw replaces them", () => {
@@ -523,5 +534,6 @@ test("badges are drawn once per map and a redraw replaces them", () => {
     ]
   );
   assert.equal(holder.attributes["aria-label"], "Cold Lantern: Cellar (3); a <b>");
-  assert.equal(holder.dataset.tooltip, "Cold Lantern: Cellar (3) · a <b>");
+  assert.equal(holder.dataset.tooltip, undefined);
+  assert.equal(holder.dataset.tooltipHtml, "Cold Lantern: Cellar (3)<br>a &lt;b&gt;");
 });

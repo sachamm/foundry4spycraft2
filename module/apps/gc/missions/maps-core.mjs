@@ -32,10 +32,11 @@ export const FILED_MAPS_FLAG = "filedMaps";
 /** How many badges a map shows before the rest collapse into "+N" (4.5). */
 export const BADGE_LIMIT = 2;
 
-// Two GCs can each make a flagged folder at the same moment; every client then takes the same one, by id.
+// Two GCs can each make a flagged folder at the same moment; every client then takes the same one, by id (compared
+// by code unit, so a browser's language does not change the order).
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const flagged = (world, flag) =>
-  (world.folders ?? []).filter(folder => folder.flags?.[SYSTEM]?.[flag]).sort((a, b) => a.id.localeCompare(b.id))[0] ??
-  null;
+  (world.folders ?? []).filter(folder => folder.flags?.[SYSTEM]?.[flag]).sort(byId)[0] ?? null;
 const folderOf = (world, id) => (id ? ((world.folders ?? []).find(folder => folder.id === id) ?? null) : null);
 const live = state => state !== "filed";
 const bySort = scenes =>
@@ -150,9 +151,8 @@ export function unlistedMapsOf(world, journalId) {
     .map(({ id, name }) => ({ id, name }));
 }
 
-const filedLine = (count, alone) => {
+const filedLine = count => {
   if (!count) return null;
-  if (alone) return count === 1 ? loc`1 filed mission` : loc`${count} filed missions`;
   return count === 1 ? loc`and 1 filed mission` : loc`and ${count} filed missions`;
 };
 
@@ -199,7 +199,7 @@ export function mapBadges(world, uses = mapUses(world)) {
     }
     const extra = badges.length - BADGE_LIMIT;
     const shown = extra > 0 ? [...badges.slice(0, BADGE_LIMIT), { text: `+${extra}`, kind: "more" }] : badges;
-    const last = filedLine(filed.size, false);
+    const last = filedLine(filed.size);
     result[sceneId] = { badges: shown, lines: last ? [...lines, last] : lines };
   }
   return result;
@@ -244,7 +244,7 @@ export function missionsUsingActor(world, actorUuid) {
   for (const { id, name, record } of [...(world.missions ?? [])].sort(byOrder)) {
     const rows = (record?.antagonists ?? []).filter(row => row.uuid === actorUuid || row.typeKey === actorUuid);
     if (!rows.length) continue;
-    const keys = new Set(rows.map(row => row.key ?? row.id));
+    const keys = new Set(rows.map(row => row.key ?? row.id).filter(Boolean));
     const labels = storySceneLabels(record);
     const places = bySort(record.storyScenes)
       .filter(scene => (scene.antagonists ?? []).some(listed => keys.has(listed.key)))
@@ -326,6 +326,17 @@ export function mapsFolderPlace(world) {
       ? loc`Foundry nests folders ${world.maxDepth} deep at most, so this maps folder is made at the top level of the Scenes directory.`
       : null
   };
+}
+
+/**
+ * Where a maps folder goes when it comes out of Filed: Missions, or the top level (null) when the world has no
+ * Missions folder, Missions is itself inside Filed or inside this folder, or the folder would then sit too deep.
+ */
+export function unfiledParent(world, folderId) {
+  const { root } = mapsFolders(world);
+  if (!root || root.id === folderId || inFiledMaps(world, root.id) || foldersUnder(world, folderId).has(root.id))
+    return null;
+  return folderDepth(world, root.id) + folderHeight(world, folderId) > world.maxDepth ? null : root.id;
 }
 
 /** The other missions, in play or Planned, whose maps folder is this one. */

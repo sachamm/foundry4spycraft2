@@ -20,6 +20,7 @@ import {
   sceneMenu,
   storySceneLabels,
   unfileMapsPlan,
+  unfiledParent,
   unlistedMapsOf
 } from "../module/apps/gc/missions/maps-core.mjs";
 
@@ -390,4 +391,30 @@ test("renaming a mission offers the folder's rename only while the folder has th
   assert.equal(mapsFolderRename(world, "pm", "Moon", "Paper Sun"), null, "the GC named the folder by hand");
   assert.equal(mapsFolderRename(world, "pm", "Paper Moon", "Paper Moon"), null);
   assert.equal(mapsFolderRename(world, "sl", "Salt Line", "Salt Road"), null, "no folder");
+});
+
+test("a folder coming out of Filed goes to Missions, or to the top level when Missions cannot take it", () => {
+  const world = (folders, maxDepth = 4) => ({ folders, maxDepth, missions: [], scenes: [] });
+  const root = folder("root", "Missions", null, flag(MAPS_ROOT_FLAG));
+  const filed = folder("filed", "Filed", "root", flag(FILED_MAPS_FLAG));
+  const mine = folder("mine", "Gannet", "filed");
+  assert.equal(unfiledParent(world([root, filed, mine]), "mine"), "root");
+  assert.equal(unfiledParent(world([filed, mine]), "mine"), null, "no Missions folder");
+  // Missions two deep and a folder two high would end four deep: one too many when the limit is three.
+  const deep = [folder("a", "A"), { ...root, parentId: "a" }, filed, mine, folder("sub", "Sub", "mine")];
+  assert.equal(unfiledParent(world(deep, 3), "mine"), null);
+  assert.equal(unfiledParent(world(deep, 4), "mine"), "root");
+  // Missions sorted inside Filed, or inside the folder itself.
+  const inside = [{ ...filed, parentId: null }, { ...root, parentId: "filed" }, mine];
+  assert.equal(unfiledParent(world(inside), "mine"), null);
+  assert.equal(
+    unfiledParent(
+      world([
+        { ...root, parentId: "mine" },
+        { ...mine, parentId: null }
+      ]),
+      "mine"
+    ),
+    null
+  );
 });

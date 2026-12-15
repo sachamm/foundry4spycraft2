@@ -52,7 +52,6 @@ export function drawMapBadges(root, badges) {
     holder.className = BADGES_CLASS;
     holder.setAttribute("role", "note");
     holder.setAttribute("aria-label", mine.lines.join("; "));
-    holder.dataset.tooltip = mine.lines.join(" · ");
     holder.dataset.tooltipHtml = mine.lines.map(line => esc(line)).join("<br>");
     for (const badge of mine.badges) {
       const node = root.ownerDocument.createElement("span");
@@ -64,6 +63,12 @@ export function drawMapBadges(root, badges) {
   }
 }
 
+/** Redraw the Scenes directory, and its popped-out window when there is one. */
+const renderScenes = () => {
+  ui.scenes.render();
+  if (ui.scenes.popout?.rendered) ui.scenes.popout.render();
+};
+
 let drawn = "";
 let waiting = null;
 /** Redraw the Scenes directory when what the badges say has changed (GC clients). */
@@ -72,7 +77,7 @@ function refreshBadges() {
   waiting = setTimeout(() => {
     waiting = null;
     if (!active() || !ui.scenes?.rendered) return;
-    if (JSON.stringify(mapBadges(mapsWorld())) !== drawn) ui.scenes.render();
+    if (JSON.stringify(mapBadges(mapsWorld())) !== drawn) renderScenes();
   }, 50);
 }
 
@@ -300,7 +305,8 @@ export function onMissionHotbarDrop(_bar, data, slot) {
         making.delete(command);
       }
     }
-    return game.user.assignHotbarMacro(macro, slot);
+    // A module's hook can stop the macro being made; the slot then keeps what it had.
+    if (macro) await game.user.assignHotbarMacro(macro, slot);
   })().catch(error => console.error(loc`Field Agent's Handbook | Maps`, error));
   return false;
 }
@@ -328,7 +334,7 @@ export function registerMissionMapsDirectory() {
   const settingChanged = setting => {
     if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`].includes(setting?.key)) refreshBadges();
     // Switching the new missions on or off draws or clears every badge.
-    else if (setting?.key === `${SYSTEM}.missionsNext` && game.user?.isGM && ui.scenes?.rendered) ui.scenes.render();
+    else if (setting?.key === `${SYSTEM}.missionsNext` && game.user?.isGM && ui.scenes?.rendered) renderScenes();
   };
   Hooks.on("createSetting", settingChanged);
   Hooks.on("updateSetting", settingChanged);

@@ -38,12 +38,14 @@ import {
   MAPS_ROOT_FLAG,
   SHARED_MAPS_FLAG,
   filingMoves,
+  folderDepth,
   inFiledMaps,
   linkChange,
   mapsFolderPlace,
   mapsFolderRename,
   mapsFolders,
   unfileMapsPlan,
+  unfiledParent,
   unlistedMapsOf
 } from "./maps-core.mjs";
 
@@ -146,12 +148,16 @@ async function flaggedFolderId(flag, name, parentId) {
   const key = { [MAPS_ROOT_FLAG]: "root", [SHARED_MAPS_FLAG]: "shared", [FILED_MAPS_FLAG]: "filed" }[flag];
   const found = mapsFolders(mapsWorld())[key];
   if (found) return found.id;
+  // Foundry nests folders only so deep: inside a parent at that depth the folder is made at the top level instead.
+  const world = mapsWorld();
   const folder = await foundry.documents.Folder.implementation.create({
     name,
     type: "Scene",
-    folder: parentId,
+    folder: parentId && folderDepth(world, parentId) < world.maxDepth ? parentId : null,
     flags: { [SYSTEM]: { [flag]: true } }
   });
+  // A module's hook can stop the folder being made without an error.
+  if (!folder) throw new RangeError(loc`The ${name} folder could not be made in the Scenes directory.`);
   // Another GC may have made one in the same moment. Every client reads the same one of the two, so that one is
   // used and ours, still empty, is taken away again.
   const chosen = mapsFolders(mapsWorld())[key];
@@ -174,7 +180,7 @@ async function fileMapsNow({ journalId, folderId = null }) {
     const plan = filingMoves(world, journalId);
     // Only a filed mission's folder moves, and only the folder File showed when it names one.
     const record = world.missions.find(mission => mission.id === journalId)?.record;
-    const mine = missionState(record) === "filed" && (!folderId || folderId === plan.folderId);
+    const mine = Boolean(record) && missionState(record) === "filed" && (!folderId || folderId === plan.folderId);
     return plan.offered && plan.ticked && mine ? plan : null;
   };
   let plan = planNow();
@@ -183,9 +189,10 @@ async function fileMapsNow({ journalId, folderId = null }) {
   if (plan.shared.length) {
     const sharedId = await flaggedFolderId(SHARED_MAPS_FLAG, loc`Shared maps`, rootId);
     if (!(plan = planNow())) return false;
-    await foundry.documents.Scene.implementation.updateDocuments(
-      plan.shared.map(scene => ({ _id: scene.sceneId, folder: sharedId }))
-    );
+    if (plan.shared.length)
+      await foundry.documents.Scene.implementation.updateDocuments(
+        plan.shared.map(scene => ({ _id: scene.sceneId, folder: sharedId }))
+      );
     // A module's hook can stop a move without an error. The folder stays out of Filed until every shared map is out
     // of it, so the step fails here and can be tried again.
     const left = plan.shared.filter(scene => game.scenes?.get(scene.sceneId)?.folder?.id !== sharedId);
@@ -219,6 +226,8 @@ async function makeMapsFolderNow(journalId, { name } = {}) {
     type: "Scene",
     folder: parent
   });
+  // A module's hook can stop the folder being made without an error.
+  if (!folder) return null;
   const result = await missionOp("setMapsFolder", { journalId, folderId: folder.id, ifNone: true });
   // Another GC may have linked a folder in the meantime: the lead's answer says whose folder won. (A repaired
   // operation answers without a result; the record is read then.)
@@ -244,7 +253,7 @@ export async function moveMapsFolderOutOfFiled(folderId) {
   const folder = game.folders?.get(folderId);
   const world = mapsWorld();
   if (!folder || !inFiledMaps(world, folderId)) return false;
-  await folder.update({ folder: mapsFolders(world).root?.id ?? null });
+  await folder.update({ folder: unfiledParent(world, folderId) });
   // A module's hook can stop the move without an error: answer by where the folder is now.
   return !inFiledMaps(mapsWorld(), folderId);
 }
