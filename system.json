@@ -27,6 +27,7 @@
     "styles/gc-console.css",
     "styles/gc-missions-shell.css",
     "styles/gc-missions-prep.css",
+    "styles/gc-missions-summary.css",
     "styles/chat.css",
     "styles/chat-search.css",
     "styles/chat-dice.css"
@@ -39,6 +40,9 @@
     }
   ],
   "documentTypes": {
+    "JournalEntryPage": {
+      "mission": {}
+    },
     "Actor": {
       "agent": {
         "htmlFields": [

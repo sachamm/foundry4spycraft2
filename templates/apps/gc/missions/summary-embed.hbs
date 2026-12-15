@@ -1,0 +1,9 @@
+<div class="spycraft2 sc2-mission-page sc2-mission-embed" data-mission-summary="{{journalId}}">
+  {{#if card.only}}
+  <p class="only">{{card.only}}</p>
+  {{else}}
+  {{#each card.lines}}
+  <p>{{> "systems/spycraft2/templates/apps/gc/missions/summary-line.hbs" line=this}}</p>
+  {{/each}}
+  {{/if}}
+</div>
