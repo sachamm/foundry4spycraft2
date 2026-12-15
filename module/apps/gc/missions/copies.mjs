@@ -203,7 +203,8 @@ export function copyPages(pages = [], { legacy = false } = {}) {
     .map(page => ({ ...clone(page), ownership: hidden(page.ownership) }));
 }
 
-const OWN_LINK = /JournalEntry\.([A-Za-z0-9]{16})\.JournalEntryPage\.([A-Za-z0-9]{16})/g;
+// A world link only: the same run of words inside a compendium UUID ("Compendium.<pack>.JournalEntry…") is left alone.
+const OWN_LINK = /(?<![.\w])JournalEntry\.([A-Za-z0-9]{16})\.JournalEntryPage\.([A-Za-z0-9]{16})/g;
 
 /**
  * Point links to a copy's own pages at the copy. A link `JournalEntry.<j>.JournalEntryPage.<p>` is rewritten to
@@ -388,7 +389,8 @@ export function adventureImportPlan(lists, world = {}) {
     toUpdate = clone(lists?.toUpdate ?? {}),
     moved = [];
   const folders = [...(toCreate.Folder ?? []), ...(toUpdate.Folder ?? [])],
-    folderIds = new Set(folders.map(folder => folder._id)),
+    // A folder the import only updates is already some world mission's: a copy does not share it.
+    folderIds = new Set((toCreate.Folder ?? []).map(folder => folder._id)),
     updated = toUpdate.JournalEntry ?? [],
     stay = [];
   for (const entry of updated) {
@@ -461,8 +463,9 @@ export function ordinal(n) {
 export function duplicatePlan(source, world = {}, { mode = "asIs" } = {}) {
   const missions = world.missions ?? [],
     records = missions.map(mission => mission.record).filter(Boolean),
+    // Only journals the world holds have a place to move; a record still on its way in has no id yet.
     planned = missions
-      .filter(mission => mission.record?.state === "planned")
+      .filter(mission => mission.id && mission.record?.state === "planned")
       .map(mission => ({ id: mission.id, order: mission.record.order })),
     record = source.record ?? recordIn(source.entry) ?? {},
     filed = record.state === "filed",
@@ -499,7 +502,7 @@ export function duplicatePlan(source, world = {}, { mode = "asIs" } = {}) {
     kind = exact ? loc`exact copy` : filed && mode === "runAgain" ? loc`planned again` : loc`copy`;
   return {
     data,
-    options: { keepId: true, spycraft2: { keepRecord: true } },
+    options: { keepId: true, keepEmbeddedIds: true, spycraft2: { keepRecord: true } },
     shifts: spot.shifts,
     place: spot.place,
     legacy,
@@ -561,9 +564,21 @@ function worldMissions() {
   return [...missions, ...reserved.map(entry => ({ id: null, pageIds: [], record: entry.record }))];
 }
 
+/**
+ * The entry update that stores a record whose links were rewritten. A document update merges objects, so a
+ * `names` key that was renamed is deleted by name; story scenes merge cleanly, their `handouts` being arrays.
+ */
+export function recordLinkChange(before, after) {
+  const gone = Object.keys(before?.names ?? {}).filter(key => !(key in (after.names ?? {})));
+  return {
+    "flags.spycraft2.mission.storyScenes": after.storyScenes ?? {},
+    "flags.spycraft2.mission.names": { ...after.names, ...Object.fromEntries(gone.map(key => [`-=${key}`, null])) }
+  };
+}
+
 /** A journal's own-link fixes, written by the lead in one entry update and one page batch. */
 async function writeLinkUpdates(journal, links) {
-  if (links.record) await journal.update({ "flags.spycraft2.mission": links.record }, { ...REPAIR });
+  if (links.record) await journal.update(recordLinkChange(recordIn(journal), links.record), { ...REPAIR });
   if (links.pages.length) await journal.updateEmbeddedDocuments("JournalEntryPage", links.pages, { ...REPAIR });
 }
 
@@ -571,8 +586,10 @@ function onPreCreateJournalEntry(doc, _data, options) {
   if (!missionsNextEnabled()) return;
   const entry = doc.toObject(),
     incoming = incomingMission({ ...entry, pack: doc.pack }, options, { missions: worldMissions(), newId });
-  if (incoming.kind === "returned" || incoming.kind === "copy")
-    reserved.push({ record: incoming.record, at: Date.now() });
+  if (incoming.kind !== "returned" && incoming.kind !== "copy") return;
+  reserved.push({ record: incoming.record, at: Date.now() });
+  // Pages keep their ids (core's default, said outright): the record's page ids and links depend on it.
+  if (options && typeof options === "object") options.keepEmbeddedIds = true;
   if (incoming.kind === "returned") {
     doc.updateSource({ flags: { ...entry.flags, spycraft2: { ...entry.flags.spycraft2, mission: incoming.record } } });
     ui.notifications.info(
@@ -580,7 +597,6 @@ function onPreCreateJournalEntry(doc, _data, options) {
     );
     return;
   }
-  if (incoming.kind !== "copy") return;
   // The whole record is replaced, never merged: a merge would keep the source's results under the defaults.
   doc.updateSource(
     {
@@ -603,7 +619,9 @@ async function onCreateJournalEntry(journal, options, waiting = new Set()) {
   const record = recordIn(journal);
   if (!record) return;
   const entry = journal.toObject(),
-    fromId = record.copiedFrom && record.copiedFrom !== journal.id ? record.copiedFrom : null;
+    // A Filed record back from a pack was not copied just now: its `copiedFrom` is history, not its source.
+    fromId =
+      record.state !== "filed" && record.copiedFrom && record.copiedFrom !== journal.id ? record.copiedFrom : null;
   await writeLinkUpdates(journal, copyLinkUpdates(entry, journal.id, { fromId, known: id => game.journal.has(id) }));
   if (record.state !== "filed") return;
   const number = other => Number(authorityRecord(other)?.playedOrder) || 0,
@@ -620,15 +638,17 @@ async function onCreateJournalEntry(journal, options, waiting = new Set()) {
   // The last Filed mission stays in the setting until the next Start: there the setting is moved with its mirror.
   const setting = storedSetting(),
     inSetting = clash.find(other => other.id === setting.missionId);
+  const moved = inSetting ? number(inSetting) + 1 : null;
   await CONFIG.JournalEntry.documentClass.updateDocuments(
     clash.map(other => ({ _id: other.id, "flags.spycraft2.mission.playedOrder": number(other) + 1 })),
     { ...REPAIR }
   );
-  if (inSetting) await game.settings.set("spycraft2", "mission", { ...setting, playedOrder: number(inSetting) + 1 });
+  // Read again: the setting may have been written while the journals were.
+  if (inSetting) await game.settings.set("spycraft2", "mission", { ...storedSetting(), playedOrder: moved });
 }
 
 function inPlayLinks() {
-  const mission = game.settings.get("spycraft2", "mission");
+  const mission = storedSetting();
   if (!mission?.active && !mission?.ended) return null;
   return {
     name: mission.name ?? "",
@@ -637,9 +657,7 @@ function inPlayLinks() {
     actorIds: [
       ...(mission.team ?? []),
       ...(mission.antagonists ?? []).flatMap(entry =>
-        [entry?.uuid, entry?.typeKey]
-          .map(ref => /(?:^|\.)Actor\.([A-Za-z0-9]{16})/.exec(ref ?? "")?.[1])
-          .filter(Boolean)
+        [entry?.uuid, entry?.typeKey].map(ref => /^Actor\.([A-Za-z0-9]{16})$/.exec(ref ?? "")?.[1]).filter(Boolean)
       )
     ]
   };
@@ -702,7 +720,7 @@ export function registerMissionCopyHooks() {
 export async function duplicateMission(journal, { mode = "asIs", record = null, seasonId, lastTeam } = {}) {
   if (!missionsNextEnabled()) return null;
   const plan = duplicatePlan(
-    { id: journal.id, entry: journal.toObject(), record: record ?? recordIn(journal) },
+    { id: journal.id, entry: journal.toObject(), record: record ?? authorityRecord(journal) },
     { missions: worldMissions(), newId, seasonId, lastTeam },
     { mode }
   );
