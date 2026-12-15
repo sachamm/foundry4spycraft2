@@ -47,6 +47,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for (const problem of problems) console.error(`✖ ${problem}`);
   if (problems.length) process.exit(1);
   console.log(`${tag}: tag, CHANGELOG.md and system.json agree.`);
+  const template = JSON.parse(readFileSync(new URL("lang/text-template.json", `file://${root}`), "utf8"));
+  const { collectStrings } = await import("./extract-strings.mjs");
+  if (JSON.stringify(template.SPYCRAFT?.Text ?? {}) !== JSON.stringify(Object.fromEntries(collectStrings())))
+    console.warn(
+      "Reminder: lang/text-template.json (the translator's copy, not shipped) is behind the source. Run `npm run strings` and commit it."
+    );
   if (!process.env.CI) {
     if (process.env.SPYCRAFT_RULEBOOK_TEXT)
       execFileSync(process.execPath, ["tools/check-copied-text.mjs"], { cwd: root, stdio: "inherit" });
