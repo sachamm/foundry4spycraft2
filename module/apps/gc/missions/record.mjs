@@ -234,6 +234,17 @@ const storySceneProblems = (id, scene) => {
   return problems;
 };
 
+/** A failing story scene with each failing field at its default and the fields that pass kept. */
+const repairedStoryScene = (id, scene) => {
+  const fresh = defaultStoryScene();
+  const repaired = { ...fresh, ...(plainObject(scene) ? scene : {}) };
+  for (const line of storySceneProblems(id, repaired)) {
+    const key = line.slice(`storyScenes.${id}.`.length).split(/[.:]/)[0];
+    repaired[key] = fresh[key];
+  }
+  return repaired;
+};
+
 /**
  * What is wrong with a record, as a list of short technical lines for the log (empty: nothing). Envelope keys are
  * ignored; any other key the table does not name is reported, so a new key cannot be written without being classed.
@@ -282,16 +293,7 @@ export function checkedMissionRecord(record) {
   for (const key of Object.keys(repaired)) if (!(key in FIELDS) && !ENVELOPE_KEYS.includes(key)) delete repaired[key];
   for (const [id, scene] of Object.entries(repaired.storyScenes))
     if (storySceneProblems(id, scene).length)
-      repaired.storyScenes = {
-        ...repaired.storyScenes,
-        [id]: {
-          ...defaultStoryScene(),
-          ...(plainObject(scene) ? scene : {}),
-          played: null,
-          dramaticBypassed: false,
-          kind: "standard"
-        }
-      };
+      repaired.storyScenes = { ...repaired.storyScenes, [id]: repairedStoryScene(id, scene) };
   Object.assign(repaired, stateFields(MISSION_STATES.includes(repaired.state) ? repaired.state : "planned"));
   return { record: { ...repaired, damaged: true }, problems };
 }

@@ -165,7 +165,11 @@ test("a failing record is written with defaults in the failing places and marked
     state: "paused",
     stray: 1,
     rev: 4,
-    storyScenes: { k1: scene, k2: { ...scene, kind: "chase", played: { ranDramatic: "yes", rows: { o1: "won" } } } }
+    storyScenes: {
+      k1: scene,
+      k3: { ...scene, maps: "harbour", dramaticBypassed: 1 },
+      k2: { ...scene, kind: "chase", played: { ranDramatic: "yes", rows: { o1: "won" } } }
+    }
   };
   delete broken.objectives;
   const { record, problems } = checkedMissionRecord(broken);
@@ -174,6 +178,8 @@ test("a failing record is written with defaults in the failing places and marked
     "team: not array",
     "objectives: missing",
     "stray: unknown key",
+    "storyScenes.k3.maps: not array",
+    "storyScenes.k3.dramaticBypassed: not boolean",
     "storyScenes.k2.kind: unknown value",
     "storyScenes.k2.played.ranDramatic: not boolean",
     "storyScenes.k2.played.rows.o1: unknown value"
@@ -187,6 +193,11 @@ test("a failing record is written with defaults in the failing places and marked
   assert.equal(record.storyScenes.k1, scene);
   assert.deepEqual([record.storyScenes.k2.kind, record.storyScenes.k2.played], ["standard", null]);
   assert.equal(record.storyScenes.k2.title, "Docks at night");
+  assert.deepEqual(
+    [record.storyScenes.k3.maps, record.storyScenes.k3.dramaticBypassed, record.storyScenes.k3.kind],
+    [[], false, "dramatic"],
+    "only the failing fields of a story scene go back to their defaults"
+  );
   assert.deepEqual(missionRecordProblems({ ...record, damaged: false }), []);
   assert.equal(checkedMissionRecord(null).record.damaged, true);
 });
