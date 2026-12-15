@@ -15,7 +15,6 @@ import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
 import { GC_SPENDS } from "../../../../../rules/gc/gc-spend.mjs";
 import { damageSaveState, npcIsSpecial } from "../../../npc-play.mjs";
-import { spendGCDice } from "../../../spend.mjs";
 import { gcDiceStatus } from "../../../../../services/gc-dice.mjs";
 import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
 import { missionOp } from "../../ops.mjs";
@@ -53,6 +52,11 @@ function baseXP(record) {
 }
 
 /** What the world adds to the plan's lines. */
+/** Dice in the GC's pool, or 0 before a session's pool is set up. */
+const gcDiceNow = () => {
+  const status = gcDiceStatus();
+  return status?.current === false ? 0 : Number(status?.value) || 0;
+};
 const dramaticCost = () => GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4;
 
 function planWorld() {
@@ -65,7 +69,7 @@ function planWorld() {
     mapNames,
     caliber: roman(record?.caliber),
     dramaticCost: dramaticCost(),
-    gcDice: Number(gcDiceStatus()?.value) || 0,
+    gcDice: gcDiceNow(),
     baseXP,
     number: value => Number(value).toLocaleString(game.i18n?.lang ?? "en")
   };
@@ -199,7 +203,7 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
     if (endMission) return ui.gc?.element?.querySelector?.('[data-action="endMission"]')?.click() ?? null;
     if (!choices || choices === "cancel") return null;
     // The pool may have been spent while the dialog was open: nothing begins that could not then be paid for.
-    if (choices.paidDramatic && (Number(gcDiceStatus()?.value) || 0) < dramaticCost()) {
+    if (choices.paidDramatic && gcDiceNow() < dramaticCost()) {
       message = loc`The GC no longer has the action dice a dramatic scene costs.`;
       continue;
     }
@@ -212,6 +216,8 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
         counted: choices.counted,
         rows: choices.rows,
         dramatic: choices.dramatic,
+        // Paid by a step of the operation, where its Undo can refund it; never part of the scripted count (p.398).
+        paidDramatic: choices.paidDramatic,
         activateMap: choices.activateMap,
         mapBefore: [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null,
         ...(choices.clock ? { clockTo: now + choices.clock, clockFrom: now } : {}),
@@ -222,9 +228,6 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
       { digest }
     );
     if (result.ok) {
-      // A dramatic scene bought with GC dice is today's spend; it never changes the scripted count (p.398).
-      if (choices.paidDramatic && !(await spendGCDice({ id: "dramaticScene" })))
-        ui.notifications.warn(loc`The story scene began, but it was not made dramatic: use Spend dice to try again.`);
       ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
       return result;
     }

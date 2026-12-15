@@ -31,6 +31,9 @@ import {
   scenePeriodRevert,
   startUsagePeriod
 } from "../../../../services/periods.mjs";
+import { adjustGCDice, gcDiceStatus } from "../../../../services/gc-dice.mjs";
+import { GC_SPENDS } from "../../../../rules/gc/gc-spend.mjs";
+import { spendGCDice } from "../../spend.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { getMission, getSceneState } from "../../state.mjs";
@@ -46,6 +49,12 @@ import {
 
 const SYSTEM = "spycraft2";
 const periods = () => game.settings.get(SYSTEM, "usagePeriods") ?? {};
+const dramaticCost = () => GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4;
+/** Dice in the GC's pool, or 0 before a session's pool is set up. */
+const gcDiceNow = () => {
+  const status = gcDiceStatus();
+  return status?.current === false ? 0 : Number(status?.value) || 0;
+};
 const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
 
 /** The digest of the lines a Next story scene dialog shows, the same on every client. */
@@ -144,7 +153,8 @@ registerMissionOp("nextStoryScene", {
   digest: current => nextStorySceneDigest(current.record, current.sceneState),
   changed: nextStorySceneChanged,
   // A fight is read where the operation is applied, not only when the dialog opened.
-  apply: (current, args) => nextStorySceneChanges({ ...current, fight: !!game.combat }, args)
+  apply: (current, args) =>
+    nextStorySceneChanges({ ...current, fight: !!game.combat, gcDice: gcDiceNow(), dramaticCost: dramaticCost() }, args)
 });
 registerMissionOp("undoNextStoryScene", {
   writes: ["mission", "sceneState"],
@@ -178,6 +188,30 @@ registerMissionEffect("storySceneClock", async ({ to, back = false, onlyFrom = n
   if (Number.isFinite(onlyFrom) && now !== onlyFrom) return;
   if (Number.isFinite(to) && (back ? now > to : now < to)) await game.time.advance(to - now);
 });
+/**
+ * Pay for a dramatic scene bought in the dialog (p.398). What was paid is kept on the pending operation: a repair
+ * never charges twice, and the Undo note refunds exactly that.
+ */
+registerMissionEffect("storySceneDramatic", async ({ cost }, tools) => {
+  const pending = tools.read().setting.pending;
+  if (pending?.notes?.paid !== undefined) return;
+  const scene = getSceneState();
+  // Paid already, by a run that stopped before it could say so.
+  let paid = scene.dramatic === true && scene.source === "spent";
+  if (!paid) {
+    paid = !!(await spendGCDice({ id: "dramaticScene" }));
+    if (!paid)
+      ui.notifications.warn(loc`The story scene began, but it was not made dramatic: use Spend dice to try again.`);
+  }
+  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), paid: paid ? cost : 0 } });
+});
+/** Undo's refund of that purchase, once. */
+registerMissionEffect("storySceneRefund", async ({ amount }, tools) => {
+  const pending = tools.read().setting.pending;
+  if (pending?.notes?.refunded || !(amount > 0)) return;
+  await adjustGCDice(amount, loc`Undo: dramatic scene`);
+  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), refunded: true } });
+});
 registerMissionEffect(
   "storySceneUndoNote",
   async ({ label, undo, period, sceneState, mapId, mapAfter, clockTo, clockAfter }, tools) => {
@@ -190,7 +224,8 @@ registerMissionEffect(
       mapId,
       mapAfter,
       clockTo,
-      clockAfter
+      clockAfter,
+      dramaticPaid: Number(pending?.notes?.paid) || 0
     });
     await tools.patchPending({ notes: { ...(pending?.notes ?? {}), undo: message?.id ?? true } });
   }
