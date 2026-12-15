@@ -58,6 +58,8 @@ export function installSampleAgentHooks() {
   Hooks.on("createActor", owner => ensureSampleCompanions(owner));
   Hooks.once("ready", async () => {
     if (!isLeadGM()) return;
-    for (const actor of game.actors) await ensureSampleCompanions(actor);
+    for (const actor of game.actors) {
+      if (actor.type === "agent" && actor.getFlag(SYSTEM, "sampleAgent")) await ensureSampleCompanions(actor);
+    }
   });
 }
