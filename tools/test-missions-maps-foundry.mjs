@@ -62,6 +62,7 @@ function journalDoc(id, name, record) {
         else throw new RangeError(`unexpected update key ${key}`);
       }
       hooks.updateJournalEntry?.forEach(fn => fn(doc, change, options, "ana"));
+      return doc;
     }
   };
   journals.set(id, doc);
