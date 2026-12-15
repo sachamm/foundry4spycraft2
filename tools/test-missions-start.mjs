@@ -260,6 +260,9 @@ test("the identity lines, one per kind of date", () => {
   const empty = startPlan(mission({ team: [] }), world());
   assert.equal(empty.identity.team, "Team: none ticked: Threat Level 1, GC dice for 0 agents");
   assert.equal(empty.threat.value, 1);
+  // A Threat Level the GC set stands with nobody ticked, and the team line agrees with the season line.
+  const set = startPlan(mission({ team: [], threatOverride: 7 }), world());
+  assert.equal(set.identity.team, "Team: none ticked: Threat Level 7, GC dice for 0 agents");
 });
 
 test("Check: not the next planned mission", () => {

@@ -104,14 +104,24 @@ export function startOperation(host) {
     return wrote === null ? null : { write, wrote };
   }
   /** An agent's Marked for Death event on the record, once: an earlier copy for the same agent is replaced. */
-  async function writeEvent(tools, id, entry) {
-    if (!entry?.event) return;
+  async function writeEvent(tools, id, entry, write) {
+    // No event when the liquidation count was left as someone else set it: the roll was against a stale target.
+    if (!entry?.event || !("liquidationMissions" in (write ?? {}))) return;
     const events = tools.read().record?.scriptedEvents ?? [];
     await tools.writeRecord({
       scriptedEvents: [...events.filter(event => !(event?.source === "liquidation" && event.actor === id)), entry.event]
     });
   }
   const pendingOf = state => state.setting.pending ?? {};
+  /** Whether the plan is still the one the GC confirmed (`pending.confirmed`, stored as Start began). */
+  const stillConfirmed = state => {
+    const pending = pendingOf(state);
+    return (
+      !pending.confirmed ||
+      (Boolean(state.record) &&
+        digestOf(startConfirmedLines(state.record, worldOf(state, pending.choices))) === pending.confirmed)
+    );
+  };
   const effectsOf = tools => tools.read().setting.pending.effects;
   /** One message per key and start (`start` names this start, so a repair finds what it already posted). */
   const post = (state, key, kind, data) =>
@@ -128,6 +138,12 @@ export function startOperation(host) {
       id: "period",
       done: state => host.period() !== pendingOf(state).beforePeriod,
       async run(state, tools) {
+        // Checked before the period moves, so a start resumed after its preview changed is given up with nothing
+        // changed: once-per-mission abilities are not refreshed for a mission that does not start.
+        if (!stillConfirmed(state))
+          await tools.abandon(
+            loc`${state.name} did not start; nothing changed. What its preview showed changed as it began. Look again, then start.`
+          );
         try {
           await host.startPeriod();
         } catch (error) {
@@ -145,14 +161,12 @@ export function startOperation(host) {
         if (!record) await tools.abandon(loc`That mission's journal is gone, so it did not start.`);
         const plan = startPlan(record, worldOf(state, pending.choices));
         if (plan.status !== "ready") await tools.abandon(plan.message);
-        // The plan is worked out again here, where the period is known. It must still be the one the GC confirmed:
-        // if anything it shows changed since (a start interrupted and resumed later, say), nothing is adopted.
-        if (
-          pending.confirmed &&
-          digestOf(startConfirmedLines(record, worldOf(state, pending.choices))) !== pending.confirmed
-        )
+        // The plan is worked out again here, where the period is known. It must still be the one the GC confirmed.
+        // The period step checked that before the period moved; a change after it (a start stopped between the two
+        // steps and resumed later) is the one case left, and its message says the period has already begun.
+        if (!stillConfirmed(state))
           await tools.abandon(
-            loc`${state.name} did not start: what its preview showed changed as it began. Look again, then start.`
+            loc`${state.name} did not start: its preview changed as it began. Once-per-mission abilities were already refreshed. Look again, then start.`
           );
         const orders = [state.inPlayRecord, ...state.journals.map(journal => journal.record)].map(entry =>
           count(entry?.playedOrder)
@@ -198,6 +212,9 @@ export function startOperation(host) {
         for (const row of plan.liquidation) {
           const entry = entryFor(row.id, row.name);
           entry.liquidation = { before: row.before, missions: row.missions, target: row.target, roll: null };
+          // The count the plan worked from is the one "before": a correction made between the plan and this step is
+          // then a count changed since, which the write leaves as it is (see `agentWrite`).
+          if (entry.before) entry.before = { ...entry.before, liquidationMissions: row.before };
           if (row.target === null) continue;
           const roll = await host.roll("1d20");
           entry.liquidation.roll = roll;
@@ -260,7 +277,7 @@ export function startOperation(host) {
               await setAside(id, entry.name);
               continue;
             }
-            await writeEvent(tools, id, entry);
+            await writeEvent(tools, id, entry, made.write);
             const now = effectsOf(tools);
             // `current` stays on the agent until their roll messages are out, so a skip can find them.
             await tools.patchPending({
@@ -274,7 +291,8 @@ export function startOperation(host) {
           }
           const now = effectsOf(tools);
           if (now.posted.includes(id) || now.skipped.includes(id)) continue;
-          if (entry.liquidation?.roll)
+          // The liquidation roll is announced only when its count went on the agent, as with healing times below.
+          if (entry.liquidation?.roll && "liquidationMissions" in (now.applied?.[id] ?? {}))
             await post(state, `liquidation:${id}`, "liquidation", { name: entry.name, ...entry.liquidation });
           // A roll is announced only when its result is the healing time that went on the agent: one that someone
           // recorded since the roll stands instead (see `agentWrite`).
@@ -313,7 +331,7 @@ export function startOperation(host) {
         if (made) {
           // Their Marked for Death event goes on the record as in the plain run. If that is the write that keeps
           // failing, the agent is still kept and the GC's note says the event has to be added by hand.
-          const lost = await writeEvent(tools, id, entry).then(
+          const lost = await writeEvent(tools, id, entry, made.write).then(
             () => false,
             () => true
           );

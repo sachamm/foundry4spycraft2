@@ -101,7 +101,7 @@ function identityLines({ record, name, season, clock, row, threat, team }) {
     : loc`Threat Level ${threat.value}, fixed now.`;
   const teamLine = team.length
     ? loc`Team: ${team.map(agent => agent.name).join(", ")}`
-    : loc`Team: none ticked: Threat Level 1, GC dice for 0 agents`;
+    : loc`Team: none ticked: Threat Level ${threat.value}, GC dice for 0 agents`;
   return { first, season: seasonLine, team: teamLine, aria: `${first}; ${seasonLine} ${teamLine}` };
 }
 

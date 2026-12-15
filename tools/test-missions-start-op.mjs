@@ -113,6 +113,9 @@ function table({
       // Something recorded on the agent after the rolls were stored and before the write reads them.
       if (agent && server.beforeAgentWrite && server.settings.mission.pending?.effects)
         server.beforeAgentWrite(id, agent);
+      // Something corrected after the mission was adopted and before the rolls are stored.
+      const pending = server.settings.mission.pending;
+      if (agent && server.beforeRolls && pending?.plan && !pending.effects) server.beforeRolls(id, agent);
       return agent
         ? { liquidationMissions: agent.liquidationMissions, downtimeFrom: agent.downtimeFrom, care: clone(agent.care) }
         : null;
@@ -504,12 +507,35 @@ test("a Start interrupted before the mission is adopted does not go on with a pl
   server.brokenPeriod = true;
   const failed = await start();
   assert.equal(failed.step, "period");
+  const period = server.period;
   // While it is stopped, someone corrects Tinker's downtime day: the confirmed preview no longer holds.
   server.agents.tinker.downtimeFrom = { year: 1962, month: 9, day: 28 };
   server.brokenPeriod = false;
   const report = await ana.ops.reconcileMissions();
   assert.equal(server.settings.mission.pending, null);
   assert.equal(server.journals.get("paper").record.state, "planned", JSON.stringify(report));
+  assert.equal(server.period, period, "the mission period did not move for a start that was given up");
   assert.deepEqual(server.agents.tinker.downtimeFrom, { year: 1962, month: 9, day: 28 });
   assert.equal("card" in server.messages, false);
+});
+
+test("a liquidation count corrected before the rolls are stored is kept, with no event and no roll announced", async () => {
+  const { server, start } = table();
+  // After the plan was adopted, someone corrects Gannet's count: the roll was against a target that no longer holds.
+  server.beforeRolls = (id, agent) => {
+    if (id === "gannet") agent.liquidationMissions = 5;
+  };
+  const done = await start();
+  assert.equal(done.ok, true, JSON.stringify(done));
+  assert.equal(server.agents.gannet.liquidationMissions, 5, "the correction stands");
+  assert.deepEqual(
+    (server.settings.mission.scriptedEvents ?? []).filter(event => event.source === "liquidation"),
+    []
+  );
+  assert.equal("liquidation:gannet" in server.messages, false);
+  assert.equal(
+    (server.messages.undoLiquidation?.agents ?? []).some(agent => agent.id === "gannet"),
+    false
+  );
+  assert.equal(server.agents.kestrel.liquidationMissions, 0, "Kestrel's reset still went on");
 });
