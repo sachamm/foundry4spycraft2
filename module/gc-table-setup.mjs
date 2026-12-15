@@ -32,6 +32,13 @@ export async function setupGCTables() {
 }
 
 async function importMissingTables() {
+  const failSetup = error => {
+    console.error("Field Agent's Handbook | GC table setup failed", error);
+    ui.notifications.warn(
+      loc`GC table setup could not finish. Missing tables will retry the next time the GC opens the world.`
+    );
+    return { error };
+  };
   try {
     const saved = game.settings.get(SYSTEM, SETTING) ?? {};
     const installed = new Set(Array.isArray(saved.installed) ? saved.installed : []);
@@ -82,12 +89,12 @@ async function importMissingTables() {
       if (installed.size !== (Array.isArray(saved.installed) ? saved.installed.length : 0)) {
         await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
       }
-      if (missingCount > 0) throw new Error("GC table batch creation was incomplete.");
+      if (missingCount > 0) return failSetup("GC table batch creation was incomplete.");
     } else {
       for (const { entry, data } of pendingCreates) {
         const doc = await globalThis.RollTable.create(data);
         const confirmed = (doc && sourceMatches(doc, entry)) || game.tables.some(table => sourceMatches(table, entry));
-        if (!confirmed) throw new Error("GC table creation was incomplete.");
+        if (!confirmed) return failSetup("GC table creation was incomplete.");
         created++;
         installed.add(entry.key);
         await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
@@ -99,11 +106,7 @@ async function importMissingTables() {
     if (created) ui.notifications.info(loc`${created} GC tables added to the Rollable Tables tab.`);
     return { created };
   } catch (error) {
-    console.error("Field Agent's Handbook | GC table setup failed", error);
-    ui.notifications.warn(
-      loc`GC table setup could not finish. Missing tables will retry the next time the GC opens the world.`
-    );
-    return { error };
+    return failSetup(error);
   }
 }
 

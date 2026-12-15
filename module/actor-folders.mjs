@@ -88,7 +88,14 @@ async function seedActors() {
               return out;
             })();
       for (const folder of created) if (folder?.name) folders.set(folder.name, folder);
-      for (const name of FOLDERS) if (!folders.has(name)) throw new Error(`Missing starter Actor folder: ${name}`);
+      const missingFolder = FOLDERS.find(name => !folders.has(name));
+      if (missingFolder) {
+        console.error(
+          "Field Agent's Handbook | Starter Actor setup failed; retrying on the next GM launch",
+          `Missing starter Actor folder: ${missingFolder}`
+        );
+        return;
+      }
     }
     await game.settings.set(SYSTEM, SETTING, true);
     state = { status: "pending", imported: { ...state.imported } };
@@ -165,12 +172,22 @@ async function seedActors() {
       }
       if (missingCount > 0) {
         await game.settings.set(SYSTEM, SAMPLES, structuredClone(state));
-        throw new Error(`Starter Actor batch creation omitted ${missingCount} actor(s).`);
+        console.error(
+          "Field Agent's Handbook | Starter Actor setup failed; retrying on the next GM launch",
+          `Starter Actor batch creation omitted ${missingCount} actor(s).`
+        );
+        return;
       }
     } else {
       for (const { document, folder, key } of pendingCreates) {
         const actor = await globalThis.Actor.create(starterActorData(document, folder), { spycraft2KeepPoolMax: true });
-        if (!actor?.id) throw new Error(`Starter Actor creation was cancelled: ${document.name}`);
+        if (!actor?.id) {
+          console.error(
+            "Field Agent's Handbook | Starter Actor setup failed; retrying on the next GM launch",
+            `Starter Actor creation was cancelled: ${document.name}`
+          );
+          return;
+        }
         const companionResult = await ensureSampleCompanions(actor);
         if (companionResult?.error) throw companionResult.error;
         state.imported[key] = actor.id;

@@ -18,6 +18,12 @@ export async function setupSampleScenes() {
   if (!isLeadGM()) return;
   let state = game.settings.get(SYSTEM, SETTING);
   if (state.status === "done") return;
+  const failSetup = error => {
+    console.error(loc`Field Agent's Handbook | Sample scene setup failed`, error);
+    ui.notifications.warn(
+      loc`Sample scene setup could not finish. It will retry the next time the GC opens the world; you can also import scenes from the Sample Scenes compendium.`
+    );
+  };
   try {
     if (state.status !== "pending") {
       if (game.scenes.size) {
@@ -55,7 +61,7 @@ export async function setupSampleScenes() {
       for (const data of toCreate) {
         const slug = data.flags[SYSTEM].sampleScene;
         if (!createdSlugs.has(slug) && !game.scenes.some(scene => scene.getFlag(SYSTEM, "sampleScene") === slug)) {
-          throw new Error("Sample scene batch creation was incomplete.");
+          return failSetup("Sample scene batch creation was incomplete.");
         }
       }
     } else {
@@ -64,16 +70,13 @@ export async function setupSampleScenes() {
         const created = await globalThis.Scene.create(data);
         const createdSlug = created?.getFlag?.(SYSTEM, "sampleScene") ?? created?.flags?.[SYSTEM]?.sampleScene;
         if (createdSlug !== slug && !game.scenes.some(scene => scene.getFlag(SYSTEM, "sampleScene") === slug)) {
-          throw new Error("Sample scene creation was incomplete.");
+          return failSetup("Sample scene creation was incomplete.");
         }
       }
     }
     await game.settings.set(SYSTEM, SETTING, { status: "done" });
     ui.notifications.info(loc`Three sample scenes are ready in the Scenes tab.`);
   } catch (error) {
-    console.error(loc`Field Agent's Handbook | Sample scene setup failed`, error);
-    ui.notifications.warn(
-      loc`Sample scene setup could not finish. It will retry the next time the GC opens the world; you can also import scenes from the Sample Scenes compendium.`
-    );
+    failSetup(error);
   }
 }
