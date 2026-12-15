@@ -24,7 +24,8 @@
  *   threatLevel          the level for now, while none is fixed
  *   figures              { baseXP, perStoryScene, record, objectives: { count, xp }, antagonists, complications }
  *   readinessNotes       how many notes Readiness has
- *   settled              ids of team agents who hold a reward for this mission's period
+ *   settled              ids of team agents who hold a reward for this mission's period; left out when the
+ *                        rewards cannot be read (a compendium copy), and then no settlement group is shown
  *   copy, source         { uuid, name } of the Planned copy and of the mission this one was copied from
  *   legacyPage           { uuid, name }: an older record's written page
  */
@@ -606,9 +607,11 @@ function outcomeOf(record, world, { scenes, objectives, team, person }) {
   } else if (Number.isFinite(figures.record))
     lines.push([{ label: loc`Base XP earned:` }, " ", loc`${number(figures.record)}, as the mission reads now.`]);
 
-  // Read live from the actors: only who has settled. A deleted agent is in no list.
-  const settled = new Set(world.settled ?? []),
-    alive = team.filter(id => world.resolve?.(`Actor.${id}`)),
+  // Read live from the actors: only who has settled. A deleted agent is in no list. With no list of rewards to
+  // read (a copy in a compendium) nobody is named: an unread reward is not an unsettled one.
+  const known = Array.isArray(world.settled),
+    settled = new Set(known ? world.settled : []),
+    alive = known ? team.filter(id => world.resolve?.(`Actor.${id}`)) : [],
     groups = [
       [loc`Settled:`, alive.filter(id => settled.has(id))],
       [loc`To settle:`, alive.filter(id => !settled.has(id) && !record.settleWaived?.[id])],

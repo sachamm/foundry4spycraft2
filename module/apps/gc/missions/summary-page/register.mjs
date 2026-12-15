@@ -7,6 +7,7 @@
 import { locKey } from "../../../../i18n.mjs";
 import { MISSION_PAGE_TYPE } from "./constants.mjs";
 import { summaryEmbed } from "./embed.mjs";
+import { followEmbed, followView, registerSummaryRedraw } from "./follow.mjs";
 import { registerSummaryPageHooks } from "./hooks.mjs";
 import { missionPageDataModel, missionPageDocumentClass } from "./model.mjs";
 import { missionSummarySheetClass } from "./sheet.mjs";
@@ -14,15 +15,17 @@ import { missionSummarySheetClass } from "./sheet.mjs";
 export function registerMissionSummaryPage() {
   const { CONFIG, foundry } = globalThis;
   CONFIG.JournalEntryPage.dataModels[MISSION_PAGE_TYPE] = missionPageDataModel(foundry.abstract.TypeDataModel, {
-    toEmbed: summaryEmbed
+    toEmbed: summaryEmbed,
+    onEmbed: followEmbed
   });
   CONFIG.JournalEntryPage.typeIcons[MISSION_PAGE_TYPE] = "fa-solid fa-clipboard-list";
   CONFIG.JournalEntryPage.documentClass = missionPageDocumentClass(CONFIG.JournalEntryPage.documentClass);
   foundry.applications.apps.DocumentSheetConfig.registerSheet(
     CONFIG.JournalEntryPage.documentClass,
     "spycraft2",
-    missionSummarySheetClass(),
+    missionSummarySheetClass(undefined, { onViewRender: followView }),
     { types: [MISSION_PAGE_TYPE], makeDefault: true, label: locKey`Mission summary` }
   );
   registerSummaryPageHooks();
+  registerSummaryRedraw();
 }

@@ -31,7 +31,8 @@ export default defineConfig({
     "required-fields.spec.mjs",
     "dialog-space.spec.mjs",
     "missions-shell.spec.mjs",
-    "missions-guide.spec.mjs"
+    "missions-guide.spec.mjs",
+    "mission-summary.spec.mjs"
   ],
   fullyParallel: true,
   workers: 2,
