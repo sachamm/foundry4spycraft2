@@ -49,7 +49,7 @@ import {
  * `world` (all optional): `sceneState` (`{ storySceneId, dramatic }`), `fight` (a fight is on), `carrying` (names of
  * standard NPCs whose damage clears), `mapNames` (`{ sceneId: name }`), `fought` (`{ rowId: "fought in rounds 1-3" }`),
  * `caliberRose` (the new Caliber as a Roman numeral, when it rose in this story scene), `caliber` (Roman numeral),
- * `dramaticCost` (GC dice a paid dramatic scene costs), `baseXP(record)` (the mission's base XP, for the dramatic
+ * `dramaticCost` (GC dice a paid dramatic scene costs), `gcDice` (dice in the GC's pool), `baseXP(record)` (the mission's base XP, for the dramatic
  * line), `number(n)` (a number as the console prints it).
  *
  * Returns `{ refuse }` when the dialog may not open, else `{ ending, choices, extra, noneLeft, changes, reminders,
@@ -75,12 +75,18 @@ export function nextStoryScenePlan(record, world = {}) {
   };
   const xp = variant => (typeof world.baseXP === "function" ? world.baseXP(variant) : null);
   const dramaticOf = scene => {
-    if (scene?.kind !== "dramatic")
+    if (scene?.kind !== "dramatic") {
+      const cost = world.dramaticCost ?? 4,
+        dice = world.gcDice;
       return {
         planned: false,
-        label: loc`Make it dramatic (${world.dramaticCost ?? 4} GC dice, no XP, p.398)`,
-        unticked: null
+        label: loc`Make it dramatic (${cost} GC dice, no XP, p.398)`,
+        unticked: null,
+        // A paid dramatic scene the pool cannot buy is offered switched off, with the reason beside it.
+        unavailable:
+          Number.isFinite(dice) && dice < cost ? loc`The GC has ${dice} of the ${cost} action dice this costs.` : null
       };
+    }
     const as = change => ({
       ...record,
       storyScenes: { ...record.storyScenes, [scene.id]: { ...record.storyScenes[scene.id], ...change } }

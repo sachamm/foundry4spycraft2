@@ -135,7 +135,12 @@ function tokensOnMap(record) {
 /** Listed NPCs with an actor and no token on the map being viewed. */
 function notPlaced(record, scene) {
   if (!canvas?.scene) return [];
-  const placed = new Set([...(canvas.scene.tokens ?? [])].map(token => token.actor?.uuid ?? token.actorId));
+  // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too.
+  const placed = new Set(
+    [...(canvas.scene.tokens ?? [])].flatMap(token =>
+      [token.actor?.uuid, token.actorId, token.actorId ? `Actor.${token.actorId}` : null].filter(Boolean)
+    )
+  );
   return (scene?.antagonists ?? [])
     .map(listing => (record.antagonists ?? []).find(entry => (entry.key ?? entry.id) === listing?.key))
     .filter(entry => entry?.uuid && !placed.has(entry.uuid) && !placed.has(String(entry.uuid).split(".").pop()))

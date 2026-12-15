@@ -16,6 +16,7 @@ import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
 import { GC_SPENDS } from "../../../../../rules/gc/gc-spend.mjs";
 import { damageSaveState, npcIsSpecial } from "../../../npc-play.mjs";
 import { spendGCDice } from "../../../spend.mjs";
+import { gcDiceStatus } from "../../../../../services/gc-dice.mjs";
 import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
 import { missionOp } from "../../ops.mjs";
 import { nextStoryScenePlan } from "../../plans/next-story-scene.mjs";
@@ -52,6 +53,8 @@ function baseXP(record) {
 }
 
 /** What the world adds to the plan's lines. */
+const dramaticCost = () => GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4;
+
 function planWorld() {
   const record = getMission();
   const mapNames = Object.fromEntries([...(game.scenes ?? [])].map(scene => [scene.id, scene.name]));
@@ -61,7 +64,8 @@ function planWorld() {
     carrying: carryingDamage(),
     mapNames,
     caliber: roman(record?.caliber),
-    dramaticCost: GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4,
+    dramaticCost: dramaticCost(),
+    gcDice: Number(gcDiceStatus()?.value) || 0,
     baseXP,
     number: value => Number(value).toLocaleString(game.i18n?.lang ?? "en")
   };
@@ -97,10 +101,14 @@ function wire(root, plan) {
     skips.textContent = choice.skips ?? "";
     // A planned dramatic story scene starts ticked; a paid one starts unticked.
     if (chosen) dramatic.checked = !!choice.dramatic.planned;
+    // A paid dramatic scene the pool cannot buy stays off, and the line under it says why.
+    const unavailable = choice.dramatic.unavailable ?? null;
+    dramatic.disabled = !!unavailable;
+    if (unavailable) dramatic.checked = false;
     one(".gc-next-dramatic").textContent = choice.dramatic.label;
     const unticked = one(".gc-next-unticked");
-    unticked.hidden = !(choice.dramatic.planned && !dramatic.checked);
-    unticked.textContent = choice.dramatic.unticked ?? "";
+    unticked.hidden = !unavailable && !(choice.dramatic.planned && !dramatic.checked);
+    unticked.textContent = unavailable ?? choice.dramatic.unticked ?? "";
     const map = one(".gc-next-map");
     map.hidden = !choice.map;
     if (choice.map) map.querySelector("span").textContent = loc`Activate its map for players: ${choice.map.name}`;
@@ -190,6 +198,11 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
     });
     if (endMission) return ui.gc?.element?.querySelector?.('[data-action="endMission"]')?.click() ?? null;
     if (!choices || choices === "cancel") return null;
+    // The pool may have been spent while the dialog was open: nothing begins that could not then be paid for.
+    if (choices.paidDramatic && (Number(gcDiceStatus()?.value) || 0) < dramaticCost()) {
+      message = loc`The GC no longer has the action dice a dramatic scene costs.`;
+      continue;
+    }
     const now = game.time.worldTime;
     const result = await missionOp(
       "nextStoryScene",
@@ -210,7 +223,8 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
     );
     if (result.ok) {
       // A dramatic scene bought with GC dice is today's spend; it never changes the scripted count (p.398).
-      if (choices.paidDramatic) await spendGCDice({ id: "dramaticScene" });
+      if (choices.paidDramatic && !(await spendGCDice({ id: "dramaticScene" })))
+        ui.notifications.warn(loc`The story scene began, but it was not made dramatic: use Spend dice to try again.`);
       ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
       return result;
     }

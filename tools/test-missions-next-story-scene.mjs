@@ -206,6 +206,16 @@ test("the Next story scene plan gives every line of the dialog", () => {
   assert.equal(plan.choices[0].dramatic.label, "Run it dramatic, as planned (p.435)");
   assert.equal(plan.choices[0].dramatic.unticked, "At End: bypassed 1,375; did not come up 1,325 (p.435)");
   assert.equal(plan.choices[1].dramatic.label, "Make it dramatic (4 GC dice, no XP, p.398)");
+  // With no pool given the paid choice is offered; a pool short of the cost switches it off with the reason.
+  assert.equal(plan.choices[1].dramatic.unavailable, null);
+  const short = nextStoryScenePlan(record, { sceneState: { storySceneId: "a2" }, gcDice: 3, dramaticCost: 4 });
+  assert.equal(short.choices[1].dramatic.unavailable, "The GC has 3 of the 4 action dice this costs.");
+  assert.equal(short.extra.dramatic.unavailable, "The GC has 3 of the 4 action dice this costs.");
+  assert.equal(short.choices[0].dramatic.unavailable, undefined);
+  assert.equal(
+    nextStoryScenePlan(record, { sceneState: { storySceneId: "a2" }, gcDice: 4 }).extra.dramatic.unavailable,
+    null
+  );
   assert.equal(
     plan.choices[1].skips,
     "Cellar (3) has not been played. It stays in the plan and earns nothing unless played."
