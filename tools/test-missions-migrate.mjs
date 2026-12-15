@@ -367,6 +367,19 @@ test("old records still come before the mission in play when a run stopped betwe
   assert.equal(missionsMigrationPlan(done.settings, done.index, { newId: ids() }).nothing, true);
 });
 
+test("the scene state is still linked when a run stopped between the two setting writes", () => {
+  const settings = { mission: runningMission(), campaign: { qualities: [] }, sceneState: { scene: "7" } };
+  const first = missionsMigrationPlan(settings, {}, { newId: ids() });
+  const { sceneState: _sceneState, ...written } = first.settings;
+  const stopped = carryOut(settings, {}, { ...first, settings: written });
+  assert.deepEqual(stopped.settings.sceneState, { scene: "7" });
+  const second = missionsMigrationPlan(stopped.settings, stopped.index, { newId: ids() });
+  assert.equal(second.nothing, false);
+  assert.deepEqual(second.settings, { sceneState: first.settings.sceneState });
+  const done = carryOut(stopped.settings, stopped.index, second);
+  assert.equal(missionsMigrationPlan(done.settings, done.index, { newId: ids() }).nothing, true);
+});
+
 test("the notice counts everything that moved", () => {
   assert.equal(
     missionsMigrationNotice({ inPlay: 1, planned: 0, drafts: 3, filed: 31 }),

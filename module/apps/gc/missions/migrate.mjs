@@ -288,10 +288,6 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
     // Every stored key stays, so Undo notes and settlement still match.
     const { mirrorOf: _mirrorOf, ...authority } = record;
     plan.settings.mission = { ...stored, ...authority, name, missionId, rev: 1 };
-    if (record.state === "active") {
-      const playing = Object.entries(record.storyScenes ?? {}).find(([, scene]) => scene?.extra)?.[0] ?? sceneId;
-      plan.settings.sceneState = { ...(settings.sceneState ?? {}), storySceneId: playing };
-    }
     plan.counts.inPlay = 1;
   } else if (!stored.missionId && planHasContent(stored)) {
     if (!madeFrom(source.kind, source.key)) {
@@ -311,6 +307,14 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
     }
     plan.settings.mission = {};
     plan.counts.planned = 1;
+  }
+
+  // The story scene being played, also when an earlier run wrote the mission and stopped before the scene state.
+  const settled = plan.settings.mission ?? stored,
+    migrated = entries.find(entry => entry.id === settled.missionId && sourceFlag(entry)?.kind === "setting");
+  if (settled.state === "active" && (plan.settings.mission || migrated) && !settings.sceneState?.storySceneId) {
+    const playing = Object.entries(settled.storyScenes ?? {}).find(([, scene]) => scene?.extra)?.[0];
+    if (playing) plan.settings.sceneState = { ...(settings.sceneState ?? {}), storySceneId: playing };
   }
 
   // 4. Drafts, oldest first.
