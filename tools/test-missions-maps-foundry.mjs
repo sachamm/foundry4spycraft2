@@ -17,6 +17,8 @@ let ids = 0;
 const confirms = [];
 let confirmAnswer = true;
 let whileAsking = null;
+let whileCreating = null;
+let inputs = 0;
 const blockedScenes = new Set();
 const blockedFolders = new Set();
 
@@ -89,12 +91,12 @@ globalThis.foundry = {
       DialogV2: {
         confirm: async options => (confirms.push(options.content), await whileAsking?.(), confirmAnswer),
         prompt: async () => true,
-        input: async () => null
+        input: async () => ((inputs += 1), null)
       }
     }
   },
   documents: {
-    Folder: { implementation: { create: async data => folderDoc(data) } },
+    Folder: { implementation: { create: async data => (await whileCreating?.(data), folderDoc(data)) } },
     Scene: {
       implementation: {
         async updateDocuments(updates) {
@@ -252,6 +254,16 @@ test("the directory menu names the one link it would remove, and works from the 
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(recordOf("pm").storyScenes.a.maps, [], "the single link is removed without a question");
   assert.deepEqual(recordOf("pm").storyScenes.b.maps, ["docks"], "the link made meanwhile is left alone");
+  // An entry that offered a choice between two links still asks when only one is left at the click.
+  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" });
+  assert.equal(shown("docks")[1], "Unlink from a story scene…");
+  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" });
+  inputs = 0;
+  entries[1].callback(target("docks"));
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(inputs, 1, "the question is asked");
+  assert.deepEqual(recordOf("pm").storyScenes.b.maps, ["docks"], "and nothing is removed without an answer");
   await missionOp("unlinkMap", { journalId: "pm", storySceneId: "b", sceneId: "docks" });
 });
 
@@ -341,6 +353,34 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   assert.equal(maps.unfileMapsFor("cl").offered, true);
   assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), true);
   assert.equal(folders.get(clFolder).parentId, root.id);
+});
+
+test("File's effect moves only what is still to move after a wait, and a folder link must name a Scene folder", async () => {
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  journalDoc("gn", "Gannet", planned("Gannet", { code: "GN" }));
+  const gnFolder = await maps.makeMapsFolder("gn");
+  sceneDoc("vault", "Vault", gnFolder);
+  await journals.get("gn").update({
+    "flags.spycraft2.==mission": {
+      ...recordOf("gn"),
+      ...stateFields("filed"),
+      storyScenes: { a: { ...defaultStoryScene(), sort: 1, title: "Vault", maps: ["vault"] } }
+    }
+  });
+  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "vault" });
+  assert.equal(maps.filingMovesFor("gn").shared.length, 1);
+  // Another GC moves the shared map elsewhere while a folder is being made: that move is left alone.
+  const shared = flaggedFolder(SHARED_MAPS_FLAG);
+  folders.delete(shared.id);
+  whileCreating = () => ((scenes.get("vault").folderId = null), (whileCreating = null));
+  assert.equal(await maps.fileMaps({ journalId: "gn" }), true);
+  assert.equal(scenes.get("vault").folderId, null);
+  assert.equal(folders.get(gnFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
+  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "vault" });
+
+  const gone = await missionOp("setMapsFolder", { journalId: "pm", folderId: "nowhere" });
+  assert.equal(gone.ok, false);
+  assert.match(gone.message, /no longer in the Scenes directory/);
 });
 
 test("a mission row dropped on the hotbar makes one macro that opens Prep on it", async () => {

@@ -116,9 +116,13 @@ async function linkDialog(sceneId) {
   if (journalId && storySceneId) report(await missionOp("linkMap", { journalId, storySceneId, sceneId }));
 }
 
-/** One entry of several, chosen in a small dialog; a single entry needs no question. */
-async function chooseOne(entries, { title, label, ok }) {
-  if (entries.length < 2) return entries[0] ?? null;
+/**
+ * One entry of several, chosen in a small dialog; a single entry needs no question, unless `always` says the menu
+ * promised one.
+ */
+async function chooseOne(entries, { title, label, ok, always = false }) {
+  if (!entries.length) return null;
+  if (entries.length < 2 && !always) return entries[0];
   const input = await systemDialog.input({
     window: { title },
     rejectClose: false,
@@ -134,7 +138,7 @@ async function chooseOne(entries, { title, label, ok }) {
   return input ? (entries[Number(input.index)] ?? null) : null;
 }
 
-async function unlinkFrom(sceneId, shown = null) {
+async function unlinkFrom(sceneId, shown = null, { always = false } = {}) {
   const world = mapsWorld();
   const uses = (mapUses(world)[sceneId] ?? []).filter(use => use.state !== "filed");
   // The entry that named one link removes that link and no other, even if the links changed while the menu was open.
@@ -144,7 +148,12 @@ async function unlinkFrom(sceneId, shown = null) {
     );
   const use = await chooseOne(
     uses.map(entry => ({ ...entry, long: loc`${entry.name}: ${entry.long}` })),
-    { title: loc`Unlink ${game.scenes?.get(sceneId)?.name ?? ""}`, label: loc`Story scene`, ok: loc`Unlink map` }
+    {
+      title: loc`Unlink ${game.scenes?.get(sceneId)?.name ?? ""}`,
+      label: loc`Story scene`,
+      ok: loc`Unlink map`,
+      always
+    }
   );
   if (use) report(await missionOp("unlinkMap", { journalId: use.missionId, storySceneId: use.storySceneId, sceneId }));
 }
@@ -189,7 +198,11 @@ export function sceneMenuEntries() {
       },
       icon: '<i class="fa-solid fa-link-slash"></i>',
       condition: target => active() && menuFor(target).unlinks.length > 0,
-      callback: run(id => unlinkFrom(id, asked?.sceneId === id && asked.unlinks.length === 1 ? asked.unlinks[0] : null))
+      // An entry that offered a choice asks, even if another GC has since removed all the links but one.
+      callback: run(id => {
+        const mine = asked?.sceneId === id ? asked.unlinks : [];
+        return unlinkFrom(id, mine.length === 1 ? mine[0] : null, { always: mine.length > 1 });
+      })
     },
     {
       get name() {

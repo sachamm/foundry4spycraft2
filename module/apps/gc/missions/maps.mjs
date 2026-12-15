@@ -108,6 +108,9 @@ registerMissionOp("setMapsFolder", {
     const has = record.mapsFolderId;
     if (ifNone && has && has !== folderId && (!globalThis.game?.folders || game.folders.get(has)))
       return { result: { folderId: has } };
+    // The lead checks the folder is still a Scene folder: it may have been deleted since the picker opened.
+    if (folderId && globalThis.game?.folders && game.folders.get(folderId)?.type !== "Scene")
+      throw new Refusal(loc`That folder is no longer in the Scenes directory.`);
     return has === folderId ? { result: { folderId } } : { record: { mapsFolderId: folderId }, result: { folderId } };
   }
 });
@@ -158,15 +161,23 @@ const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
 /** File's folder moves (4.4), safe to run twice: shared maps to Shared maps, then the folder into Filed. */
 export const fileMaps = args => oneAtATime(() => fileMapsNow(args));
 async function fileMapsNow({ journalId, folderId = null }) {
-  const world = mapsWorld();
-  const plan = filingMoves(world, journalId);
-  if (!plan.offered || !plan.ticked) return false;
-  // Only a filed mission's folder moves, and only the folder File showed when it names one.
-  const record = world.missions.find(mission => mission.id === journalId)?.record;
-  if (missionState(record) !== "filed" || (folderId && folderId !== plan.folderId)) return false;
+  // Another GC can move maps or folders during any wait here, so the plan is read again after each one and only
+  // what it then says is moved. (Foundry has no transactions: a change that lands between the last read and the
+  // update that follows it in the same task cannot be seen.)
+  const planNow = () => {
+    const world = mapsWorld();
+    const plan = filingMoves(world, journalId);
+    // Only a filed mission's folder moves, and only the folder File showed when it names one.
+    const record = world.missions.find(mission => mission.id === journalId)?.record;
+    const mine = missionState(record) === "filed" && (!folderId || folderId === plan.folderId);
+    return plan.offered && plan.ticked && mine ? plan : null;
+  };
+  let plan = planNow();
+  if (!plan) return false;
   const rootId = await rootFolderId();
   if (plan.shared.length) {
     const sharedId = await flaggedFolderId(SHARED_MAPS_FLAG, loc`Shared maps`, rootId);
+    if (!(plan = planNow())) return false;
     await foundry.documents.Scene.implementation.updateDocuments(
       plan.shared.map(scene => ({ _id: scene.sceneId, folder: sharedId }))
     );
@@ -176,6 +187,9 @@ async function fileMapsNow({ journalId, folderId = null }) {
     if (left.length) throw new RangeError(loc`${left[0].name} could not be moved to Shared maps.`);
   }
   const filedId = await flaggedFolderId(FILED_MAPS_FLAG, loc`Filed`, rootId);
+  if (!(plan = planNow())) return false;
+  // A map that became shared during the waits goes with the next try, not into Filed.
+  if (plan.shared.length) throw new RangeError(loc`${plan.shared[0].name} could not be moved to Shared maps.`);
   const moved = await game.folders.get(plan.folderId)?.update({ folder: filedId });
   if (!moved) throw new RangeError(loc`The maps folder could not be moved into Filed.`);
   return true;
