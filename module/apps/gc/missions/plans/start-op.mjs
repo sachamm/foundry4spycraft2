@@ -271,6 +271,8 @@ export function startOperation(host) {
       idempotent: true,
       async run(state) {
         const plan = pendingOf(state).plan;
+        // "Skip the rest" before the record was adopted leaves no plan: nothing started, so nothing is sized.
+        if (!plan) return;
         if (plan.sessionDice) await host.adjustSessionDice();
         if (!host.world(state).gcDice?.current) return;
         // Sized from the pool as it is under its lock, so a die spent or awarded meanwhile is kept.
@@ -291,6 +293,8 @@ export function startOperation(host) {
         const pending = pendingOf(state),
           plan = pending.plan,
           effects = pending.effects ?? { agents: {}, skipped: [], wrote: {} };
+        // No plan: the rest was skipped before the mission started, so there is nothing to announce.
+        if (!plan) return;
         const written = Object.entries(effects.agents)
           .filter(([id]) => effects.wrote?.[id] && !effects.skipped.includes(id))
           .map(([id, entry]) => ({ id, ...entry, wrote: effects.wrote[id] }));

@@ -317,7 +317,12 @@ const host = {
     }
     // A module's hook can stop an update without an error: Foundry then answers nothing. That is a failed write,
     // so the step stops and the GC can try again or skip this agent.
-    if (Object.keys(update).length && !(await actor.update(update)))
+    // Only what differs is sent: Foundry answers nothing for an update that changes nothing, which a write made
+    // again after a failed checkpoint would be, and that must not read as a stopped write.
+    const changed = Object.fromEntries(
+      Object.entries(update).filter(([path, value]) => foundry.utils.getProperty(actor, path) !== value)
+    );
+    if (Object.keys(changed).length && !(await actor.update(changed)))
       throw new RangeError(loc`A module on this world stopped ${actor.name} from being saved.`);
     return wrote;
   },

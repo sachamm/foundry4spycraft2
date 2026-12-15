@@ -95,6 +95,7 @@ function table({
     }),
     period: () => server.period,
     async startPeriod() {
+      if (server.brokenPeriod) throw new Error("the period could not be saved");
       if (server.refusePeriod) throw new Refusal("Review the interrupted start first.");
       server.write("period", {});
       server.period += 1;
@@ -399,4 +400,17 @@ test("a GC die spent while Start runs is kept: the dice are sized from the pool 
   };
   assert.equal((await start()).ok, true);
   assert.deepEqual(server.gcDice, { current: true, value: 4, caliber: 2, caliberShortfall: 0 });
+});
+
+test("Skip the rest before the mission is adopted finishes cleanly: no dice sized, nothing announced", async () => {
+  const { server, ana, start } = table();
+  server.brokenPeriod = true;
+  const failed = await start();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.step, "period");
+  const report = await ana.ops.reconcileMissions({ skip: "rest", failure: { run: failed.run, step: failed.step } });
+  assert.equal(report.status, "done");
+  assert.equal(server.settings.mission.pending, null);
+  assert.deepEqual(server.gcDice, { current: true, value: 7, caliber: 3 });
+  assert.deepEqual(server.messages, {});
 });

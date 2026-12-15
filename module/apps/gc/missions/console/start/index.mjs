@@ -23,6 +23,7 @@ import { settleFavoredGearSession } from "../../../../favored-gear-session.mjs";
 import { setClockDateDialog } from "../../../../game-clock.mjs";
 import { applySessionDiceAdjustments } from "../../../mission.mjs";
 import { missionInPlay, missionJournals, missionRecordOf } from "../../access.mjs";
+import { teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { owedSettlementHandlers, startPreview } from "../../plans/start-host.mjs";
@@ -231,9 +232,11 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     })
   );
   await applySessionDiceAdjustments({ quiet: true });
-  // The team as it is now, not as it was when the dialog opened: another GC may have changed it meanwhile.
+  // The team as it is now, not as it was when the dialog opened: another GC may have changed it meanwhile. With
+  // no Active mission, or one with no team yet, every player's agent settles, as the session's reset marked each
+  // of them: Favored Gear would otherwise stay unavailable until the next session.
   const now = missionInPlay(),
-    teamNow = teamOf(now && missionState(now.record) === "active" ? now.record : null);
+    teamNow = teamActors({ team: now && missionState(now.record) === "active" ? (now.record.team ?? []) : [] });
   for (const actor of teamNow) await settleFavoredGearSession(actor, { missionCaliber: caliber, fresh: true });
   app?.announce?.(loc`The session has begun. ${gcDiceTotal(present, caliber)}`);
   return true;
