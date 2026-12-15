@@ -3,7 +3,7 @@
  *
  * Triggers, all for world mission journals only: a page created or deleted, a page's ownership changed, the
  * journal created, the journal's ownership, pages or folder changed (imports included; the folder because a journal
- * in Deleted missions is shown to nobody). A page added by hand starts GC only. Writes marked
+ * in Deleted missions is shown to nobody), and a journal folder moved or flagged, for every mission journal in it. A page added by hand starts GC only. Writes marked
  * options.spycraft2.ensure are the system's own and are skipped.
  *
  * The lead GC writes. The GC who made the change is told what was set back, on their own client, whether or not
@@ -74,6 +74,16 @@ export function ownershipHooks({
       if (!changed || !applies(entry, options)) return;
       if ("ownership" in changed) follow(entry, "entry", userId);
       else if ("pages" in changed || "folder" in changed) follow(entry, "page", userId);
+    },
+    updateFolder(folder, changed, options, userId) {
+      if (enabled() !== true || folder?.type !== "JournalEntry" || options?.spycraft2?.ensure) return;
+      if (!changed || !("folder" in changed || "flags" in changed)) return;
+      for (const entry of globalThis.game?.journal ?? []) {
+        let inside = false;
+        for (let at = entry.folder, depth = 0; at && depth < 10 && !inside; at = at.folder, depth += 1)
+          inside = at === folder;
+        if (inside && applies(entry, options)) follow(entry, "page", userId);
+      }
     }
   };
 }

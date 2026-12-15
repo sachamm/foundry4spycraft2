@@ -36,15 +36,18 @@ const INHERIT = -1;
 const NONE = 0;
 const OBSERVER = 2;
 
-/** Marks a write made by the system's own repairs; hooks skip it. */
-export const ENSURE_OPTIONS = Object.freeze({ spycraft2: Object.freeze({ ensure: true }) });
+/**
+ * Options that mark a write as one of the system's own repairs; hooks skip it. A new object each time, because
+ * Foundry writes into the options it is given.
+ */
+export const ensureOptions = () => ({ spycraft2: { ensure: true } });
 
 const isSummary = page => page?.type === "mission";
 const level = value => (Number.isInteger(value) ? value : undefined);
 /** A journal has no parent to defer to: anything below None reads as None. */
 const entryLevel = (entry, key) => {
-  const own = level(entry.ownership?.[key]) ?? level(entry.ownership?.default) ?? NONE;
-  return Math.max(own, NONE);
+  const own = level(entry.ownership?.[key]);
+  return Math.max(own >= NONE ? own : (level(entry.ownership?.default) ?? NONE), NONE);
 };
 /** A key's level on a page: its own, else the page's default. */
 const pageLevel = (ownership, key) => level(ownership[key]) ?? level(ownership.default) ?? INHERIT;
@@ -117,9 +120,9 @@ export function ownershipRepairs(entry, { players = [], cause = null, inherit = 
 }
 
 /**
- * The ordinary pages players can read: [{ id, name, all, users }], `all` when shown by the page's default, `users`
- * the players shown it by their own key (empty when `all`, except that a player whose own key hides it is not
- * listed anywhere).
+ * The ordinary pages players can read: [{ id, name, all, users, except }]. `all`: shown by the page's default, and
+ * then `except` lists the players whose own key hides it. Otherwise `users` lists the players shown it by their
+ * own key.
  */
 export function shownPages(entry, { players = [] } = {}) {
   const out = [];
@@ -128,7 +131,8 @@ export function shownPages(entry, { players = [] } = {}) {
     const ownership = page.ownership ?? {};
     const all = shownTo(ownership, "default");
     const users = all ? [] : players.filter(id => shownTo(ownership, id));
-    if (all || users.length) out.push({ id: page.id, name: page.name, all, users });
+    const except = all ? players.filter(id => !shownTo(ownership, id)) : [];
+    if (all || users.length) out.push({ id: page.id, name: page.name, all, users, except });
   }
   return out;
 }
@@ -227,10 +231,11 @@ export function ensureOwnership(entry, { cause = null, inherit = "none", notify 
   const run = async () => {
     if (!isWorldJournal(entry)) return null;
     const repairs = ownershipRepairs(plainJournal(entry), { players: playerIds(), cause, inherit });
-    if (repairs.pages.length) await entry.updateEmbeddedDocuments("JournalEntryPage", repairs.pages, ENSURE_OPTIONS);
-    if (repairs.entry) await entry.update(repairs.entry, ENSURE_OPTIONS);
+    if (repairs.pages.length) await entry.updateEmbeddedDocuments("JournalEntryPage", repairs.pages, ensureOptions());
+    if (repairs.entry) await entry.update(repairs.entry, ensureOptions());
     if (notify)
-      for (const { level: kind, text } of ownershipNotices(repairs.notices, entry)) ui.notifications?.[kind]?.(text);
+      for (const { level: kind, text } of ownershipNotices(repairs.notices, entry))
+        globalThis.ui?.notifications?.[kind]?.(text);
     return repairs;
   };
   const next = (queues.get(entry.id) ?? Promise.resolve()).then(run, run);
@@ -246,18 +251,19 @@ export function ensureOwnership(entry, { cause = null, inherit = "none", notify 
  * the players' Journal.
  * @param {JournalEntryPage} page
  * @param {Array<User|string>|null} [users]  users or ids; none: every player
- * @returns {Promise<boolean>} false when refused (not a GC, a Mission summary, a journal outside the world).
+ * @returns {Promise<boolean>} false when refused (not a GC, a Mission summary, a journal outside the world or in
+ *   Deleted missions).
  */
 export async function showToPlayers(page, users = null) {
   const entry = page?.parent;
-  if (!globalThis.game?.user?.isGM || !isWorldJournal(entry)) return false;
+  if (!globalThis.game?.user?.isGM || !isWorldJournal(entry) || inDeletedMissions(entry)) return false;
   if (isSummary(page)) {
-    ui.notifications?.warn(ownershipNotices([{ kind: "summary", level: "warn" }], entry)[0].text);
+    globalThis.ui?.notifications?.warn(ownershipNotices([{ kind: "summary", level: "warn" }], entry)[0].text);
     return false;
   }
   const ids = users?.length ? users.map(user => user?.id ?? user) : null;
   const change = showPlan({ type: page.type, ownership: { ...page.ownership } }, ids);
-  if (change) await page.update(change, ENSURE_OPTIONS);
+  if (change) await page.update(change, ensureOptions());
   await ensureOwnership(entry);
   await globalThis.game.journal.constructor.show(page, { force: false, users: ids ?? [] });
   return true;
@@ -270,7 +276,7 @@ export async function showToPlayers(page, users = null) {
 export async function hideShownPages(entry, opts = {}) {
   if (!globalThis.game?.user?.isGM || !isWorldJournal(entry)) return 0;
   const updates = hidePlan(plainJournal(entry));
-  if (updates.length) await entry.updateEmbeddedDocuments("JournalEntryPage", updates, ENSURE_OPTIONS);
+  if (updates.length) await entry.updateEmbeddedDocuments("JournalEntryPage", updates, ensureOptions());
   await ensureOwnership(entry, opts);
   return updates.length;
 }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ENSURE_OPTIONS,
+  ensureOptions,
   ensureOwnership,
   hidePlan,
   hideShownPages,
@@ -201,13 +201,15 @@ test("shownPages, showPlan and hidePlan (plan 6.10's hide tick lowers defaults o
     page("Notes", { default: NONE })
   ]);
   assert.deepEqual(shownPages(entry, { players }), [
-    { id: "Briefing", name: "Briefing", all: true, users: [] },
-    { id: "Dossier", name: "Dossier", all: false, users: ["mara"] }
+    { id: "Briefing", name: "Briefing", all: true, users: [], except: ["joss"] },
+    { id: "Dossier", name: "Dossier", all: false, users: ["mara"], except: [] }
   ]);
   assert.deepEqual(hidePlan(entry), [{ _id: "Briefing", ownership: { default: NONE } }]);
   const hidden = applied(entry, { pages: hidePlan(entry), entry: null });
   assert.deepEqual(ownershipRepairs(hidden, { players }).entry, { ownership: { default: NONE, joss: NONE } });
-  assert.deepEqual(shownPages(hidden, { players }), [{ id: "Dossier", name: "Dossier", all: false, users: ["mara"] }]);
+  assert.deepEqual(shownPages(hidden, { players }), [
+    { id: "Dossier", name: "Dossier", all: false, users: ["mara"], except: [] }
+  ]);
   assert.deepEqual(showPlan(entry.pages[4]), { ownership: { default: OBSERVER } });
   assert.deepEqual(showPlan(entry.pages[4], ["mara", "joss"]), { ownership: { mara: OBSERVER, joss: OBSERVER } });
   assert.equal(showPlan(entry.pages[1]), null, "already shown");
@@ -241,6 +243,10 @@ function world({ gm = true, lead = true } = {}) {
   const notes = [];
   const shows = [];
   class Journal extends Map {
+    // A Foundry collection iterates its documents.
+    [Symbol.iterator]() {
+      return this.values();
+    }
     static async show(doc, options) {
       shows.push({ id: doc.id, options });
     }
@@ -299,8 +305,10 @@ test("ensureOwnership writes pages then the journal, marked as its own, once for
     w.log.map(l => l[0]),
     ["pages", "entry"]
   );
-  assert.equal(w.log[0][2], ENSURE_OPTIONS);
-  assert.equal(w.log[1][2], ENSURE_OPTIONS);
+  assert.deepEqual(w.log[0][2], { spycraft2: { ensure: true } });
+  assert.deepEqual(w.log[1][2], { spycraft2: { ensure: true } });
+  assert.notEqual(w.log[0][2], w.log[1][2], "Foundry writes into its options: a new object for each write");
+  assert.ok(!Object.isFrozen(ensureOptions()) && !Object.isFrozen(ensureOptions().spycraft2));
   assert.deepEqual(entry.ownership, { default: OBSERVER });
   assert.equal(w.notes.length, 1);
   assert.equal(w.notes[0][0], "warn");
@@ -376,8 +384,8 @@ test("hooks: dark while the gate is off, skip the system's own writes, and only 
   all();
   assert.deepEqual([calls, fresh.ownership], [[], {}], "not a mission");
   mission = true;
-  hooks.updateJournalEntry(entry, { ownership: {} }, ENSURE_OPTIONS, "gm");
-  hooks.updateJournalEntryPage(entry.pages[0], { ownership: {} }, ENSURE_OPTIONS, "gm");
+  hooks.updateJournalEntry(entry, { ownership: {} }, ensureOptions(), "gm");
+  hooks.updateJournalEntryPage(entry.pages[0], { ownership: {} }, ensureOptions(), "gm");
   hooks.updateJournalEntryPage(entry.pages[0], { name: "x" }, {}, "gm");
   hooks.updateJournalEntry(entry, { name: "x" }, {}, "gm");
   assert.deepEqual(calls, [], "own writes and unrelated changes");
@@ -436,4 +444,43 @@ test("round 17: the Foundry layer reads Deleted missions from the journal's fold
   entry.folder = null;
   await ensureOwnership(entry);
   assert.deepEqual(entry.ownership, { default: OBSERVER });
+});
+
+test("review: a journal's own inheriting user key defers to its default, as core reads it", () => {
+  const legacy = journal({ default: OBSERVER, mara: INHERIT }, [page("Report", { default: INHERIT })]);
+  const repairs = ownershipRepairs(legacy, { players, inherit: "entry" });
+  assert.deepEqual(repairs.pages, [{ _id: "Report", ownership: { default: OBSERVER, mara: OBSERVER } }]);
+  assert.deepEqual(applied(legacy, repairs).ownership, { default: OBSERVER, mara: OBSERVER });
+});
+
+test("review: Show to players refuses a journal in Deleted missions and changes nothing", async () => {
+  const w = world();
+  const entry = w.make("j1", "Paper Moon", { default: NONE }, [page("Briefing", { default: NONE })]);
+  entry.folder = { flags: { spycraft2: { deletedMissions: true } } };
+  assert.equal(await showToPlayers(entry.pages[0]), false);
+  assert.deepEqual([w.log, w.shows, entry.pages[0].ownership], [[], [], { default: NONE }]);
+});
+
+test("review: moving or flagging a journal folder applies the rule to every mission journal inside it", () => {
+  const w = world();
+  const bin = { type: "JournalEntry", flags: { spycraft2: { deletedMissions: true } }, folder: null };
+  const arc = { type: "JournalEntry", flags: {}, folder: bin };
+  const inside = w.make("j1", "Paper Moon", { default: OBSERVER }, [page("Briefing", { default: OBSERVER })]);
+  const deep = w.make("j2", "Salt Line", { default: NONE }, []);
+  const outside = w.make("j3", "Cold Lantern", { default: NONE }, []);
+  inside.folder = arc;
+  deep.folder = { type: "JournalEntry", flags: {}, folder: arc };
+  outside.folder = null;
+  const calls = [];
+  let on = true;
+  const hooks = ownershipHooks({ enabled: () => on, isMission: e => e !== deep, ensure: e => calls.push(e.id) });
+  hooks.updateFolder(arc, { folder: "bin" }, {}, "gm");
+  assert.deepEqual(calls, ["j1"], "mission journals inside only");
+  hooks.updateFolder(arc, { flags: { spycraft2: { deletedMissions: true } } }, {}, "gm");
+  assert.deepEqual(calls, ["j1", "j1"]);
+  hooks.updateFolder(arc, { name: "Arc" }, {}, "gm");
+  hooks.updateFolder({ ...arc, type: "Actor" }, { folder: "bin" }, {}, "gm");
+  on = false;
+  hooks.updateFolder(arc, { folder: "bin" }, {}, "gm");
+  assert.deepEqual(calls, ["j1", "j1"], "a rename, another folder type and a closed gate do nothing");
 });
