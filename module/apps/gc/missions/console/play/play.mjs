@@ -14,12 +14,15 @@
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
 import { GCConsole, consoleContext } from "../../../console.mjs";
+import { applyConsoleButtonTips, explainUnavailableControls, pinConsoleTurnBar } from "../../../console-view.mjs";
+import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
 import { getMission, getSceneState, teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
 import { countHereState, storySceneInPlay } from "../../plans/closing.mjs";
+import { mapOffer } from "../../plans/next-story-scene.mjs";
 import { missionState } from "../../record.mjs";
-import { consoleFact, registerConsoleView } from "../registry.mjs";
+import { consoleFact, registerConsolePanel, registerConsoleView } from "../registry.mjs";
 import { flushWrites } from "../writes.mjs";
 import { allAtStake, playPanel } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene } from "./dialogs.mjs";
@@ -159,6 +162,8 @@ function handoutsOf(scene) {
 const labels = () => ({
   panel: loc`Story scene`,
   goToCampaign: loc`Go to Campaign`,
+  goThere: loc`Go there`,
+  notNow: loc`Not now`,
   notes: loc`Notes`,
   viewMap: loc`View`,
   activate: loc`Activate for players`,
@@ -222,8 +227,12 @@ async function prepare(shell) {
     hasNotes: !!scene?.notesPageId
   });
   const running = (today.conflicts ?? []).filter(row => !row.winner).length;
+  // A map made active that another story scene lists (4.6); nothing shows during a fight.
+  const offer = !shell.fight && offered ? mapOffer(record, sceneState, offered) : null;
   return {
     ...panel,
+    inFight: !!shell.fight,
+    mapOffer: offer ? { ...offer, text: loc`This map is ${offer.label}` } : null,
     lastLine: panel.last ?? null,
     nextPrimary: shell.primary?.action === "nextStoryScene",
     stakeHtml: panel.stake ? await stakeRowsHtml(panel.stake.rows, panel.readOnly) : "",
@@ -252,6 +261,9 @@ async function prepare(shell) {
     open: {}
   };
 }
+
+/** The map most lately made active for the players, until the GC answers its line or another story scene begins. */
+let offered = null;
 
 /** One row's state, by the write path; a refusal is shown and the console redraws to the stored state. */
 async function setRowState({ kind, key, state }) {
@@ -301,6 +313,14 @@ registerConsoleView("play", {
       const page = await fromUuid(target.dataset.id);
       return page ? page.parent.sheet.render(true, { pageId: page.id }) : refuse(loc`That page is gone.`);
     },
+    goToMapStoryScene: (event, target) => {
+      const storySceneId = target.dataset.id;
+      offered = null;
+      return goToNextStoryScene({ storySceneId });
+    },
+    dismissMapOffer: () => {
+      offered = null;
+    },
     viewStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.view(),
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
   },
@@ -310,13 +330,40 @@ registerConsoleView("play", {
   ]
 });
 
-/** Preload the view's templates. Called once in `init`. */
+/** A running fight's block, above every view (6.8): today's Combat section with today's wiring. */
+registerConsolePanel("fight", {
+  template: `${TEMPLATES}/fight.hbs`,
+  when: shell => !!shell.fight,
+  prepare: async () => ({ combatHtml: await combatSection(consoleContext()) }),
+  onRender(element) {
+    if (!element) return;
+    applyConsoleButtonTips(element);
+    pinConsoleTurnBar(element);
+    explainUnavailableControls(element);
+    // Combat rows follow the tracker: a double press opens the sheet, and the pointer over a row lights its token.
+    for (const row of element.querySelectorAll('.gc-combat-rows [data-action="openCombatant"]')) {
+      row.addEventListener("dblclick", () => openCombatant(game.combat, row.dataset.id, { sheet: true }));
+      row.addEventListener("pointerenter", () => hoverCombatant(game.combat, row.dataset.id, true));
+      row.addEventListener("pointerleave", () => hoverCombatant(game.combat, row.dataset.id, false));
+    }
+  }
+});
+
+/** Preload the view's templates and watch for a map made active. Called once in `init`. */
 export function registerPlayView() {
+  // 4.6: a newly active map that another story scene lists is offered on the panel's Map row. Nothing moves.
+  Hooks.on("updateScene", (scene, changes) => {
+    if (changes?.active !== true || !game.user?.isGM || !missionsNextEnabled()) return;
+    const { record, sceneState } = playing();
+    offered = record && mapOffer(record, sceneState, scene.id) ? scene.id : null;
+    if (ui.gc?.rendered) ui.gc.render();
+  });
   Hooks.once("setup", () => {
     if (!missionsNextEnabled()) return;
     loadTemplates([
       `${TEMPLATES}/play.hbs`,
       `${TEMPLATES}/stake-rows.hbs`,
+      `${TEMPLATES}/fight.hbs`,
       COMBAT_TEMPLATE,
       `${TEMPLATES}/next-story-scene.hbs`,
       `${TEMPLATES}/all-at-stake.hbs`

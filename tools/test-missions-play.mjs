@@ -235,3 +235,15 @@ test("the Next story scene dialog's template draws every line of the plan", () =
   assert.match(html, /name="next" value="a3" checked> Cellar \(3\), planned next, dramatic/);
   assert.match(html, /<li>Abilities usable once per story scene come back\.<\/li>/);
 });
+
+test("during a fight the story scene panel gives way; a map offer takes the Map row", () => {
+  const panel = playPanel(mission(), world());
+  const fight = draw(panel, { inFight: true });
+  assert.doesNotMatch(fight, /gc-play-panel|data-action="nextStoryScene"|data-action="beginSession"/);
+  assert.match(fight, /data-action="requestCheck"/);
+  const offer = draw(panel, { mapOffer: { storySceneId: "a3", text: "This map is Cellar (3)" } });
+  assert.match(offer, /role="status"><span class="gc-play-text" data-tooltip="This map is Cellar \(3\)">/);
+  assert.match(offer, /data-action="goToMapStoryScene" data-id="a3"/);
+  assert.match(offer, /data-action="dismissMapOffer"/);
+  assert.doesNotMatch(offer, /data-action="activateStoryMap"/);
+});

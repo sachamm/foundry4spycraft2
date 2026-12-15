@@ -59,6 +59,8 @@ import { gcAsk, gcOptions as options, gcSay as say } from "./ui.mjs";
 import { woundState } from "../../rules/damage-application.mjs";
 import { npcIsSpecial } from "./npc-play.mjs";
 import { antagonistRecorded, markAntagonistsFaced, recordAntagonist } from "./mission.mjs";
+import { missionsNextEnabled } from "./missions/gate.mjs";
+import { fightHandoff } from "./missions/plans/fight-handoff.mjs";
 import { queueResources } from "../../services/transactions.mjs";
 import { settledCountEvents } from "../../documents/actor/count-shifts.mjs";
 import { postUndo, turnRestorer, withUndo } from "../undo.mjs";
@@ -1440,9 +1442,13 @@ export function installFluidInitiativeHooks() {
     return startPass;
   });
   // An NPC in a running fight has been faced: its row in the mission's XP list is marked, once, by the lead GM.
-  const faced = combatants =>
-    isLeadGM() &&
-    markAntagonistsFaced([...combatants].map(combatant => game.actors?.get?.(combatant.actorId))).catch(() => 0);
+  const faced = combatants => {
+    if (!isLeadGM()) return false;
+    const actors = [...combatants].map(combatant => game.actors?.get?.(combatant.actorId));
+    // GC Console plan 4.3: with the new missions the row is Faced in the story scene being played. Dark until the switch-over.
+    const mark = missionsNextEnabled() && fightHandoff.faced ? fightHandoff.faced : markAntagonistsFaced;
+    return Promise.resolve(mark(actors)).catch(() => 0);
+  };
   Hooks.on("updateCombat", (combat, changed, options) => {
     if (changed?.round === 1 && !(options?.direction < 0)) faced(combat.combatants);
   });
@@ -2272,6 +2278,8 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
       for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
     let count = 0;
     for (const actor of picked) if (await recordAntagonist(actor, { encountered: true })) count++;
+    // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the switch-over.
+    if (count && missionsNextEnabled()) await fightHandoff.added?.(picked);
     if (count) ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
   }
   return true;

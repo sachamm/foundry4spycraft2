@@ -13,6 +13,7 @@ import {
   atStake,
   closeStoryScene,
   closingRows,
+  facedChanges,
   rowId,
   rowStateChanges,
   storySceneLong
@@ -21,6 +22,7 @@ import {
   nextStorySceneChanged,
   nextStorySceneChanges,
   nextStorySceneLines,
+  mapOffer,
   nextStoryScenePlan,
   undoNextStorySceneChanges
 } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
@@ -422,4 +424,56 @@ test("an extra story scene is made, played and removed again by its Undo", async
   const late = await engine.missionOp("undoNextStoryScene", { undo: note.undo, sceneState: note.sceneState });
   assert.equal(late.status, "refused");
   assert.match(late.message, /no longer be taken back/);
+});
+
+test("a fight marks its NPCs faced in the story scene being played", () => {
+  const record = mission();
+  const patch = facedChanges(record, { keys: ["kray", "guard"] }, playing);
+  const after = apply(record, patch);
+  assert.deepEqual(after.storyScenes.a2.played.rows, { kray: "faced", guard: "faced" });
+  assert.deepEqual(
+    after.antagonists.map(entry => entry.encountered),
+    [true, true, false]
+  );
+  assert.equal(facedChanges(after, { keys: ["kray", "guard"] }, playing), null, "a second round changes nothing");
+  // The Cellar lists the guard too: a type faced earlier pays once and is left alone; Kray is faced again there.
+  after.storyScenes.a3.played = begun(4);
+  const cellar = apply(after, facedChanges(after, { keys: ["kray", "guard"] }, { storySceneId: "a3" }));
+  assert.deepEqual(cellar.storyScenes.a3.played.rows, { kray: "faced" });
+  assert.deepEqual(cellar.storyScenes.a3.antagonists, [{ key: "guard" }], "a fight lists nobody by itself");
+  // The end-of-fight offer lists the NPC in the story scene, then marks it.
+  const listed = apply(after, facedChanges(after, { keys: ["notary"], list: true }, { storySceneId: "a3" }));
+  assert.deepEqual(listed.storyScenes.a3.antagonists, [
+    { key: "guard" },
+    { key: "notary", place: null, mayTurnUp: false }
+  ]);
+  assert.equal(listed.storyScenes.a3.played.rows.notary, "faced");
+  assert.equal(listed.antagonists[2].encountered, true);
+  assert.deepEqual(missionRecordProblems(listed), []);
+});
+
+test("with no story scene in play a fight marks the row met, as today; an ended mission is left alone", () => {
+  const record = mission({ storyScenes: {} });
+  const after = apply(record, facedChanges(record, { keys: ["guard"] }, {}));
+  assert.equal(after.antagonists[1].encountered, true);
+  assert.equal(facedChanges(after, { keys: ["guard"] }, {}), null);
+  assert.equal(
+    facedChanges(mission({ state: "ended", active: false, ended: true }), { keys: ["guard"] }, playing),
+    null
+  );
+  assert.equal(facedChanges(mission(), { keys: ["nobody"] }, playing), null);
+});
+
+test("a map made active is offered when another story scene lists it", () => {
+  const record = mission();
+  assert.deepEqual(mapOffer(record, playing, "m3"), { storySceneId: "a3", mapId: "m3", label: "Cellar (3)" });
+  assert.equal(mapOffer(record, playing, "m2"), null, "the map of the story scene being played");
+  assert.equal(mapOffer(record, playing, "elsewhere"), null);
+  // A map listed twice offers the next unplayed one; once all are played there is nothing to offer.
+  record.storyScenes.a4.maps = ["m3"];
+  record.storyScenes.a3.played = begun(4, { closed: true });
+  assert.equal(mapOffer(record, playing, "m3").storySceneId, "a4");
+  record.storyScenes.a4.played = begun(5, { closed: true });
+  assert.equal(mapOffer(record, playing, "m3"), null);
+  assert.equal(mapOffer(mission({ state: "ended", active: false, ended: true }), playing, "m3"), null);
 });
