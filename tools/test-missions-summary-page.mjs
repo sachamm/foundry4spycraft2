@@ -402,7 +402,8 @@ const filedRecord = (extra = {}) => {
       settlementFigures: { baseXP: 1325 },
       settleWaived: { tinker: true },
       standingPaid: { kestrel: { reputation: 2 } },
-      names: { "Actor.tinker": "Tinker (level 4)", "Scene.basement": "Embassy basement" },
+      // Keyed as the record keys them: the UUID with "|" for each dot.
+      names: { "Actor|tinker": "Tinker (level 4)", "Scene|basement": "Embassy basement" },
       ...extra
     }),
     ["k0", "k1"],

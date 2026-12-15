@@ -169,11 +169,17 @@ function playedText(scenes) {
   return extra ? loc`${text}, +${extra} extra` : text;
 }
 
+/**
+ * A name File stored for a document. The record keys `names` by the UUID with "|" for each dot (record.mjs,
+ * `uuidKey`), since a document update would expand a dotted key; a plain UUID key is read too.
+ */
+const storedName = (names, uuid) => names?.[uuid.replaceAll(".", "|")] ?? names?.[uuid] ?? null;
+
 /** The parts for a document: a link while it exists, else 4.9's one fallback line. */
 function reference(uuid, record, world, gone) {
   const live = uuid ? world.resolve?.(uuid) : null;
   if (live?.name) return { uuid, text: live.name };
-  const stored = uuid ? record.names?.[uuid] : null;
+  const stored = uuid ? storedName(record.names, uuid) : null;
   return { muted: stored ? loc`${stored} (deleted)` : gone };
 }
 
