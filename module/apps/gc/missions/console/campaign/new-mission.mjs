@@ -48,7 +48,7 @@ export function lastTeam({ missions = [], settingId = null, agents = [] } = {}) 
     teamOf = record => (record?.team ?? []).filter(id => known.has(id));
   const setting = missions.find(mission => mission.id === settingId);
   const started = missions
-    .filter(mission => missionState(mission.record) !== "planned")
+    .filter(mission => !mission.deleted && missionState(mission.record) !== "planned")
     .sort((a, b) => (Number(b.record?.playedOrder) || 0) - (Number(a.record?.playedOrder) || 0));
   for (const mission of [setting, ...started].filter(Boolean)) {
     const team = teamOf(mission.record);
@@ -182,6 +182,8 @@ export function newMissionRecord(form, world = {}, base = null) {
   if (base) {
     // The dialog shows the Threat Level from the team and Adjust alone, so a copied fixed level is not kept.
     record.threatOverride = null;
+    // Nor is a copied own year, which would outrank the date typed here.
+    record.ownYear = null;
     const hasIntel = Object.values(record.storyScenes ?? {}).some(scene => scene?.kind === "intel");
     if (hasIntel) return { record, intelId: null, briefingId: null };
   }

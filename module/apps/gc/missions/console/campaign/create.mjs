@@ -13,7 +13,7 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { DELETED_MISSIONS_FLAG, MISSION_FLAG, MISSIONS_ROOT_FLAG, missionRecordOf } from "../../access.mjs";
 import { duplicatePlan } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
-import { newMissionRecord, newMissionRefusal } from "./new-mission.mjs";
+import { newMissionRecord, newMissionRefusal, tidyMissionForm } from "./new-mission.mjs";
 import { deletedMissionsFolder, mapsRootFolder, missionsRootFolder } from "./world.mjs";
 
 const SYSTEM = "spycraft2";
@@ -69,9 +69,11 @@ const briefingPage = id => ({
  * @param {object} world  `campaignWorld()`
  * @returns {Promise<JournalEntry>}
  */
-export async function createMission(form, world) {
-  const refusal = newMissionRefusal(form, world);
+export async function createMission(given, world) {
+  const refusal = newMissionRefusal(given, world);
   if (refusal) throw new Refusal(refusal);
+  // The tidied form names the journal and the record alike.
+  const form = tidyMissionForm(given);
   const Journal = foundry.documents.JournalEntry.implementation,
     rules = { missions: world.missions, seasons: world.seasons, newId },
     source = form.copyFrom ? game.journal.get(form.copyFrom) : null;

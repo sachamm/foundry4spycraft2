@@ -197,6 +197,16 @@ test("in-world date order is one timeline with gaps over a year marked, undated 
     [second.lines.filter(line => !line.gap).length, second.pages, second.pageLabel, second.hasPrevious, second.hasNext],
     [TIMELINE_PAGE, 3, "Page 2 of 3", true, true]
   );
+  // A stored page past the end (missions were deleted) is shown as the last page, and the buttons count from there.
+  const past = campaignMissions({ missions: many, choices: { sort: "date", page: 9 } }).timeline;
+  assert.deepEqual([past.page, past.previousPage, past.nextPage, past.hasNext], [2, 1, 2, false]);
+  // A chosen decade with no mission left stays in the list, selected, so the filter can be seen and cleared.
+  const emptied = campaignMissions({ missions: many, choices: { decade: 1990 } });
+  assert.deepEqual(
+    emptied.decadeOptions.filter(option => option.selected),
+    [{ value: "1990", label: "1990s", selected: true }]
+  );
+  assert.equal(emptied.noMatch, true);
   assert.equal(campaignChoices({ sort: "nonsense", page: -3 }).sort, "planned");
 });
 
@@ -351,6 +361,8 @@ test("the team defaults to the last mission's, else to every agent a player owns
   ];
   assert.deepEqual(lastTeam({ agents: AGENTS, missions }), ["g", "t"]);
   assert.deepEqual(lastTeam({ agents: AGENTS, missions, settingId: "a" }), ["k"]);
+  const later = mission("d", "Deleted later", { state: "filed", playedOrder: 3, team: ["k"] }, { deleted: true });
+  assert.deepEqual(lastTeam({ agents: AGENTS, missions: [...missions, later] }), ["g", "t"], "deleted: not asked");
 });
 
 test("the Threat Level line shows the sum (p.423) and any adjustment", () => {
@@ -496,8 +508,9 @@ test("Copy from drops a copied fixed Threat Level, and a copy without an Intel P
   const ids = ["i1", "b1"],
     world = { missions: WORLD, seasons: SEASONS, newId: () => ids.shift() },
     form = { name: "Glass Wake again", seasonId: "s1", caliber: 1, team: ["k"] };
-  const kept = newMissionRecord(form, world, record({ storyScenes: scenes(3), threatOverride: 20 }));
+  const kept = newMissionRecord(form, world, record({ storyScenes: scenes(3), threatOverride: 20, ownYear: 1955 }));
   assert.deepEqual([kept.record.threatOverride, kept.intelId, kept.briefingId], [null, null, null]);
+  assert.equal(kept.record.ownYear, null, "a copied own year would outrank the date typed in the dialog");
   // A legacy source's plan is its page, so its copy arrives with no story scenes at all.
   const bare = newMissionRecord(form, world, record({ order: 7, recordId: "r7", storyScenes: {} })),
     intel = bare.record.storyScenes.i1;
@@ -616,8 +629,23 @@ test("the date order draws its gaps and page buttons", () => {
   });
   assert.match(html, /data-grid="timeline"/);
   assert.ok(html.includes("3 years pass"));
-  assert.match(html, /data-action="missionsPage" data-step="previous"\s+disabled/);
-  assert.doesNotMatch(html, /data-step="next"\s+disabled/);
+  assert.match(html, /data-action="missionsPage" data-page="0"\s+disabled/);
+  assert.match(html, /data-action="missionsPage" data-page="1"\s*>/);
+});
+
+test("a deleted row's name is not a button, and with only Filed missions New mission is the filled button", () => {
+  const list = campaignMissions({
+    missions: [
+      mission("cl", "Cold Lantern", { state: "filed", playedOrder: 1 }),
+      mission("gone", "Gone Dark", {}, { deleted: true })
+    ],
+    choices: { filed: true, deleted: true }
+  });
+  const html = draw(VIEW, { list, seasonList: [], start: null, newFilled: true, t: T });
+  assert.match(html, /class="gc-primary"\s+data-action="newMission"/);
+  assert.match(html, /data-action="openMission" data-key="cl"/);
+  assert.doesNotMatch(html, /data-action="openMission" data-key="gone"/);
+  assert.match(html, /data-key="gone"[^>]*data-deleted/);
 });
 
 test("the New mission dialog draws every field once, with Name first", () => {

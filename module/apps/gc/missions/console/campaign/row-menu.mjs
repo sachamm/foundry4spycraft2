@@ -21,6 +21,9 @@ export function menuPlace(anchor, host, size) {
   return { left: left - host.left, top: top - host.top };
 }
 
+let closeOpenMenu = null;
+const closedBy = { anchor: null, at: 0 };
+
 /**
  * @param {HTMLElement} anchor  the button the menu belongs to
  * @param {{id: string, label: string, hint?: string, danger?: boolean}[]} items
@@ -31,7 +34,13 @@ export function openRowMenu(anchor, items, { label = "" } = {}) {
   const document = anchor?.ownerDocument,
     host = anchor?.closest?.(".gc-shell") ?? document?.body;
   if (!document || !host || !items?.length) return Promise.resolve(null);
-  host.querySelector(":scope > .gc-row-menu-list")?.remove();
+  // One menu at a time: the one that was open ends properly (its promise, its listener, its button's state).
+  closeOpenMenu?.(null);
+  // Pressing a menu's own button while it is open closes it; the click that follows must not open it again.
+  if (closedBy.anchor === anchor && Date.now() - closedBy.at < 500) {
+    closedBy.anchor = null;
+    return Promise.resolve(null);
+  }
   const menu = document.createElement("div");
   menu.className = "gc-row-menu-list";
   menu.setAttribute("role", "menu");
@@ -64,6 +73,7 @@ export function openRowMenu(anchor, items, { label = "" } = {}) {
     const close = choice => {
       if (closed) return;
       closed = true;
+      if (closeOpenMenu === close) closeOpenMenu = null;
       gone.disconnect();
       document.removeEventListener("pointerdown", outside, true);
       menu.remove();
@@ -72,8 +82,11 @@ export function openRowMenu(anchor, items, { label = "" } = {}) {
       resolve(choice);
     };
     const outside = event => {
-      if (!menu.contains(event.target)) close(null);
+      if (menu.contains(event.target)) return;
+      if (anchor.contains(event.target)) Object.assign(closedBy, { anchor, at: Date.now() });
+      close(null);
     };
+    closeOpenMenu = close;
     // A redraw replaces the menu's host. The caller is waiting on this promise, so a menu that left the page answers
     // "nothing chosen" instead of keeping the console busy.
     const gone = new MutationObserver(() => {

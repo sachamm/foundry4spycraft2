@@ -8,8 +8,8 @@
   {{else}}
   <p class="controls gc-campaign-main">{{#if start}}<button type="button" class="gc-campaign-start{{#if start.filled}} gc-primary{{/if}}"
     data-action="startMission" data-key="{{start.id}}" data-mission-id="{{start.id}}" data-tooltip="{{start.label}}"><span
-    class="gc-mission-name">{{start.label}}</span></button>{{/if}}<button type="button" data-action="newMission"
-    data-tooltip="{{t.newMissionHint}}">{{t.newMission}}</button></p>
+    class="gc-mission-name">{{start.label}}</span></button>{{/if}}<button type="button" class="{{#if newFilled}}gc-primary{{/if}}"
+    data-action="newMission" data-tooltip="{{t.newMissionHint}}">{{t.newMission}}</button></p>
   <p class="gc-campaign-filters">
     <select data-campaign-choice="season" aria-label="{{t.seasonFilter}}">{{#each list.seasonOptions}}<option value="{{value}}"
       {{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select>
@@ -27,10 +27,12 @@
   {{#if rows.length}}<div role="grid" class="gc-mission-grid" aria-label="{{label}}" data-grid="{{id}}"
     {{#if reorder}} data-reorder="reorderMission"{{/if}}>{{#each rows}}{{#if gap}}
     <div role="row" class="gc-mission-gap"><div role="gridcell" class="gc-note">{{gap}}</div></div>{{else}}
-    <div role="row" class="gc-mission-row" data-key="{{id}}" data-name="{{name}}" data-state="{{state}}">
-      <div role="gridcell" class="gc-mission-main"><span class="sc2-chip gc-state-chip" data-state="{{state}}">{{chip}}</span><button
+    <div role="row" class="gc-mission-row" data-key="{{id}}" data-name="{{name}}" data-state="{{state}}"{{#if deleted}}
+      data-deleted{{/if}}>
+      <div role="gridcell" class="gc-mission-main"><span class="sc2-chip gc-state-chip" data-state="{{state}}">{{chip}}</span>{{#if
+        deleted}}<b class="gc-mission-name" data-tooltip="{{name}}">{{label}}</b>{{else}}<button
         type="button" class="gc-mission-open" data-action="openMission" data-key="{{id}}" data-tooltip="{{name}}"><span
-        class="gc-mission-name">{{label}}</span></button>{{#if undated}}<span
+        class="gc-mission-name">{{label}}</span></button>{{/if}}{{#if undated}}<span
         class="sc2-chip gc-mission-undated">{{@root.t.undated}}</span>{{/if}}{{#if date}}<span
         class="gc-mission-date">{{date}}</span>{{/if}}{{#if detail}}<span
         class="gc-mission-detail{{#if toSettle}} gc-tag-warn{{/if}}">{{detail}}</span>{{/if}}</div>
@@ -40,9 +42,9 @@
         data-tooltip="{{@root.t.menu}}"><i class="fa-solid fa-ellipsis-vertical" aria-hidden="true"></i></button>{{/if}}</div>
     </div>{{/if}}{{/each}}</div>{{/if}}
   {{#if more}}<p class="controls gc-campaign-more"><button type="button" data-action="morePlanned">{{more}}</button></p>{{/if}}
-  {{#if pager}}<p class="controls gc-campaign-pages"><button type="button" data-action="missionsPage" data-step="previous"
+  {{#if pager}}<p class="controls gc-campaign-pages"><button type="button" data-action="missionsPage" data-page="{{pager.previousPage}}"
     {{#unless pager.hasPrevious}} disabled{{/unless}}>{{@root.t.previous}}</button><span class="gc-note"
-    role="status">{{pager.pageLabel}}</span><button type="button" data-action="missionsPage" data-step="next"
+    role="status">{{pager.pageLabel}}</span><button type="button" data-action="missionsPage" data-page="{{pager.nextPage}}"
     {{#unless pager.hasNext}} disabled{{/unless}}>{{@root.t.next}}</button></p>{{/if}}
   {{#if fold}}</details>{{/if}}
   {{/each}}

@@ -182,7 +182,10 @@ export function campaignMissions({
   });
 
   const live = base.filter(row => !row.deleted),
-    decades = [...new Set(live.map(row => row.decade).filter(decade => decade !== null))].sort((a, b) => a - b),
+    // The chosen decade stays in the list when its last mission is gone, so the filter can be seen and cleared.
+    decades = [...new Set([...live.map(row => row.decade), chosen.decade].filter(decade => decade !== null))].sort(
+      (a, b) => a - b
+    ),
     usedSeasons = new Set(live.map(row => row.seasonId).filter(Boolean));
   const passes = row =>
     (!chosen.season || row.seasonId === chosen.season) && (chosen.decade === null || row.decade === chosen.decade);
@@ -339,7 +342,10 @@ export function missionTimeline(rows, page = 0) {
     paged: pages > 1,
     pageLabel: loc`Page ${at + 1} of ${pages}`,
     hasPrevious: at > 0,
-    hasNext: at < pages - 1
+    hasNext: at < pages - 1,
+    // The buttons name the page they go to, counted from the page shown (the stored one may be past the end).
+    previousPage: Math.max(0, at - 1),
+    nextPage: Math.min(pages - 1, at + 1)
   };
 }
 

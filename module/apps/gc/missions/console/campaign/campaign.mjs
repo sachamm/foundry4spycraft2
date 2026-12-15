@@ -180,7 +180,11 @@ async function restore(id, app) {
   app.announce(loc`${row.name} was restored.`);
 }
 
-const reorder = (id, to) => run("reorderMissions", { id, to });
+async function reorder(id, to, app) {
+  const { result } = await run("reorderMissions", { id, to });
+  // `result` is null when the lead repaired an interrupted write: the place is then read from the redraw.
+  if (result?.place && result.of) app?.announce?.(loc`Now ${result.place} of ${result.of} in planned order.`);
+}
 
 /** The filters and the folded groups are choices, not actions: they redraw the view themselves. */
 function onRender(element, context, app) {
@@ -191,7 +195,7 @@ function onRender(element, context, app) {
       app.render();
     });
   // A mission row dragged to the hotbar carries its journal id (the maps workstream makes the macro).
-  for (const row of element.querySelectorAll(".gc-mission-row[data-state]")) {
+  for (const row of element.querySelectorAll(".gc-mission-row[data-state]:not([data-deleted])")) {
     row.draggable = true;
     row.addEventListener("dragstart", event =>
       event.dataTransfer?.setData(
@@ -260,9 +264,13 @@ export function registerCampaignView() {
         if (!form) return;
         // The world may have moved while the dialog was open (another GC's mission, a new code).
         const journal = await createMission(form, campaignWorld({ prepMissionId: app.missionId }));
+        // Foundry answers a create that a module stopped with nothing.
+        if (!journal) throw new Refusal(loc`The mission was not made: something on this world stopped its journal.`);
         await app.showView("prep", { missionId: journal.id });
       },
       openMission(event, target, app) {
+        if (rowOf(target.dataset.key).row?.deleted)
+          throw new Refusal(loc`That mission is in Deleted missions. Restore it to open it.`);
         return app.showView("prep", { missionId: target.dataset.key });
       },
       async missionMenu(event, target, app) {
@@ -285,7 +293,7 @@ export function registerCampaignView() {
         if (choice === "duplicate") return duplicate(id, app);
         if (choice === "journal") return openJournal(id);
         if (choice === "maps") return openMapsFolder(id);
-        if (choice === "top") return reorder(id, 0);
+        if (choice === "top") return reorder(id, 0, app);
         if (choice === "delete") return deleteMission(id, app);
         if (choice === "restore") return restore(id, app);
         return null;
@@ -296,7 +304,7 @@ export function registerCampaignView() {
       /** Alt+Up/Down in the planned list (the shell's list keys call it with where the row goes). */
       async reorderMission(event, row, app, move = {}) {
         const id = move.key ?? row?.dataset?.key;
-        if (id && Number.isSafeInteger(move.to)) await reorder(id, move.to);
+        if (id && Number.isSafeInteger(move.to)) await reorder(id, move.to, app);
       },
       morePlanned() {
         choose({ allPlanned: true });
@@ -305,7 +313,7 @@ export function registerCampaignView() {
         choose({ season: "", decade: null });
       },
       missionsPage(event, target) {
-        choose({ page: choices.page + (target.dataset.step === "previous" ? -1 : 1) });
+        choose({ page: Number.parseInt(target.dataset.page, 10) || 0 });
       },
       editDetails() {
         throw new Refusal(loc`Mission details are not in this build yet.`);
