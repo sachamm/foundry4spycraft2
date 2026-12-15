@@ -58,6 +58,7 @@ const SETTINGS = {
   sampleSceneSetup: "module/sample-scenes.mjs",
   sceneState: "module/apps/gc/state.mjs",
   schemaVersion: "module/migrations/index.mjs",
+  seasons: "module/apps/gc/missions/seasons.mjs",
   showDefenseToPlayers: "module/apps/gc-relay.mjs",
   skipRollDialogs: "module/apps/remembered-choices.mjs",
   soundtrackSetup: "module/soundtrack.mjs",
