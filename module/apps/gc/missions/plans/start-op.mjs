@@ -244,8 +244,10 @@ export function startOperation(host) {
           if (now.posted.includes(id) || now.skipped.includes(id)) continue;
           if (entry.liquidation?.roll)
             await post(state, `liquidation:${id}`, "liquidation", { name: entry.name, ...entry.liquidation });
+          // A healing time someone recorded since the roll stands (see `agentWrite`), so its roll is not announced.
+          const kept = host.agent(id)?.care ?? {};
           for (const [injuryId, care] of Object.entries(entry.care))
-            if (care.roll)
+            if (care.roll && (kept[injuryId]?.healingTotal ?? care.healingTotal) === care.healingTotal)
               await post(state, `healingTime:${id}:${injuryId}`, "healingTime", {
                 actorId: id,
                 name: entry.name,

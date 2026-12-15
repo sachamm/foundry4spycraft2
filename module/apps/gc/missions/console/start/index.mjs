@@ -252,12 +252,15 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
       startedOffset: plan.offset
     })
   );
-  await applySessionDiceAdjustments({ quiet: true });
-  // The team as it is now, not as it was when the dialog opened: another GC may have changed it meanwhile. With
-  // no Active mission, or one with no team yet, every player's agent settles, as the session's reset marked each
-  // of them: Favored Gear would otherwise stay unavailable until the next session.
+  // The team as it is now, not as it was when the dialog opened: another GC may have changed it meanwhile.
   const now = missionInPlay(),
-    teamNow = teamActors({ team: now && missionState(now.record) === "active" ? (now.record.team ?? []) : [] });
+    named = now && missionState(now.record) === "active" ? (now.record.team ?? []) : [];
+  // The Threat Level and campaign dice go to a named team only: with none, the older adjustment would fall back to
+  // every player's agent, which Start avoids too.
+  if (named.length) await applySessionDiceAdjustments({ quiet: true });
+  // Favored Gear is different: the session's reset marked every agent, so with no Active mission, or one with no
+  // team yet, every player's agent settles; it would otherwise stay unavailable until the next session.
+  const teamNow = teamActors({ team: named });
   for (const actor of teamNow) await settleFavoredGearSession(actor, { missionCaliber: caliber, fresh: true });
   app?.announce?.(loc`The session has begun. ${gcDiceTotal(present, caliber)}`);
   return true;

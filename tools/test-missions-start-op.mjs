@@ -119,6 +119,8 @@ function table({
       const agent = server.agents[id];
       if (!agent) return null;
       if (server.brokenAgent === id) throw new Error(`${id}: cannot write`);
+      // Something recorded on the agent after the rolls were stored and before this write.
+      if (server.beforeAgentWrite) server.beforeAgentWrite(id, agent);
       server.write("agent", { id });
       const write = agentWrite(agent, change, before),
         wrote = {};
@@ -463,4 +465,14 @@ test("a roll message that will not post: Skip gives the message up and keeps the
     true
   );
   assert.equal(server.messages.gcNote.agents.find(agent => agent.id === "gannet").unposted, true);
+});
+
+test("a healing time recorded after the roll stands, and the superseded roll is not announced", async () => {
+  const { server, start } = table();
+  server.beforeAgentWrite = (id, agent) => {
+    if (id === "tinker") agent.care.i1 = { ...agent.care.i1, healingTotal: 2 };
+  };
+  assert.equal((await start()).ok, true);
+  assert.equal(server.agents.tinker.care.i1.healingTotal, 2);
+  assert.equal("healingTime:tinker:i1" in server.messages, false);
 });
