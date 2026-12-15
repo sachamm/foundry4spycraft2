@@ -34,6 +34,7 @@ const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 const VIEW_SETTING = "gcConsoleView";
 /** What Find looks through in the view on screen: its folding sections and any block a view marks. */
 const FIND_BLOCKS = "details.gc-section, [data-find-block]";
+const FOCUSABLE = "summary, button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex]";
 const FIND_CONTROLS = "button, [data-search-terms]";
 
 const renderTemplate = (path, data) =>
@@ -323,6 +324,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
 
   /** Buttons of the views and panels: their handlers are looked up when pressed, so a view may register late. */
   _onClickAction(event, target) {
+    // A right click never presses a console button.
+    if (event?.type === "contextmenu" || (event?.button ?? 0) !== 0) return super._onClickAction?.(event, target);
     const handler = consoleAction(target.dataset.action);
     return handler ? this.runAction(handler, event, target) : super._onClickAction?.(event, target);
   }
@@ -382,10 +385,15 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       // Enter moves to the first thing found, so a second Enter presses it; nothing is pressed from the field.
       if (event.key !== "Enter" || event.isComposing || event.target !== input) return;
       event.preventDefault();
-      const first =
-        [...root.querySelectorAll(".gc-view .sc2-search-hit, .gc-panels .sc2-search-hit")].find(
-          hit => !hit.closest("[hidden], [data-find-hidden]")
-        ) ?? box.querySelector(".gc-find-results button");
+      // A hit that cannot take the focus, or a section found by its heading alone, gives its first control.
+      const shown = element => !element.closest("[hidden], [data-find-hidden]"),
+        reach = element =>
+          element.matches(FOCUSABLE) ? element : [...element.querySelectorAll(FOCUSABLE)].find(shown),
+        hits = [...root.querySelectorAll(".gc-view .sc2-search-hit, .gc-panels .sc2-search-hit")].filter(shown),
+        blocks = this.#find.query.trim()
+          ? [...root.querySelectorAll(":is(.gc-view, .gc-panels) :is(" + FIND_BLOCKS + ")")].filter(shown)
+          : [];
+      const first = [...hits, ...blocks].map(reach).find(Boolean) ?? box.querySelector(".gc-find-results button");
       first?.focus?.();
     });
   }

@@ -89,9 +89,13 @@ export function roveTabStops(root, current = {}) {
   }
 }
 
-const moveStop = (grid, control) => {
-  for (const other of grid.querySelectorAll(CONTROLS)) other.tabIndex = -1;
+/** Make `control` its list's one Tab stop: only the controls of the grid's own rows are touched. */
+const setStop = (grid, control) => {
+  for (const row of everyRow(grid)) for (const other of row.querySelectorAll(CONTROLS)) other.tabIndex = -1;
   control.tabIndex = 0;
+};
+const moveStop = (grid, control) => {
+  setStop(grid, control);
   control.focus();
   control.scrollIntoView?.({ block: "nearest" });
 };
@@ -165,7 +169,7 @@ function gridKey(event, app, current) {
   }
   if ((event.key === "F10" && event.shiftKey) || event.key === "ContextMenu") {
     const menu = row.querySelector("[data-row-menu]");
-    if (!menu) return false;
+    if (!menu || !usable(menu)) return false;
     menu.click();
     return true;
   }
@@ -245,7 +249,12 @@ export function wireConsoleKeys(root, app, current = {}) {
   // The row a click or Tab lands in becomes its list's Tab stop.
   root.addEventListener("focusin", event => {
     const row = event.target.closest?.('[role="grid"] [role="row"]');
-    if (row) current[gridId(row.closest('[role="grid"]'))] = row.dataset.key;
+    if (!row) return;
+    const grid = row.closest('[role="grid"]'),
+      control = event.target.closest(CONTROLS);
+    current[gridId(grid)] = row.dataset.key;
+    // A click moves the stop too, redraw or not: Shift+Tab then leaves the list instead of going to the old row.
+    if (control && row.contains(control) && usable(control)) setStop(grid, control);
   });
   // Leaving a state choice's row saves it without waiting out the pause.
   root.addEventListener("focusout", event => {

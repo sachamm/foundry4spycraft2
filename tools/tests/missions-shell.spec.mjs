@@ -665,6 +665,27 @@ test("a state choice is one Tab stop: Left and Right select and announce at once
     .toEqual(["state:sec1:counted", "afterList:start", "afterList:end"]);
 });
 
+test("a state choice left for somewhere outside the console is saved at once, not after the pause", async ({
+  page
+}) => {
+  await openPrep(page);
+  await page.locator('[role="radio"][data-value="counted"]').focus();
+  await page.keyboard.press("ArrowRight");
+  await page.locator("#outside").focus();
+  await expect.poll(() => page.evaluate(() => globalThis.__ran), { timeout: 250 }).toEqual(["state:sec1:overcome"]);
+});
+
+test("a click in a list moves its Tab stop, so Shift+Tab leaves the list", async ({ page }) => {
+  await openPrep(page);
+  const open = key => page.locator(`[data-action="openScene"][data-key="${key}"]`);
+  // A press that redraws nothing: the focus alone lands on the row.
+  await open("k3").focus();
+  await expect(open("k3")).toHaveAttribute("tabindex", "0");
+  expect(await page.locator('[role="grid"] [tabindex="0"]').count()).toBe(1);
+  await page.keyboard.press("Shift+Tab");
+  expect(await page.evaluate(() => !!document.activeElement.closest('[role="grid"]'))).toBe(false);
+});
+
 test("a redraw while the keyboard is on a state choice leaves it there", async ({ page }) => {
   await openPrep(page);
   const option = page.locator('[role="radio"][data-value="counted"]');

@@ -66,8 +66,11 @@ export function wireConsoleDialog(element, deliberate = null) {
         event.preventDefault();
         event.stopPropagation();
         confirmed = true;
-        confirm()?.click();
-        confirmed = false;
+        try {
+          confirm()?.click();
+        } finally {
+          confirmed = false;
+        }
         return;
       }
       // A button, a fold or a link activates itself; a textarea takes its new line.
@@ -93,6 +96,7 @@ export function wireConsoleDialog(element, deliberate = null) {
 
 /** After a dialog's content is drawn again: the same step, else the filled button, else the same action, else the heading. */
 export function refocusConsoleDialog(element, { step = null, action = null } = {}) {
+  if (!element?.querySelector) return null;
   const find = selector => {
     try {
       return selector ? element.querySelector(selector) : null;
@@ -105,9 +109,9 @@ export function refocusConsoleDialog(element, { step = null, action = null } = {
     ? "[data-sc2-first]"
     : ".gc-primary:not([disabled]), .form-footer button.default:not([disabled])";
   const target =
-    find(step && `[data-step="${CSS.escape(step)}"]`) ??
+    find(step != null && step !== "" && `[data-step="${CSS.escape(step)}"]`) ??
     find(filled) ??
-    find(action && !element.dataset.sc2Deliberate && `[data-action="${CSS.escape(action)}"]`) ??
+    find(action && !element.dataset.sc2Deliberate && `[data-action="${CSS.escape(action)}"]:not([disabled])`) ??
     find("h1, h2, h3, .window-title");
   if (target && target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
   target?.focus?.({ preventScroll: false });
