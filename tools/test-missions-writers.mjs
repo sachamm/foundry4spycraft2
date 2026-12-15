@@ -93,6 +93,7 @@ test("the counter sees each kind of direct mission write and skips comments, imp
   assert.equal(missionWrites("journal.update({ flags: { spycraft2: { mission: record } } })"), 1);
   assert.equal(missionWrites("journal.update({ flags: { [SYSTEM]: { mission: record } } })"), 1);
   assert.equal(missionWrites("journal.update({ flags: { spycraft2: { mission } } })"), 1);
+  assert.equal(missionWrites('journal.update({ "flags.spycraft2": { mission: record } })'), 1);
   assert.equal(missionWrites('await missionOp("addObjective", { title })'), 0);
 });
 

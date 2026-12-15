@@ -590,7 +590,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     const unknown = unknownSteps(first);
     if (unknown) return unknown;
     if (running) running.journalId = first.journalId;
-    let skipFailed = skip === "step" && first.failed ? first.failed.step : null;
+    // Kept with the operation (see `settlePending`), so a console that crashes before the part is set aside does
+    // not run the step whole on its repair.
+    let skipFailed = first.skipStep ?? null;
     const stopLease = keepLease();
     try {
       return await runSteps();
@@ -619,6 +621,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
             if (skipFailed === step.id) {
               // Cleared only once it worked: a retry after a failed write sets the part aside again.
               await step.skip?.(tools.read(), tools);
+              await patchPending({ skipStep: null });
               skipFailed = null;
             }
             const done = await step.done?.(tools.read());
@@ -684,7 +687,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         // Each repair, and each choice the GC makes, gives the step its one retry again.
         const failed = pending.failed ? { ...pending.failed, tries: 0 } : null;
         // "Skip the rest" is kept with the operation: a later repair, on any console, leaves the same steps out.
-        await takePending({ failed: failed ?? null, ...(skip === "rest" ? { skipRest: true } : {}) });
+        const choice =
+          skip === "rest" ? { skipRest: true } : skip === "step" ? { skipStep: pending.failed?.step ?? null } : {};
+        await takePending({ failed: failed ?? null, ...choice });
         return finishPending({ skip });
       }
       const left = Math.max(0, pending.at + LEASE_MS + 100 - world.serverTime());
@@ -763,7 +768,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     }
     // Foundry's own Rename while a step was unfinished never became an operation: the journal's name is the newer.
     const named = setting.missionId ? world.journal(setting.missionId)?.name : null;
-    if (named && named !== setting.record.name) {
+    if (named && named !== setting.record.name && !dotted(setting)) {
       await lockedWrite({ ...setting, record: checked({ ...setting.record, name: named }), rev: setting.rev + 1 });
       setting = readSetting();
     }
@@ -778,6 +783,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         });
       else await world.updateJournals([{ id, record: { ...journal.record, name: journal.name } }]);
     }
+    if (!isLead()) return { ...report, status: "notLead" };
     if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorOrLater();
     report.stray = world
       .journals()

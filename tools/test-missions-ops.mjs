@@ -1362,6 +1362,45 @@ test("a lead this console has not heard from before cannot vouch that a request 
   assert.deepEqual([unsent.status, unsent.uncertain], ["noAnswer", true]);
 });
 
+test("the choice to skip one agent is kept with the operation until that agent is set aside", async () => {
+  const { server, ana } = table();
+  server.broken = "rook";
+  await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook", "tinker"] });
+  // The console takes the step up again with the choice, then cannot write the Skip itself (and stops there).
+  const write = server.write;
+  let settingWrites = 0;
+  server.write = (kind, detail) => {
+    if (kind === "setting" && [2, 4].includes((settingWrites += 1))) throw new RangeError("write failed: setting");
+    return write(kind, detail);
+  };
+  assert.equal((await ana.ops.reconcileMissions(choice(server, "step"))).status, "failed");
+  assert.equal(server.settings.mission.pending.skipStep, "agents");
+  // A later repair without the choice (this console after a reload, or another lead) still sets rook aside.
+  server.write = write;
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.deepEqual(server.flags, { "Actor.tinker:liquidation": 12 });
+});
+
+test("the repair goes on past a dotted key in the mission in play, and does not mirror once the lead has moved", async () => {
+  const dotty = table();
+  dotty.server.settings.mission["a.b"] = 1;
+  dotty.server.journals.get("cold").name = "Cold Lantern II";
+  dotty.server.journals.get("paper").name = "Paper Trail II";
+  assert.equal((await dotty.ana.ops.reconcileMissions()).status, "done");
+  assert.equal(dotty.server.journals.get("paper").record.name, "Paper Trail II");
+
+  const { server, ana } = table({ users: ["ana", "ben"] });
+  server.settings.mission.rev = 9;
+  server.journals.get("paper").name = "Paper Trail II";
+  const write = server.write;
+  server.write = (kind, detail) => {
+    if (kind === "journals") server.users.get("ana").isGM = false;
+    return write(kind, detail);
+  };
+  assert.equal((await ana.ops.reconcileMissions()).status, "notLead");
+  assert.equal(server.journals.get("cold").record.mirrorOf, 3);
+});
+
 test("a remaining write to a document deleted meanwhile is passed over aloud, and the rest is done", async () => {
   const { server, ana } = table();
   server.gone = new Set(["Actor.rook"]);
