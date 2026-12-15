@@ -286,13 +286,10 @@ Hooks.once("init", () => {
   });
   registerGCSettings();
   registerMissionsGate();
-<<<<<<< HEAD
   registerMissionOps();
   registerMissionMaps();
   registerMissionMapsDirectory();
-=======
   registerOwnershipHooks();
->>>>>>> origin/main
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
