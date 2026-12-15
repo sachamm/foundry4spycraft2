@@ -117,6 +117,11 @@ test("a panel is drawn while its test holds, and a fact falls back when nobody r
   assert.equal(consoleFact("guide", "none"), "none");
   registerConsoleFact("guide", () => ({ shown: true, nextStep: 3 }));
   assert.deepEqual(consoleFact("guide"), { shown: true, nextStep: 3 });
+  // What follows the fallback reaches the reader; a reader that takes nothing still answers.
+  assert.deepEqual(consoleFact("guide", null, { missionId: "pm" }), { shown: true, nextStep: 3 });
+  registerConsoleFact("guide", shell => ({ shown: true, nextStep: shell?.missionId === "pm" ? 6 : 2 }));
+  assert.equal(consoleFact("guide", null, { missionId: "pm" }).nextStep, 6);
+  assert.equal(consoleFact("guide").nextStep, 2);
   registerConsoleFact("guide", () => {
     throw new TypeError("not ready");
   });
