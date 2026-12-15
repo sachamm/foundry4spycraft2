@@ -236,11 +236,23 @@ test("the directory menu names the one link it would remove, and works from the 
     "Missions using this map…"
   ]);
   assert.deepEqual(shown("spare"), ["Link this map to a story scene…"]);
+  // The link the entry named is the one removed, even when another GC changed the links meanwhile.
   entries[1].condition(target("docks"));
+  await journals.get("pm").update({
+    "flags.spycraft2.==mission": {
+      ...recordOf("pm"),
+      storyScenes: {
+        ...recordOf("pm").storyScenes,
+        b: { ...defaultStoryScene(), sort: 2, title: "Quay", maps: ["docks"] }
+      }
+    }
+  });
   entries[1].callback(target("docks"));
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(recordOf("pm").storyScenes.a.maps, [], "the single link is removed without a question");
+  assert.deepEqual(recordOf("pm").storyScenes.b.maps, ["docks"], "the link made meanwhile is left alone");
+  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "b", sceneId: "docks" });
 });
 
 test("renaming the mission offers to rename a folder that still has its old name", async () => {
@@ -285,13 +297,17 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   assert.deepEqual([preview.offered, preview.ticked], [true, true]);
   assert.deepEqual(preview.lines, ["Cellar moves to Shared maps: Paper Moon uses it."]);
 
+  assert.equal(await maps.fileMaps({ journalId: "cl" }), false, "nothing moves before the mission is filed");
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  await journals.get("cl").update({ "flags.spycraft2.==mission": { ...recordOf("cl"), ...stateFields("filed") } });
+  assert.equal(await maps.fileMaps({ journalId: "cl", folderId: "another" }), false, "not the folder File showed");
   // A map another module will not let go keeps the folder out of Filed; the step fails and can run again.
   blockedScenes.add("cellar");
   await assert.rejects(maps.fileMaps({ journalId: "cl" }), /Cellar could not be moved to Shared maps/);
   assert.equal(flaggedFolder(FILED_MAPS_FLAG), null);
   blockedScenes.clear();
 
-  assert.equal(await maps.fileMaps({ journalId: "cl" }), true);
+  assert.equal(await maps.fileMaps({ journalId: "cl", folderId: clFolder }), true);
   const root = flaggedFolder(MAPS_ROOT_FLAG),
     shared = flaggedFolder(SHARED_MAPS_FLAG),
     filed = flaggedFolder(FILED_MAPS_FLAG);

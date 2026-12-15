@@ -134,9 +134,14 @@ async function chooseOne(entries, { title, label, ok }) {
   return input ? (entries[Number(input.index)] ?? null) : null;
 }
 
-async function unlinkFrom(sceneId) {
+async function unlinkFrom(sceneId, shown = null) {
   const world = mapsWorld();
   const uses = (mapUses(world)[sceneId] ?? []).filter(use => use.state !== "filed");
+  // The entry that named one link removes that link and no other, even if the links changed while the menu was open.
+  if (shown)
+    return void report(
+      await missionOp("unlinkMap", { journalId: shown.missionId, storySceneId: shown.storySceneId, sceneId })
+    );
   const use = await chooseOne(
     uses.map(entry => ({ ...entry, long: loc`${entry.name}: ${entry.long}` })),
     { title: loc`Unlink ${game.scenes?.get(sceneId)?.name ?? ""}`, label: loc`Story scene`, ok: loc`Unlink map` }
@@ -166,7 +171,7 @@ function usingDialog(title, lines, none) {
 /** The map menu's entries (4.5). Each works from the entry the menu hands it. */
 export function sceneMenuEntries() {
   let asked = null;
-  const menuFor = target => (asked = sceneMenu(mapsWorld(), entryId(target)));
+  const menuFor = target => (asked = { ...sceneMenu(mapsWorld(), entryId(target)), sceneId: entryId(target) });
   const run = fn => target => {
     const id = entryId(target);
     if (id) Promise.resolve(fn(id)).catch(error => console.error(loc`Field Agent's Handbook | Maps`, error));
@@ -184,7 +189,7 @@ export function sceneMenuEntries() {
       },
       icon: '<i class="fa-solid fa-link-slash"></i>',
       condition: target => active() && menuFor(target).unlinks.length > 0,
-      callback: run(unlinkFrom)
+      callback: run(id => unlinkFrom(id, asked?.sceneId === id && asked.unlinks.length === 1 ? asked.unlinks[0] : null))
     },
     {
       get name() {

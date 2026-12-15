@@ -14,8 +14,9 @@
  *   setMapsFolder { journalId, folderId | null }
  *   linkMap / unlinkMap { journalId, storySceneId, sceneId }
  *
- * Effect for a transition's `then`: `{ effect: "fileMaps", args: { journalId } }` (File). It works the moves out
- * again when it runs, so a second run finds the folder in Filed and does nothing.
+ * Effect for a transition's `then`: `{ effect: "fileMaps", args: { journalId, folderId } }` (File; `folderId` is
+ * the preview's). It runs once the mission is filed, works the moves out again then, and does nothing when the
+ * mission is not filed, its maps folder is no longer that one, or the folder already sits in Filed.
  *
  * Folder writes are plain document writes (a folder is not a mission record):
  *   makeMapsFolder(journalId, { name })   makes the folder (and Missions first) and runs setMapsFolder
@@ -156,9 +157,13 @@ const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
 
 /** File's folder moves (4.4), safe to run twice: shared maps to Shared maps, then the folder into Filed. */
 export const fileMaps = args => oneAtATime(() => fileMapsNow(args));
-async function fileMapsNow({ journalId }) {
-  const plan = filingMoves(mapsWorld(), journalId);
+async function fileMapsNow({ journalId, folderId = null }) {
+  const world = mapsWorld();
+  const plan = filingMoves(world, journalId);
   if (!plan.offered || !plan.ticked) return false;
+  // Only a filed mission's folder moves, and only the folder File showed when it names one.
+  const record = world.missions.find(mission => mission.id === journalId)?.record;
+  if (missionState(record) !== "filed" || (folderId && folderId !== plan.folderId)) return false;
   const rootId = await rootFolderId();
   if (plan.shared.length) {
     const sharedId = await flaggedFolderId(SHARED_MAPS_FLAG, loc`Shared maps`, rootId);
@@ -196,11 +201,14 @@ async function makeMapsFolderNow(journalId, { name } = {}) {
     folder: parent
   });
   const result = await missionOp("setMapsFolder", { journalId, folderId: folder.id, ifNone: true });
-  // Another GC may have linked a folder in the meantime: the record says whose folder won.
-  const linked = result.ok ? (missionRecordOf(game.journal?.get(journalId))?.mapsFolderId ?? null) : null;
+  // Another GC may have linked a folder in the meantime: the lead's answer says whose folder won. (A repaired
+  // operation answers without a result; the record is read then.)
+  const linked = result.ok
+    ? (result.result?.folderId ?? missionRecordOf(game.journal?.get(journalId))?.mapsFolderId ?? null)
+    : null;
   if (linked === folder.id) return folder.id;
-  // The folder is not the mission's: take it away again rather than leave an empty one behind.
-  await folder.delete?.();
+  // Ours is taken away again only when the operation failed or another folder is known to have won.
+  if (!result.ok || linked) await folder.delete?.();
   if (!result.ok && result.message) ui.notifications?.warn(result.message);
   return linked;
 }

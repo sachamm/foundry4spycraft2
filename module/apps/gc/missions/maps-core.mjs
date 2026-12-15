@@ -32,7 +32,10 @@ export const FILED_MAPS_FLAG = "filedMaps";
 /** How many badges a map shows before the rest collapse into "+N" (4.5). */
 export const BADGE_LIMIT = 2;
 
-const flagged = (world, flag) => (world.folders ?? []).find(folder => folder.flags?.[SYSTEM]?.[flag]) ?? null;
+// Two GCs can each make a flagged folder at the same moment; every client then takes the same one, by id.
+const flagged = (world, flag) =>
+  (world.folders ?? []).filter(folder => folder.flags?.[SYSTEM]?.[flag]).sort((a, b) => a.id.localeCompare(b.id))[0] ??
+  null;
 const folderOf = (world, id) => (id ? ((world.folders ?? []).find(folder => folder.id === id) ?? null) : null);
 const live = state => state !== "filed";
 const bySort = scenes =>
