@@ -33,9 +33,7 @@ const WRITERS = {
  * Files of the redesign that write directly until they move to named operations, with the issue that moves each.
  * A listed file may write any number of times, and need not exist yet (its pull request may merge after this one).
  */
-const NEW_FILES = {
-  "module/apps/gc/missions/seasons.mjs": "#477"
-};
+const NEW_FILES = {};
 /** The write path itself, the readers that define the flag, and the one-time migration that runs before both. */
 const EXEMPT = [
   "module/apps/gc/missions/migrate.mjs",
