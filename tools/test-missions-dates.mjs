@@ -268,20 +268,46 @@ test("Start row, fixed-year season played as a flashback keeps the clock", () =>
 });
 
 test("refreshForYear acts only when the year changed", t => {
-  const resets = [];
+  const calls = [];
   globalThis.game = {
     actors: [
-      { type: "agent", reset: () => resets.push("agent") },
-      { type: "npc", reset: () => resets.push("npc") }
+      {
+        type: "agent",
+        reset: () => calls.push("agent"),
+        sheet: { rendered: true, render: force => calls.push(`sheet ${force}`) }
+      },
+      {
+        type: "agent",
+        reset: () => calls.push("closed"),
+        sheet: { rendered: false, render: () => calls.push("never") }
+      },
+      { type: "npc", reset: () => calls.push("npc") }
     ]
   };
-  t.after(() => delete globalThis.game);
+  globalThis.foundry = {
+    applications: {
+      instances: new Map([
+        ["browser", { rendered: true, refreshForClock: () => calls.push("browser") }],
+        ["hidden", { rendered: false, refreshForClock: () => calls.push("never") }],
+        ["other", { rendered: true }]
+      ])
+    }
+  };
+  t.after(() => {
+    delete globalThis.game;
+    delete globalThis.foundry;
+  });
   assert.equal(refreshForYear(1962), false);
   assert.equal(refreshForYear(1962), false);
   assert.equal(refreshForYear(1968), true);
-  assert.deepEqual(resets, ["agent"]);
+  assert.deepEqual(calls, ["agent", "sheet false", "closed", "browser"]);
   assert.equal(refreshForYear(null), true);
   assert.equal(refreshForYear(null), false);
+  // A story scene id that is only a built-in property name is not a story scene.
+  assert.equal(
+    yearInForce({ mission: { state: "active", storyScenes: {} }, storySceneId: "constructor", clockYear: 1970 }),
+    1970
+  );
 });
 
 /* The Foundry layer, against a stand-in world. */

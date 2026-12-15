@@ -275,7 +275,9 @@ export function yearInForce({
   clockYear = null
 } = {}) {
   if (recordInPlay(mission)) {
-    const scene = storySceneId ? mission.storyScenes?.[storySceneId] : null;
+    const scenes = mission.storyScenes,
+      scene =
+        typeof storySceneId === "string" && scenes && Object.hasOwn(scenes, storySceneId) ? scenes[storySceneId] : null;
     const year = whole(scene?.ownYear, 1, 9999) ?? missionYear(mission, seasonById(seasons, mission.seasonId));
     if (year !== null) return year;
   }

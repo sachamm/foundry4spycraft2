@@ -109,7 +109,7 @@ export function newMissionSeasonId({ prepRecord = null, seasons = {}, campaign =
 
 /** How many missions each season has: `{ [seasonId]: count }`. */
 export function seasonMissionCounts(missions = []) {
-  const counts = {};
+  const counts = Object.create(null);
   for (const mission of missions ?? [])
     if (mission?.seasonId) counts[mission.seasonId] = (counts[mission.seasonId] ?? 0) + 1;
   return counts;
@@ -277,18 +277,31 @@ export function setSeason({ seasons = {}, campaign = {} } = {}, { id } = {}) {
 }
 
 /**
- * Put back what an Undo note kept: `{ seasonId, qualities, season? }`. The season and qualities in force return;
- * with `season` (the undo of an edit to the season in force) that season's record returns with them, so the two agree.
+ * Put back what an Undo note kept: `{ seasonId, qualities, season? }`.
+ *
+ *  - With `season` (the undo of an edit to the season in force): that season's record and the kept qualities return
+ *    together.
+ *  - Without it (the undo of a switch): the earlier season is in force again with the qualities it has now, so an
+ *    edit made to it since is not lost and the two agree.
+ *  - `seasonId` null (nothing was in force before): the kept qualities return and no season is in force.
+ *
+ * Refuses when the season has been deleted since.
  */
 export function restoreSeasonInForce(
   { seasons = {}, campaign = {} } = {},
   { seasonId = null, qualities = [], season = null } = {}
 ) {
-  const restored = { ...campaign, qualities: [...qualities] };
-  if (seasonId === null) delete restored.seasonId;
-  else restored.seasonId = seasonId;
-  if (!season || seasonId === null || !seasonById(seasons, seasonId)) return { campaign: restored };
-  return { seasons: { ...seasons, [seasonId]: snapshot(season) }, campaign: restored };
+  if (seasonId === null) {
+    const restored = { ...campaign, qualities: [...qualities] };
+    delete restored.seasonId;
+    return { campaign: restored };
+  }
+  const stored = existing(seasons, seasonId);
+  if (!season) return { campaign: inForce(campaign, normalSeason(stored), seasonId) };
+  return {
+    seasons: { ...seasons, [seasonId]: snapshot(season) },
+    campaign: { ...campaign, seasonId, qualities: [...qualities] }
+  };
 }
 
 /** The season operations by name, with the settings and documents each writes. */
