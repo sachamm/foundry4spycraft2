@@ -33,6 +33,7 @@ import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
+import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
@@ -122,6 +123,7 @@ import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
+import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -300,6 +302,7 @@ Hooks.once("init", () => {
   registerMapSettings();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
+  installMissionYear();
   installGCRelay();
   installSecretBoosts();
   installAutoClose();
@@ -448,6 +451,7 @@ Hooks.on("renderChatMessageHTML", renderCheckControls);
 // Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
 Hooks.on("renderChatMessageHTML", compactChatCard);
 Hooks.on("renderChatMessageHTML", (message, html) => renderCheckBreakdown(message, html));
+registerMissionCopyHooks();
 
 // Recompute round-based bonuses and counters when combat progresses or ends. Changes arriving together (a round
 // advance updates many combatants) are gathered into one pass; a combat change only touches that combat's agents.
