@@ -507,8 +507,13 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           // Checked before every write: a console that woke after another lead finished must not write old values.
           owned(readSetting());
           if (entry?.setting) await patchSetting(entry.setting, entry.patch, entry.remove ?? []);
-          else if (entry?.field) await world.writeField({ ...entry.field, guard: () => owned(readSetting()) });
-          else if (entry?.journal) {
+          else if (entry?.field) {
+            const wrote = await world.writeField({ ...entry.field, guard: () => owned(readSetting()) });
+            // The document is gone (a deleted agent): it cannot be written and never will be, so it is said aloud
+            // and the rest goes on, as for a journal that is gone.
+            if (wrote === null)
+              world.notify("missingDocument", { op: readSetting().pending?.op, uuid: entry.field.uuid });
+          } else if (entry?.journal) {
             // A journal deleted meanwhile cannot be written and never will be: said aloud, and the rest goes on.
             if (entry.journal.record) holders.push(entry.journal);
             if (world.journal(entry.journal.id)) await world.updateJournals([entry.journal], { guard: mine });
@@ -762,11 +767,17 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       await lockedWrite({ ...setting, record: checked({ ...setting.record, name: named }), rev: setting.rev + 1 });
       setting = readSetting();
     }
-    const renamed = world
-      .journals()
-      .filter(({ id, deleted, name, record }) => !deleted && id !== setting.missionId && name && record?.name !== name)
-      .map(({ id, name, record }) => ({ id, record: { ...record, name } }));
-    if (renamed.length) await world.updateJournals(renamed);
+    for (const { id, deleted } of world.journals()) {
+      // One journal at a time, read afresh and only while this console still leads.
+      if (!isLead()) return { ...report, status: "notLead" };
+      const journal = world.journal(id);
+      if (!journal?.name || deleted || id === setting.missionId || journal.record?.name === journal.name) continue;
+      if (dottedKeys(journal.record).length)
+        world.notify("error", {
+          error: new TypeError(`A mission record key may not contain a dot (${journal.name}). Its name is not updated.`)
+        });
+      else await world.updateJournals([{ id, record: { ...journal.record, name: journal.name } }]);
+    }
     if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorOrLater();
     report.stray = world
       .journals()

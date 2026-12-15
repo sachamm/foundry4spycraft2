@@ -1362,6 +1362,46 @@ test("a lead this console has not heard from before cannot vouch that a request 
   assert.deepEqual([unsent.status, unsent.uncertain], ["noAnswer", true]);
 });
 
+test("a remaining write to a document deleted meanwhile is passed over aloud, and the rest is done", async () => {
+  const { server, ana } = table();
+  server.gone = new Set(["Actor.rook"]);
+  server.settings.mission.pending = {
+    op: "end",
+    journalId: "cold",
+    by: "ana",
+    at: server.time,
+    step: 0,
+    then: [
+      { field: { uuid: "Actor.rook", path: "downtimeFrom", value: "day" } },
+      { setting: "campaign", patch: { ended: true } }
+    ]
+  };
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.equal(server.settings.campaign.ended, true);
+  assert.deepEqual(
+    server.notices.filter(notice => notice.kind === "missingDocument").map(notice => notice.uuid),
+    ["Actor.rook"]
+  );
+});
+
+test("the repair's name writes leave a record with a dotted key alone, and stop when the lead moves", async () => {
+  const { server, ana } = table({ users: ["ana", "ben"] });
+  const planned = (id, name, extra = {}) =>
+    server.journals.set(id, { id, name: `${name} II`, folderId: null, record: { name, state: "planned", ...extra } });
+  planned("ash", "Ash Road", { "a.b": 1 });
+  planned("brass", "Brass Key");
+  planned("zinc", "Zinc Line");
+  const write = server.write;
+  server.write = (kind, detail) => {
+    if (kind === "journals" && detail.ids[0] === "brass") server.users.get("ana").isGM = false;
+    return write(kind, detail);
+  };
+  assert.equal((await ana.ops.reconcileMissions()).status, "notLead");
+  const names = ["ash", "brass", "zinc"].map(id => server.journals.get(id).record.name);
+  assert.deepEqual(names, ["Ash Road", "Brass Key II", "Zinc Line"]);
+  assert.equal(server.journals.get("ash").record["a.b"], 1);
+});
+
 test("a remaining write to a journal deleted meanwhile is passed over aloud, and the rest is done", async () => {
   const { server, ana } = table();
   server.settings.mission.pending = {
