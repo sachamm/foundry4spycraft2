@@ -1,0 +1,702 @@
+/**
+ * The mission write path without Foundry (plan 11.2, 4.2, 4.1 "Mirror"): the operation registry, the lead GC's queue,
+ * `pending` with its lease, crash repair by rolling forward, and the mirror. `ops.mjs` binds it to the world; the
+ * Node tests bind it to a stand-in.
+ *
+ * AN OPERATION is registered once, by the workstream that owns it:
+ *
+ *   registerMissionOp("addObjective", {
+ *     writes: ["mission"],                  // documents it may write: mission | journal | sceneState | campaign | seasons
+ *     apply: (current, args) => changes,    // pure; throw a Refusal (or return { refuse: text }) to refuse
+ *     digest: (current, args) => string,    // dialog operations only: digestOf(the lines the dialog showed)
+ *     changed: (current, args) => text,     // optional: names the line that changed, for the refusal
+ *     steps: [{ id, done?, run, skip?, idempotent? }],   // transitions with more to do than `then` (Start)
+ *     adopts: true                          // Start only: may put a journal's record into the setting
+ *   });
+ *
+ * `current` is a plain snapshot the lead took just before: { journalId, inPlay, record, name, inPlayRecord,
+ * setting: { missionId, rev, pending }, sceneState, campaign, seasons, journals: [{ id, name, folderId, record }],
+ * serverTime, userId }. `record` is the target's: the setting's when `args.journalId` is absent or names the mission
+ * in play, else that journal's.
+ *
+ * `changes` (every key optional):
+ *   record     top-level patch of the target record (a key set to undefined is removed)
+ *   name       the journal's new name, also copied to record.name
+ *   journals   { [id]: { record?: patch, name?, folderId? } } for other missions (in play: routed to the setting)
+ *   sceneState, campaign, seasons   top-level patches of those settings (undefined removes a key)
+ *   pending    makes it a transition: extra keys for `pending` ({ then: [...], choices, beforePeriod, … })
+ *   mirror     "now" to mirror at once instead of 2 s later (Next story scene)
+ *   result     returned to the caller
+ *
+ * A TRANSITION writes the setting first with `pending: { op, journalId, by, at, step, then, failed }`, runs its
+ * steps, mirrors and clears `pending`. Without `steps` the one step is "do `then`". `then` is a list of writes that
+ * are absolute or converge, so doing them twice is harmless:
+ *   { setting: "sceneState", patch }                    a top-level patch of sceneState, campaign or seasons
+ *   { flag: { uuid, path, value, expect? } }            a document field; with `expect`, only while it still reads that
+ *   { effect: "name", args }                            a converging effect registered with registerMissionEffect
+ *
+ * A step is `{ id, run(state, tools), done?(state), skip?(state, tools), idempotent? }`. `done` lets a repair pass
+ * over a step whose effect is already there (a usage period that moved). `skip` sets aside the part that keeps
+ * failing (an agent whose actor cannot be written), after which the step runs again; `idempotent` marks the steps
+ * "Skip the rest" still runs. `tools`: read(), writeRecord(patch),
+ * adopt(journalId, record, pendingPatch), patchPending(patch), doThen(), mirror(), abandon(message), world.
+ * After each step the lead writes `pending.step` and renews the lease in one setting write.
+ *
+ * RESULTS are plain: { ok: true, status: "done", result, rev } or { ok: false, status, message }, where status is
+ * refused | changed (a shown line changed; `digest` holds the fresh one) | busy | moved | noAnswer | leadLeft |
+ * pending (Apply here while a transition is unfinished) | failed (a step failed twice) | off.
+ *
+ * `rev` rises with every write that changes the record; a write of `pending` alone leaves it, so a mirror made at
+ * the end of a transition is not behind the moment `pending` clears.
+ */
+import { loc } from "../../../i18n.mjs";
+
+export const OP_QUERY = "spycraft2.missionOp";
+export const OP_RESULT_QUERY = "spycraft2.missionOpResult";
+/** A lease is stale 10 s after its last renewal, or when it was written before this launch of the world. */
+export const LEASE_MS = 10000;
+export const LEASE_AHEAD_MS = 1000;
+export const ACK_TIMEOUT_MS = 5000;
+export const MIRROR_DELAY_MS = 2000;
+/** How long an operation waits for another lead's unfinished transition before it answers "busy". */
+export const PENDING_WAIT_MS = 60000;
+export const ENVELOPE_KEYS = Object.freeze(["missionId", "rev", "pending"]);
+export const OP_WRITES = Object.freeze(["mission", "journal", "sceneState", "campaign", "seasons"]);
+const PATCHED_SETTINGS = ["sceneState", "campaign", "seasons"];
+/** Keys a record may carry without anybody having prepared a mission in it. */
+const HOUSEKEEPING_KEYS = ["recordId", "version", "schema", "mirrorOf", "damaged"];
+
+const registry = new Map();
+const effectRegistry = new Map();
+
+/** Register a named operation (see the header). The name is taken once. */
+export function registerMissionOp(name, def, { into = registry } = {}) {
+  if (typeof name !== "string" || !name) throw new Error("A mission operation needs a name.");
+  if (into.has(name)) throw new Error(`Mission operation "${name}" is already registered.`);
+  if (typeof def?.apply !== "function") throw new Error(`Mission operation "${name}" needs an apply function.`);
+  const writes = def.writes ?? [];
+  if (!Array.isArray(writes) || !writes.length || writes.some(key => !OP_WRITES.includes(key)))
+    throw new Error(`Mission operation "${name}" must list what it writes: ${OP_WRITES.join(", ")}.`);
+  into.set(name, Object.freeze({ ...def, writes: Object.freeze([...writes]) }));
+  return name;
+}
+/** Register a converging effect a transition's `then` may name: `fn(args, tools)`, safe to run twice. */
+export function registerMissionEffect(name, fn, { into = effectRegistry } = {}) {
+  if (typeof name !== "string" || !name || typeof fn !== "function")
+    throw new Error("A mission effect needs a name and a function.");
+  if (into.has(name)) throw new Error(`Mission effect "${name}" is already registered.`);
+  into.set(name, fn);
+  return name;
+}
+export const missionOpNames = () => [...registry.keys()];
+
+/** Whether a lease has run out (plan 4.2): written before this launch, or not renewed for 10 s. No wall clock. */
+export function leaseStale(pending, serverTime) {
+  const at = Number(pending?.at);
+  if (!Number.isFinite(at)) return true;
+  return at > serverTime + LEASE_AHEAD_MS || serverTime - at > LEASE_MS;
+}
+
+/** The `mission` setting's value as its record and its envelope. */
+export function splitMissionSetting(stored) {
+  const { missionId = null, rev = 0, pending = null, ...record } = stored ?? {};
+  return { record, missionId: missionId ?? null, rev: Number.isSafeInteger(rev) ? rev : 0, pending: pending ?? null };
+}
+
+const stable = value => {
+  if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
+  if (value && typeof value === "object")
+    return `{${Object.keys(value)
+      .filter(key => value[key] !== undefined)
+      .sort()
+      .map(key => `${JSON.stringify(key)}:${stable(value[key])}`)
+      .join(",")}}`;
+  return JSON.stringify(value ?? null);
+};
+/** A short digest of the lines a dialog showed: the same lines give the same digest on every client. */
+export function digestOf(lines) {
+  const text = stable(lines);
+  let a = 0x811c9dc5,
+    b = 0x1000193;
+  for (let i = 0; i < text.length; i += 1) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    b = Math.imul(b + text.charCodeAt(i), 0x85ebca6b) >>> 0;
+  }
+  return `${text.length.toString(36)}-${a.toString(36)}-${b.toString(36)}`;
+}
+const same = (a, b) => stable(a) === stable(b);
+
+/**
+ * Paths of object keys that contain a dot. A document update expands such keys into nested objects, so a journal's
+ * copy would stop matching the setting's (round 17, FX17-01): the write path refuses them.
+ */
+export function dottedKeys(value, at = "") {
+  if (!value || typeof value !== "object") return [];
+  if (Array.isArray(value)) return value.flatMap((entry, index) => dottedKeys(entry, `${at}[${index}]`));
+  return Object.entries(value).flatMap(([key, entry]) => [
+    ...(key.includes(".") ? [`${at}${at ? " > " : ""}${key}`] : []),
+    ...dottedKeys(entry, `${at}${at ? " > " : ""}${key}`)
+  ]);
+}
+
+/** A top-level patch: keys replace, a key set to undefined is removed. */
+export function patched(base, patch) {
+  const next = { ...(base ?? {}) };
+  for (const [key, value] of Object.entries(patch ?? {})) {
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+  }
+  return next;
+}
+
+const refusal = (status, message, extra = {}) => ({ ok: false, status, message, ...extra });
+const messageOf = error => String(error?.message ?? error ?? "");
+const isRefusal = error => error?.name === "Refusal" || error?.refusal === true;
+
+/**
+ * The write path over one client's view of the world. `world` supplies (ops.mjs has the real one):
+ *   userId, enabled(), isGM(), leadId(), userActive(id), userIsGM(id), serverTime(), migrating()
+ *   getSetting(key), setSetting(key, value)                 plain values; "mission" includes the envelope
+ *   journal(id), journals()                                 { id, name, folderId, record } or null
+ *   updateJournals([{ id, record?, name?, folderId? }])     `record` replaces the flag whole, without a redraw
+ *   createJournal({ name, record })                         a mission journal that keeps its record; returns its id
+ *   defaultRecord(), validate(record)                       model defaults; false when the record is not valid
+ *   writeFlag({ uuid, path, value, expect })                a document field, compare-and-set when `expect` is given
+ *   query(userId, name, payload, { timeout })               User#query
+ *   setTimer(fn, ms), clearTimer(handle), sleep(ms), randomID()
+ *   notify(kind, data)                                      "failed" | "abandoned" | "appliedHere" | "reconciled"
+ */
+export function createMissionOps(world, { ops = registry, effects = effectRegistry } = {}) {
+  let tail = Promise.resolve();
+  let running = null;
+  let leaseTimer = null;
+  let mirrorTimer = null;
+  let ownRepairQueued = false;
+  const waiting = new Map();
+  const reconcileListeners = new Set();
+
+  const enqueue = work => {
+    const done = tail.then(work);
+    tail = done.catch(() => {});
+    return done;
+  };
+  const isLead = () => world.isGM() && world.leadId() === world.userId;
+  const readSetting = () => splitMissionSetting(world.getSetting("mission"));
+  const writeSetting = ({ record, missionId, rev, pending }) =>
+    world.setSetting("mission", { ...record, missionId, rev, pending });
+
+  /** A record about to be written: no dotted keys, and marked damaged when the model refuses it. */
+  function checked(record) {
+    const dotted = dottedKeys(record);
+    if (dotted.length) throw new Error(`A mission record key may not contain a dot: ${dotted[0]}.`);
+    return world.validate(record) === false ? { ...record, damaged: true } : record;
+  }
+
+  function snapshot(args = {}) {
+    const setting = readSetting();
+    const journalId = args?.journalId ?? setting.missionId ?? null;
+    const inPlay = journalId === setting.missionId;
+    const journal = journalId ? world.journal(journalId) : null;
+    const record = inPlay ? setting.record : (journal?.record ?? null);
+    return {
+      journalId,
+      inPlay,
+      record,
+      name: journal?.name ?? record?.name ?? "",
+      inPlayRecord: setting.record,
+      setting: { missionId: setting.missionId, rev: setting.rev, pending: setting.pending },
+      sceneState: world.getSetting("sceneState") ?? {},
+      campaign: world.getSetting("campaign") ?? {},
+      seasons: world.getSetting("seasons") ?? {},
+      journals: world.journals(),
+      serverTime: world.serverTime(),
+      userId: world.userId
+    };
+  }
+
+  // ---------------------------------------------------------------------------------------------------- mirror
+
+  function cancelMirror() {
+    if (mirrorTimer !== null) world.clearTimer(mirrorTimer);
+    mirrorTimer = null;
+  }
+  /** Copy the setting's record to its journal with `mirrorOf: rev`; never the name. False when there is nothing to do. */
+  async function mirrorNow() {
+    cancelMirror();
+    const setting = readSetting();
+    if (!setting.missionId) return false;
+    const journal = world.journal(setting.missionId);
+    if (!journal) return false;
+    const record = { ...setting.record, mirrorOf: setting.rev };
+    if (same(journal.record, record)) return false;
+    await world.updateJournals([{ id: journal.id, record }]);
+    return true;
+  }
+  /** Mirror 2 s from now (the lead only); writes in between share the one mirror. */
+  function mirrorSoon() {
+    if (mirrorTimer !== null || !isLead()) return;
+    mirrorTimer = world.setTimer(() => {
+      mirrorTimer = null;
+      enqueue(async () => {
+        if (isLead() && !readSetting().pending) await mirrorNow();
+      }).catch(error => world.notify("error", { error }));
+    }, MIRROR_DELAY_MS);
+  }
+
+  // ------------------------------------------------------------------------------------------- pending and steps
+
+  function clearLeaseTimer() {
+    if (leaseTimer !== null) world.clearTimer(leaseTimer);
+    leaseTimer = null;
+  }
+  async function patchPending(patch) {
+    const setting = readSetting();
+    if (!setting.pending) throw new Error("No mission operation is pending.");
+    await writeSetting({ ...setting, pending: { ...setting.pending, ...patch, at: world.serverTime() } });
+  }
+  async function clearPending() {
+    clearLeaseTimer();
+    const setting = readSetting();
+    if (setting.pending) await writeSetting({ ...setting, pending: null });
+  }
+  async function writeInPlayRecord(patch) {
+    const setting = readSetting();
+    const record = checked(patched(setting.record, patch));
+    if (same(record, setting.record)) return setting.rev;
+    const pending = setting.pending ? { ...setting.pending, at: world.serverTime() } : null;
+    await writeSetting({ ...setting, record, rev: setting.rev + 1, pending });
+    return setting.rev + 1;
+  }
+  async function patchSetting(key, patch) {
+    if (!PATCHED_SETTINGS.includes(key)) throw new Error(`A mission operation may not write the "${key}" setting.`);
+    const before = world.getSetting(key) ?? {};
+    const next = patched(before, patch);
+    if (!same(before, next)) await world.setSetting(key, next);
+  }
+
+  function toolsFor(def) {
+    const tools = {
+      world,
+      read: () => snapshot({ journalId: readSetting().pending?.journalId }),
+      writeRecord: writeInPlayRecord,
+      patchPending,
+      mirror: mirrorNow,
+      /** Start only: the journal's record becomes the setting's, in the write that also sets `pending.then`. */
+      async adopt(journalId, record, pendingPatch = {}) {
+        if (!def?.adopts) throw new Error("Only Start writes a journal's record into the setting.");
+        const setting = readSetting();
+        if (!setting.pending) throw new Error("No mission operation is pending.");
+        const { mirrorOf: _mirrorOf, ...own } = record ?? {};
+        await writeSetting({
+          record: checked(own),
+          missionId: journalId,
+          rev: setting.rev + 1,
+          pending: { ...setting.pending, ...pendingPatch, at: world.serverTime() }
+        });
+      },
+      async doThen() {
+        for (const entry of readSetting().pending?.then ?? []) {
+          if (entry?.setting) await patchSetting(entry.setting, entry.patch);
+          else if (entry?.flag) await world.writeFlag(entry.flag);
+          else if (entry?.effect) {
+            const effect = effects.get(entry.effect);
+            if (!effect) throw new Error(`Mission effect "${entry.effect}" is not registered.`);
+            await effect(entry.args ?? {}, tools);
+          } else throw new Error("Unknown entry in a mission operation's remaining writes.");
+        }
+      },
+      /** Give the transition up before it changed anything that needs finishing: clears `pending` and says why. */
+      async abandon(message) {
+        const pending = readSetting().pending;
+        await clearPending();
+        world.notify("abandoned", { op: pending?.op, journalId: pending?.journalId, message });
+        throw Object.assign(new Error(message), { abandoned: true });
+      }
+    };
+    return tools;
+  }
+  const DEFAULT_STEPS = Object.freeze([{ id: "then", idempotent: true, run: (state, tools) => tools.doThen() }]);
+  const stepsOf = def => (def?.steps?.length ? def.steps : DEFAULT_STEPS);
+
+  /**
+   * Run the pending operation's steps from `pending.step`, then mirror and clear `pending`. `skip`: "step" sets the
+   * failed part aside (the step's own `skip`, then the step again; a step without one is passed over); "rest" runs
+   * only the idempotent steps left.
+   */
+  async function finishPending({ skip = null } = {}) {
+    const first = readSetting().pending;
+    if (!first) return { ok: true, status: "done" };
+    const def = ops.get(first.op);
+    const steps = stepsOf(def);
+    const tools = toolsFor(def);
+    if (running) running.journalId = first.journalId;
+    let skipFailed = skip === "step" && first.failed ? first.failed.step : null;
+    for (let index = Math.max(0, Number(first.step) || 0); index < steps.length; index += 1) {
+      const step = steps[index];
+      if (running) running.step = step.id;
+      const failedBefore = readSetting().pending?.failed;
+      try {
+        if (skip === "rest" && !step.idempotent) {
+          // Left undone by the GC's choice.
+        } else {
+          // A step with its own `skip` sets the failing part aside and runs again; one without is passed over.
+          const passOver = skipFailed === step.id && !step.skip;
+          if (skipFailed === step.id) {
+            skipFailed = null;
+            await step.skip?.(tools.read(), tools);
+          }
+          if (!passOver && !(await step.done?.(tools.read()))) await step.run(tools.read(), tools);
+        }
+      } catch (error) {
+        if (error?.abandoned) return refusal("refused", messageOf(error));
+        if (skip === "rest") continue;
+        const tries = (failedBefore?.step === step.id ? failedBefore.tries : 0) + 1;
+        await patchPending({ failed: { step: step.id, message: messageOf(error), tries } });
+        if (tries < 2) {
+          index -= 1;
+          continue;
+        }
+        world.notify("failed", { op: first.op, journalId: first.journalId, step: step.id, message: messageOf(error) });
+        return refusal("failed", messageOf(error), { step: step.id });
+      }
+      await patchPending({ step: index + 1, failed: null });
+    }
+    await mirrorNow();
+    await clearPending();
+    return { ok: true, status: "done" };
+  }
+
+  // ---------------------------------------------------------------------------------------------- reconciliation
+
+  /** With `pending` set: finish it, or say who still holds it. Runs inside the queue. */
+  async function settlePending({ skip = null, wait = false } = {}) {
+    const started = world.serverTime();
+    for (;;) {
+      const pending = readSetting().pending;
+      if (!pending) return { ok: true, status: "done" };
+      const mine = pending.by === world.userId;
+      const held = !mine && world.userActive(pending.by) && !leaseStale(pending, world.serverTime());
+      if (!held) {
+        clearLeaseTimer();
+        // Take the lease before the first repair write, so a second lead waking at the same moment waits.
+        const failed = skip || !pending.failed ? pending.failed : { ...pending.failed, tries: 0 };
+        await patchPending({ by: world.userId, failed: failed ?? null });
+        return finishPending({ skip });
+      }
+      const left = Math.max(0, pending.at + LEASE_MS + 100 - world.serverTime());
+      if (!wait) {
+        clearLeaseTimer();
+        leaseTimer = world.setTimer(() => {
+          leaseTimer = null;
+          reconcileMissions().catch(error => world.notify("error", { error }));
+        }, left);
+        return refusal("busy", "", { op: pending.op, step: pending.step, by: pending.by });
+      }
+      if (world.serverTime() - started > PENDING_WAIT_MS)
+        return refusal("busy", loc`Another GC's console is still finishing a mission step. Try again in a moment.`, {
+          op: pending.op,
+          by: pending.by
+        });
+      await world.sleep(Math.min(left || 100, 500));
+    }
+  }
+
+  /** A record that holds more than the model's defaults (a mission somebody prepared or is playing). */
+  const hasContent = record => {
+    const defaults = world.defaultRecord() ?? {};
+    return Object.entries(record ?? {}).some(
+      ([key, value]) => !HOUSEKEEPING_KEYS.includes(key) && !same(value, defaults[key])
+    );
+  };
+  const stateOf = record =>
+    record?.state ??
+    (record?.active ? "active" : record?.ended ? "ended" : record?.threatLevel != null ? "ended" : "planned");
+
+  async function reconcileBody(options = {}) {
+    const report = { status: "done", repaired: null, mirrored: false, missingJournal: null, adopted: null, stray: [] };
+    const before = readSetting().pending;
+    if (before) {
+      const settled = await settlePending(options);
+      if (!settled.ok) return { ...report, ...settled };
+      report.repaired = before.op;
+    }
+    let setting = readSetting();
+    if (setting.missionId && !world.journal(setting.missionId)) report.missingJournal = setting.missionId;
+    else if (!setting.missionId && hasContent(setting.record)) {
+      // An older build or a macro wrote the setting: give it a journal (plan 4.2).
+      const state = stateOf(setting.record);
+      const inPlay = state === "active" || state === "ended";
+      const record = checked(inPlay ? setting.record : { ...setting.record, state: "planned" });
+      const id = await world.createJournal({
+        name: record.name || loc`Mission`,
+        record: { ...record, mirrorOf: setting.rev }
+      });
+      if (inPlay) await writeSetting({ ...setting, missionId: id });
+      else
+        await writeSetting({
+          record: world.defaultRecord() ?? {},
+          missionId: null,
+          rev: setting.rev + 1,
+          pending: null
+        });
+      report.adopted = id;
+      setting = readSetting();
+    }
+    if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorNow();
+    report.stray = world
+      .journals()
+      .filter(journal => journal.id !== setting.missionId && ["active", "ended"].includes(stateOf(journal.record)))
+      .map(journal => journal.id);
+    for (const listener of reconcileListeners) await listener(report);
+    world.notify("reconciled", report);
+    return report;
+  }
+
+  /**
+   * Put the world right after a crash or a change of lead (plan 4.2). Only the lead GC acts. `skip` answers a step
+   * that keeps failing: "step" or "rest".
+   */
+  function reconcileMissions(options = {}) {
+    if (!world.enabled()) return Promise.resolve({ status: "off" });
+    if (!isLead() || world.migrating()) return Promise.resolve({ status: "notLead" });
+    return enqueue(async () => {
+      if (!isLead()) return { status: "notLead" };
+      running = { name: "reconcile", step: null, journalId: null };
+      try {
+        return await reconcileBody(options);
+      } finally {
+        running = null;
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------------------------------- operations
+
+  async function commit(def, name, current, changes) {
+    const setting = readSetting();
+    const transition = Boolean(changes.pending || def.steps?.length);
+    let inPlay = null;
+    const updates = new Map();
+    const touch = (id, change) => {
+      if (!change) return;
+      const toSetting = id === setting.missionId;
+      if (change.record || change.name !== undefined) {
+        const patch = { ...(change.record ?? {}), ...(change.name !== undefined ? { name: change.name } : {}) };
+        if (toSetting) inPlay = patched(inPlay ?? setting.record, patch);
+        else {
+          const base = updates.get(id)?.record ?? world.journal(id)?.record;
+          if (!base) throw new Error(loc`That mission's journal is gone.`);
+          const { mirrorOf: _mirrorOf, ...own } = patched(base, patch);
+          updates.set(id, { ...updates.get(id), id, record: checked(own) });
+        }
+      }
+      if (change.name !== undefined) updates.set(id, { ...updates.get(id), id, name: change.name });
+      if (change.folderId !== undefined) updates.set(id, { ...updates.get(id), id, folderId: change.folderId });
+    };
+    touch(current.journalId, { record: changes.record, name: changes.name });
+    for (const [id, change] of Object.entries(changes.journals ?? {})) touch(id, change);
+
+    let rev = setting.rev;
+    if (inPlay || transition) {
+      const record = inPlay ? checked(inPlay) : setting.record;
+      if (!same(record, setting.record)) rev += 1;
+      const pending = transition
+        ? {
+            op: name,
+            journalId: current.journalId,
+            by: world.userId,
+            at: world.serverTime(),
+            step: 0,
+            then: [],
+            failed: null,
+            ...changes.pending
+          }
+        : null;
+      if (rev !== setting.rev || transition) await writeSetting({ ...setting, record, rev, pending });
+    }
+    if (updates.size) await world.updateJournals([...updates.values()]);
+    for (const key of PATCHED_SETTINGS) if (changes[key]) await patchSetting(key, changes[key]);
+
+    if (transition) {
+      const finished = await finishPending();
+      if (!finished.ok) return finished;
+    } else if (changes.mirror === "now") await mirrorNow();
+    else if (rev !== setting.rev) mirrorSoon();
+    return { ok: true, status: "done", result: changes.result ?? null, rev: readSetting().rev };
+  }
+
+  async function run(name, args, opts) {
+    const def = ops.get(name);
+    if (!isLead() && !opts.applyHere) return refusal("moved", "", { leadId: world.leadId() });
+    if (readSetting().pending) {
+      if (opts.applyHere && !isLead()) {
+        if (def.writes.includes("mission"))
+          return refusal("pending", loc`A mission step is still being finished. Repair it first.`);
+      } else {
+        const settled = await settlePending({ wait: true });
+        if (!settled.ok) return settled;
+      }
+    }
+    const current = snapshot(args);
+    if (def.digest) {
+      if (opts.digest === undefined) throw new Error(`Mission operation "${name}" needs the digest its dialog showed.`);
+      const fresh = def.digest(current, args);
+      if (fresh !== opts.digest)
+        return refusal(
+          "changed",
+          def.changed?.(current, args) ??
+            loc`Something this dialog shows changed while it was open. Look again, then confirm.`,
+          { digest: fresh }
+        );
+    }
+    let changes;
+    try {
+      changes = def.apply(current, args) ?? {};
+    } catch (error) {
+      if (isRefusal(error)) return refusal("refused", messageOf(error));
+      throw error;
+    }
+    if (changes.refuse) return refusal("refused", String(changes.refuse));
+    const result = await commit(def, name, current, changes);
+    if (opts.applyHere && !isLead())
+      world.notify("appliedHere", { name, journalId: current.journalId, leadId: world.leadId() });
+    return result;
+  }
+
+  function runQueued(name, args, opts) {
+    return enqueue(async () => {
+      running = { name, step: null, journalId: args?.journalId ?? null };
+      try {
+        return await run(name, args, opts);
+      } catch (error) {
+        // A write that threw mid-transition leaves `pending` with this client's name on it: repair it at once, once.
+        if (readSetting().pending?.by === world.userId && !ownRepairQueued) {
+          ownRepairQueued = true;
+          enqueue(() => settlePending()).then(
+            () => (ownRepairQueued = false),
+            () => (ownRepairQueued = false)
+          );
+        }
+        throw error;
+      } finally {
+        running = null;
+      }
+    });
+  }
+
+  async function send(leadId, name, args, opts, resent = false) {
+    const id = world.randomID();
+    const result = new Promise(resolve => waiting.set(id, { resolve, leadId }));
+    let ack = null;
+    try {
+      ack = await world.query(leadId, OP_QUERY, { id, name, args, digest: opts.digest }, { timeout: ACK_TIMEOUT_MS });
+    } catch {}
+    const settleLocal = value => {
+      waiting.delete(id);
+      return value;
+    };
+    if (!ack?.status) return settleLocal(refusal("noAnswer", loc`The lead GC did not answer.`, { leadId }));
+    if (ack.status === "moved") {
+      waiting.delete(id);
+      const lead = world.leadId();
+      if (resent || !lead) return refusal("moved", loc`The lead GC changed. Try again.`, { leadId: lead });
+      return lead === world.userId ? runQueued(name, args, opts) : send(lead, name, args, opts, true);
+    }
+    if (ack.status !== "queued" && ack.status !== "busy")
+      return settleLocal(refusal(ack.status, ack.message ?? "", { leadId }));
+    opts.onStatus?.(ack);
+    const answer = await result;
+    if (answer?.status === "moved" && !resent) {
+      const lead = world.leadId();
+      if (lead === world.userId) return runQueued(name, args, opts);
+      if (lead) return send(lead, name, args, opts, true);
+    }
+    return answer;
+  }
+
+  /**
+   * Run a named operation on the lead GC and return its result. `opts.digest`: required by dialog operations.
+   * `opts.applyHere`: run on this client although it is not the lead (after "noAnswer"). `opts.onStatus(ack)`:
+   * called when the lead queued the operation ({ status: "queued" } or { status: "busy", op, step }).
+   */
+  async function missionOp(name, args = {}, opts = {}) {
+    if (!world.enabled()) return refusal("off", "");
+    if (!ops.has(name)) throw new Error(`Unknown mission operation "${name}".`);
+    if (!world.isGM()) return refusal("refused", loc`Only the GC can do this.`);
+    const lead = world.leadId();
+    if (lead === world.userId || opts.applyHere) return runQueued(name, args, opts);
+    if (!lead) return refusal("noAnswer", loc`No lead GC is connected.`, { leadId: null });
+    return send(lead, name, args, opts);
+  }
+
+  /** CONFIG.queries["spycraft2.missionOp"] on every GC client: acknowledge at once, send the result later. */
+  function handleQuery(request = {}, { user } = {}) {
+    if (!world.enabled()) return { status: "off" };
+    if (!world.isGM() || !user?.id || !world.userIsGM(user.id))
+      return { status: "refused", message: loc`Only the GC can do this.` };
+    if (!isLead()) return { status: "moved", leadId: world.leadId() };
+    const { id, name, args, digest } = request;
+    if (typeof id !== "string" || !ops.has(name))
+      return { status: "refused", message: loc`Unknown mission operation.` };
+    const pending = readSetting().pending;
+    const ack = running
+      ? {
+          status: "busy",
+          op: pending?.op ?? running.name,
+          step: running.step,
+          journalId: pending?.journalId ?? running.journalId
+        }
+      : { status: "queued" };
+    runQueued(name, args ?? {}, digest === undefined ? {} : { digest })
+      .catch(error => refusal("failed", messageOf(error)))
+      .then(result => world.query(user.id, OP_RESULT_QUERY, { id, result }, { timeout: ACK_TIMEOUT_MS }))
+      .catch(() => {});
+    return ack;
+  }
+  /** CONFIG.queries["spycraft2.missionOpResult"]: the lead's answer to an operation this client sent. */
+  function handleResult({ id, result } = {}, { user } = {}) {
+    const entry = waiting.get(id);
+    if (!entry || !user?.id || !world.userIsGM(user.id)) return false;
+    waiting.delete(id);
+    entry.resolve(result ?? refusal("failed", ""));
+    return true;
+  }
+  /** A user connected or left: operations sent to a lead who is gone get "leadLeft"; a new lead reconciles. */
+  function usersChanged() {
+    for (const [id, entry] of waiting) {
+      if (world.userActive(entry.leadId)) continue;
+      waiting.delete(id);
+      entry.resolve(
+        refusal("leadLeft", loc`The lead GC left before answering. Try again.`, { leadId: world.leadId() })
+      );
+    }
+    return reconcileMissions();
+  }
+  /** The `mission` setting changed on this client: the lead keeps the journal at most 2 s behind. */
+  function settingChanged() {
+    if (!world.enabled() || !isLead()) return;
+    const setting = readSetting();
+    if (setting.pending || !setting.missionId) return;
+    if (world.journal(setting.missionId)?.record?.mirrorOf !== setting.rev) mirrorSoon();
+  }
+
+  return {
+    missionOp,
+    reconcileMissions,
+    handleQuery,
+    handleResult,
+    usersChanged,
+    settingChanged,
+    /** Mirror now, on the lead (the `mirror` operation and tests). */
+    mirror: () => enqueue(() => (isLead() ? mirrorNow() : false)),
+    /** What this client's queue is doing: { name, step, journalId } or null. */
+    status: () => (running ? { ...running } : null),
+    /** `fn(report)` runs on the lead at the end of every reconciliation (the summary page's repairs hang here). */
+    onReconcile(fn) {
+      reconcileListeners.add(fn);
+      return () => reconcileListeners.delete(fn);
+    },
+    /** Wait until everything queued so far has run (tests). */
+    idle: () => tail
+  };
+}
