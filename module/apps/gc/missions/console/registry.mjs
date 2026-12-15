@@ -21,6 +21,9 @@
  * `registerConsolePanel(id, definition)`: a block the shell draws above the view in every view while `when(shell)`
  * holds (the fight's turn bar and acting block). Same `template`, `prepare`, `actions` and `onRender`.
  *
+ * `registerConsoleActions(owner, { name: handler })`: actions that belong to no view or panel (dialogs opened from
+ * buttons in other views' templates).
+ *
  * `registerConsoleFact(name, read)`: a fact the one filled button depends on that another workstream owns. Names
  * read by the shell: `guide` (`{ shown, nextStep }`), `anyStarted`, `standingUnpaid`, `missions`
  * (`[{ id, name, state, order }]`).
@@ -66,6 +69,14 @@ export function registerConsolePanel(id, definition) {
   claimActions(`panel:${id}`, panel);
   panels.set(id, { when: () => true, ...panel });
   return panel;
+}
+
+/**
+ * Actions with no view or panel of their own (Start mission and Begin session open dialogs): the buttons that
+ * carry these names sit in other views' templates. `owner` names the registering workstream's folder.
+ */
+export function registerConsoleActions(owner, handlers) {
+  claimActions(`actions:${owner}`, { actions: { ...handlers } });
 }
 
 export function registerConsoleFact(name, read) {

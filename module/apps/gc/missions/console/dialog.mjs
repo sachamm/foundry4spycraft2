@@ -1,0 +1,125 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The one rule for the new console's dialogs (plan v17, 5.1 and 9): 560px wide, at most the viewport less 16px
+ * tall, the body scrolls and the button row stays at the foot. Focus starts on `[data-sc2-first]`, else the first
+ * field, else the filled button (the house helper `focusWithinDialog` does this for every system dialog).
+ *
+ *   consoleDialog("input" | "confirm" | "prompt" | "wait", options)   // options as `systemDialog` takes them
+ *
+ * **A step that is not undone** (Start) passes `deliberate: { hint, confirm? }` (`confirm`: a selector for the
+ * confirm button when it is not `data-action="ok"`): a plain Enter never confirms. Ctrl+Enter
+ * (⌘+Enter on macOS), a click on the confirm button, or Enter or Space on that button once focused, do; a plain
+ * Enter anywhere else writes `hint` to the footer's status line. Put `data-sc2-first` on what should take the
+ * focus first (never the confirm button), and name the keys with `confirmKeyLabel()`.
+ *
+ * After a redraw of a dialog's content, `refocusConsoleDialog(element, { step, action })` puts the focus back: the
+ * same `data-step`, else the filled button, else the same action, else the dialog's heading.
+ */
+import { systemDialog } from "../../../dialog-theme.mjs";
+
+/** The confirm button, unless `deliberate.confirm` names another (`button[data-action="start"]`). */
+const CONFIRM = '.form-footer button[data-action="ok"]';
+
+/** "Ctrl+Enter", or "⌘+Enter" on macOS: one string for the footer and the status line. */
+export function confirmKeyLabel(
+  platform = globalThis.navigator?.userAgentData?.platform ?? globalThis.navigator?.platform ?? ""
+) {
+  return /mac|iphone|ipad/i.test(platform) ? "⌘+Enter" : "Ctrl+Enter";
+}
+
+/**
+ * Wire one console dialog's element. Safe to call again after a redraw.
+ * @param {HTMLElement} element  the dialog's root
+ * @param {{hint: string, confirm?: string}|null} deliberate
+ */
+export function wireConsoleDialog(element, deliberate = null) {
+  if (!element?.addEventListener) return;
+  element.classList.add("gc-console-dialog");
+  if (!deliberate || element.dataset.sc2Deliberate) return;
+  element.dataset.sc2Deliberate = "true";
+  // The house helper's "Enter on a select submits" is not wired on a deliberate dialog.
+  element.dataset.sc2EnterSelect = "true";
+  const confirm = () => element.querySelector(deliberate.confirm ?? CONFIRM);
+  const say = text => {
+    let line = element.querySelector(".gc-dialog-status");
+    if (!line) {
+      line = element.ownerDocument.createElement("p");
+      line.className = "gc-dialog-status gc-note";
+      line.setAttribute("role", "status");
+      (element.querySelector(".form-footer") ?? element).prepend(line);
+    }
+    line.textContent = "";
+    line.textContent = text;
+  };
+  let confirmed = false;
+  element.addEventListener(
+    "keydown",
+    event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      // An Enter held since before the dialog opened only repeats: it is not this dialog's press.
+      if (event.repeat) return event.preventDefault();
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        confirmed = true;
+        confirm()?.click();
+        confirmed = false;
+        return;
+      }
+      // A button activates itself; a textarea takes its new line.
+      if (event.target?.closest?.("button") || event.target?.tagName === "TEXTAREA") return;
+      event.preventDefault();
+      event.stopPropagation();
+      say(deliberate.hint);
+    },
+    true
+  );
+  element.addEventListener(
+    "submit",
+    event => {
+      // A press of any footer button (Cancel included) names its button; only a submit with none is held back.
+      if (confirmed || event.submitter) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      say(deliberate.hint);
+    },
+    true
+  );
+}
+
+/** After a dialog's content is drawn again: the same step, else the filled button, else the same action, else the heading. */
+export function refocusConsoleDialog(element, { step = null, action = null } = {}) {
+  const find = selector => {
+    try {
+      return selector ? element.querySelector(selector) : null;
+    } catch {
+      return null;
+    }
+  };
+  const target =
+    find(step && `[data-step="${CSS.escape(step)}"]`) ??
+    find(".gc-primary:not([disabled]), .form-footer button.default:not([disabled])") ??
+    find(action && `[data-action="${CSS.escape(action)}"]`) ??
+    find("h1, h2, h3, .window-title");
+  if (target && target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+  target?.focus?.({ preventScroll: false });
+  return target ?? null;
+}
+
+/** A system dialog under the console's rule. `deliberate` is taken out before Foundry sees the options. */
+export function consoleDialog(kind, { deliberate = null, ...options } = {}) {
+  const open = systemDialog[kind];
+  if (typeof open !== "function") throw new RangeError(`Unknown dialog kind: ${kind}`);
+  return open({
+    ...options,
+    classes: [...new Set([...(options.classes ?? []), "gc-console-dialog"])],
+    render: (event, dialog) => {
+      // Before the theme's own render hook, so a deliberate dialog is marked before Enter-on-select is wired.
+      wireConsoleDialog(dialog?.element ?? event?.target, deliberate);
+      options.render?.(event, dialog);
+    }
+  });
+}
