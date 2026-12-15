@@ -1,0 +1,37 @@
+<section class="spycraft2 gc-console-body gc-shell{{#if narrow}} gc-narrow{{/if}}" data-view="{{view}}">
+  {{!-- The console's own heading, for screen readers: the views' h3 headings sit under it. --}}
+  <h2 class="sc2-visually-hidden">{{t.heading}}</h2>
+  {{!-- Status strip (plan 5.2): the mission in play and its story scene, then the GC's dice, the round and requests. --}}
+  <div class="gc-strip">
+    <p class="gc-strip-line gc-strip-now" data-tooltip="{{strip.tooltip}}">{{#if strip.inPlay}}<button type="button" class="gc-strip-link gc-strip-mission"
+      data-action="shellView" data-view="prep" data-mission-id="{{strip.missionId}}" aria-label="{{strip.missionLabel}}">{{strip.mission}}</button><span
+      class="sc2-chip gc-state-chip" data-state="{{strip.state}}">{{strip.chip}}</span>{{#if strip.storyScene}}<button type="button" class="gc-strip-link gc-strip-scene"
+      data-action="shellView" data-view="play" aria-label="{{strip.storySceneLabel}}"><span class="gc-strip-title">{{strip.storyScene.title}}</span><span
+      class="gc-strip-number">{{strip.storyScene.suffix}}</span></button>{{/if}}{{#if strip.dramatic}}<span class="sc2-chip gc-state-chip"
+      data-state="dramatic">{{t.dramatic}}</span>{{/if}}{{#if strip.played}}<span class="gc-strip-played">· {{strip.played}}</span>{{/if}}{{else}}<span
+      class="gc-strip-empty">{{strip.empty}}</span>{{/if}}</p>
+    <p class="gc-strip-line gc-strip-facts">{{#each strip.facts}}<span class="gc-strip-fact" data-fact="{{id}}"><span class="sc2-caption">{{label}}</span> <b
+      class="sc2-value{{#if warn}} gc-tag-warn{{/if}}">{{value}}</b></span>{{/each}}{{#if narrow}}<span class="gc-strip-tools"><button type="button" class="gc-find-toggle"
+      data-action="shellFind" aria-expanded="{{search.open}}" aria-controls="{{uid}}-find" aria-keyshortcuts="Control+F"
+      data-tooltip="{{t.findHint}}">{{t.findButton}}</button><button type="button" class="gc-window-link" data-action="consoleWindow" data-tooltip="{{t.windowHint}}"
+      aria-label="{{t.window}}"><i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i></button></span>{{/if}}</p>
+  </div>
+  <div class="gc-tabs-row">
+    <div class="gc-tabs" role="tablist" aria-label="{{t.views}}">{{#each tabs}}<button type="button" role="tab" id="{{@root.uid}}-tab-{{id}}" data-action="shellView"
+      data-view="{{id}}" aria-selected="{{selected}}" aria-controls="{{@root.uid}}-panel" tabindex="{{#if selected}}0{{else}}-1{{/if}}">{{label}}</button>{{/each}}</div>{{#unless narrow}}
+    <button type="button" class="gc-find-toggle" data-action="shellFind" aria-expanded="{{search.open}}" aria-controls="{{uid}}-find" aria-keyshortcuts="Control+F"
+      data-tooltip="{{t.findHint}}">{{t.findButton}}</button>{{/unless}}
+  </div>
+  <div class="gc-find" id="{{uid}}-find"{{#unless search.open}} hidden{{/unless}}>
+    <label class="gc-find-field"><span class="sc2-visually-hidden">{{t.findLabel}}</span><input type="search" id="{{uid}}-find-input" value="{{search.query}}"
+      placeholder="{{t.findLabel}}" autocomplete="off"></label>
+    <button type="button" class="gc-find-close" data-action="shellFind" data-tooltip="{{t.findCloseHint}}">{{t.findClose}}</button>
+    <p class="gc-note gc-find-status" role="status"></p>
+    <ul class="gc-find-results" aria-label="{{t.findResults}}"></ul>
+  </div>
+  {{#if panelsHtml}}<div class="gc-panels">{{{panelsHtml}}}</div>{{/if}}
+  <div class="gc-view" id="{{uid}}-panel" role="tabpanel" aria-labelledby="{{uid}}-tab-{{view}}" tabindex="-1" data-view="{{view}}">
+    <h3 class="sc2-visually-hidden">{{viewTitle}}</h3>
+    {{#if viewHtml}}{{{viewHtml}}}{{else}}<p class="gc-note gc-view-empty">{{viewEmpty}}</p>{{/if}}
+  </div>
+</section>

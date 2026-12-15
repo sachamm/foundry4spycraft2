@@ -38,6 +38,8 @@ import * as organizations from "./organizations.mjs";
 import * as tables from "./tables.mjs";
 import { addNpcToScene } from "./add-npc.mjs";
 import * as turn from "./console-turn.mjs";
+import { missionsNextEnabled } from "./missions/gate.mjs";
+import { MissionsConsole } from "./missions/console/shell.mjs";
 import {
   VIEWS,
   VIEW_SECTIONS,
@@ -1462,7 +1464,8 @@ export function registerGCConsoleTab() {
     clearTimeout(app._positionTimer);
     rememberPlacement(app);
   });
-  CONFIG.ui.gc = GCConsole;
+  // The redesigned console takes the tab and the Alt+G window only while the hidden missionsNext switch is on.
+  CONFIG.ui.gc = missionsNextEnabled() ? MissionsConsole : GCConsole;
   const Sidebar = CONFIG.ui.sidebar;
   const tabs = Object.entries(Sidebar.TABS).filter(([name]) => name !== "gc");
   // Beside the tracker it works with, so Chat keeps its usual place at the front.
