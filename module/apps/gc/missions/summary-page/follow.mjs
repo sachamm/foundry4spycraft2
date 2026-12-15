@@ -5,19 +5,38 @@
 import { isWorldMissionJournal, missionRecordOf } from "../access.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { embedContext } from "./embed.mjs";
-import { createRedrawRegistry, redrawHooks, selectionInside, showsSummary, writeSummary } from "./redraw.mjs";
+import { MISSION_PAGE_TYPE } from "./constants.mjs";
+import {
+  createRedrawRegistry,
+  currentPage,
+  redrawHooks,
+  selectionInside,
+  showsSummary,
+  writeSummary
+} from "./redraw.mjs";
 import { summaryContext, SUMMARY_TEMPLATES } from "./sheet.mjs";
 
 const renderTemplate = (path, context) => globalThis.foundry.applications.handlebars.renderTemplate(path, context);
+
+/** The page a view draws from now: looked up again for a world journal, `null` once that journal or page is gone. */
+const pageOf = view => currentPage(view, globalThis.game?.journal, MISSION_PAGE_TYPE);
+/** What every view notes of its source when it is first followed. */
+const sourceOf = page => ({
+  page,
+  journalId: page.parent?.id ?? null,
+  pageId: page.id ?? null,
+  world: !page.pack && !page.parent?.pack && page.parent?.inCompendium !== true
+});
 
 let registry = null;
 /** The one list of open views, made on first use. */
 export function summaryRedraws() {
   registry ??= createRedrawRegistry({
+    // A source that is gone draws as the one line for a page with no mission.
     render: view =>
       view.kind === "embed"
-        ? renderTemplate(SUMMARY_TEMPLATES.embed, embedContext(view.page))
-        : renderTemplate(SUMMARY_TEMPLATES.body, summaryContext(view.page)),
+        ? renderTemplate(SUMMARY_TEMPLATES.embed, embedContext(pageOf(view)))
+        : renderTemplate(SUMMARY_TEMPLATES.body, summaryContext(pageOf(view))),
     apply: (view, html) => writeSummary(view.element, html, { unwrap: view.kind === "embed" }),
     connected: view => view.element?.isConnected === true,
     selecting: view => selectionInside(view.element),
@@ -69,12 +88,11 @@ export function followView(sheet) {
   const page = sheet.document,
     view = {
       kind: "view",
-      page,
+      ...sourceOf(page),
       element,
-      journalId: page.parent?.id ?? null,
       // Read at each use: the team can change while the page is open.
       get team() {
-        return teamOf(page);
+        return teamOf(pageOf(view));
       },
       html: null
     };
@@ -87,7 +105,7 @@ export function followEmbed(page, element, { signal } = {}) {
   const card = holderIn(element);
   // A card already taken away is not followed: its signal would never say so again.
   if (!card || signal?.aborted || !missionsNextEnabled()) return;
-  const view = { kind: "embed", page, element: card, journalId: page.parent?.id ?? null, team: [], html: null };
+  const view = { kind: "embed", ...sourceOf(page), element: card, team: [], html: null };
   const remove = follow(view);
   signal?.addEventListener?.("abort", remove, { once: true });
   noteShown(view, SUMMARY_TEMPLATES.embed, embedContext(page), true);

@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   actorChangeCounts,
   createRedrawRegistry,
+  currentPage,
   flagsChanged,
   redrawHooks,
   REDRAW_DELAY
@@ -429,4 +430,29 @@ test("a team agent restored under its id redraws its mission's page", () => {
   const off = redrawHooks({ registry: { request: () => asked.push("off") }, enabled: () => false });
   off.createActor({ id: "kestrel" });
   assert.equal(asked.length, 2);
+});
+
+test("a view of a world journal draws from the journal the world holds now, and from nothing once it is gone", () => {
+  const journal = flags => {
+    const entry = { id: "j1", flags };
+    entry.pages = new Map([["p1", { id: "p1", type: "mission", parent: entry }]]);
+    return entry;
+  };
+  const first = journal({ rev: 1 });
+  const journals = new Map([["j1", first]]);
+  const view = { page: first.pages.get("p1"), journalId: "j1", pageId: "p1", world: true };
+  assert.equal(currentPage(view, journals, "mission").parent.flags.rev, 1);
+  // Deleted: the document the view held still reads its old flags, and is not used.
+  journals.delete("j1");
+  assert.equal(currentPage(view, journals, "mission"), null);
+  // Made again under the same id (an import that keeps ids, an undo): the new document is read.
+  journals.set("j1", journal({ rev: 2 }));
+  assert.equal(currentPage(view, journals, "mission").parent.flags.rev, 2);
+  // The page under that id is no summary any more.
+  journals.get("j1").pages.get("p1").type = "text";
+  assert.equal(currentPage(view, journals, "mission"), null);
+  // A copy in a compendium keeps the document it holds.
+  const copy = { page: first.pages.get("p1"), journalId: "j1", pageId: "p1", world: false };
+  journals.delete("j1");
+  assert.equal(currentPage(copy, journals, "mission"), first.pages.get("p1"));
 });

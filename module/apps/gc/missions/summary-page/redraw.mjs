@@ -276,3 +276,14 @@ export function showsSummary(element, html, { unwrap = false } = {}) {
   copy.replaceChildren(...(unwrap ? (fragment.firstElementChild ?? fragment) : fragment).childNodes);
   return tidied(copy).isEqualNode(tidied(element));
 }
+
+/**
+ * The page a view draws from now. A view of a world journal looks its page up again at each draw: the journal may
+ * have been deleted since, or made again under the same id, and the document the view first held would still read
+ * the old flags. `null` when the source is gone. A copy in a compendium has no such list, and keeps what it holds.
+ */
+export function currentPage(view, journals, type = null) {
+  if (view?.world !== true) return view?.page ?? null;
+  const page = journals?.get?.(view.journalId)?.pages?.get?.(view.pageId) ?? null;
+  return page && (type === null || page.type === type) ? page : null;
+}

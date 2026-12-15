@@ -24,6 +24,7 @@ export function summaryPageHooks({
   isWorld = inWorldJournal,
   recordOf = missionRecordOf,
   needsRepair = journal => !repairsEmpty(missionPageRepairs(plainSummaryJournal(journal))),
+  hasSummary = journal => journal?.pages?.get?.(MISSION_PAGE_ID)?.type === MISSION_PAGE_TYPE,
   me = () => globalThis.game?.user?.id ?? null,
   notify = text => globalThis.ui?.notifications?.info(text)
 } = {}) {
@@ -70,7 +71,9 @@ export function summaryPageHooks({
         record = isWorld(journal) ? recordOf(journal) : null;
       // A stray second summary deleted by hand: the one under the fixed id is still there, so nothing comes back.
       if (!record || !needsRepair(journal)) return;
-      if (userId === me())
+      // Only a summary that was taken away is "put back": a stray one deleted from a journal that needs some
+      // other repair (its ownership, say) is repaired without a word.
+      if (userId === me() && (page.id === MISSION_PAGE_ID || !hasSummary(journal)))
         notify(
           loc`The Mission summary only shows ${missionTitle(record, journal)}'s record, so it was put back; to remove the mission, use Delete… on its Campaign row.`
         );
