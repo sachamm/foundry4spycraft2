@@ -155,7 +155,9 @@ const VIEW = {
       const kept = memory(app);
       kept.menu = null;
       const removed = await runPlanOp("removeStoryScene", { journalId: app.missionId, id: target.dataset.key });
-      if (removed) kept.removed = { missionId: app.missionId, ...removed, title: sceneTitle(removed.scene) };
+      // A change the lead GC found already made answers with no result: then there is nothing to undo from here.
+      if (!removed?.scene) return;
+      kept.removed = { missionId: app.missionId, ...removed, title: sceneTitle(removed.scene) };
       app.announce(loc`Removed ${sceneTitle(removed.scene)}.`);
     },
     async undoSceneRemove(event, target, app) {
