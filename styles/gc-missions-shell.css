@@ -220,6 +220,19 @@
 .gc-shell.gc-narrow .gc-strip-played {
   display: none;
 }
+/* Find and the window button always fit: the facts close up and the last one shortens before they would be pushed out. */
+.gc-shell.gc-narrow .gc-strip-facts {
+  gap: 8px;
+}
+.gc-shell.gc-narrow .gc-strip-fact {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-shell.gc-narrow .gc-strip-tools {
+  flex: none;
+}
 .gc-console-body.gc-shell.gc-narrow .gc-strip-tools button {
   min-width: var(--sc2-control-compact);
   min-height: var(--sc2-control-compact);

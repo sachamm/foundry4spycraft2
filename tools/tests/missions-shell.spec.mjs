@@ -45,7 +45,8 @@ export function shellContext({ stored = null, missionId = null } = {}) {
   const view = shellView(state, stored, key), first = w.missions.find(m => m.state === "planned") ?? null;
   return { view, state, key, setting, record: setting === "none" ? null : w.record, missions: w.missions, missionId, fight,
     strip: statusStrip({ record: w.record, storySceneId: w.storySceneId, dramatic: w.dramatic, nextPlanned: first,
-      missions: w.missions.length, gcDice: w.gcDice ?? 0, round: fight?.round ?? null, requests: w.requests ?? 0 }),
+      missions: w.missions.length, gcDice: w.gcDice ?? 0, round: fight?.round ?? null, requests: w.requests ?? 0,
+      session: w.session }),
     primary: primaryAction({ view, fight, missions: w.missions.length, setting, firstPlannedId: first?.id ?? null,
       prepMission: w.missions.find(m => m.id === missionId) ?? null, anyStarted: true,
       reportPosted: !!w.record?.reportPosted }) };
@@ -373,6 +374,22 @@ test("the tablist is one Tab stop: arrows, Home and End move and select, and Tab
   await expect(page.locator('[data-action="postXPReport"]')).toBeFocused();
 });
 
+for (const [name, change] of [
+  ["a fight's round and requests", { fight: { started: true, round: 12, npcUnrolled: 0 }, gcDice: 14, requests: 12 }],
+  ["the last session and requests", { session: { newDay: true, daysAgo: 128 }, requests: 12 }]
+])
+  test(`the sidebar tab at 300px keeps Find and the window button in view with ${name}`, async ({ page }) => {
+    await openShell(page, playing(change), { popout: false, width: 300, height: 752 });
+    const strip = await box(page.locator(".gc-strip"));
+    for (const tool of [".gc-strip .gc-find-toggle", '[data-action="consoleWindow"]']) {
+      const place = await box(page.locator(tool));
+      expect(place.width).toBeGreaterThanOrEqual(24);
+      expect(place.left).toBeGreaterThanOrEqual(strip.left);
+      expect(place.right).toBeLessThanOrEqual(strip.right + 0.5);
+    }
+    await expect(page.locator('.gc-strip-fact[data-fact="requests"]')).toBeVisible();
+  });
+
 test("Find: Ctrl+F opens it, typing narrows the view and lists matches elsewhere, Esc closes it and gives the focus back", async ({
   page
 }) => {
@@ -625,6 +642,16 @@ test("a state choice is one Tab stop: Left and Right select and announce at once
   await expect
     .poll(() => page.evaluate(() => globalThis.__ran.slice(-3)))
     .toEqual(["state:sec1:counted", "afterList:start", "afterList:end"]);
+});
+
+test("a redraw while the keyboard is on a state choice leaves it there", async ({ page }) => {
+  await openPrep(page);
+  const option = page.locator('[role="radio"][data-value="counted"]');
+  await option.focus();
+  const drawn = await option.elementHandle();
+  await page.evaluate(() => globalThis.__app.render());
+  await page.waitForFunction(element => !element.isConnected, drawn);
+  await expect(option).toBeFocused();
 });
 
 test("a state choice that cannot be saved stops the action that waited on it, and is told once", async ({ page }) => {

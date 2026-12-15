@@ -20,8 +20,8 @@
  */
 import { systemDialog } from "../../../dialog-theme.mjs";
 
-/** The confirm button, unless `deliberate.confirm` names another (`button[data-action="start"]`). */
-const CONFIRM = '.form-footer button[data-action="ok"]';
+/** The confirm button (input and prompt: `ok`; confirm: `yes`; wait: the default button), unless `deliberate.confirm` names another. */
+const CONFIRM = '.form-footer :is(button[data-action="ok"], button[data-action="yes"], button.default)';
 
 /** "Ctrl+Enter", or "⌘+Enter" on macOS: one string for the footer and the status line. */
 export function confirmKeyLabel(

@@ -108,7 +108,7 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
       prepMission,
       anyStarted: consoleFact("anyStarted", playing || missions.some(mission => mission.state !== "planned")),
       newSessionDay: session.newDay,
-      reportPosted: !!record.reportPosted,
+      reportPosted: !!record?.reportPosted,
       standingUnpaid: consoleFact("standingUnpaid", standingOwed(record))
     })
   };

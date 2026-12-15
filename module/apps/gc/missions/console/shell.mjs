@@ -47,6 +47,10 @@ export function focusSelector(element) {
     data = element.dataset ?? {};
   if (element.id) return `#${CSS.escape(element.id)}`;
   if (data.focusKey) return `[data-focus-key="${CSS.escape(data.focusKey)}"]`;
+  // An option of a state choice is known by its row and its value.
+  const group = element.getAttribute?.("role") === "radio" ? element.closest?.('[role="radiogroup"][data-key]') : null;
+  if (group && data.value !== undefined)
+    return `[role="radiogroup"][data-key="${CSS.escape(group.dataset.key)}"] [role="radio"][data-value="${CSS.escape(data.value)}"]`;
   if (data.action)
     return (
       tag +
@@ -119,13 +123,23 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   async #draw(definition, shell) {
     try {
       const data = (await definition.prepare(shell)) ?? {};
-      return { html: await renderTemplate(definition.template, { ...data, shell }), data };
+      return { html: await renderTemplate(definition.template, { ...data, shell }), data, ok: true };
     } catch (error) {
       console.error(`spycraft2 | console block "${definition.id}" failed`, error);
       const note = document.createElement("p");
       note.className = "gc-note bad";
       note.textContent = loc`This part of the console could not be drawn: ${error.message}`;
-      return { html: note.outerHTML, data: null };
+      return { html: note.outerHTML, data: null, ok: false };
+    }
+  }
+
+  /** A hook of a registered block (`when`, `onRender`) that throws is logged and does not take the frame down. */
+  #guard(definition, run, fallback = undefined) {
+    try {
+      return run();
+    } catch (error) {
+      console.error(`spycraft2 | console block "${definition.id}" failed`, error);
+      return fallback;
     }
   }
 
@@ -143,10 +157,10 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       drawn = view ? await this.#draw(view, shell) : null,
       panels = [];
     for (const panel of consolePanels()) {
-      if (!panel.when(shell)) continue;
+      if (!this.#guard(panel, () => panel.when(shell), false)) continue;
       panels.push({ panel, ...(await this.#draw(panel, shell)) });
     }
-    this._drawn = { view, data: drawn?.data ?? null, panels };
+    this._drawn = { view, data: drawn?.data ?? null, ok: !!drawn?.ok, panels };
     const strip = shell.strip;
     return {
       ...(await super._prepareContext(options)),
@@ -198,8 +212,11 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     this.#wireFind(root);
     const panel = root.querySelector(".gc-view");
     const drawn = this._drawn ?? {};
-    for (const entry of drawn.panels ?? []) entry.panel.onRender?.(root.querySelector(".gc-panels"), entry.data, this);
-    drawn.view?.onRender?.(panel, drawn.data, this);
+    // A block that could not be drawn has no markup of its own to wire.
+    for (const entry of drawn.panels ?? [])
+      if (entry.ok)
+        this.#guard(entry.panel, () => entry.panel.onRender?.(root.querySelector(".gc-panels"), entry.data, this));
+    if (drawn.ok) this.#guard(drawn.view, () => drawn.view.onRender?.(panel, drawn.data, this));
     wireConsoleKeys(root, this, this.#rows);
     roveTabStops(root, this.#rows);
     this.#applyFind(root);
@@ -258,7 +275,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       return refuse(error.message);
     }
     if (missionId !== undefined) this.missionId = missionId || null;
-    const shell = this.#shell ?? shellContext({ missionId: this.missionId });
+    // Read now, not from the last draw: an action may have moved the state on before asking for a view.
+    const shell = shellContext({ missionId: this.missionId });
     await game.settings.set("spycraft2", VIEW_SETTING, { view, state: shell.state, key: shell.key });
     this.#focusNext = focus;
     await this.render();
@@ -278,11 +296,16 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       result = (await handler.call(this, event, target, this)) ?? true;
     } catch (error) {
       refuse(error.message);
+    }
+    // Busy until the redraw is done: a second press must not act on the rows of the old drawing.
+    try {
+      await this.render();
+    } catch (error) {
+      console.error("spycraft2 | the console could not be redrawn", error);
     } finally {
       this.#busy = false;
       target?.removeAttribute?.("aria-busy");
     }
-    this.render();
     return result;
   }
 
@@ -424,6 +447,12 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   /** A result chosen: the search ends, its view opens, and the tool it named takes the focus (Enter then presses it). */
   async #goToFound(target) {
     const { view, missionId, findAction } = target.dataset;
+    // The search closes only once the view can change: a save that fails leaves it open as it is shown.
+    try {
+      await flushWrites();
+    } catch (error) {
+      return refuse(error.message);
+    }
     this.#find = { open: false, query: "", opener: null };
     await this.showView(view, {
       missionId,

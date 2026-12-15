@@ -345,6 +345,18 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   await assert.rejects(flushWrites(), /Not saved/);
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.deepEqual(told, ["Not saved."]);
+  // Two saves of one key never overlap: the newer one starts when the older has settled, so it is the one kept.
+  const order = [];
+  const save = (name, ms) => async () => {
+    order.push(`${name}:start`);
+    await new Promise(resolve => setTimeout(resolve, ms));
+    order.push(`${name}:end`);
+  };
+  deferWrite("same", save("old", 40), 1);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  deferWrite("same", save("new", 1), 10000);
+  await flushWrites();
+  assert.deepEqual(order, ["old:start", "old:end", "new:start", "new:end"]);
   // Left alone, a write saves itself after its pause.
   deferWrite("soon", async () => saved.push("soon"), 5);
   await new Promise(resolve => setTimeout(resolve, 30));

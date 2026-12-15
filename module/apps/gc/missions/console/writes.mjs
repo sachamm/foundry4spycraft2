@@ -32,7 +32,9 @@ function runWrite(key, entry) {
   waiting.delete(key);
   clearTimeout(entry.timer);
   const job = { key, joined: false };
-  job.saving = Promise.resolve()
+  // One save at a time per key: a newer choice is written after the older one settles, so it is the one kept.
+  const before = [...running].filter(other => other.key === key).map(other => other.saving.catch(() => null));
+  job.saving = Promise.all(before)
     .then(() => entry.write())
     .finally(() => running.delete(job));
   running.add(job);

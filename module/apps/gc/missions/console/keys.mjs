@@ -114,10 +114,17 @@ function gridKey(event, app, current) {
     if (!handler) return false;
     if (to === null) app.announce(delta < 0 ? loc`${name} is already first.` : loc`${name} is already last.`);
     else {
-      current[gridId(grid)] = row.dataset.key;
-      app.focusAfter(`[role="row"][data-key="${CSS.escape(row.dataset.key)}"] :is(${CONTROLS})`);
       app
-        .runAction((e, target) => handler.call(app, e, target, app, { key: row.dataset.key, delta, to }), event, row)
+        .runAction(
+          (e, target) => {
+            // Set here, so a press dropped while another action runs does not move that action's focus.
+            current[gridId(grid)] = row.dataset.key;
+            app.focusAfter(`[role="row"][data-key="${CSS.escape(row.dataset.key)}"] :is(${CONTROLS})`);
+            return handler.call(app, e, target, app, { key: row.dataset.key, delta, to });
+          },
+          event,
+          row
+        )
         .then(done => {
           // Nothing moved (refused, or the handler returned false): nothing is said. A handler whose list is not
           // the grid's rows (a fixed first row, say) returns its own `{ to, of }`.
