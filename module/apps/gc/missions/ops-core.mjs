@@ -28,7 +28,7 @@
  *   mirror     "now" to mirror at once instead of 2 s later (Next story scene)
  *   result     returned to the caller
  *
- * A TRANSITION writes the setting first with `pending: { op, journalId, by, at, step, then, failed }`, runs its
+ * A TRANSITION writes the setting first with `pending: { op, journalId, by, run, at, step, then, failed }`, runs its
  * steps, mirrors and clears `pending`. Without `steps` the one step is "do `then`". `then` is a list of writes that
  * are absolute or converge, so doing them twice is harmless:
  *   { setting: "sceneState", patch, remove?: [key] }    a top-level patch of sceneState, campaign or seasons; a
@@ -62,6 +62,8 @@ export const OP_RESULT_QUERY = "spycraft2.missionOpResult";
 /** A lease is stale 10 s after its last renewal, or when it was written before this launch of the world. */
 export const LEASE_MS = 10000;
 export const LEASE_AHEAD_MS = 1000;
+/** The lead renews its lease this often while a step runs, and after every step. */
+export const LEASE_RENEW_MS = 3000;
 export const ACK_TIMEOUT_MS = 5000;
 export const MIRROR_DELAY_MS = 2000;
 /** A sender that has its acknowledgement but no result asks the lead for it this often. */
@@ -191,6 +193,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   let leaseTimer = null;
   let mirrorTimer = null;
   let ownRepairQueued = false;
+  let settingTail = Promise.resolve();
+  let myRun = null;
   const waiting = new Map();
   const accepted = new Set();
   const finished = new Map();
@@ -270,23 +274,65 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (leaseTimer !== null) world.clearTimer(leaseTimer);
     leaseTimer = null;
   }
-  async function patchPending(patch) {
-    const setting = readSetting();
-    if (!setting.pending) throw new TypeError("No mission operation is pending.");
-    await writeSetting({ ...setting, pending: { ...setting.pending, ...patch, at: world.serverTime() } });
+  /** One read-and-write of the mission setting at a time on this client (a step and the lease renewal overlap). */
+  const locked = work => {
+    const done = settingTail.then(work);
+    settingTail = done.catch(() => {});
+    return done;
+  };
+  /**
+   * The pending operation, if this execution still owns it. Another lead that found the lease stale takes the
+   * operation over under a new `run`; the execution it replaced must then stop writing.
+   */
+  function owned(setting) {
+    if (setting.pending?.run !== myRun || !myRun)
+      throw Object.assign(new RangeError("Another GC's console took this mission step over."), { lost: true });
+    return setting.pending;
   }
-  async function clearPending() {
-    clearLeaseTimer();
-    const setting = readSetting();
-    if (setting.pending) await writeSetting({ ...setting, pending: null });
-  }
-  async function writeInPlayRecord(patch) {
-    const setting = readSetting();
-    const record = checked(patched(setting.record, patch));
-    if (same(record, setting.record)) return setting.rev;
-    const pending = setting.pending ? { ...setting.pending, at: world.serverTime() } : null;
-    await writeSetting({ ...setting, record, rev: setting.rev + 1, pending });
-    return setting.rev + 1;
+  const patchPending = patch =>
+    locked(async () => {
+      const setting = readSetting();
+      await writeSetting({ ...setting, pending: { ...owned(setting), ...patch, at: world.serverTime() } });
+    });
+  /** Take an unfinished operation over (repair): a new `run`, so its earlier execution is fenced off. */
+  const takePending = patch =>
+    locked(async () => {
+      const setting = readSetting();
+      if (!setting.pending) return;
+      myRun = world.randomID();
+      const pending = { ...setting.pending, ...patch, by: world.userId, run: myRun, at: world.serverTime() };
+      await writeSetting({ ...setting, pending });
+    });
+  const clearPending = () =>
+    locked(async () => {
+      clearLeaseTimer();
+      const setting = readSetting();
+      if (setting.pending && owned(setting)) await writeSetting({ ...setting, pending: null });
+    });
+  const writeInPlayRecord = patch =>
+    locked(async () => {
+      const setting = readSetting();
+      const record = checked(patched(setting.record, patch));
+      if (same(record, setting.record)) return setting.rev;
+      const pending = setting.pending ? { ...owned(setting), at: world.serverTime() } : null;
+      await writeSetting({ ...setting, record, rev: setting.rev + 1, pending });
+      return setting.rev + 1;
+    });
+  /** Renew the lease while a step runs, so a long step is not taken for an abandoned one. */
+  function keepLease() {
+    let timer = null;
+    const beat = () => {
+      timer = world.setTimer(() => {
+        locked(async () => {
+          const setting = readSetting();
+          if (setting.pending?.run === myRun)
+            await writeSetting({ ...setting, pending: { ...setting.pending, at: world.serverTime() } });
+        }).catch(() => {});
+        beat();
+      }, LEASE_RENEW_MS);
+    };
+    beat();
+    return () => world.clearTimer(timer);
   }
   async function patchSetting(key, patch, remove = []) {
     if (!PATCHED_SETTINGS.includes(key)) throw new TypeError(`A mission operation may not write the "${key}" setting.`);
@@ -305,18 +351,20 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       /** Start only: the journal's record becomes the setting's, in the write that also sets `pending.then`. */
       async adopt(journalId, record, pendingPatch = {}) {
         if (!def?.adopts) throw new TypeError("Only Start writes a journal's record into the setting.");
-        const setting = readSetting();
-        if (!setting.pending) throw new TypeError("No mission operation is pending.");
         const { mirrorOf: _mirrorOf, ...own } = record ?? {};
         const next = checked(own);
         // The setting holds the only up-to-date copy of the mission it is about to give up: mirror it first.
-        if (setting.missionId !== journalId) await mirrorNow();
-        const then = [...(setting.pending.then ?? []), ...(pendingPatch.then ?? [])];
-        await writeSetting({
-          record: next,
-          missionId: journalId,
-          rev: setting.rev + 1,
-          pending: { ...setting.pending, ...pendingPatch, then, at: world.serverTime() }
+        if (owned(readSetting()) && readSetting().missionId !== journalId) await mirrorNow();
+        await locked(async () => {
+          const setting = readSetting();
+          const pending = owned(setting);
+          const then = [...(pending.then ?? []), ...(pendingPatch.then ?? [])];
+          await writeSetting({
+            record: next,
+            missionId: journalId,
+            rev: setting.rev + 1,
+            pending: { ...pending, ...pendingPatch, then, at: world.serverTime() }
+          });
         });
       },
       async doThen() {
@@ -327,10 +375,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           else if (entry?.create) {
             if (!world.journal(entry.create.id)) await world.createJournal(entry.create);
           } else if (entry?.emptySetting) {
-            const setting = readSetting();
-            const record = world.defaultRecord() ?? {};
-            if (setting.missionId || !same(setting.record, record))
-              await writeSetting({ ...setting, record, missionId: null, rev: setting.rev + 1 });
+            await locked(async () => {
+              const setting = readSetting();
+              const record = world.defaultRecord() ?? {};
+              if (owned(setting) && (setting.missionId || !same(setting.record, record)))
+                await writeSetting({ ...setting, record, missionId: null, rev: setting.rev + 1 });
+            });
           } else if (entry?.effect) {
             const effect = effects.get(entry.effect);
             if (!effect) throw new TypeError(`Mission effect "${entry.effect}" is not registered.`);
@@ -364,39 +414,59 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     const tools = toolsFor(def);
     if (running) running.journalId = first.journalId;
     let skipFailed = skip === "step" && first.failed ? first.failed.step : null;
-    for (let index = Math.max(0, Number(first.step) || 0); index < steps.length; index += 1) {
-      const step = steps[index];
-      if (running) running.step = step.id;
-      const failedBefore = readSetting().pending?.failed;
-      try {
-        if (skip === "rest" && !step.idempotent) {
-          // Left undone by the GC's choice.
-        } else {
-          // A step with its own `skip` sets the failing part aside and runs again; one without is passed over.
-          const passOver = skipFailed === step.id && !step.skip;
-          if (skipFailed === step.id) {
-            skipFailed = null;
-            await step.skip?.(tools.read(), tools);
-          }
-          if (!passOver && !(await step.done?.(tools.read()))) await step.run(tools.read(), tools);
-        }
-      } catch (error) {
-        if (error?.abandoned) return refusal("refused", messageOf(error));
-        if (skip === "rest") continue;
-        const tries = (failedBefore?.step === step.id ? failedBefore.tries : 0) + 1;
-        await patchPending({ failed: { step: step.id, message: messageOf(error), tries } });
-        if (tries < 2) {
-          index -= 1;
-          continue;
-        }
-        world.notify("failed", { op: first.op, journalId: first.journalId, step: step.id, message: messageOf(error) });
-        return refusal("failed", messageOf(error), { step: step.id });
-      }
-      await patchPending({ step: index + 1, failed: null });
+    const stopLease = keepLease();
+    try {
+      return await runSteps();
+    } catch (error) {
+      // Taken over by another lead after a stale lease: that console finishes it, this one stops here.
+      if (error?.lost)
+        return refusal("moved", loc`Another GC's console finished this step.`, { leadId: world.leadId() });
+      throw error;
+    } finally {
+      stopLease();
     }
-    await mirrorNow();
-    await clearPending();
-    return { ok: true, status: "done" };
+    async function runSteps() {
+      for (let index = Math.max(0, Number(first.step) || 0); index < steps.length; index += 1) {
+        const step = steps[index];
+        if (running) running.step = step.id;
+        const failedBefore = readSetting().pending?.failed;
+        try {
+          if (skip === "rest" && !step.idempotent) {
+            // Left undone by the GC's choice.
+          } else {
+            // A step with its own `skip` sets the failing part aside and runs again; one without is passed over.
+            const passOver = skipFailed === step.id && !step.skip;
+            if (skipFailed === step.id) {
+              skipFailed = null;
+              await step.skip?.(tools.read(), tools);
+            }
+            if (!passOver && !(await step.done?.(tools.read()))) await step.run(tools.read(), tools);
+          }
+        } catch (error) {
+          if (error?.abandoned) return refusal("refused", messageOf(error));
+          if (error?.lost) throw error;
+          if (skip === "rest") continue;
+          const tries = (failedBefore?.step === step.id ? failedBefore.tries : 0) + 1;
+          await patchPending({ failed: { step: step.id, message: messageOf(error), tries } });
+          if (tries < 2) {
+            index -= 1;
+            continue;
+          }
+          world.notify("failed", {
+            op: first.op,
+            journalId: first.journalId,
+            step: step.id,
+            message: messageOf(error)
+          });
+          return refusal("failed", messageOf(error), { step: step.id });
+        }
+        await patchPending({ step: index + 1, failed: null });
+      }
+      owned(readSetting());
+      await mirrorNow();
+      await clearPending();
+      return { ok: true, status: "done" };
+    }
   }
 
   // ---------------------------------------------------------------------------------------------- reconciliation
@@ -413,7 +483,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         clearLeaseTimer();
         // Take the lease before the first repair write, so a second lead waking at the same moment waits.
         const failed = skip || !pending.failed ? pending.failed : { ...pending.failed, tries: 0 };
-        await patchPending({ by: world.userId, failed: failed ?? null });
+        await takePending({ failed: failed ?? null });
         return finishPending({ skip });
       }
       const left = Math.max(0, pending.at + LEASE_MS + 100 - world.serverTime());
@@ -470,6 +540,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           op: "giveJournal",
           journalId: id,
           by: world.userId,
+          run: (myRun = world.randomID()),
           at: world.serverTime(),
           step: 0,
           then: inPlay ? [{ create }] : [{ create }, { emptySetting: true }],
@@ -551,6 +622,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         op: name,
         journalId: current.journalId,
         by: world.userId,
+        run: (myRun = world.randomID()),
         at: world.serverTime(),
         step: 0,
         failed: null,

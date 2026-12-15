@@ -790,3 +790,57 @@ test("a result message that is lost is fetched by asking, and the operation is n
   await server.advance(RESULT_POLL_MS + 10);
   assert.equal((await forgotten).status, "lost");
 });
+
+/** A Start on Ana's console that stops inside one step until `release()` is called. */
+function pausedStart(users, pauseAt) {
+  const seats = table({ users });
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  const post = seats.ana.world.post;
+  seats.ana.world.post = async (key, value) => {
+    if (key === pauseAt) await gate;
+    return post(key, value);
+  };
+  const start = seats.ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] });
+  return { ...seats, start, release };
+}
+
+test("a step that runs longer than the lease keeps its lease, so a new lead does not repeat it", async () => {
+  const { server, ben, start, release } = pausedStart(["ana", "ben"], "roll:rook");
+  await settle();
+  server.users = new Map([
+    ["ben", server.users.get("ben")],
+    ["ana", server.users.get("ana")]
+  ]);
+  await server.advance(LEASE_MS + 200);
+  assert.equal((await ben.ops.reconcileMissions()).status, "busy", "Ana's console renewed the lease while it worked");
+  release();
+  assert.equal((await start).ok, true);
+  await server.advance(LEASE_MS + 200);
+  assert.equal(server.settings.mission.pending, null);
+  assert.deepEqual([server.period, server.rolls], [8, 1]);
+  assert.equal(server.timers.length, 0, "the renewal stops with the operation");
+});
+
+test("an execution that lost its operation to another lead stops writing when it wakes", async () => {
+  const { server, ben, start, release } = pausedStart(["ana", "ben"], "roll:rook");
+  await settle();
+  server.users = new Map([
+    ["ben", server.users.get("ben")],
+    ["ana", server.users.get("ana")]
+  ]);
+  // Ana's browser tab is frozen: nothing of hers runs, the lease goes stale, and Ben's console finishes the Start.
+  server.timers.length = 0;
+  server.time += LEASE_MS + 200;
+  const report = await ben.ops.reconcileMissions();
+  assert.deepEqual([report.status, report.repaired], ["done", "start"]);
+  const finished = structuredClone(outcome(server));
+  const writes = server.writes.length;
+  // The tab wakes: its message goes out (keyed by agent, so it is the same message), then it finds the operation gone.
+  release();
+  const result = await start;
+  assert.deepEqual([result.ok, result.status], [false, "moved"]);
+  assert.deepEqual(outcome(server), finished);
+  assert.equal(server.writes.length, writes + 1, "one repeated message and no other write");
+  assert.deepEqual([server.period, server.rolls], [8, 1]);
+});

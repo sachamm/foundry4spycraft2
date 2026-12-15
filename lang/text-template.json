@@ -859,6 +859,7 @@
    "AnotherGCAlreadyFinishedThisCrash_1nf3gzr": "Another GC already finished this crash.",
    "AnotherGCAlreadyMovedThisChase_10n55dq": "Another GC already moved this chase on. Nothing was changed.",
    "AnotherGCNowLeadsTryAgain_0d5ssle": "Another GC now leads. Try again.",
+   "AnotherGCSConsoleFinishedThis_1xueudn": "Another GC's console finished this step.",
    "AnotherGCSConsoleIsStill_0xz3edi": "Another GC's console is still finishing a mission step. Try again in a moment.",
    "AnotherGCTookTheOrderOver_17uqc64": "another GC took the order over",
    "AnotherPossessedProficiency_0lhoasc": "Another possessed proficiency",
