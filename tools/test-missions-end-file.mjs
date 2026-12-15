@@ -337,6 +337,10 @@ test("File's ticks choose the maps move and hiding shown pages", () => {
     plan.then.map(entry => entry.effect),
     ["afterActionPage", "fileMaps"]
   );
+  // The folder the dialog showed goes to the effect, so a folder changed since is left alone.
+  const withFolder = filePlan(ended(), fileWorld({ maps: { ...maps, folderId: "f9" }, shown }));
+  assert.equal(withFolder.then[1].args.folderId, "f9");
+  assert.equal("folderId" in plan.then[1].args, "folderId" in maps && !!maps.folderId);
   const both = filePlan(ended(), fileWorld({ maps, shown }), { moveMaps: false, hidePages: true });
   assert.deepEqual(
     both.then.map(entry => entry.effect),

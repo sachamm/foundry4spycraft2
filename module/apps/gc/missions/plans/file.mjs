@@ -91,7 +91,9 @@ export function filePlan(record, world = {}, choices = {}) {
     shown = world.shown ?? [],
     hidePages = shown.length > 0 && choices.hidePages === true;
   const then = [{ effect: "afterActionPage", args: { journalId } }];
-  if (moveMaps) then.push({ effect: "fileMaps", args: { journalId } });
+  // The folder the dialog showed goes with it: the effect moves nothing if the mission's maps folder changed since.
+  if (moveMaps)
+    then.push({ effect: "fileMaps", args: maps.folderId ? { journalId, folderId: maps.folderId } : { journalId } });
   if (hidePages) then.push({ effect: "hideShownPages", args: { journalId } });
   const name = record.name ?? "",
     lines = [name, open.map(step => step.text), maps?.lines ?? [], maps?.reason ?? "", shown.map(page => page.name)];
