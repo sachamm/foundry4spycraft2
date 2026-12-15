@@ -39,6 +39,7 @@ import { fightHandoff } from "./fight-handoff.mjs";
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
+  missionUndoTrusted,
   nextStorySceneLines,
   undoNextStorySceneChanges
 } from "./next-story-scene.mjs";
@@ -60,11 +61,22 @@ export const scenePeriodNow = () => {
 export const scenePeriodBlock = () =>
   getUsagePeriodReview().needsReview ? loc`Review the interrupted start before starting another scene or session.` : "";
 
+/** The operations an Undo note may run. A note naming any other is not given a button. */
+const UNDO_OPS = new Set(["undoNextStoryScene"]);
+
+/** Let Undo notes run this operation too (for the workstream that registers it). */
+export const allowMissionUndo = op => UNDO_OPS.add(String(op));
+
+/** Chat flags are anyone's to write, so a note is run only when `missionUndoTrusted` says so. */
+const trustedUndo = (message, note = message?.flags?.[SYSTEM]?.missionUndo) =>
+  missionUndoTrusted({ note, authorIsGM: message?.author?.isGM === true }, UNDO_OPS);
+
 /**
  * Leave an Undo note for a mission operation, whispered to every GC (any of them may press it). Its button runs
  * `missionOp(op, args)` and marks the note done.
  */
 export async function postMissionUndo(label, op, args) {
+  if (!UNDO_OPS.has(op)) throw new RangeError(`Not an Undo operation: ${op}`);
   const whisper = (ChatMessage.getWhisperRecipients?.("GM") ?? []).map(user => user.id);
   return ChatMessage.create({
     speaker: { alias: loc`Undo` },
@@ -78,6 +90,7 @@ export async function postMissionUndo(label, op, args) {
 async function runMissionUndo(message) {
   const note = message.flags?.[SYSTEM]?.missionUndo;
   if (!note || note.done) return null;
+  if (!game.user?.isGM || !trustedUndo(message, note)) return refuse(loc`That note cannot be undone from here.`);
   if (note.args?.period) {
     const { reason } = scenePeriodRevert(periods(), note.args.period);
     if (reason) return refuse(reason);
@@ -91,7 +104,7 @@ async function runMissionUndo(message) {
 /** The Undo button on a mission note (the `renderChatMessageHTML` hook). */
 function renderMissionUndo(message, html) {
   const note = message.flags?.[SYSTEM]?.missionUndo;
-  if (!note || !game.user?.isGM || !missionsNextEnabled()) return;
+  if (!note || !game.user?.isGM || !missionsNextEnabled() || !trustedUndo(message, note)) return;
   const row = document.createElement("div");
   row.className = "spycraft2 roll-controls";
   if (note.done) {
@@ -130,7 +143,8 @@ registerMissionOp("nextStoryScene", {
   writes: ["mission", "sceneState"],
   digest: current => nextStorySceneDigest(current.record, current.sceneState),
   changed: nextStorySceneChanged,
-  apply: nextStorySceneChanges
+  // A fight is read where the operation is applied, not only when the dialog opened.
+  apply: (current, args) => nextStorySceneChanges({ ...current, fight: !!game.combat }, args)
 });
 registerMissionOp("undoNextStoryScene", {
   writes: ["mission", "sceneState"],
@@ -152,26 +166,35 @@ registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) 
   if (period?.after && String(periods().scene ?? "initial") === String(period.after)) await revertScenePeriod(period);
   await tools.world.setSetting("sceneState", sceneState ?? {});
 });
-registerMissionEffect("storySceneMap", async ({ sceneId }) => {
+registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }) => {
   const map = game.scenes?.get(sceneId);
+  // Taking a step back: only while the map that step activated is still the active one.
+  if (onlyFrom && [...(game.scenes ?? [])].find(scene => scene.active)?.id !== onlyFrom) return;
   if (map && !map.active) await map.activate();
 });
-registerMissionEffect("storySceneClock", async ({ to, back = false }) => {
+registerMissionEffect("storySceneClock", async ({ to, back = false, onlyFrom = null }) => {
   const now = game.time.worldTime;
+  // Taking a step back: only while the clock still reads what that step set, so later time is never rewound.
+  if (Number.isFinite(onlyFrom) && now !== onlyFrom) return;
   if (Number.isFinite(to) && (back ? now > to : now < to)) await game.time.advance(to - now);
 });
-registerMissionEffect("storySceneUndoNote", async ({ label, undo, period, sceneState, mapId, clockTo }, tools) => {
-  const pending = tools.read().setting.pending;
-  if (pending?.notes?.undo) return;
-  const message = await postMissionUndo(loc`Next story scene: ${label}`, "undoNextStoryScene", {
-    undo,
-    period: { before: period ?? {}, after: periods().scene ?? null },
-    sceneState,
-    mapId,
-    clockTo
-  });
-  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), undo: message?.id ?? true } });
-});
+registerMissionEffect(
+  "storySceneUndoNote",
+  async ({ label, undo, period, sceneState, mapId, mapAfter, clockTo, clockAfter }, tools) => {
+    const pending = tools.read().setting.pending;
+    if (pending?.notes?.undo) return;
+    const message = await postMissionUndo(loc`Next story scene: ${label}`, "undoNextStoryScene", {
+      undo,
+      period: { before: period ?? {}, after: periods().scene ?? null },
+      sceneState,
+      mapId,
+      mapAfter,
+      clockTo,
+      clockAfter
+    });
+    await tools.patchPending({ notes: { ...(pending?.notes ?? {}), undo: message?.id ?? true } });
+  }
+);
 
 /** The antagonist rows of the mission in play that these actors stand for (by actor, token source or compendium source). */
 function rowKeysOf(actors) {

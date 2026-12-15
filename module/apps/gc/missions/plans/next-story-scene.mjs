@@ -168,12 +168,14 @@ export function nextStorySceneLines(record, sceneState) {
     ...(endingId
       ? atStake(record, endingId)
           .here.filter(row => row.choices)
-          .map(row => `${row.id}=${row.state}`)
+          .map(row => `${row.id}=${row.state}:${row.name ?? ""}`)
           .sort()
       : []),
     ...numberedStoryScenes(record)
       .filter(scene => !scene.played)
-      .map(scene => `${scene.id}:${scene.kind}:${scene.title ?? ""}:${(scene.maps ?? []).join("+")}`)
+      .map(
+        scene => `${scene.id}:${scene.kind}:${scene.style ?? ""}:${scene.title ?? ""}:${(scene.maps ?? []).join("+")}`
+      )
   ];
 }
 
@@ -197,7 +199,8 @@ const nextOrder = scenes => 1 + Math.max(0, ...Object.values(scenes).map(scene =
  */
 export function nextStorySceneChanges(current, args = {}) {
   const record = current.record;
-  const plan = nextStoryScenePlan(record, { sceneState: current.sceneState });
+  // `current.fight` is read where the operation is applied: a fight begun under the open dialog refuses here.
+  const plan = nextStoryScenePlan(record, { sceneState: current.sceneState, fight: !!current.fight });
   if (plan.refuse) throw new Refusal(plan.refuse);
   const fromId = plan.ending?.id ?? null;
   if ((args.fromId ?? null) !== fromId) throw new Refusal(nextStorySceneChanged(current, args));
@@ -240,6 +243,9 @@ export function nextStorySceneChanges(current, args = {}) {
   };
   undo.toId = toId;
   const mapId = args.activateMap ? ((scenes[toId].maps ?? []).find(id => id === args.activateMap) ?? null) : null;
+  // A flashback moves no clock, whatever the dialog sent.
+  const clockTo =
+    Number.isFinite(args.clockTo) && !/flashback/i.test(String(scenes[toId].style ?? "")) ? args.clockTo : null;
   const label = storySceneLabel({ ...record, storyScenes: scenes }, toId);
   return {
     record: { ...patch, storyScenes: scenes },
@@ -254,7 +260,7 @@ export function nextStorySceneChanges(current, args = {}) {
           }
         },
         ...(mapId ? [{ effect: "storySceneMap", args: { sceneId: mapId } }] : []),
-        ...(Number.isFinite(args.clockTo) ? [{ effect: "storySceneClock", args: { to: args.clockTo } }] : []),
+        ...(clockTo !== null ? [{ effect: "storySceneClock", args: { to: clockTo } }] : []),
         {
           effect: "storySceneUndoNote",
           args: {
@@ -262,9 +268,12 @@ export function nextStorySceneChanges(current, args = {}) {
             undo,
             period: args.scenePeriod ?? null,
             sceneState: current.sceneState ?? null,
-            // What the map and clock steps moved from, so the note can put them back.
+            // What the map and clock steps moved from, so the note can put them back, and what they moved to:
+            // Undo puts back only what still stands as this step left it.
             mapId: mapId ? (args.mapBefore ?? null) : null,
-            clockTo: Number.isFinite(args.clockTo) && Number.isFinite(args.clockFrom) ? args.clockFrom : null
+            mapAfter: mapId,
+            clockTo: clockTo !== null && Number.isFinite(args.clockFrom) ? args.clockFrom : null,
+            clockAfter: clockTo
           }
         }
       ]
@@ -307,14 +316,34 @@ export function undoNextStorySceneChanges(current, args = {}) {
     pending: {
       then: [
         { effect: "storySceneRevert", args: { period: args.period ?? null, sceneState: args.sceneState ?? null } },
-        ...(args.mapId ? [{ effect: "storySceneMap", args: { sceneId: args.mapId } }] : []),
+        ...(args.mapId
+          ? [{ effect: "storySceneMap", args: { sceneId: args.mapId, onlyFrom: args.mapAfter ?? null } }]
+          : []),
         ...(Number.isFinite(args.clockTo)
-          ? [{ effect: "storySceneClock", args: { to: args.clockTo, back: true } }]
+          ? [{ effect: "storySceneClock", args: { to: args.clockTo, back: true, onlyFrom: args.clockAfter ?? null } }]
           : [])
       ]
     },
     result: { fromId: undo.fromId ?? null }
   };
+}
+
+/**
+ * Whether an Undo note may be run: a GC wrote it, it is not done, and it names an allowed operation with plain-object
+ * arguments. Chat flags are anyone's to write, so a note a player wrote is never run.
+ * @param {{ note: object, authorIsGM: boolean }} message
+ * @param {Set<string>} allowed  the operations Undo notes may run
+ */
+export function missionUndoTrusted({ note, authorIsGM } = {}, allowed = new Set()) {
+  return (
+    !!note &&
+    authorIsGM === true &&
+    typeof note.op === "string" &&
+    allowed.has(note.op) &&
+    !!note.args &&
+    typeof note.args === "object" &&
+    !Array.isArray(note.args)
+  );
 }
 
 /**

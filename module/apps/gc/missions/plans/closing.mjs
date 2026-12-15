@@ -229,7 +229,8 @@ export const endedLine = name => loc`${name || loc`The mission`} has ended.`;
 /**
  * The `setRowState` operation (4.3): one row's state in a played story scene, by default the one being played.
  * @param {object} record  the mission in play
- * @param {{ sceneId?: string, kind?: string, key: string, state: string }} args
+ * `shownIn` is the story scene the pressed row was drawn for: when another has begun since, the press is refused.
+ * @param {{ sceneId?: string, shownIn?: string, kind?: string, key: string, state: string }} args
  * @param {{ storySceneId?: string }} [sceneState]
  * @returns {object} a top-level record patch
  */
@@ -240,6 +241,8 @@ export function rowStateChanges(record, args = {}, sceneState = {}) {
       loc`${endedLine(record.name)} Set another count with a row's override in Wrap-up, or Resume to change story-scene states.`
     );
   if (state !== "active") throw new Refusal(loc`No mission is in play.`);
+  if (args.shownIn && args.shownIn !== storySceneInPlay(record, sceneState))
+    throw new Refusal(loc`Another story scene has begun since that row was shown. Look again, then choose.`);
   const sceneId = args.sceneId ?? sceneState?.storySceneId ?? null;
   if (!sceneId || !record.storyScenes?.[sceneId]?.played)
     throw new Refusal(loc`That story scene has not been played, so nothing can be counted in it.`);
@@ -304,6 +307,8 @@ export function closingRows(record, sceneId, { fought = {} } = {}) {
     id: sceneId,
     label: storySceneLong(record, sceneId),
     intel,
+    // The count as stored: a story scene resumed after being closed uncounted stays uncounted unless the GC ticks it.
+    counted: !intel && scene.played.counted !== false,
     // A brief transition the table did not play out may be left uncounted; the Intel Phase never counts.
     countLabel: intel
       ? null

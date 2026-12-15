@@ -258,8 +258,18 @@ export async function openAllAtStake({ rowsHtml, setRowState }) {
         press.stopPropagation();
         const group = option.closest("[data-choice]");
         const change = group
-          ? { kind: group.dataset.kind, key: group.dataset.rowKey, state: option.dataset.value }
-          : { kind: option.dataset.kind, key: option.dataset.key, state: null };
+          ? {
+              kind: group.dataset.kind,
+              key: group.dataset.rowKey,
+              state: option.dataset.value,
+              shownIn: group.dataset.shownIn || null
+            }
+          : {
+              kind: option.dataset.kind,
+              key: option.dataset.key,
+              state: null,
+              shownIn: option.dataset.shownIn || null
+            };
         const focus = option.closest("[data-row]")?.dataset.row;
         await setRowState(change);
         const body = root.querySelector(".gc-all-stake");

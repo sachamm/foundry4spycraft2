@@ -81,6 +81,7 @@ const draw = (panel, extra = {}) => {
     ? env.render(`${TEMPLATES}/stake-rows.hbs`, {
         rows: panel.stake.rows,
         readOnly: !!panel.readOnly,
+        shownIn: panel.sceneId ?? "",
         countHere: "Count here"
       })
     : "";
@@ -155,7 +156,7 @@ test("a row closed earlier is muted with Count here; nothing listed says so", ()
   const html = draw(panel);
   assert.match(
     html,
-    /data-action="countHere" data-kind="objective" data-key="o2"\s+aria-label="Count Find the manifest here"/
+    /data-action="countHere" data-kind="objective" data-key="o2" data-shown-in="a3"\s+aria-label="Count Find the manifest here"/
   );
   const bare = mission();
   bare.storyScenes.a2 = { ...bare.storyScenes.a2, objectives: [], complications: [], antagonists: [] };

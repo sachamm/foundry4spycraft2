@@ -93,6 +93,7 @@ export function playPanel(record, world = {}) {
     ...base,
     mode: ended ? "ended" : "active",
     readOnly: ended,
+    sceneId: sceneId ?? null,
     title: scene ? storySceneLong(record, sceneId) : loc`No story scene chosen`,
     hasNotes: !!world.hasNotes,
     storyMap: world.map
