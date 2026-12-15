@@ -255,6 +255,23 @@ for (const height of [752, 800]) {
   });
 }
 
+test("the open guide of an empty Campaign folds by itself once a mission exists", async ({ page }) => {
+  await openGuide(page, []);
+  const details = page.locator(".gc-guide details");
+  await expect(details).toHaveAttribute("open", "");
+  // Let the toggle event the browser queues for a drawn-open <details> arrive; it is not the GC's choice.
+  await page.waitForTimeout(100);
+  await page.evaluate(async () => {
+    const record = { state: "planned", order: 1, storyScenes: { i: { sort: 0, kind: "intel" } } };
+    globalThis.game.journal.push({ id: "pm", name: "Paper Moon", flags: { spycraft2: { mission: record } } });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    await globalThis.__app.render();
+  });
+  await expect(page.locator(".gc-guide summary")).toHaveText("First mission guide: 1 of 6 done");
+  await expect(details).not.toHaveAttribute("open", "");
+  await expect(page.locator(".gc-guide-next")).toBeVisible();
+});
+
 test("a step button opens the guide's mission in Prep, then the step's own place", async ({ page }) => {
   await openGuide(page, [paperMoon(twoScenes)]);
   const next = page.locator('.gc-guide-next [data-action="guideStep"]');

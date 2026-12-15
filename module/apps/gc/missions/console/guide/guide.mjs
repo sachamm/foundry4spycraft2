@@ -115,7 +115,13 @@ function onRender(panels, context, app) {
     if (!panels.children.length) panels.hidden = true;
   }
   const details = guide.querySelector("details");
-  details?.addEventListener("toggle", () => folds.set(context.view, !details.open));
+  // Drawing an open <details> queues a toggle of its own: only a change from what was drawn is the GC's.
+  let drawn = Boolean(context.open);
+  details?.addEventListener("toggle", () => {
+    if (details.open === drawn) return;
+    drawn = details.open;
+    folds.set(context.view, !drawn);
+  });
 }
 
 /** Register the guide with the console. Called once in `init`; the console itself exists only behind the gate. */

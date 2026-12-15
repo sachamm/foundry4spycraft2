@@ -161,10 +161,11 @@ export function guideState({
   fold = null,
   readiness = null
 } = {}) {
-  // A deleted mission still shows that a first mission was played; it is no target for a step.
+  // What happened stays true of a deleted mission (played, filed, moved from the old console); it is only no
+  // target for a step.
   const missions = every.filter(mission => !mission.deleted),
     available = !guideUnderWay(every),
-    closed = typeof user?.closed === "boolean" ? user.closed : guideStartsClosed(missions),
+    closed = typeof user?.closed === "boolean" ? user.closed : guideStartsClosed(every),
     shown = available && !closed,
     inPlay = missions.some(playing),
     mission = guideMission(missions, prepMissionId),
@@ -211,7 +212,7 @@ export function guideState({
     nextStep,
     next: steps.find(step => step.next) ?? null,
     holdsReadiness: shown && !inPlay && nextStep >= 2 && nextStep <= 5,
-    quickstart: !missions.some(mission => stateOf(mission) === "filed")
+    quickstart: !every.some(mission => stateOf(mission) === "filed")
   };
 }
 

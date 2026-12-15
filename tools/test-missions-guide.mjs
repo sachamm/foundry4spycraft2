@@ -270,6 +270,9 @@ test("a deleted mission still proves a first mission was played, and is never a 
   assert.equal(state.available, false);
   assert.equal(state.visible, false);
   assert.equal(state.holdsReadiness, false);
+  assert.equal(state.quickstart, false, "a deleted Filed mission was still filed");
+  const oldWorld = guideState({ missions: [{ ...next, migrated: true, deleted: true }], view: "campaign" });
+  assert.equal(oldWorld.closed, true, "a deleted migrated mission still marks a world moved from the old console");
   // A deleted mission that was never played is simply not there.
   const unplayed = guideState({
     missions: [{ ...paperMoon({ i: intel(), a: scene(1), b: scene(2) }), deleted: true }],
