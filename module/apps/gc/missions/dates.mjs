@@ -28,14 +28,7 @@ import { clockEpoch, clockYear } from "../../game-clock.mjs";
 import { getSceneState } from "../state.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
 import { missionState } from "./record.mjs";
-import {
-  ensureSeasons,
-  getSeasons,
-  registerSeasonsSetting,
-  seasonById,
-  seasonFixedYear,
-  seasonIsFlashback
-} from "./seasons.mjs";
+import { getSeasons, registerSeasonsSetting, seasonById, seasonFixedYear, seasonIsFlashback } from "./seasons.mjs";
 
 /* -------------------------------------------- */
 /*  The calendar                                 */
@@ -412,6 +405,8 @@ export function startDateChanges(record, season = null, clock = null, choice = {
 /* -------------------------------------------- */
 
 let lastYear;
+/** Forget the year last noted, so the next `refreshForYear` only notes the year it is given. */
+export const forgetYear = () => void (lastYear = undefined);
 /**
  * Recompute what follows the year in force (agents' money under Historical, open item browsers), only when that
  * year changed since the last call. The first call only notes the year.
@@ -483,7 +478,7 @@ export function installMissionYear() {
   const redraw = () => globalThis.game?.spycraft2?.gc?.console?.render?.(false);
   registerSeasonsSetting(redraw);
   // A fresh install starts from no year, so its first reading only notes the year.
-  lastYear = undefined;
+  forgetYear();
   cachedYear = undefined;
   setCampaignYearSource(() => (missionsNextEnabled() ? currentYearInForce() : clockYear()));
   const changed = () => {
@@ -496,8 +491,5 @@ export function installMissionYear() {
     Hooks.on(event, setting => {
       if (YEAR_SETTINGS.has(setting?.key)) changed();
     });
-  Hooks.once("ready", () => {
-    changed();
-    ensureSeasons().catch(error => console.error(error));
-  });
+  Hooks.once("ready", changed);
 }
