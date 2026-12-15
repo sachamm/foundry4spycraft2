@@ -44,6 +44,7 @@ const SETTINGS = {
   lockMode: "module/rules/gm-locks.mjs",
   mapMeasure: "module/apps/map.mjs",
   mission: "module/apps/gc/state.mjs",
+  missionsNext: "module/apps/gc/missions/gate.mjs",
   missionDrafts: "module/apps/gc/state.mjs",
   organizations: "module/apps/gc/state.mjs",
   ownershipReviewDismissed: "module/apps/character-ownership.mjs",
