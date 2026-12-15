@@ -22,6 +22,7 @@ function gcOnly(ownership) {
  * @param {boolean} [journal.inCompendium]
  * @param {object|null} journal.record   its mission record, or null when it is no mission
  * @param {{_id: string, type: string, name?: string, sort?: number, ownership?: object}[]} journal.pages
+ * @param {{name?: string, sort?: number}|null} [journal.restore]  a summary just deleted: its name and place
  * @returns {{create: object[], update: object[], delete: string[]}} page data to create, updates by `_id` (to be
  *   merged, as a document update does), ids to delete. Carry them out in the order delete, create, update: a page
  *   of another type found under the summary's id is in both `delete` and `create`. All three are empty when
@@ -43,7 +44,8 @@ export function missionPageRepairs(journal) {
   // it is replaced.
   if (fixed && fixed.type !== MISSION_PAGE_TYPE) repairs.delete.push(MISSION_PAGE_ID);
   if (!fixed || fixed.type !== MISSION_PAGE_TYPE) {
-    const model = strays[0],
+    // A stray gives its name and place; else the summary just deleted does (`restore`), so it comes back as it was.
+    const model = strays[0] ?? journal.restore ?? null,
       others = pages.filter(page => page.type !== MISSION_PAGE_TYPE && idOf(page) !== MISSION_PAGE_ID),
       sorts = others.map(page => Number(page.sort) || 0);
     // First in the contents list, so a link to the journal lands on it; last in an older record, whose written

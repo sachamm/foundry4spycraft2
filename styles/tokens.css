@@ -76,6 +76,8 @@
  * flagged cards: button rows added below a card's content too. */
 body.theme-dark .spycraft2.application:not(.theme-light),
 .spycraft2.application.theme-dark,
+.theme-dark .spycraft2.sc2-mission-page:not(.theme-light .sc2-mission-page),
+.theme-light .theme-dark .spycraft2.sc2-mission-page,
 .theme-dark .chat-message.sc2-card:not(.theme-light .chat-message),
 .theme-light .theme-dark .chat-message.sc2-card,
 .theme-dark .sc2-movement-label:not(.theme-light .sc2-movement-label),

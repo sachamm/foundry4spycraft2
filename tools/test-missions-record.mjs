@@ -75,9 +75,12 @@ test("every key of the record is classed plan or result, today's keys included",
     assert.ok(kind === "plan" || kind === "result", `${key} is classed ${kind}`);
   for (const key of Object.keys(defaultMission())) assert.ok(key in RECORD_KEYS, `today's key ${key} is not classed`);
   for (const key of ENVELOPE_KEYS) assert.ok(!(key in RECORD_KEYS), `${key} belongs to the envelope`);
+  assert.equal(RECORD_KEYS.startAnchors, "result");
+  assert.deepEqual(record.startAnchors, {});
   // The keys 11.1 adds, so that dropping one from the table fails here.
   const added =
     "schema state damaged order playedOrder code seasonId date endDate ownYear playedAt periodKey endAnchors " +
+    "startAnchors " +
     "plannedDate copiedFrom settleWaived names published mapsFolderId keepFolder storyScenes dramaticOverride " +
     "qualitiesAtEnd legacy mirrorOf dramaticOutcome threatBase teamLevels threatAdjustApplied recordId startedAt " +
     "settlementFigures triumphMessageId reportPosted";
@@ -221,8 +224,12 @@ test("reading completes a stored record and never judges it", () => {
   assert.equal(record.later, 1);
   assert.equal(record.damaged, false);
   assert.deepEqual(completeMissionRecord(undefined), defaultMissionRecord());
-  assert.equal(completeMissionRecord({ schema: 9 }).schema, 9, "a newer build's model version is kept");
-  assert.equal(completeMissionRecord({ schema: 3 }).schema, MISSION_SCHEMA);
+  assert.equal(
+    completeMissionRecord({ schema: MISSION_SCHEMA + 1 }).schema,
+    MISSION_SCHEMA + 1,
+    "a newer build's model version is kept"
+  );
+  assert.equal(completeMissionRecord({ schema: MISSION_SCHEMA - 1 }).schema, MISSION_SCHEMA);
 });
 
 test("a journal's record is the setting when the setting points at it, else its flag", () => {
@@ -295,7 +302,9 @@ test("before the first Start, defaults come from the first Planned mission", () 
 });
 
 test("a mission in play from an older build has no pointer and still reads", () => {
-  const installed = world({ mission: { ...defaultMission(), name: "Glass Wake", active: false, ended: true } });
+  const installed = world({
+    mission: { ...defaultMission(), name: "Glass Wake", active: false, ended: true, missionId: "" }
+  });
   try {
     const play = missionInPlay();
     assert.deepEqual([play.id, play.journal, play.record.state, play.record.name], [null, null, "ended", "Glass Wake"]);
