@@ -268,20 +268,46 @@ test("Start row, fixed-year season played as a flashback keeps the clock", () =>
 });
 
 test("refreshForYear acts only when the year changed", t => {
-  const resets = [];
+  const calls = [];
   globalThis.game = {
     actors: [
-      { type: "agent", reset: () => resets.push("agent") },
-      { type: "npc", reset: () => resets.push("npc") }
+      {
+        type: "agent",
+        reset: () => calls.push("agent"),
+        sheet: { rendered: true, render: force => calls.push(`sheet ${force}`) }
+      },
+      {
+        type: "agent",
+        reset: () => calls.push("closed"),
+        sheet: { rendered: false, render: () => calls.push("never") }
+      },
+      { type: "npc", reset: () => calls.push("npc") }
     ]
   };
-  t.after(() => delete globalThis.game);
+  globalThis.foundry = {
+    applications: {
+      instances: new Map([
+        ["browser", { rendered: true, refreshForClock: () => calls.push("browser") }],
+        ["hidden", { rendered: false, refreshForClock: () => calls.push("never") }],
+        ["other", { rendered: true }]
+      ])
+    }
+  };
+  t.after(() => {
+    delete globalThis.game;
+    delete globalThis.foundry;
+  });
   assert.equal(refreshForYear(1962), false);
   assert.equal(refreshForYear(1962), false);
   assert.equal(refreshForYear(1968), true);
-  assert.deepEqual(resets, ["agent"]);
+  assert.deepEqual(calls, ["agent", "sheet false", "closed", "browser"]);
   assert.equal(refreshForYear(null), true);
   assert.equal(refreshForYear(null), false);
+  // A story scene id that is only a built-in property name is not a story scene.
+  assert.equal(
+    yearInForce({ mission: { state: "active", storyScenes: {} }, storySceneId: "constructor", clockYear: 1970 }),
+    1970
+  );
 });
 
 /* The Foundry layer, against a stand-in world. */
@@ -329,6 +355,9 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 test("the clock's date reads as a plain date", t => {
   standInWorld(t, { clock: 1964 });
   assert.deepEqual(clockDate(), d(1964, 3, 15, 9));
+  // A calendar that gives only a year reads as a year, not as 1 January.
+  game.time.calendar.timeToComponents = () => ({ year: 1964 });
+  assert.deepEqual(clockDate(), d(1964));
   game.settings.get = () => ({ epoch: null });
   assert.equal(clockDate(), null);
 });
@@ -370,6 +399,15 @@ test("with the switch on, the campaign year is the year in force and follows the
   // A story scene id left from an earlier scene period is not read.
   await game.settings.set("spycraft2", "sceneState", { scene: "p0", storySceneId: "k2" });
   assert.equal(campaignYear(), 1962);
+  // Leaving the flashback by a new scene period (no sceneState write) is seen too, and unlinked agent tokens follow.
+  await game.settings.set("spycraft2", "sceneState", { scene: "p1", storySceneId: "k2" });
+  const tokenAgent = { type: "agent", isToken: true, reset: () => resets.push("token") };
+  game.scenes = [{ tokens: [{ actor: tokenAgent }, { actor: tokenAgent }, { actor: { type: "npc", isToken: true } }] }];
+  resets.length = 0;
+  await game.settings.set("spycraft2", "usagePeriods", { scene: "p2" });
+  assert.equal(campaignYear(), 1962);
+  assert.deepEqual(resets, ["agent", "token"]);
+  await game.settings.set("spycraft2", "sceneState", { scene: "p2", storySceneId: null });
   // A write that leaves the year alone recomputes nothing.
   resets.length = 0;
   await game.settings.set("spycraft2", "campaign", { qualities: [], seasonId: "v" });

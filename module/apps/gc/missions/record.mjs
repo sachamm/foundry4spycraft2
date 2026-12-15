@@ -76,6 +76,8 @@ const FIELDS = Object.freeze({
   playedAt: result("any", null, { nullable: true }),
   startedAt: result("number", null, { nullable: true }),
   periodKey: result("any", null, { nullable: true }),
+  // Each team agent's downtime anchor as Start set it, `{ [actorId]: { year, month, day } }`; End reads it (4.2).
+  startAnchors: result("object", () => ({})),
   endAnchors: result("object", null, { nullable: true }),
 
   // The plan
