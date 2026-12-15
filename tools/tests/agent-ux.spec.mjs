@@ -1559,3 +1559,40 @@ for (const theme of ["light", "dark"])
       await narrowGear.locator(":scope > summary").click({ position: { x: 5, y: 5 } });
       await expect(narrowGear).toHaveAttribute("open");
     });
+
+test("minimizing a sheet and changing its mode hide even grid and flex components", async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 600 });
+  await page.setContent(`<style>${css}</style>
+    <div class="spycraft2 application sheet agent play-mode">
+      <div class="window-content">
+        <span class="sc2-chip edit-only">Edit</span>
+        <span class="sc2-chip play-only">Play</span>
+        <span class="sc2-chip" hidden>Unavailable</span>
+      </div>
+    </div>`);
+  const sheet = page.locator(".sheet");
+  await expect(page.locator(".edit-only")).toBeHidden();
+  await expect(page.locator(".play-only")).toBeVisible();
+  await expect(page.locator(".sc2-chip[hidden]")).toBeHidden();
+  await sheet.evaluate(el => el.classList.add("minimized"));
+  await expect(page.locator(".window-content")).toBeHidden();
+  await sheet.evaluate(el => {
+    el.classList.remove("minimized");
+    el.classList.replace("play-mode", "edit-mode");
+  });
+  await expect(page.locator(".play-only")).toBeHidden();
+  await expect(page.locator(".edit-only")).toBeVisible();
+});
+
+test("dialog search labels have no trailing margin and filtered choices stay hidden", async ({ page }) => {
+  await page.setContent(`<style>${css}</style>
+    <div class="spycraft2 application sc2-dialog"><div class="dialog-content">
+      <div class="sc2-option-search"><label>Find<input type="search"></label></div>
+      <label hidden><input type="checkbox">Choice</label>
+    </div></div>`);
+  await expect(page.locator(".sc2-option-search label")).toHaveCSS("margin-bottom", "0px");
+  const choice = page.locator("label:has(input[type=checkbox])");
+  await expect(choice).toBeHidden();
+  await choice.evaluate(el => (el.hidden = false));
+  await expect(choice).toHaveCSS("display", "flex");
+});

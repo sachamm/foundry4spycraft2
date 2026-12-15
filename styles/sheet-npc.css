@@ -28,10 +28,16 @@
   min-width: 0;
   max-width: 100%;
   padding: 0 2px;
-  font-family: inherit;
-  font-size: var(--sc2-text-s);
   background: transparent;
   border-color: transparent;
+  font: 600 var(--sc2-caption-size)/1.35 var(--font-primary, sans-serif);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--sc2-ink-muted);
+  min-height: 0;
+  white-space: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .spycraft2.sheet.vehicle,
@@ -79,7 +85,7 @@
 }
 .spycraft2.sheet.npc .npc-results {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
   gap: 6px;
   margin: 6px 0;
   padding: 0;
@@ -100,14 +106,6 @@
 .spycraft2.sheet.npc .ability small {
   font-size: var(--sc2-text-s);
   color: var(--sc2-ink-muted);
-}
-.spycraft2.application.npc .ability [data-action="rollAbility"] {
-  font: 600 var(--sc2-caption-size)/1.35 var(--font-primary, sans-serif);
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--sc2-ink-muted);
-  min-height: 0;
-  white-space: normal;
 }
 .spycraft2.sheet.npc .npc-graded-play .resources {
   display: flex;
@@ -155,15 +153,6 @@
 .spycraft2.sheet.npc .npc-results .sc2-caption {
   letter-spacing: 0.02em;
   overflow-wrap: normal;
-}
-.spycraft2.sheet.npc .npc-results {
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-}
-.spycraft2.application.npc .ability [data-action="rollAbility"] {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  letter-spacing: 0;
 }
 
 .spycraft2.sheet.npc .npc-damage-save .npc-results {
