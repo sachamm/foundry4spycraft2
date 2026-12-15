@@ -15,13 +15,14 @@ import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
+import { setOwedSettlementsSource } from "../../plans/start-host.mjs";
 import { registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { filingMovesFor } from "../../maps.mjs";
 import { forgetWaitingStart, openStartMission, waitingStart } from "../start/index.mjs";
 import { endMissionDialog, fileMissionDialog, setFileHost } from "./dialogs.mjs";
 import { wrapupModel } from "./model.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
-import { settleLate, standingOf, wontSettle } from "./settle.mjs";
+import { owedMissions, settleLate, standingOf, wontSettle } from "./settle.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const settingJournalId = () => game.settings.get("spycraft2", "mission")?.missionId ?? null;
@@ -159,3 +160,5 @@ registerConsoleView("wrapup", {
 registerConsoleFact("canUndoFile", () => missionState(getMission()) === "filed" && !!settingJournalId());
 registerConsoleFact("prepSettleBanner", () => prepSettleBanner);
 setFileHost({ filingMovesFor, waitingStart, forgetWaitingStart, openStartMission });
+// Start lists the filed missions still to settle and offers the same two buttons (6.5).
+setOwedSettlementsSource(owedMissions, { settleLate, wontSettle });
