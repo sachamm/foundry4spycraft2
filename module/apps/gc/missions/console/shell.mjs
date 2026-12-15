@@ -34,7 +34,9 @@ const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 const VIEW_SETTING = "gcConsoleView";
 /** What Find looks through in the view on screen: its folding sections and any block a view marks. */
 const FIND_BLOCKS = "details.gc-section, [data-find-block]";
-const FIND_CONTROLS = "button, [data-search-terms]";
+const FOCUSABLE =
+  'summary, a[href], :is(button, input, select, textarea, [tabindex]):not([disabled], [aria-disabled="true"])';
+const FIND_CONTROLS = "button, a[href], input, select, textarea, [data-search-terms]";
 
 const renderTemplate = (path, data) =>
   (foundry.applications.handlebars?.renderTemplate ?? globalThis.renderTemplate)(path, data);
@@ -47,6 +49,10 @@ export function focusSelector(element) {
     data = element.dataset ?? {};
   if (element.id) return `#${CSS.escape(element.id)}`;
   if (data.focusKey) return `[data-focus-key="${CSS.escape(data.focusKey)}"]`;
+  // An option of a state choice is known by its row and its value.
+  const group = element.getAttribute?.("role") === "radio" ? element.closest?.('[role="radiogroup"][data-key]') : null;
+  if (group && data.value !== undefined)
+    return `[role="radiogroup"][data-key="${CSS.escape(group.dataset.key)}"] [role="radio"][data-value="${CSS.escape(data.value)}"]`;
   if (data.action)
     return (
       tag +
@@ -60,7 +66,14 @@ export function focusSelector(element) {
 
 /** Every word a control answers to: its label, its tooltip, its extra terms. */
 const wordsOf = element =>
-  [element.textContent, element.dataset?.tooltip, element.dataset?.searchTerms, element.getAttribute?.("aria-label")]
+  [
+    element.textContent,
+    element.dataset?.tooltip,
+    element.dataset?.searchTerms,
+    element.getAttribute?.("aria-label"),
+    // A field's visible name is its label's text.
+    ...[...(element.labels ?? [])].map(label => label.textContent)
+  ]
     .filter(Boolean)
     .join(" ");
 
@@ -101,7 +114,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   /** The mission open in Prep (a journal id), per window. */
   missionId = null;
   #find = { open: false, query: "", opener: null };
-  #busy = false;
+  /** One action at a time across the sidebar tab and its pop-out: both act on the same world. */
+  static #busy = false;
   #kept = null;
   #focusNext = null;
   #focusOnlyFrom = null;
@@ -119,13 +133,29 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   async #draw(definition, shell) {
     try {
       const data = (await definition.prepare(shell)) ?? {};
-      return { html: await renderTemplate(definition.template, { ...data, shell }), data };
+      return { html: await renderTemplate(definition.template, { ...data, shell }), data, ok: true };
     } catch (error) {
       console.error(`spycraft2 | console block "${definition.id}" failed`, error);
       const note = document.createElement("p");
       note.className = "gc-note bad";
       note.textContent = loc`This part of the console could not be drawn: ${error.message}`;
-      return { html: note.outerHTML, data: null };
+      return { html: note.outerHTML, data: null, ok: false };
+    }
+  }
+
+  /** A view's name: its own `title` when it registered one, else the plan's. */
+  #viewTitle(id, titles) {
+    const own = consoleView(id)?.title;
+    return this.#guard({ id }, () => (typeof own === "function" ? own() : own), null) || titles[id];
+  }
+
+  /** A hook of a registered block (`when`, `onRender`) that throws is logged and does not take the frame down. */
+  #guard(definition, run, fallback = undefined) {
+    try {
+      return run();
+    } catch (error) {
+      console.error(`spycraft2 | console block "${definition.id}" failed`, error);
+      return fallback;
     }
   }
 
@@ -135,18 +165,15 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     shell.app = this;
     this.#shell = shell;
     const titles = viewTitles(),
-      title = id => {
-        const own = consoleView(id)?.title;
-        return (typeof own === "function" ? own() : own) || titles[id];
-      };
+      title = id => this.#viewTitle(id, titles);
     const view = consoleView(shell.view),
       drawn = view ? await this.#draw(view, shell) : null,
       panels = [];
     for (const panel of consolePanels()) {
-      if (!panel.when(shell)) continue;
+      if (!this.#guard(panel, () => panel.when(shell), false)) continue;
       panels.push({ panel, ...(await this.#draw(panel, shell)) });
     }
-    this._drawn = { view, data: drawn?.data ?? null, panels };
+    this._drawn = { view, data: drawn?.data ?? null, ok: !!drawn?.ok, panels };
     const strip = shell.strip;
     return {
       ...(await super._prepareContext(options)),
@@ -198,10 +225,12 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     this.#wireFind(root);
     const panel = root.querySelector(".gc-view");
     const drawn = this._drawn ?? {};
-    for (const entry of drawn.panels ?? []) entry.panel.onRender?.(root.querySelector(".gc-panels"), entry.data, this);
-    drawn.view?.onRender?.(panel, drawn.data, this);
+    // A block that could not be drawn has no markup of its own to wire.
+    for (const entry of drawn.panels ?? [])
+      if (entry.ok)
+        this.#guard(entry.panel, () => entry.panel.onRender?.(root.querySelector(".gc-panels"), entry.data, this));
+    if (drawn.ok) this.#guard(drawn.view, () => drawn.view.onRender?.(panel, drawn.data, this));
     wireConsoleKeys(root, this, this.#rows);
-    roveTabStops(root, this.#rows);
     this.#applyFind(root);
     this.#restoreFocus(root);
   }
@@ -220,6 +249,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (root.dataset.sc2ShellKeys) return;
     root.dataset.sc2ShellKeys = "true";
     root.addEventListener("keydown", event => {
+      // Keys that belong to an input method (Esc dismissing its candidates) are not the console's.
+      if (event.isComposing) return;
       if (event.key.toLowerCase() === "f" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
         event.preventDefault();
         event.stopPropagation();
@@ -233,12 +264,13 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         this.toggleFind(false);
         return;
       }
-      const tab = event.target?.closest?.('[role="tab"]');
+      // The frame's own tabs only: a view may draw a tablist of its own.
+      const tab = event.target?.closest?.('.gc-tabs [role="tab"]');
       if (!tab || event.altKey || event.ctrlKey || event.metaKey) return;
       const at = SHELL_VIEWS.indexOf(tab.dataset.view),
         last = SHELL_VIEWS.length - 1,
         to = { ArrowRight: at === last ? 0 : at + 1, ArrowLeft: at ? at - 1 : last, Home: 0, End: last }[event.key];
-      if (to === undefined) return;
+      if (to === undefined || at < 0) return;
       event.preventDefault();
       const next = SHELL_VIEWS[to];
       this.showView(next, { focus: `[role="tab"][data-view="${next}"]` });
@@ -258,36 +290,65 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       return refuse(error.message);
     }
     if (missionId !== undefined) this.missionId = missionId || null;
-    const shell = this.#shell ?? shellContext({ missionId: this.missionId });
+    // Read now, not from the last draw: an action may have moved the state on before asking for a view.
+    const shell = shellContext({ missionId: this.missionId });
     await game.settings.set("spycraft2", VIEW_SETTING, { view, state: shell.state, key: shell.key });
-    this.#focusNext = focus;
+    this.focusAfter(focus);
     await this.render();
     return this;
   }
 
+  /** An action is running, in this window or the other: a state choice waits for it (keys.mjs). */
+  get busy() {
+    return MissionsConsole.#busy;
+  }
+
   /** A registered action runs once at a time; a refusal becomes a notice; the console redraws when it settles. */
   async runAction(handler, event, target) {
-    if (this.#busy) return false;
+    // A control that is switched off does nothing, however it was reached (a click, Enter, a shortcut).
+    if (target?.disabled || target?.getAttribute?.("aria-disabled") === "true") return false;
+    if (MissionsConsole.#busy) return false;
     let result = false;
-    this.#busy = true;
-    // A keyboard press that opens a dialog leaves the focus on the page; the pressed control gets it back.
-    if (event?.detail === 0) this.#pressed = focusSelector(target);
+    MissionsConsole.#busy = true;
+    // A keyboard press that opens a dialog leaves the focus on the page; the pressed control gets it back. Kept
+    // here until the action's own redraw: a redraw in between (a save, the world moving on) would use it up.
+    const selector = focusSelector(target),
+      pressed = event?.detail === 0 ? selector : null;
     target?.setAttribute?.("aria-busy", "true");
     try {
       await flushWrites();
-      result = (await handler.call(this, event, target, this)) ?? true;
+      // A waiting save redraws the console: the action is handed the control as it is drawn now.
+      let stands = true;
+      if (target && !target.isConnected && selector) {
+        const drawn = this.#guard({ id: "action" }, () => this.element?.querySelector(selector), null);
+        // The redraw took the control away, or switched it off: what was pressed no longer stands.
+        stands = !!drawn && !drawn.disabled && drawn.getAttribute("aria-disabled") !== "true";
+        if (stands) {
+          target = drawn;
+          target.setAttribute("aria-busy", "true");
+        }
+      }
+      if (stands) result = (await handler.call(this, event, target, this)) ?? true;
     } catch (error) {
       refuse(error.message);
+    }
+    this.#pressed = pressed;
+    // Busy until the redraw is done: a second press must not act on the rows of the old drawing.
+    try {
+      await this.render();
+    } catch (error) {
+      console.error("spycraft2 | the console could not be redrawn", error);
     } finally {
-      this.#busy = false;
+      MissionsConsole.#busy = false;
       target?.removeAttribute?.("aria-busy");
     }
-    this.render();
     return result;
   }
 
   /** Buttons of the views and panels: their handlers are looked up when pressed, so a view may register late. */
   _onClickAction(event, target) {
+    // A right click never presses a console button.
+    if (event?.type === "contextmenu" || (event?.button ?? 0) !== 0) return super._onClickAction?.(event, target);
     const handler = consoleAction(target.dataset.action);
     return handler ? this.runAction(handler, event, target) : super._onClickAction?.(event, target);
   }
@@ -303,9 +364,14 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       live.setAttribute("role", "status");
       root.append(live);
     }
-    // The same line twice in a row is said twice: the region is emptied first.
+    // The same line twice in a row is said twice: the region is emptied first, and filled a frame later so a
+    // screen reader sees the change (and a region just made has had time to be noticed).
     live.textContent = "";
-    live.textContent = text;
+    const view = root.ownerDocument.defaultView;
+    view?.cancelAnimationFrame?.(this._sayLater);
+    this._sayLater = view?.requestAnimationFrame
+      ? view.requestAnimationFrame(() => (live.textContent = text))
+      : void (live.textContent = text);
   }
 
   /* ---------------------------------------- Find ---------------------------------------- */
@@ -326,11 +392,15 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (!open) input.value = "";
     this.#applyFind(root);
     if (open) {
-      input.focus({ preventScroll: true });
+      // Scrolled into view: Ctrl+F deep in a long view must show the field it opens.
+      input.focus();
       input.select?.();
       return;
     }
-    const back = (this.#find.opener && root.querySelector(this.#find.opener)) ?? root.querySelector(".gc-find-toggle");
+    // What opened Find gets the keyboard back, unless a redraw since left it gone, switched off or folded away.
+    const opener = this.#find.opener && root.querySelector(this.#find.opener),
+      away = !opener || opener.disabled || opener.closest("[hidden], details:not([open]) > :not(summary)"),
+      back = away ? root.querySelector(".gc-find-toggle") : opener;
     this.#find.opener = null;
     back?.focus?.({ preventScroll: true });
   }
@@ -338,7 +408,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   #wireFind(root) {
     const box = root.querySelector(".gc-find"),
       input = box?.querySelector("input");
-    if (!input) return;
+    if (!input || box.dataset.sc2Find) return;
+    box.dataset.sc2Find = "true";
     input.addEventListener("input", () => {
       this.#find.query = input.value;
       this.#applyFind(root);
@@ -347,10 +418,15 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       // Enter moves to the first thing found, so a second Enter presses it; nothing is pressed from the field.
       if (event.key !== "Enter" || event.isComposing || event.target !== input) return;
       event.preventDefault();
-      const first =
-        [...root.querySelectorAll(".gc-view .sc2-search-hit, .gc-panels .sc2-search-hit")].find(
-          hit => !hit.closest("[hidden], [data-find-hidden]")
-        ) ?? box.querySelector(".gc-find-results button");
+      // A hit that cannot take the focus, or a section found by its heading alone, gives its first control.
+      const shown = element => !element.closest("[hidden], [data-find-hidden]"),
+        reach = element =>
+          element.matches(FOCUSABLE) ? element : [...element.querySelectorAll(FOCUSABLE)].find(shown),
+        hits = [...root.querySelectorAll(".gc-view .sc2-search-hit, .gc-panels .sc2-search-hit")].filter(shown),
+        blocks = this.#find.query.trim()
+          ? [...root.querySelectorAll(":is(.gc-view, .gc-panels) :is(" + FIND_BLOCKS + ")")].filter(shown)
+          : [];
+      const first = [...hits, ...blocks].map(reach).find(Boolean) ?? box.querySelector(".gc-find-results button");
       first?.focus?.();
     });
   }
@@ -358,7 +434,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   /** Entries Find lists besides what is on screen: the missions, and what the other views answer to. */
   #findEntries() {
     const shell = this.#shell ?? {},
-      titles = viewTitles(),
+      named = viewTitles(),
+      titles = Object.fromEntries(SHELL_VIEWS.map(id => [id, this.#viewTitle(id, named)])),
       entries = missionFindEntries(shell.missions ?? []);
     for (const id of SHELL_VIEWS) {
       if (id === shell.view) continue;
@@ -378,20 +455,26 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     const box = root.querySelector(".gc-find");
     if (!box) return;
     const query = this.#find.open ? this.#find.query.trim() : "";
-    let shown = 0;
+    const found = [];
     for (const hit of root.querySelectorAll(".sc2-search-hit")) hit.classList.remove("sc2-search-hit");
-    for (const block of root.querySelectorAll(FIND_BLOCKS)) {
+    // Inner blocks first: a block that holds others is found by one of them, or by its own heading alone (its
+    // whole text would match words spread over blocks that are each hidden, and show an empty section).
+    for (const block of [...root.querySelectorAll(FIND_BLOCKS)].reverse()) {
       const hits = query ? [...block.querySelectorAll(FIND_CONTROLS)].filter(c => findMatches(wordsOf(c), query)) : [];
-      const matches = !query || hits.length > 0 || findMatches(wordsOf(block), query);
+      const inner = [...block.querySelectorAll(FIND_BLOCKS)],
+        heading = block.querySelector(":scope > summary"),
+        byName = inner.length > 0 && !!heading && findMatches(wordsOf(heading), query),
+        text = inner.length ? byName : findMatches(wordsOf(block), query);
+      const matches = !query || hits.length > 0 || inner.some(each => found.includes(each)) || text;
+      // Found by its heading only: everything in it is shown.
+      if (query && byName && !inner.some(each => found.includes(each)))
+        for (const each of inner) each.removeAttribute("data-find-hidden");
       block.toggleAttribute("data-find-hidden", !matches);
       for (const hit of hits) hit.classList.add("sc2-search-hit");
-      if (block.tagName !== "DETAILS") {
-        if (query && matches) shown++;
-        continue;
-      }
+      if (query && matches) found.push(block);
+      if (block.tagName !== "DETAILS") continue;
       // A section the search opened closes again when the search ends; the GC's own choice is left alone.
       if (query && matches) {
-        shown++;
         if (!block.open) {
           block.dataset.findOpened = "true";
           block.open = true;
@@ -401,6 +484,17 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         block.open = false;
       }
     }
+    // A block that holds a matching block is not counted beside it.
+    let shown = found.filter(block => !found.some(other => other !== block && block.contains(other))).length;
+    // A control that stands alone (outside any section) is found too: it is marked, counted and reached by Enter.
+    if (query)
+      for (const control of root.querySelectorAll(`:is(.gc-view, .gc-panels) :is(${FIND_CONTROLS})`)) {
+        if (control.closest(FIND_BLOCKS) || !findMatches(wordsOf(control), query)) continue;
+        control.classList.add("sc2-search-hit");
+        shown++;
+      }
+    // After the rows are shown or hidden, so a list's one Tab stop is always on a row in view.
+    roveTabStops(root, this.#rows);
     const results = findResults(query, this.#findEntries()),
       list = box.querySelector(".gc-find-results");
     list.replaceChildren(
@@ -424,6 +518,12 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   /** A result chosen: the search ends, its view opens, and the tool it named takes the focus (Enter then presses it). */
   async #goToFound(target) {
     const { view, missionId, findAction } = target.dataset;
+    // The search closes only once the view can change: a save that fails leaves it open as it is shown.
+    try {
+      await flushWrites();
+    } catch (error) {
+      return refuse(error.message);
+    }
     this.#find = { open: false, query: "", opener: null };
     await this.showView(view, {
       missionId,
@@ -443,10 +543,16 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       shell = this.#shell ?? {},
       now = { state: shell.setting, fight: !!shell.fight },
       before = this.#last;
-    this.#last = now;
+    // Something that can take the focus: not switched off, not hidden. A closed section is opened further down.
     const find = (selector, within = root) => {
       try {
-        return selector ? within.querySelector(selector) : null;
+        const all = selector ? [...within.querySelectorAll(selector)] : [];
+        return (
+          all.find(
+            el =>
+              !el.disabled && el.getAttribute("aria-disabled") !== "true" && !el.closest("[hidden], [data-find-hidden]")
+          ) ?? null
+        );
       } catch {
         return null;
       }
@@ -467,14 +573,24 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     const leads = this.isPopout || !this.popout?.rendered;
     const moved = before && leads && (before.state !== now.state || (before.fight && !now.fight));
     const idle = !doc.activeElement || doc.activeElement === doc.body || root.contains(doc.activeElement);
+    // A redraw while an action's dialog still has the keyboard leaves the move for the action's own redraw.
+    if (!(moved && !idle && MissionsConsole.#busy)) this.#last = now;
     let target = null;
     if (asked) target = find(asked) ?? (kept || idle ? landing() : null);
-    else if (moved && idle) target = landing();
+    // A field the GC is typing in (Find, a quick-add) keeps the keyboard through a change it did not ask for.
+    else if (moved && idle && !(kept?.element?.matches?.("input, textarea, select") && find(kept.selector)))
+      target = landing();
     else if (kept) target = find(kept.selector) ?? landing();
     // A keyboard press that opened a dialog left the focus on the page: the pressed control gets it back.
     else if (pressed && idle) target = find(pressed) ?? landing();
     // A control inside a folded section cannot take the focus: its section opens first.
-    for (let fold = target?.closest?.("details:not([open])"); fold; fold = fold.closest("details:not([open])"))
+    // Its own fold's summary can, closed as it is: the folds are looked for from outside that one.
+    const inside = target?.matches?.("summary") ? target.parentElement?.parentElement : target;
+    for (
+      let fold = inside?.closest?.("details:not([open])");
+      fold;
+      fold = fold.parentElement?.closest("details:not([open])")
+    )
       fold.open = true;
     target?.focus?.({ preventScroll: target === panel });
   }

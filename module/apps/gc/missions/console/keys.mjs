@@ -37,10 +37,17 @@ import { refuse } from "../../../../error-notices.mjs";
 import { consoleAction } from "./registry.mjs";
 import { deferWrite, flushWrites } from "./writes.mjs";
 
-const CONTROLS = "button, input, select, a[href]";
-const usable = control => !control.disabled && !control.closest("[hidden], [data-find-hidden]");
-const rowsOf = grid => [...grid.querySelectorAll('[role="row"]')].filter(row => row.closest('[role="grid"]') === grid);
+const CONTROLS = "button, input, select, textarea, a[href]";
+const usable = control =>
+  !control.disabled &&
+  control.type !== "hidden" &&
+  control.getAttribute("aria-disabled") !== "true" &&
+  !control.closest("[hidden], [data-find-hidden]");
+const everyRow = grid =>
+  [...grid.querySelectorAll('[role="row"]')].filter(row => row.closest('[role="grid"]') === grid);
 const controlsOf = row => [...row.querySelectorAll(CONTROLS)].filter(usable);
+/** The rows the keyboard can reach: shown (Find may hide some) and with a control to land on. */
+const rowsOf = grid => everyRow(grid).filter(row => controlsOf(row).length > 0);
 const gridId = grid => grid.dataset.grid ?? grid.getAttribute("aria-label") ?? "";
 
 /** Where a reorder lands: the new index, or null when the row is already first or last. */
@@ -65,6 +72,10 @@ export function letterJump(names, from, letter) {
   return -1;
 }
 
+/** State choices shown but not yet saved, by write key: a redraw in between must not show the old one again. */
+const unsaved = new Map();
+const writeKeyOf = group => `choice:${gridId(group)}:${group.dataset.key}`;
+
 /**
  * After a draw: each list is one Tab stop (the row the GC was on, else the first), and each state choice's stop is
  * its chosen option. `current` remembers each list's row by `data-grid`.
@@ -72,20 +83,31 @@ export function letterJump(names, from, letter) {
 export function roveTabStops(root, current = {}) {
   for (const grid of root.querySelectorAll('[role="grid"]')) {
     const rows = rowsOf(grid),
-      kept = rows.find(row => row.dataset.key === current[gridId(grid)]) ?? rows[0];
-    for (const row of rows)
-      controlsOf(row).forEach((control, index) => (control.tabIndex = row === kept && index === 0 ? 0 : -1));
+      wanted = current[gridId(grid)],
+      kept = (wanted === undefined ? null : rows.find(row => row.dataset.key === wanted)) ?? rows[0];
+    // Every row's controls, a hidden row's too: only the kept row's first usable control is a Tab stop.
+    const stop = kept ? controlsOf(kept)[0] : null;
+    for (const row of everyRow(grid))
+      for (const control of row.querySelectorAll(CONTROLS)) control.tabIndex = control === stop ? 0 : -1;
   }
   for (const group of root.querySelectorAll('[role="radiogroup"]')) {
     const options = [...group.querySelectorAll('[role="radio"]')],
-      chosen = options.find(option => option.getAttribute("aria-checked") === "true") ?? options[0];
+      open = options.filter(usable),
+      waiting = unsaved.get(writeKeyOf(group));
+    if (waiting && options.some(option => option.dataset.value === waiting.value))
+      for (const option of options) option.setAttribute("aria-checked", String(option.dataset.value === waiting.value));
+    const chosen = open.find(option => option.getAttribute("aria-checked") === "true") ?? open[0];
     for (const option of options) option.tabIndex = option === chosen ? 0 : -1;
   }
 }
 
-const moveStop = (grid, control) => {
-  for (const other of grid.querySelectorAll(CONTROLS)) other.tabIndex = -1;
+/** Make `control` its list's one Tab stop: only the controls of the grid's own rows are touched. */
+const setStop = (grid, control) => {
+  for (const row of everyRow(grid)) for (const other of row.querySelectorAll(CONTROLS)) other.tabIndex = -1;
   control.tabIndex = 0;
+};
+const moveStop = (grid, control) => {
+  setStop(grid, control);
   control.focus();
   control.scrollIntoView?.({ block: "nearest" });
 };
@@ -109,27 +131,52 @@ function gridKey(event, app, current) {
   if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     const handler = consoleAction(grid.dataset.reorder),
       delta = event.key === "ArrowUp" ? -1 : 1,
-      to = reorderTarget(at, delta, rows.length),
+      // A reorder is by the row's place among all the grid's rows, shown or not.
+      all = everyRow(grid),
+      to = reorderTarget(all.indexOf(row), delta, all.length),
       name = row.dataset.name ?? row.textContent.trim();
     if (!handler) return false;
     if (to === null) app.announce(delta < 0 ? loc`${name} is already first.` : loc`${name} is already last.`);
     else {
-      current[gridId(grid)] = row.dataset.key;
-      app.focusAfter(`[role="row"][data-key="${CSS.escape(row.dataset.key)}"] :is(${CONTROLS})`);
       app
-        .runAction((e, target) => handler.call(app, e, target, app, { key: row.dataset.key, delta, to }), event, row)
+        .runAction(
+          (e, target) => {
+            // Set here, so a press dropped while another action runs does not move that action's focus.
+            current[gridId(grid)] = row.dataset.key;
+            const within = grid.dataset.grid ? `[data-grid="${CSS.escape(grid.dataset.grid)}"] ` : "";
+            app.focusAfter(
+              `${within}[role="row"][data-key="${CSS.escape(row.dataset.key)}"] :is(${CONTROLS}):not(:disabled)`
+            );
+            return handler.call(app, e, target, app, { key: row.dataset.key, delta, to });
+          },
+          event,
+          row
+        )
         .then(done => {
           // Nothing moved (refused, or the handler returned false): nothing is said. A handler whose list is not
           // the grid's rows (a fixed first row, say) returns its own `{ to, of }`.
           if (done === false) return;
           const place = Number.isInteger(done?.to) ? done.to : to,
-            of = Number.isInteger(done?.of) ? done.of : rows.length;
+            of = Number.isInteger(done?.of) ? done.of : all.length;
           app.announce(loc`${name} moved to ${place + 1} of ${of}.`);
         });
     }
     return true;
   }
   if (event.altKey) return false;
+  // A field keeps the keys it edits with: the caret's in a text field, the option's in a select or a number.
+  const field = event.target.closest("input, select, textarea"),
+    text = field?.matches("textarea, input:not([type]), input:is([type=text], [type=search], [type=number])"),
+    steps = field?.matches("select, textarea, input[type=number]");
+  // Esc leaves the field for the control beside it, where the arrows move by cell and by row again.
+  if ((text || steps) && event.key === "Escape") {
+    const beside = controls[cell + 1] ?? controls[cell - 1];
+    if (!beside) return false;
+    moveStop(grid, beside);
+    return true;
+  }
+  if (text && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return false;
+  if (steps && ["ArrowUp", "ArrowDown"].includes(event.key)) return false;
   if (event.key === "ArrowDown") return go(Math.min(at + 1, rows.length - 1), cell);
   if (event.key === "ArrowUp") return go(Math.max(at - 1, 0), cell);
   if (event.key === "Home") return go(0);
@@ -141,7 +188,7 @@ function gridKey(event, app, current) {
   }
   if ((event.key === "F10" && event.shiftKey) || event.key === "ContextMenu") {
     const menu = row.querySelector("[data-row-menu]");
-    if (!menu) return false;
+    if (!menu || !usable(menu)) return false;
     menu.click();
     return true;
   }
@@ -159,7 +206,10 @@ function gridKey(event, app, current) {
 
 /** Select an option of a state choice: shown and announced at once, written after a pause. */
 function choose(group, option, app) {
-  if (!option || option.getAttribute("aria-checked") === "true") return option?.focus();
+  // An option that is switched off is neither chosen nor saved.
+  // Nor is a choice taken while an action runs: its save would write the mission under that action.
+  if (!option || !usable(option) || app.busy) return;
+  if (option.getAttribute("aria-checked") === "true") return option.focus();
   for (const other of group.querySelectorAll('[role="radio"]')) {
     other.setAttribute("aria-checked", String(other === option));
     other.tabIndex = other === option ? 0 : -1;
@@ -172,15 +222,32 @@ function choose(group, option, app) {
   if (!handler) return;
   const scope = `[role="radiogroup"][data-key="${CSS.escape(key)}"]`;
   app.focusAfter(`${scope} [role="radio"][data-value="${CSS.escape(value)}"]`, { onlyFrom: scope });
-  deferWrite(`choice:${gridId(group)}:${key}`, async () => {
-    // A choice that could not be saved is said, and the redraw shows the row as it really is.
-    try {
-      await handler.call(app, null, group, app, { key, value });
-    } catch (error) {
-      refuse(error.message);
-    }
-    app.render();
-  });
+  const writeKey = writeKeyOf(group),
+    mine = { value };
+  unsaved.set(writeKey, mine);
+  deferWrite(
+    writeKey,
+    async () => {
+      // A choice that could not be saved: the redraw shows the row as it really is, and whoever waits on the save
+      // (an action, a change of view) is stopped and says why.
+      try {
+        // A handler that answers `false` did not save: whoever waits on this save is stopped like on a failure.
+        if ((await handler.call(app, null, group, app, { key, value })) === false)
+          throw new RangeError(loc`That choice was not saved.`);
+      } finally {
+        // Saved or refused, the row now shows what is stored, unless a newer choice is waiting its turn.
+        if (unsaved.get(writeKey) === mine) unsaved.delete(writeKey);
+        // The keyboard goes to whichever option the redraw shows as chosen: the stored one if this was refused.
+        app.focusAfter(`${scope} [role="radio"][aria-checked="true"]`, { onlyFrom: scope });
+        // Awaited, so whoever flushed this save does not start its own redraw over this one.
+        await Promise.resolve(app.render()).catch(error =>
+          console.error("spycraft2 | the console could not be redrawn", error)
+        );
+      }
+    },
+    undefined,
+    error => refuse(error.message)
+  );
 }
 
 function choiceKey(event, app) {
@@ -213,12 +280,21 @@ export function wireConsoleKeys(root, app, current = {}) {
   // The row a click or Tab lands in becomes its list's Tab stop.
   root.addEventListener("focusin", event => {
     const row = event.target.closest?.('[role="grid"] [role="row"]');
-    if (row) current[gridId(row.closest('[role="grid"]'))] = row.dataset.key;
+    if (!row) return;
+    const grid = row.closest('[role="grid"]'),
+      control = event.target.closest(CONTROLS);
+    current[gridId(grid)] = row.dataset.key;
+    // A click moves the stop too, redraw or not: Shift+Tab then leaves the list instead of going to the old row.
+    if (control && row.contains(control) && usable(control)) setStop(grid, control);
   });
   // Leaving a state choice's row saves it without waiting out the pause.
   root.addEventListener("focusout", event => {
     const group = event.target.closest?.('[role="radiogroup"]');
     if (!group || group.contains(event.relatedTarget)) return;
-    flushWrites(`choice:${gridId(group)}:${group.dataset.key}`).catch(error => refuse(error.message));
+    // Onto a console button: its action saves first and does not run if the save fails; else the pause saves.
+    // Onto another row's choice or a fold: saving now would redraw under the click and lose it; the pause saves.
+    if (event.relatedTarget?.closest?.('[data-action], [role="radio"], summary') && root.contains(event.relatedTarget))
+      return;
+    flushWrites(writeKeyOf(group)).catch(error => refuse(error.message));
   });
 }

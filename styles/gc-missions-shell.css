@@ -19,10 +19,6 @@
 .gc-shell > :is(.gc-view, .gc-panels) {
   margin: 0;
 }
-.gc-shell [hidden],
-.gc-shell [data-find-hidden] {
-  display: none;
-}
 
 /* ---------- Status strip ---------- */
 .gc-shell .gc-strip {
@@ -220,6 +216,19 @@
 .gc-shell.gc-narrow .gc-strip-played {
   display: none;
 }
+/* Find and the window button always fit: the facts close up and the last one shortens before they would be pushed out. */
+.gc-shell.gc-narrow .gc-strip-facts {
+  gap: 8px;
+}
+.gc-shell.gc-narrow .gc-strip-fact {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-shell.gc-narrow .gc-strip-tools {
+  flex: none;
+}
 .gc-console-body.gc-shell.gc-narrow .gc-strip-tools button {
   min-width: var(--sc2-control-compact);
   min-height: var(--sc2-control-compact);
@@ -240,6 +249,7 @@
 
 /* ---------- Console dialogs: at most the viewport less 16px, the body scrolls, the buttons stay at the foot ---------- */
 .spycraft2.application.gc-console-dialog {
+  max-width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
 }
 .spycraft2.application.gc-console-dialog :is(.window-content, form) {
@@ -285,4 +295,9 @@
 .gc-shell [role="row"] > [role="gridcell"]:first-child {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* ---------- Hidden is hidden: last and weightier than any display set above or by a view's own stylesheet ---------- */
+.spycraft2.gc-console-body.gc-shell :is([hidden], [data-find-hidden]) {
+  display: none;
 }
