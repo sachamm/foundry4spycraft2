@@ -26,7 +26,13 @@ const VIEWS = {
     <p class="controls"><button type="button" data-action="clockAdvance">Advance time</button></p></details>`,
   "fixture/wrapup.hbs": `<p class="controls"><button type="button" class="gc-primary" data-action="postXPReport">Post XP report</button></p>`,
   "fixture/campaign.hbs": `<details class="gc-section" open><summary><span class="gc-section-title">Missions</span></summary><p>Paper Moon</p></details>
-  <details class="gc-section"><summary><span class="gc-section-title">Seasons</span></summary><p>Season 1</p></details>`
+  <details class="gc-section"><summary><span class="gc-section-title">Seasons</span></summary><p>Season 1</p></details>`,
+  "fixture/prep.hbs": `<div role="grid" aria-label="Story scenes" data-grid="scenes" data-reorder="reorderScene">{{#each rows}}
+    <div role="row" data-key="{{key}}" data-name="{{name}}"><div role="gridcell"><button type="button" data-action="openScene" data-key="{{key}}">{{name}}</button></div>
+      <div role="gridcell"><button type="button" data-row-menu data-action="sceneMenu" data-key="{{key}}" aria-label="Menu for {{name}}">:</button></div></div>{{/each}}</div>
+  <div role="radiogroup" aria-label="Alarm grid" data-key="sec1" data-choice="setRowState">{{#each states}}
+    <button type="button" role="radio" aria-checked="{{on}}" data-value="{{value}}">{{label}}</button>{{/each}}</div>
+  <p class="controls"><button type="button" data-action="afterList">Add story scene</button></p>`
 };
 const hbs = createEnvironment({ sources: VIEWS });
 
@@ -165,7 +171,11 @@ async function openShell(page, world, { popout = true, width = 480, height = 752
         template: "fixture/play.hbs",
         actions: {
           nextStoryScene: slow("nextStoryScene"),
-          spendDice: slow("spendDice"),
+          // As a tool that opens a dialog does: the keyboard leaves the console while it works.
+          async spendDice() {
+            document.activeElement?.blur();
+            await slow("spendDice")();
+          },
           clockAdvance: slow("clockAdvance"),
           refuseMe() {
             throw new RangeError("Cold Lantern has ended.");
@@ -180,6 +190,38 @@ async function openShell(page, world, { popout = true, width = 480, height = 752
       registry.registerConsoleView("campaign", {
         template: "fixture/campaign.hbs",
         find: () => [{ label: "Seasons", words: "season qualities" }]
+      });
+      const scenes = ["Rooftop meet", "Docks at night", "Cellar", "Airfield", "Depot"].map((name, index) => ({
+        key: `k${index}`,
+        name
+      }));
+      let alarm = "counted";
+      globalThis.__scenes = scenes;
+      registry.registerConsoleView("prep", {
+        template: "fixture/prep.hbs",
+        prepare: () => ({
+          rows: scenes,
+          states: ["counted", "overcome", "bypassed"].map(value => ({
+            value,
+            label: value[0].toUpperCase() + value.slice(1),
+            on: value === alarm
+          }))
+        }),
+        actions: {
+          openScene: (event, target) => void globalThis.__ran.push(`open:${target.dataset.key}`),
+          sceneMenu: (event, target) => void globalThis.__ran.push(`menu:${target.dataset.key}`),
+          afterList: slow("afterList"),
+          reorderScene(event, row, app, { key, to }) {
+            if (globalThis.__reorder === "refuse") throw new RangeError("Not that one.");
+            const at = scenes.findIndex(scene => scene.key === key);
+            scenes.splice(to, 0, ...scenes.splice(at, 1));
+            if (globalThis.__reorder === "own") return { to: 0, of: 4 };
+          },
+          async setRowState(event, group, app, { key, value }) {
+            globalThis.__ran.push(`state:${key}:${value}`);
+            alarm = value;
+          }
+        }
       });
       const { MissionsConsole } = await import(`${origin}/module/apps/gc/missions/console/shell.mjs`);
       globalThis.__app = new MissionsConsole({ popout });
@@ -293,7 +335,7 @@ test("the console opens in the view its state calls for; the strip's mission ope
   await page.locator(".gc-strip-mission").click();
   await expect(selected(page)).toHaveText("Prep");
   expect(await page.evaluate(() => globalThis.__app.missionId)).toBe("cl");
-  await expect(page.locator(".gc-view-empty")).toHaveText("Nothing here yet.");
+  await expect(page.locator('.gc-view [role="grid"]')).toBeVisible();
   await page.locator(".gc-strip-scene").click();
   await expect(selected(page)).toHaveText("Play");
   // The choice holds for this state only: once the mission has ended the console is in Wrap-up, on its filled button.
@@ -355,6 +397,12 @@ test("Find: Ctrl+F opens it, typing narrows the view and lists matches elsewhere
   await page.keyboard.press("Enter");
   await expect(page.locator('[data-action="spendDice"]')).toBeFocused();
   expect(await page.evaluate(() => globalThis.__ran.length)).toBe(0);
+  // Esc from the tool found still ends the search and gives the focus back to where it was opened from.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".gc-find")).toBeHidden();
+  await expect(page.locator('details[data-section="clock"]')).toBeVisible();
+  await expect(advance).toBeFocused();
+  await page.keyboard.press("Control+f");
   // Missions are found by name, and another view's tools by their words.
   await input.fill("paper");
   await expect(page.locator(".gc-find-results button")).toHaveText(["Paper Moon (PLANNED)"]);
@@ -396,7 +444,7 @@ test("a tool found in another view takes the focus there, so a second Enter pres
   await expect(page.locator('[data-action="spendDice"]')).toBeFocused();
 });
 
-test("a view's action runs once at a time, saves a waiting write first, and gives a keyboard press its focus back", async ({
+test("a view's action runs once at a time, saves a waiting write first, and a keyboard press gets its focus back", async ({
   page
 }) => {
   await openShell(page, playing());
@@ -411,8 +459,16 @@ test("a view's action runs once at a time, saves a waiting write first, and give
   await page.locator('[data-action="clockAdvance"]').click();
   await expect.poll(() => page.evaluate(() => globalThis.__renders)).toBe(before + 1);
   expect(await page.evaluate(() => globalThis.__ran)).toEqual(["write", "nextStoryScene:start", "nextStoryScene:end"]);
-  await expect(next).toBeFocused();
   await expect(next).not.toHaveAttribute("aria-busy", "true");
+  // The GC clicked on meanwhile: the redraw leaves the keyboard where they put it.
+  await expect(page.locator('[data-action="clockAdvance"]')).toBeFocused();
+  // A keyboard press whose tool took the keyboard away (a dialog) gets it back when the tool is done.
+  await page.locator('details[data-section="dice"] > summary').click();
+  const spend = page.locator('[data-action="spendDice"]');
+  await spend.focus();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__ran.at(-1))).toBe("spendDice:end");
+  await expect(spend).toBeFocused();
 });
 
 test("a refusal thrown by an action is shown as a notice, and the console still redraws", async ({ page }) => {
@@ -444,4 +500,204 @@ test("a redraw does not take the keyboard from the map, and a view that fails sa
   );
   await expect(page.locator('[role="tab"]')).toHaveCount(4);
   expect(await focused(page)).toBe("outside");
+});
+
+const openPrep = async page => {
+  await openShell(page, playing());
+  await page.getByRole("tab", { name: "Prep" }).click();
+  await expect(selected(page)).toHaveText("Prep");
+};
+const live = page => page.locator(".gc-live");
+
+test("a list is one Tab stop: arrows move by row and to the menu cell, Shift+F10 opens the menu, a letter jumps", async ({
+  page
+}) => {
+  await openPrep(page);
+  expect(await page.locator('[role="grid"] [tabindex="0"]').count()).toBe(1);
+  await page.locator("#gc-tab-prep").focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const open = key => page.locator(`[data-action="openScene"][data-key="${key}"]`);
+  await expect(open("k0")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(open("k2")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator('[data-row-menu][data-key="k2"]')).toBeFocused();
+  // The column is kept from row to row, and the list is still one stop.
+  await page.keyboard.press("ArrowUp");
+  await expect(page.locator('[data-row-menu][data-key="k1"]')).toBeFocused();
+  expect(await page.locator('[role="grid"] [tabindex="0"]').count()).toBe(1);
+  await page.keyboard.press("ArrowLeft");
+  const drawn = await open("k1").elementHandle();
+  await page.keyboard.press("Shift+F10");
+  // The menu's action redraws the view; the next key waits for that, as the focus is kept across the redraw.
+  await page.waitForFunction(element => !element.isConnected, drawn);
+  await expect(open("k1")).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(open("k4")).toBeFocused();
+  await page.keyboard.press("Home");
+  await expect(open("k0")).toBeFocused();
+  await page.keyboard.press("d");
+  await expect(open("k1")).toBeFocused();
+  await page.keyboard.press("d");
+  await expect(open("k4")).toBeFocused();
+  // Enter opens the row; Tab leaves the list in one step, and Shift+Tab comes back to the row left.
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["menu:k1", "open:k4"]);
+  await expect(open("k4")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.locator('[role="radio"][aria-checked="true"]')).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(open("k4")).toBeFocused();
+});
+
+test("Alt+Up and Alt+Down reorder a list row, keep the focus on it and announce the move", async ({ page }) => {
+  await openPrep(page);
+  const cellar = page.locator('[data-action="openScene"][data-key="k2"]');
+  await cellar.focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(live(page)).toHaveText("Cellar moved to 2 of 5.");
+  await expect(page.locator('[data-action="openScene"]')).toHaveText([
+    "Rooftop meet",
+    "Cellar",
+    "Docks at night",
+    "Airfield",
+    "Depot"
+  ]);
+  await expect(cellar).toBeFocused();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(live(page)).toHaveText("Cellar moved to 1 of 5.");
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(live(page)).toHaveText("Cellar is already first.");
+  await expect(cellar).toBeFocused();
+  expect(await page.evaluate(() => globalThis.__scenes.map(scene => scene.key))).toEqual([
+    "k2",
+    "k0",
+    "k1",
+    "k3",
+    "k4"
+  ]);
+});
+
+test("a reorder that is refused says nothing, and the action may name the place itself", async ({ page }) => {
+  await openPrep(page);
+  const cellar = page.locator('[data-action="openScene"][data-key="k2"]');
+  await cellar.focus();
+  await page.evaluate(() => void (globalThis.__reorder = "refuse"));
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(page.locator('[data-action="openScene"]').first()).toHaveText("Rooftop meet");
+  await expect(cellar).toBeFocused();
+  await expect(live(page)).toHaveCount(0);
+  await page.evaluate(() => void (globalThis.__reorder = "own"));
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(live(page)).toHaveText("Cellar moved to 1 of 4.");
+});
+
+test("a state choice is one Tab stop: Left and Right select and announce at once, and the write waits for a pause or blur", async ({
+  page
+}) => {
+  await openPrep(page);
+  const option = value => page.locator(`[role="radio"][data-value="${value}"]`);
+  await option("counted").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(option("overcome")).toBeFocused();
+  await expect(option("overcome")).toHaveAttribute("aria-checked", "true");
+  await expect(option("counted")).toHaveAttribute("tabindex", "-1");
+  await expect(live(page)).toHaveText("Alarm grid: Overcome");
+  await page.keyboard.press("ArrowRight");
+  await expect(live(page)).toHaveText("Alarm grid: Bypassed");
+  // Two quick choices, one write, and only once the focus leaves the row.
+  expect(await page.evaluate(() => globalThis.__ran)).toEqual([]);
+  await page.keyboard.press("Tab");
+  await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["state:sec1:bypassed"]);
+  await expect(option("bypassed")).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator('[data-action="afterList"]')).toBeFocused();
+  // Left alone, the choice saves itself after the pause and the focus stays on it through the redraw.
+  await option("bypassed").focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => page.evaluate(() => globalThis.__ran.at(-1))).toBe("state:sec1:overcome");
+  await expect(option("overcome")).toBeFocused();
+  // A click selects too, and another action saves a waiting choice before it runs.
+  await option("counted").click();
+  await page.locator('[data-action="afterList"]').click();
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__ran.slice(-3)))
+    .toEqual(["state:sec1:counted", "afterList:start", "afterList:end"]);
+});
+
+/** A dialog as Foundry's DialogV2 builds it: a form holding the content and a footer of buttons. */
+async function openDialog(page, deliberate) {
+  await openShell(page, playing());
+  await page.evaluate(
+    async ({ origin, deliberate }) => {
+      const { wireConsoleDialog } = await import(`${origin}/module/apps/gc/missions/console/dialog.mjs`);
+      const dialog = document.createElement("div");
+      dialog.className = "application spycraft2 sc2-dialog";
+      dialog.style.cssText =
+        "position:fixed;top:8px;left:600px;width:560px;display:flex;flex-direction:column;height:auto";
+      dialog.innerHTML = `<header class="window-header">Start Paper Moon</header><div class="window-content"><form>
+        <div class="dialog-content"><div id="identity" tabindex="0" data-sc2-first>Paper Moon, Caliber II</div>
+          <label><input type="checkbox" name="heal"> Roll healing</label><select name="scene"><option>Intel Phase</option><option>Rooftop meet</option></select>
+          <textarea name="notes"></textarea>${"<p>Check line</p>".repeat(60)}</div>
+        <footer class="form-footer"><button type="submit" data-action="cancel">Cancel</button><button type="submit" data-action="ok">Start Paper Moon</button></footer>
+      </form></div>`;
+      document.body.append(dialog);
+      globalThis.__submits = [];
+      dialog.querySelector("form").addEventListener("submit", event => {
+        event.preventDefault();
+        globalThis.__submits.push(event.submitter?.dataset.action ?? "none");
+      });
+      wireConsoleDialog(dialog, deliberate);
+    },
+    { origin: ORIGIN, deliberate }
+  );
+}
+const submits = page => page.evaluate(() => globalThis.__submits);
+
+test("a console dialog is at most the viewport less 16px tall: its body scrolls and its buttons stay in view", async ({
+  page
+}) => {
+  await openDialog(page, null);
+  const dialog = page.locator(".gc-console-dialog");
+  expect((await box(dialog)).height).toBeLessThanOrEqual(768 - 16);
+  expect(await dialog.locator(".dialog-content").evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expect(dialog.locator('[data-action="ok"]')).toBeInViewport();
+  // An ordinary dialog keeps the house rule: Enter in a field submits.
+  await dialog.locator('input[name="heal"]').focus();
+  await page.keyboard.press("Enter");
+  expect((await submits(page)).length).toBe(1);
+});
+
+test("a step that is not undone: a plain Enter never confirms, Ctrl+Enter, a click or Enter on the button do", async ({
+  page
+}) => {
+  const hint = "Press Ctrl+Enter, or Start Paper Moon, to start.";
+  await openDialog(page, { hint });
+  const dialog = page.locator(".gc-console-dialog"),
+    status = dialog.locator(".gc-dialog-status");
+  for (const control of ["#identity", 'input[name="heal"]', 'select[name="scene"]']) {
+    await dialog.locator(control).focus();
+    await page.keyboard.press("Enter");
+    await expect(status).toHaveText(hint);
+    await status.evaluate(el => (el.textContent = ""));
+  }
+  expect(await submits(page)).toEqual([]);
+  // Space still toggles a tick, and Enter in a textarea is a new line.
+  await dialog.locator('input[name="heal"]').focus();
+  await page.keyboard.press("Space");
+  await expect(dialog.locator('input[name="heal"]')).toBeChecked();
+  await dialog.locator("textarea").focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator("textarea")).toHaveValue("\n");
+  await expect(status).toHaveText("");
+  expect(await submits(page)).toEqual([]);
+  await page.keyboard.press("Control+Enter");
+  expect(await submits(page)).toEqual(["ok"]);
+  await dialog.locator('[data-action="ok"]').focus();
+  await page.keyboard.press("Enter");
+  await dialog.locator('[data-action="ok"]').click();
+  await dialog.locator('[data-action="cancel"]').click();
+  expect(await submits(page)).toEqual(["ok", "ok", "ok", "cancel"]);
+  await expect(status).toHaveAttribute("role", "status");
 });

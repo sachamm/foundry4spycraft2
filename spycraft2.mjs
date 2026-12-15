@@ -32,8 +32,12 @@ import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/app
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
+<<<<<<< HEAD
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/guide.mjs";
+=======
+import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
+>>>>>>> origin/claude/project-thread-cktu5l
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
@@ -284,8 +288,12 @@ Hooks.once("init", () => {
   });
   registerGCSettings();
   registerMissionsGate();
+<<<<<<< HEAD
   registerMissionOps();
   registerMissionGuide();
+=======
+  registerConsoleKeybindings();
+>>>>>>> origin/claude/project-thread-cktu5l
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
