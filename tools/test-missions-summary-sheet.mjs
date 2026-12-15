@@ -165,6 +165,14 @@ test("a Planned mission's Readiness count and season are read as Prep reads them
     assert.equal(world.readinessNotes, expected.length);
     briefing.text.content = "<p>Meet at dawn.</p>";
     assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, expected.length - 1);
+    // The Briefing page deleted, or never made: an empty briefing, as Prep counts it.
+    const written = summaryFacts({ parent: journal }).world.readinessNotes;
+    pages.get = () => undefined;
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, written + 1, "page deleted");
+    delete mission.storyScenes.i1.notesPageId;
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, written + 1, "no page named");
+    mission.storyScenes.i1.notesPageId = "b1";
+    pages.get = id => (id === "b1" ? briefing : undefined);
     // A linked map that is gone, an antagonist whose actor no longer resolves, a burned agent on the team.
     const base = summaryFacts({ parent: journal }).world.readinessNotes;
     mission.storyScenes.k1 = { id: "k1", kind: "scene", order: 1, maps: ["m1"], objectives: ["o1"] };

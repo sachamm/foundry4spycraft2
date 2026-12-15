@@ -1,0 +1,134 @@
+/* The first mission guide in the new GC Console (plan v17, 5.3): a raised panel in Campaign and Prep. Folded it is
+   the 44px summary and the 36px next step (94px with the panel's own 14px; a step's note adds its lines); unfolded, six 36px steps and the
+   quickstart line. */
+.gc-shell .gc-guide {
+  padding: 6px 8px;
+  background: var(--sc2-surface-raised);
+  border: 1px solid var(--sc2-rule, color-mix(in srgb, currentColor 30%, transparent));
+  border-radius: var(--sc2-radius);
+}
+/* The slot a view gives the guide is a block of that view; the guide inside it carries no margin of its own. */
+.gc-shell [data-guide-slot] > .gc-guide {
+  margin: 0;
+}
+.gc-shell .gc-guide-frame {
+  position: relative;
+}
+.gc-shell .gc-guide details.gc-section,
+.gc-shell .gc-guide details.gc-section[open] {
+  margin: 0;
+  padding: 0;
+}
+.gc-shell .gc-guide details.gc-section > summary {
+  box-sizing: border-box;
+  min-height: 44px;
+  /* Room for the Close button drawn over the bar's end. */
+  padding-inline-end: 84px;
+}
+/* Close sits beside the summary, over the end of its bar (style guide 6.9). */
+.gc-shell .gc-guide-actions {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 8px;
+  display: flex;
+  align-items: center;
+  height: 44px;
+}
+.gc-shell .gc-guide-actions button {
+  width: auto;
+  min-height: var(--sc2-control-compact);
+  margin: 0;
+  padding: 1px 8px;
+  font-size: var(--sc2-text-s);
+  color: var(--sc2-on-bar);
+  background: transparent;
+  border-color: color-mix(in srgb, var(--sc2-on-bar) 45%, transparent);
+}
+.gc-shell .gc-guide-actions button:hover {
+  color: var(--sc2-bar);
+  background: var(--sc2-on-bar);
+  border-color: var(--sc2-on-bar);
+}
+.gc-shell .gc-guide-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-shell .gc-guide :is(.gc-guide-step, .gc-guide-next, .gc-guide-quickstart) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--sc2-control);
+  margin: 0;
+  font-size: var(--sc2-text-m);
+}
+.gc-shell .gc-guide .gc-guide-label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gc-shell .gc-guide .gc-guide-quickstart > span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* Folded: the next step is one 36px line, and a step that has a note says it underneath. */
+.gc-shell .gc-guide-next .gc-guide-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.gc-shell .gc-guide .gc-guide-hint {
+  margin: 0;
+  padding-block-end: 4px;
+  font-size: var(--sc2-text-s);
+}
+.gc-shell .gc-guide-frame:has(details[open]) ~ :is(.gc-guide-next, .gc-guide-hint) {
+  display: none;
+}
+.gc-shell .gc-guide :is(.gc-guide-step, .gc-guide-next, .gc-guide-quickstart) :is(button, a.button) {
+  flex: 0 0 auto;
+  width: auto;
+  margin: 0;
+}
+.gc-shell .gc-guide-step[data-done="true"] .gc-guide-label {
+  color: var(--sc2-ink-muted);
+}
+.gc-shell .gc-guide-step[aria-current="step"] .gc-guide-label {
+  font-weight: 700;
+}
+.gc-shell .gc-guide-step[aria-current="step"] .gc-note {
+  font-weight: 400;
+}
+.gc-shell .gc-guide-status {
+  flex: 0 0 auto;
+  min-width: 3em;
+  font-size: var(--sc2-text-s);
+  text-align: end;
+  color: var(--sc2-ink-muted);
+}
+/* Buttons never cut their text, except a Start button's mission name (plan 6.5): the tooltip holds it whole. */
+.gc-shell .gc-guide .gc-guide-start {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+}
+.gc-shell .gc-guide .gc-guide-start > span {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* The 300px sidebar tab: the title wraps beside Close, and a step's buttons go under its words. */
+.gc-shell .gc-guide details.gc-section > summary .gc-section-title {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gc-shell.gc-narrow .gc-guide-step {
+  flex-wrap: wrap;
+  padding-block: 4px;
+}
+.gc-shell.gc-narrow .gc-guide-step .gc-guide-label {
+  flex-basis: 100%;
+}
+.gc-shell.gc-narrow .gc-guide-step .gc-guide-status {
+  margin-inline-start: auto;
+}

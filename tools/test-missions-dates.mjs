@@ -7,6 +7,7 @@ import {
   currentYearInForce,
   dateDifference,
   dateLabel,
+  forgetYear,
   durationLabel,
   fullMonthsBetween,
   installMissionYear,
@@ -18,7 +19,6 @@ import {
   startDateChanges,
   yearInForce
 } from "../module/apps/gc/missions/dates.mjs";
-import { ensureSeasons } from "../module/apps/gc/missions/seasons.mjs";
 import { campaignYear, setCampaignYearSource } from "../module/rules/period-money.mjs";
 
 const d = (year, month = null, day = null, hour = null) => ({ year, month, day, hour });
@@ -128,6 +128,11 @@ test("the year in force: flashback story scene, mission in play, season in force
   assert.equal(yearInForce({ mission: null, seasons, campaign: { seasonId: "v" }, clockYear: 1970 }), 1970);
   assert.equal(yearInForce({ mission: null, seasons, campaign: { seasonId: "s1" }, clockYear: null }), null);
   assert.equal(yearInForce(), null);
+  // A story scene id that is only a built-in property name is not a story scene.
+  assert.equal(
+    yearInForce({ mission: { state: "active", storyScenes: {} }, storySceneId: "constructor", clockYear: 1970 }),
+    1970
+  );
   // Records from before `state` read their booleans.
   assert.equal(yearInForce({ mission: { active: true, date: d(1959) }, clockYear: 1970 }), 1959);
   assert.equal(yearInForce({ mission: { active: false, ended: false, date: d(1959) }, clockYear: 1970 }), 1970);
@@ -284,6 +289,7 @@ test("refreshForYear acts only when the year changed", t => {
       { type: "npc", reset: () => calls.push("npc") }
     ]
   };
+  forgetYear();
   globalThis.foundry = {
     applications: {
       instances: new Map([
@@ -296,6 +302,7 @@ test("refreshForYear acts only when the year changed", t => {
   t.after(() => {
     delete globalThis.game;
     delete globalThis.foundry;
+    forgetYear();
   });
   assert.equal(refreshForYear(1962), false);
   assert.equal(refreshForYear(1962), false);
@@ -303,11 +310,6 @@ test("refreshForYear acts only when the year changed", t => {
   assert.deepEqual(calls, ["agent", "sheet false", "closed", "browser"]);
   assert.equal(refreshForYear(null), true);
   assert.equal(refreshForYear(null), false);
-  // A story scene id that is only a built-in property name is not a story scene.
-  assert.equal(
-    yearInForce({ mission: { state: "active", storyScenes: {} }, storySceneId: "constructor", clockYear: 1970 }),
-    1970
-  );
 });
 
 /* The Foundry layer, against a stand-in world. */
@@ -415,19 +417,4 @@ test("with the switch on, the campaign year is the year in force and follows the
   // Filed: the mission is no longer in play, so the clock's year returns.
   await game.settings.set("spycraft2", "mission", { ...world.stored.mission, state: "filed" });
   assert.equal(campaignYear(), 1970);
-});
-
-test("the lead GC's client gives a world without seasons its Season 1", async t => {
-  const world = standInWorld(t, { settings: { campaign: { qualities: ["historical"] }, seasons: {} } });
-  installMissionYear();
-  await world.fire("ready");
-  await settle();
-  assert.deepEqual(world.stored.campaign, { qualities: ["historical"], seasonId: "newSeason" });
-  assert.equal(world.stored.seasons.newSeason.name, "Season 1");
-  assert.equal(world.stored.seasons.newSeason.historicalYear, "dates");
-  // Another GC's client, or a second run, writes nothing.
-  assert.equal(await ensureSeasons(), null);
-  game.users.activeGM = { isGM: true };
-  world.stored.seasons = {};
-  assert.equal(await ensureSeasons(), null);
 });

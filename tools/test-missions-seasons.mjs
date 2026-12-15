@@ -156,6 +156,14 @@ test("undoing an edit to the season in force puts the season and the qualities i
 
 test("ids match stored seasons only, and loose input is tidied", () => {
   assert.equal(seasonInForce(SEASONS, { seasonId: "constructor" }), null);
+  // A stored value that is not a season record is no season; stored qualities that are no list read as none.
+  assert.equal(seasonInForce({ bad: "text", worse: [1] }, { seasonId: "bad" }), null);
+  assert.equal(seasonInForce({ bad: "text", worse: [1] }, { seasonId: "worse" }), null);
+  assert.deepEqual(
+    restoreSeasonInForce({ seasons: SEASONS, campaign: CAMPAIGN }, { seasonId: null, qualities: "x" }).campaign
+      .qualities,
+    []
+  );
   assert.equal(
     newMissionSeasonId({ prepRecord: { seasonId: "toString" }, seasons: SEASONS, campaign: CAMPAIGN }),
     "s1"
