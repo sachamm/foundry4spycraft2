@@ -159,7 +159,8 @@ function removeStoryScene(current, { id } = {}) {
   for (const [key, other] of Object.entries(record.storyScenes)) {
     if (key === id) continue;
     if ((other.leadsTo ?? []).includes(id)) {
-      leadsFrom.push(key);
+      // With its place in that list, so Undo puts the link back where it was.
+      leadsFrom.push({ id: key, at: other.leadsTo.indexOf(id) });
       scenes[key] = { ...other, leadsTo: other.leadsTo.filter(entry => entry !== id) };
     } else scenes[key] = other;
   }
@@ -182,9 +183,14 @@ function restoreStoryScene(current, { id, scene, leadsFrom = [] } = {}) {
     at = planned.findIndex(other => (Number(scenes[other].sort) || 0) >= (Number(scene.sort) || 0));
   if (isPlanned(scene)) planned.splice(at < 0 ? planned.length : at, 0, key);
   scenes[key] = { ...defaultStoryScene(scene.kind), ...scene, leadsTo: (scene.leadsTo ?? []).filter(to => scenes[to]) };
-  for (const from of leadsFrom)
-    if (scenes[from] && !(scenes[from].leadsTo ?? []).includes(key))
-      scenes[from] = { ...scenes[from], leadsTo: [...(scenes[from].leadsTo ?? []), key] };
+  for (const link of leadsFrom) {
+    const from = typeof link === "string" ? link : link?.id,
+      links = [...(scenes[from]?.leadsTo ?? [])];
+    if (!scenes[from] || links.includes(key)) continue;
+    const place = Number.isSafeInteger(link?.at) ? Math.min(Math.max(link.at, 0), links.length) : links.length;
+    links.splice(place, 0, key);
+    scenes[from] = { ...scenes[from], leadsTo: links };
+  }
   return { record: { storyScenes: sorted(scenes, planned) }, result: { id: key } };
 }
 
@@ -200,7 +206,8 @@ function listInStoryScene(current, { id, list, key, listed = true, place, mayTur
   const row = spec.rows ? rowsOf(record, list).find(candidate => rowKey(candidate) === entry) : null;
   const next = { ...scene },
     live = beingPlayed(current, id),
-    rows = { ...(scene.played?.rows ?? {}) };
+    rows = { ...(scene.played?.rows ?? {}) },
+    wasListed = (scene[list] ?? []).some(listing => (list === "antagonists" ? listing?.key : listing) === entry);
   if (list === "antagonists") {
     const before = scene.antagonists ?? [],
       known = before.find(listing => listing?.key === entry);
@@ -232,7 +239,8 @@ function listInStoryScene(current, { id, list, key, listed = true, place, mayTur
   // row either keeps what it counts here (its state is then written down) or stops counting it.
   if (live && spec.kind) {
     if (listed && spec.start && !rows[entry]) rows[entry] = spec.start;
-    if (!listed) {
+    // Only a listing really taken off changes what was recorded: a late, repeated request changes nothing.
+    if (!listed && wasListed) {
       const state = rows[entry] ?? rowStartState(record, id, spec.kind, entry);
       if (keepCounting) rows[entry] = state;
       else delete rows[entry];

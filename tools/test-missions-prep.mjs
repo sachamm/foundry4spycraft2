@@ -184,7 +184,7 @@ test("a removed story scene comes back where it was, with the links that led to 
   const record = { ...paperMoon(), ...removal.record };
   assert.deepEqual(titles(record), ["Embassy reception", "The cipher room", "Train to Linz"]);
   assert.deepEqual(record.storyScenes.c.leadsTo, []);
-  assert.deepEqual(removal.result.leadsFrom, ["c"]);
+  assert.deepEqual(removal.result.leadsFrom, [{ id: "c", at: 0 }]);
   assert.equal(removal.result.scene.title, "Border crossing");
 
   const middle = apply("removeStoryScene", { id: "b" });
@@ -201,6 +201,14 @@ test("a removed story scene comes back where it was, with the links that led to 
   assert.deepEqual(titles(restored), titles(paperMoon()));
   assert.deepEqual(restored.storyScenes.c.leadsTo, ["d"]);
   assert.throws(() => apply("restoreStoryScene", removal.result), refused(/already back/));
+
+  // A link goes back to its own place among the others.
+  const linked = paperMoon();
+  linked.storyScenes.a.leadsTo = ["b", "c"];
+  const cut = apply("removeStoryScene", { id: "b" }, current(linked));
+  assert.deepEqual(cut.record.storyScenes.a.leadsTo, ["c"]);
+  const mended = after("restoreStoryScene", cut.result, current({ ...linked, ...cut.record }));
+  assert.deepEqual(mended.storyScenes.a.leadsTo, ["b", "c"]);
 
   // The Intel Phase may be removed (4.3) and put back.
   const noIntel = apply("removeStoryScene", { id: "i" });
@@ -303,6 +311,13 @@ test("in the story scene being played, listing also starts the row and unlisting
   );
   assert.deepEqual(kept.storyScenes.b.objectives, []);
   assert.equal(kept.storyScenes.b.played.rows.o1, "open");
+  // The same request arriving again, late, leaves the state written down alone.
+  const again = after(
+    "listInStoryScene",
+    { id: "b", list: "objectives", key: "o1", listed: false },
+    current(kept, { inPlay: true, sceneState: { storySceneId: "b" } })
+  );
+  assert.equal(again.storyScenes.b.played.rows.o1, "open");
   record.storyScenes.b.played.rows.o1 = "done";
   const stopped = after("listInStoryScene", { id: "b", list: "objectives", key: "o1", listed: false }, live);
   assert.equal("o1" in stopped.storyScenes.b.played.rows, false);

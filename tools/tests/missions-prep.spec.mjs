@@ -354,6 +354,13 @@ test("quick-add: Enter adds a story scene at the end and the field keeps the key
   // The section's own button goes to the field; an empty field adds nothing.
   await view(page).locator(".gc-prep-frame-actions button").click();
   await expect(field).toBeFocused();
+  // With a title half typed it still only goes to the field: the draft stays and no story scene is made.
+  await field.fill("Half a ti");
+  await view(page).locator(".gc-prep-frame-actions button").click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("Half a ti");
+  await expect(rows(page)).toHaveCount(7);
+  await field.fill("");
   expect((await ops(page)).length).toBe(2);
   await expect(page.locator(".gc-live")).toHaveText("Added Airfield.");
 });

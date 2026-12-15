@@ -177,11 +177,18 @@ const VIEW = {
     /** Quick-add: the title typed becomes a standard story scene at the end of the plan; the field keeps the focus. */
     async addStoryScene(event, target, app) {
       const input = app.element.querySelector(QUICK_ADD),
-        title = input?.value.trim() ?? "";
+        // Only Enter in the field and the field's own Add make a story scene; the section's button goes to the field
+        // and keeps what is typed there.
+        fromField = target === input || target?.dataset?.from === "field",
+        title = fromField ? (input?.value.trim() ?? "") : "";
       if (!title) {
         // The section's own button, or an empty field: go to the field rather than refuse.
+        const draft = input?.value ?? "";
         memory(app).open.storyScenes = true;
         await app.showView("prep", { focus: QUICK_ADD });
+        // The redraw made a new field: what was typed goes back into it.
+        const field = app.element.querySelector(QUICK_ADD);
+        if (field && draft) field.value = draft;
         return;
       }
       await runPlanOp("addStoryScene", { journalId: app.missionId, id: newId(), title });

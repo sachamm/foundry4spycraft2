@@ -108,8 +108,11 @@
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-notes .gc-row-actions {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 4px;
+  min-width: 0;
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-info .gc-row-text {
   color: var(--sc2-ink-muted);
