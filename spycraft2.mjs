@@ -123,6 +123,7 @@ import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
+import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -449,6 +450,7 @@ Hooks.on("renderChatMessageHTML", renderCheckControls);
 // Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
 Hooks.on("renderChatMessageHTML", compactChatCard);
 Hooks.on("renderChatMessageHTML", (message, html) => renderCheckBreakdown(message, html));
+registerMissionCopyHooks();
 
 // Recompute round-based bonuses and counters when combat progresses or ends. Changes arriving together (a round
 // advance updates many combatants) are gathered into one pass; a combat change only touches that combat's agents.
