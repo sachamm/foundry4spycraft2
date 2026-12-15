@@ -36,6 +36,7 @@ import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
 import { registerMissionMapsDirectory } from "./module/apps/gc/missions/maps-directory.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
+import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
@@ -285,9 +286,13 @@ Hooks.once("init", () => {
   });
   registerGCSettings();
   registerMissionsGate();
+<<<<<<< HEAD
   registerMissionOps();
   registerMissionMaps();
   registerMissionMapsDirectory();
+=======
+  registerOwnershipHooks();
+>>>>>>> origin/main
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
