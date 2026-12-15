@@ -31,8 +31,8 @@ const p = text => `<p>${text}</p>`;
  * @param {(options?: object) => Promise<object>} deps.reconcile
  * @param {() => object|null} deps.failure
  * @param {() => boolean} deps.isLead
- * @param {(id: string|null) => string} deps.missionName   escaped for HTML
- * @param {() => string} deps.leadName                     escaped for HTML
+ * @param {(id: string|null) => string} deps.missionName   plain text: escaped here for a dialog, not for a notice
+ * @param {() => string} deps.leadName                     plain text
  * @param {(level: "info"|"warn", text: string) => void} deps.say
  * @param {() => ((journalId: string) => any)|null} [deps.filer]
  */
@@ -58,7 +58,7 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
           window: { title: loc`A mission change stopped` },
           content: stopped.known
             ? p(
-                loc`${name}: ${stopped.label ? esc(stopped.label) : loc`A change`} stopped at step ${stopped.number} of ${stopped.of} (${esc(stopped.message)}).`
+                loc`${esc(name)}: ${stopped.label ? esc(stopped.label) : loc`A change`} stopped at step ${stopped.number} of ${stopped.of} (${esc(stopped.message)}).`
               ) +
               p(loc`Nothing more is written until you choose.`) +
               (stopped.canSkipPart
@@ -68,7 +68,7 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
                 loc`Skip the rest runs only the steps that are safe on their own, then closes the change. What it leaves out is not done later.`
               )
             : p(
-                loc`${name}: this console does not know the step another console began. Reload this console, then try again.`
+                loc`${esc(name)}: this console does not know the step another console began. Reload this console, then try again.`
               ),
           rejectClose: false,
           buttons: [
@@ -86,7 +86,9 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
         if (choice === "rest") {
           const sure = await dialog("confirm", {
             window: { title: loc`Skip the rest` },
-            content: p(loc`Close ${name}'s unfinished change without its remaining steps? They are not done later.`),
+            content: p(
+              loc`Close ${esc(name)}'s unfinished change without its remaining steps? They are not done later.`
+            ),
             rejectClose: false,
             yes: { label: loc`Skip the rest` },
             no: { label: loc`Cancel`, default: true }
@@ -119,7 +121,7 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
     const apply = await dialog("wait", {
       window: { title: loc`The lead GC did not answer` },
       content:
-        p(loc`The lead GC (${leadName()}) did not answer.`) +
+        p(loc`The lead GC (${esc(leadName())}) did not answer.`) +
         (result?.uncertain
           ? p(
               loc`Their console may have received this change and could still make it. Applying it here as well could make it twice.`
@@ -145,7 +147,7 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
     const choice = await dialog("wait", {
       window: { title: loc`A mission out of place` },
       content:
-        p(loc`${name} says it is in play but is not.`) +
+        p(loc`${esc(name)} says it is in play but is not.`) +
         p(
           loc`Only one mission is in play at a time. Make it Planned keeps everything in it and only changes its state.`
         ),
@@ -173,10 +175,7 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
           await ask(id);
         } catch (error) {
           asked.delete(id);
-          say(
-            "warn",
-            loc`${missionName(id)}: the change could not be saved (${esc(error?.message ?? String(error))}).`
-          );
+          say("warn", loc`${missionName(id)}: the change could not be saved (${error?.message ?? String(error)}).`);
         }
       }
     });
@@ -207,8 +206,9 @@ export function registerMissionOpDialogs() {
     reconcile: reconcileMissions,
     failure: missionOpFailure,
     isLead: () => Boolean(game.user?.id) && game.users?.activeGM?.id === game.user.id,
-    missionName: id => esc(game.journal?.get(id)?.name ?? loc`The mission`),
-    leadName: () => esc(game.users?.activeGM?.name ?? loc`nobody`),
+    // Plain text: Foundry's notifications escape what they are given; the dialogs escape it themselves.
+    missionName: id => game.journal?.get(id)?.name ?? loc`The mission`,
+    leadName: () => game.users?.activeGM?.name ?? loc`nobody`,
     say: (level, text) => ui.notifications?.[level]?.(text),
     filer: () => strayFiler
   });

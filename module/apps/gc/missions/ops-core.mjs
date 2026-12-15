@@ -851,8 +851,18 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         // A whole record for a world journal that holds none; a journal that has one meanwhile is not written over.
         if (!change.record || world.journal(id) || !world.plainJournal?.(id))
           throw new Refusal(loc`That journal is gone, or it already holds a mission.`);
-        const { mirrorOf: _mirrorOf, ...own } = change.record;
-        updates.set(id, { id, record: checked(own), give: true });
+        // A name given with it is the journal's new name and the record's copy of it; a folder moves the journal.
+        const { mirrorOf: _mirrorOf, ...own } = {
+          ...change.record,
+          ...(change.name !== undefined ? { name: change.name } : {})
+        };
+        updates.set(id, {
+          id,
+          record: checked(own),
+          give: true,
+          ...(change.name !== undefined ? { name: change.name } : {}),
+          ...(change.folderId !== undefined ? { folderId: change.folderId } : {})
+        });
         return;
       }
       const toSetting = id === setting.missionId;
@@ -1227,14 +1237,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       const pending = readSetting().pending;
       if (!pending?.op) return null;
       const steps = stepsOf(ops.get(pending.op));
-      const known =
-        !Array.isArray(pending.steps) ||
-        same(
-          pending.steps,
-          steps.map(step => step.id)
-        );
-      if (known && !(pending.failed?.tries >= 2)) return null;
-      const index = known ? steps.findIndex(step => step.id === pending.failed.step) : -1;
+      const ids = steps.map(step => step.id);
+      const matches = !Array.isArray(pending.steps) || same(pending.steps, ids);
+      if (matches && !(pending.failed?.tries >= 2)) return null;
+      const index = matches && ops.has(pending.op) ? ids.indexOf(pending.failed.step) : -1;
+      // An operation this console has not registered, or a step it does not have, is as unknown as other steps.
+      const known = index >= 0;
       const label = ops.get(pending.op)?.label;
       return {
         op: pending.op,
@@ -1245,7 +1253,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         number: index + 1,
         of: steps.length,
         message: known ? String(pending.failed.message ?? "") : "",
-        canSkipPart: index >= 0 && typeof steps[index].skip === "function",
+        canSkipPart: known && typeof steps[index].skip === "function",
         known
       };
     },

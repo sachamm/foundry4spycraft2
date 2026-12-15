@@ -1859,7 +1859,13 @@ test("give makes a mission of a world journal that holds no record, and only of 
     apply(current, { journalId, order }) {
       seen = current.target;
       return {
-        journals: { [journalId]: { record: { name: "Old notes", state: "filed", objectives: [] }, give: true } },
+        journals: {
+          [journalId]: {
+            record: { name: "Old notes", state: "filed", objectives: [] },
+            give: true,
+            ...(order ? { name: "Old case", folderId: "shelf" } : {})
+          }
+        },
         ...(order ? { campaign: { order } } : {})
       };
     }
@@ -1870,7 +1876,9 @@ test("give makes a mission of a world journal that holds no record, and only of 
   assert.deepEqual(seen, { id: "old", name: "Old notes", folderId: null, createdTime: 42 });
   assert.equal(server.failAt, 0, "the journal write failed once");
   assert.equal(server.settings.mission.pending, null);
-  assert.deepEqual(server.journals.get("old").record, { name: "Old notes", state: "filed", objectives: [] });
+  // A name and a folder given with the record are written with it, and the record carries the name.
+  assert.deepEqual(server.journals.get("old").record, { name: "Old case", state: "filed", objectives: [] });
+  assert.deepEqual([server.journals.get("old").name, server.journals.get("old").folderId], ["Old case", "shelf"]);
   assert.deepEqual(server.settings.campaign.order, ["old"]);
   assert.equal(server.notices.filter(notice => notice.kind === "missingJournal").length, 0);
   // It holds a mission now: a second give is refused, as is one for a journal that is not there.
@@ -1903,6 +1911,10 @@ test("the stopped step is described for the GC's dialog: its number, its message
     canSkipPart: true,
     known: true
   });
+  // A step this console's operation does not have is not shown as "step 0".
+  server.settings.mission.pending.failed.step = "elsewhere";
+  assert.deepEqual((({ known, step, number }) => [known, step, number])(ana.ops.failure()), [false, null, 0]);
+  server.settings.mission.pending.failed.step = "agents";
   // Begun by a build with other steps: nothing about it is known here.
   server.settings.mission.pending.steps = ["one"];
   assert.deepEqual((({ known, step, number, canSkipPart }) => [known, step, number, canSkipPart])(ana.ops.failure()), [

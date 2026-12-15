@@ -28,7 +28,7 @@ function desk({ answers = [], stopped = null, results = [], lead = true, filer =
     },
     failure: () => state.stopped,
     isLead: () => state.lead,
-    missionName: id => ({ paper: "Paper Moon", cold: "Cold Lantern" })[id] ?? "The mission",
+    missionName: id => ({ paper: "Paper Moon", cold: "Cold Lantern", amp: "Fish & Chips's <b>" })[id] ?? "The mission",
     leadName: () => "Ana",
     say: (level, text) => state.said.push([level, text]),
     filer: () => filer
@@ -177,4 +177,11 @@ test("a Make it Planned that cannot be saved is said, and the strays after it ar
     state.ran.map(ran => ran.args.journalId),
     ["paper", "cold"]
   );
+});
+
+test("names are escaped in a dialog's content and left plain in a notice", async () => {
+  const { state, dialogs } = desk({ answers: [null], stopped: failure({ journalId: "amp" }) });
+  await dialogs.failedStep();
+  assert.match(state.shown[0].content, /^<p>Fish &amp; Chips&#x27;s &lt;b&gt;: Start stopped/);
+  assert.match(state.said[0][1], /^Fish & Chips's <b>: the change is still unfinished/);
 });
