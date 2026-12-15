@@ -10,7 +10,7 @@ import { loc } from "../i18n.mjs";
 import { announce } from "../announcements.mjs";
 import { availableIn, historicalCaliber } from "../rules/gear-era.mjs";
 import { campaignRules } from "../rules/campaign-rules.mjs";
-import { clockYear } from "./game-clock.mjs";
+import { campaignYear } from "../rules/period-money.mjs";
 import { enhanceTooltips } from "./ui-tooltips.mjs";
 import { weaponKind } from "../rules/item-order.mjs";
 import { classRole } from "../rules/class-roles.mjs";
@@ -532,7 +532,7 @@ export class SpycraftBrowser extends HandlebarsApplicationMixin(ApplicationV2) {
     const owned = new Set(this.actor?.items.filter(i => i.type === this.itemType).map(i => i.name.toLowerCase()) ?? []);
     const search = this.filters.search.toLowerCase();
     const dated = DATED.has(this.itemType),
-      year = dated ? clockYear() : null,
+      year = dated ? campaignYear() : null,
       effects = campaignRules(),
       caliber = this.filters.caliber;
     let later = 0,
