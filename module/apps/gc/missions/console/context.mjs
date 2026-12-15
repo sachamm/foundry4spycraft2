@@ -106,7 +106,10 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
       setting,
       firstPlannedId: firstPlanned?.id ?? null,
       prepMission,
-      anyStarted: consoleFact("anyStarted", playing || missions.some(mission => mission.state !== "planned")),
+      anyStarted: consoleFact(
+        "anyStarted",
+        setting !== "none" || missions.some(mission => mission.state !== "planned")
+      ),
       newSessionDay: session.newDay,
       reportPosted: !!record?.reportPosted,
       standingUnpaid: consoleFact("standingUnpaid", standingOwed(record))

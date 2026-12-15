@@ -646,7 +646,8 @@ test("a state choice is one Tab stop: Left and Right select and announce at once
   await expect(live(page)).toHaveText("Alarm grid: Overcome");
   await page.keyboard.press("ArrowRight");
   await expect(live(page)).toHaveText("Alarm grid: Bypassed");
-  // Two quick choices, one write, and only once the focus leaves the row.
+  // Two quick choices, one write, and none while the keyboard stays in the row. Tab lands on a console button,
+  // which saves through its own action when pressed; left alone, the pause saves it.
   expect(await page.evaluate(() => globalThis.__ran)).toEqual([]);
   await page.keyboard.press("Tab");
   await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["state:sec1:bypassed"]);
@@ -684,6 +685,28 @@ test("a click in a list moves its Tab stop, so Shift+Tab leaves the list", async
   expect(await page.locator('[role="grid"] [tabindex="0"]').count()).toBe(1);
   await page.keyboard.press("Shift+Tab");
   expect(await page.evaluate(() => !!document.activeElement.closest('[role="grid"]'))).toBe(false);
+});
+
+test("a mission ended from a dialog: a redraw while the dialog has the keyboard leaves the move to the filled button for the action's own redraw", async ({
+  page
+}) => {
+  await openShell(page, playing());
+  await page.evaluate(async () => {
+    const app = globalThis.__app,
+      dialog = document.querySelector("#outside");
+    await app.runAction(
+      async () => {
+        dialog.focus();
+        globalThis.__world.record.state = "ended";
+        // The world's own update redraws the console before the dialog has closed.
+        await app.render();
+        dialog.blur();
+      },
+      new MouseEvent("click", { detail: 1 }),
+      null
+    );
+  });
+  await expect(page.locator(".gc-primary")).toBeFocused();
 });
 
 test("a redraw while the keyboard is on a state choice leaves it there", async ({ page }) => {

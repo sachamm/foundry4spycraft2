@@ -495,7 +495,6 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       shell = this.#shell ?? {},
       now = { state: shell.setting, fight: !!shell.fight },
       before = this.#last;
-    this.#last = now;
     const find = (selector, within = root) => {
       try {
         return selector ? within.querySelector(selector) : null;
@@ -519,6 +518,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     const leads = this.isPopout || !this.popout?.rendered;
     const moved = before && leads && (before.state !== now.state || (before.fight && !now.fight));
     const idle = !doc.activeElement || doc.activeElement === doc.body || root.contains(doc.activeElement);
+    // A redraw while an action's dialog still has the keyboard leaves the move for the action's own redraw.
+    if (!(moved && !idle && this.#busy)) this.#last = now;
     let target = null;
     if (asked) target = find(asked) ?? (kept || idle ? landing() : null);
     else if (moved && idle) target = landing();
