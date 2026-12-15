@@ -13,6 +13,8 @@
  *   - The steps need not be done in order: the next step is the first one not done, so a Start pressed early
  *     leaves steps 3 to 5 on offer. With all six done there is no next step (`nextStep` is null).
  *   - A step's button is drawn only when its target exists: steps 3 to 5 need a numbered story scene.
+ *   - Step 1 is done when the guide has a mission to speak of (one that is not Filed), so a world of old Filed
+ *     missions with the guide brought back starts at "Create a mission".
  */
 import { loc } from "../../../../../i18n.mjs";
 import { missionState } from "../../record.mjs";
@@ -65,7 +67,8 @@ export function guideDone({ missions = [], mission = null, mapSkipped = false } 
     scenes = scenesOf(record),
     numbered = numberedStoryScenes(record);
   return {
-    1: missions.length > 0,
+    // A world holding only Filed missions has none to build: creating one is still the first step.
+    1: mission != null,
     2: scenes.filter(scene => scene.kind !== "intel" && !scene.extra).length >= 2,
     3: mapSkipped || numbered.some(scene => lists(scene, "maps")),
     4: scenes.some(scene => lists(scene, "objectives")),

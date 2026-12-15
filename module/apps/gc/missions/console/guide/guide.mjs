@@ -25,7 +25,7 @@ import { loc } from "../../../../../i18n.mjs";
 import { missionInPlay, missionJournals, missionRecordOf } from "../../access.mjs";
 import { missionState } from "../../record.mjs";
 import { consoleAction, consoleFact, registerConsoleFact, registerConsolePanel } from "../registry.mjs";
-import { GUIDE_VIEWS, guideFact, guideState } from "./guide-view.mjs";
+import { GUIDE_VIEWS, guideFact, guideMission, guideState } from "./guide-view.mjs";
 
 const SYSTEM = "spycraft2";
 const USER_FLAG = "missionGuide";
@@ -77,13 +77,17 @@ function readMissions() {
 const userChoices = () => safe(() => globalThis.game?.user?.getFlag?.(SYSTEM, USER_FLAG), {});
 const keepChoice = change => globalThis.game.user.setFlag(SYSTEM, USER_FLAG, { ...userChoices(), ...change });
 
-/** The guide as the world stands, for a view (null: only what every view shares). */
-function readGuide(view = null) {
+/**
+ * The guide as the world stands, for one console's draw.
+ * @param {string|null} view  the view on screen (null: only what every view shares)
+ * @param {string|null} [prepMissionId]  the mission open in Prep in the console being drawn. The sidebar tab and
+ *   its window can each have their own, so a draw passes its shell's; only a caller without a shell leaves it out.
+ */
+function readGuide(view = null, prepMissionId = globalThis.ui?.gc?.missionId ?? null) {
   const missions = worldMissions(),
-    prepMissionId = globalThis.ui?.gc?.missionId ?? null,
-    state = guideState({ missions, prepMissionId, view, user: userChoices(), fold: folds.get(view) ?? null });
-  if (state.nextStep !== 6 || !state.mission) return state;
-  const readiness = safe(() => consoleFact("readinessCount", null)?.(state.mission.id), null);
+    mission = guideMission(missions, prepMissionId),
+    // Wherever Start is on offer (it can be before step 6 is next), its note carries the Readiness count.
+    readiness = mission ? safe(() => consoleFact("readinessCount", null)?.(mission.id), null) : null;
   return guideState({ missions, prepMissionId, view, user: userChoices(), fold: folds.get(view) ?? null, readiness });
 }
 
@@ -110,12 +114,13 @@ function onRender(panels, context, app) {
 
 /** Register the guide with the console. Called once in `init`; the console itself exists only behind the gate. */
 export function registerMissionGuide() {
-  registerConsoleFact("guide", () => guideFact(readGuide()));
+  // The shell may hand a fact the console it is drawing (`{ missionId }`); without it the main console is read.
+  registerConsoleFact("guide", shell => guideFact(readGuide(null, shell?.missionId)));
   registerConsolePanel("guide", {
     template: TEMPLATE,
-    when: shell => GUIDE_VIEWS.includes(shell.view) && readGuide(shell.view).visible,
+    when: shell => GUIDE_VIEWS.includes(shell.view) && readGuide(shell.view, shell.missionId).visible,
     prepare: shell => ({
-      ...readGuide(shell.view),
+      ...readGuide(shell.view, shell.missionId),
       view: shell.view,
       text: {
         close: loc`Close`,

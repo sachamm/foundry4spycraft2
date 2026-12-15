@@ -213,6 +213,14 @@ test("step 6 offers Start for the guide's mission, frees the filled button and o
   assert.doesNotMatch(guideState({ missions: [paperMoon(ready)], view: "prep" }).next.hint, /Readiness/);
   assert.doesNotMatch(guideState({ missions: [paperMoon(ready)], view: "prep", readiness: 0 }).next.hint, /Readiness/);
   assert.equal(state.holdsReadiness, false);
+  // Start is on offer before step 6 is next too, with the same note.
+  const early = guideState({
+    missions: [paperMoon({ i: intel(), a: scene(1), b: scene(2) })],
+    view: "prep",
+    readiness: 2
+  });
+  assert.equal(early.nextStep, 3);
+  assert.match(step(early, 6).hint, /Readiness: 2 notes/);
   const fact = guideFact(state),
     world = { missions: 1, firstPlannedId: "pm", prepMission: { id: "pm", state: "planned" } };
   assert.deepEqual(primaryAction({ view: "prep", guide: fact, ...world }), { action: "startMission", missionId: "pm" });
@@ -297,6 +305,12 @@ test("Close is the user's; a world moved from the old console starts closed", ()
   assert.equal(migrated.visible, false);
   assert.equal(migrated.quickstart, false, "a mission has been filed");
   assert.equal(guideFact(migrated).canShow, true);
+  // Brought back in a world of Filed missions only, the guide starts at step 1 and holds nothing back.
+  const onlyFiled = guideState({ missions: [legacy], view: "campaign", user: { closed: false } });
+  assert.equal(onlyFiled.mission, null);
+  assert.equal(onlyFiled.nextStep, 1);
+  assert.equal(onlyFiled.next.button.action, "newMission");
+  assert.equal(onlyFiled.holdsReadiness, false);
   // "Show the first mission guide" is the user's word against the default.
   assert.equal(guideState({ missions: [planned, legacy], view: "campaign", user: { closed: false } }).visible, true);
 });

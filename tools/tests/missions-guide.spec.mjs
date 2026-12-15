@@ -348,6 +348,22 @@ test("a mission in play: the guide stays in Prep only, and goes once a story sce
   await expect(page.locator(".gc-guide")).toHaveCount(0);
 });
 
+test("each console draws the guide for the mission open in its own Prep", async ({ page }) => {
+  const saltLine = {
+    id: "sl",
+    name: "Salt Line",
+    record: { state: "planned", order: 2, storyScenes: { ...twoScenes } }
+  };
+  await openGuide(page, [paperMoon(), saltLine], { view: "prep", missionId: "sl" });
+  // Another console (the sidebar tab behind this window) has Paper Moon open.
+  await page.evaluate(async () => {
+    globalThis.ui.gc = { missionId: "pm" };
+    await globalThis.__app.render();
+  });
+  await expect(page.locator(".gc-guide summary")).toHaveText("First mission guide: 2 of 6 done");
+  await expect(page.locator('.gc-guide-next [data-action="guideStep"]')).toHaveAttribute("data-mission-id", "sl");
+});
+
 test("a world moved from the old console starts with the guide closed", async ({ page }) => {
   const old = { id: "old", name: "Gannet", record: { state: "filed", legacy: true, order: 0, storyScenes: {} } };
   await openGuide(page, [old, paperMoon()]);
