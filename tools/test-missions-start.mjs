@@ -680,3 +680,34 @@ test("a mission with no team adjusts nobody's action dice, session or not", () =
     false
   );
 });
+
+test("a healthy team agent whose anchor is ahead of the clock still gets the line and its tick", () => {
+  const agents = [
+    agent("kestrel", "Kestrel"),
+    agent("gannet", "Gannet"),
+    agent("tinker", "Tinker", { downtimeFrom: d(1963, 1, 1) })
+  ];
+  const plan = startPlan(mission({ date: d(1962, 10, 1) }), world({ agents, clock: d(1962, 10, 1) }));
+  const line = plan.will.find(entry => entry.id === "anchor:tinker");
+  assert.equal(line.tick.ticked, false);
+  assert.deepEqual(plan.startAnchors.tinker, { year: 1963, month: 1, day: 1 });
+});
+
+test("the digest changes with a stored downtime day even when the default lines read the same", () => {
+  const record = mission({ date: d(1962, 3, 30) });
+  const at = day =>
+    world({
+      clock: d(1962, 3, 15),
+      agents: [
+        agent("kestrel", "Kestrel"),
+        agent("gannet", "Gannet"),
+        agent("tinker", "Tinker", {
+          downtimeFrom: d(1962, 3, day),
+          injuries: [injury("i1", "broken limb", { healingTotal: 4 })]
+        })
+      ]
+    });
+  const plain = world => startPlan(record, { ...world, choices: {} }).lines;
+  assert.deepEqual(plain(at(20)), plain(at(29)), "the lines alone cannot tell the two days apart");
+  assert.notDeepEqual(startDigestLines(record, at(20)), startDigestLines(record, at(29)));
+});

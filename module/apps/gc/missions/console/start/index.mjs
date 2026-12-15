@@ -163,12 +163,20 @@ const runningFights = () =>
     .join("; ");
 const teamOf = record => (record?.team ?? []).map(id => game.actors?.get(id)).filter(actor => actor?.type === "agent");
 
+/** What Begin session reads of the mission in play, as one value to compare before and after its dialog. */
+function sessionMission() {
+  const held = missionInPlay(),
+    record = held && missionState(held.record) === "active" ? held.record : null;
+  return JSON.stringify([held?.journal?.id ?? null, record?.caliber ?? null, record?.team ?? null]);
+}
+
 export async function openBeginSession(app = globalThis.ui?.gc) {
   if (!missionsNextEnabled()) return null;
   if (!game.user?.isGM) throw new Refusal(loc`Only the GC begins a session.`);
   const held = missionInPlay(),
     record = held && missionState(held.record) === "active" ? held.record : null,
     team = teamOf(record),
+    shown = sessionMission(),
     planned = missionJournals()
       .map(journal => ({ name: journal.name, record: missionRecordOf(journal) }))
       .filter(entry => entry.record && missionState(entry.record) === "planned")
@@ -216,6 +224,12 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     }
   });
   if (!input) return null;
+  // Another GC may have started, ended or changed the mission while this was open: its Caliber sizes the pool, so
+  // the dialog is shown again with what is true now instead of beginning on what was.
+  if (sessionMission() !== shown) {
+    ui.notifications?.warn(loc`The mission in play changed while this was open. Look again, then begin the session.`);
+    return openBeginSession(app);
+  }
   const present = Math.max(1, Math.trunc(Number(input.present)) || plan.present),
     caliber = plan.caliber.choose
       ? Math.min(5, Math.max(1, Math.trunc(Number(input.caliber)) || 1))

@@ -129,6 +129,11 @@ function table({
         const next = healedCare({ ...now, missions: 0 }, care.healingTotal, care.missions).care;
         wrote[`care.${injuryId}`] = agent.care[injuryId] = next;
       }
+      // The write lands and what follows it fails, as when the checkpoint after it cannot be saved.
+      if (server.failAfterAgent?.id === id && server.failAfterAgent.times > 0) {
+        server.failAfterAgent.times -= 1;
+        throw new Error(`${id}: written, then the step stopped`);
+      }
       return wrote;
     },
     async post(key, kind, data) {
@@ -413,4 +418,22 @@ test("Skip the rest before the mission is adopted finishes cleanly: no dice size
   assert.equal(server.settings.mission.pending, null);
   assert.deepEqual(server.gcDice, { current: true, value: 7, caliber: 3 });
   assert.deepEqual(server.messages, {});
+});
+
+test("Skip this agent on an agent already written keeps them written, with their Undo entry", async () => {
+  const { server, ana, start } = table();
+  // Gannet's write lands, and the step stops right after it, twice (the step is tried again once by itself).
+  server.failAfterAgent = { id: "gannet", times: 2 };
+  const failed = await start();
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.step, "agents");
+  assert.equal(server.agents.gannet.liquidationMissions, 2, "the write had landed");
+  const report = await ana.ops.reconcileMissions({ skip: "step", failure: { run: failed.run, step: failed.step } });
+  assert.equal(report.status, "done");
+  assert.equal("gone:gannet" in server.messages, false, "Gannet is not reported as left alone");
+  assert.equal(
+    server.messages.undoLiquidation.agents.some(agent => agent.id === "gannet"),
+    true,
+    "the liquidation Undo note covers Gannet"
+  );
 });

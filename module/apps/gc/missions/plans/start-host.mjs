@@ -166,6 +166,11 @@ async function withStampedUndo(stamp, label, post) {
     Hooks.off("preCreateChatMessage", hook);
   }
 }
+// A module's hook can stop a chat message without an error: Foundry then answers nothing. The step stops so
+// that it can be run again, since a lost Undo note could not be made later.
+const notPosted = () => {
+  throw new RangeError(loc`A module on this world stopped a chat message of the mission's start.`);
+};
 const UNDO_LABELS = {
   undoLiquidation: () => loc`Liquidation counts at the mission's start`,
   undoHealing: () => loc`Injury healing and downtime at the mission's start`
@@ -339,11 +344,12 @@ const host = {
     // so its stamp is added as it is created; the rest are plain data created here.
     if (UNDO_LABELS[kind]) {
       const made = await withStampedUndo(stamp, UNDO_LABELS[kind](), () => POSTS[kind](prepared));
-      if (made && made.flags?.[SYSTEM]?.missionStart !== stamp) await made.setFlag(SYSTEM, "missionStart", stamp);
+      if (!made) notPosted();
+      if (made.flags?.[SYSTEM]?.missionStart !== stamp) await made.setFlag(SYSTEM, "missionStart", stamp);
       return;
     }
     const made = POSTS[kind](prepared);
-    if (made) await ChatMessage.create({ ...made, flags: { [SYSTEM]: { missionStart: stamp } } });
+    if (made && !(await ChatMessage.create({ ...made, flags: { [SYSTEM]: { missionStart: stamp } } }))) notPosted();
   },
   adjustSessionDice: () => applySessionDiceAdjustments({ quiet: true }),
   /**

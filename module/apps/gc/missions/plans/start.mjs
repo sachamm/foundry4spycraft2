@@ -450,7 +450,11 @@ export function startChecks(plan) {
 /** The lines of the preview with every tick at its default: what the digest is made from. */
 export function startDigestLines(record, world = {}) {
   const plan = startPlan(record, { ...world, choices: {} });
-  return plan.status === "ready" ? plan.lines : [plan.status, plan.message];
+  if (plan.status !== "ready") return [plan.status, plan.message];
+  // The day each agent's downtime is counted from goes in as it is stored: two anchors can give the same lines
+  // at the default ticks and different ones once a tick is set, and a tick must never write over a changed day.
+  const anchors = (world.agents ?? []).map(agent => `anchor ${agent.id} ${JSON.stringify(agent.downtimeFrom ?? null)}`);
+  return [...plan.lines, ...anchors];
 }
 
 /**

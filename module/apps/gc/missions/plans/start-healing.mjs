@@ -97,7 +97,10 @@ export function healingPlan(agents = [], { team = [], clock = null, fromClock = 
         healed: after.healed
       };
     });
-    if (!injuries.length && !anchorTo && !(open.length && anchorState !== "counted")) return [];
+    // A team agent whose anchor is ahead of the clock is always shown, hurt or not: that is the line with the
+    // "count from the clock instead" tick, and it must not vanish while the tick is clear.
+    const aheadOnTeam = onTeam && anchorState === "ahead";
+    if (!injuries.length && !anchorTo && !aheadOnTeam && !(open.length && anchorState !== "counted")) return [];
     return [{ id: agent.id, name: agent.name, onTeam, anchor, anchorState, months, steps, anchorTo, injuries }];
   });
 }
