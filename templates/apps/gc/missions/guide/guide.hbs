@@ -1,0 +1,25 @@
+{{!-- The first mission guide (plan 5.3). Folded: the summary, the next step and, when the step has one, its note. Unfolded: the six steps. The Close
+      button sits beside the summary, never inside it (style guide 6.9). --}}
+<section class="gc-guide gc-wide" data-find-block aria-label="{{summary}}">
+  <div class="gc-guide-frame">
+    <details class="gc-section" data-section="guide"{{#if open}} open{{/if}}>
+      <summary><span class="gc-section-title">{{summary}}</span></summary>
+      <ol class="gc-guide-steps">
+        {{#each steps}}<li class="gc-guide-step" data-step="{{number}}" data-done="{{done}}"{{#if next}} aria-current="step"{{/if}}>
+          <span class="gc-guide-label">{{label}}{{#if hint}} <span class="gc-note">{{hint}}</span>{{/if}}</span>
+          {{#if button}}<button type="button" data-action="guideStep" data-step="{{number}}" data-focus-key="guide-list-{{number}}" data-mission-id="{{button.missionId}}"
+            data-key="{{button.key}}" data-at="{{button.at}}"{{#if button.cut}} class="gc-guide-start" data-tooltip="{{button.label}}"{{/if}}><span>{{button.label}}</span></button>{{/if}}{{#if skip}}<button type="button" data-action="skipGuideMap"
+            data-focus-key="guide-list-skip" data-tooltip="{{@root.text.skipHint}}">{{@root.text.skip}}</button>{{/if}}{{#if status}}<span class="gc-guide-status">{{status}}</span>{{/if}}
+        </li>{{/each}}
+      </ol>
+      <p class="gc-guide-quickstart"><span>{{text.quickstart}}</span> <a class="button" href="{{text.quickstartUrl}}" target="_blank" rel="noopener">{{text.openQuickstart}}</a></p>
+    </details>
+    <div class="gc-guide-actions"><button type="button" data-action="closeGuide" data-tooltip="{{text.closeHint}}">{{text.close}}</button></div>
+  </div>
+  {{#if next}}<p class="gc-guide-next" data-step="{{next.number}}">
+    <span class="gc-guide-label"><span class="sc2-caption">{{text.nextUp}}</span> {{next.short}}</span>
+    {{#if next.button}}<button type="button" data-action="guideStep" data-step="{{next.number}}" data-focus-key="guide-next" data-mission-id="{{next.button.missionId}}"
+      data-key="{{next.button.key}}" data-at="{{next.button.at}}"{{#if next.button.cut}} class="gc-guide-start" data-tooltip="{{next.button.label}}"{{/if}}><span>{{next.button.label}}</span></button>{{/if}}{{#if next.skip}}<button type="button" data-action="skipGuideMap"
+      data-focus-key="guide-next-skip" data-tooltip="{{text.skipHint}}">{{text.skip}}</button>{{/if}}
+  </p>{{#if next.hint}}<p class="gc-guide-hint gc-note">{{next.hint}}</p>{{/if}}{{else}}<p class="gc-guide-next"><span class="gc-guide-label">{{text.allDone}}</span></p>{{/if}}
+</section>
