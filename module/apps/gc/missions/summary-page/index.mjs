@@ -11,6 +11,8 @@
  *   embed.mjs      the embed card
  *   ensure.mjs     `ensureMissionPages()`: the lead GC's repair
  *   hooks.mjs      when the repair runs
+ *   redraw.mjs     the list that keeps open summaries current, and its triggers
+ *   follow.mjs     puts open page views and embed cards on that list
  *   register.mjs   `registerMissionSummaryPage()`, called once in `init`
  */
 export { MISSION_PAGE_ID, MISSION_PAGE_NAME, MISSION_PAGE_TYPE } from "./constants.mjs";
