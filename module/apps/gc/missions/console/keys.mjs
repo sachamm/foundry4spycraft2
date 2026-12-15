@@ -17,7 +17,9 @@
  * Up and Down move between rows, Home and End to the first and last, Left and Right between a row's controls (Right
  * reaches the menu cell), Enter presses the focused control (the first one opens the row), Shift+F10 presses the
  * row's `[data-row-menu]`, a letter jumps to the next row whose `data-name` starts with it. With `data-reorder`,
- * Alt+Up and Alt+Down run that registered action as `(event, row, app, { key, delta, to })`; the move is announced.
+ * Alt+Up and Alt+Down run that registered action as `(event, row, app, { key, delta, to })`; the move is announced,
+ * unless the action threw or returned false. An action may return `{ to, of }` (`to` from 0) to say where the row
+ * landed when that is not its place among the grid's rows.
  *
  * **State choices** (At stake rows): one Tab stop per row.
  *
@@ -116,7 +118,14 @@ function gridKey(event, app, current) {
       app.focusAfter(`[role="row"][data-key="${CSS.escape(row.dataset.key)}"] :is(${CONTROLS})`);
       app
         .runAction((e, target) => handler.call(app, e, target, app, { key: row.dataset.key, delta, to }), event, row)
-        .then(() => app.announce(loc`${name} moved to ${to + 1} of ${rows.length}.`));
+        .then(done => {
+          // Nothing moved (refused, or the handler returned false): nothing is said. A handler whose list is not
+          // the grid's rows (a fixed first row, say) returns its own `{ to, of }`.
+          if (done === false) return;
+          const place = Number.isInteger(done?.to) ? done.to : to,
+            of = Number.isInteger(done?.of) ? done.of : rows.length;
+          app.announce(loc`${name} moved to ${place + 1} of ${of}.`);
+        });
     }
     return true;
   }
@@ -163,15 +172,20 @@ function choose(group, option, app) {
   if (!handler) return;
   const scope = `[role="radiogroup"][data-key="${CSS.escape(key)}"]`;
   app.focusAfter(`${scope} [role="radio"][data-value="${CSS.escape(value)}"]`, { onlyFrom: scope });
-  deferWrite(`choice:${gridId(group)}:${key}`, async () => {
-    // A choice that could not be saved is said, and the redraw shows the row as it really is.
-    try {
-      await handler.call(app, null, group, app, { key, value });
-    } catch (error) {
-      refuse(error.message);
-    }
-    app.render();
-  });
+  deferWrite(
+    `choice:${gridId(group)}:${key}`,
+    async () => {
+      // A choice that could not be saved: the redraw shows the row as it really is, and whoever waits on the save
+      // (an action, a change of view) is stopped and says why.
+      try {
+        await handler.call(app, null, group, app, { key, value });
+      } finally {
+        app.render();
+      }
+    },
+    undefined,
+    error => refuse(error.message)
+  );
 }
 
 function choiceKey(event, app) {
@@ -210,6 +224,8 @@ export function wireConsoleKeys(root, app, current = {}) {
   root.addEventListener("focusout", event => {
     const group = event.target.closest?.('[role="radiogroup"]');
     if (!group || group.contains(event.relatedTarget)) return;
+    // Onto a console button: its action saves first and does not run if the save fails; else the pause saves.
+    if (event.relatedTarget?.closest?.("[data-action]") && root.contains(event.relatedTarget)) return;
     flushWrites(`choice:${gridId(group)}:${group.dataset.key}`).catch(error => refuse(error.message));
   });
 }

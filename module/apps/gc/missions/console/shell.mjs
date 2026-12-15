@@ -267,14 +267,15 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
 
   /** A registered action runs once at a time; a refusal becomes a notice; the console redraws when it settles. */
   async runAction(handler, event, target) {
-    if (this.#busy) return;
+    if (this.#busy) return false;
+    let result = false;
     this.#busy = true;
     // A keyboard press that opens a dialog leaves the focus on the page; the pressed control gets it back.
     if (event?.detail === 0) this.#pressed = focusSelector(target);
     target?.setAttribute?.("aria-busy", "true");
     try {
       await flushWrites();
-      await handler.call(this, event, target, this);
+      result = (await handler.call(this, event, target, this)) ?? true;
     } catch (error) {
       refuse(error.message);
     } finally {
@@ -282,6 +283,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       target?.removeAttribute?.("aria-busy");
     }
     this.render();
+    return result;
   }
 
   /** Buttons of the views and panels: their handlers are looked up when pressed, so a view may register late. */

@@ -26,6 +26,7 @@ import {
   inPlay,
   missionFindEntries,
   numberedStoryScenes,
+  prepMissionOf,
   primaryAction,
   sessionAge,
   sessionDay,
@@ -330,6 +331,20 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   await flushWrites();
   assert.equal(done, true);
   assert.equal(writesWaiting(), 0);
+  // A save the pause started that fails tells its own failure, unless a flush joined it and tells it instead.
+  const told = [];
+  const bad = async () => {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    throw new RangeError("Not saved.");
+  };
+  deferWrite("alone", bad, 1, error => told.push(error.message));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(told, ["Not saved."]);
+  deferWrite("joined", bad, 1, error => told.push(error.message));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await assert.rejects(flushWrites(), /Not saved/);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(told, ["Not saved."]);
   // Left alone, a write saves itself after its pause.
   deferWrite("soon", async () => saved.push("soon"), 5);
   await new Promise(resolve => setTimeout(resolve, 30));
@@ -444,4 +459,18 @@ test("the new shortcuts are registered only while the switch is on: Alt+Shift+N 
     globalThis.game = before.game;
     globalThis.ui = before.ui;
   }
+});
+
+test("Prep shows the mission opened, else the one in play, else the first Planned", () => {
+  const missions = [
+    { id: "a", state: "filed" },
+    { id: "b", state: "active" },
+    { id: "c", state: "planned" },
+    { id: "d", state: "planned" }
+  ];
+  assert.equal(prepMissionOf(missions, "d", "b").id, "d");
+  assert.equal(prepMissionOf(missions, "gone", "b").id, "b");
+  assert.equal(prepMissionOf(missions, null, null).id, "c");
+  assert.equal(prepMissionOf([{ id: "a", state: "filed" }]), null);
+  assert.equal(prepMissionOf([]), null);
 });
