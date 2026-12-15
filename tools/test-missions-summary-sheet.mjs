@@ -230,6 +230,13 @@ test("a deleted summary comes back with the name and place it had", () => {
   assert.equal(repairs.create[0].sort, 250000);
 });
 
+test("a stray second summary deleted by hand brings nothing back and says nothing", () => {
+  const { handlers, calls } = hooks();
+  const journal = mission({ pages: [{ id: MISSION_PAGE_ID, type: MISSION_PAGE_TYPE }] });
+  handlers.deleteJournalEntryPage({ id: "strayStrayStray00", type: MISSION_PAGE_TYPE, parent: journal }, {}, "ana");
+  assert.deepEqual(calls, { ensure: [], notices: [] });
+});
+
 test("a summary renamed or moved is checked again, and a namespace taken off the journal too", () => {
   const { handlers, calls } = hooks({ needsRepair: () => true });
   const journal = mission();

@@ -68,7 +68,8 @@ export function summaryPageHooks({
       if (enabled() !== true || ours(options) || page?.type !== MISSION_PAGE_TYPE) return;
       const journal = page.parent,
         record = isWorld(journal) ? recordOf(journal) : null;
-      if (!record) return;
+      // A stray second summary deleted by hand: the one under the fixed id is still there, so nothing comes back.
+      if (!record || !needsRepair(journal)) return;
       if (userId === me())
         notify(
           loc`The Mission summary only shows ${missionTitle(record, journal)}'s record, so it was put back; to remove the mission, use Delete… on its Campaign row.`

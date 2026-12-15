@@ -1,0 +1,203 @@
+/**
+ * Keeping open Mission summaries current (design 6.12, "Redraw: one list"). The mirror writes a journal with
+ * `render: false`, so nothing of Foundry's redraws an open summary; this list does, for page views and embed
+ * cards alike.
+ *
+ * One registry holds every open view. A change asks for a redraw; requests within 250 ms are one redraw. A redraw
+ * whose HTML is unchanged touches nothing. A changed one waits while the reader has text selected inside the view,
+ * then is written into the view's own element, and focus goes back to the button or link that had it. (Writing
+ * into the element, rather than re-rendering the frameless page sheet in place, is the plan's fallback for a fact
+ * nobody could check without a running Foundry; it serves both cases.)
+ *
+ * `createRedrawRegistry` is pure but for the functions handed to it, so its timing has Node tests; the DOM
+ * helpers below it have a browser test.
+ */
+export const REDRAW_DELAY = 250;
+
+/**
+ * @param {object} deps
+ * @param {(view: object) => Promise<string>} deps.render   the view's HTML now
+ * @param {(view: object, html: string) => void} deps.apply write it into the view's element
+ * @param {(view: object) => boolean} deps.connected        the view's element is still in the document
+ * @param {(view: object) => boolean} deps.selecting        the reader has text selected inside it
+ * @param {(fn: () => void) => void} deps.onSelectionChange call `fn` once, at the next change of selection
+ * @param {number} [deps.delay]
+ */
+export function createRedrawRegistry({
+  render,
+  apply,
+  connected = () => true,
+  selecting = () => false,
+  onSelectionChange = () => {},
+  delay = REDRAW_DELAY,
+  setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
+  report = error => console.error("spycraft2 | Mission summary: redraw failed", error)
+}) {
+  const views = new Set();
+  let timer = null,
+    waiting = false,
+    running = Promise.resolve();
+
+  const schedule = () => {
+    if (timer !== null) return;
+    timer = setTimer(() => {
+      timer = null;
+      running = running.then(flush).catch(report);
+    }, delay);
+  };
+
+  async function flush() {
+    for (const view of [...views]) {
+      if (!connected(view)) {
+        views.delete(view);
+        continue;
+      }
+      if (!view.dirty) continue;
+      const html = await render(view);
+      // Removed or redrawn by Foundry while the template rendered.
+      if (!views.has(view) || !connected(view)) continue;
+      if (html === view.html) {
+        view.dirty = false;
+        continue;
+      }
+      if (selecting(view)) {
+        // Stays dirty: the reader keeps the older page until the selection changes.
+        if (!waiting) {
+          waiting = true;
+          onSelectionChange(() => {
+            waiting = false;
+            schedule();
+          });
+        }
+        continue;
+      }
+      view.dirty = false;
+      view.html = html;
+      apply(view, html);
+    }
+  }
+
+  return {
+    /**
+     * Add an open view: `{ kind: "view" | "embed", journalId, team: string[], html, ...whatever render needs }`.
+     * `html` is what it shows now, when known. Returns the function that takes it off the list.
+     */
+    add(view) {
+      views.add(view);
+      return () => views.delete(view);
+    },
+    /** Ask for a redraw of the views `matches` accepts (default: all). */
+    request(matches = () => true) {
+      let any = false;
+      for (const view of views)
+        if (matches(view)) {
+          view.dirty = true;
+          any = true;
+        }
+      if (any) schedule();
+    },
+    /** Resolves when the redraws under way are done. For tests. */
+    settled: () => running,
+    get size() {
+      return views.size;
+    }
+  };
+}
+
+/**
+ * The actor changes a full view follows: a name or the reward ledger. (A level changes with the agent's class
+ * items, which have their own hooks below.) Not wounds, dice or anything else.
+ */
+export function actorChangeCounts(changes) {
+  if (!changes || typeof changes !== "object") return false;
+  if ("name" in changes) return true;
+  const system = changes.system;
+  if (!system || typeof system !== "object") return false;
+  return ["codename", "missionXPRewards"].some(key => key in system || `-=${key}` in system || `==${key}` in system);
+}
+
+/** The world settings whose change redraws every summary. */
+export const REDRAW_SETTINGS = Object.freeze(
+  ["mission", "sceneState", "campaign", "seasons"].map(key => `spycraft2.${key}`)
+);
+
+/**
+ * The redraw triggers, by hook name (design 6.12). Not on wounds, dice, tokens, fights, chat or the clock; an embed
+ * card never follows an actor.
+ */
+export function redrawHooks({ registry, enabled, isMission, wasMission = isMission }) {
+  const all = () => registry.request();
+  const journal = entry => {
+    if (enabled() === true && isMission(entry)) all();
+  };
+  const settingChanged = setting => {
+    if (enabled() === true && REDRAW_SETTINGS.includes(setting?.key)) all();
+  };
+  const agent = actor => registry.request(view => view.kind === "view" && (view.team ?? []).includes(actor?.id));
+  /** An agent's level is the sum of its class items' levels. */
+  const classLevel = item => {
+    if (enabled() === true && item?.type === "class" && item.parent?.documentName === "Actor") agent(item.parent);
+  };
+  return {
+    createJournalEntry: journal,
+    deleteJournalEntry(entry) {
+      if (enabled() === true && wasMission(entry)) all();
+    },
+    updateJournalEntry(entry, changes) {
+      if (enabled() !== true) return;
+      // Its flag (the mirror included), its name, or a move in or out of Deleted missions.
+      const counts =
+        changes?.flags?.spycraft2 !== undefined || "name" in (changes ?? {}) || "folder" in (changes ?? {});
+      if (counts && (isMission(entry) || changes?.flags?.spycraft2 !== undefined)) all();
+    },
+    createSetting: settingChanged,
+    updateSetting: settingChanged,
+    updateActor(actor, changes) {
+      if (enabled() === true && actorChangeCounts(changes)) agent(actor);
+    },
+    deleteActor(actor) {
+      if (enabled() === true) agent(actor);
+    },
+    createItem: classLevel,
+    updateItem: classLevel,
+    deleteItem: classLevel
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* DOM                                                                */
+/* ------------------------------------------------------------------ */
+
+/** True when the reader has a text selection that lies, at either end, inside `element`. */
+export function selectionInside(element) {
+  const selection = element?.ownerDocument?.getSelection?.();
+  if (!selection || selection.isCollapsed || !selection.rangeCount) return false;
+  return element.contains(selection.anchorNode) || element.contains(selection.focusNode);
+}
+
+/** What had focus inside `element`: the console button, or a link by its document and place. */
+function focusKey(element) {
+  const active = element.ownerDocument?.activeElement;
+  if (!active || !element.contains(active)) return null;
+  if (active.matches("button[data-mission-console]")) return { selector: "button[data-mission-console]", index: 0 };
+  const uuid = active.getAttribute?.("data-uuid");
+  if (!uuid) return null;
+  const selector = `a[data-uuid="${globalThis.CSS?.escape ? CSS.escape(uuid) : uuid}"]`;
+  return { selector, index: [...element.querySelectorAll(selector)].indexOf(active) };
+}
+
+/**
+ * Write new HTML into a view's element and put focus back where it was.
+ * @param {HTMLElement} element
+ * @param {string} html
+ * @param {object} [opts]  `unwrap`: the HTML has one root element standing for `element`; take its children.
+ */
+export function writeSummary(element, html, { unwrap = false } = {}) {
+  const key = focusKey(element);
+  const fragment = element.ownerDocument.createRange().createContextualFragment(html);
+  const source = unwrap ? (fragment.firstElementChild ?? fragment) : fragment;
+  element.replaceChildren(...source.childNodes);
+  if (!key) return;
+  const again = element.querySelectorAll(key.selector);
+  (again[key.index] ?? again[0])?.focus?.({ preventScroll: true });
+}

@@ -1,0 +1,234 @@
+/**
+ * The Mission summary's redraw list (design 6.12, "Redraw: one list"): what asks for a redraw, the 250 ms
+ * throttle, "unchanged HTML touches nothing", and a selection holding a redraw back. The DOM half (writing the
+ * HTML, focus) is in the layout tests.
+ */
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  actorChangeCounts,
+  createRedrawRegistry,
+  redrawHooks,
+  REDRAW_DELAY
+} from "../module/apps/gc/missions/summary-page/redraw.mjs";
+
+/** A registry with a hand-run clock and a selection the test controls. */
+function bench() {
+  const state = {
+    timers: [],
+    applied: [],
+    rendered: 0,
+    html: {},
+    gone: new Set(),
+    selected: new Set(),
+    onSelection: []
+  };
+  const registry = createRedrawRegistry({
+    render: async view => ((state.rendered += 1), state.html[view.id] ?? ""),
+    apply: (view, html) => state.applied.push([view.id, html]),
+    connected: view => !state.gone.has(view.id),
+    selecting: view => state.selected.has(view.id),
+    onSelectionChange: fn => state.onSelection.push(fn),
+    setTimer: (fn, ms) => state.timers.push({ fn, ms })
+  });
+  const tick = async () => {
+    for (const timer of state.timers.splice(0)) timer.fn();
+    await registry.settled();
+  };
+  return { state, registry, tick };
+}
+const view = (id, extra = {}) => ({ id, kind: "view", journalId: "j1", team: [], html: "old", ...extra });
+
+test("requests within the delay are one redraw, written only where the HTML changed", async () => {
+  const { state, registry, tick } = bench();
+  registry.add(view("a"));
+  registry.add(view("b"));
+  state.html = { a: "new", b: "old" };
+  registry.request();
+  registry.request();
+  registry.request();
+  assert.equal(state.timers.length, 1);
+  assert.equal(state.timers[0].ms, REDRAW_DELAY);
+  assert.equal(REDRAW_DELAY, 250);
+  await tick();
+  assert.deepEqual(state.applied, [["a", "new"]], "b's HTML is unchanged, so it is not touched");
+  assert.equal(state.rendered, 2);
+  // Nothing asked, nothing rendered.
+  await tick();
+  assert.equal(state.rendered, 2);
+  // The same HTML again touches nothing.
+  registry.request();
+  await tick();
+  assert.deepEqual(state.applied, [["a", "new"]]);
+});
+
+test("a request names the views it is for", async () => {
+  const { state, registry, tick } = bench();
+  registry.add(view("a", { team: ["kestrel"] }));
+  registry.add(view("b", { team: ["gannet"] }));
+  state.html = { a: "new", b: "new" };
+  registry.request(entry => entry.team.includes("gannet"));
+  await tick();
+  assert.deepEqual(state.applied, [["b", "new"]]);
+  registry.request(() => false);
+  assert.equal(state.timers.length, 0, "no match, no timer");
+});
+
+test("a selection inside a view holds its redraw until the selection changes", async () => {
+  const { state, registry, tick } = bench();
+  registry.add(view("a"));
+  registry.add(view("b"));
+  state.html = { a: "new", b: "new" };
+  state.selected.add("a");
+  registry.request();
+  await tick();
+  assert.deepEqual(state.applied, [["b", "new"]], "the reader keeps the older page");
+  assert.equal(state.onSelection.length, 1);
+  // More changes while it waits add no second listener.
+  state.html.a = "newer";
+  registry.request();
+  await tick();
+  assert.equal(state.onSelection.length, 1);
+  assert.equal(state.applied.length, 1);
+  state.selected.delete("a");
+  state.onSelection.shift()();
+  await tick();
+  assert.deepEqual(state.applied.at(-1), ["a", "newer"]);
+});
+
+test("a view that left the document, or was taken off the list, is dropped", async () => {
+  const { state, registry, tick } = bench();
+  const remove = registry.add(view("a"));
+  registry.add(view("b"));
+  state.html = { a: "new", b: "new" };
+  state.gone.add("b");
+  remove();
+  registry.request();
+  await tick();
+  assert.deepEqual(state.applied, []);
+  assert.equal(registry.size, 0);
+});
+
+test("a failing render is reported and the next redraw still runs", async () => {
+  const errors = [],
+    timers = [],
+    applied = [];
+  let fail = true;
+  const registry = createRedrawRegistry({
+    render: async () => {
+      if (fail) throw new RangeError("template");
+      return "new";
+    },
+    apply: (entry, html) => applied.push(html),
+    setTimer: fn => timers.push(fn),
+    report: error => errors.push(error.message)
+  });
+  registry.add(view("a"));
+  registry.request();
+  timers.shift()();
+  await registry.settled();
+  assert.deepEqual(errors, ["template"]);
+  fail = false;
+  registry.request();
+  timers.shift()();
+  await registry.settled();
+  assert.deepEqual(applied, ["new"]);
+});
+
+test("of an agent's changes only a name and the reward ledger count", () => {
+  assert.ok(actorChangeCounts({ name: "Kestrel" }));
+  assert.ok(actorChangeCounts({ system: { codename: "Kite" } }));
+  assert.ok(actorChangeCounts({ system: { missionXPRewards: { p1: {} } } }));
+  assert.ok(actorChangeCounts({ system: { "-=missionXPRewards": null } }));
+  for (const changes of [
+    { system: { wounds: { value: 3 } } },
+    { system: { vitality: { value: 0 } } },
+    { system: { actionDice: { value: 2 } } },
+    { flags: { spycraft2: { downtimeFrom: {} } } },
+    { img: "x.webp" },
+    {},
+    null
+  ])
+    assert.equal(actorChangeCounts(changes), false, JSON.stringify(changes));
+});
+
+function hooked({ on = true } = {}) {
+  const requests = [];
+  const views = [
+    { kind: "view", team: ["kestrel", "gannet"] },
+    { kind: "view", team: ["tinker"] },
+    { kind: "embed", team: [] }
+  ];
+  const handlers = redrawHooks({
+    registry: { request: (matches = () => true) => requests.push(views.filter(matches).length) },
+    enabled: () => on,
+    isMission: entry => entry?.mission === true,
+    wasMission: entry => entry?.mission === true
+  });
+  return { handlers, requests };
+}
+const mission = { mission: true };
+
+test("what redraws every summary: a mission journal's flag, name or folder, one made or deleted, four settings", () => {
+  const { handlers, requests } = hooked();
+  handlers.updateJournalEntry(mission, { flags: { spycraft2: { mission: { rev: 4 } } } });
+  handlers.updateJournalEntry(mission, { name: "Paper Moon II" });
+  handlers.updateJournalEntry(mission, { folder: "deletedFolder" });
+  handlers.createJournalEntry(mission);
+  handlers.deleteJournalEntry(mission);
+  for (const key of ["mission", "sceneState", "campaign", "seasons"])
+    handlers.updateSetting({ key: `spycraft2.${key}` });
+  handlers.createSetting({ key: "spycraft2.seasons" });
+  // A journal that has just lost its record.
+  handlers.updateJournalEntry({ mission: false }, { flags: { spycraft2: { "-=mission": null } } });
+  assert.deepEqual(requests, Array(11).fill(3));
+});
+
+test("what redraws nothing: other journals, other settings, the clock, fights, chat", () => {
+  const { handlers, requests } = hooked();
+  handlers.updateJournalEntry({ mission: false }, { name: "Handouts" });
+  handlers.updateJournalEntry(mission, { ownership: { default: 2 } });
+  handlers.updateJournalEntry(mission, { sort: 5 });
+  handlers.createJournalEntry({ mission: false });
+  handlers.deleteJournalEntry({ mission: false });
+  handlers.updateSetting({ key: "spycraft2.usagePeriods" });
+  handlers.updateSetting({ key: "spycraft2.gcActionDice" });
+  handlers.updateSetting({ key: "core.time" });
+  handlers.updateActor({ id: "kestrel" }, { system: { wounds: { value: 2 } } });
+  handlers.updateItem({ type: "weapon", parent: { documentName: "Actor", id: "kestrel" } });
+  assert.deepEqual(requests, []);
+  assert.deepEqual(Object.keys(handlers).sort(), [
+    "createItem",
+    "createJournalEntry",
+    "createSetting",
+    "deleteActor",
+    "deleteItem",
+    "deleteJournalEntry",
+    "updateActor",
+    "updateItem",
+    "updateJournalEntry",
+    "updateSetting"
+  ]);
+});
+
+test("an agent's name, level or reward redraws the full views of that team only, never a card", () => {
+  const { handlers, requests } = hooked();
+  handlers.updateActor({ id: "kestrel" }, { name: "Kestrel II" });
+  handlers.updateActor({ id: "tinker" }, { system: { missionXPRewards: {} } });
+  handlers.deleteActor({ id: "gannet" });
+  handlers.updateItem({ type: "class", parent: { documentName: "Actor", id: "kestrel" } });
+  handlers.updateActor({ id: "stranger" }, { name: "Nobody" });
+  assert.deepEqual(requests, [1, 1, 1, 1, 0]);
+});
+
+test("every trigger returns at once while the missions code is switched off", () => {
+  const { handlers, requests } = hooked({ on: false });
+  handlers.updateJournalEntry(mission, { name: "x" });
+  handlers.createJournalEntry(mission);
+  handlers.deleteJournalEntry(mission);
+  handlers.updateSetting({ key: "spycraft2.mission" });
+  handlers.updateActor({ id: "kestrel" }, { name: "x" });
+  handlers.deleteActor({ id: "kestrel" });
+  handlers.deleteItem({ type: "class", parent: { documentName: "Actor", id: "kestrel" } });
+  assert.deepEqual(requests, []);
+});

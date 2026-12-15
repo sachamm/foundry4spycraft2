@@ -50,7 +50,9 @@ function figuresOf(record, season) {
       group = name => planned.rows.filter(row => row.group === name),
       scenes = storyScenesOf(record).filter(scene => scene.number).length,
       atEnd = Array.isArray(record.qualitiesAtEnd)
-        ? record.qualitiesAtEnd.map(entry => ({ id: typeof entry === "string" ? entry : entry.id, scripted: true }))
+        ? record.qualitiesAtEnd
+            .filter(Boolean)
+            .map(entry => ({ id: typeof entry === "string" ? entry : entry.id, scripted: true }))
         : seasonal;
     return {
       baseXP: planned.total,
@@ -110,7 +112,8 @@ export function summaryFacts(page) {
   world.label = (kind, id) => missionCatalog[kind]?.(id)?.name ?? null;
   const inPlay = inWorld && Boolean(stored?.missionId) && stored.missionId === journal.id;
   world.storySceneId = inPlay ? (setting("sceneState", {})?.storySceneId ?? null) : null;
-  world.season = setting("seasons", {})?.[record.seasonId] ?? null;
+  // A compendium copy reads nothing of this world: its season id may belong to another.
+  world.season = inWorld ? (setting("seasons", {})?.[record.seasonId] ?? null) : null;
   world.figures = figuresOf(record, world.season);
 
   const team = (Array.isArray(record.team) ? record.team : []).map(id => game?.actors?.get(id)).filter(Boolean),
@@ -120,7 +123,7 @@ export function summaryFacts(page) {
   } catch {
     world.threatLevel = null;
   }
-  if (record.periodKey)
+  if (inWorld && record.periodKey)
     world.settled = team
       .filter(actor => {
         // A reward reopened by Resume mission is owed again (action-dice.mjs).

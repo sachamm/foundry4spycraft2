@@ -59,7 +59,7 @@ export function missionPageDataModel(Base = globalThis.foundry.abstract.TypeData
           hasOne: [...(journal?.pages ?? [])].some(page => page.type === MISSION_PAGE_TYPE),
           id: data?._id ?? this.parent?.id ?? null,
           ensure: options?.spycraft2?.ensure === true,
-          name: missionTitle(record, journal)
+          name: record ? missionTitle(record, journal) : ""
         });
       if (ruling.allow) return undefined;
       if (ruling.notice) globalThis.ui?.notifications?.info(ruling.notice);
