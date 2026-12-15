@@ -355,6 +355,12 @@ test("Find: Ctrl+F opens it, typing narrows the view and lists matches elsewhere
   await page.keyboard.press("Enter");
   await expect(page.locator('[data-action="spendDice"]')).toBeFocused();
   expect(await page.evaluate(() => globalThis.__ran.length)).toBe(0);
+  // Esc from the tool found still ends the search and gives the focus back to where it was opened from.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".gc-find")).toBeHidden();
+  await expect(page.locator('details[data-section="clock"]')).toBeVisible();
+  await expect(advance).toBeFocused();
+  await page.keyboard.press("Control+f");
   // Missions are found by name, and another view's tools by their words.
   await input.fill("paper");
   await expect(page.locator(".gc-find-results button")).toHaveText(["Paper Moon (PLANNED)"]);

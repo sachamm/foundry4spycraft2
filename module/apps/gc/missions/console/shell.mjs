@@ -206,6 +206,13 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         this.toggleFind(true);
         return;
       }
+      // Esc ends an open search from anywhere in the console: Enter may have moved the focus on to a tool found.
+      if (event.key === "Escape" && this.#find.open) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.toggleFind(false);
+        return;
+      }
       const tab = event.target?.closest?.('[role="tab"]');
       if (!tab || event.altKey || event.ctrlKey || event.metaKey) return;
       const at = SHELL_VIEWS.indexOf(tab.dataset.view),
@@ -315,13 +322,6 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       this.#applyFind(root);
     });
     box.addEventListener("keydown", event => {
-      if (event.key === "Escape") {
-        // Esc ends the search; it does not also close the console window.
-        event.preventDefault();
-        event.stopPropagation();
-        this.toggleFind(false);
-        return;
-      }
       // Enter moves to the first thing found, so a second Enter presses it; nothing is pressed from the field.
       if (event.key !== "Enter" || event.isComposing || event.target !== input) return;
       event.preventDefault();

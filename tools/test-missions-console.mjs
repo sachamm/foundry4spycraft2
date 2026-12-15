@@ -304,6 +304,22 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   });
   await assert.rejects(flushWrites(), /did not answer/);
   assert.equal(writesWaiting(), 0);
+  // A save the pause already started is still awaited by a flush, so nothing acts on stale data.
+  let done = false;
+  deferWrite(
+    "slow",
+    async () => {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      done = true;
+    },
+    1
+  );
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(done, false);
+  assert.equal(writesWaiting(), 1);
+  await flushWrites();
+  assert.equal(done, true);
+  assert.equal(writesWaiting(), 0);
   // Left alone, a write saves itself after its pause.
   deferWrite("soon", async () => saved.push("soon"), 5);
   await new Promise(resolve => setTimeout(resolve, 30));
