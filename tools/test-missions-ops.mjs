@@ -1946,3 +1946,28 @@ test("Apply here tells the lead only of a change that was made", async () => {
   assert.equal(refused.status, "refused");
   assert.equal(server.notices.filter(notice => notice.kind === "appliedHere").length, 0);
 });
+
+test("a give repeated after something else gave the journal another record does not write over it", async () => {
+  const { server, ana } = table();
+  server.plain = new Map([["old", { id: "old", name: "Old notes", folderId: null, createdTime: 42 }]]);
+  const ours = { name: "Old notes", state: "filed", objectives: [] };
+  server.settings.mission.pending = {
+    op: "addObjective",
+    journalId: "old",
+    by: "ana",
+    at: 1,
+    step: 0,
+    then: [{ journal: { id: "old", record: ours, give: true } }, { setting: "campaign", patch: { order: ["old"] } }]
+  };
+  // A macro made a mission of it in the meantime.
+  const theirs = { name: "Old notes", state: "planned", objectives: ["Theirs"] };
+  server.journals.set("old", { ...server.plain.get("old"), record: theirs });
+  server.plain.delete("old");
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.deepEqual(server.journals.get("old").record, theirs);
+  assert.deepEqual(server.settings.campaign.order, ["old"]);
+  assert.deepEqual(
+    server.notices.filter(notice => notice.kind === "journalTaken").map(notice => notice.journalId),
+    ["old"]
+  );
+});

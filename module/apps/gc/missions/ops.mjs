@@ -104,6 +104,10 @@ function notify(kind, data) {
     ui.notifications?.warn(
       loc`A mission journal was deleted while a change to it was being made. That change was left out.`
     );
+  else if (kind === "journalTaken")
+    ui.notifications?.warn(
+      loc`${name(data.journalId)} was given a mission record by something else meanwhile. It was left as it is.`
+    );
   else if (kind === "missingDocument")
     ui.notifications?.warn(
       loc`A character or item was deleted while a mission change to it was being made. That change was left out.`

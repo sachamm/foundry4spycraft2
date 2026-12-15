@@ -200,7 +200,7 @@ const isRefusal = error => error instanceof Refusal || error?.name === "Refusal"
  *                                                            throws when the operation is no longer this console's
  *   query(userId, name, payload, { timeout })               User#query
  *   setTimer(fn, ms), clearTimer(handle), sleep(ms), randomID()
- *   notify(kind, data)                                      "failed" | "abandoned" | "appliedHere" | "reconciled"
+ *   notify(kind, data)                                      "failed" | "abandoned" | "appliedHere" | "reconciled" | "journalTaken"
  */
 export function createMissionOps(world, { ops = registry, effects = effectRegistry } = {}) {
   let tail = Promise.resolve();
@@ -521,7 +521,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
             if (entry.journal.record) holders.push(entry.journal);
             // `give`: the journal holds no record before this write, and holds this one after an earlier try.
             const { give, ...write } = entry.journal;
-            if (world.journal(write.id) || (give && world.plainJournal?.(write.id)))
+            const there = world.journal(write.id);
+            // A record that is there and is not the one being given was put there by something else since (a
+            // module, a macro): it is not written over. Said aloud, and the rest goes on.
+            if (give && there && !same(there.record, write.record))
+              world.notify("journalTaken", { op: readSetting().pending?.op, journalId: write.id });
+            else if (there || (give && world.plainJournal?.(write.id)))
               await world.updateJournals([write], { guard: mine });
             else missing(write.id);
           } else if (entry?.create) {

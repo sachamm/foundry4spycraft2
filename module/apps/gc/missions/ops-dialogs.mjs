@@ -172,6 +172,12 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
         // One journal's failure (a write that was stopped) is said and does not keep the others, or a later
         // reconciliation's, from being asked about; that journal is asked about again next time.
         try {
+          // No longer the lead (the wait for an earlier dialog can be long): the new lead's console asks. What a
+          // GC answers after that is still theirs to do: any GC may run `makePlanned`, which the lead carries out.
+          if (!isLead()) {
+            asked.delete(id);
+            continue;
+          }
           await ask(id);
         } catch (error) {
           asked.delete(id);

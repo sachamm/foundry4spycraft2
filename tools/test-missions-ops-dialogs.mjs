@@ -12,7 +12,13 @@ function desk({ answers = [], stopped = null, results = [], lead = true, filer =
   const state = { stopped, lead, shown: [], reconciled: [], said: [], ran };
   const dialogs = missionOpDialogs({
     dialog: async (kind, options) => {
-      state.shown.push({ kind, content: options.content, buttons: (options.buttons ?? []).map(b => b.action) });
+      state.shown.push({
+        kind,
+        content: options.content,
+        buttons: (options.buttons ?? []).map(b => b.action),
+        preset: (options.buttons ?? []).find(b => b.default)?.action
+      });
+      await state.whileOpen?.();
       return answers.shift() ?? null;
     },
     run: async (name, args, opts) => {
@@ -128,6 +134,8 @@ test("a silent lead: Apply here runs the operation on this console; Cancel hands
   const result = await left.dialogs.silentLead("addObjective", {}, {}, { ...silent, uncertain: true });
   assert.deepEqual([result.status, result.cancelled], ["noAnswer", true]);
   assert.match(left.state.shown[0].content, /could make it twice/);
+  // When the change may already be on its way, Cancel is the button Enter presses.
+  assert.deepEqual([state.shown[0].preset, left.state.shown[0].preset], ["apply", "cancel"]);
   assert.deepEqual(left.state.ran, []);
 });
 
@@ -184,4 +192,17 @@ test("names are escaped in a dialog's content and left plain in a notice", async
   await dialogs.failedStep();
   assert.match(state.shown[0].content, /^<p>Fish &amp; Chips&#x27;s &lt;b&gt;: Start stopped/);
   assert.match(state.said[0][1], /^Fish & Chips's <b>: the change is still unfinished/);
+});
+
+test("a console that stops being the lead while a stray dialog is open asks about no more of them", async () => {
+  const { state, dialogs } = desk({ answers: ["cancel"] });
+  state.whileOpen = () => void (state.lead = false);
+  await dialogs.stray(["cold", "paper"]);
+  assert.equal(state.shown.length, 1);
+  // Lead again later: the one that was not asked about is asked about then.
+  state.lead = true;
+  state.whileOpen = null;
+  await dialogs.stray(["cold", "paper"]);
+  assert.match(state.shown[1].content, /Paper Moon says/);
+  assert.equal(state.shown.length, 2);
 });
