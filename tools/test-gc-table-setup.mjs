@@ -132,6 +132,115 @@ test("new catalog entries are delivered to established worlds and simultaneous s
   await Promise.all([setupGCTables(), setupGCTables()]);
   assert.equal(f.creates, 32);
 });
+test("setup batches RollTable.createDocuments and writes the installed receipt once when available", async () => {
+  const f = fixture();
+  let batches = 0,
+    settingWrites = 0;
+  const origSet = game.settings.set;
+  game.settings.set = async (s, k, v) => {
+    settingWrites++;
+    return origSet(s, k, v);
+  };
+  globalThis.RollTable.createDocuments = async list => {
+    batches++;
+    const created = [];
+    for (const data of list) {
+      await globalThis.RollTable.create(data);
+      created.push(f.tables.at(-1));
+    }
+    return created;
+  };
+  assert.deepEqual(await setupGCTables(), { created: 36 });
+  assert.equal(batches, 1);
+  assert.equal(settingWrites, 1);
+  assert.equal(f.state.installed.length, 36);
+});
+test("partial RollTable.createDocuments batch records only confirmed tables and retries the remainder", async () => {
+  const f = fixture();
+  let omitFirst = true;
+  globalThis.RollTable.createDocuments = async list => {
+    const kept = omitFirst ? list.slice(0, 10).concat(list.slice(12)) : list;
+    omitFirst = false;
+    const created = [];
+    for (const data of kept) {
+      await globalThis.RollTable.create(data);
+      created.push(f.tables.at(-1));
+    }
+    return created;
+  };
+  const log = console.error;
+  console.error = () => {};
+  try {
+    const first = await setupGCTables();
+    assert.ok(first.error, "partial batch reports failure for retry");
+    assert.equal(f.tables.length, 34);
+    assert.equal(f.state.installed.length, 34);
+    const second = await setupGCTables();
+    assert.deepEqual(second, { created: 2 });
+    assert.equal(f.tables.length, 36);
+    assert.equal(f.state.installed.length, 36);
+    assert.equal(new Set(f.tables.map(t => t.flags.spycraft2.gcTable)).size, 36);
+  } finally {
+    console.error = log;
+  }
+});
+test("cancelled single-table retry after a partial batch stays uninstalled until creation succeeds", async () => {
+  const f = fixture();
+  let omitOne = true;
+  let cancelSingle = true;
+  const origCreate = globalThis.RollTable.create;
+  globalThis.RollTable.createDocuments = async list => {
+    const kept = omitOne ? list.slice(0, -1) : list;
+    omitOne = false;
+    const created = [];
+    for (const data of kept) {
+      await origCreate(data);
+      created.push(f.tables.at(-1));
+    }
+    return created;
+  };
+  globalThis.RollTable.create = async data => {
+    if (cancelSingle) {
+      cancelSingle = false;
+      return undefined;
+    }
+    await origCreate(data);
+    return f.tables.at(-1);
+  };
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.ok((await setupGCTables()).error);
+    assert.equal(f.tables.length, 35);
+    assert.equal(f.state.installed.length, 35);
+    // Single remaining table cancelled by a preCreateRollTable hook (returns undefined): must not mark installed.
+    assert.ok((await setupGCTables()).error);
+    assert.equal(f.tables.length, 35);
+    assert.equal(f.state.installed.length, 35);
+    // Subsequent retry succeeds.
+    assert.deepEqual(await setupGCTables(), { created: 1 });
+    assert.equal(f.tables.length, 36);
+    assert.equal(f.state.installed.length, 36);
+  } finally {
+    console.error = log;
+  }
+});
+test("single-create cancellation still persists newly adopted tables even when saved.installed had duplicates", async () => {
+  const [first, second, ...rest] = GC_TABLE_CATALOG;
+  const f = fixture({
+    installed: [first.key, first.key, ...rest.slice(1).map(e => e.key)],
+    existing: [legacy(second, "stats")]
+  });
+  globalThis.RollTable.create = async () => undefined;
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.ok((await setupGCTables()).error);
+    assert.ok(f.state.installed.includes(second.key), "newly adopted table receipt was persisted before failing");
+  } finally {
+    console.error = log;
+  }
+});
 class NativeTable {
   constructor(input = false) {
     this.input = input;

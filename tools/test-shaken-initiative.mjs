@@ -580,3 +580,91 @@ test("Count commit proof rejects extra source-provenance rows even if the numeri
   assert.equal(c.initiative, 16);
   assert.equal(shakenInitiativeReviews(a).length, 1);
 });
+test("settled combatants skip resource locking when reconciling Shaken Initiative", async () => {
+  const { a, c, setGrade } = fixture();
+  let lockRuns = 0;
+  globalThis.game.spycraft2 = {
+    resourceLocks: {
+      run: async (_actors, work) => {
+        lockRuns++;
+        return work();
+      }
+    }
+  };
+  await reconcileShakenInitiative(a);
+  assert.equal(lockRuns, 0, "settled combatant should not acquire a resource lock");
+  setGrade(2);
+  await reconcileShakenInitiative(a);
+  assert.equal(lockRuns, 1, "changed Shaken state acquires the resource lock");
+  assert.equal(c.initiative, 16);
+  await reconcileShakenInitiative(a);
+  assert.equal(lockRuns, 1, "already-reconciled Shaken state skips the lock");
+});
+test("a Shaken change that restores the original grade while an earlier update is in flight still queues and reconciles", async () => {
+  const { a, c, setGrade } = fixture();
+  let releaseFirst;
+  let markEntered;
+  const enteredFirst = new Promise(resolve => {
+    markEntered = resolve;
+  });
+  let blockFirst = true;
+  const origUpdate = c.update;
+  c.update = async function (patch, opts = {}) {
+    if (blockFirst) {
+      blockFirst = false;
+      // Match Foundry's preUpdateCombatant -> async server commit lifecycle.
+      guardShakenInitiativeUpdate(this, patch, opts);
+      markEntered();
+      await new Promise(resolve => {
+        releaseFirst = resolve;
+      });
+      if (Object.hasOwn(patch, "initiative")) this.initiative = patch.initiative;
+      if (Object.hasOwn(patch, "flags.spycraft2.shakenInitiative")) {
+        this.flags.spycraft2.shakenInitiative = {
+          ...this.flags.spycraft2.shakenInitiative,
+          ...structuredClone(patch["flags.spycraft2.shakenInitiative"])
+        };
+      }
+      this.writes++;
+      return this;
+    }
+    return origUpdate.call(this, patch, opts);
+  };
+  setGrade(2);
+  const first = reconcileShakenInitiative(a);
+  await enteredFirst;
+  assert.equal(c.initiative, 20, "first update has not committed yet");
+  // Restore Shaken 0 before the first update commits: c.initiative is still 20, yet the second call must queue.
+  setGrade(0);
+  const second = reconcileShakenInitiative(a);
+  releaseFirst();
+  await Promise.all([first, second]);
+  assert.equal(c.writes, 2, "second reconciliation ran after the in-flight commit and restored initiative");
+  assert.equal(c.initiative, 20);
+  assert.equal(c.flags.spycraft2.shakenInitiative.count, 20);
+  assert.equal(c.flags.spycraft2.shakenInitiative.includedPenalty, 0);
+  assert.deepEqual(c.flags.spycraft2.shakenInitiative.shakenSources, []);
+  assert.equal(shakenInitiativeReviews(a).length, 0);
+});
+test("a combatant already in localReviews still reconciles when its initiative or review reason changes", async () => {
+  const { a, c, setGrade } = fixture({ legacy: true });
+  setGrade(2);
+  await reconcileShakenInitiative(a);
+  assert.equal(c.writes, 1);
+  assert.equal(c.flags.spycraft2.shakenInitiative.count, 20);
+  // Second call while nothing changed stays skipped.
+  await reconcileShakenInitiative(a);
+  assert.equal(c.writes, 1);
+  // Initiative changes directly (for example via combat tracker) while still needing review: must update persisted & local review.
+  c.initiative = 14;
+  await reconcileShakenInitiative(a);
+  assert.equal(c.writes, 2, "changed initiative on a locally-held combatant must reconcile");
+  assert.equal(c.flags.spycraft2.shakenInitiative.count, 14);
+  assert.equal(shakenInitiativeReviews(a)[0].count, 14);
+  // Review reason changes (shared group added) while initiative stays 14: must update persisted & local review.
+  c.group = { initiative: 14 };
+  await reconcileShakenInitiative(a);
+  assert.equal(c.writes, 3, "changed review reason on a locally-held combatant must reconcile");
+  assert.match(c.flags.spycraft2.shakenInitiative.reason, /shared/);
+  assert.match(shakenInitiativeReviews(a)[0].reason, /shared/);
+});

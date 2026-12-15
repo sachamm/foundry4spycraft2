@@ -26,17 +26,61 @@ export const ROLL_DIALOG_TEMPLATES = Object.freeze({
 });
 
 const compiled = new Map();
+const compiledByPath = new Map();
+const pendingByPath = new Map();
 
-/** Compile every roll dialog template through Foundry, once, before the first dialog opens. */
+function loadTemplatePath(path) {
+  if (compiledByPath.has(path)) return Promise.resolve(compiledByPath.get(path));
+  if (pendingByPath.has(path)) return pendingByPath.get(path);
+  const getTemplate = globalThis.foundry?.applications?.handlebars?.getTemplate;
+  if (typeof getTemplate !== "function") return Promise.resolve(null);
+  const task = Promise.resolve()
+    .then(() => getTemplate(path))
+    .then(template => {
+      compiledByPath.set(path, template);
+      for (const [id, templatePath] of Object.entries(ROLL_DIALOG_TEMPLATES)) {
+        if (templatePath === path) compiled.set(id, template);
+      }
+      return template;
+    })
+    .finally(() => {
+      pendingByPath.delete(path);
+    });
+  pendingByPath.set(path, task);
+  return task;
+}
+
+/** Compile one roll dialog template through Foundry, caching by file so unrelated failures cannot block it. */
+export function loadRollDialogTemplate(id) {
+  if (compiled.has(id)) return Promise.resolve();
+  const path = ROLL_DIALOG_TEMPLATES[id];
+  if (!path) return Promise.resolve();
+  return loadTemplatePath(path).then(() => undefined);
+}
+
+/** Warm every roll dialog template through Foundry, caching each file independently so failed ones remain retryable. */
 export async function loadRollDialogTemplates() {
-  const { getTemplate } = foundry.applications.handlebars;
-  await Promise.all(
-    Object.entries(ROLL_DIALOG_TEMPLATES).map(async ([id, path]) => compiled.set(id, await getTemplate(path)))
-  );
+  const missing = [
+    ...new Set(
+      Object.entries(ROLL_DIALOG_TEMPLATES)
+        .filter(([id]) => !compiled.has(id))
+        .map(([, path]) => path)
+    )
+  ];
+  if (!missing.length) return;
+  const results = await Promise.allSettled(missing.map(loadTemplatePath));
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) throw failure.reason;
 }
 
 /** Use an already compiled template for a dialog (the test harness compiles the real files). */
 export function setRollDialogTemplate(id, template) {
+  if (!template) {
+    compiled.delete(id);
+    const path = ROLL_DIALOG_TEMPLATES[id];
+    if (path) compiledByPath.delete(path);
+    return;
+  }
   compiled.set(id, template);
 }
 
