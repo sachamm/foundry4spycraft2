@@ -42,6 +42,17 @@ async function importMissingTables() {
   try {
     const saved = game.settings.get(SYSTEM, SETTING) ?? {};
     const installed = new Set(Array.isArray(saved.installed) ? saved.installed : []);
+    let installedDirty = false;
+    const markInstalled = key => {
+      if (installed.has(key)) return;
+      installed.add(key);
+      installedDirty = true;
+    };
+    const flushInstalled = async () => {
+      if (!installedDirty) return;
+      await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
+      installedDirty = false;
+    };
     const missing = GC_TABLE_CATALOG.filter(entry => !installed.has(entry.key));
     if (!missing.length) return { created: 0 };
     const pack = game.packs.get(PACK);
@@ -70,7 +81,7 @@ async function importMissingTables() {
         data._stats = { ...data._stats, compendiumSource: sourceUuid(entry.id) };
         pendingCreates.push({ entry, data });
       } else {
-        installed.add(entry.key);
+        markInstalled(entry.key);
       }
     }
     if (pendingCreates.length > 1 && typeof globalThis.RollTable?.createDocuments === "function") {
@@ -80,28 +91,27 @@ async function importMissingTables() {
         const confirmed =
           createdDocs.some(doc => sourceMatches(doc, entry)) || game.tables.some(table => sourceMatches(table, entry));
         if (confirmed) {
-          installed.add(entry.key);
+          markInstalled(entry.key);
           created++;
         } else {
           missingCount++;
         }
       }
-      if (installed.size !== (Array.isArray(saved.installed) ? saved.installed.length : 0)) {
-        await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
-      }
+      await flushInstalled();
       if (missingCount > 0) return failSetup("GC table batch creation was incomplete.");
     } else {
       for (const { entry, data } of pendingCreates) {
         const doc = await globalThis.RollTable.create(data);
         const confirmed = (doc && sourceMatches(doc, entry)) || game.tables.some(table => sourceMatches(table, entry));
-        if (!confirmed) return failSetup("GC table creation was incomplete.");
+        if (!confirmed) {
+          await flushInstalled();
+          return failSetup("GC table creation was incomplete.");
+        }
         created++;
-        installed.add(entry.key);
-        await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
+        markInstalled(entry.key);
+        await flushInstalled();
       }
-      if (!pendingCreates.length && installed.size !== (Array.isArray(saved.installed) ? saved.installed.length : 0)) {
-        await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });
-      }
+      await flushInstalled();
     }
     if (created) ui.notifications.info(loc`${created} GC tables added to the Rollable Tables tab.`);
     return { created };

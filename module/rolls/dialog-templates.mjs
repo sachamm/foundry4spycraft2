@@ -75,6 +75,12 @@ export async function loadRollDialogTemplates() {
 
 /** Use an already compiled template for a dialog (the test harness compiles the real files). */
 export function setRollDialogTemplate(id, template) {
+  if (!template) {
+    compiled.delete(id);
+    const path = ROLL_DIALOG_TEMPLATES[id];
+    if (path) compiledByPath.delete(path);
+    return;
+  }
   compiled.set(id, template);
 }
 

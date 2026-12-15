@@ -47,7 +47,10 @@ registerActorPrompts({
       rejectClose: false
     }),
   "attack-rolls.rollAttack": async (actor, { item, needsCQB, options, reachChecked, beyond }) => {
-    await loadRollDialogTemplate("attack");
+    await Promise.all([
+      loadRollDialogTemplate("attack"),
+      ...(Number(item?.system?.range) > 0 ? [loadRollDialogTemplate("rangedAttack")] : [])
+    ]);
     return systemDialog.input({
       // The dialog names the attack it rolls, in its title and on its main button.
       window: { title: loc`${numberedName(characterName(actor), actor)}: ${item.name} attack` },

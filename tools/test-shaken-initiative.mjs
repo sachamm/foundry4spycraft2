@@ -646,3 +646,25 @@ test("a Shaken change that restores the original grade while an earlier update i
   assert.deepEqual(c.flags.spycraft2.shakenInitiative.shakenSources, []);
   assert.equal(shakenInitiativeReviews(a).length, 0);
 });
+test("a combatant already in localReviews still reconciles when its initiative or review reason changes", async () => {
+  const { a, c, setGrade } = fixture({ legacy: true });
+  setGrade(2);
+  await reconcileShakenInitiative(a);
+  assert.equal(c.writes, 1);
+  assert.equal(c.flags.spycraft2.shakenInitiative.count, 20);
+  // Second call while nothing changed stays skipped.
+  await reconcileShakenInitiative(a);
+  assert.equal(c.writes, 1);
+  // Initiative changes directly (for example via combat tracker) while still needing review: must update persisted & local review.
+  c.initiative = 14;
+  await reconcileShakenInitiative(a);
+  assert.equal(c.writes, 2, "changed initiative on a locally-held combatant must reconcile");
+  assert.equal(c.flags.spycraft2.shakenInitiative.count, 14);
+  assert.equal(shakenInitiativeReviews(a)[0].count, 14);
+  // Review reason changes (shared group added) while initiative stays 14: must update persisted & local review.
+  c.group = { initiative: 14 };
+  await reconcileShakenInitiative(a);
+  assert.equal(c.writes, 3, "changed review reason on a locally-held combatant must reconcile");
+  assert.match(c.flags.spycraft2.shakenInitiative.reason, /shared/);
+  assert.match(shakenInitiativeReviews(a)[0].reason, /shared/);
+});

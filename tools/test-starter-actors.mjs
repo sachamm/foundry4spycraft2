@@ -252,14 +252,26 @@ test("starter setup batches folder and actor creation and stamps prepared poolMa
   for (const pack of game.packs.values()) {
     const origGet = pack.getDocuments;
     pack.getDocuments = async () =>
-      (await origGet()).map((doc, index) => ({
-        ...doc,
-        type: doc.toObject().type,
-        system:
-          index === 0 && doc.toObject().type === "agent"
+      (await origGet()).map((doc, index) => {
+        const origToObject = doc.toObject;
+        const uninitializedAgent = index === 0 && origToObject().type === "agent";
+        return {
+          ...doc,
+          type: origToObject().type,
+          toObject: () => {
+            const obj = origToObject();
+            if (uninitializedAgent)
+              obj.flags = {
+                ...obj.flags,
+                spycraft2: { ...obj.flags?.spycraft2, poolMax: { vitality: 10, wounds: 12, actionDice: 3 } }
+              };
+            return obj;
+          },
+          system: uninitializedAgent
             ? { vitality: { value: 0, max: 10 }, wounds: { value: 12, max: 12 }, actionDice: { value: 3, max: 3 } }
             : { vitality: { value: 10, max: 10 }, wounds: { value: 12, max: 12 }, actionDice: { value: 3, max: 3 } }
-      }));
+        };
+      });
   }
   globalThis.Folder.createDocuments = async list => {
     folderBatches++;

@@ -225,6 +225,22 @@ test("cancelled single-table retry after a partial batch stays uninstalled until
     console.error = log;
   }
 });
+test("single-create cancellation still persists newly adopted tables even when saved.installed had duplicates", async () => {
+  const [first, second, ...rest] = GC_TABLE_CATALOG;
+  const f = fixture({
+    installed: [first.key, first.key, ...rest.slice(1).map(e => e.key)],
+    existing: [legacy(second, "stats")]
+  });
+  globalThis.RollTable.create = async () => undefined;
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.ok((await setupGCTables()).error);
+    assert.ok(f.state.installed.includes(second.key), "newly adopted table receipt was persisted before failing");
+  } finally {
+    console.error = log;
+  }
+});
 class NativeTable {
   constructor(input = false) {
     this.input = input;

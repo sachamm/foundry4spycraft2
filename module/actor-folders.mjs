@@ -54,6 +54,9 @@ function starterActorData(document, folder) {
   }
   if (Object.keys(poolMax).length === pools.length) {
     data.flags[SYSTEM] = { ...data.flags[SYSTEM], [POOL_MAX_FLAG]: poolMax };
+  } else if (data.flags[SYSTEM]) {
+    data.flags[SYSTEM] = { ...data.flags[SYSTEM] };
+    delete data.flags[SYSTEM][POOL_MAX_FLAG];
   }
   return data;
 }
