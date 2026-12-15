@@ -66,7 +66,14 @@ export function focusSelector(element) {
 
 /** Every word a control answers to: its label, its tooltip, its extra terms. */
 const wordsOf = element =>
-  [element.textContent, element.dataset?.tooltip, element.dataset?.searchTerms, element.getAttribute?.("aria-label")]
+  [
+    element.textContent,
+    element.dataset?.tooltip,
+    element.dataset?.searchTerms,
+    element.getAttribute?.("aria-label"),
+    // A field's visible name is its label's text.
+    ...[...(element.labels ?? [])].map(label => label.textContent)
+  ]
     .filter(Boolean)
     .join(" ");
 

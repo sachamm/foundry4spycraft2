@@ -40,6 +40,7 @@ import { deferWrite, flushWrites } from "./writes.mjs";
 const CONTROLS = "button, input, select, textarea, a[href]";
 const usable = control =>
   !control.disabled &&
+  control.type !== "hidden" &&
   control.getAttribute("aria-disabled") !== "true" &&
   !control.closest("[hidden], [data-find-hidden]");
 const everyRow = grid =>
@@ -230,7 +231,9 @@ function choose(group, option, app) {
       // A choice that could not be saved: the redraw shows the row as it really is, and whoever waits on the save
       // (an action, a change of view) is stopped and says why.
       try {
-        await handler.call(app, null, group, app, { key, value });
+        // A handler that answers `false` did not save: whoever waits on this save is stopped like on a failure.
+        if ((await handler.call(app, null, group, app, { key, value })) === false)
+          throw new RangeError(loc`That choice was not saved.`);
       } finally {
         // Saved or refused, the row now shows what is stored, unless a newer choice is waiting its turn.
         if (unsaved.get(writeKey) === mine) unsaved.delete(writeKey);
