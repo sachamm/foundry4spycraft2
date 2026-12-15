@@ -122,3 +122,55 @@ test("partial Scene.createDocuments batch stays pending and imports the missing 
     console.error = log;
   }
 });
+test("cancelled single-scene retry stays pending and malformed duplicate slugs import nothing", async () => {
+  const f = fixture();
+  let omitMiddle = true;
+  let cancelSingle = true;
+  const origCreate = globalThis.Scene.create;
+  globalThis.Scene.createDocuments = async list => {
+    const kept = omitMiddle ? [list[0], list[2]] : list;
+    omitMiddle = false;
+    const created = [];
+    for (const data of kept) {
+      await origCreate(data);
+      created.push(f.scenes.at(-1));
+    }
+    return created;
+  };
+  globalThis.Scene.create = async data => {
+    if (cancelSingle) {
+      cancelSingle = false;
+      return undefined;
+    }
+    await origCreate(data);
+    return f.scenes.at(-1);
+  };
+  const log = console.error;
+  console.error = () => {};
+  try {
+    await setupSampleScenes();
+    assert.equal(f.state.status, "pending");
+    assert.equal(f.scenes.length, 2);
+    // Single-scene retry cancelled by a preCreateScene hook (returns undefined without throwing): stays pending.
+    await setupSampleScenes();
+    assert.equal(f.state.status, "pending");
+    assert.equal(f.scenes.length, 2);
+    // Subsequent retry succeeds.
+    await setupSampleScenes();
+    assert.equal(f.state.status, "done");
+    assert.equal(f.scenes.length, 3);
+
+    // Malformed pack with duplicate slugs creates nothing.
+    const dup = fixture();
+    const doc = slug => ({
+      getFlag: () => slug,
+      toObject: () => ({ _id: slug, flags: { spycraft2: { sampleScene: slug } }, tokens: [] })
+    });
+    game.packs.set("spycraft2.sample-scenes", { getDocuments: async () => [doc("a"), doc("a"), doc("b")] });
+    await setupSampleScenes();
+    assert.equal(dup.scenes.length, 0);
+    assert.equal(dup.state.status, "pending");
+  } finally {
+    console.error = log;
+  }
+});

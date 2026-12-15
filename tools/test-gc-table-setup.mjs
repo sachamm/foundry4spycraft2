@@ -184,6 +184,47 @@ test("partial RollTable.createDocuments batch records only confirmed tables and 
     console.error = log;
   }
 });
+test("cancelled single-table retry after a partial batch stays uninstalled until creation succeeds", async () => {
+  const f = fixture();
+  let omitOne = true;
+  let cancelSingle = true;
+  const origCreate = globalThis.RollTable.create;
+  globalThis.RollTable.createDocuments = async list => {
+    const kept = omitOne ? list.slice(0, -1) : list;
+    omitOne = false;
+    const created = [];
+    for (const data of kept) {
+      await origCreate(data);
+      created.push(f.tables.at(-1));
+    }
+    return created;
+  };
+  globalThis.RollTable.create = async data => {
+    if (cancelSingle) {
+      cancelSingle = false;
+      return undefined;
+    }
+    await origCreate(data);
+    return f.tables.at(-1);
+  };
+  const log = console.error;
+  console.error = () => {};
+  try {
+    assert.ok((await setupGCTables()).error);
+    assert.equal(f.tables.length, 35);
+    assert.equal(f.state.installed.length, 35);
+    // Single remaining table cancelled by a preCreateRollTable hook (returns undefined): must not mark installed.
+    assert.ok((await setupGCTables()).error);
+    assert.equal(f.tables.length, 35);
+    assert.equal(f.state.installed.length, 35);
+    // Subsequent retry succeeds.
+    assert.deepEqual(await setupGCTables(), { created: 1 });
+    assert.equal(f.tables.length, 36);
+    assert.equal(f.state.installed.length, 36);
+  } finally {
+    console.error = log;
+  }
+});
 class NativeTable {
   constructor(input = false) {
     this.input = input;

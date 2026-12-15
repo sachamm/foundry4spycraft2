@@ -85,7 +85,9 @@ async function importMissingTables() {
       if (missingCount > 0) throw new Error("GC table batch creation was incomplete.");
     } else {
       for (const { entry, data } of pendingCreates) {
-        await globalThis.RollTable.create(data);
+        const doc = await globalThis.RollTable.create(data);
+        const confirmed = (doc && sourceMatches(doc, entry)) || game.tables.some(table => sourceMatches(table, entry));
+        if (!confirmed) throw new Error("GC table creation was incomplete.");
         created++;
         installed.add(entry.key);
         await game.settings.set(SYSTEM, SETTING, { installed: [...installed] });

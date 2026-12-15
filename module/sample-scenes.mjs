@@ -30,7 +30,11 @@ export async function setupSampleScenes() {
     const pack = game.packs.get(PACK);
     if (!pack) throw new Error(loc`Sample Scenes compendium is unavailable.`);
     const documents = await pack.getDocuments();
-    if (documents.length !== 3) throw new Error(loc`Sample Scenes compendium is incomplete.`);
+    if (
+      documents.length !== 3 ||
+      new Set(documents.map(doc => doc.getFlag(SYSTEM, "sampleScene")).filter(Boolean)).size !== 3
+    )
+      throw new Error(loc`Sample Scenes compendium is incomplete.`);
     const toCreate = [];
     for (const document of documents) {
       const slug = document.getFlag(SYSTEM, "sampleScene");
@@ -55,7 +59,14 @@ export async function setupSampleScenes() {
         }
       }
     } else {
-      for (const data of toCreate) await globalThis.Scene.create(data);
+      for (const data of toCreate) {
+        const slug = data.flags[SYSTEM].sampleScene;
+        const created = await globalThis.Scene.create(data);
+        const createdSlug = created?.getFlag?.(SYSTEM, "sampleScene") ?? created?.flags?.[SYSTEM]?.sampleScene;
+        if (createdSlug !== slug && !game.scenes.some(scene => scene.getFlag(SYSTEM, "sampleScene") === slug)) {
+          throw new Error("Sample scene creation was incomplete.");
+        }
+      }
     }
     await game.settings.set(SYSTEM, SETTING, { status: "done" });
     ui.notifications.info(loc`Three sample scenes are ready in the Scenes tab.`);

@@ -170,6 +170,7 @@ async function seedActors() {
     } else {
       for (const { document, folder, key } of pendingCreates) {
         const actor = await globalThis.Actor.create(starterActorData(document, folder), { spycraft2KeepPoolMax: true });
+        if (!actor?.id) throw new Error(`Starter Actor creation was cancelled: ${document.name}`);
         const companionResult = await ensureSampleCompanions(actor);
         if (companionResult?.error) throw companionResult.error;
         state.imported[key] = actor.id;
