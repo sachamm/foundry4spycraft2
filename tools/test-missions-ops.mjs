@@ -978,3 +978,21 @@ test("a plan given its own journal carries no mirror mark, and an in-play one is
   assert.equal(active.server.settings.mission.damaged, true);
   assert.equal(active.server.journals.get(report.adopted).record.damaged, true);
 });
+
+test("a lead that lost the lead while it waited on another console's step starts nothing new", async () => {
+  const { server, ana, ben } = table({ users: ["ana", "ben", "cy"] });
+  server.settings.mission.pending = { op: "end", journalId: "cold", by: "cy", at: server.time, step: 0, then: [] };
+  const waiting = ana.ops.missionOp("addObjective", { title: "Tail the courier" });
+  await settle();
+  // Ben becomes the lead and Cy leaves: Ben repairs Cy's step and goes on working.
+  Object.defineProperty(server, "leadId", { get: () => "ben" });
+  server.users.get("cy").active = false;
+  await ben.ops.usersChanged({ gc: true });
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal((await ben.ops.missionOp("addObjective", { title: "Photograph the ledger" })).status, "done");
+  await server.advance(600);
+  const result = await waiting;
+  assert.equal(result.status, "moved");
+  assert.equal(result.leadId, "ben");
+  assert.deepEqual(server.settings.mission.objectives, ["Photograph the ledger"]);
+});

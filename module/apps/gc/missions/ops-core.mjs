@@ -673,6 +673,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       } else {
         const settled = await settlePending({ wait: true });
         if (!settled.ok) return settled;
+        // The wait can outlast this console's lead: fresh work belongs in the new lead's queue.
+        if (!isLead()) return refusal("moved", loc`The lead GC changed. Try again.`, { leadId: world.leadId() });
       }
     }
     const current = snapshot(args);
