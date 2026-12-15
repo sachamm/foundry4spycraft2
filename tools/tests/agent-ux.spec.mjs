@@ -1596,3 +1596,22 @@ test("dialog search labels have no trailing margin and filtered choices stay hid
   await choice.evaluate(el => (el.hidden = false));
   await expect(choice).toHaveCSS("display", "flex");
 });
+
+test("NPC header shows only the summary for the current sheet mode", async ({ page }) => {
+  const environment = createEnvironment();
+  for (const editMode of [true, false]) {
+    const html = environment.render("systems/spycraft2/templates/actor/npc-sheet.hbs", {
+      actor: { name: "Summary test" },
+      editable: true,
+      editMode,
+      system: { npcProfile: { enabled: true }, effectiveThreatLevel: 10, defense: { total: 24 } }
+    });
+    await page.setContent(`<style>${css}</style>
+      <main class="application spycraft2 sheet actor npc ${editMode ? "edit" : "play"}-mode">
+        <div class="window-content">${html}</div>
+      </main>`);
+    const header = page.locator(".sheet-header");
+    await expect(header.locator(".summary:visible")).toHaveCount(1);
+    await expect(header.locator(editMode ? ".summary.edit-only" : ".summary.play-only")).toBeVisible();
+  }
+});

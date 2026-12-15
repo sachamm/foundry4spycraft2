@@ -162,7 +162,6 @@
   margin-top: var(--sc2-space-3);
 }
 .spycraft2.sheet.npc .sheet-header .summary {
-  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--sc2-space-1);
