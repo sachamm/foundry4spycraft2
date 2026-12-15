@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   actorChangeCounts,
   createRedrawRegistry,
+  flagsChanged,
   redrawHooks,
   REDRAW_DELAY
 } from "../module/apps/gc/missions/summary-page/redraw.mjs";
@@ -271,4 +272,75 @@ test("a team agent added while the page is open is followed", () => {
   record.team.push("gannet");
   handlers.updateActor({ id: "gannet" }, { name: "Gannet" });
   assert.deepEqual(asked, [false, true]);
+});
+
+test("a view that cannot be drawn does not hold up the others, and is tried again", async () => {
+  const state = { timers: [], applied: [], fail: true, errors: 0 };
+  const priorError = console.error;
+  console.error = () => (state.errors += 1);
+  try {
+    const registry = createRedrawRegistry({
+      render: async entry => `${entry.id} new`,
+      apply: (entry, html) => {
+        if (entry.id === "a" && state.fail) throw new Error("write failed");
+        state.applied.push(html);
+      },
+      setTimer: fn => state.timers.push(fn)
+    });
+    const a = { id: "a", kind: "view", journalId: "j1", team: [], html: "old" };
+    registry.add(a);
+    registry.add({ id: "b", kind: "view", journalId: "j1", team: [], html: "old" });
+    registry.request();
+    state.timers.splice(0).forEach(fn => fn());
+    await registry.settled();
+    assert.deepEqual(state.applied, ["b new"]);
+    assert.equal(a.html, "old", "what was not written is not remembered as shown");
+    assert.equal(state.errors, 1);
+    state.fail = false;
+    registry.request();
+    state.timers.splice(0).forEach(fn => fn());
+    await registry.settled();
+    assert.deepEqual(state.applied, ["b new", "a new"]);
+  } finally {
+    console.error = priorError;
+  }
+});
+
+test("a view that left the document while its template rendered is dropped", async () => {
+  const state = { timers: [], applied: [], gone: false };
+  const registry = createRedrawRegistry({
+    render: async () => ((state.gone = true), "new"),
+    apply: (entry, html) => state.applied.push(html),
+    connected: () => !state.gone,
+    setTimer: fn => state.timers.push(fn)
+  });
+  registry.add({ id: "a", kind: "view", journalId: "j1", team: [], html: "old" });
+  registry.request();
+  state.timers.splice(0).forEach(fn => fn());
+  await registry.settled();
+  assert.deepEqual(state.applied, []);
+  assert.equal(registry.size, 0);
+});
+
+test("a journal's flags count as changed when a whole namespace goes or is replaced", () => {
+  for (const changes of [
+    { flags: { spycraft2: { mission: {} } } },
+    { flags: { "-=spycraft2": null } },
+    { flags: { "==spycraft2": {} } },
+    { "-=flags": null },
+    { "==flags": {} }
+  ])
+    assert.equal(flagsChanged(changes), true, JSON.stringify(changes));
+  for (const changes of [null, {}, { name: "x" }, { flags: { other: {} } }, { flags: null }])
+    assert.equal(flagsChanged(changes), false, JSON.stringify(changes));
+  // A journal that has just stopped being a mission still redraws its open summary.
+  const asked = [];
+  const handlers = redrawHooks({
+    registry: { request: () => asked.push(true) },
+    enabled: () => true,
+    isMission: () => false
+  });
+  handlers.updateJournalEntry({ id: "j1" }, { flags: { "-=spycraft2": null } });
+  handlers.updateJournalEntry({ id: "j1" }, { name: "Notes" });
+  assert.equal(asked.length, 1);
 });

@@ -26,11 +26,24 @@ export function summaryRedraws() {
   return registry;
 }
 
+/** The element that holds a summary: `element` itself, or the first one inside it. */
+const holderIn = element =>
+  element?.matches?.("[data-mission-summary]") ? element : (element?.querySelector?.("[data-mission-summary]") ?? null);
+
+/** One entry per element: following an element again takes its earlier entry off the list. */
+const followed = new WeakMap();
+function follow(view) {
+  followed.get(view.element)?.();
+  const remove = summaryRedraws().add(view);
+  followed.set(view.element, remove);
+  return remove;
+}
+
 const teamOf = page => [...(missionRecordOf(page?.parent)?.team ?? [])];
 
 /** A page view was rendered: follow the element that holds its body. A redraw by Foundry makes a new element. */
 export function followView(sheet) {
-  const element = sheet.element?.querySelector?.("[data-mission-summary]");
+  const element = holderIn(sheet.element);
   if (!element || !missionsNextEnabled()) return;
   const page = sheet.document,
     view = {
@@ -44,7 +57,7 @@ export function followView(sheet) {
       },
       html: null
     };
-  summaryRedraws().add(view);
+  follow(view);
   // What it shows now, so that a redraw with nothing new touches nothing.
   renderTemplate(SUMMARY_TEMPLATES.body, summaryContext(page)).then(
     html => (view.html ??= html),
@@ -54,10 +67,11 @@ export function followView(sheet) {
 
 /** An embed card was attached: follow it until its signal aborts. A card never follows an actor. */
 export function followEmbed(page, element, { signal } = {}) {
-  const card = element?.querySelector?.("[data-mission-summary]");
-  if (!card || !missionsNextEnabled()) return;
+  const card = holderIn(element);
+  // A card already taken away is not followed: its signal would never say so again.
+  if (!card || signal?.aborted || !missionsNextEnabled()) return;
   const view = { kind: "embed", page, element: card, journalId: page.parent?.id ?? null, team: [], html: null };
-  const remove = summaryRedraws().add(view);
+  const remove = follow(view);
   signal?.addEventListener?.("abort", remove, { once: true });
   renderTemplate(SUMMARY_TEMPLATES.embed, embedContext(page)).then(
     html => (view.html ??= html),

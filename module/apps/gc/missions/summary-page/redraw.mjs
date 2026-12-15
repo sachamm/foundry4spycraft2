@@ -53,28 +53,42 @@ export function createRedrawRegistry({
         continue;
       }
       if (!view.dirty) continue;
-      // Taken before the render: a request that arrives while the template renders marks it again, and the
-      // flush that request scheduled then draws the newer page.
-      view.dirty = false;
-      const html = await render(view);
-      // Removed or redrawn by Foundry while the template rendered.
-      if (!views.has(view) || !connected(view)) continue;
-      if (html === view.html) continue;
-      if (selecting(view)) {
-        // Dirty again: the reader keeps the older page until the selection changes.
-        view.dirty = true;
-        if (!waiting) {
-          waiting = true;
-          onSelectionChange(() => {
-            waiting = false;
-            schedule();
-          });
-        }
-        continue;
+      // One view that cannot be drawn does not hold up the others.
+      try {
+        await redraw(view);
+      } catch (error) {
+        report(error);
       }
-      view.html = html;
-      apply(view, html);
     }
+  }
+
+  async function redraw(view) {
+    // Taken before the render: a request that arrives while the template renders marks it again, and the
+    // flush that request scheduled then draws the newer page.
+    view.dirty = false;
+    const html = await render(view);
+    // Removed, or redrawn by Foundry, while the template rendered.
+    if (!views.has(view)) return;
+    if (!connected(view)) {
+      views.delete(view);
+      return;
+    }
+    if (html === view.html) return;
+    if (selecting(view)) {
+      // Dirty again: the reader keeps the older page until the selection changes.
+      view.dirty = true;
+      if (!waiting) {
+        waiting = true;
+        onSelectionChange(() => {
+          waiting = false;
+          schedule();
+        });
+      }
+      return;
+    }
+    apply(view, html);
+    // Only once written: a write that failed is tried again at the next request.
+    view.html = html;
   }
 
   return {
@@ -116,6 +130,15 @@ export function actorChangeCounts(changes) {
   return ["codename", "missionXPRewards"].some(key => key in system || `-=${key}` in system || `==${key}` in system);
 }
 
+/** True when a journal update touches the system's flags, a whole namespace removed or replaced included. */
+export function flagsChanged(changes) {
+  if (!changes || typeof changes !== "object") return false;
+  if ("-=flags" in changes || "==flags" in changes) return true;
+  const flags = changes.flags;
+  if (!flags || typeof flags !== "object") return false;
+  return ["spycraft2", "-=spycraft2", "==spycraft2"].some(key => key in flags);
+}
+
 /** The world settings whose change redraws every summary. */
 export const REDRAW_SETTINGS = Object.freeze(
   ["mission", "sceneState", "campaign", "seasons"].map(key => `spycraft2.${key}`)
@@ -146,9 +169,9 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
     updateJournalEntry(entry, changes) {
       if (enabled() !== true) return;
       // Its flag (the mirror included), its name, or a move in or out of Deleted missions.
-      const counts =
-        changes?.flags?.spycraft2 !== undefined || "name" in (changes ?? {}) || "folder" in (changes ?? {});
-      if (counts && (isMission(entry) || changes?.flags?.spycraft2 !== undefined)) all();
+      const flagged = flagsChanged(changes),
+        counts = flagged || "name" in (changes ?? {}) || "folder" in (changes ?? {});
+      if (counts && (isMission(entry) || flagged)) all();
     },
     createSetting: settingChanged,
     updateSetting: settingChanged,
@@ -168,11 +191,13 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
 /* DOM                                                                */
 /* ------------------------------------------------------------------ */
 
-/** True when the reader has a text selection that lies, at either end, inside `element`. */
+/** True when the reader has a text selection that lies inside `element`, at either end or across it. */
 export function selectionInside(element) {
   const selection = element?.ownerDocument?.getSelection?.();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return false;
-  return element.contains(selection.anchorNode) || element.contains(selection.focusNode);
+  if (element.contains(selection.anchorNode) || element.contains(selection.focusNode)) return true;
+  // A selection that starts before the summary and ends after it.
+  return selection.containsNode?.(element, true) === true;
 }
 
 /** What had focus inside `element`: the console button, or a link by its document and place. */

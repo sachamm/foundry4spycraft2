@@ -100,7 +100,6 @@ test("Mission summary uses the dark tokens and readable sizes in a dark journal"
   expect(small).toBe(0);
   // A light window inside a dark client keeps the light tokens.
   await page.evaluate(() => document.querySelector(".application").classList.replace("theme-dark", "theme-light"));
-  await page.evaluate(() => document.body.classList.remove("theme-dark"));
   expect(await root.evaluate(el => getComputedStyle(el).getPropertyValue("--sc2-ink").trim())).toBe("#1b2323");
 });
 
