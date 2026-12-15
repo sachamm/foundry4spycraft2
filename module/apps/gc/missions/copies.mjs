@@ -362,7 +362,8 @@ const FOLDER_FLAGS = ["missionsRoot", "sharedMaps"];
 /**
  * What an Adventure import may do to missions (plan 4.7). `lists` is `{ toCreate, toUpdate }` as the
  * `preImportAdventure` hook gives them (plain data by document name); `world` is `{ missions, newId,
- * folderFlags: { missionsRoot, sharedMaps }, inPlay: { name, sceneIds, actorIds } }`.
+ * folderFlags: { missionsRoot, sharedMaps } (the id of the world folder holding each flag, or null), inPlay: {
+ * name, sceneIds, actorIds } }`.
  *
  * - A mission journal the world already holds moves from `toUpdate` to `toCreate` under a new id, so an import
  *   never replaces a mission record; its own links follow it.
@@ -405,7 +406,9 @@ export function adventureImportPlan(lists, world = {}) {
   }
   for (const folder of folders)
     for (const flag of FOLDER_FLAGS)
-      if (world.folderFlags?.[flag] && folder.flags?.spycraft2?.[flag]) delete folder.flags.spycraft2[flag];
+      // The world's own flagged folder keeps its flag when the import updates it; only a rival loses it.
+      if (world.folderFlags?.[flag] && world.folderFlags[flag] !== folder._id && folder.flags?.spycraft2?.[flag])
+        delete folder.flags.spycraft2[flag];
   const linked = (list, ids) => (list ?? []).filter(doc => (ids ?? []).includes(doc._id)).map(doc => doc.name);
   return {
     toCreate,
@@ -612,7 +615,7 @@ function inPlayLinks() {
 
 function onPreImportAdventure(adventure, formData, toCreate, toUpdate) {
   if (!missionsNextEnabled()) return;
-  const flagged = flag => [...(game.folders ?? [])].some(folder => folder.flags?.spycraft2?.[flag]);
+  const flagged = flag => [...(game.folders ?? [])].find(folder => folder.flags?.spycraft2?.[flag])?.id ?? null;
   const plan = adventureImportPlan(
     { toCreate, toUpdate },
     {
@@ -644,8 +647,12 @@ function onPreImportAdventure(adventure, formData, toCreate, toUpdate) {
 /** Register the copy and import hooks. They stay silent while `spycraft2.missionsNext` is off. */
 export function registerMissionCopyHooks() {
   Hooks.on("preCreateJournalEntry", onPreCreateJournalEntry);
+  // One at a time: journals created in one call each read the played order the one before left.
+  let queue = Promise.resolve();
   Hooks.on("createJournalEntry", (journal, options) => {
-    onCreateJournalEntry(journal, options).catch(error => console.error("spycraft2 | mission copy", error));
+    queue = queue
+      .then(() => onCreateJournalEntry(journal, options))
+      .catch(error => console.error("spycraft2 | mission copy", error));
   });
   Hooks.on("preImportAdventure", onPreImportAdventure);
 }

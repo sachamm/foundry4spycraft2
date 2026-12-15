@@ -551,6 +551,17 @@ test("an Adventure import never replaces a mission record", () => {
   assert.equal(made.record.keepFolder, false);
   assert.equal(made.sourceId, SOURCE);
 
+  // The world's own Missions folder, updated by the import, keeps its flag; a rival folder does not.
+  const own = adventureImportPlan(
+    {
+      toCreate: { Folder: [{ _id: id("rival"), flags: { spycraft2: { missionsRoot: true } } }] },
+      toUpdate: { Folder: [{ _id: id("root"), flags: { spycraft2: { missionsRoot: true } } }] }
+    },
+    { newId, folderFlags: { missionsRoot: id("root"), sharedMaps: null } }
+  );
+  assert.deepEqual(own.toUpdate.Folder[0].flags.spycraft2, { missionsRoot: true });
+  assert.deepEqual(own.toCreate.Folder[0].flags.spycraft2, {});
+
   // Nothing about missions in the import: lists come back equal.
   const none = adventureImportPlan({ toCreate: { Actor: [{ _id: "x" }] }, toUpdate: {} }, { newId });
   assert.deepEqual(none.toCreate, { Actor: [{ _id: "x" }] });
@@ -589,7 +600,19 @@ function hookWorld({ enabled = true, journals = [] } = {}) {
   globalThis.game.journal = Object.assign(docs, { has: journalId => docs.some(doc => doc.id === journalId) });
   globalThis.game.folders = [];
   globalThis.CONFIG = {
-    JournalEntry: { documentClass: { updateDocuments: async changes => world.batch.push(...changes) } }
+    JournalEntry: {
+      documentClass: {
+        updateDocuments: async changes => {
+          await new Promise(resolve => setImmediate(resolve));
+          world.batch.push(...changes);
+          for (const change of changes) {
+            const record = docs.find(doc => doc.id === change._id)?.flags.spycraft2.mission;
+            if (record && "flags.spycraft2.mission.playedOrder" in change)
+              record.playedOrder = change["flags.spycraft2.mission.playedOrder"];
+          }
+        }
+      }
+    }
   };
   registerMissionCopyHooks();
   return world;
@@ -726,8 +749,31 @@ test("a Filed record back from a pack keeps its record and makes room in played 
     // Its number was free here; when a filed mission holds it, the lead moves that one and the later ones up.
     record.playedOrder = 4;
     Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
-    await new Promise(resolve => setImmediate(resolve));
+    for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(world.batch, [{ _id: id("coldLantern"), "flags.spycraft2.mission.playedOrder": 5 }]);
+  } finally {
+    world.restore();
+  }
+});
+
+test("two Filed records back in one batch end with different played orders", async () => {
+  const filed = (name, playedOrder, journalId) =>
+      journal(
+        { ...defaultMissionRecord(), state: "filed", name, recordId: `rec-${name}`, playedOrder },
+        { _id: journalId }
+      ),
+    existing = filed("Cold Lantern", 1, id("coldLantern")),
+    world = hookWorld({ journals: [existing] });
+  try {
+    const back = [filed("Back one", 1, id("backOne")), filed("Back two", 1, id("backTwo"))],
+      docs = back.map(data => fakeDoc(data, world));
+    // Both arrive holding the number a filed mission has, as two hooks reading one world would leave them.
+    globalThis.game.journal.push(...docs);
+    for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    const orders = [existing, ...back].map(data => data.flags.spycraft2.mission.playedOrder);
+    assert.equal(new Set(orders).size, 3, `played orders ${orders} are all different`);
+    assert.deepEqual([...orders].sort(), [1, 2, 3]);
   } finally {
     world.restore();
   }
