@@ -212,8 +212,10 @@ async function openShell(page, world, { popout = true, width = 480, height = 752
           sceneMenu: (event, target) => void globalThis.__ran.push(`menu:${target.dataset.key}`),
           afterList: slow("afterList"),
           reorderScene(event, row, app, { key, to }) {
+            if (globalThis.__reorder === "refuse") throw new RangeError("Not that one.");
             const at = scenes.findIndex(scene => scene.key === key);
             scenes.splice(to, 0, ...scenes.splice(at, 1));
+            if (globalThis.__reorder === "own") return { to: 0, of: 4 };
           },
           async setRowState(event, group, app, { key, value }) {
             globalThis.__ran.push(`state:${key}:${value}`);
@@ -527,7 +529,11 @@ test("a list is one Tab stop: arrows move by row and to the menu cell, Shift+F10
   await expect(page.locator('[data-row-menu][data-key="k1"]')).toBeFocused();
   expect(await page.locator('[role="grid"] [tabindex="0"]').count()).toBe(1);
   await page.keyboard.press("ArrowLeft");
+  const drawn = await open("k1").elementHandle();
   await page.keyboard.press("Shift+F10");
+  // The menu's action redraws the view; the next key waits for that, as the focus is kept across the redraw.
+  await page.waitForFunction(element => !element.isConnected, drawn);
+  await expect(open("k1")).toBeFocused();
   await page.keyboard.press("End");
   await expect(open("k4")).toBeFocused();
   await page.keyboard.press("Home");
@@ -572,6 +578,20 @@ test("Alt+Up and Alt+Down reorder a list row, keep the focus on it and announce 
     "k3",
     "k4"
   ]);
+});
+
+test("a reorder that is refused says nothing, and the action may name the place itself", async ({ page }) => {
+  await openPrep(page);
+  const cellar = page.locator('[data-action="openScene"][data-key="k2"]');
+  await cellar.focus();
+  await page.evaluate(() => void (globalThis.__reorder = "refuse"));
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(page.locator('[data-action="openScene"]').first()).toHaveText("Rooftop meet");
+  await expect(cellar).toBeFocused();
+  await expect(live(page)).toHaveCount(0);
+  await page.evaluate(() => void (globalThis.__reorder = "own"));
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(live(page)).toHaveText("Cellar moved to 1 of 4.");
 });
 
 test("a state choice is one Tab stop: Left and Right select and announce at once, and the write waits for a pause or blur", async ({
