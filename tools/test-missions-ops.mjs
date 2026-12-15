@@ -4,6 +4,8 @@ import {
   ACK_TIMEOUT_MS,
   LEASE_MS,
   MIRROR_DELAY_MS,
+  OP_RESULT_QUERY,
+  RESULT_POLL_MS,
   digestOf,
   dottedKeys,
   leaseStale,
@@ -49,6 +51,17 @@ function sampleRegistries(server) {
     {
       writes: ["campaign", "seasons"],
       apply: (current, { id, name }) => ({ campaign: { seasonId: id }, seasons: { [id]: { name } } })
+    },
+    into
+  );
+  registerMissionOp(
+    "dropQuality",
+    {
+      writes: ["campaign", "seasons"],
+      apply: (current, { id }) => ({
+        campaign: { obsolete: undefined },
+        seasons: { [id]: undefined, s9: { name: "New" } }
+      })
     },
     into
   );
@@ -616,7 +629,8 @@ test("no acknowledgement gives noAnswer; Apply here runs locally and refuses set
   const refused = await ben.ops.missionOp("addObjective", { title: "y" }, { applyHere: true });
   assert.equal(refused.status, "pending");
   const season = await ben.ops.missionOp("setSeason", { id: "s3", name: "Thaw" }, { applyHere: true });
-  assert.equal(season.ok, true, "a write that does not touch the mission setting still applies");
+  assert.equal(season.status, "pending", "a write with two targets would need pending for itself");
+  assert.equal(server.settings.mission.pending.op, "end");
 });
 
 test("the lead mirrors after another client's write, and a lead who leaves answers leadLeft", async () => {
@@ -746,4 +760,33 @@ test("giving a journal to an older setting is safe to retry: one journal, whiche
       assert.deepEqual(made[0].record.objectives, mission.objectives);
     }
   }
+});
+
+test("a key removed from a setting stays removed when the patch waits in pending", async () => {
+  const { server, ana } = table();
+  server.settings.campaign = { obsolete: true, seasonId: "s1" };
+  server.settings.seasons = { s1: { name: "Old" } };
+  assert.equal((await ana.ops.missionOp("dropQuality", { id: "s1" })).ok, true);
+  assert.deepEqual(server.settings.campaign, { seasonId: "s1" });
+  assert.deepEqual(server.settings.seasons, { s9: { name: "New" } });
+});
+
+test("a result message that is lost is fetched by asking, and the operation is not run again", async () => {
+  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  server.lostQueries = name => name === OP_RESULT_QUERY;
+  const sent = ben.ops.missionOp("addObjective", { title: "Once" });
+  await settle();
+  assert.deepEqual(server.settings.mission.objectives, ["Once"]);
+  await server.advance(RESULT_POLL_MS + 10);
+  const result = await sent;
+  assert.deepEqual([result.ok, result.status], [true, "done"]);
+  assert.deepEqual(server.settings.mission.objectives, ["Once"]);
+  // A lead that reloaded knows nothing of the operation: the sender is told, and nothing is sent twice.
+  const forgotten = ben.ops.missionOp("addObjective", { title: "Twice?" });
+  await settle();
+  const relaunched = server.client("ana", { registries: undefined });
+  void relaunched;
+  void ana;
+  await server.advance(RESULT_POLL_MS + 10);
+  assert.equal((await forgotten).status, "lost");
 });

@@ -31,7 +31,8 @@
  * A TRANSITION writes the setting first with `pending: { op, journalId, by, at, step, then, failed }`, runs its
  * steps, mirrors and clears `pending`. Without `steps` the one step is "do `then`". `then` is a list of writes that
  * are absolute or converge, so doing them twice is harmless:
- *   { setting: "sceneState", patch }                    a top-level patch of sceneState, campaign or seasons
+ *   { setting: "sceneState", patch, remove?: [key] }    a top-level patch of sceneState, campaign or seasons; a
+ *                                                       stored patch cannot hold undefined, so removals are named
  *   { field: { uuid, path, value, expect? } }           a document field; with `expect`, only while it still reads that
  *   { effect: "name", args }                            a converging effect registered with registerMissionEffect
  * An operation that changes more than one thing (the setting and a journal, two settings) is made a transition by
@@ -47,7 +48,8 @@
  *
  * RESULTS are plain: { ok: true, status: "done", result, rev } or { ok: false, status, message }, where status is
  * refused | changed (a shown line changed; `digest` holds the fresh one) | busy | moved | noAnswer | leadLeft |
- * pending (Apply here while a transition is unfinished) | failed (a step failed twice) | off.
+ * pending (Apply here while a transition is unfinished) | failed (a step failed twice) | lost (the lead no longer
+ * knows the operation: check before sending it again) | off.
  *
  * `rev` rises with every write that changes the record; a write of `pending` alone leaves it, so a mirror made at
  * the end of a transition is not behind the moment `pending` clears.
@@ -62,6 +64,9 @@ export const LEASE_MS = 10000;
 export const LEASE_AHEAD_MS = 1000;
 export const ACK_TIMEOUT_MS = 5000;
 export const MIRROR_DELAY_MS = 2000;
+/** A sender that has its acknowledgement but no result asks the lead for it this often. */
+export const RESULT_POLL_MS = 5000;
+const KEPT_RESULTS = 50;
 /** How long an operation waits for another lead's unfinished transition before it answers "busy". */
 export const PENDING_WAIT_MS = 60000;
 export const ENVELOPE_KEYS = Object.freeze(["missionId", "rev", "pending"]);
@@ -153,6 +158,16 @@ export function patched(base, patch) {
   return next;
 }
 
+/**
+ * A settings patch as `pending.then` keeps it. A stored setting is JSON, which drops a key set to undefined, so
+ * the keys to remove are listed by name.
+ */
+const storedPatch = (setting, patch) => {
+  const entries = Object.entries(patch ?? {});
+  const remove = entries.filter(([, value]) => value === undefined).map(([key]) => key);
+  const kept = Object.fromEntries(entries.filter(([, value]) => value !== undefined));
+  return { setting, patch: kept, ...(remove.length ? { remove } : {}) };
+};
 const refusal = (status, message, extra = {}) => ({ ok: false, status, message, ...extra });
 const messageOf = error => String(error?.message ?? error ?? "");
 const isRefusal = error => error instanceof Refusal || error?.name === "Refusal";
@@ -177,6 +192,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   let mirrorTimer = null;
   let ownRepairQueued = false;
   const waiting = new Map();
+  const accepted = new Set();
+  const finished = new Map();
   const reconcileListeners = new Set();
 
   const enqueue = work => {
@@ -271,10 +288,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     await writeSetting({ ...setting, record, rev: setting.rev + 1, pending });
     return setting.rev + 1;
   }
-  async function patchSetting(key, patch) {
+  async function patchSetting(key, patch, remove = []) {
     if (!PATCHED_SETTINGS.includes(key)) throw new TypeError(`A mission operation may not write the "${key}" setting.`);
     const before = world.getSetting(key) ?? {};
-    const next = patched(before, patch);
+    const next = patched(patched(before, patch), Object.fromEntries(remove.map(gone => [gone, undefined])));
     if (!same(before, next)) await world.setSetting(key, next);
   }
 
@@ -304,7 +321,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       },
       async doThen() {
         for (const entry of readSetting().pending?.then ?? []) {
-          if (entry?.setting) await patchSetting(entry.setting, entry.patch);
+          if (entry?.setting) await patchSetting(entry.setting, entry.patch, entry.remove ?? []);
           else if (entry?.field) await world.writeField(entry.field);
           else if (entry?.journal) await world.updateJournals([entry.journal]);
           else if (entry?.create) {
@@ -522,7 +539,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     // write to make, so a crash between them is repaired instead of leaving half an operation.
     const others = [
       ...[...updates.values()].map(journal => ({ journal })),
-      ...PATCHED_SETTINGS.filter(key => changes[key]).map(key => ({ setting: key, patch: changes[key] }))
+      ...PATCHED_SETTINGS.filter(key => changes[key]).map(key => storedPatch(key, changes[key]))
     ];
     const record = inPlay ? checked(inPlay) : setting.record;
     const recordChanged = !same(record, setting.record);
@@ -545,7 +562,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (recordChanged) await writeSetting({ ...setting, record, rev, pending: null });
       for (const entry of others) {
         if (entry.journal) await world.updateJournals([entry.journal]);
-        else await patchSetting(entry.setting, entry.patch);
+        else await patchSetting(entry.setting, entry.patch, entry.remove);
       }
     }
 
@@ -562,8 +579,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (!isLead() && !opts.applyHere) return refusal("moved", "", { leadId: world.leadId() });
     if (readSetting().pending) {
       if (opts.applyHere && !isLead()) {
-        if (def.writes.includes("mission"))
-          return refusal("pending", loc`A mission step is still being finished. Repair it first.`);
+        // Any write here could need `pending` for itself and would replace the unfinished one: refuse them all.
+        return refusal("pending", loc`A mission step is still being finished. Repair it first.`);
       } else {
         const settled = await settlePending({ wait: true });
         if (!settled.ok) return settled;
@@ -639,7 +656,32 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (ack.status !== "queued" && ack.status !== "busy")
       return settleLocal(refusal(ack.status, ack.message ?? "", { leadId }));
     opts.onStatus?.(ack);
-    const answer = await result;
+    // The lead sends the result; should that message be lost, asking for it every few seconds finds it.
+    let answer;
+    for (;;) {
+      let timer;
+      const late = new Promise(resolve => (timer = world.setTimer(() => resolve(null), RESULT_POLL_MS)));
+      answer = await Promise.race([result, late]);
+      world.clearTimer(timer);
+      if (answer) break;
+      let asked = null;
+      try {
+        asked = await world.query(leadId, OP_QUERY, { id, poll: true }, { timeout: ACK_TIMEOUT_MS });
+      } catch {}
+      if (!waiting.has(id)) {
+        answer = await result;
+        break;
+      }
+      if (asked?.status === "result") answer = asked.result;
+      else if (asked?.status === "unknown")
+        answer = refusal("lost", loc`The lead GC's console lost track of this change. Check whether it was made.`, {
+          leadId
+        });
+      if (answer) {
+        waiting.delete(id);
+        break;
+      }
+    }
     if (answer?.status === "moved" && !resent) {
       const lead = world.leadId();
       if (lead === world.userId) return runQueued(name, args, opts);
@@ -668,8 +710,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (!world.enabled()) return { status: "off" };
     if (!world.isGM() || !user?.id || !world.userIsGM(user.id))
       return { status: "refused", message: loc`Only the GC can do this.` };
-    if (!isLead()) return { status: "moved", leadId: world.leadId() };
     const { id, name, args, digest } = request;
+    if (request.poll === true) {
+      if (finished.has(id)) return { status: "result", result: finished.get(id) };
+      return { status: accepted.has(id) ? "queued" : "unknown" };
+    }
+    if (!isLead()) return { status: "moved", leadId: world.leadId() };
     if (typeof id !== "string" || !ops.has(name))
       return { status: "refused", message: loc`Unknown mission operation.` };
     const pending = readSetting().pending;
@@ -681,9 +727,16 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           journalId: pending?.journalId ?? running.journalId
         }
       : { status: "queued" };
+    accepted.add(id);
     runQueued(name, args ?? {}, digest === undefined ? {} : { digest })
       .catch(error => refusal("failed", messageOf(error)))
-      .then(result => world.query(user.id, OP_RESULT_QUERY, { id, result }, { timeout: ACK_TIMEOUT_MS }))
+      .then(result => {
+        // Kept for a while, so a sender whose result message was lost can ask for it.
+        accepted.delete(id);
+        finished.set(id, result);
+        if (finished.size > KEPT_RESULTS) finished.delete(finished.keys().next().value);
+        return world.query(user.id, OP_RESULT_QUERY, { id, result }, { timeout: ACK_TIMEOUT_MS });
+      })
       .catch(() => {});
     return ack;
   }

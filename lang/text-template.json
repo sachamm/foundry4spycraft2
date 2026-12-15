@@ -10978,6 +10978,7 @@
    "TheLeadGCDidNotAnswer_14f05v1": "The lead GC did not answer. Try again.",
    "TheLeadGCDidNotAnswer_1tjq0lc": "The lead GC did not answer.",
    "TheLeadGCLeftBeforeAnswering_0pjdszl": "The lead GC left before answering. Try again.",
+   "TheLeadGCSConsoleLost_0yaif5h": "The lead GC's console lost track of this change. Check whether it was made.",
    "TheLeaderRollsTacticsFullAction_1e88e8g": "The leader rolls Tactics (full action): DC 10 per teammate or ally included, max Cha modifier + 1 of them.",
    "TheLeaderSCheckIsNo_0yzhq80": "The leader's check is no longer available.",
    "TheLeaderSResultIsNeeded_1cdp1uw": "The leader's result is needed to set the helpers' DC.",
