@@ -126,9 +126,11 @@ export function summaryFacts(page) {
   } catch {
     world.threatLevel = null;
   }
-  if (inWorld && record.periodKey)
+  // Left out for a compendium copy: its rewards cannot be read here, so the view names nobody as owed.
+  if (inWorld)
     world.settled = team
       .filter(actor => {
+        if (!record.periodKey) return false;
         // A reward reopened by Resume mission is owed again (action-dice.mjs).
         const reward = actor.system?.missionXPRewards?.[rewardKey(record.periodKey)];
         return !!reward && !reward.reopened;
