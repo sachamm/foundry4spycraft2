@@ -16,6 +16,7 @@ const users = new Map([["ana", { id: "ana", active: true, isGM: true, name: "Ana
 let ids = 0;
 const confirms = [];
 let confirmAnswer = true;
+const blockedScenes = new Set();
 
 function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1)}`) {
   const doc = {
@@ -31,6 +32,7 @@ function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1
     async update(change) {
       if ("folder" in change) doc.parentId = change.folder;
       if ("name" in change) doc.name = change.name;
+      return doc;
     }
   };
   folders.set(id, doc);
@@ -90,7 +92,7 @@ globalThis.foundry = {
     Scene: {
       implementation: {
         async updateDocuments(updates) {
-          for (const { _id, folder } of updates) scenes.get(_id).folderId = folder;
+          for (const { _id, folder } of updates) if (!blockedScenes.has(_id)) scenes.get(_id).folderId = folder;
         },
         createDialog: async data => ({ created: data })
       }
@@ -241,6 +243,12 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   const preview = maps.filingMovesFor("cl");
   assert.deepEqual([preview.offered, preview.ticked], [true, true]);
   assert.deepEqual(preview.lines, ["Cellar moves to Shared maps: Paper Moon uses it."]);
+
+  // A map another module will not let go keeps the folder out of Filed; the step fails and can run again.
+  blockedScenes.add("cellar");
+  await assert.rejects(maps.fileMaps({ journalId: "cl" }), /Cellar could not be moved to Shared maps/);
+  assert.equal(flaggedFolder(FILED_MAPS_FLAG), null);
+  blockedScenes.clear();
 
   assert.equal(await maps.fileMaps({ journalId: "cl" }), true);
   const root = flaggedFolder(MAPS_ROOT_FLAG),

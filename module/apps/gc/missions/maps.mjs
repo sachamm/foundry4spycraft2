@@ -145,9 +145,14 @@ export async function fileMaps({ journalId }) {
     await foundry.documents.Scene.implementation.updateDocuments(
       plan.shared.map(scene => ({ _id: scene.sceneId, folder: sharedId }))
     );
+    // A module's hook can stop a move without an error. The folder stays out of Filed until every shared map is out
+    // of it, so the step fails here and can be tried again.
+    const left = plan.shared.filter(scene => game.scenes?.get(scene.sceneId)?.folder?.id !== sharedId);
+    if (left.length) throw new RangeError(loc`${left[0].name} could not be moved to Shared maps.`);
   }
   const filedId = await flaggedFolderId(FILED_MAPS_FLAG, loc`Filed`, rootId);
-  await game.folders.get(plan.folderId)?.update({ folder: filedId });
+  const moved = await game.folders.get(plan.folderId)?.update({ folder: filedId });
+  if (!moved) throw new RangeError(loc`The maps folder could not be moved into Filed.`);
   return true;
 }
 registerMissionEffect(FILE_MAPS_EFFECT, fileMaps);
