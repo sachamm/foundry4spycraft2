@@ -15,6 +15,7 @@ import {
   consolePanels,
   consoleView,
   registerConsoleFact,
+  registerConsoleActions,
   registerConsolePanel,
   registerConsoleView,
   resetConsoleRegistry
@@ -25,6 +26,7 @@ import {
   inPlay,
   missionFindEntries,
   numberedStoryScenes,
+  prepMissionOf,
   primaryAction,
   sessionAge,
   sessionDay,
@@ -35,6 +37,8 @@ import {
   viewTitles
 } from "../module/apps/gc/missions/console/shell-view.mjs";
 import { deferWrite, flushWrites, writesWaiting } from "../module/apps/gc/missions/console/writes.mjs";
+import { letterJump, reorderTarget } from "../module/apps/gc/missions/console/keys.mjs";
+import { pressConsoleAction, registerConsoleKeybindings } from "../module/apps/gc/missions/console/console-keys.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 const HOUR = 3600000;
@@ -91,6 +95,25 @@ test("a panel is drawn while its test holds, and a fact falls back when nobody r
   assert.equal(panel.when({ fight: null }), false);
   assert.equal(panel.when({ fight: { started: true } }), true);
   assert.equal(typeof consoleAction("nextTurn"), "function");
+  // Actions with no view of their own (dialogs) register under an owner, and share the one set of names.
+  registerConsoleActions("start", { startMission: () => "start" });
+  assert.equal(consoleAction("startMission")(), "start");
+  assert.throws(() => registerConsoleActions("other", { startMission() {} }), /already registered by actions:start/);
+  registerConsoleActions("start", { beginSession: () => "begin" });
+  // A hook given as undefined keeps its default.
+  const loose = registerConsolePanel("loose", { template: "x.hbs", prepare: undefined, when: undefined });
+  assert.deepEqual(loose.prepare(), {});
+  assert.equal(loose.when(), true);
+  // The frame's own action names are not a view's to take: its handler would never be reached.
+  assert.throws(() => registerConsoleActions("start", { shellFind() {} }), /the frame's own/);
+  assert.equal(consoleAction("beginSession")(), "begin");
+  // A story scene entry that holds nothing is not a planned story scene.
+  assert.deepEqual(
+    numberedStoryScenes({ storyScenes: { a: { sort: 1 }, gone: null } }).map(scene => scene.id),
+    ["a"]
+  );
+  assert.equal(consoleAction("startMission"), null);
+  assert.equal(consoleAction("beginSession")(), "begin");
   assert.equal(consoleFact("guide", "none"), "none");
   registerConsoleFact("guide", () => ({ shown: true, nextStep: 3 }));
   assert.deepEqual(consoleFact("guide"), { shown: true, nextStep: 3 });
@@ -304,6 +327,79 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   });
   await assert.rejects(flushWrites(), /did not answer/);
   assert.equal(writesWaiting(), 0);
+  // A save the pause already started is still awaited by a flush, so nothing acts on stale data.
+  let done = false;
+  deferWrite(
+    "slow",
+    async () => {
+      await new Promise(resolve => setTimeout(resolve, 40));
+      done = true;
+    },
+    1
+  );
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(done, false);
+  assert.equal(writesWaiting(), 1);
+  await flushWrites();
+  assert.equal(done, true);
+  assert.equal(writesWaiting(), 0);
+  // A save the pause started that fails tells its own failure, unless a flush joined it and tells it instead.
+  const told = [];
+  const bad = async () => {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    throw new RangeError("Not saved.");
+  };
+  deferWrite("alone", bad, 1, error => told.push(error.message));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.deepEqual(told, ["Not saved."]);
+  deferWrite("joined", bad, 1, error => told.push(error.message));
+  await new Promise(resolve => setTimeout(resolve, 10));
+  await assert.rejects(flushWrites(), /Not saved/);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(told, ["Not saved."]);
+  // Two saves of one key never overlap: the newer one starts when the older has settled, so it is the one kept.
+  const order = [];
+  const save = (name, ms) => async () => {
+    order.push(`${name}:start`);
+    await new Promise(resolve => setTimeout(resolve, ms));
+    order.push(`${name}:end`);
+  };
+  deferWrite("same", save("old", 40), 1);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  deferWrite("same", save("new", 1), 10000);
+  await flushWrites();
+  assert.deepEqual(order, ["old:start", "old:end", "new:start", "new:end"]);
+  // A choice made while a flush waits on a slow save is saved by that same flush.
+  order.length = 0;
+  deferWrite("late", save("first", 30), 10000);
+  const flushing = flushWrites();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  deferWrite("late", save("second", 1), 10000);
+  await flushing;
+  assert.deepEqual(order, ["first:start", "first:end", "second:start", "second:end"]);
+  // Two rows waiting are saved one after the other: both write the same mission.
+  order.length = 0;
+  deferWrite("rowA", save("a", 20), 10000);
+  deferWrite("rowB", save("b", 1), 10000);
+  await flushWrites();
+  assert.deepEqual(order, ["a:start", "a:end", "b:start", "b:end"]);
+  // A write of another key that starts and fails while the flush still waits on a slow one stops that flush, and
+  // is told once: by the flush, not by its own failure callback.
+  const lateTold = [];
+  deferWrite("slowKey", save("slowOne", 40), 10000);
+  const both = flushWrites();
+  deferWrite(
+    "quickKey",
+    async () => {
+      throw new RangeError("Quick one not saved");
+    },
+    5,
+    error => lateTold.push(error.message)
+  );
+  await assert.rejects(both, /Quick one not saved/);
+  assert.deepEqual(lateTold, []);
+  assert.equal(writesWaiting(), 0);
+  assert.equal(writesWaiting(), 0);
   // Left alone, a write saves itself after its pause.
   deferWrite("soon", async () => saved.push("soon"), 5);
   await new Promise(resolve => setTimeout(resolve, 30));
@@ -363,4 +459,145 @@ test("the frame's text comes from the source, so no language file changes while 
     readFileSync(new URL("../templates/apps/gc/missions/shell.hbs", import.meta.url), "utf8"),
     /localize/
   );
+});
+
+test("a reorder stops at the ends, and a letter jumps to the next row by name, wrapping round", () => {
+  assert.equal(reorderTarget(0, -1, 5), null);
+  assert.equal(reorderTarget(4, 1, 5), null);
+  assert.equal(reorderTarget(2, -1, 5), 1);
+  assert.equal(reorderTarget(2, 1, 5), 3);
+  const names = ["Rooftop meet", "Docks at night", "Cellar", " depot"];
+  assert.equal(letterJump(names, 0, "d"), 1);
+  assert.equal(letterJump(names, 1, "D"), 3);
+  assert.equal(letterJump(names, 3, "d"), 1);
+  assert.equal(letterJump(names, 0, "r"), 0);
+  assert.equal(letterJump(names, 0, "z"), -1);
+});
+
+test("the new shortcuts are registered only while the switch is on: Alt+Shift+N and four unbound view keys, GC only", () => {
+  const before = { game: globalThis.game, ui: globalThis.ui };
+  const made = [];
+  let on = false;
+  globalThis.game = {
+    user: { isGM: true },
+    settings: { get: (scope, key) => (key === "missionsNext" ? on : undefined) },
+    keybindings: { register: (scope, id, config) => made.push({ scope, id, ...config }) }
+  };
+  try {
+    assert.deepEqual(registerConsoleKeybindings(), []);
+    assert.equal(made.length, 0);
+    on = true;
+    assert.deepEqual(registerConsoleKeybindings(), [
+      "nextStoryScene",
+      "consoleCampaign",
+      "consolePrep",
+      "consolePlay",
+      "consoleWrapup"
+    ]);
+    assert.ok(made.every(binding => binding.scope === "spycraft2" && binding.restricted === true));
+    assert.deepEqual(made[0].editable, [{ key: "KeyN", modifiers: ["Alt", "Shift"] }]);
+    assert.ok(made.slice(1).every(binding => binding.editable.length === 0));
+    assert.ok(made.every(binding => /^SPYCRAFT\.Text\./.test(binding.name) && /^SPYCRAFT\.Text\./.test(binding.hint)));
+    // The key presses the registered action through the console in use, and does nothing for a player.
+    resetConsoleRegistry();
+    const ran = [];
+    globalThis.ui = { gc: { runAction: handler => ran.push(handler()) } };
+    assert.equal(made[0].onDown(), false, "no action registered yet");
+    registerConsoleView("play", { template: "play.hbs", actions: { nextStoryScene: () => "next" } });
+    assert.equal(made[0].onDown(), true);
+    assert.deepEqual(ran, ["next"]);
+    globalThis.game.user.isGM = false;
+    assert.equal(pressConsoleAction("nextStoryScene"), false);
+    assert.equal(ran.length, 1);
+  } finally {
+    resetConsoleRegistry();
+    globalThis.game = before.game;
+    globalThis.ui = before.ui;
+  }
+});
+
+test("Prep shows the mission opened, else the one in play, else the first Planned", () => {
+  const missions = [
+    { id: "a", state: "filed" },
+    { id: "b", state: "active" },
+    { id: "c", state: "planned" },
+    { id: "d", state: "planned" }
+  ];
+  assert.equal(prepMissionOf(missions, "d", "b").id, "d");
+  assert.equal(prepMissionOf(missions, "gone", "b").id, "b");
+  assert.equal(prepMissionOf(missions, null, null).id, "c");
+  assert.equal(prepMissionOf([{ id: "a", state: "filed" }]), null);
+  assert.equal(prepMissionOf([]), null);
+});
+
+test("a registration that fails leaves the owner's earlier actions in place", () => {
+  resetConsoleRegistry();
+  registerConsoleActions("one", { alpha: () => "a" });
+  registerConsoleActions("two", { beta: () => "b" });
+  assert.throws(() => registerConsoleActions("one", { gamma: () => "c", beta: () => "x" }), RangeError);
+  assert.equal(consoleAction("alpha")(), "a");
+  assert.equal(consoleAction("gamma"), null);
+  registerConsoleActions("one", { alpha: () => "a2" });
+  assert.equal(consoleAction("alpha")(), "a2");
+  resetConsoleRegistry();
+});
+
+test("a step that is not undone: a plain or held Enter never confirms, Ctrl+Enter and ⌘+Enter press the confirming button", async () => {
+  const { wireConsoleDialog, confirmKeyLabel } = await import("../module/apps/gc/missions/console/dialog.mjs");
+  assert.equal(confirmKeyLabel("MacIntel"), "⌘+Enter");
+  assert.equal(confirmKeyLabel("Win32"), "Ctrl+Enter");
+  // The least of a dialog the rule touches: a footer with a default Cancel before the confirming button.
+  const pressed = [],
+    listeners = {},
+    line = { textContent: "" },
+    button = name => ({ click: () => pressed.push(name) }),
+    found = {
+      '.form-footer button[data-action="ok"]': button("ok"),
+      ".form-footer button.default": button("cancel"),
+      ".gc-dialog-status": line
+    },
+    element = {
+      dataset: {},
+      classList: { add() {} },
+      ownerDocument: { defaultView: { requestAnimationFrame: fill => fill() } },
+      addEventListener: (type, listener) => void (listeners[type] = listener),
+      querySelector: selector => found[selector] ?? null
+    };
+  wireConsoleDialog(element, { hint: "Press Ctrl+Enter to start." });
+  const press = (change = {}) => {
+    const event = {
+      key: "Enter",
+      target: { closest: () => null, tagName: "INPUT" },
+      stopped: false,
+      preventDefault() {
+        this.stopped = true;
+      },
+      stopPropagation() {},
+      ...change
+    };
+    listeners.keydown(event);
+    return event.stopped;
+  };
+  assert.equal(press(), true);
+  assert.equal(line.textContent, "Press Ctrl+Enter to start.");
+  assert.deepEqual(pressed, []);
+  // An Enter held since before the dialog opened is swallowed and says nothing.
+  line.textContent = "";
+  assert.equal(press({ repeat: true }), true);
+  assert.equal(line.textContent, "");
+  // A button, and a textarea's new line, keep their own Enter.
+  assert.equal(press({ target: { closest: () => ({}), tagName: "BUTTON" } }), false);
+  assert.equal(press({ target: { closest: () => null, tagName: "TEXTAREA" } }), false);
+  assert.deepEqual(pressed, []);
+  press({ ctrlKey: true });
+  press({ metaKey: true });
+  assert.deepEqual(pressed, ["ok", "ok"]);
+  // A submit that names no button (Enter in a field, by the browser) is held back; a pressed button's is not.
+  const submit = submitter => {
+    const event = { submitter, held: false, preventDefault: () => (event.held = true), stopImmediatePropagation() {} };
+    listeners.submit(event);
+    return event.held;
+  };
+  assert.equal(submit(null), true);
+  assert.equal(submit({}), false);
 });

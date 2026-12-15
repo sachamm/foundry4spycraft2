@@ -42,6 +42,7 @@ export function shellView(state, stored = null, key = null) {
 
 const bySort = scenes =>
   Object.entries(scenes ?? {})
+    .filter(([, scene]) => scene && typeof scene === "object")
     .map(([id, scene]) => ({ id, ...scene }))
     .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0) || a.id.localeCompare(b.id));
 
@@ -158,6 +159,18 @@ export function statusStrip({
       .join(" · "),
     facts
   };
+}
+
+/**
+ * The mission Prep shows (6.3): the last one opened, else the mission in play, else the first Planned one.
+ * @param {{id: string, state: string}[]} missions  in planned order
+ * @param {string|null} [opened]  the mission the GC last opened in Prep
+ * @param {string|null} [inPlayId]  the mission in play, if any
+ * @returns {{id: string, state: string}|null}
+ */
+export function prepMissionOf(missions, opened = null, inPlayId = null) {
+  const byId = id => (id ? missions.find(mission => mission.id === id) : null);
+  return byId(opened) ?? byId(inPlayId) ?? missions.find(mission => mission.state === "planned") ?? null;
 }
 
 /**

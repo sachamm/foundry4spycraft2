@@ -5,9 +5,13 @@
  */
 import { missionBaseXP, threatLevel } from "../../../../rules/gc/mission.mjs";
 import { missionCatalog } from "../../../../rules/gc/mission-catalog.mjs";
+import { standingStatus } from "../../../../rules/standing.mjs";
 import { characterName } from "../../../../rules/token-numbers.mjs";
 import { DELETED_MISSIONS_FLAG, isWorldMissionJournal, missionJournals, missionRecordOf } from "../access.mjs";
+import { clockDate } from "../dates.mjs";
+import { missionReadiness } from "../readiness.mjs";
 import { missionState } from "../record.mjs";
+import { normalSeason, seasonById, seasonQualityIds } from "../seasons.mjs";
 import { missionTitle, storyScenesOf } from "./view.mjs";
 
 const SYSTEM = "spycraft2";
@@ -38,12 +42,47 @@ const rewardKey = period => encodeURIComponent(String(period)).replaceAll(".", "
 const orderOf = record => (Number.isFinite(record?.order) ? record.order : Number.MAX_SAFE_INTEGER);
 const sum = rows => rows.reduce((total, row) => total + row.xp, 0);
 
+const guarded = (read, fallback) => {
+  try {
+    return read() ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+/**
+ * How many notes Readiness has for a Planned mission of this world, read as Prep reads them so the two agree; left
+ * out (undefined) when the check cannot run.
+ */
+function readinessNotes(record, season, journal) {
+  const game = globalThis.game,
+    intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
+    briefing = intel?.notesPageId ? journal.pages?.get?.(intel.notesPageId) : null,
+    words = String(briefing?.text?.content ?? "").replace(/<[^>]*>|&nbsp;/g, " ");
+  try {
+    return missionReadiness(record, season, {
+      clock: guarded(() => clockDate(), null),
+      mapIds: new Set([...(game?.scenes ?? [])].map(scene => scene.id)),
+      // An antagonist's actor may live in a compendium: it exists while its UUID still resolves.
+      actorUuids: new Set((record.antagonists ?? []).map(npc => npc.uuid).filter(uuid => uuid && find(uuid))),
+      team: [...(game?.actors ?? [])]
+        .filter(actor => actor.type === "agent")
+        .map(actor => {
+          const standing = guarded(() => standingStatus(actor.system), {});
+          return { id: actor.id, name: actor.name, burned: !!standing.burned, targeted: !!standing.liquidation };
+        }),
+      ...(briefing ? { briefingEmpty: !words.trim() } : {}),
+      lookup: missionCatalog,
+      qualities: seasonQualityIds(season).map(id => ({ id, scripted: true }))
+    }).notes.length;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Base XP figures for the facts tiles and the sums line, from today's engine. */
 function figuresOf(record, season) {
-  const seasonal = (Array.isArray(season?.qualities) ? season.qualities : []).filter(Boolean).map(entry => ({
-    id: typeof entry === "string" ? entry : entry.id,
-    scripted: true
-  }));
+  const seasonal = seasonQualityIds(season).map(id => ({ id, scripted: true }));
   const withSeason = qualities => ({ ...record, qualities: [...qualities, ...(record.qualities ?? [])] });
   try {
     const planned = missionBaseXP(withSeason(seasonal), missionCatalog, { planned: true }),
@@ -113,8 +152,10 @@ export function summaryFacts(page) {
   const inPlay = inWorld && Boolean(stored?.missionId) && stored.missionId === journal.id;
   world.storySceneId = inPlay ? (setting("sceneState", {})?.storySceneId ?? null) : null;
   // A compendium copy reads nothing of this world: its season id may belong to another.
-  world.season = inWorld ? (setting("seasons", {})?.[record.seasonId] ?? null) : null;
+  const season = inWorld ? seasonById(setting("seasons", {}), record.seasonId) : null;
+  world.season = season ? { id: record.seasonId, ...normalSeason(season) } : null;
   world.figures = figuresOf(record, world.season);
+  if (inWorld && state === "planned") world.readinessNotes = readinessNotes(record, world.season, journal);
 
   // A compendium copy's team ids are another world's: no actor of this one stands for them.
   const team = (inWorld && Array.isArray(record.team) ? record.team : [])
