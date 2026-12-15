@@ -231,7 +231,10 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     })
   );
   await applySessionDiceAdjustments({ quiet: true });
-  for (const actor of team) await settleFavoredGearSession(actor, { missionCaliber: caliber, fresh: true });
+  // The team as it is now, not as it was when the dialog opened: another GC may have changed it meanwhile.
+  const now = missionInPlay(),
+    teamNow = teamOf(now && missionState(now.record) === "active" ? now.record : null);
+  for (const actor of teamNow) await settleFavoredGearSession(actor, { missionCaliber: caliber, fresh: true });
   app?.announce?.(loc`The session has begun. ${gcDiceTotal(present, caliber)}`);
   return true;
 }
