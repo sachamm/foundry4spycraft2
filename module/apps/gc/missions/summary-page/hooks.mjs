@@ -12,7 +12,7 @@ import { isLeadGM } from "../../../../writers.mjs";
 import { missionRecordOf } from "../access.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { MISSION_PAGE_ID, MISSION_PAGE_TYPE } from "./constants.mjs";
-import { ensureMissionPage, plainSummaryJournal } from "./ensure.mjs";
+import { ensureMissionPage, ensureMissionPages, plainSummaryJournal } from "./ensure.mjs";
 import { inWorldJournal } from "./model.mjs";
 import { missionPageRepairs, repairsEmpty } from "./repairs.mjs";
 import { missionTitle } from "./view.mjs";
@@ -84,6 +84,16 @@ export function summaryPageHooks({
 }
 
 const report = error => console.error("spycraft2 | Mission summary: repair failed", error);
+
+/**
+ * After each full repair of the missions (a crash, a change of lead: design 4.2) every mission journal's summary is
+ * checked too. The write path runs its listeners on the lead once its queue is free, and `ensureMissionPages`
+ * returns at once anywhere else or while the switch is off. `on` is the write path's `onMissionsReconciled`, handed
+ * in because its module needs Foundry to load. Returns the function that takes the listener off.
+ */
+export function registerSummaryReconcile(on, { ensure = ensureMissionPages } = {}) {
+  return on(() => Promise.resolve().then(ensure).catch(report));
+}
 
 /** Hand the handlers to Foundry. Called once in `init`. */
 export function registerSummaryPageHooks() {

@@ -55,11 +55,11 @@ const guarded = (read, fallback) => {
  * out (undefined) when the check cannot run.
  */
 function readinessNotes(record, season, journal) {
-  const game = globalThis.game,
-    intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
-    briefing = intel?.notesPageId ? journal.pages?.get?.(intel.notesPageId) : null,
-    words = String(briefing?.text?.content ?? "").replace(/<[^>]*>|&nbsp;/g, " ");
   try {
+    const game = globalThis.game,
+      intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
+      briefing = intel?.notesPageId ? journal.pages?.get?.(intel.notesPageId) : null,
+      words = String(briefing?.text?.content ?? "").replace(/<[^>]*>|&nbsp;/g, " ");
     return missionReadiness(record, season, {
       clock: guarded(() => clockDate(), null),
       mapIds: new Set([...(game?.scenes ?? [])].map(scene => scene.id)),
@@ -71,7 +71,8 @@ function readinessNotes(record, season, journal) {
           const standing = guarded(() => standingStatus(actor.system), {});
           return { id: actor.id, name: actor.name, burned: !!standing.burned, targeted: !!standing.liquidation };
         }),
-      ...(briefing ? { briefingEmpty: !words.trim() } : {}),
+      // As Prep counts it: an Intel Phase whose Briefing page is missing has an empty briefing too.
+      briefingEmpty: !!intel && !words.trim(),
       lookup: missionCatalog,
       qualities: seasonQualityIds(season).map(id => ({ id, scripted: true }))
     }).notes.length;

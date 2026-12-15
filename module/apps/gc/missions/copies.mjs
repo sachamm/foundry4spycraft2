@@ -16,14 +16,17 @@
  * - `incomingMission(entry, options, world)`: what a journal on its way into the world becomes.
  * - `placeReturned(record, filed)`: where a Filed record back from a pack sits in played order.
  * - `adventureImportPlan(lists, world)`: what an Adventure import may create and update.
- * - `duplicatePlan(source, world, opts)`: the one create call of the console's Duplicate, and its toast.
+ * - `duplicatePlan(source, world, opts)`: the console's Duplicate as create data and its toast, made of
+ *   `duplicateRecord` (the copy's record and place) and `duplicateData` (the journal that carries it).
+ * - `copyLinksChanges`, `placeReturnedChanges`, `duplicateChanges`: what the named operations `copyLinks`,
+ *   `placeReturned` and `duplicate` change, as the write path's `apply(current, args)` (plan 11.2).
  *
- * Foundry-bound: `registerMissionCopyHooks()` (called once from `spycraft2.mjs`) and `duplicateMission(journal,
- * { mode })` for the Campaign view. Every hook returns at once while `spycraft2.missionsNext` is off.
+ * The hooks, the operations' registration and `duplicateMission` are in `copies-world.mjs`, which needs Foundry;
+ * this file loads without it.
  */
 import { loc } from "../../../i18n.mjs";
-import { missionsNextEnabled } from "./gate.mjs";
-import { RECORD_KEYS, defaultMissionRecord, keyUuid, missionState, uuidKey } from "./record.mjs";
+import { Refusal } from "../../../error-notices.mjs";
+import { RECORD_KEYS, defaultMissionRecord, keyUuid, uuidKey } from "./record.mjs";
 
 /** The fixed id of every mission journal's Mission summary page (plan 4.9): the same in each, so never "own". */
 export const SUMMARY_PAGE_ID = "sc2MissionSummry";
@@ -42,6 +45,8 @@ export function copyFlags(flags, record) {
   const { missionSource: _missionSource, ...own } = flags?.spycraft2 ?? {};
   return { ...flags, spycraft2: { ...own, mission: record } };
 }
+/** Journal data on its way into the world (not a stored journal), carrying `record`. */
+const carry = (flags, record) => ({ ...flags, spycraft2: { ...flags?.spycraft2, mission: record } });
 
 /* ------------------------------------------------------------------ */
 /* copyReset                                                           */
@@ -243,7 +248,7 @@ export function copyLinkUpdates(entry, toId, opts = {}) {
       const names = Object.fromEntries(
         Object.entries(next.names).map(([key, value]) => [uuidKey(fix(keyUuid(key))), value])
       );
-      if (Object.keys(names).some(key => !(key in next.names))) changed = true;
+      if (Object.keys(next.names).some(key => uuidKey(fix(keyUuid(key))) !== key)) changed = true;
       next.names = names;
     }
   }
@@ -401,7 +406,7 @@ export function adventureImportPlan(lists, world = {}) {
     const fromId = entry._id,
       toId = world.newId();
     const links = copyLinkUpdates(entry, toId, { fromId });
-    if (links.record) entry.flags.spycraft2.mission = links.record;
+    if (links.record) entry.flags = carry(entry.flags, links.record);
     for (const change of links.pages) {
       const page = entry.pages.find(candidate => (candidate._id ?? candidate.id) === change._id);
       page.text.content = change["text.content"];
@@ -444,25 +449,25 @@ export function ordinal(n) {
   return unit === 1 ? loc`${n}st` : unit === 2 ? loc`${n}nd` : unit === 3 ? loc`${n}rd` : loc`${n}th`;
 }
 
+const ID = /^[A-Za-z0-9]{16}$/;
+
 /**
- * The console's Duplicate as one create call. `source` is `{ id, entry (plain journal data), record (the
- * authority's) }`; `world` is `{ missions: [{ id, record }], newId, seasonId, lastTeam }`; `mode` is "asIs" (a
- * Planned or in-play source), or for a Filed one "runAgain" or "exact".
- * Returns `{ data, options, shifts, place, toast, legacy }`: `data` and `options` for `JournalEntry.create`,
- * `shifts` the Planned missions an exact copy moves down.
+ * The record of the console's Duplicate and where it goes. `source` is `{ id, record (the authority's), name }`;
+ * `world` is `{ missions: [{ id, record }], seasonId, lastTeam }`; `mode` is "asIs" (a Planned or in-play
+ * source), or for a Filed one "runAgain" or "exact"; `id` and `recordId` are the copy's, chosen by the caller.
+ * Returns `{ id, record, shifts, place, legacy, toast }`, `shifts` the Planned missions an exact copy moves down.
  */
-export function duplicatePlan(source, world = {}, { mode = "asIs" } = {}) {
+export function duplicateRecord(source, world = {}, { mode = "asIs", id, recordId } = {}) {
   const missions = world.missions ?? [],
     records = missions.map(mission => mission.record).filter(Boolean),
     // Only journals the world holds have a place to move; a record still on its way in has no id yet.
     planned = missions
       .filter(mission => mission.id && mission.record?.state === "planned")
       .map(mission => ({ id: mission.id, order: mission.record.order })),
-    record = source.record ?? recordIn(source.entry) ?? {},
+    record = source.record ?? {},
     filed = record.state === "filed",
     legacy = record.legacy === true,
     exact = filed && mode === "exact",
-    id = world.newId(),
     spot = exact
       ? exactCopyPlace(record.order, planned)
       : { order: lastOrder(records), place: planned.length + 1, shifts: [] };
@@ -472,28 +477,15 @@ export function duplicatePlan(source, world = {}, { mode = "asIs" } = {}) {
     codes: records.map(other => other.code),
     order: spot.order,
     copiedFrom: source.id,
-    recordId: world.newId(),
-    name: source.entry?.name ?? record.name
+    recordId,
+    name: source.name ?? record.name
   });
-  const { _stats: _stats, ...rest } = clone(source.entry ?? {}),
-    data = {
-      ...rest,
-      _id: id,
-      name: copy.name,
-      ownership: hidden(rest.ownership),
-      pages: copyPages(rest.pages ?? [], { legacy }),
-      flags: copyFlags(rest.flags, copy)
-    };
-  const links = copyLinkUpdates(data, id, { fromId: source.id });
-  if (links.record) data.flags.spycraft2.mission = links.record;
-  for (const change of links.pages)
-    data.pages.find(page => (page._id ?? page.id) === change._id).text.content = change["text.content"];
   const label = copy.code ? `${copy.name} (${copy.code})` : copy.name,
     where = loc`${ordinal(spot.place)} planned`,
     kind = exact ? loc`exact copy` : filed && mode === "runAgain" ? loc`planned again` : loc`copy`;
   return {
-    data,
-    options: { keepId: true, keepEmbeddedIds: true, spycraft2: { keepRecord: true } },
+    id,
+    record: copy,
     shifts: spot.shifts,
     place: spot.place,
     legacy,
@@ -503,235 +495,133 @@ export function duplicatePlan(source, world = {}, { mode = "asIs" } = {}) {
   };
 }
 
-/* ------------------------------------------------------------------ */
-/* Foundry layer                                                       */
-/* ------------------------------------------------------------------ */
+/** The options of the one create call that makes a copy with its record as given. */
+export const DUPLICATE_OPTIONS = Object.freeze({
+  keepId: true,
+  keepEmbeddedIds: true,
+  spycraft2: Object.freeze({ keepRecord: true })
+});
 
 /**
- * The options on this file's own repair writes: `spycraft2.ensure`, the mark ownership.mjs exports as
- * `ENSURE_OPTIONS`, so its ownership hooks skip them (written out here until that file is on main).
+ * The journal data of a copy: `entry` is its source's plain data, `copy` is `{ id, record, sourceId, legacy }`.
+ * Pages keep their ids, nothing is shown, and every link into the source's own pages points into the copy.
  */
-const REPAIR = Object.freeze({ render: false, spycraft2: { ensure: true } });
-
-const isLead = () => globalThis.game?.users?.activeGM?.isSelf === true;
-const newId = () => foundry.utils.randomID();
-
-/**
- * Records this client's create hook has handed out and the world may not hold yet. One call can create several
- * journals (an Adventure import), and each is reset before any exists, so codes, planned order and record ids
- * already given are counted until the journals show up, or ten seconds pass.
- */
-const reserved = [];
-/** Forget every reservation (tests: each stand-in world starts with none). */
-export const forgetCopyReservations = () => void reserved.splice(0);
-const RESERVED_MS = 10_000;
-
-/** The stored `mission` setting: the authority for the journal its `missionId` names (plan 4.1). */
-const storedSetting = () => {
-  try {
-    return game.settings.get("spycraft2", "mission") ?? {};
-  } catch {
-    return {};
-  }
-};
-
-/** A world journal's record from its authority: the setting when it points at the journal, else the flag. */
-function authorityRecord(journal) {
-  const setting = storedSetting();
-  return setting.missionId && setting.missionId === journal.id ? setting : recordIn(journal);
-}
-
-/** Every world mission journal, soft-deleted ones included, as the pure functions read them. */
-function worldMissions() {
-  const missions = [...(game.journal ?? [])]
-    .filter(journal => recordIn(journal))
-    .map(journal => ({
-      id: journal.id,
-      pageIds: ordinaryPageIds(journal.pages.contents),
-      record: authorityRecord(journal)
-    }));
-  const held = new Set(missions.map(mission => mission.record.recordId).filter(Boolean)),
-    now = Date.now();
-  for (let i = reserved.length - 1; i >= 0; i -= 1)
-    if (now - reserved[i].at > RESERVED_MS || held.has(reserved[i].record.recordId)) reserved.splice(i, 1);
-  return [...missions, ...reserved.map(entry => ({ id: null, pageIds: [], record: entry.record }))];
+export function duplicateData(entry, { id, record, sourceId, legacy = false }) {
+  const { _stats: _stats, ...rest } = clone(entry ?? {}),
+    data = {
+      ...rest,
+      _id: id,
+      name: record.name,
+      ownership: hidden(rest.ownership),
+      pages: copyPages(rest.pages ?? [], { legacy }),
+      flags: copyFlags(rest.flags, record)
+    };
+  const links = copyLinkUpdates(data, id, { fromId: sourceId });
+  if (links.record) data.flags = carry(data.flags, links.record);
+  for (const change of links.pages)
+    data.pages.find(page => (page._id ?? page.id) === change._id).text.content = change["text.content"];
+  return data;
 }
 
 /**
- * The entry update that stores a record whose links were rewritten. A document update merges objects, so a
- * `names` key that was renamed is deleted by name; story scenes merge cleanly, their `handouts` being arrays.
+ * The console's Duplicate as one create call. `source` is `{ id, entry (plain journal data), record (the
+ * authority's) }`; `world` is `{ missions: [{ id, record }], newId, seasonId, lastTeam }`.
+ * Returns `{ data, options, shifts, place, toast, legacy }`: `data` and `options` for `JournalEntry.create`.
  */
-export function recordLinkChange(before, after) {
-  const gone = Object.keys(before?.names ?? {}).filter(key => !(key in (after.names ?? {})));
-  return {
-    "flags.spycraft2.mission.storyScenes": after.storyScenes ?? {},
-    "flags.spycraft2.mission.names": { ...after.names, ...Object.fromEntries(gone.map(key => [`-=${key}`, null])) }
-  };
-}
-
-/** A journal's own-link fixes, written by the lead in one entry update and one page batch. */
-async function writeLinkUpdates(journal, links) {
-  if (links.record) await journal.update(recordLinkChange(recordIn(journal), links.record), { ...REPAIR });
-  if (links.pages.length) await journal.updateEmbeddedDocuments("JournalEntryPage", links.pages, { ...REPAIR });
-}
-
-function onPreCreateJournalEntry(doc, _data, options) {
-  if (!missionsNextEnabled()) return;
-  const entry = doc.toObject(),
-    incoming = incomingMission({ ...entry, pack: doc.pack }, options, { missions: worldMissions(), newId });
-  if (incoming.kind !== "returned" && incoming.kind !== "copy") return;
-  reserved.push({ record: incoming.record, at: Date.now() });
-  // Pages keep their ids (core's default, said outright): the record's page ids and links depend on it.
-  if (options && typeof options === "object") options.keepEmbeddedIds = true;
-  if (incoming.kind === "returned") {
-    doc.updateSource({ flags: { ...entry.flags, spycraft2: { ...entry.flags.spycraft2, mission: incoming.record } } });
-    ui.notifications.info(
-      loc`${entry.name} is back as a filed record, ${ordinal(incoming.record.playedOrder)} played.`
-    );
-    return;
-  }
-  // The whole record is replaced, never merged: a merge would keep the source's results under the defaults.
-  doc.updateSource(
-    {
-      ownership: incoming.ownership,
-      pages: incoming.pages,
-      flags: incoming.flags
-    },
-    { recursive: false }
+export function duplicatePlan(source, world = {}, { mode = "asIs" } = {}) {
+  const plan = duplicateRecord(
+    { id: source.id, record: source.record ?? recordIn(source.entry) ?? {}, name: source.entry?.name },
+    world,
+    { mode, id: world.newId(), recordId: world.newId() }
   );
-  if (incoming.legacy)
-    ui.notifications.info(
-      loc`${entry.name} is an older record: the copy has its name and team only, without its written page.`
-    );
-  else if (options?.fromCompendium) ui.notifications.info(loc`${entry.name} is a Planned copy: plan it in Prep.`);
-}
-
-/** Whether this client, as lead, has anything to do for a journal just created. */
-const leadHandles = (journal, options) =>
-  missionsNextEnabled() && isLead() && !journal.pack && !options?.spycraft2?.keepRecord && Boolean(recordIn(journal));
-
-/** The lead finishes what the create hook could not: links that need the copy's id, and room in played order. */
-async function onCreateJournalEntry(journal, options, waiting = new Set()) {
-  if (!leadHandles(journal, options)) return;
-  const record = recordIn(journal),
-    entry = journal.toObject(),
-    // A Filed record back from a pack was not copied just now: its `copiedFrom` is history, not its source.
-    fromId =
-      record.state !== "filed" && record.copiedFrom && record.copiedFrom !== journal.id ? record.copiedFrom : null;
-  await writeLinkUpdates(journal, copyLinkUpdates(entry, journal.id, { fromId, known: id => game.journal.has(id) }));
-  if (record.state !== "filed") return;
-  // Its place is settled here, against the filed missions already handled: a record created in the same call and
-  // still waiting is left out, and takes its own place in its turn.
-  const number = other => Number(authorityRecord(other)?.playedOrder) || 0,
-    settled = [...game.journal].filter(
-      other => other.id !== journal.id && !waiting.has(other.id) && authorityRecord(other)?.state === "filed"
-    ),
-    place = placeReturned(
-      record,
-      settled.map(other => ({ id: other.id, playedOrder: number(other), date: authorityRecord(other).date }))
-    );
-  const changes = place.shifts.map(shift => ({
-    _id: shift.id,
-    "flags.spycraft2.mission.playedOrder": shift.playedOrder
-  }));
-  if (place.playedOrder !== record.playedOrder)
-    changes.push({ _id: journal.id, "flags.spycraft2.mission.playedOrder": place.playedOrder });
-  if (!changes.length) return;
-  await CONFIG.JournalEntry.documentClass.updateDocuments(changes, { ...REPAIR });
-  // The last Filed mission stays in the setting until the next Start: there the setting moves with its mirror.
-  // Read after the journals were written, and only while it still holds that mission.
-  const setting = storedSetting(),
-    moved = place.shifts.find(shift => shift.id === setting.missionId);
-  if (moved) await game.settings.set("spycraft2", "mission", { ...setting, playedOrder: moved.playedOrder });
-}
-
-function inPlayLinks() {
-  // The last Filed mission stays in the setting until the next Start, and is not in play.
-  const mission = storedSetting(),
-    state = missionState(mission);
-  if (state !== "active" && state !== "ended") return null;
   return {
-    name: mission.name ?? "",
-    sceneIds: Object.values(mission.storyScenes ?? {}).flatMap(scene => scene?.maps ?? []),
-    // An antagonist names its NPC by UUID (`uuid`, and `typeKey` for the base actor of a token's).
-    actorIds: [
-      ...(mission.team ?? []),
-      ...(mission.antagonists ?? []).flatMap(entry =>
-        [entry?.uuid, entry?.typeKey].map(ref => /^Actor\.([A-Za-z0-9]{16})$/.exec(ref ?? "")?.[1]).filter(Boolean)
-      )
-    ]
+    data: duplicateData(source.entry, { ...plan, sourceId: source.id }),
+    options: { ...DUPLICATE_OPTIONS, spycraft2: { ...DUPLICATE_OPTIONS.spycraft2 } },
+    shifts: plan.shifts,
+    place: plan.place,
+    legacy: plan.legacy,
+    toast: plan.toast
   };
 }
 
-function onPreImportAdventure(adventure, formData, toCreate, toUpdate) {
-  if (!missionsNextEnabled()) return;
-  const flagged = flag => [...(game.folders ?? [])].find(folder => folder.flags?.spycraft2?.[flag])?.id ?? null;
-  const plan = adventureImportPlan(
-    { toCreate, toUpdate },
-    {
-      newId,
-      folderFlags: { missionsRoot: flagged("missionsRoot"), sharedMaps: flagged("sharedMaps") },
-      inPlay: inPlayLinks()
+/* ------------------------------------------------------------------ */
+/* Named operations (plan 11.2), as the write path's `apply`           */
+/* ------------------------------------------------------------------ */
+
+/** The effect that makes the copy's journal, named in `duplicate`'s remaining writes. */
+export const COPY_JOURNAL_EFFECT = "copyJournal";
+
+const gone = () => new Refusal(loc`That mission's journal is gone.`);
+/** A mission's record from its authority: the setting for the journal it names, else the journal's own. */
+const authority = (current, entry) => (entry.id === current.setting?.missionId ? current.inPlayRecord : entry.record);
+
+/** `copyLinks`: a new copy's story-scene handouts and names, with the links into its own pages put right. */
+export function copyLinksChanges(current, { storyScenes, names } = {}) {
+  if (!current.record) throw gone();
+  return {
+    record: {
+      ...(storyScenes && typeof storyScenes === "object" ? { storyScenes } : {}),
+      ...(names && typeof names === "object" ? { names } : {})
     }
-  );
-  // The hook's own objects are what core goes on to import, so they are changed in place.
-  for (const [target, next] of [
-    [toCreate, plan.toCreate],
-    [toUpdate, plan.toUpdate]
-  ]) {
-    for (const key of Object.keys(target)) delete target[key];
-    Object.assign(target, next);
-  }
-  const { mission, scenes, actors } = plan.inPlayLinks;
-  if (scenes.length || actors.length)
-    ui.notifications.warn(
-      loc`This import overwrites what ${mission} uses in play: ${[...scenes, ...actors].join(", ")}.`,
-      { permanent: true }
-    );
-  if (plan.moved.length)
-    ui.notifications.info(
-      loc`An import never replaces a mission: ${plan.moved.join(", ")} came in as a Planned copy beside the one here.`
-    );
-}
-
-/** Register the copy and import hooks. They stay silent while `spycraft2.missionsNext` is off. */
-export function registerMissionCopyHooks() {
-  Hooks.on("preCreateJournalEntry", onPreCreateJournalEntry);
-  // One at a time: journals created in one call each read the played order the one before left.
-  let queue = Promise.resolve();
-  const waiting = new Set();
-  Hooks.on("createJournalEntry", (journal, options) => {
-    if (!leadHandles(journal, options)) return;
-    waiting.add(journal.id);
-    queue = queue
-      .then(() => {
-        waiting.delete(journal.id);
-        return onCreateJournalEntry(journal, options, waiting);
-      })
-      .catch(error => console.error("spycraft2 | mission copy", error));
-  });
-  Hooks.on("preImportAdventure", onPreImportAdventure);
+  };
 }
 
 /**
- * The console's Duplicate (plan 4.1). `mode`: "asIs" for a Planned or in-play mission; for a Filed one the
- * Campaign view asks and passes "runAgain" or "exact". `record` is the authority's record when the journal is
- * the mission in play (its mirror may be 2 s behind). Returns the new journal.
+ * `placeReturned`: a Filed record back from a pack takes its place in played order, and the filed missions after
+ * it move down. `waiting` names journals made in the same call that have not had their turn: they are left out
+ * and take their own place later.
  */
-export async function duplicateMission(journal, { mode = "asIs", record = null, seasonId, lastTeam } = {}) {
-  if (!missionsNextEnabled()) return null;
-  const plan = duplicatePlan(
-    { id: journal.id, entry: journal.toObject(), record: record ?? authorityRecord(journal) },
-    { missions: worldMissions(), newId, seasonId, lastTeam },
-    { mode }
+export function placeReturnedChanges(current, { waiting = [] } = {}) {
+  const record = current.record;
+  if (!record) throw gone();
+  if (record.state !== "filed") return {};
+  const held = new Set(waiting),
+    filed = (current.journals ?? [])
+      .filter(entry => entry.id !== current.journalId && !held.has(entry.id))
+      .map(entry => ({ id: entry.id, record: authority(current, entry) }))
+      .filter(entry => entry.record?.state === "filed")
+      .map(entry => ({ id: entry.id, playedOrder: Number(entry.record.playedOrder) || 0, date: entry.record.date })),
+    place = placeReturned(record, filed);
+  return {
+    ...(place.playedOrder !== record.playedOrder ? { record: { playedOrder: place.playedOrder } } : {}),
+    journals: Object.fromEntries(place.shifts.map(shift => [shift.id, { record: { playedOrder: shift.playedOrder } }])),
+    result: { playedOrder: place.playedOrder }
+  };
+}
+
+/**
+ * `duplicate`: the console's Duplicate. The Planned missions an exact copy displaces move down, then the copy's
+ * journal is made under `id` by the `copyJournal` effect, so an operation cut short is finished by the repair.
+ * `reserved` are records on their way into the world on this client (`[{ record }]`), counted for codes and order.
+ */
+export function duplicateChanges(current, { id, recordId, mode = "asIs", seasonId, lastTeam } = {}, reserved = []) {
+  if (!current.record) throw gone();
+  if (!ID.test(id ?? "") || !ID.test(recordId ?? "")) throw new TypeError("A copy needs its ids chosen first.");
+  const journals = current.journals ?? [];
+  // Sent twice (the first answer was lost): the copy is there, and nothing is left to do.
+  if (journals.some(entry => entry.id === id)) return { result: { id, toast: null } };
+  const plan = duplicateRecord(
+    { id: current.journalId, record: current.record, name: current.name || current.record.name },
+    {
+      missions: [
+        ...journals.map(entry => ({ id: entry.id, record: authority(current, entry) })).filter(entry => entry.record),
+        ...reserved.map(entry => ({ id: null, record: entry.record }))
+      ],
+      seasonId,
+      lastTeam
+    },
+    { mode, id, recordId }
   );
-  const Journal = CONFIG.JournalEntry.documentClass;
-  if (plan.shifts.length)
-    await Journal.updateDocuments(
-      plan.shifts.map(shift => ({ _id: shift.id, "flags.spycraft2.mission.order": shift.order })),
-      { ...REPAIR }
-    );
-  const copy = await Journal.create(plan.data, plan.options);
-  ui.notifications.info(plan.toast);
-  return copy;
+  return {
+    journals: Object.fromEntries(plan.shifts.map(shift => [shift.id, { record: { order: shift.order } }])),
+    pending: {
+      then: [
+        {
+          effect: COPY_JOURNAL_EFFECT,
+          args: { sourceId: current.journalId, id, record: plan.record, legacy: plan.legacy }
+        }
+      ]
+    },
+    result: { id, toast: plan.toast }
+  };
 }

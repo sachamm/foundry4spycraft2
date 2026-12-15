@@ -30,6 +30,7 @@
     "styles/gc-missions-start.css",
     "styles/gc-missions-maps.css",
     "styles/gc-missions-play.css",
+    "styles/gc-missions-guide.css",
     "styles/gc-missions-summary.css",
     "styles/chat.css",
     "styles/chat-search.css",
