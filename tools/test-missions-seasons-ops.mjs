@@ -67,6 +67,25 @@ test("the rules read the mission in play from the setting, not from its journal'
     { id: "m4", seasonId: null }
   ]);
   assert.equal(world.campaign.threat, 2);
+  // The journal of the mission in play is gone: the mission still counts, so its season is in use and it moves too.
+  const orphan = snapshot({ inPlayRecord: { seasonId: "s2" }, journals: [{ id: "m2", record: { seasonId: "s1" } }] });
+  assert.deepEqual(seasonWorld(orphan).missions, [
+    { id: "m1", seasonId: "s2" },
+    { id: "m2", seasonId: "s1" }
+  ]);
+  const onlyInPlay = snapshot({
+    campaign: { qualities: [], seasonId: "s1" },
+    inPlayRecord: { seasonId: "s2" },
+    journals: []
+  });
+  assert.throws(() => run("deleteSeason", onlyInPlay, { id: "s2" }), { name: "Refusal" });
+  assert.deepEqual(run("moveSeasonMissions", onlyInPlay, { from: "s2", to: "s1" }).journals, {
+    m1: { record: { seasonId: "s1" } }
+  });
+  // A deleted journal of another mission holds no mission: it is not moved and keeps no season in use.
+  const deleted = snapshot({ journals: [{ id: "m3", deleted: true, record: { seasonId: "s2" } }] });
+  assert.deepEqual(seasonWorld(deleted).missions, [{ id: "m1", seasonId: "s1" }]);
+  assert.deepEqual(run("deleteSeason", deleted, { id: "s2" }).seasons, { s2: undefined });
   // No mission in play: every journal speaks for itself. An empty world reads as one.
   assert.equal(seasonWorld(snapshot({ setting: { missionId: null } })).missions[0].seasonId, "stale");
   assert.deepEqual(seasonWorld(), { seasons: {}, campaign: { qualities: [] }, missions: [] });
@@ -192,6 +211,17 @@ test("the Undo note is posted only for a finished operation that has one", async
   ])
     assert.equal(await seasonOp("setSeason", {}, { postUndo, run: answering(answer) }), answer);
   assert.equal(posted.length, 1);
+  // A poster that fails does not undo the write: the answer is still the operation's, and the failure is logged.
+  const logged = [],
+    error = console.error;
+  console.error = (...args) => logged.push(args);
+  try {
+    const failing = () => Promise.reject(new Error("no chat"));
+    assert.equal(await seasonOp("setSeason", {}, { postUndo: failing, run: answering(done) }), done);
+  } finally {
+    console.error = error;
+  }
+  assert.equal(logged.length, 1);
   // Without a poster the answer still carries the Undo for the caller.
   assert.equal((await seasonOp("setSeason", {}, { run: answering(done) })).result.undo, undo);
 });

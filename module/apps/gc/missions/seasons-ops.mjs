@@ -17,7 +17,8 @@
  * | `restoreSeasonInForce` | `{ seasonId, qualities, season? }` | seasons, campaign | none (it is the Undo) |
  *
  * An operation with an Undo answers `result: { undo: { label, op, args } }`: the note's line and the operation that
- * takes the step back. `seasonOp` hands that to `postUndo(label, op, args)` when the answer is `done`; a caller that
+ * takes the step back. `seasonOp` hands that to `postUndo(label, op, args)` when the answer is `done` (a poster that
+ * fails is logged and the answer still returned); a caller that
  * uses `missionOp` directly reads `result.undo` itself. Nothing is posted for any other status, or when a repair
  * finished the operation (`result` is then null).
  */
@@ -48,17 +49,24 @@ export function topLevelPatch(before = {}, after = {}) {
   return patch;
 }
 
-/** What the season rules read, from the write path's snapshot. The mission in play is read from the setting. */
+/**
+ * What the season rules read, from the write path's snapshot. The mission in play is read from the setting, and it
+ * counts even when its journal is gone (the write path routes its change to the setting). Any other journal that is
+ * deleted holds no mission: it cannot be written and does not keep a season in use.
+ */
 export function seasonWorld(current = {}) {
-  const inPlayId = current.setting?.missionId ?? null;
+  const inPlayId = current.setting?.missionId ?? null,
+    inPlay =
+      inPlayId && current.inPlayRecord ? { id: inPlayId, seasonId: current.inPlayRecord.seasonId ?? null } : null;
   return {
     seasons: { ...(current.seasons ?? {}) },
     campaign: { qualities: [], ...(current.campaign ?? {}) },
-    missions: (current.journals ?? []).map(journal => ({
-      id: journal.id,
-      seasonId:
-        (journal.id === inPlayId && current.inPlayRecord ? current.inPlayRecord : journal.record)?.seasonId ?? null
-    }))
+    missions: [
+      ...(inPlay ? [inPlay] : []),
+      ...(current.journals ?? [])
+        .filter(journal => !(inPlay && journal.id === inPlayId) && !journal.deleted)
+        .map(journal => ({ id: journal.id, seasonId: journal.record?.seasonId ?? null }))
+    ]
   };
 }
 
@@ -167,7 +175,13 @@ for (const [name, definition] of Object.entries(SEASON_OP_DEFINITIONS)) register
 export async function seasonOp(name, args = {}, { postUndo = null, run = missionOp, ...options } = {}) {
   const answer = await run(name, args, options);
   const undo = answer?.status === "done" ? answer.result?.undo : null;
-  if (undo && typeof postUndo === "function") await postUndo(undo.label, undo.op, undo.args);
+  // The operation is already written: a note that fails to post is logged, and the answer stays the operation's.
+  if (undo && typeof postUndo === "function")
+    try {
+      await postUndo(undo.label, undo.op, undo.args);
+    } catch (error) {
+      console.error(error);
+    }
   return answer;
 }
 
