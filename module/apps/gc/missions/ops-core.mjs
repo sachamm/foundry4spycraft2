@@ -850,6 +850,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     let inPlay = null;
     const updates = new Map();
     const touch = (id, change) => {
+      // A `give` with nothing to give is a mistake in the operation: the whole of it is refused, not this part left out.
+      if (change?.give && !change.record) throw new Refusal(loc`That journal is gone, or it already holds a mission.`);
       if (!change || (!change.record && change.name === undefined && change.folderId === undefined)) return;
       if (!id) throw new Refusal(loc`No mission is in play. Choose a mission first.`);
       if (change.give) {

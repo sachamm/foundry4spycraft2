@@ -1890,6 +1890,13 @@ test("give makes a mission of a world journal that holds no record, and only of 
     );
   }
   assert.equal(seen, null, "a journal that has a record is no target");
+  // A give with no record refuses the whole operation: its other writes are not made without it.
+  registries.ops.set("emptyGive", {
+    writes: ["journal", "campaign"],
+    apply: () => ({ journals: { nowhere: { give: true } }, campaign: { order: ["nowhere"] } })
+  });
+  assert.equal((await ana.ops.missionOp("emptyGive")).status, "refused");
+  assert.deepEqual(server.settings.campaign.order, ["old"]);
 });
 
 test("the stopped step is described for the GC's dialog: its number, its message and whether a part can be skipped", async () => {

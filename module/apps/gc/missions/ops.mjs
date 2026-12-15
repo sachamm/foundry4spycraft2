@@ -106,7 +106,7 @@ function notify(kind, data) {
     );
   else if (kind === "journalTaken")
     ui.notifications?.warn(
-      loc`${name(data.journalId)} was given a mission record by something else meanwhile. It was left as it is.`
+      loc`${name(data.journalId)} was made a mission by something else meanwhile. It was left as it is.`
     );
   else if (kind === "missingDocument")
     ui.notifications?.warn(

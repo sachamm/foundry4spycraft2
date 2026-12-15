@@ -37,6 +37,7 @@ const p = text => `<p>${text}</p>`;
  * @param {() => string} deps.leadName                     plain text
  * @param {(level: "info"|"warn", text: string) => void} deps.say
  * @param {() => ((journalId: string) => any)|null} [deps.filer]
+ * @param {() => string|null} [deps.inPlayId]   the mission in play, which an operation with no `journalId` is about
  * @param {(journalId: string) => boolean} [deps.stillStray]   whether the journal still says it is in play and is not
  */
 export function missionOpDialogs({
@@ -49,7 +50,8 @@ export function missionOpDialogs({
   leadName,
   say,
   filer,
-  stillStray
+  stillStray,
+  inPlayId
 }) {
   let asking = false;
   const asked = new Set();
@@ -114,6 +116,8 @@ export function missionOpDialogs({
           choice === "again" ? {} : { skip: choice, failure: { run: stopped.run, step: stopped.step } }
         );
         if (result?.status === "done") {
+          // Another change can have stopped while this one was being finished: it is asked about in turn.
+          if (failure()) continue;
           say("info", loc`${name}: the change is finished.`);
           return result;
         }
@@ -136,6 +140,8 @@ export function missionOpDialogs({
       window: { title: loc`The lead GC did not answer` },
       content:
         p(loc`The lead GC (${esc(leadName())}) did not answer.`) +
+        // Which change this is: two that time out together are told apart by their mission.
+        p(loc`The change to ${esc(missionName(args?.journalId ?? inPlayId?.() ?? null))} was not made.`) +
         (result?.uncertain
           ? p(
               loc`Their console may have received this change and could still make it. Applying it here as well could make it twice.`
@@ -239,6 +245,7 @@ export function registerMissionOpDialogs() {
     leadName: () => game.users?.activeGM?.name ?? loc`nobody`,
     say: (level, text) => ui.notifications?.[level]?.(text),
     filer: () => strayFiler,
+    inPlayId: () => missionInPlay()?.id ?? null,
     stillStray(id) {
       const journal = game.journal?.get(id);
       if (!journal || !isWorldMissionJournal(journal) || missionInPlay()?.id === id) return false;

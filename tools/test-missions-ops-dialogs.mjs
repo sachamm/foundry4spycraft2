@@ -126,11 +126,14 @@ test("an operation begun by a build with other steps offers only Try again", asy
 test("a silent lead: Apply here runs the operation on this console; Cancel hands back the refusal", async () => {
   const silent = { ok: false, status: "noAnswer", message: "The lead GC did not answer.", uncertain: false };
   const { state, dialogs } = desk({ answers: ["apply"] });
-  const applied = await dialogs.silentLead("addObjective", { title: "x" }, { digest: "d" }, silent);
+  const applied = await dialogs.silentLead("addObjective", { journalId: "cold", title: "x" }, { digest: "d" }, silent);
   assert.equal(applied.ok, true);
   assert.match(state.shown[0].content, /The lead GC \(Ana\) did not answer\./);
+  assert.match(state.shown[0].content, /The change to Cold Lantern was not made\./);
   assert.doesNotMatch(state.shown[0].content, /twice/);
-  assert.deepEqual(state.ran, [{ name: "addObjective", args: { title: "x" }, opts: { digest: "d", applyHere: true } }]);
+  assert.deepEqual(state.ran, [
+    { name: "addObjective", args: { journalId: "cold", title: "x" }, opts: { digest: "d", applyHere: true } }
+  ]);
   const left = desk({ answers: ["cancel"] });
   const result = await left.dialogs.silentLead("addObjective", {}, {}, { ...silent, uncertain: true });
   assert.deepEqual([result.status, result.cancelled], ["noAnswer", true]);
@@ -223,4 +226,17 @@ test("a Make it Planned that was not made for a passing reason is asked about ag
   state.settled = new Set(["paper"]);
   await dialogs.stray(["paper"]);
   assert.equal(state.shown.length, 2);
+});
+
+test("a second change that stopped while the first was being finished is asked about before the dialog ends", async () => {
+  const next = failure({ run: "r2", journalId: "cold", step: "notes", number: 2, message: "no chat" });
+  const { state, dialogs } = desk({
+    answers: ["again", "again"],
+    stopped: failure(),
+    results: [{ status: "done", next }, { status: "done" }]
+  });
+  await dialogs.failedStep();
+  assert.equal(state.shown.length, 2);
+  assert.match(state.shown[1].content, /Cold Lantern: Start stopped at step 2/);
+  assert.deepEqual(state.said, [["info", "Cold Lantern: the change is finished."]]);
 });
