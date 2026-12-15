@@ -839,8 +839,38 @@ test("an execution that lost its operation to another lead stops writing when it
   // The tab wakes: its message goes out (keyed by agent, so it is the same message), then it finds the operation gone.
   release();
   const result = await start;
-  assert.deepEqual([result.ok, result.status], [false, "moved"]);
+  assert.deepEqual([result.ok, result.status], [false, "takenOver"]);
   assert.deepEqual(outcome(server), finished);
   assert.equal(server.writes.length, writes + 1, "one repeated message and no other write");
   assert.deepEqual([server.period, server.rolls], [8, 1]);
+});
+
+test("an operation another lead finished is not sent again by its sender", async () => {
+  const { server, ana, ben, cy } = table({ users: ["ana", "ben", "cy"] });
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  const update = ana.world.updateJournals;
+  ana.world.updateJournals = async updates => {
+    await gate;
+    return update(updates);
+  };
+  // Cy sends a two-write operation; Ana's console begins it and freezes at its journal write.
+  const sent = cy.ops.missionOp("reorder", { other: "paper" });
+  await settle();
+  assert.equal(server.settings.mission.pending.op, "reorder");
+  server.users = new Map([
+    ["ben", server.users.get("ben")],
+    ["ana", server.users.get("ana")],
+    ["cy", server.users.get("cy")]
+  ]);
+  server.timers.length = 0;
+  server.time += LEASE_MS + 200;
+  assert.equal((await ben.ops.reconcileMissions()).repaired, "reorder");
+  const revAfterRepair = server.settings.mission.rev;
+  release();
+  await settle();
+  const result = await sent;
+  assert.equal(result.status, "takenOver");
+  assert.equal(server.settings.mission.rev, revAfterRepair, "the operation was not run a second time");
+  assert.equal(server.settings.mission.pending, null);
 });

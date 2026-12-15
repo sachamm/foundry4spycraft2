@@ -49,7 +49,8 @@
  * RESULTS are plain: { ok: true, status: "done", result, rev } or { ok: false, status, message }, where status is
  * refused | changed (a shown line changed; `digest` holds the fresh one) | busy | moved | noAnswer | leadLeft |
  * pending (Apply here while a transition is unfinished) | failed (a step failed twice) | lost (the lead no longer
- * knows the operation: check before sending it again) | off.
+ * knows the operation: check before sending it again) | takenOver (begun here, finished by another lead after a
+ * stale lease; never sent again) | off.
  *
  * `rev` rises with every write that changes the record; a write of `pending` alone leaves it, so a mirror made at
  * the end of a transition is not behind the moment `pending` clears.
@@ -420,7 +421,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     } catch (error) {
       // Taken over by another lead after a stale lease: that console finishes it, this one stops here.
       if (error?.lost)
-        return refusal("moved", loc`Another GC's console finished this step.`, { leadId: world.leadId() });
+        // Not "moved": the operation was begun here and the other console finishes it, so it must not be sent again.
+        return refusal("takenOver", loc`Another GC's console took this step over and finished it. Check the result.`, {
+          leadId: world.leadId()
+        });
       throw error;
     } finally {
       stopLease();
