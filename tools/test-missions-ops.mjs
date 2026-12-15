@@ -52,6 +52,18 @@ function sampleRegistries(server) {
     },
     into
   );
+  registerMissionOp(
+    "reorder",
+    {
+      writes: ["mission", "journal", "campaign"],
+      apply: (current, { other }) => ({
+        record: { order: 2 },
+        journals: { [other]: { record: { order: 1 }, name: "Paper Moon (first)" } },
+        campaign: { reordered: true }
+      })
+    },
+    into
+  );
   registerMissionOp("damage", { writes: ["mission"], apply: () => ({ record: { objectives: "not a list" } }) }, into);
   registerMissionOp(
     "nameWithDot",
@@ -678,4 +690,60 @@ test("a setting with content and no journal gets one: in play keeps the setting,
   const empty = table({ inPlay: false });
   empty.server.settings.mission = { name: "", objectives: [], recordId: "r2" };
   assert.equal((await empty.ana.ops.reconcileMissions()).adopted, null);
+});
+
+test("Start mirrors the outgoing mission before its record leaves the setting", async () => {
+  const { server, ana } = table();
+  await ana.ops.missionOp("addObjective", { title: "Added a moment before the start" });
+  assert.deepEqual(server.journals.get("cold").record.objectives, [], "the two-second mirror has not run");
+  const started = await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] });
+  assert.equal(started.ok, true);
+  await server.advance(MIRROR_DELAY_MS * 2);
+  const cold = server.journals.get("cold").record;
+  assert.deepEqual([cold.objectives, cold.mirrorOf], [["Added a moment before the start"], 4]);
+  assert.equal(server.settings.mission.missionId, "paper");
+});
+
+test("an operation with several writes survives a failure at any of them", async () => {
+  const whole = table();
+  assert.equal((await whole.ana.ops.missionOp("reorder", { other: "paper" })).ok, true);
+  assert.equal(whole.server.settings.mission.order, 2);
+  assert.deepEqual(
+    [whole.server.journals.get("paper").name, whole.server.journals.get("paper").record.order],
+    ["Paper Moon (first)", 1]
+  );
+  assert.equal(whole.server.settings.campaign.reordered, true);
+  const total = whole.server.writes.length;
+  for (let at = 2; at <= total; at += 1) {
+    const { server, ana } = table();
+    server.failAt = at;
+    await ana.ops.missionOp("reorder", { other: "paper" }).catch(() => {});
+    await settle();
+    await ana.ops.reconcileMissions();
+    assert.deepEqual(outcome(server), outcome(whole.server), `after a failure at write ${at}`);
+  }
+});
+
+test("giving a journal to an older setting is safe to retry: one journal, whichever write fails", async () => {
+  for (const mission of [
+    { name: "Glass Wake", active: true, objectives: ["Board the ferry"] },
+    { name: "Salt Line", objectives: ["Find the buyer"] }
+  ]) {
+    for (let at = 1; at <= 5; at += 1) {
+      const { server, ana } = table({ inPlay: false });
+      server.settings.mission = structuredClone(mission);
+      server.failAt = at;
+      await ana.ops.reconcileMissions().catch(() => {});
+      server.failAt = 0;
+      const report = await ana.ops.reconcileMissions();
+      assert.equal(report.status, "done");
+      const made = [...server.journals.values()].filter(journal => journal.name === mission.name);
+      assert.equal(made.length, 1, `${mission.name}, failure at write ${at}`);
+      assert.deepEqual(report.stray, []);
+      assert.equal(server.settings.mission.pending, null);
+      assert.equal(server.settings.mission.missionId, mission.active ? made[0].id : null);
+      assert.deepEqual(server.settings.mission.objectives, mission.active ? mission.objectives : []);
+      assert.deepEqual(made[0].record.objectives, mission.objectives);
+    }
+  }
 });

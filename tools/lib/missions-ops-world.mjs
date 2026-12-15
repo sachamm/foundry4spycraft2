@@ -65,9 +65,8 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
           server.write("journals", { ids: updates.map(update => update.id), by: userId });
           for (const { id, ...change } of clone(updates)) Object.assign(server.journals.get(id), change);
         },
-        async createJournal({ name, record }) {
+        async createJournal({ id, name, record }) {
           server.write("createJournal", { name, by: userId });
-          const id = `j${(server.serial += 1)}`;
           server.journals.set(id, { id, name, folderId: null, record: clone(record) });
           return id;
         },

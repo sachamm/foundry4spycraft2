@@ -34,6 +34,9 @@
  *   { setting: "sceneState", patch }                    a top-level patch of sceneState, campaign or seasons
  *   { field: { uuid, path, value, expect? } }           a document field; with `expect`, only while it still reads that
  *   { effect: "name", args }                            a converging effect registered with registerMissionEffect
+ * An operation that changes more than one thing (the setting and a journal, two settings) is made a transition by
+ * the engine: its other writes go first into `then` (as { journal: { id, record?, name?, folderId? } } and
+ * { setting, patch } entries), so a crash between them is repaired. A steps operation must call `tools.doThen()`.
  *
  * A step is `{ id, run(state, tools), done?(state), skip?(state, tools), idempotent? }`. `done` lets a repair pass
  * over a step whose effect is already there (a usage period that moved). `skip` sets aside the part that keeps
@@ -160,7 +163,7 @@ const isRefusal = error => error instanceof Refusal || error?.name === "Refusal"
  *   getSetting(key), setSetting(key, value)                 plain values; "mission" includes the envelope
  *   journal(id), journals()                                 { id, name, folderId, record } or null
  *   updateJournals([{ id, record?, name?, folderId? }])     `record` replaces the flag whole, without a redraw
- *   createJournal({ name, record })                         a mission journal that keeps its record; returns its id
+ *   createJournal({ id, name, record })                     a mission journal under that id, keeping its record
  *   defaultRecord(), check(record)                          model defaults; the record to write (marked damaged if bad)
  *   writeField({ uuid, path, value, expect })                a document field, compare-and-set when `expect` is given
  *   query(userId, name, payload, { timeout })               User#query
@@ -288,18 +291,30 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         const setting = readSetting();
         if (!setting.pending) throw new TypeError("No mission operation is pending.");
         const { mirrorOf: _mirrorOf, ...own } = record ?? {};
+        const next = checked(own);
+        // The setting holds the only up-to-date copy of the mission it is about to give up: mirror it first.
+        if (setting.missionId !== journalId) await mirrorNow();
+        const then = [...(setting.pending.then ?? []), ...(pendingPatch.then ?? [])];
         await writeSetting({
-          record: checked(own),
+          record: next,
           missionId: journalId,
           rev: setting.rev + 1,
-          pending: { ...setting.pending, ...pendingPatch, at: world.serverTime() }
+          pending: { ...setting.pending, ...pendingPatch, then, at: world.serverTime() }
         });
       },
       async doThen() {
         for (const entry of readSetting().pending?.then ?? []) {
           if (entry?.setting) await patchSetting(entry.setting, entry.patch);
           else if (entry?.field) await world.writeField(entry.field);
-          else if (entry?.effect) {
+          else if (entry?.journal) await world.updateJournals([entry.journal]);
+          else if (entry?.create) {
+            if (!world.journal(entry.create.id)) await world.createJournal(entry.create);
+          } else if (entry?.emptySetting) {
+            const setting = readSetting();
+            const record = world.defaultRecord() ?? {};
+            if (setting.missionId || !same(setting.record, record))
+              await writeSetting({ ...setting, record, missionId: null, rev: setting.rev + 1 });
+          } else if (entry?.effect) {
             const effect = effects.get(entry.effect);
             if (!effect) throw new TypeError(`Mission effect "${entry.effect}" is not registered.`);
             await effect(entry.args ?? {}, tools);
@@ -428,18 +443,24 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       const state = stateOf(setting.record);
       const inPlay = state === "active" || state === "ended";
       const record = checked(inPlay ? setting.record : { ...setting.record, state: "planned" });
-      const id = await world.createJournal({
-        name: record.name || loc`Mission`,
-        record: { ...record, mirrorOf: setting.rev }
+      // The journal's id is chosen and stored first, so a repair finds the journal it made instead of making another.
+      const id = world.randomID();
+      const create = { id, name: record.name || loc`Mission`, record: { ...record, mirrorOf: setting.rev } };
+      await writeSetting({
+        ...setting,
+        missionId: inPlay ? id : null,
+        pending: {
+          op: "giveJournal",
+          journalId: id,
+          by: world.userId,
+          at: world.serverTime(),
+          step: 0,
+          then: inPlay ? [{ create }] : [{ create }, { emptySetting: true }],
+          failed: null
+        }
       });
-      if (inPlay) await writeSetting({ ...setting, missionId: id });
-      else
-        await writeSetting({
-          record: world.defaultRecord() ?? {},
-          missionId: null,
-          rev: setting.rev + 1,
-          pending: null
-        });
+      const finished = await finishPending();
+      if (!finished.ok) return { ...report, ...finished };
       report.adopted = id;
       setting = readSetting();
     }
@@ -475,7 +496,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
 
   async function commit(def, name, current, changes) {
     const setting = readSetting();
-    const transition = Boolean(changes.pending || def.steps?.length);
+    const declared = Boolean(changes.pending || def.steps?.length);
     let inPlay = null;
     const updates = new Map();
     const touch = (id, change) => {
@@ -497,26 +518,36 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     touch(current.journalId, { record: changes.record, name: changes.name });
     for (const [id, change] of Object.entries(changes.journals ?? {})) touch(id, change);
 
+    // Writes beyond the setting are stored in `pending.then` before any is made, whenever there is more than one
+    // write to make, so a crash between them is repaired instead of leaving half an operation.
+    const others = [
+      ...[...updates.values()].map(journal => ({ journal })),
+      ...PATCHED_SETTINGS.filter(key => changes[key]).map(key => ({ setting: key, patch: changes[key] }))
+    ];
+    const record = inPlay ? checked(inPlay) : setting.record;
+    const recordChanged = !same(record, setting.record);
+    const transition = declared || others.length + (recordChanged ? 1 : 0) > 1;
     let rev = setting.rev;
-    if (inPlay || transition) {
-      const record = inPlay ? checked(inPlay) : setting.record;
-      if (!same(record, setting.record)) rev += 1;
-      const pending = transition
-        ? {
-            op: name,
-            journalId: current.journalId,
-            by: world.userId,
-            at: world.serverTime(),
-            step: 0,
-            then: [],
-            failed: null,
-            ...changes.pending
-          }
-        : null;
-      if (rev !== setting.rev || transition) await writeSetting({ ...setting, record, rev, pending });
+    if (recordChanged) rev += 1;
+    if (transition) {
+      const pending = {
+        op: name,
+        journalId: current.journalId,
+        by: world.userId,
+        at: world.serverTime(),
+        step: 0,
+        failed: null,
+        ...changes.pending,
+        then: [...others, ...(changes.pending?.then ?? [])]
+      };
+      await writeSetting({ ...setting, record, rev, pending });
+    } else {
+      if (recordChanged) await writeSetting({ ...setting, record, rev, pending: null });
+      for (const entry of others) {
+        if (entry.journal) await world.updateJournals([entry.journal]);
+        else await patchSetting(entry.setting, entry.patch);
+      }
     }
-    if (updates.size) await world.updateJournals([...updates.values()]);
-    for (const key of PATCHED_SETTINGS) if (changes[key]) await patchSetting(key, changes[key]);
 
     if (transition) {
       const finished = await finishPending();

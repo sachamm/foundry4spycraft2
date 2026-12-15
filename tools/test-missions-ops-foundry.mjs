@@ -81,15 +81,17 @@ test("rename on the mission in play writes the setting and the journal's name; t
   assert.equal(settings.mission.name, "Cold Lamp");
   assert.equal(settings.mission.damaged, false);
   assert.equal(journals.get("cold").name, "Cold Lamp");
-  assert.deepEqual(updates.at(-1).change, { name: "Cold Lamp" });
-  assert.equal(updates.at(-1).options.spycraft2.missionOp, true);
-  assert.equal(updates.length, 1, "its own rename does not run the operation a second time");
-  await mirrorMission();
+  // Two writes (the setting and the journal's name) make it a transition, which ends with the mirror.
+  assert.deepEqual(updates[0].change, { name: "Cold Lamp" });
+  assert.equal(updates[0].options.spycraft2.missionOp, true);
+  assert.equal(updates.length, 2, "its own rename does not run the operation a second time");
+  assert.equal(settings.mission.pending, null);
   const mirror = updates.at(-1);
   assert.deepEqual(Object.keys(mirror.change), ["flags.spycraft2.==mission"]);
   assert.equal(mirror.options.render, false);
   const flag = journals.get("cold").flags.spycraft2.mission;
   assert.deepEqual([flag.mirrorOf, flag.name, "gone" in flag], [3, "Cold Lamp", false]);
+  assert.equal(await mirrorMission(), false, "nothing is left to mirror");
   assert.equal((await missionOp("rename", { name: " " })).message, "A mission needs a name.");
 });
 
