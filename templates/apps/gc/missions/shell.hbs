@@ -25,7 +25,7 @@
   <div class="gc-find" id="{{uid}}-find"{{#unless search.open}} hidden{{/unless}}>
     <label class="gc-find-field"><span class="sc2-visually-hidden">{{t.findLabel}}</span><input type="search" id="{{uid}}-find-input" value="{{search.query}}"
       placeholder="{{t.findLabel}}" autocomplete="off"></label>
-    <button type="button" class="gc-find-close" data-action="shellFind" data-tooltip="{{t.findCloseHint}}">{{t.findClose}}</button>
+    <button type="button" class="gc-find-close" data-action="shellFind" data-focus-key="find-close" data-tooltip="{{t.findCloseHint}}">{{t.findClose}}</button>
     <p class="gc-note gc-find-status" role="status"></p>
     <ul class="gc-find-results" aria-label="{{t.findResults}}"></ul>
   </div>

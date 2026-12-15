@@ -34,6 +34,7 @@ import { registerMigrationSettings, runWorldMigrations } from "./module/migratio
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerCampaignView } from "./module/apps/gc/missions/console/campaign/campaign.mjs";
+import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
@@ -289,6 +290,7 @@ Hooks.once("init", () => {
   registerMissionsGate();
   registerMissionOps();
   registerCampaignView();
+  registerConsoleKeybindings();
   registerOwnershipHooks();
   registerMissionSummaryPage();
   registerGCConsoleTab();

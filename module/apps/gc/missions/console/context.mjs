@@ -11,7 +11,7 @@ import { pendingRequests } from "../../../gc-relay.mjs";
 import { getMission, getSceneState, missionEpoch, teamActors } from "../../state.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { consoleFact } from "./registry.mjs";
-import { primaryAction, sessionAge, settingState, shellView, statusStrip } from "./shell-view.mjs";
+import { prepMissionOf, primaryAction, sessionAge, settingState, shellView, statusStrip } from "./shell-view.mjs";
 
 const safe = (read, fallback) => {
   try {
@@ -55,7 +55,7 @@ const standingOwed = record => safe(() => teamActors(record).some(actor => !reco
  * Everything the frame shows and every view is handed, for one view choice.
  * @param {object} [options]
  * @param {object|null} [options.stored]  the GC's kept view choice (`gcConsoleView`)
- * @param {string|null} [options.missionId]  the mission open in Prep
+ * @param {string|null} [options.missionId]  the mission the GC opened in Prep; without one, see `prepMissionOf`
  * @param {number} [options.now]
  */
 export function shellContext({ stored = null, missionId = null, now = Date.now() } = {}) {
@@ -73,10 +73,10 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
   const scene = safe(() => getSceneState(), {});
   // A view choice lasts as long as the state it was made in: this fight, or this mission outside one.
   const state = fightNow ? "combat" : setting === "filed" ? "none" : setting,
-    key = fightNow?.id ?? missionEpoch(),
+    key = fightNow?.id ?? missionEpoch() ?? null,
     view = shellView(state, stored, key);
-  const prepMission = missions.find(mission => mission.id === missionId) ?? null;
   const playing = setting === "active" || setting === "ended";
+  const prepMission = prepMissionOf(missions, missionId, playing ? (record.missionId ?? null) : null);
   return {
     view,
     state,
@@ -106,10 +106,13 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
       setting,
       firstPlannedId: firstPlanned?.id ?? null,
       prepMission,
-      anyStarted: consoleFact("anyStarted", playing || missions.some(mission => mission.state !== "planned")),
+      anyStarted: consoleFact(
+        "anyStarted",
+        setting !== "none" || missions.some(mission => mission.state !== "planned")
+      ),
       newSessionDay: session.newDay,
-      reportPosted: !!record.reportPosted,
-      standingUnpaid: consoleFact("standingUnpaid", standingOwed(record))
+      reportPosted: !!record?.reportPosted,
+      standingUnpaid: consoleFact("standingUnpaid", null) ?? standingOwed(record)
     })
   };
 }
