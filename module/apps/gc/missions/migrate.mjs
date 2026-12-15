@@ -35,6 +35,7 @@
  * source already names, so a run that failed half-way is safe to repeat.
  *
  * Choices this file makes where the plan leaves them open:
+ * - Records are built on the record model's defaults (record.mjs), so every key it names is present.
  * - Only the mission in play takes its date from the clock. Planned missions stay undated, so Start dates them.
  * - A planning record that holds nothing but a team and a Caliber is left in the setting as it is.
  * - The mission in play gets no new `recordId`: today's settlement key is built from it, and it must still match.
@@ -43,12 +44,9 @@
  * - No mission codes are made here.
  */
 import { defaultMission, missionPlan } from "../../../rules/gc/mission.mjs";
+import { MISSION_SCHEMA, defaultMissionRecord, defaultStoryScene, stateFields } from "./record.mjs";
 import { loc } from "../../../i18n.mjs";
 
-/** The model version the migrated records are written in (plan 11.1). */
-export const MISSION_RECORD_SCHEMA = 7;
-
-const NO_DATE = Object.freeze({ year: null, month: null, day: null, hour: null });
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const randomId = () => {
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
@@ -58,57 +56,27 @@ const whole = value => Number.isSafeInteger(value);
 const missionFlag = document => document?.flags?.spycraft2?.mission ?? null;
 const sourceFlag = document => document?.flags?.spycraft2?.missionSource ?? null;
 
-/** The fields plan 11.1 adds to today's record, at their starting values. */
-function addedFields({ state, order, seasonId, storyScenes, dramaticOverride }) {
+/** A record in the new shape: the model's defaults, then what was stored, then what the migration decides. */
+function migratedRecord(stored, state, { order, seasonId, storyScenes, dramaticOverride }) {
   return {
-    schema: MISSION_RECORD_SCHEMA,
-    state,
-    damaged: false,
+    ...defaultMissionRecord(),
+    ...stored,
+    ...stateFields(state),
+    schema: MISSION_SCHEMA,
     order,
-    playedOrder: null,
-    code: "",
     seasonId,
-    date: { ...NO_DATE },
-    endDate: null,
-    ownYear: null,
-    playedAt: null,
-    periodKey: null,
-    endAnchors: null,
-    plannedDate: null,
-    copiedFrom: null,
-    settleWaived: {},
-    names: {},
-    published: false,
-    mapsFolderId: null,
-    keepFolder: false,
     storyScenes,
-    dramaticOverride,
-    qualitiesAtEnd: null,
-    legacy: false,
-    mirrorOf: 0
+    dramaticOverride
   };
 }
 
-function storyScene(sort, title, kind, played = null, extra = false) {
-  return {
-    sort,
-    title,
-    kind,
-    style: null,
-    ownYear: null,
-    maps: [],
-    objectives: [],
-    antagonists: [],
-    complications: [],
-    events: [],
-    leadsTo: [],
-    handouts: [],
-    notesPageId: null,
-    played,
-    dramaticBypassed: false,
-    extra
-  };
-}
+const storyScene = (sort, title, kind, played = null, extra = false) => ({
+  ...defaultStoryScene(kind),
+  sort,
+  title,
+  played,
+  extra
+});
 const playedAs = (order, counted) => ({ session: null, at: null, order, counted, ranDramatic: false, rows: {} });
 
 /** Today's reading of the stored record (getMission in state.mjs): defaults filled, an old ended record recognised. */
@@ -136,10 +104,8 @@ const dramaticCount = record => {
 /** The record an old filed journal entry takes (step 6). */
 export function legacyRecord({ name, seasonId, playedOrder, recordId }) {
   return {
-    ...defaultMission(),
-    ...addedFields({ state: "filed", order: 0, seasonId, storyScenes: {}, dramaticOverride: null }),
+    ...migratedRecord({}, "filed", { order: 0, seasonId, storyScenes: {}, dramaticOverride: null }),
     name,
-    ended: true,
     legacy: true,
     playedOrder,
     recordId
@@ -183,7 +149,10 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
     };
 
   // 1. The Missions folder.
-  let rootId = folders.find(folder => folder.flags?.spycraft2?.missionsRoot === true)?.id ?? null;
+  let rootId =
+    folders.find(
+      folder => (folder.type ?? "JournalEntry") === "JournalEntry" && folder.flags?.spycraft2?.missionsRoot === true
+    )?.id ?? null;
   if (!rootId) {
     rootId = newId();
     plan.folders.push({
@@ -253,32 +222,28 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
   const stored = settings.mission && typeof settings.mission === "object" ? settings.mission : {},
     mission = storedMission(stored),
     inPlay = mission.active || mission.ended,
-    source = { kind: "setting", key: String(stored.recordId ?? "mission") };
+    source = { kind: "setting", key: String(stored.recordId || "mission") };
   if (!stored.missionId && inPlay) {
     const made = madeFrom(source.kind, source.key),
       missionId = made?.id ?? newId(),
       name = mission.name || loc`Unnamed mission`,
-      sceneId = newId().slice(0, 8),
-      // A journal made by an earlier, interrupted run is the record to keep: it may hold the being-played story scene.
-      fresh = {
-        ...mission,
-        ...addedFields({
-          state: mission.active ? "active" : "ended",
+      // A journal made by an earlier, interrupted run is the record to keep; only its number is worked out again.
+      fresh = () => ({
+        ...migratedRecord(mission, mission.active ? "active" : "ended", {
           order: 0,
           seasonId,
           storyScenes: {
             [newId().slice(0, 8)]: intelPhase(playedAs(1, false)),
-            [sceneId]: storyScene(1, loc`In play at the update`, "standard", playedAs(2, true), true)
+            [newId().slice(0, 8)]: storyScene(1, loc`In play at the update`, "standard", playedAs(2, true), true)
           },
           dramaticOverride: dramaticCount(mission)
         }),
-        playedOrder: highest + 1,
         date: clock
           ? { year: clock.year ?? null, month: clock.month ?? null, day: clock.day ?? null, hour: null }
-          : { ...NO_DATE },
+          : null,
         qualitiesAtEnd: mission.active ? null : [...(campaign.qualities ?? [])]
-      },
-      record = made ? { ...missionFlag(made), playedOrder: highest + 1 } : fresh;
+      }),
+      record = { ...(made ? missionFlag(made) : fresh()), playedOrder: highest + 1 };
     if (made && missionFlag(made)?.playedOrder !== record.playedOrder)
       plan.journals.update.push({
         _id: made.id,
@@ -286,22 +251,19 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
       });
     if (!made) plan.journals.create.push(journal(missionId, name, { ...record, mirrorOf: 1 }, source));
     // Every stored key stays, so Undo notes and settlement still match.
-    const { mirrorOf: _mirrorOf, ...authority } = record;
-    plan.settings.mission = { ...stored, ...authority, name, missionId, rev: 1 };
+    plan.settings.mission = { ...stored, ...record, mirrorOf: 0, name, missionId, rev: 1 };
     plan.counts.inPlay = 1;
   } else if (!stored.missionId && planHasContent(stored)) {
     if (!madeFrom(source.kind, source.key)) {
       order += 1;
       const record = {
-        ...mission,
-        ...addedFields({
-          state: "planned",
+        ...migratedRecord(mission, "planned", {
           order,
           seasonId,
           storyScenes: { [newId().slice(0, 8)]: intelPhase(null) },
           dramaticOverride: dramaticCount(mission)
         }),
-        recordId: stored.recordId ?? newId()
+        recordId: stored.recordId || newId()
       };
       plan.journals.create.push(journal(newId(), mission.name || loc`Unnamed mission`, record, source));
     }
@@ -331,9 +293,7 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
     order += 1;
     const kept = missionPlan(draft.plan ?? {}),
       record = {
-        ...kept,
-        ...addedFields({
-          state: "planned",
+        ...migratedRecord(kept, "planned", {
           order,
           seasonId,
           storyScenes: { [newId().slice(0, 8)]: intelPhase(null) },
