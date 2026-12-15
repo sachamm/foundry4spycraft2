@@ -257,7 +257,8 @@ export function copyLinkUpdates(entry, toId, opts = {}) {
 
 /**
  * The world mission a copy was made from: the journal `_stats.duplicateSource` names, else the mission journal
- * sharing one of the copy's ordinary page ids. `world.missions` is `[{ id, pageIds }]`. Null when neither tells.
+ * sharing one of the copy's ordinary page ids (of several, the one its own links name). `world.missions` is
+ * `[{ id, pageIds }]`. Null when neither tells.
  */
 export function copySourceId(entry, world = {}) {
   const missions = world.missions ?? [],
@@ -265,9 +266,17 @@ export function copySourceId(entry, world = {}) {
   if (named && named !== entry?._id && missions.some(mission => mission.id === named)) return named;
   const own = new Set(ordinaryPageIds(entry?.pages ?? []));
   if (!own.size) return null;
-  return (
-    missions.find(mission => mission.id !== entry?._id && (mission.pageIds ?? []).some(id => own.has(id)))?.id ?? null
+  const sharing = missions.filter(
+    mission => mission.id && mission.id !== entry?._id && (mission.pageIds ?? []).some(id => own.has(id))
   );
+  if (sharing.length < 2) return sharing[0]?.id ?? null;
+  // A mission and a copy of it share page ids. The source is the one the arriving journal's own links name.
+  const text = JSON.stringify([
+      recordIn(entry)?.storyScenes ?? {},
+      (entry.pages ?? []).map(page => page?.text?.content)
+    ]),
+    linked = new Set([...text.matchAll(OWN_LINK)].filter(match => own.has(match[2])).map(match => match[1]));
+  return (sharing.find(mission => linked.has(mission.id)) ?? sharing[0]).id;
 }
 
 /* ------------------------------------------------------------------ */
@@ -521,6 +530,21 @@ const newId = () => foundry.utils.randomID();
 const reserved = [];
 const RESERVED_MS = 10_000;
 
+/** The stored `mission` setting: the authority for the journal its `missionId` names (plan 4.1). */
+const storedSetting = () => {
+  try {
+    return game.settings.get("spycraft2", "mission") ?? {};
+  } catch {
+    return {};
+  }
+};
+
+/** A world journal's record from its authority: the setting when it points at the journal, else the flag. */
+function authorityRecord(journal) {
+  const setting = storedSetting();
+  return setting.missionId && setting.missionId === journal.id ? setting : recordIn(journal);
+}
+
 /** Every world mission journal, soft-deleted ones included, as the pure functions read them. */
 function worldMissions() {
   const missions = [...(game.journal ?? [])]
@@ -528,7 +552,7 @@ function worldMissions() {
     .map(journal => ({
       id: journal.id,
       pageIds: ordinaryPageIds(journal.pages.contents),
-      record: recordIn(journal)
+      record: authorityRecord(journal)
     }));
   const held = new Set(missions.map(mission => mission.record.recordId).filter(Boolean)),
     now = Date.now();
@@ -582,17 +606,20 @@ async function onCreateJournalEntry(journal, options) {
     fromId = record.copiedFrom && record.copiedFrom !== journal.id ? record.copiedFrom : null;
   await writeLinkUpdates(journal, copyLinkUpdates(entry, journal.id, { fromId, known: id => game.journal.has(id) }));
   if (record.state !== "filed") return;
-  const clash = [...game.journal].filter(
-    other =>
-      other.id !== journal.id &&
-      recordIn(other)?.state === "filed" &&
-      (Number(recordIn(other).playedOrder) || 0) >= (Number(record.playedOrder) || 0)
-  );
-  if (!clash.some(other => recordIn(other).playedOrder === record.playedOrder)) return;
+  const number = other => Number(authorityRecord(other)?.playedOrder) || 0,
+    mine = Number(record.playedOrder) || 0,
+    clash = [...game.journal].filter(
+      other => other.id !== journal.id && authorityRecord(other)?.state === "filed" && number(other) >= mine
+    );
+  if (!clash.some(other => number(other) === mine)) return;
+  // The last Filed mission stays in the setting until the next Start: there the setting is moved with its mirror.
+  const setting = storedSetting(),
+    inSetting = clash.find(other => other.id === setting.missionId);
   await CONFIG.JournalEntry.documentClass.updateDocuments(
-    clash.map(other => ({ _id: other.id, "flags.spycraft2.mission.playedOrder": recordIn(other).playedOrder + 1 })),
+    clash.map(other => ({ _id: other.id, "flags.spycraft2.mission.playedOrder": number(other) + 1 })),
     { ...REPAIR }
   );
+  if (inSetting) await game.settings.set("spycraft2", "mission", { ...setting, playedOrder: number(inSetting) + 1 });
 }
 
 function inPlayLinks() {

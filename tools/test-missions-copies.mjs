@@ -392,6 +392,13 @@ test("a Foundry Duplicate is a copy, and the lead points its links at it", () =>
   // No duplicateSource in the hook: the world mission sharing the copy's ordinary page ids.
   delete data._stats;
   assert.equal(copySourceId(data, worldOf(source)), SOURCE);
+  // A mission and its copy share page ids: the source is the one the arriving journal's links name.
+  const B = id("copyB"),
+    second = applyLinks({ ...structuredClone(source), _id: B }, B, { fromId: SOURCE }),
+    fromB = { ...structuredClone(second), _id: undefined };
+  assert.equal(copySourceId(fromB, worldOf(source, second)), B);
+  assert.equal(copySourceId(fromB, worldOf(second, source)), B);
+  assert.equal(copySourceId(data, worldOf(second, source)), SOURCE);
   // The shared Mission summary id alone names no source.
   const bare = { pages: [{ _id: SUMMARY_PAGE_ID }] };
   assert.equal(copySourceId(bare, worldOf(source)), null);
@@ -774,6 +781,18 @@ test("two Filed records back in one batch end with different played orders", asy
     const orders = [existing, ...back].map(data => data.flags.spycraft2.mission.playedOrder);
     assert.equal(new Set(orders).size, 3, `played orders ${orders} are all different`);
     assert.deepEqual([...orders].sort(), [1, 2, 3]);
+
+    // The last Filed mission is still in the setting: its authority moves with its mirror.
+    world.settings.mission = { ...existing.flags.spycraft2.mission, missionId: existing._id, rev: 4 };
+    const held = world.settings.mission.playedOrder,
+      third = filed("Back three", held, id("backThree")),
+      thirdDoc = fakeDoc(third, world);
+    globalThis.game.journal.push(thirdDoc);
+    Hooks.callAll("createJournalEntry", thirdDoc, { fromCompendium: true }, "user1");
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    assert.equal(world.settings.mission.playedOrder, held + 1);
+    assert.equal(existing.flags.spycraft2.mission.playedOrder, held + 1);
+    assert.equal(world.settings.mission.rev, 4, "the envelope is kept");
   } finally {
     world.restore();
   }
