@@ -28,7 +28,14 @@ import { clockEpoch, clockYear } from "../../game-clock.mjs";
 import { getSceneState } from "../state.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
 import { missionState } from "./record.mjs";
-import { ensureSeasons, getSeasons, registerSeasonsSetting, seasonFixedYear, seasonIsFlashback } from "./seasons.mjs";
+import {
+  ensureSeasons,
+  getSeasons,
+  registerSeasonsSetting,
+  seasonById,
+  seasonFixedYear,
+  seasonIsFlashback
+} from "./seasons.mjs";
 
 /* -------------------------------------------- */
 /*  The calendar                                 */
@@ -269,10 +276,10 @@ export function yearInForce({
 } = {}) {
   if (recordInPlay(mission)) {
     const scene = storySceneId ? mission.storyScenes?.[storySceneId] : null;
-    const year = whole(scene?.ownYear, 1, 9999) ?? missionYear(mission, seasons?.[mission.seasonId] ?? null);
+    const year = whole(scene?.ownYear, 1, 9999) ?? missionYear(mission, seasonById(seasons, mission.seasonId));
     if (year !== null) return year;
   }
-  return seasonFixedYear(seasons?.[campaign?.seasonId] ?? null) ?? whole(clockYear, 1, 9999);
+  return seasonFixedYear(seasonById(seasons, campaign?.seasonId)) ?? whole(clockYear, 1, 9999);
 }
 
 /* -------------------------------------------- */
@@ -438,8 +445,8 @@ export function clockDate() {
     parts = calendar.timeToComponents(time + epoch);
   return storedDate({
     year: parts?.year,
-    month: Number(parts?.month) + 1,
-    day: Number(parts?.dayOfMonth) + 1,
+    month: parts?.month == null ? null : Number(parts.month) + 1,
+    day: parts?.dayOfMonth == null ? null : Number(parts.dayOfMonth) + 1,
     hour: parts?.hour
   });
 }
@@ -473,6 +480,9 @@ const YEAR_SETTINGS = new Set(
 export function installMissionYear() {
   const redraw = () => globalThis.game?.spycraft2?.gc?.console?.render?.(false);
   registerSeasonsSetting(redraw);
+  // A fresh install starts from no year, so its first reading only notes the year.
+  lastYear = undefined;
+  cachedYear = undefined;
   setCampaignYearSource(() => (missionsNextEnabled() ? currentYearInForce() : clockYear()));
   const changed = () => {
     if (!missionsNextEnabled()) return;

@@ -329,6 +329,9 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 test("the clock's date reads as a plain date", t => {
   standInWorld(t, { clock: 1964 });
   assert.deepEqual(clockDate(), d(1964, 3, 15, 9));
+  // A calendar that gives only a year reads as a year, not as 1 January.
+  game.time.calendar.timeToComponents = () => ({ year: 1964 });
+  assert.deepEqual(clockDate(), d(1964));
   game.settings.get = () => ({ epoch: null });
   assert.equal(clockDate(), null);
 });

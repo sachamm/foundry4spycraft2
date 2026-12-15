@@ -30,6 +30,11 @@ export const HISTORICAL = "historical";
 export const EACH_MISSION_DATE = "dates";
 
 const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+/** The season stored under an id, or null: own keys only, so an id never matches a built-in property. */
+export const seasonById = (seasons, id) =>
+  typeof id === "string" && id && seasons && typeof seasons === "object" && Object.hasOwn(seasons, id)
+    ? (seasons[id] ?? null)
+    : null;
 const wholeYear = value => {
   const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   return Number.isSafeInteger(number) && number >= 1 && number <= 9999 ? number : null;
@@ -92,13 +97,13 @@ export function sortedSeasons(seasons = {}) {
 /** The season in force as `{ id, ...season }`, or null when `campaign.seasonId` names none. */
 export function seasonInForce(seasons = {}, campaign = {}) {
   const id = campaign?.seasonId,
-    season = typeof id === "string" ? seasons?.[id] : null;
+    season = seasonById(seasons, id);
   return season ? { id, ...normalSeason(season) } : null;
 }
 
 /** The season a new mission starts in: that of the mission open in Prep, else the one in force, else the first. */
 export function newMissionSeasonId({ prepRecord = null, seasons = {}, campaign = {} } = {}) {
-  if (prepRecord?.seasonId && seasons?.[prepRecord.seasonId]) return prepRecord.seasonId;
+  if (seasonById(seasons, prepRecord?.seasonId)) return prepRecord.seasonId;
   return seasonInForce(seasons, campaign)?.id ?? sortedSeasons(seasons)[0]?.id ?? null;
 }
 
@@ -150,7 +155,7 @@ const checked = raw => {
   if (unknown) throw new Refusal(loc`Unknown campaign quality.`);
   const clash = qualityClash(season.qualities);
   if (clash) throw new Refusal(clash);
-  const typed = raw?.historicalYear;
+  const typed = typeof raw?.historicalYear === "string" ? raw.historicalYear.trim() : raw?.historicalYear;
   if (
     season.qualities.includes(HISTORICAL) &&
     typed !== null &&
@@ -163,10 +168,14 @@ const checked = raw => {
   return season;
 };
 const existing = (seasons, id) => {
-  const season = typeof id === "string" ? seasons?.[id] : null;
+  const season = seasonById(seasons, id);
   if (!season) throw new Refusal(loc`That season is no longer in this world.`);
   return season;
 };
+const snapshot = season => ({
+  ...season,
+  ...(Array.isArray(season?.qualities) ? { qualities: [...season.qualities] } : {})
+});
 const nextSort = seasons => Math.max(0, ...Object.values(seasons ?? {}).map(season => Number(season?.sort) || 0)) + 1;
 const inForce = (campaign, season, id) => ({ ...campaign, seasonId: id, qualities: [...season.qualities] });
 
@@ -190,7 +199,8 @@ export function ensureFirstSeason({ seasons = {}, campaign = {} } = {}, { id, na
 
 /** Add a season: `{ id, season }`. It goes last in the GC's order unless it brings a `sort`. */
 export function createSeason({ seasons = {} } = {}, { id, season } = {}) {
-  if (typeof id !== "string" || !id || seasons?.[id]) throw new Refusal(loc`A new season needs an id of its own.`);
+  if (typeof id !== "string" || !id || seasonById(seasons, id))
+    throw new Refusal(loc`A new season needs an id of its own.`);
   const made = checked(season);
   return {
     seasons: { ...seasons, [id]: { ...made, sort: Number.isFinite(season?.sort) ? season.sort : nextSort(seasons) } }
@@ -198,8 +208,8 @@ export function createSeason({ seasons = {} } = {}, { id, season } = {}) {
 }
 
 /**
- * Edit a season: `{ id, changes }` (any of its keys). Editing the season in force also changes the qualities in
- * force, and leaves the previous ones for an Undo note.
+ * Edit a season: `{ id, changes }` (any of its keys). Editing the qualities of the season in force also changes the
+ * qualities in force, and leaves the previous ones and the season as it was for an Undo note.
  */
 export function updateSeason({ seasons = {}, campaign = {} } = {}, { id, changes = {} } = {}) {
   const before = existing(seasons, id),
@@ -211,7 +221,7 @@ export function updateSeason({ seasons = {}, campaign = {} } = {}, { id, changes
   return {
     ...result,
     campaign: inForce(campaign, season, id),
-    undo: { seasonId: id, qualities: [...(campaign?.qualities ?? [])] }
+    undo: { seasonId: id, qualities: [...(campaign?.qualities ?? [])], season: snapshot(before) }
   };
 }
 
@@ -226,16 +236,16 @@ export function deleteSeason({ seasons = {}, campaign = {}, missions = [] } = {}
     throw new Refusal(
       loc`${name} has ${used} ${countNoun(used, loc`mission`, loc`missions`)}. Move ${countNoun(used, loc`it`, loc`them`)} to another season first.`
     );
-  if (Object.keys(seasons).length <= 1) throw new Refusal(loc`A world keeps at least one season.`);
+  if (sortedSeasons(seasons).length <= 1) throw new Refusal(loc`A world keeps at least one season.`);
   const rest = { ...seasons };
   delete rest[id];
-  return { seasons: rest, undo: { id, season: { ...season } } };
+  return { seasons: rest, undo: { id, season: snapshot(season) } };
 }
 
 /** Move every mission of one season to another: `{ from, to }`. */
 export function moveSeasonMissions({ seasons = {}, missions = [] } = {}, { from, to } = {}) {
   existing(seasons, to);
-  if (from === to) return {};
+  if (typeof from !== "string" || !from || from === to) return {};
   const moved = {},
     previous = {};
   for (const mission of missions ?? [])
@@ -266,12 +276,19 @@ export function setSeason({ seasons = {}, campaign = {} } = {}, { id } = {}) {
   };
 }
 
-/** Put back the season and qualities in force that an Undo note kept: `{ seasonId, qualities }`. */
-export function restoreSeasonInForce({ campaign = {} } = {}, { seasonId = null, qualities = [] } = {}) {
+/**
+ * Put back what an Undo note kept: `{ seasonId, qualities, season? }`. The season and qualities in force return;
+ * with `season` (the undo of an edit to the season in force) that season's record returns with them, so the two agree.
+ */
+export function restoreSeasonInForce(
+  { seasons = {}, campaign = {} } = {},
+  { seasonId = null, qualities = [], season = null } = {}
+) {
   const restored = { ...campaign, qualities: [...qualities] };
   if (seasonId === null) delete restored.seasonId;
   else restored.seasonId = seasonId;
-  return { campaign: restored };
+  if (!season || seasonId === null || !seasonById(seasons, seasonId)) return { campaign: restored };
+  return { seasons: { ...seasons, [seasonId]: snapshot(season) }, campaign: restored };
 }
 
 /** The season operations by name, with the settings and documents each writes. */
@@ -282,7 +299,7 @@ export const SEASON_OPS = {
   deleteSeason: { apply: deleteSeason, writes: ["seasons"] },
   moveSeasonMissions: { apply: moveSeasonMissions, writes: ["missions"] },
   setSeason: { apply: setSeason, writes: ["campaign"] },
-  restoreSeasonInForce: { apply: restoreSeasonInForce, writes: ["campaign"] }
+  restoreSeasonInForce: { apply: restoreSeasonInForce, writes: ["seasons", "campaign"] }
 };
 
 /* -------------------------------------------- */
