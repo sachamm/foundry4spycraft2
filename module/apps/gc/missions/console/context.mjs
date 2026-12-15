@@ -101,7 +101,7 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
     primary: primaryAction({
       view,
       fight,
-      guide: consoleFact("guide", null),
+      guide: consoleFact("guide", null, { missionId }),
       missions: missions.length,
       setting,
       firstPlannedId: firstPlanned?.id ?? null,
