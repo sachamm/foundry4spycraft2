@@ -4,8 +4,8 @@
   {{#if ending}}
   <fieldset class="gc-next-ending">
     <legend>{{t.ending}} {{ending.label}}</legend>
-    {{#if ending.countLabel}}<label class="gc-tick"><input type="checkbox" name="counted" checked data-tooltip="{{t.countHint}}"> {{ending.countLabel}}</label>{{/if}}
-    {{#if ending.rows.length}}<div class="gc-next-rows"{{#if ending.intel}} hidden{{/if}}>
+    {{#if ending.countLabel}}<label class="gc-tick"><input type="checkbox" name="counted"{{#if ending.counted}} checked{{/if}} data-tooltip="{{t.countHint}}"> {{ending.countLabel}}</label>{{/if}}
+    {{#if ending.rows.length}}<div class="gc-next-rows"{{#if ending.intel}} hidden{{else}}{{#unless ending.counted}} hidden{{/unless}}{{/if}}>
       <p class="sc2-caption">{{t.countedIn}} <span class="gc-help" tabindex="0" role="note" aria-label="{{t.countedHelp}}" data-tooltip="{{t.countedHelp}}">?</span></p>
       {{#each ending.rows}}<label class="gc-tick"><input type="checkbox" name="row" value="{{id}}"{{#if ticked}} checked{{/if}} data-was="{{ticked}}">
         <span>{{name}} (<span class="gc-next-note" data-note="{{note}}" data-other="{{other}}">{{note}}</span>)</span>{{#if paysWhenDone}}

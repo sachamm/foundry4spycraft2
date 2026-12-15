@@ -135,7 +135,12 @@ function tokensOnMap(record) {
 /** Listed NPCs with an actor and no token on the map being viewed. */
 function notPlaced(record, scene) {
   if (!canvas?.scene) return [];
-  const placed = new Set([...(canvas.scene.tokens ?? [])].map(token => token.actor?.uuid ?? token.actorId));
+  // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too.
+  const placed = new Set(
+    [...(canvas.scene.tokens ?? [])].flatMap(token =>
+      [token.actor?.uuid, token.actorId, token.actorId ? `Actor.${token.actorId}` : null].filter(Boolean)
+    )
+  );
   return (scene?.antagonists ?? [])
     .map(listing => (record.antagonists ?? []).find(entry => (entry.key ?? entry.id) === listing?.key))
     .filter(entry => entry?.uuid && !placed.has(entry.uuid) && !placed.has(String(entry.uuid).split(".").pop()))
@@ -216,8 +221,14 @@ const labels = () => ({
 });
 
 /** At stake rows as HTML (the panel and the All at stake dialog draw them the same way). */
-export const stakeRowsHtml = (rows, readOnly = false) =>
-  renderTemplate(`${TEMPLATES}/stake-rows.hbs`, { rows, readOnly: !!readOnly, countHere: loc`Count here` });
+export const stakeRowsHtml = (rows, readOnly = false, shownIn = null) =>
+  renderTemplate(`${TEMPLATES}/stake-rows.hbs`, {
+    rows,
+    readOnly: !!readOnly,
+    // The story scene these rows were drawn for: a press sends it, so a stale row never writes into a later one.
+    shownIn: shownIn ?? "",
+    countHere: loc`Count here`
+  });
 
 /** Today's Combat section as HTML, drawn by today's template from today's context. */
 async function combatSection(today) {
@@ -249,7 +260,7 @@ async function prepare(shell) {
     mapOffer: offer ? { ...offer, text: loc`This map is ${offer.label}` } : null,
     lastLine: panel.last ?? null,
     nextPrimary: shell.primary?.action === "nextStoryScene",
-    stakeHtml: panel.stake ? await stakeRowsHtml(panel.stake.rows, panel.readOnly) : "",
+    stakeHtml: panel.stake ? await stakeRowsHtml(panel.stake.rows, panel.readOnly, panel.sceneId) : "",
     t: labels(),
     // A fight's own block is the shell's panel; between fights the Combat section sits here, as today.
     combatHtml: shell.fight ? "" : await combatSection(today),
@@ -280,8 +291,13 @@ async function prepare(shell) {
 let offered = null;
 
 /** One row's state, by the write path; a refusal is shown and the console redraws to the stored state. */
-async function setRowState({ kind, key, state }) {
-  const result = await missionOp("setRowState", { kind, key, state: state ?? countHereState(kind) });
+async function setRowState({ kind, key, state, shownIn = null }) {
+  const result = await missionOp("setRowState", {
+    kind,
+    key,
+    state: state ?? countHereState(kind),
+    ...(shownIn ? { shownIn } : {})
+  });
   return result.ok ? result : refuse(result.message ?? loc`That state could not be saved.`);
 }
 const splitRowId = id => {
@@ -306,14 +322,20 @@ registerConsoleView("play", {
     setRowState: (event, group, app, choice = {}) =>
       setRowState({
         ...splitRowId(choice.key ?? group?.dataset?.key),
-        state: choice.value ?? event?.target?.closest?.("[data-value]")?.dataset?.value
+        state: choice.value ?? event?.target?.closest?.("[data-value]")?.dataset?.value,
+        shownIn: group?.dataset?.shownIn || null
       }),
-    countHere: (event, target) => setRowState({ kind: target.dataset.kind, key: target.dataset.key }),
+    countHere: (event, target) =>
+      setRowState({ kind: target.dataset.kind, key: target.dataset.key, shownIn: target.dataset.shownIn || null }),
     allAtStake: () =>
       openAllAtStake({
         rowsHtml: () => {
           const { record, sceneId } = playing();
-          return stakeRowsHtml(record ? allAtStake(record, sceneId) : [], missionState(getMission()) !== "active");
+          return stakeRowsHtml(
+            record ? allAtStake(record, sceneId) : [],
+            missionState(getMission()) !== "active",
+            sceneId
+          );
         },
         setRowState
       }),

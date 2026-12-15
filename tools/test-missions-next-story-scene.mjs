@@ -21,6 +21,7 @@ import {
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
+  missionUndoTrusted,
   nextStorySceneLines,
   mapOffer,
   nextStoryScenePlan,
@@ -206,6 +207,16 @@ test("the Next story scene plan gives every line of the dialog", () => {
   assert.equal(plan.choices[0].dramatic.label, "Run it dramatic, as planned (p.435)");
   assert.equal(plan.choices[0].dramatic.unticked, "At End: bypassed 1,375; did not come up 1,325 (p.435)");
   assert.equal(plan.choices[1].dramatic.label, "Make it dramatic (4 GC dice, no XP, p.398)");
+  // With no pool given the paid choice is offered; a pool short of the cost switches it off with the reason.
+  assert.equal(plan.choices[1].dramatic.unavailable, null);
+  const short = nextStoryScenePlan(record, { sceneState: { storySceneId: "a2" }, gcDice: 3, dramaticCost: 4 });
+  assert.equal(short.choices[1].dramatic.unavailable, "The GC has 3 of the 4 action dice this costs.");
+  assert.equal(short.extra.dramatic.unavailable, "The GC has 3 of the 4 action dice this costs.");
+  assert.equal(short.choices[0].dramatic.unavailable, undefined);
+  assert.equal(
+    nextStoryScenePlan(record, { sceneState: { storySceneId: "a2" }, gcDice: 4 }).extra.dramatic.unavailable,
+    null
+  );
   assert.equal(
     plan.choices[1].skips,
     "Cellar (3) has not been played. It stays in the plan and earns nothing unless played."
@@ -267,6 +278,26 @@ test("the digest lines move with a row's state and the plan, not with ticks", ()
   renamed.storyScenes.a4.title = "Rooftop";
   assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(renamed, playing)));
   assert.equal(digestOf(lines), digestOf(nextStorySceneLines(mission({ notes: "x" }), playing)));
+  // What the dialog shows or acts on: a row's name, and a story scene's style (a flashback takes no clock step).
+  const styled = mission();
+  styled.storyScenes.a4.style = "Flashback";
+  assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(styled, playing)));
+  const named = mission();
+  named.objectives[0].name = "Board the freighter";
+  assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(named, playing)));
+});
+
+test("a press on a row drawn for an earlier story scene is refused; the count tick starts from the stored count", () => {
+  const record = mission();
+  assert.throws(
+    () => rowStateChanges(record, { kind: "objective", key: "o1", state: "done", shownIn: "a1" }, playing),
+    /Another story scene has begun/
+  );
+  assert.ok(rowStateChanges(record, { kind: "objective", key: "o1", state: "done", shownIn: "a2" }, playing));
+  assert.equal(closingRows(record, "a2").counted, true);
+  record.storyScenes.a2.played = begun(3, { counted: false, closed: true });
+  assert.equal(closingRows(record, "a2").counted, false);
+  assert.equal(closingRows(record, "a0").counted, false);
 });
 
 /** The operations on the write path's engine, with stand-in effects that record what they were asked. */
@@ -376,6 +407,54 @@ test("Next story scene: one operation ends a story scene, begins the next and le
     ["map", "m2"],
     ["clock", 3600]
   ]);
+});
+
+test("an Undo puts the map and clock back only from where its step left them", async () => {
+  const { server, ran, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp(
+    "nextStoryScene",
+    { fromId: "a2", next: { id: "a3" }, activateMap: "m3", mapBefore: "m2", clockTo: 7200, clockFrom: 3600 },
+    { digest }
+  );
+  await settle();
+  const note = ran.at(-1)[1];
+  assert.deepEqual([note.mapAfter, note.clockAfter], ["m3", 7200]);
+  const undone = undoNextStorySceneChanges(
+    { record: server.settings.mission, sceneState: server.settings.sceneState },
+    { undo: note.undo, mapId: note.mapId, mapAfter: note.mapAfter, clockTo: note.clockTo, clockAfter: note.clockAfter }
+  );
+  assert.deepEqual(undone.pending.then.slice(1), [
+    { effect: "storySceneMap", args: { sceneId: "m2", onlyFrom: "m3" } },
+    { effect: "storySceneClock", args: { to: 3600, back: true, onlyFrom: 7200 } }
+  ]);
+});
+
+test("a fight begun under the open dialog refuses where the operation is applied; a flashback moves no clock", () => {
+  const record = mission();
+  const current = { record, sceneState: playing };
+  assert.throws(
+    () => nextStorySceneChanges({ ...current, fight: true }, { fromId: "a2", next: { id: "a3" } }),
+    /fight/i
+  );
+  record.storyScenes.a4.style = "Flashback";
+  const steps = nextStorySceneChanges(current, { fromId: "a2", next: { id: "a4" }, clockTo: 7200, clockFrom: 3600 });
+  assert.deepEqual(
+    steps.pending.then.map(step => step.effect),
+    ["storyScenePeriod", "storySceneUndoNote"]
+  );
+  assert.deepEqual([steps.pending.then.at(-1).args.clockTo, steps.pending.then.at(-1).args.clockAfter], [null, null]);
+});
+
+test("an Undo note is run only for a GC's note naming an allowed operation", () => {
+  const allowed = new Set(["undoNextStoryScene"]);
+  const note = { op: "undoNextStoryScene", args: { undo: {} } };
+  assert.equal(missionUndoTrusted({ note, authorIsGM: true }, allowed), true);
+  assert.equal(missionUndoTrusted({ note, authorIsGM: false }, allowed), false);
+  assert.equal(missionUndoTrusted({ note: { ...note, op: "endMission" }, authorIsGM: true }, allowed), false);
+  assert.equal(missionUndoTrusted({ note: { ...note, args: "x" }, authorIsGM: true }, allowed), false);
+  assert.equal(missionUndoTrusted({ note: { ...note, args: [] }, authorIsGM: true }, allowed), false);
+  assert.equal(missionUndoTrusted({ note: null, authorIsGM: true }, allowed), false);
 });
 
 test("Next story scene refuses when a shown line changed, and when the next one was played", async () => {
