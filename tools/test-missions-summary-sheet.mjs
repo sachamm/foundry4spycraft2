@@ -132,6 +132,10 @@ test("the world facts: a Threat Level as a number, and a reopened reward is not 
     assert.equal(world.threatLevel, 3);
     assert.deepEqual(world.settled, ["a"]);
     assert.equal(missionSummaryView(record, world).tiles[1].value, "3 for now");
+    // A compendium copy's team ids are another world's: actors here with the same ids count for nothing.
+    const copy = summaryFacts({ parent: { ...journal, pack: "world.missions" } });
+    assert.equal(copy.world.threatLevel, null);
+    assert.equal(copy.world.settled, undefined);
   });
 });
 

@@ -199,6 +199,7 @@ test("what redraws nothing: other journals, other settings, the clock, fights, c
   handlers.updateItem({ type: "weapon", parent: { documentName: "Actor", id: "kestrel" } });
   assert.deepEqual(requests, []);
   assert.deepEqual(Object.keys(handlers).sort(), [
+    "createActor",
     "createItem",
     "createJournalEntry",
     "createSetting",
@@ -416,4 +417,16 @@ test("closed views leave the list when another view joins", () => {
   gone.add("a");
   registry.add({ id: "c" });
   assert.equal(registry.size, 2);
+});
+
+test("a team agent restored under its id redraws its mission's page", () => {
+  const asked = [];
+  const open = { kind: "view", team: ["kestrel"] };
+  const handlers = redrawHooks({ registry: { request: matches => asked.push(matches(open)) }, enabled: () => true });
+  handlers.createActor({ id: "kestrel" });
+  handlers.createActor({ id: "stranger" });
+  assert.deepEqual(asked, [true, false]);
+  const off = redrawHooks({ registry: { request: () => asked.push("off") }, enabled: () => false });
+  off.createActor({ id: "kestrel" });
+  assert.equal(asked.length, 2);
 });

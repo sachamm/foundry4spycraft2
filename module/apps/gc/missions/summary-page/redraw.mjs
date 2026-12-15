@@ -64,6 +64,8 @@ export function createRedrawRegistry({
         report(error);
       }
     }
+    // A document none of the views is in any more (a closed pop-out) is let go.
+    for (const where of [...waiting]) if (![...views].some(view => scope(view) === where)) waiting.delete(where);
   }
 
   async function redraw(view) {
@@ -195,6 +197,10 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
     updateSetting: settingChanged,
     updateActor(actor, changes) {
       if (enabled() === true && actorChangeCounts(changes)) agent(actor);
+    },
+    /** A team agent restored or imported under its id: its name is back. */
+    createActor(actor) {
+      if (enabled() === true) agent(actor);
     },
     deleteActor(actor) {
       if (enabled() === true) agent(actor);

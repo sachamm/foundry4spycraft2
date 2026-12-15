@@ -116,7 +116,10 @@ export function summaryFacts(page) {
   world.season = inWorld ? (setting("seasons", {})?.[record.seasonId] ?? null) : null;
   world.figures = figuresOf(record, world.season);
 
-  const team = (Array.isArray(record.team) ? record.team : []).map(id => game?.actors?.get(id)).filter(Boolean),
+  // A compendium copy's team ids are another world's: no actor of this one stands for them.
+  const team = (inWorld && Array.isArray(record.team) ? record.team : [])
+      .map(id => game?.actors?.get(id))
+      .filter(Boolean),
     levels = team.map(actor => actor.system?.level).filter(level => Number.isSafeInteger(level) && level > 0);
   try {
     world.threatLevel = levels.length ? threatLevel(record, levels).value : null;
