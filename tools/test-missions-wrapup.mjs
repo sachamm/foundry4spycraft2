@@ -4,7 +4,11 @@ import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missi
 import { END_OPS, criticalExposure, endPlan } from "../module/apps/gc/missions/plans/end.mjs";
 import { filePlan } from "../module/apps/gc/missions/plans/file.mjs";
 import { wrapupModel } from "../module/apps/gc/missions/console/wrapup/model.mjs";
-import { endChoices, endDialogContent, fileDialogContent } from "../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
+import {
+  endChoices,
+  endDialogContent,
+  fileDialogContent
+} from "../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
 
 const scene = (kind, sort, title, more = {}) => ({ ...defaultStoryScene(kind), sort, title, ...more });
 const played = (order, more = {}) => ({
