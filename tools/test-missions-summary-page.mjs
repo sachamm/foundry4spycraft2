@@ -519,6 +519,25 @@ test("a missing document with no stored name reads in the console's words", () =
   );
 });
 
+test("an antagonist's link keeps the name the GC gave its row", () => {
+  const scene = (row, name) => {
+    const record = paperMoon({ antagonists: [{ id: "a1", uuid: "Actor.n1", full: true, ...row }] });
+    const view = missionSummaryView(record, facts({ resolve: uuid => (uuid === "Actor.n1" ? { name } : null) }));
+    return lineText(view.plan.scenes[2].line);
+  };
+  assert.ok(
+    scene({ name: "Captain Orlov", actorName: "Commando" }, "Commando").includes("Antagonists: Captain Orlov,")
+  );
+  // Renamed since the row was recorded: the new name leads.
+  assert.ok(
+    scene({ name: "Captain Orlov", actorName: "Commando" }, "Spetsnaz").includes(
+      "Antagonists: Spetsnaz (Captain Orlov),"
+    )
+  );
+  // No name on the row: the actor's.
+  assert.ok(scene({}, "Commando").includes("Antagonists: Commando,"));
+});
+
 test("a record that lost its Caliber, grade or fixed Threat Level says so", () => {
   let view = missionSummaryView(
     paperMoon({ caliber: 0, objectives: [{ id: "o1", name: "Tail the courier" }] }),

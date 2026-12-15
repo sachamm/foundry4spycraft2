@@ -185,6 +185,15 @@ function reference(uuid, record, world, gone) {
   return { muted: stored ? loc`${stored} (deleted)` : gone };
 }
 
+/** An antagonist row's name beside its live actor's: the row's own, or "new name (row's name)" after a rename. */
+function antagonistName(row, live) {
+  const recorded = String(row?.name ?? "").trim(),
+    now = String(live ?? "").trim(),
+    then = String(row?.actorName ?? "").trim(),
+    renamed = !!now && !!then && now !== then && now !== recorded;
+  return renamed && recorded ? `${now} (${recorded})` : recorded || now;
+}
+
 /** The same, as plain text: maps are never links. */
 function plainReference(uuid, record, world, gone) {
   const part = reference(uuid, record, world, gone);
@@ -387,14 +396,19 @@ export function missionSummaryView(record, world = {}) {
     else if (npc.full) notes.push(loc`full special`);
     if (listing?.mayTurnUp) notes.push(loc`may turn up`);
     if (result) notes.push(result);
-    const name = npc.uuid
+    const linked = npc.uuid
       ? reference(
           npc.uuid,
           { names: { ...(npc.name ? { [npc.uuid]: npc.name } : {}), ...record.names } },
           world,
           loc`NPC deleted`
         )
-      : npc.name || loc`Antagonist`;
+      : null;
+    // The link keeps the name the GC gave the row, as the console does: the actor's own name leads only once
+    // it has been renamed since the row was recorded.
+    const name = linked?.uuid
+      ? { ...linked, text: antagonistName(npc, linked.text) }
+      : (linked ?? (npc.name || loc`Antagonist`));
     return notes.length ? [name, `, ${notes.join(", ")}`] : [name];
   };
   const complicationPart = (row, result) => {
