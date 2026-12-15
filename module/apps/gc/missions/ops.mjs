@@ -16,6 +16,7 @@
  * lead; `reconcileMissions()` on "spycraft2.ready" and whenever a user connects or leaves.
  */
 import { loc } from "../../../i18n.mjs";
+import { esc } from "../../../html.mjs";
 import { Refusal } from "../../../error-notices.mjs";
 import { replacementEntry } from "../../../rules/record-patch.mjs";
 import { worldMigrating } from "../../../migrations/index.mjs";
@@ -72,10 +73,12 @@ function notify(kind, data) {
   else if (kind === "abandoned") ui.notifications?.warn(data.message);
   else if (kind === "appliedHere") {
     if (data.leadId)
-      globalThis.ChatMessage?.create({
-        content: loc`${game.user.name} applied a mission change on their own console because the lead GC's did not answer.`,
-        whisper: [data.leadId]
-      });
+      Promise.resolve(
+        globalThis.ChatMessage?.create({
+          content: loc`${esc(game.user.name)} applied a mission change on their own console because the lead GC's did not answer.`,
+          whisper: [data.leadId]
+        })
+      ).catch(error => console.error(loc`Field Agent's Handbook | Mission write path`, error));
   } else if (kind === "reconciled") {
     for (const id of data.stray ?? [])
       ui.notifications?.warn(
@@ -192,8 +195,9 @@ export function registerMissionOps() {
   Hooks.once("spycraft2.ready", () => {
     if (missionsNextEnabled()) quietly(engine.reconcileMissions());
   });
-  Hooks.on("userConnected", () => {
-    if (missionsNextEnabled()) quietly(engine.usersChanged());
+  // Only a GC coming or going can change the lead; a player's reload must not run a repair (and its notices) again.
+  Hooks.on("userConnected", user => {
+    if (missionsNextEnabled()) quietly(engine.usersChanged({ gc: user?.isGM === true }));
   });
   const settingChanged = setting => {
     if (setting?.key === `${SYSTEM}.mission` && missionsNextEnabled()) engine.settingChanged();

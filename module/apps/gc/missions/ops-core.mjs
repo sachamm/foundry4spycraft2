@@ -69,6 +69,8 @@ export const ACK_TIMEOUT_MS = 5000;
 export const MIRROR_DELAY_MS = 2000;
 /** A sender that has its acknowledgement but no result asks the lead for it this often. */
 export const RESULT_POLL_MS = 5000;
+/** After this many polls in a row without any answer the sender stops waiting (status `lost`). */
+export const RESULT_POLL_TRIES = 6;
 const KEPT_RESULTS = 50;
 /** How long an operation waits for another lead's unfinished transition before it answers "busy". */
 export const PENDING_WAIT_MS = 60000;
@@ -104,8 +106,8 @@ export const missionOpNames = () => [...registry.keys()];
 
 /** Whether a lease has run out (plan 4.2): written before this launch, or not renewed for 10 s. No wall clock. */
 export function leaseStale(pending, serverTime) {
-  const at = Number(pending?.at);
-  if (!Number.isFinite(at)) return true;
+  const at = pending?.at;
+  if (typeof at !== "number" || !Number.isFinite(at)) return true;
   return at > serverTime + LEASE_AHEAD_MS || serverTime - at > LEASE_MS;
 }
 
@@ -221,7 +223,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   function snapshot(args = {}) {
     const setting = readSetting();
     const journalId = args?.journalId ?? setting.missionId ?? null;
-    const inPlay = journalId === setting.missionId;
+    // With no journal named and no mission in the setting there is no target: `record` is null.
+    const inPlay = Boolean(journalId) && journalId === setting.missionId;
     const journal = journalId ? world.journal(journalId) : null;
     const record = inPlay ? setting.record : (journal?.record ?? null);
     return {
@@ -370,6 +373,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       },
       async doThen() {
         for (const entry of readSetting().pending?.then ?? []) {
+          // Checked before every write: a console that woke after another lead finished must not write old values.
+          owned(readSetting());
           if (entry?.setting) await patchSetting(entry.setting, entry.patch, entry.remove ?? []);
           else if (entry?.field) await world.writeField(entry.field);
           else if (entry?.journal) await world.updateJournals([entry.journal]);
@@ -486,7 +491,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (!held) {
         clearLeaseTimer();
         // Take the lease before the first repair write, so a second lead waking at the same moment waits.
-        const failed = skip || !pending.failed ? pending.failed : { ...pending.failed, tries: 0 };
+        // Each repair, and each choice the GC makes, gives the step its one retry again.
+        const failed = pending.failed ? { ...pending.failed, tries: 0 } : null;
         await takePending({ failed: failed ?? null });
         return finishPending({ skip });
       }
@@ -536,9 +542,14 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       const record = checked(inPlay ? setting.record : { ...setting.record, state: "planned" });
       // The journal's id is chosen and stored first, so a repair finds the journal it made instead of making another.
       const id = world.randomID();
-      const create = { id, name: record.name || loc`Mission`, record: { ...record, mirrorOf: setting.rev } };
+      const create = {
+        id,
+        name: record.name || loc`Mission`,
+        record: inPlay ? { ...record, mirrorOf: setting.rev } : record
+      };
       await writeSetting({
         ...setting,
+        record: inPlay ? record : setting.record,
         missionId: inPlay ? id : null,
         pending: {
           op: "giveJournal",
@@ -592,7 +603,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     let inPlay = null;
     const updates = new Map();
     const touch = (id, change) => {
-      if (!change) return;
+      if (!change || (!change.record && change.name === undefined && change.folderId === undefined)) return;
+      if (!id) throw new Refusal(loc`No mission is in play. Choose a mission first.`);
       const toSetting = id === setting.missionId;
       if (change.record || change.name !== undefined) {
         const patch = { ...(change.record ?? {}), ...(change.name !== undefined ? { name: change.name } : {}) };
@@ -652,7 +664,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
 
   async function run(name, args, opts) {
     const def = ops.get(name);
-    if (!isLead() && !opts.applyHere) return refusal("moved", "", { leadId: world.leadId() });
+    if (!isLead() && !opts.applyHere)
+      return refusal("moved", loc`The lead GC changed. Try again.`, { leadId: world.leadId() });
     if (readSetting().pending) {
       if (opts.applyHere && !isLead()) {
         // Any write here could need `pending` for itself and would replace the unfinished one: refuse them all.
@@ -734,6 +747,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     opts.onStatus?.(ack);
     // The lead sends the result; should that message be lost, asking for it every few seconds finds it.
     let answer;
+    let silent = 0;
     for (;;) {
       let timer;
       const late = new Promise(resolve => (timer = world.setTimer(() => resolve(null), RESULT_POLL_MS)));
@@ -748,11 +762,16 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         answer = await result;
         break;
       }
+      silent = asked?.status ? 0 : silent + 1;
       if (asked?.status === "result") answer = asked.result;
-      else if (asked?.status === "unknown")
+      else if (!world.userActive(leadId))
+        answer = refusal("leadLeft", loc`The lead GC left before answering. Try again.`, { leadId: world.leadId() });
+      else if (asked?.status === "unknown" || silent >= RESULT_POLL_TRIES)
         answer = refusal("lost", loc`The lead GC's console lost track of this change. Check whether it was made.`, {
           leadId
         });
+      else if (asked?.status && asked.status !== "queued")
+        answer = refusal(asked.status, asked.message ?? "", { leadId });
       if (answer) {
         waiting.delete(id);
         break;
@@ -825,7 +844,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     return true;
   }
   /** A user connected or left: operations sent to a lead who is gone get "leadLeft"; a new lead reconciles. */
-  function usersChanged() {
+  function usersChanged({ gc = true } = {}) {
     for (const [id, entry] of waiting) {
       if (world.userActive(entry.leadId)) continue;
       waiting.delete(id);
@@ -833,7 +852,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         refusal("leadLeft", loc`The lead GC left before answering. Try again.`, { leadId: world.leadId() })
       );
     }
-    return reconcileMissions();
+    return gc ? reconcileMissions() : Promise.resolve({ status: "notLead" });
   }
   /** The `mission` setting changed on this client: the lead keeps the journal at most 2 s behind. */
   function settingChanged() {

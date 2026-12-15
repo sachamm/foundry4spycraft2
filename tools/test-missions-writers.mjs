@@ -17,7 +17,8 @@ import path from "node:path";
  * What counts as a direct write:
  *   - game.settings.set(…, "mission" | "sceneState" | "campaign" | "seasons", …)
  *   - a call of setMission, updateMission, setSceneState or setCampaign (module/apps/gc/state.mjs)
- *   - any mention of a mission journal's record flag: setFlag(…, "mission"), "flags.spycraft2.mission", MISSION_FLAG
+ *   - any mention of a mission journal's record flag: setFlag or unsetFlag(…, "mission"), "flags.spycraft2.mission"
+ *     (also with Foundry's == and -= key marks), MISSION_FLAG
  */
 const WRITERS = {
   // Today's writers (the plan's writer inventory); the switch-over moves them all.
@@ -54,8 +55,8 @@ const sources = ["spycraft2.mjs", ...listed("module"), ...listed("tools/lib").fi
 const PATTERNS = [
   /settings\s*\.\s*set\(\s*[\w.$"'`]+\s*,\s*["'`](mission|sceneState|campaign|seasons)["'`]/g,
   /(?<![\w.$])(setMission|updateMission|setSceneState|setCampaign)\s*\(/g,
-  /setFlag\(\s*[\w.$"'`]+\s*,\s*["'`]mission["'`]/g,
-  /flags\.spycraft2\.mission(?![\w])/g,
+  /(?:un)?setFlag\(\s*[\w.$"'`]+\s*,\s*["'`]mission["'`]/g,
+  /flags\.spycraft2\.(?:==|-=)?mission(?![\w])/g,
   /\bMISSION_FLAG\b/g
 ];
 /** Direct mission writes in a source text; a function's own definition is not a call of it. */
@@ -80,6 +81,9 @@ test("the counter sees each kind of direct mission write and skips comments, imp
   assert.equal(missionWrites('journal.setFlag("spycraft2", "mission", record)'), 1);
   assert.equal(missionWrites('journal.update({ "flags.spycraft2.mission": record })'), 1);
   assert.equal(missionWrites('actor.update({ "flags.spycraft2.missionNotes": 1 })'), 0);
+  assert.equal(missionWrites('journal.update({ "flags.spycraft2.==mission": record })'), 1);
+  assert.equal(missionWrites('journal.update({ "flags.spycraft2.-=mission": null })'), 1);
+  assert.equal(missionWrites('journal.unsetFlag("spycraft2", "mission")'), 1);
   assert.equal(missionWrites("flags: { [SYSTEM]: { [MISSION_FLAG]: record } }"), 1);
   assert.equal(missionWrites('await missionOp("addObjective", { title })'), 0);
 });

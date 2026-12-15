@@ -4,7 +4,9 @@ import {
   ACK_TIMEOUT_MS,
   LEASE_MS,
   MIRROR_DELAY_MS,
+  OP_QUERY,
   OP_RESULT_QUERY,
+  RESULT_POLL_TRIES,
   RESULT_POLL_MS,
   digestOf,
   dottedKeys,
@@ -233,6 +235,8 @@ test("a lease is stale when it was written before this launch or not renewed for
   assert.equal(leaseStale({ at: 4900 }, 4000), false);
   assert.equal(leaseStale({}, 4000), true);
   assert.equal(leaseStale(null, 4000), true);
+  assert.equal(leaseStale({ at: null }, 4000), true, "null is not time zero");
+  assert.equal(leaseStale({ at: "" }, 4000), true);
 });
 
 test("the setting splits into its record and envelope, digests are stable, and dotted keys are found", () => {
@@ -873,4 +877,104 @@ test("an operation another lead finished is not sent again by its sender", async
   assert.equal(result.status, "takenOver");
   assert.equal(server.settings.mission.rev, revAfterRepair, "the operation was not run a second time");
   assert.equal(server.settings.mission.pending, null);
+});
+
+test("with no mission in play an operation that names no journal has no target", async () => {
+  const { server, ana } = table({ inPlay: false });
+  const before = structuredClone(server.settings.mission);
+  assert.deepEqual(await ana.ops.missionOp("addObjective", { title: "x" }), {
+    ok: false,
+    status: "refused",
+    message: "No such mission."
+  });
+  const renamed = await ana.ops.missionOp("rename", { name: "Nothing" });
+  assert.deepEqual([renamed.ok, renamed.status], [false, "refused"]);
+  assert.deepEqual(server.settings.mission, before);
+  assert.equal((await ana.ops.reconcileMissions()).adopted, null, "no journal is made for it");
+  // A write that touches no mission still works.
+  assert.equal((await ana.ops.missionOp("setSeason", { id: "s2", name: "Winter" })).ok, true);
+  assert.deepEqual(server.settings.seasons, { s2: { name: "Winter" } });
+});
+
+test("a console that wakes after another lead finished does not write its old remaining values", async () => {
+  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  let release;
+  const gate = new Promise(resolve => (release = resolve));
+  const update = ana.world.updateJournals;
+  ana.world.updateJournals = async updates => {
+    await gate;
+    return update(updates);
+  };
+  const frozen = ana.ops.missionOp("reorder", { other: "paper" });
+  await settle();
+  server.users = new Map([
+    ["ben", server.users.get("ben")],
+    ["ana", server.users.get("ana")]
+  ]);
+  server.timers.length = 0;
+  server.time += LEASE_MS + 200;
+  assert.equal((await ben.ops.reconcileMissions()).repaired, "reorder");
+  // Later work changes what the frozen console still means to write.
+  server.settings.campaign = { reordered: false, seasonId: "s4" };
+  release();
+  assert.equal((await frozen).status, "takenOver");
+  assert.deepEqual(server.settings.campaign, { reordered: false, seasonId: "s4" });
+});
+
+test("a sender stops waiting when the lead answers nothing, has left, or no longer runs operations", async () => {
+  const silent = table({ users: ["ana", "ben"] });
+  silent.ana.ops.handleQuery = () => ({ status: "queued" });
+  const sent = silent.ben.ops.missionOp("addObjective", { title: "x" });
+  await settle();
+  silent.server.lostQueries = (name, payload) => name === OP_QUERY && payload.poll === true;
+  await silent.server.advance((RESULT_POLL_MS + 10) * RESULT_POLL_TRIES);
+  assert.equal((await sent).status, "lost");
+  assert.equal(silent.server.timers.length, 0);
+
+  const gone = table({ users: ["ana", "ben"] });
+  gone.ana.ops.handleQuery = () => ({ status: "queued" });
+  const left = gone.ben.ops.missionOp("addObjective", { title: "x" });
+  await settle();
+  gone.server.users.get("ana").active = false;
+  await gone.server.advance(RESULT_POLL_MS + 10);
+  assert.equal((await left).status, "leadLeft");
+
+  const off = table({ users: ["ana", "ben"] });
+  off.ana.ops.handleQuery = request => (request.poll ? { status: "off" } : { status: "queued" });
+  const stopped = off.ben.ops.missionOp("addObjective", { title: "x" });
+  await off.server.advance(RESULT_POLL_MS + 10);
+  assert.equal((await stopped).status, "off");
+});
+
+test("a player coming or going runs no repair; after Skip this agent the next agent gets its retry", async () => {
+  const { server, ana } = table();
+  server.broken = "rook";
+  await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook", "tinker"] });
+  const notices = server.notices.length;
+  assert.deepEqual(await ana.ops.usersChanged({ gc: false }), { status: "notLead" });
+  assert.equal(server.notices.length, notices, "no second failure notice");
+  assert.equal(server.settings.mission.pending.failed.tries, 2);
+  // Skipping rook, tinker's write fails once: it is retried rather than reported.
+  const write = ana.world.writeField;
+  let failures = 1;
+  ana.world.writeField = async field => {
+    if (field.uuid === "Actor.tinker" && failures-- > 0) throw new Error("tinker: busy for a moment");
+    return write(field);
+  };
+  const report = await ana.ops.reconcileMissions({ skip: "step" });
+  assert.equal(report.status, "done");
+  assert.deepEqual(server.flags, { "Actor.tinker:liquidation": 12 });
+});
+
+test("a plan given its own journal carries no mirror mark, and an in-play one is stored as checked", async () => {
+  const plan = table({ inPlay: false });
+  plan.server.settings.mission = { name: "Salt Line", objectives: ["Find the buyer"] };
+  const planned = await plan.ana.ops.reconcileMissions();
+  assert.equal("mirrorOf" in plan.server.journals.get(planned.adopted).record, false);
+
+  const active = table({ inPlay: false });
+  active.server.settings.mission = { name: "Glass Wake", active: true, objectives: "not a list" };
+  const report = await active.ana.ops.reconcileMissions();
+  assert.equal(active.server.settings.mission.damaged, true);
+  assert.equal(active.server.journals.get(report.adopted).record.damaged, true);
 });
