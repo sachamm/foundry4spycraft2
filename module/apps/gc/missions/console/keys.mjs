@@ -79,7 +79,8 @@ const writeKeyOf = group => `choice:${gridId(group)}:${group.dataset.key}`;
 export function roveTabStops(root, current = {}) {
   for (const grid of root.querySelectorAll('[role="grid"]')) {
     const rows = rowsOf(grid),
-      kept = rows.find(row => row.dataset.key === current[gridId(grid)]) ?? rows[0];
+      wanted = current[gridId(grid)],
+      kept = (wanted === undefined ? null : rows.find(row => row.dataset.key === wanted)) ?? rows[0];
     // Every row's controls, a hidden row's too: only the kept row's first usable control is a Tab stop.
     const stop = kept ? controlsOf(kept)[0] : null;
     for (const row of everyRow(grid))
@@ -220,6 +221,8 @@ function choose(group, option, app) {
       } finally {
         // Saved or refused, the row now shows what is stored, unless a newer choice is waiting its turn.
         if (unsaved.get(writeKey) === mine) unsaved.delete(writeKey);
+        // The keyboard goes to whichever option the redraw shows as chosen: the stored one if this was refused.
+        app.focusAfter(`${scope} [role="radio"][aria-checked="true"]`, { onlyFrom: scope });
         // Awaited, so whoever flushed this save does not start its own redraw over this one.
         await Promise.resolve(app.render()).catch(error =>
           console.error("spycraft2 | the console could not be redrawn", error)

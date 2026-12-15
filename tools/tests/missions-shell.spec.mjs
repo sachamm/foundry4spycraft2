@@ -750,6 +750,17 @@ test("a choice made while an older one is being saved stays shown across a redra
   await expect(option("counted")).toHaveAttribute("aria-checked", "true");
 });
 
+test("a button marked aria-disabled does nothing when pressed", async ({ page }) => {
+  await openPrep(page);
+  const add = page.locator('[data-action="afterList"]');
+  await add.evaluate(button => button.setAttribute("aria-disabled", "true"));
+  await add.click({ force: true });
+  await add.focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => globalThis.__ran)).toEqual([]);
+});
+
 test("Find reaches a button that stands outside any section", async ({ page }) => {
   await openShell(page, playing());
   await page.locator('[data-action="clockAdvance"]').focus();

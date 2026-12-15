@@ -19,7 +19,7 @@ export function pressConsoleAction(name) {
   const handler = consoleAction(name),
     app = consoleInUse();
   if (!handler || !app?.runAction || !globalThis.game?.user?.isGM) return false;
-  const button = app.element?.querySelector?.(`[data-action="${name}"]`) ?? null;
+  const button = app.element?.querySelector?.(`[data-action="${CSS.escape(name)}"]`) ?? null;
   app.runAction(handler, { detail: 1 }, button);
   return true;
 }

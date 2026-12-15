@@ -69,8 +69,9 @@ export function registerConsoleView(id, definition) {
 export function registerConsolePanel(id, definition) {
   const panel = checked("panel", id, definition);
   claimActions(`panel:${id}`, panel);
-  panels.set(id, { when: () => true, ...panel });
-  return panel;
+  const kept = { when: () => true, ...panel };
+  panels.set(id, kept);
+  return kept;
 }
 
 /**

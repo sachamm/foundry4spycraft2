@@ -73,7 +73,7 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
   const scene = safe(() => getSceneState(), {});
   // A view choice lasts as long as the state it was made in: this fight, or this mission outside one.
   const state = fightNow ? "combat" : setting === "filed" ? "none" : setting,
-    key = fightNow?.id ?? missionEpoch(),
+    key = fightNow?.id ?? missionEpoch() ?? null,
     view = shellView(state, stored, key);
   const playing = setting === "active" || setting === "ended";
   const prepMission = prepMissionOf(missions, missionId, playing ? (record.missionId ?? null) : null);
@@ -112,7 +112,7 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
       ),
       newSessionDay: session.newDay,
       reportPosted: !!record?.reportPosted,
-      standingUnpaid: consoleFact("standingUnpaid", standingOwed(record))
+      standingUnpaid: consoleFact("standingUnpaid", null) ?? standingOwed(record)
     })
   };
 }

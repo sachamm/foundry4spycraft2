@@ -240,6 +240,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     if (root.dataset.sc2ShellKeys) return;
     root.dataset.sc2ShellKeys = "true";
     root.addEventListener("keydown", event => {
+      // Keys that belong to an input method (Esc dismissing its candidates) are not the console's.
+      if (event.isComposing) return;
       if (event.key.toLowerCase() === "f" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
         event.preventDefault();
         event.stopPropagation();
@@ -289,6 +291,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
 
   /** A registered action runs once at a time; a refusal becomes a notice; the console redraws when it settles. */
   async runAction(handler, event, target) {
+    // A control that is switched off does nothing, however it was reached (a click, Enter, a shortcut).
+    if (target?.disabled || target?.getAttribute?.("aria-disabled") === "true") return false;
     if (this.#busy) return false;
     let result = false;
     this.#busy = true;
@@ -346,9 +350,14 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
       live.setAttribute("role", "status");
       root.append(live);
     }
-    // The same line twice in a row is said twice: the region is emptied first.
+    // The same line twice in a row is said twice: the region is emptied first, and filled a frame later so a
+    // screen reader sees the change (and a region just made has had time to be noticed).
     live.textContent = "";
-    live.textContent = text;
+    const view = root.ownerDocument.defaultView;
+    view?.cancelAnimationFrame?.(this._sayLater);
+    this._sayLater = view?.requestAnimationFrame
+      ? view.requestAnimationFrame(() => (live.textContent = text))
+      : void (live.textContent = text);
   }
 
   /* ---------------------------------------- Find ---------------------------------------- */
@@ -427,20 +436,17 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     const box = root.querySelector(".gc-find");
     if (!box) return;
     const query = this.#find.open ? this.#find.query.trim() : "";
-    let shown = 0;
+    const found = [];
     for (const hit of root.querySelectorAll(".sc2-search-hit")) hit.classList.remove("sc2-search-hit");
     for (const block of root.querySelectorAll(FIND_BLOCKS)) {
       const hits = query ? [...block.querySelectorAll(FIND_CONTROLS)].filter(c => findMatches(wordsOf(c), query)) : [];
       const matches = !query || hits.length > 0 || findMatches(wordsOf(block), query);
       block.toggleAttribute("data-find-hidden", !matches);
       for (const hit of hits) hit.classList.add("sc2-search-hit");
-      if (block.tagName !== "DETAILS") {
-        if (query && matches) shown++;
-        continue;
-      }
+      if (query && matches) found.push(block);
+      if (block.tagName !== "DETAILS") continue;
       // A section the search opened closes again when the search ends; the GC's own choice is left alone.
       if (query && matches) {
-        shown++;
         if (!block.open) {
           block.dataset.findOpened = "true";
           block.open = true;
@@ -450,6 +456,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
         block.open = false;
       }
     }
+    // A block that holds a matching block is not counted beside it.
+    let shown = found.filter(block => !found.some(other => other !== block && block.contains(other))).length;
     // A control that stands alone (outside any section) is found too: it is marked, counted and reached by Enter.
     if (query)
       for (const control of root.querySelectorAll(`:is(.gc-view, .gc-panels) :is(${FIND_CONTROLS})`)) {
