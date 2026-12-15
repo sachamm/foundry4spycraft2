@@ -60,7 +60,11 @@ export function openRowMenu(anchor, items, { label = "" } = {}) {
   entries[0].focus({ preventScroll: true });
 
   return new Promise(resolve => {
+    let closed = false;
     const close = choice => {
+      if (closed) return;
+      closed = true;
+      gone.disconnect();
       document.removeEventListener("pointerdown", outside, true);
       menu.remove();
       anchor.removeAttribute("aria-expanded");
@@ -70,6 +74,12 @@ export function openRowMenu(anchor, items, { label = "" } = {}) {
     const outside = event => {
       if (!menu.contains(event.target)) close(null);
     };
+    // A redraw replaces the menu's host. The caller is waiting on this promise, so a menu that left the page answers
+    // "nothing chosen" instead of keeping the console busy.
+    const gone = new MutationObserver(() => {
+      if (!menu.isConnected) close(null);
+    });
+    gone.observe(document.body, { childList: true, subtree: true });
     document.addEventListener("pointerdown", outside, true);
     menu.addEventListener("click", event => {
       const entry = event.target.closest('[role="menuitem"]');

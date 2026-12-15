@@ -16,8 +16,9 @@ import { esc } from "../../../../../html.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { systemDialog } from "../../../../dialog-theme.mjs";
 import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
-import { missionRecordOf } from "../../access.mjs";
+import { DELETED_MISSIONS_FLAG, MISSIONS_ROOT_FLAG, isWorldMissionJournal, missionRecordOf } from "../../access.mjs";
 import { duplicateMission } from "../../copies.mjs";
+import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
 import { seasonInForce } from "../../seasons.mjs";
 import { consoleAction, consoleFact, registerConsoleView } from "../registry.mjs";
@@ -213,8 +214,40 @@ const find = () => [
   { label: loc`New mission…`, words: loc`create plan operation`, view: "campaign", action: "newMission" }
 ];
 
+/**
+ * Another GC, or the Journal sidebar, can add, move, rename or remove a mission's journal. None of that changes a
+ * setting, so an open console showing Campaign is redrawn here, shortly after, and not in the middle of an action.
+ */
+let redrawTimer = null;
+function redrawCampaignSoon() {
+  if (redrawTimer || !game.user?.isGM || !missionsNextEnabled()) return;
+  redrawTimer = setTimeout(function redraw() {
+    const open = [...new Set([globalThis.ui?.gc, globalThis.ui?.gc?.popout])].filter(
+      app => app?.rendered && app.element?.querySelector?.(".gc-campaign-missions")
+    );
+    if (open.some(app => app.busy)) {
+      redrawTimer = setTimeout(redraw, 200);
+      return;
+    }
+    redrawTimer = null;
+    for (const app of open) app.render();
+  }, 150);
+}
+const isMissionFolder = folder =>
+  folder?.type === "JournalEntry" &&
+  (folder.flags?.spycraft2?.[MISSIONS_ROOT_FLAG] === true || folder.flags?.spycraft2?.[DELETED_MISSIONS_FLAG] === true);
+function watchMissionJournals() {
+  for (const hook of ["createJournalEntry", "updateJournalEntry"])
+    Hooks.on(hook, journal => isWorldMissionJournal(journal) && redrawCampaignSoon());
+  // A journal that has left the world can no longer be asked what it was; the redraw is cheap.
+  Hooks.on("deleteJournalEntry", journal => !journal?.pack && redrawCampaignSoon());
+  for (const hook of ["createFolder", "updateFolder", "deleteFolder"])
+    Hooks.on(hook, folder => isMissionFolder(folder) && redrawCampaignSoon());
+}
+
 /** Register the Campaign view and its operations. Called once in `init`. */
 export function registerCampaignView() {
+  watchMissionJournals();
   for (const [name, definition] of Object.entries(CAMPAIGN_OPS)) registerMissionOp(name, definition);
   registerConsoleView("campaign", {
     template: CAMPAIGN_TEMPLATE,
