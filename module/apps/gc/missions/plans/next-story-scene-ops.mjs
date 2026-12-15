@@ -1,0 +1,172 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * Play's story-scene operations on the mission write path (docs/design/gc-console.md 4.3, 6.7, 11.2; workstream M,
+ * #487). The rules are pure, in `closing.mjs` and `next-story-scene.mjs`; this file registers them and supplies what
+ * only Foundry can do after the record is written.
+ *
+ * Operations:
+ *   setRowState         { sceneId?, kind, key, state }   a row's state in a played story scene (default: the one played)
+ *   nextStoryScene      see `nextStorySceneChanges`; a dialog operation, digest from `nextStorySceneDigest(record, sceneState)`
+ *   undoNextStoryScene  the data its Undo note kept
+ *
+ * Effects (each converges, so a repair may run it again):
+ *   storyScenePeriod    starts the scene usage period unless it already moved, then writes the scene state
+ *   storySceneRevert    puts the scene usage period and the scene state back
+ *   storySceneMap       activates a map for the players
+ *   storySceneClock     moves the game clock to an absolute time
+ *   storySceneUndoNote  whispers the Undo note to the GCs, once
+ *
+ * `postMissionUndo(label, op, args)` leaves a note whose Undo button runs the named operation with those arguments;
+ * other workstreams may use it for their own notes.
+ */
+import { loc } from "../../../../i18n.mjs";
+import { refuse } from "../../../../error-notices.mjs";
+import {
+  getUsagePeriodReview,
+  revertScenePeriod,
+  scenePeriodRevert,
+  startUsagePeriod
+} from "../../../../services/periods.mjs";
+import { missionsNextEnabled } from "../gate.mjs";
+import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
+import { rowStateChanges } from "./closing.mjs";
+import {
+  nextStorySceneChanged,
+  nextStorySceneChanges,
+  nextStorySceneLines,
+  undoNextStorySceneChanges
+} from "./next-story-scene.mjs";
+
+const SYSTEM = "spycraft2";
+const periods = () => game.settings.get(SYSTEM, "usagePeriods") ?? {};
+const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
+
+/** The digest of the lines a Next story scene dialog shows, the same on every client. */
+export const nextStorySceneDigest = (record, sceneState) => digestOf(nextStorySceneLines(record, sceneState));
+
+/** The scene usage period as an operation's arguments carry it. */
+export const scenePeriodNow = () => {
+  const now = periods();
+  return { scene: now.scene ?? null, sceneSequence: now.sceneSequence ?? null };
+};
+
+/** Why a scene usage period cannot start now, or "". Asked before the operation, so nothing is half done. */
+export const scenePeriodBlock = () =>
+  getUsagePeriodReview().needsReview ? loc`Review the interrupted start before starting another scene or session.` : "";
+
+/**
+ * Leave an Undo note for a mission operation, whispered to every GC (any of them may press it). Its button runs
+ * `missionOp(op, args)` and marks the note done.
+ */
+export async function postMissionUndo(label, op, args) {
+  const whisper = (ChatMessage.getWhisperRecipients?.("GM") ?? []).map(user => user.id);
+  return ChatMessage.create({
+    speaker: { alias: loc`Undo` },
+    whisper: whisper.length ? whisper : [game.user.id],
+    content: `<div class="spycraft2 chat-note sc2-undo-note"><p>${esc(label)}</p></div>`,
+    flags: { [SYSTEM]: { missionUndo: { label, op, args, done: false } } }
+  });
+}
+
+/** Press a mission Undo note. */
+async function runMissionUndo(message) {
+  const note = message.flags?.[SYSTEM]?.missionUndo;
+  if (!note || note.done) return null;
+  if (note.args?.period) {
+    const { reason } = scenePeriodRevert(periods(), note.args.period);
+    if (reason) return refuse(reason);
+  }
+  const result = await missionOp(note.op, note.args);
+  if (!result.ok) return refuse(result.message ?? loc`That step could not be taken back.`);
+  await message.update({ [`flags.${SYSTEM}.missionUndo.done`]: true });
+  return result;
+}
+
+/** The Undo button on a mission note (the `renderChatMessageHTML` hook). */
+function renderMissionUndo(message, html) {
+  const note = message.flags?.[SYSTEM]?.missionUndo;
+  if (!note || !game.user?.isGM || !missionsNextEnabled()) return;
+  const row = document.createElement("div");
+  row.className = "spycraft2 roll-controls";
+  if (note.done) {
+    html.querySelector?.(".sc2-undo-note")?.classList.add("sc2-undone");
+    const done = document.createElement("p");
+    done.className = "hint";
+    done.setAttribute("role", "status");
+    done.textContent = loc`Undone.`;
+    row.append(done);
+  } else {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = loc`Undo`;
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        await runMissionUndo(message);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    row.append(button);
+  }
+  (html.querySelector?.(".message-content") ?? html).append(row);
+}
+
+registerMissionOp("setRowState", {
+  writes: ["mission"],
+  apply: (current, args) => ({ record: rowStateChanges(current.record, args, current.sceneState) })
+});
+registerMissionOp("nextStoryScene", {
+  writes: ["mission", "sceneState"],
+  digest: current => nextStorySceneDigest(current.record, current.sceneState),
+  changed: nextStorySceneChanged,
+  apply: nextStorySceneChanges
+});
+registerMissionOp("undoNextStoryScene", {
+  writes: ["mission", "sceneState"],
+  apply: undoNextStorySceneChanges
+});
+
+registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) => {
+  // Only while the period the dialog saw is still running: a repair after the start must not start another.
+  if ((periods().scene ?? null) === (before?.scene ?? null)) await startUsagePeriod("scene");
+  await tools.world.setSetting("sceneState", {
+    dramatic: false,
+    source: null,
+    ...sceneState,
+    dcBoosts: 0,
+    scene: String(periods().scene ?? "initial")
+  });
+});
+registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) => {
+  if (period?.after && String(periods().scene ?? "initial") === String(period.after)) await revertScenePeriod(period);
+  await tools.world.setSetting("sceneState", sceneState ?? {});
+});
+registerMissionEffect("storySceneMap", async ({ sceneId }) => {
+  const map = game.scenes?.get(sceneId);
+  if (map && !map.active) await map.activate();
+});
+registerMissionEffect("storySceneClock", async ({ to, back = false }) => {
+  const now = game.time.worldTime;
+  if (Number.isFinite(to) && (back ? now > to : now < to)) await game.time.advance(to - now);
+});
+registerMissionEffect("storySceneUndoNote", async ({ label, undo, period, sceneState, mapId, clockTo }, tools) => {
+  const pending = tools.read().setting.pending;
+  if (pending?.notes?.undo) return;
+  const message = await postMissionUndo(loc`Next story scene: ${label}`, "undoNextStoryScene", {
+    undo,
+    period: { before: period ?? {}, after: periods().scene ?? null },
+    sceneState,
+    mapId,
+    clockTo
+  });
+  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), undo: message?.id ?? true } });
+});
+
+/** The chat hook for mission Undo notes. Called once in `init`; it returns at once while the switch is off. */
+export function registerStorySceneOps() {
+  Hooks.on("renderChatMessageHTML", renderMissionUndo);
+}
