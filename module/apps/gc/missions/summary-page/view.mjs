@@ -299,7 +299,7 @@ export function missionSummaryView(record, world = {}) {
 
   const now = scenes.find(scene => scene.id === world.storySceneId) ?? null;
   if (record.damaged)
-    view.status = [loc`This record has missing parts; Prep can fill them in. What can be read follows.`];
+    view.status = [loc`This mission has missing parts; Prep can fill them in. What can be read follows.`];
   else if (state === "planned") {
     const place = world.planned;
     view.status = [
@@ -318,7 +318,7 @@ export function missionSummaryView(record, world = {}) {
       loc`The plan is changed in Prep.`
     ];
   else if (state === "ended") view.status = [loc`Ended: wrap-up in progress. ${playedText(scenes)}.`];
-  else view.status = [loc`Filed. Edits in Prep change the record only.`];
+  else view.status = [loc`Filed. Changes in Prep do not change XP or standing already paid.`];
 
   // Facts: the four tiles, the team and, while Planned, Readiness.
   // A level "for now" is a Planned mission's only: once started the level is fixed, and a record that lost it

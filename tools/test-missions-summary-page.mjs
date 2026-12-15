@@ -448,7 +448,7 @@ test("Filed: the outcome leads, from the record alone", () => {
     journal: { id: "j1", name: "Paper Moon", pages: [...pages, afterAction] }
   });
   const view = missionSummaryView(filedRecord(), world);
-  assert.equal(lineText(view.status), "Filed. Edits in Prep change the record only.");
+  assert.equal(lineText(view.status), "Filed. Changes in Prep do not change XP or standing already paid.");
   assert.deepEqual(view.button, { view: "prep", label: "Open in Prep", name: "Open Paper Moon (PM) in Prep" });
   assert.deepEqual(view.outcome.map(lineText), [
     "1 of 2 played. Ended Thu 15 Mar 1962.",
@@ -566,7 +566,7 @@ test("an older record and a damaged one", () => {
   assert.equal(`${view.chip} ${view.stateLine} ${view.mark}`, "PLANNED Quiet Orchard (QO) · 1983 · Season 1 (damaged)");
   assert.equal(
     lineText(view.status),
-    "This record has missing parts; Prep can fill them in. What can be read follows."
+    "This mission has missing parts; Prep can fill them in. What can be read follows."
   );
   assert.equal(lineText(view.facts[0]), "No team yet.");
   assert.equal(view.plan.empty, "No story scenes yet. Add them in Prep.");
