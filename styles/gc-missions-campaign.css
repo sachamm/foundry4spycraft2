@@ -8,7 +8,7 @@
 .gc-shell .gc-view[data-view="campaign"] .gc-campaign-main {
   display: flex;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: var(--sc2-space-1);
   margin: 0;
   min-height: var(--sc2-control);
 }
@@ -33,7 +33,7 @@
 .gc-shell .gc-view[data-view="campaign"] .gc-campaign-filters {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--sc2-space-1);
   margin: 0;
   min-height: var(--sc2-control);
   align-items: center;
@@ -41,16 +41,16 @@
 .gc-shell .gc-view[data-view="campaign"] .gc-campaign-filters select {
   width: 100%;
   min-width: 0;
-  height: calc(var(--sc2-control) - 4px);
+  height: calc(var(--sc2-control) - var(--sc2-space-1));
 }
 .gc-shell .gc-view[data-view="campaign"] :is(.gc-campaign-empty, .gc-campaign-nomatch) {
   margin: 0;
-  padding: 6px 0;
+  padding: calc(var(--sc2-space-1) + var(--sc2-space-hair)) 0;
 }
 .gc-shell .gc-view[data-view="campaign"] :is(.gc-campaign-more, .gc-campaign-pages) {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sc2-space-2);
   margin: 0;
   min-height: var(--sc2-control);
 }
@@ -60,7 +60,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px;
+  gap: var(--sc2-space-1);
   min-height: var(--sc2-control);
   /* The rule is drawn inside the row, so a row is exactly one control high. */
   box-shadow: inset 0 1px 0 var(--sc2-rule);
@@ -68,7 +68,7 @@
 .gc-shell .gc-view[data-view="campaign"] .gc-mission-main {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(var(--sc2-space-1) + var(--sc2-space-hair));
   min-width: 0;
 }
 .gc-shell .gc-view[data-view="campaign"] .gc-mission-main > :not(.gc-mission-open, .gc-mission-name) {
@@ -78,7 +78,7 @@
   flex: 0 1 auto;
   min-width: 3ch;
   min-height: var(--sc2-control);
-  padding: 0 2px;
+  padding: 0 var(--sc2-space-hair);
   border: 0;
   background: none;
   box-shadow: none;
@@ -118,7 +118,7 @@
 }
 .gc-shell .gc-view[data-view="campaign"] .gc-mission-gap {
   min-height: 24px;
-  padding: 2px 0;
+  padding: var(--sc2-space-hair) 0;
   border-top: 1px dashed var(--sc2-rule);
   font-size: var(--sc2-text-s);
 }
@@ -130,7 +130,7 @@
 .gc-shell .gc-view[data-view="campaign"] .gc-mission-group > summary {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--sc2-space-2);
   min-height: 44px;
   cursor: pointer;
 }
@@ -151,7 +151,7 @@
 }
 .gc-shell.gc-narrow .gc-view[data-view="campaign"] .gc-campaign-filters {
   grid-template-columns: minmax(0, 1fr);
-  padding: 2px 0;
+  padding: var(--sc2-space-hair) 0;
 }
 
 /* ---------- A row's menu ---------- */
@@ -161,17 +161,17 @@
   display: flex;
   flex-direction: column;
   min-width: 180px;
-  max-width: calc(100% - 8px);
-  padding: 4px;
+  max-width: calc(100% - var(--sc2-space-2));
+  padding: var(--sc2-space-1);
   border: 1px solid var(--sc2-rule-strong);
-  border-radius: 4px;
+  border-radius: var(--sc2-radius);
   background: var(--sc2-surface-raised);
   box-shadow: 0 4px 12px color-mix(in srgb, var(--sc2-ink) 40%, transparent);
 }
 .gc-console-body.gc-shell > .gc-row-menu-list button {
   width: 100%;
   min-height: var(--sc2-control);
-  padding: 0 8px;
+  padding: 0 var(--sc2-space-2);
   border: 0;
   background: none;
   box-shadow: none;
@@ -189,7 +189,7 @@
 /* ---------- New mission dialog ---------- */
 .sc2-dialog .gc-mission-dialog {
   display: grid;
-  gap: 6px;
+  gap: calc(var(--sc2-space-1) + var(--sc2-space-hair));
 }
 .sc2-dialog .gc-mission-dialog > *,
 .sc2-dialog .gc-mission-dialog .hint {
@@ -198,26 +198,26 @@
 .sc2-dialog .gc-mission-dialog .gc-mission-id {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 9ch;
-  gap: 8px;
+  gap: var(--sc2-space-2);
 }
 .sc2-dialog .gc-mission-dialog .gc-label-text {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(var(--sc2-space-1) + var(--sc2-space-hair));
 }
 .sc2-dialog .gc-mission-dialog fieldset {
   margin: 0;
-  padding: 4px 8px 6px;
+  padding: var(--sc2-space-1) var(--sc2-space-2) calc(var(--sc2-space-1) + var(--sc2-space-hair));
   border: 1px solid var(--sc2-rule);
 }
 .sc2-dialog .gc-mission-dialog .gc-mission-date {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--sc2-space-2);
 }
 .sc2-dialog .gc-mission-dialog .gc-mission-date legend,
 .sc2-dialog .gc-mission-dialog .gc-mission-team legend {
-  padding: 0 4px;
+  padding: 0 var(--sc2-space-1);
   font-weight: 700;
 }
 .sc2-dialog .gc-mission-dialog .gc-term {
