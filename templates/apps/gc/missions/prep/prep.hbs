@@ -9,7 +9,8 @@
 {{else}}
 {{#if banner}}
 <p class="gc-prep-banner gc-wide" data-banner="{{banner.id}}"><span class="gc-prep-banner-text">{{banner.text}}</span>{{#each banner.buttons}}
-  <button type="button" class="sc2-action" data-action="{{action}}"{{#if view}} data-view="{{view}}"{{/if}}{{#if missionId}} data-mission-id="{{missionId}}"{{/if}}{{#if key}} data-key="{{key}}"{{/if}}>{{label}}</button>{{/each}}</p>
+  <button type="button" class="sc2-action" data-action="{{action}}"{{#if view}} data-view="{{view}}"{{/if}}{{#if missionId}}
+    data-mission-id="{{missionId}}"{{/if}}{{#if key}} data-key="{{key}}"{{/if}}>{{label}}</button>{{/each}}</p>
 {{/if}}
 <div class="gc-prep-header gc-wide">
   <span class="tag gc-state-chip" data-state="{{state}}">{{chip}}</span>
