@@ -158,15 +158,31 @@ async function unlinkFrom(sceneId, shown = null, { always = false } = {}) {
   if (use) report(await missionOp("unlinkMap", { journalId: use.missionId, storySceneId: use.storySceneId, sceneId }));
 }
 
-async function goTo(sceneId) {
-  if (game.combat?.started)
-    return void ui.notifications?.warn(loc`A fight is running. Finish it before changing story scene.`);
-  const entry = await chooseOne(sceneMenu(mapsWorld(), sceneId).goTo, {
-    title: loc`Go to a story scene`,
-    label: loc`Story scene`,
-    ok: loc`Go there…`
-  });
-  if (entry) await goToStoryScene?.({ storySceneId: entry.storySceneId, sceneId });
+const fightRunning = () => {
+  if (!game.combat?.started) return false;
+  ui.notifications?.warn(loc`A fight is running. Finish it before changing story scene.`);
+  return true;
+};
+
+/**
+ * "Go to … here…". An entry that named one story scene goes to that one and no other; an entry that offered a
+ * choice asks. Either way the destination is checked again at the end: the story scene in play may have changed
+ * while the menu or the question was open.
+ */
+async function goTo(sceneId, shown = null, { always = false } = {}) {
+  if (fightRunning()) return;
+  const entry =
+    shown ??
+    (await chooseOne(sceneMenu(mapsWorld(), sceneId).goTo, {
+      title: loc`Go to a story scene`,
+      label: loc`Story scene`,
+      ok: loc`Go there…`,
+      always
+    }));
+  if (!entry || fightRunning()) return;
+  if (!sceneMenu(mapsWorld(), sceneId).goTo.some(now => now.storySceneId === entry.storySceneId))
+    return void ui.notifications?.warn(loc`That story scene can no longer be gone to from this map.`);
+  await goToStoryScene?.({ storySceneId: entry.storySceneId, sceneId });
 }
 
 /** A plain list in a dialog: who uses this map or NPC. */
@@ -210,7 +226,10 @@ export function sceneMenuEntries() {
       },
       icon: '<i class="fa-solid fa-forward-step"></i>',
       condition: target => active() && Boolean(goToStoryScene) && menuFor(target).goTo.length > 0,
-      callback: run(goTo)
+      callback: run(id => {
+        const mine = asked?.sceneId === id ? asked.goTo : [];
+        return goTo(id, mine.length === 1 ? mine[0] : null, { always: mine.length > 1 });
+      })
     },
     {
       name: loc`Missions using this map…`,
@@ -255,6 +274,7 @@ export const MISSION_DRAG = "spycraft2.mission";
 export const prepMacroCommand = journalId =>
   `const app = await game.spycraft2.gc.open();\nawait app?.showView?.("prep", { missionId: ${JSON.stringify(journalId)} });`;
 
+const making = new Map();
 /** `hotbarDrop`: a mission row makes (or finds) its macro. Returns false when it took the drop. */
 export function onMissionHotbarDrop(_bar, data, slot) {
   if (!active() || data?.type !== MISSION_DRAG || !/^[A-Za-z0-9]+$/.test(data.id ?? "")) return true;
@@ -262,14 +282,24 @@ export function onMissionHotbarDrop(_bar, data, slot) {
   if (!journal) return true;
   const command = prepMacroCommand(journal.id);
   (async () => {
+    // Two drops before the first macro exists share its making.
     let macro = game.macros.find(entry => entry.command === command && entry.isOwner);
-    macro ??= await Macro.create({
-      name: loc`Open ${journal.name} in Prep`,
-      type: "script",
-      img: "icons/svg/book.svg",
-      command,
-      flags: { [SYSTEM]: { missionPrep: journal.id } }
-    });
+    if (!macro && making.has(command)) macro = await making.get(command);
+    if (!macro) {
+      const made = Macro.create({
+        name: loc`Open ${journal.name} in Prep`,
+        type: "script",
+        img: "icons/svg/book.svg",
+        command,
+        flags: { [SYSTEM]: { missionPrep: journal.id } }
+      });
+      making.set(command, made);
+      try {
+        macro = await made;
+      } finally {
+        making.delete(command);
+      }
+    }
     return game.user.assignHotbarMacro(macro, slot);
   })().catch(error => console.error(loc`Field Agent's Handbook | Maps`, error));
   return false;

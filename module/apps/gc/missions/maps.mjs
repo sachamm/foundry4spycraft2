@@ -143,10 +143,8 @@ const oneAtATime = fn => {
 
 /** The id of the Scene folder that carries `flag`, made inside `parentId` when the world has none. */
 async function flaggedFolderId(flag, name, parentId) {
-  const found =
-    mapsFolders(mapsWorld())[
-      { [MAPS_ROOT_FLAG]: "root", [SHARED_MAPS_FLAG]: "shared", [FILED_MAPS_FLAG]: "filed" }[flag]
-    ];
+  const key = { [MAPS_ROOT_FLAG]: "root", [SHARED_MAPS_FLAG]: "shared", [FILED_MAPS_FLAG]: "filed" }[flag];
+  const found = mapsFolders(mapsWorld())[key];
   if (found) return found.id;
   const folder = await foundry.documents.Folder.implementation.create({
     name,
@@ -154,6 +152,13 @@ async function flaggedFolderId(flag, name, parentId) {
     folder: parentId,
     flags: { [SYSTEM]: { [flag]: true } }
   });
+  // Another GC may have made one in the same moment. Every client reads the same one of the two, so that one is
+  // used and ours, still empty, is taken away again.
+  const chosen = mapsFolders(mapsWorld())[key];
+  if (chosen && chosen.id !== folder.id) {
+    await folder.delete?.();
+    return chosen.id;
+  }
   return folder.id;
 }
 const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);

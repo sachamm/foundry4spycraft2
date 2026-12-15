@@ -383,6 +383,74 @@ test("File's effect moves only what is still to move after a wait, and a folder 
   assert.match(gone.message, /no longer in the Scenes directory/);
 });
 
+test("a flagged folder another GC made in the same moment is the one used, and ours is taken away", async () => {
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  journalDoc("tw", "Twin", planned("Twin", { code: "TW" }));
+  const twFolder = await maps.makeMapsFolder("tw");
+  sceneDoc("attic", "Attic", twFolder);
+  await journals.get("tw").update({
+    "flags.spycraft2.==mission": {
+      ...recordOf("tw"),
+      ...stateFields("filed"),
+      storyScenes: { a: { ...defaultStoryScene(), sort: 1, title: "Attic", maps: ["attic"] } }
+    }
+  });
+  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "attic" });
+  folders.delete(flaggedFolder(SHARED_MAPS_FLAG).id);
+  let theirs = null;
+  whileCreating = data => {
+    whileCreating = null;
+    theirs = folderDoc({ ...data, name: "Shared maps (theirs)" });
+  };
+  assert.equal(await maps.fileMaps({ journalId: "tw" }), true);
+  assert.equal(scenes.get("attic").folderId, theirs.id);
+  assert.equal([...folders.values()].filter(folder => flagOf(folder, SHARED_MAPS_FLAG)).length, 1);
+  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "attic" });
+});
+
+test("Go to … here… goes to the story scene the menu named, or says it no longer can", async () => {
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  const before = [clone(settings.mission), clone(settings.sceneState)];
+  const scene = (sort, title) => ({ ...defaultStoryScene(), sort, title, maps: ["docks"] });
+  settings.mission = {
+    ...recordOf("pm"),
+    ...stateFields("active"),
+    missionId: "pm",
+    storyScenes: { a: scene(1, "Pier"), b: scene(2, "Quay"), c: scene(3, "Yard") }
+  };
+  settings.sceneState = { storySceneId: "c" };
+  const went = [];
+  directory.setGoToStoryScene(async to => went.push(to));
+  const entries = [];
+  hooks.getSceneContextOptions.forEach(fn => fn(new SceneDirectory(), entries));
+  const target = Object.assign(new HTMLElement(), { closest: () => ({ dataset: { entryId: "docks" } }) });
+  const click = async () => {
+    entries[2].callback(target);
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  // The menu offered two story scenes; another GC unlinks one meanwhile: the question is still asked.
+  assert.equal(entries[2].condition(target), true);
+  assert.equal(entries[2].name, "Go to a story scene here…");
+  settings.mission.storyScenes.b.maps = [];
+  inputs = 0;
+  await click();
+  assert.deepEqual([inputs, went], [1, []]);
+  // The menu named Pier; play moves to Pier meanwhile: nothing is opened.
+  assert.equal(entries[2].condition(target), true);
+  assert.equal(entries[2].name, "Go to Pier (1) here…");
+  settings.sceneState = { storySceneId: "a" };
+  await click();
+  assert.deepEqual(went, []);
+  // Unchanged, the named story scene is the one opened.
+  settings.sceneState = { storySceneId: "c" };
+  assert.equal(entries[2].condition(target), true);
+  await click();
+  assert.deepEqual(went, [{ storySceneId: "a", sceneId: "docks" }]);
+  directory.setGoToStoryScene(null);
+  [settings.mission, settings.sceneState] = before;
+});
+
 test("a mission row dropped on the hotbar makes one macro that opens Prep on it", async () => {
   const macros = [];
   const assigned = [];
@@ -392,6 +460,8 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
   const drop = data => hooks.hotbarDrop.map(fn => fn(null, data, 3));
   assert.deepEqual(drop({ type: "Item", uuid: "x" }), [true]);
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "nobody" }), [true]);
+  // Two drops at once, then a third later: one macro.
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
@@ -402,6 +472,7 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
     /const app = await game\.spycraft2\.gc\.open\(\);\nawait app\?\.showView\?\.\("prep", \{ missionId: "pm" \}\)/
   );
   assert.deepEqual(assigned, [
+    ["Open Paper Moon in Prep", 3],
     ["Open Paper Moon in Prep", 3],
     ["Open Paper Moon in Prep", 3]
   ]);
