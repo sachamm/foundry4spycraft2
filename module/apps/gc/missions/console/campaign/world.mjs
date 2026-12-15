@@ -16,6 +16,7 @@ import {
 } from "../../access.mjs";
 import { AFTER_ACTION_FLAG, SUMMARY_PAGE_ID } from "../../copies.mjs";
 import { getSeasons } from "../../seasons.mjs";
+import { teamToSettle } from "./campaign-view.mjs";
 
 const SYSTEM = "spycraft2";
 const safe = (read, fallback) => {
@@ -59,12 +60,23 @@ function agents() {
  * @param {{prepMissionId?: string|null}} [options]
  */
 export function campaignWorld({ prepMissionId = null } = {}) {
+  const rewardsOf = id => {
+    const actor = game.actors?.get(id);
+    return actor ? (actor.system?.missionXPRewards ?? {}) : null;
+  };
   const kept = new Set(safe(() => missionJournals().map(journal => journal.id), []));
   const missions = safe(() => missionJournals({ deleted: true }), [])
     .map(journal => {
       const record = safe(() => missionRecordOf(journal), null);
       return record
-        ? { id: journal.id, name: journal.name, record, deleted: !kept.has(journal.id), notes: writtenPages(journal) }
+        ? {
+            id: journal.id,
+            name: journal.name,
+            record,
+            deleted: !kept.has(journal.id),
+            notes: writtenPages(journal),
+            toSettle: safe(() => teamToSettle(record, rewardsOf), 0)
+          }
         : null;
     })
     .filter(Boolean);

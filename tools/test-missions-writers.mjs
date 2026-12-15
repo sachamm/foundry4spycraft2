@@ -35,7 +35,6 @@ const WRITERS = {
  */
 const NEW_FILES = {
   "module/apps/gc/missions/console/campaign/create.mjs": "#484",
-  "module/apps/gc/missions/copies.mjs": "#482",
   "module/apps/gc/missions/seasons.mjs": "#477"
 };
 /** The write path itself, the readers that define the flag, and the one-time migration that runs before both. */

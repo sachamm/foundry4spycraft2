@@ -17,7 +17,7 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { systemDialog } from "../../../../dialog-theme.mjs";
 import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
 import { DELETED_MISSIONS_FLAG, MISSIONS_ROOT_FLAG, isWorldMissionJournal, missionRecordOf } from "../../access.mjs";
-import { duplicateMission } from "../../copies.mjs";
+import { duplicateMission } from "../../copies-world.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
 import { seasonInForce } from "../../seasons.mjs";
@@ -148,7 +148,6 @@ async function duplicate(id, app) {
   }
   const copy = await duplicateMission(journal, {
     mode,
-    record: missionRecordOf(journal),
     seasonId: world.campaign?.seasonId ?? null,
     lastTeam: lastTeam(world)
   });

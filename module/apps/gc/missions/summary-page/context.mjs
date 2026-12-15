@@ -55,11 +55,11 @@ const guarded = (read, fallback) => {
  * out (undefined) when the check cannot run.
  */
 function readinessNotes(record, season, journal) {
-  const game = globalThis.game,
-    intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
-    briefing = intel?.notesPageId ? journal.pages?.get?.(intel.notesPageId) : null,
-    words = String(briefing?.text?.content ?? "").replace(/<[^>]*>|&nbsp;/g, " ");
   try {
+    const game = globalThis.game,
+      intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
+      briefing = intel?.notesPageId ? journal.pages?.get?.(intel.notesPageId) : null,
+      words = String(briefing?.text?.content ?? "").replace(/<[^>]*>|&nbsp;/g, " ");
     return missionReadiness(record, season, {
       clock: guarded(() => clockDate(), null),
       mapIds: new Set([...(game?.scenes ?? [])].map(scene => scene.id)),

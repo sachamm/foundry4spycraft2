@@ -12,18 +12,23 @@ import {
   copyPages,
   copyReset,
   copySourceId,
-  duplicateMission,
+  copyLinksChanges,
+  duplicateChanges,
   duplicatePlan,
   exactCopyPlace,
-  forgetCopyReservations,
   incomingMission,
   lastOrder,
   placeReturned,
-  recordLinkChange,
-  registerMissionCopyHooks,
+  placeReturnedChanges,
   rewriteOwnLinks,
   uniqueCode
 } from "../module/apps/gc/missions/copies.mjs";
+
+// The hooks and the operations' registration need Foundry to load (the write path binds to it as it is imported).
+const loading = installFoundry({ user: { isGM: true } });
+const { duplicateMission, forgetCopyReservations, registerMissionCopyHooks } =
+  await import("../module/apps/gc/missions/copies-world.mjs");
+loading.restore();
 
 let serial = 0;
 const newId = () => `new${String((serial += 1)).padStart(13, "0")}`;
@@ -476,14 +481,15 @@ test("a journal back under a new id with its source gone still links to its own 
   assert.ok(uuidKey(link(BACK, PHOTO)) in back.flags.spycraft2.mission.names, "names keys follow");
   assert.equal(back.flags.spycraft2.mission.names[uuidKey(`Actor.${AGENT}`)], "Gannet");
   assert.ok(back.pages.find(page => page._id === NOTES).text.content.includes(link(OTHER, PHOTO)));
-  // The entry update deletes each renamed names key, since a document update merges objects.
-  const change = recordLinkChange(archived.flags.spycraft2.mission, back.flags.spycraft2.mission);
-  assert.deepEqual(change["flags.spycraft2.mission.names"], {
+  // The operation replaces `names` whole, so a renamed key leaves nothing behind.
+  const { storyScenes, names } = back.flags.spycraft2.mission,
+    change = copyLinksChanges({ record: archived.flags.spycraft2.mission }, { storyScenes, names });
+  assert.deepEqual(change.record.names, {
     [uuidKey(link(BACK, PHOTO))]: "Station photo",
-    [uuidKey(`Actor.${AGENT}`)]: "Gannet",
-    [`-=${uuidKey(link(SOURCE, PHOTO))}`]: null
+    [uuidKey(`Actor.${AGENT}`)]: "Gannet"
   });
-  assert.deepEqual(change["flags.spycraft2.mission.storyScenes"].k1.handouts, [link(BACK, BRIEF)]);
+  assert.deepEqual(change.record.storyScenes.k1.handouts, [link(BACK, BRIEF)]);
+  assert.throws(() => copyLinksChanges({ record: null }, { storyScenes, names }), /journal is gone/);
   // Nothing to do: no update at all.
   assert.deepEqual(copyLinkUpdates(back, BACK, { known: journalId => journalId === OTHER }), {
     record: null,
@@ -612,10 +618,14 @@ function fakeDoc(data, world) {
     get id() {
       return data._id;
     },
+    get name() {
+      return data.name;
+    },
     get flags() {
       return data.flags;
     },
     pack: null,
+    folder: null,
     pages: { contents: data.pages },
     toObject: () => structuredClone(data),
     updateSource: (changes, { recursive = true } = {}) => {
@@ -623,29 +633,37 @@ function fakeDoc(data, world) {
       for (const [key, value] of Object.entries(changes))
         data[key] = recursive && key === "flags" ? { ...data.flags, ...value } : value;
     },
-    update: async changes => world.updates.push({ id: data._id, changes }),
-    updateEmbeddedDocuments: async (type, changes) => world.pageUpdates.push({ id: data._id, type, changes })
+    // The write path replaces a journal's record whole.
+    update: async (changes, options) => {
+      await new Promise(resolve => setImmediate(resolve));
+      world.updates.push({ id: data._id, changes, options });
+      if ("flags.spycraft2.==mission" in changes) data.flags.spycraft2.mission = changes["flags.spycraft2.==mission"];
+      return doc;
+    },
+    updateEmbeddedDocuments: async (type, changes, options) =>
+      world.pageUpdates.push({ id: data._id, type, changes, options })
   };
   return doc;
 }
 
 function hookWorld({ enabled = true, journals = [] } = {}) {
   const world = installFoundry({ user: { isGM: true }, settings: { missionsNext: enabled, mission: {} } });
-  Object.assign(world, { sourceUpdates: [], updates: [], pageUpdates: [], batch: [] });
+  Object.assign(world, { sourceUpdates: [], updates: [], pageUpdates: [], created: [] });
   const docs = journals.map(data => fakeDoc(data, world));
-  globalThis.game.journal = Object.assign(docs, { has: journalId => docs.some(doc => doc.id === journalId) });
+  globalThis.game.journal = Object.assign(docs, {
+    has: journalId => docs.some(doc => doc.id === journalId),
+    get: journalId => docs.find(doc => doc.id === journalId)
+  });
   globalThis.game.folders = [];
+  globalThis.game.time = { serverTime: 1000 };
   globalThis.CONFIG = {
     JournalEntry: {
       documentClass: {
-        updateDocuments: async changes => {
-          await new Promise(resolve => setImmediate(resolve));
-          world.batch.push(...changes);
-          for (const change of changes) {
-            const record = docs.find(doc => doc.id === change._id)?.flags.spycraft2.mission;
-            if (record && "flags.spycraft2.mission.playedOrder" in change)
-              record.playedOrder = change["flags.spycraft2.mission.playedOrder"];
-          }
+        create: async (data, options) => {
+          world.created.push({ data, options });
+          const doc = fakeDoc(data, world);
+          docs.push(doc);
+          return doc;
         }
       }
     }
@@ -654,6 +672,10 @@ function hookWorld({ enabled = true, journals = [] } = {}) {
   registerMissionCopyHooks();
   return world;
 }
+/** Let the lead's queue and the write path run dry. */
+const settle = async () => {
+  for (let i = 0; i < 60; i += 1) await new Promise(resolve => setImmediate(resolve));
+};
 
 test("the hooks do nothing while missionsNext is off", async () => {
   const world = hookWorld({ enabled: false });
@@ -666,7 +688,7 @@ test("the hooks do nothing while missionsNext is off", async () => {
     Hooks.callAll("preImportAdventure", {}, {}, lists.toCreate, lists.toUpdate);
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(world.sourceUpdates, []);
-    assert.deepEqual([world.updates, world.pageUpdates, world.batch], [[], [], []]);
+    assert.deepEqual([world.updates, world.pageUpdates, world.created], [[], [], []]);
     assert.equal(lists.toUpdate.JournalEntry.length, 1);
     assert.equal(data.flags.spycraft2.mission.state, "filed");
   } finally {
@@ -692,11 +714,13 @@ test("the create hooks reset a Foundry Duplicate and the lead rewrites its links
     assert.deepEqual(data.ownership, { default: 0, user1: 0 });
     assert.ok(!data.pages.some(page => page._id === AFTER));
 
+    globalThis.game.journal.push(doc);
     Hooks.callAll("createJournalEntry", doc, {}, "user1");
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(world.updates.length, 1, "handouts go in one entry update");
+    await settle();
+    assert.equal(world.updates.length, 1, "handouts go in one write of the record, by the write path");
+    assert.equal(world.updates[0].options.spycraft2.missionOp, true);
     assert.equal(world.pageUpdates.length, 1, "page text in one batch");
-    data.flags.spycraft2.mission.storyScenes = world.updates[0].changes["flags.spycraft2.mission.storyScenes"];
+    assert.equal(world.pageUpdates[0].options.spycraft2.ensure, true, "a repair the ownership hooks pass over");
     for (const change of world.pageUpdates[0].changes)
       data.pages.find(page => page._id === change._id).text.content = change["text.content"];
     assert.ok(assertLinksResolve(data, { foreign: [OTHER] }) >= 4);
@@ -763,7 +787,7 @@ test("a batch of dated records around the filed missions ends in date order", as
       Hooks.callAll("preCreateJournalEntry", doc, back[i], { fromCompendium: true });
     globalThis.game.journal.push(...docs);
     for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
-    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    await settle();
     const order = [...settled, ...back]
       .sort((a, b) => a.flags.spycraft2.mission.playedOrder - b.flags.spycraft2.mission.playedOrder)
       .map(data => `${data.name} ${data.flags.spycraft2.mission.playedOrder}`);
@@ -830,8 +854,14 @@ test("a Filed record back from a pack keeps its record and makes room in played 
     record.playedOrder = 4;
     globalThis.game.journal.push(doc);
     Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
-    for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(world.batch, [{ _id: id("backAgain"), "flags.spycraft2.mission.playedOrder": 5 }]);
+    await settle();
+    assert.deepEqual(
+      world.updates.slice(-1).map(update => [update.id, update.changes["flags.spycraft2.==mission"].playedOrder]),
+      [[id("backAgain"), 5]],
+      "the last write gives it its place"
+    );
+    assert.ok(world.updates.every(update => update.id === id("backAgain") && update.options.spycraft2.missionOp));
+    assert.equal(taken.flags.spycraft2.mission.playedOrder, 4);
   } finally {
     world.restore();
   }
@@ -851,7 +881,7 @@ test("two Filed records back in one batch end with different played orders", asy
     // Both arrive holding the number a filed mission has, as two hooks reading one world would leave them.
     globalThis.game.journal.push(...docs);
     for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
-    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    await settle();
     const orders = [existing, ...back].map(data => data.flags.spycraft2.mission.playedOrder);
     assert.equal(new Set(orders).size, 3, `played orders ${orders} are all different`);
     assert.deepEqual([...orders].sort(), [1, 2, 3]);
@@ -865,11 +895,13 @@ test("two Filed records back in one batch end with different played orders", asy
     const thirdDoc = fakeDoc(third, world);
     globalThis.game.journal.push(thirdDoc);
     Hooks.callAll("createJournalEntry", thirdDoc, { fromCompendium: true }, "user1");
-    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    await settle();
     assert.ok(third.flags.spycraft2.mission.playedOrder < world.settings.mission.playedOrder);
     assert.equal(world.settings.mission.playedOrder, existing.flags.spycraft2.mission.playedOrder);
     assert.notEqual(world.settings.mission.playedOrder, held);
-    assert.equal(world.settings.mission.rev, 4, "the envelope is kept");
+    assert.equal(world.settings.mission.missionId, existing._id, "the envelope is kept");
+    assert.equal(world.settings.mission.rev, 5, "one change of the record in the setting");
+    assert.equal(world.settings.mission.pending, null);
   } finally {
     world.restore();
   }
@@ -901,7 +933,7 @@ test("two dated records back in one batch keep the order their dates give", asyn
     );
     globalThis.game.journal.push(...docs);
     for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
-    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    await settle();
     const order = [...back, existing]
       .sort((a, b) => a.flags.spycraft2.mission.playedOrder - b.flags.spycraft2.mission.playedOrder)
       .map(data => data.name);
@@ -946,26 +978,122 @@ test("duplicateMission makes one create call, moves the planned missions below a
     below = journal({ ...defaultMissionRecord(), name: "Next up", order: 3, code: "NU" }, { _id: id("nextUp") }),
     world = hookWorld({ journals: [source, below] });
   try {
-    const created = [];
-    CONFIG.JournalEntry.documentClass.create = async (data, options) => {
-      created.push({ data, options });
-      return { id: data._id };
-    };
     // The setting is the authority for the last Filed mission: its record is the one copied.
     world.settings.mission = { ...source.flags.spycraft2.mission, missionId: SOURCE, caliber: 4 };
     const copy = await duplicateMission(globalThis.game.journal[0], { mode: "exact" });
-    assert.equal(created.length, 1);
-    assert.equal(copy.id, created[0].data._id);
-    assert.deepEqual(created[0].options, { keepId: true, keepEmbeddedIds: true, spycraft2: { keepRecord: true } });
-    assert.equal(created[0].data.flags.spycraft2.mission.caliber, 4);
-    assert.equal(created[0].data.flags.spycraft2.mission.order, 3);
-    assert.deepEqual(world.batch, [{ _id: id("nextUp"), "flags.spycraft2.mission.order": 4 }]);
+    assert.equal(world.created.length, 1);
+    const { data, options } = world.created[0];
+    assert.equal(copy.id, data._id);
+    assert.deepEqual(options, {
+      keepId: true,
+      keepEmbeddedIds: true,
+      spycraft2: { keepRecord: true, missionOp: true }
+    });
+    assert.equal(data.flags.spycraft2.mission.caliber, 4);
+    assert.equal(data.flags.spycraft2.mission.order, 3);
+    assert.equal(data.flags.spycraft2.mission.copiedFrom, SOURCE);
+    assert.ok(assertLinksResolve(data, { foreign: [OTHER] }) >= 4);
+    assert.deepEqual(
+      world.updates.map(update => [update.id, update.changes["flags.spycraft2.==mission"].order]),
+      [
+        [id("nextUp"), 4],
+        // The operation ends by mirroring the setting's mission to its journal.
+        [SOURCE, 2]
+      ],
+      "the write path moves the mission below, before the copy is made"
+    );
+    assert.equal(world.settings.mission.pending, null, "nothing is left unfinished");
     assert.match(world.notices.at(-1).message, /^Salt Line \(SL2\): exact copy, 1st planned$/);
+    // The hooks leave a journal the operation made as it is.
+    Hooks.callAll("preCreateJournalEntry", copy, data, options, "user1");
+    Hooks.callAll("createJournalEntry", copy, options, "user1");
+    await settle();
+    assert.deepEqual([world.sourceUpdates.length, world.updates.length, world.pageUpdates.length], [0, 2, 0]);
+
+    // A source that is gone is refused, and the reason is shown.
+    const lost = fakeDoc(journal(filedRecord(), { _id: id("neverThere") }), world);
+    assert.equal(await duplicateMission(lost), null);
+    assert.equal(world.created.length, 1);
+    assert.deepEqual(world.notices.at(-1), { level: "warn", message: "That mission's journal is gone." });
 
     world.settings.missionsNext = false;
     assert.equal(await duplicateMission(globalThis.game.journal[0]), null);
-    assert.equal(created.length, 1);
+    assert.equal(world.created.length, 1);
   } finally {
     world.restore();
   }
+});
+
+/* ---- The operations, as the write path applies them ---- */
+
+const view = data => ({
+  id: data._id,
+  name: data.name,
+  folderId: null,
+  deleted: false,
+  record: data.flags.spycraft2.mission
+});
+const current = (target, journals, setting = {}) => ({
+  journalId: target._id,
+  record: setting.missionId === target._id ? setting.record : target.flags.spycraft2.mission,
+  name: target.name,
+  inPlayRecord: setting.record ?? {},
+  setting: { missionId: setting.missionId ?? null, rev: 0, pending: null },
+  journals: journals.map(view)
+});
+
+test("the placeReturned operation moves the filed missions after it, the setting's by its own record", () => {
+  const filed = (name, year, playedOrder) =>
+      journal(
+        {
+          ...defaultMissionRecord(),
+          state: "filed",
+          name,
+          playedOrder,
+          date: { year, month: 1, day: null, hour: null }
+        },
+        { _id: id(name) }
+      ),
+    first = filed("first", 1960, 1),
+    last = filed("last", 1970, 5),
+    back = filed("back", 1965, 2),
+    waiting = filed("waiting", 1950, 1),
+    all = [first, last, back, waiting],
+    // The setting holds the last Filed mission, and its number there is not the one its mirror shows.
+    setting = { missionId: last._id, record: { ...last.flags.spycraft2.mission, playedOrder: 2 } };
+  const changes = placeReturnedChanges(current(back, all, setting), { waiting: [waiting._id] });
+  assert.deepEqual(changes, {
+    journals: { [last._id]: { record: { playedOrder: 3 } } },
+    result: { playedOrder: 2 }
+  });
+  assert.equal(changes.record, undefined, "its own number stands when it is already right");
+  const planned = journal({ ...defaultMissionRecord(), name: "planned" }, { _id: id("planned") });
+  assert.deepEqual(placeReturnedChanges(current(planned, [planned, first])), {}, "only a Filed record has a place");
+  assert.throws(() => placeReturnedChanges({ record: null, journals: [] }), /journal is gone/);
+});
+
+test("the duplicate operation: order shifts, then the copy by an effect that may run twice", () => {
+  const source = journal(filedRecord()),
+    below = journal({ ...defaultMissionRecord(), name: "Next up", order: 3, code: "NU" }, { _id: id("nextUp") }),
+    args = { id: id("theCopy"), recordId: id("theRecord"), mode: "exact" },
+    changes = duplicateChanges(current(source, [source, below]), args, [
+      { record: { ...defaultMissionRecord(), code: "SL2", order: 9 } }
+    ]);
+  assert.deepEqual(changes.journals, { [below._id]: { record: { order: 4 } } });
+  assert.equal(changes.pending.then.length, 1);
+  const { effect, args: made } = changes.pending.then[0];
+  assert.equal(effect, "copyJournal");
+  assert.deepEqual([made.sourceId, made.id, made.legacy], [SOURCE, args.id, false]);
+  assert.equal(made.record.recordId, args.recordId);
+  assert.equal(made.record.state, "planned");
+  assert.equal(made.record.code, "SL3", "a record still on its way in holds its code");
+  assert.deepEqual(JSON.parse(JSON.stringify(made)), made, "what the setting stores for the repair is plain data");
+  assert.match(changes.result.toast, /exact copy, 1st planned$/);
+  // Sent again after a lost answer: the copy is there, nothing more is written.
+  const copy = journal(made.record, { _id: args.id });
+  assert.deepEqual(duplicateChanges(current(source, [source, below, copy]), args), {
+    result: { id: args.id, toast: null }
+  });
+  assert.throws(() => duplicateChanges(current(source, [source]), { id: "short" }), /ids chosen first/);
+  assert.throws(() => duplicateChanges({ record: null, journals: [] }, args), /journal is gone/);
 });

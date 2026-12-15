@@ -68,6 +68,24 @@ export function timelineDate(record, season = null) {
   return { year, month: own ? (date.month ?? null) : null, day: own ? (date.day ?? null) : null };
 }
 
+const rewardKey = period => encodeURIComponent(String(period)).replaceAll(".", "%2E");
+/**
+ * How many of a Filed mission's team still have it to settle (plan 6.5): an agent with no reward under the record's
+ * `periodKey`, or one that Resume mission reopened, and not waived. A deleted actor never owes.
+ * @param {object} record
+ * @param {(actorId: string) => object|null} rewardsOf  the actor's `missionXPRewards`, or null when the actor is gone
+ */
+export function teamToSettle(record, rewardsOf) {
+  if (!record || missionState(record) !== "filed" || !record.periodKey) return 0;
+  const key = rewardKey(record.periodKey);
+  return [...new Set(Array.isArray(record.team) ? record.team : [])].filter(id => {
+    const rewards = rewardsOf(id);
+    if (rewards === null || rewards === undefined || record.settleWaived?.[id]) return false;
+    const reward = rewards[key];
+    return !reward || reward.reopened === true;
+  }).length;
+}
+
 /** A story-scene count as a row says it: "4 story scenes", "2 of 4 played". */
 function planDetail(record, state, notes) {
   const numbered = numberedStoryScenes(record),

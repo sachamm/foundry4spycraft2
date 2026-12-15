@@ -39,6 +39,8 @@ export const campaignWorld = ({ prepMissionId = null } = {}) => ({ ...globalThis
 export const deletedMissionsFolder = () => ({ id: "bin" });
 export const mapsRootFolder = () => null;
 export const missionsRootFolder = () => ({ id: "root" });`,
+  "missions/copies-world.mjs": `
+export const duplicateMission = async (journal, options) => (globalThis.__duplicated = { id: journal?.id, options }, null);`,
   "missions/ops.mjs": `
 globalThis.__ops = [];
 export const registerMissionOp = () => {};

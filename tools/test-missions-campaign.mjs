@@ -20,7 +20,8 @@ import {
   timelineDate,
   missionMenu,
   plannedOrderAfterMove,
-  seasonRows
+  seasonRows,
+  teamToSettle
 } from "../module/apps/gc/missions/console/campaign/campaign-view.mjs";
 import {
   lastTeam,
@@ -258,6 +259,20 @@ const JOURNALS = [
   { id: "old", name: "Dropped Thread", folderId: "bin-child", deleted: true, record: record({ order: 4 }) },
   { id: "cl", name: "Cold Lantern", folderId: "root", record: record({ state: "filed", order: 0 }) }
 ];
+
+test("a Filed mission's team owes until each has a reward that is not reopened, is waived, or is gone", () => {
+  const filed = record({
+      state: "filed",
+      periodKey: "m.1",
+      team: ["paid", "owes", "reopened", "waived", "gone"],
+      settleWaived: { waived: true }
+    }),
+    rewards = { paid: { "m%2E1": { xp: 1 } }, owes: {}, reopened: { "m%2E1": { reopened: true } }, waived: {} },
+    of = id => rewards[id] ?? null;
+  assert.equal(teamToSettle(filed, of), 2);
+  assert.equal(teamToSettle(record({ ...filed, state: "planned" }), of), 0);
+  assert.equal(teamToSettle(record({ ...filed, periodKey: null }), of), 0);
+});
 
 test("a mission sits on the timeline at its own date, not at its season's pricing year", () => {
   const fixed = { name: "Sixties", qualities: ["historical"], historicalYear: 1968 },
