@@ -1,0 +1,239 @@
+/* The new GC Console's frame (plan v17, 5.1, 5.2 and 6.11): status strip, view tabs, Find and the view's panel.
+   Heights are the plan's: strip 46, tab row 36, 4px under every block, so strip and tabs take 90px in every view. */
+.spycraft2.gc-missions .window-content {
+  padding: 0;
+}
+.gc-console-body.gc-shell {
+  container-type: inline-size;
+  padding: 6px 8px;
+}
+.gc-console-body.gc-shell.gc-narrow {
+  padding: 6px 10px;
+}
+/* Every top-level block, of the frame and of the view inside it, stacks with 4px under it. */
+.gc-shell > *,
+.gc-shell .gc-panels > *,
+.gc-shell .gc-view > * {
+  margin: 0 0 4px;
+}
+.gc-shell > :is(.gc-view, .gc-panels) {
+  margin: 0;
+}
+.gc-shell [hidden],
+.gc-shell [data-find-hidden] {
+  display: none;
+}
+
+/* ---------- Status strip ---------- */
+.gc-shell .gc-strip {
+  display: grid;
+  grid-template-rows: 23px 23px;
+  height: 46px;
+  overflow: hidden;
+}
+.gc-shell .gc-strip-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--sc2-text-m);
+  line-height: 23px;
+  white-space: nowrap;
+}
+/* The mission and the story scene are links to their views: no box, so two fit a 23px line. */
+.gc-console-body.gc-shell .gc-strip-link {
+  display: inline-flex;
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  gap: 0;
+  min-width: 4ch;
+  min-height: 0;
+  height: 23px;
+  padding: 0;
+  font-weight: 700;
+  color: var(--sc2-ink-strong);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  text-decoration-color: var(--sc2-rule-strong);
+  text-underline-offset: 3px;
+}
+.gc-console-body.gc-shell .gc-strip-link:hover {
+  color: var(--sc2-action);
+  text-decoration-color: currentColor;
+}
+/* The story scene's title is cut first and keeps its number; the mission's name is cut after it. */
+.gc-console-body.gc-shell .gc-strip-mission {
+  display: block;
+  text-align: start;
+}
+.gc-console-body.gc-shell .gc-strip-scene {
+  flex-shrink: 8;
+  font-weight: 400;
+}
+.gc-shell .gc-strip-mission,
+.gc-shell .gc-strip-title,
+.gc-shell .gc-strip-empty {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-shell .gc-strip-title {
+  flex: 0 1 auto;
+  min-width: 2ch;
+}
+.gc-shell .gc-strip-number {
+  white-space: pre;
+}
+.gc-shell .gc-strip-number,
+.gc-shell .gc-strip-played,
+.gc-shell .gc-state-chip {
+  flex: none;
+}
+.gc-shell .gc-strip-played {
+  color: var(--sc2-ink-muted);
+}
+/* A state is told by its word; the colour only repeats it. */
+.gc-shell .gc-state-chip {
+  min-height: 20px;
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 18px;
+  color: var(--sc2-ink-muted);
+  border-color: var(--sc2-rule-strong);
+}
+.gc-shell .gc-state-chip[data-state="active"] {
+  color: var(--sc2-action);
+  border-color: var(--sc2-action);
+}
+.gc-shell .gc-state-chip:is([data-state="ended"], [data-state="dramatic"]) {
+  color: var(--sc2-warn);
+  border-color: var(--sc2-warn);
+}
+.gc-shell .gc-strip-facts {
+  gap: 12px;
+  font-size: var(--sc2-text-s);
+}
+.gc-shell .gc-strip-fact :is(.sc2-caption, .sc2-value) {
+  display: inline;
+  font-size: inherit;
+  line-height: inherit;
+}
+.gc-shell .gc-strip-tools {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* ---------- View tabs and Find ---------- */
+.gc-shell .gc-tabs-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 36px;
+}
+.gc-shell .gc-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+}
+.gc-console-body.gc-shell [role="tab"] {
+  flex: 0 0 auto;
+  min-width: 0;
+  color: var(--sc2-ink);
+}
+.gc-console-body.gc-shell [role="tab"]:hover:not([aria-selected="true"]) {
+  border-color: var(--sc2-action);
+  color: var(--sc2-ink-strong);
+}
+/* The chosen view is told by weight and an underline as well as its fill, which alone is too close to the page. */
+.gc-console-body.gc-shell [role="tab"][aria-selected="true"] {
+  color: var(--sc2-on-bar);
+  background: var(--sc2-bar);
+  font-weight: 700;
+  box-shadow: inset 0 -3px 0 var(--sc2-action);
+}
+.gc-shell .gc-find-toggle {
+  flex: none;
+  margin-left: auto;
+}
+.gc-shell .gc-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.gc-shell .gc-find-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gc-shell .gc-find-field input {
+  width: 100%;
+  height: var(--sc2-control);
+}
+.gc-shell .gc-find-status {
+  flex-basis: 100%;
+  margin: 0;
+}
+.gc-shell .gc-find-status:empty {
+  display: none;
+}
+.gc-shell .gc-find-results {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-console-body.gc-shell .gc-find-results button {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+/* ---------- The view ---------- */
+.gc-shell .gc-view-empty {
+  padding: 6px 8px;
+}
+/* Past 720px Campaign and Prep set their blocks in two columns; a block that needs the width spans both. */
+@container (min-width: 720px) {
+  .gc-shell .gc-view:is([data-view="campaign"], [data-view="prep"]) {
+    column-count: 2;
+    column-gap: 8px;
+  }
+  .gc-shell .gc-view:is([data-view="campaign"], [data-view="prep"]) > * {
+    break-inside: avoid;
+  }
+  .gc-shell .gc-view > .gc-wide {
+    column-span: all;
+  }
+}
+
+/* ---------- Sidebar tab (300px): the same views, Find on the strip's second line, four tabs sharing 280px ---------- */
+.gc-shell.gc-narrow .gc-strip {
+  grid-template-rows: 23px 28px;
+  height: 51px;
+}
+/* At 300px the played count gives its place to the mission's name; the tooltip still has it. */
+.gc-shell.gc-narrow .gc-strip-played {
+  display: none;
+}
+.gc-console-body.gc-shell.gc-narrow .gc-strip-tools button {
+  min-width: var(--sc2-control-compact);
+  min-height: var(--sc2-control-compact);
+  height: var(--sc2-control-compact);
+  padding: 0 8px;
+  font-size: var(--sc2-text-s);
+}
+.gc-shell.gc-narrow .gc-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.gc-console-body.gc-shell.gc-narrow [role="tab"] {
+  padding: 3px 2px;
+  font-size: 13px;
+  white-space: nowrap;
+}
