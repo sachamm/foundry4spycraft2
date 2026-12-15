@@ -21,7 +21,9 @@ import {
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
+  findUndoNote,
   missionUndoTrusted,
+  refundOwed,
   nextStorySceneLines,
   mapOffer,
   nextStoryScenePlan,
@@ -173,7 +175,17 @@ test("ending a story scene counts it once, also after a Resume", () => {
   assert.equal(after.storyScenes.a2.played.closed, true);
   assert.equal(after.storyScenes.a2.played.rows.o1, "nothere");
   assert.equal(after.objectives[0].complete, false, "an unticked Done is not done here");
-  assert.deepEqual(first.undo.marks, [{ list: "objectives", key: "o1", before: { complete: true, doneIn: "a2" } }]);
+  assert.deepEqual(first.undo.marks, [
+    {
+      list: "objectives",
+      key: "o1",
+      before: { complete: true, doneIn: "a2" },
+      absent: [],
+      after: { complete: false, doneIn: null }
+    }
+  ]);
+  // A tick that changes no mark keeps none: its Undo has nothing of the row's to put back.
+  assert.deepEqual(closeStoryScene(record, "a2", { rows: { [rowId("objective", "o2")]: false } }).undo.marks, []);
   // End, Resume, End again: the same story scene is not counted twice.
   const again = closeStoryScene(after, "a2", {});
   assert.equal(apply(after, again.patch).scenesPlayed, 2);
@@ -504,7 +516,57 @@ test("a dramatic scene bought in the dialog is a step of the operation, and its 
     { record: after, sceneState: { storySceneId: "a4" } },
     { undo: { toId: "a4", fromId: "a2", fromPlayed: current.record.storyScenes.a2.played }, dramaticPaid: 4 }
   );
-  assert.deepEqual(undone.pending.then[1], { effect: "storySceneRefund", args: { amount: 4 } });
+  assert.deepEqual(undone.pending.then[1], {
+    effect: "storySceneRefund",
+    args: { amount: 4, label: "Rooftop escape (4)" }
+  });
+});
+
+test("Undo keeps a mark corrected since, and an extra story scene planned further since", async () => {
+  const { server, ran, engine } = world();
+  await engine.missionOp("setRowState", { kind: "objective", key: "o1", state: "done" });
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp(
+    "nextStoryScene",
+    { fromId: "a2", next: { extra: { id: "x1", title: "Chase" } }, rows: { [rowId("objective", "o1")]: false } },
+    { digest }
+  );
+  await settle();
+  const note = ran.at(-1)[1];
+  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
+  assert.equal(now.record.objectives[0].complete, false);
+  // Untouched since: the mark comes back and the extra story scene goes.
+  const plain = apply(now.record, undoNextStorySceneChanges(now, { undo: note.undo }).record);
+  assert.equal(plain.objectives[0].complete, true);
+  assert.equal(plain.objectives[0].doneIn, "a2");
+  assert.equal(plain.storyScenes.x1, undefined);
+  // The objective was marked done in an earlier story scene since: that correction stays.
+  const corrected = structuredClone(now);
+  corrected.record.objectives[0] = { ...corrected.record.objectives[0], complete: true, doneIn: "a1" };
+  const kept = apply(corrected.record, undoNextStorySceneChanges(corrected, { undo: note.undo }).record);
+  assert.equal(kept.objectives[0].doneIn, "a1");
+  // The extra story scene was given a map since: it stays in the plan, unplayed.
+  const planned = structuredClone(now);
+  planned.record.storyScenes.x1.maps = ["m9"];
+  const still = apply(planned.record, undoNextStorySceneChanges(planned, { undo: note.undo }).record);
+  assert.deepEqual(still.storyScenes.x1.maps, ["m9"]);
+  assert.equal(still.storyScenes.x1.played, null);
+});
+
+test("a step that runs again reuses its Undo note and does not refund twice", () => {
+  const notes = [
+    { id: "m1", note: { op: "undoNextStoryScene", done: true, args: { stamp: "a3:4" } } },
+    { id: "m2", note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
+    { id: "m3", note: null }
+  ];
+  assert.equal(findUndoNote(notes, "undoNextStoryScene", "a3:4"), "m2");
+  assert.equal(findUndoNote(notes, "undoNextStoryScene", "a4:5"), null);
+  assert.equal(findUndoNote(notes, "undoNextStoryScene", null), null);
+  assert.equal(refundOwed({ lastReason: "Dramatic scene" }, "Undo: dramatic scene, Cellar (3)"), true);
+  assert.equal(
+    refundOwed({ lastReason: "Undo: dramatic scene, Cellar (3)" }, "Undo: dramatic scene, Cellar (3)"),
+    false
+  );
 });
 
 test("an Undo note is run only for a GC's note naming an allowed operation", () => {

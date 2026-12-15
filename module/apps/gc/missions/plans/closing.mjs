@@ -276,6 +276,9 @@ function countedNote(row, state, fought) {
   return loc`not here`;
 }
 
+/** The marks on a row's entry that a state choice keeps in step. */
+const MARKS = ["complete", "doneIn", "overcomeIn", "encountered"];
+
 const ORDER = { done: 0, overcome: 0, bypassed: 0, open: 1, counted: 2, faced: 3 };
 
 /**
@@ -347,15 +350,26 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
   let scenes = record.storyScenes;
   // An uncounted transition keeps its row states as they were: nothing in it is counted anyway.
   if (ticks.length && counts) {
-    for (const { row } of ticks) {
-      const { complete, doneIn, overcomeIn, encountered } = row.entry;
-      const marks = Object.entries({ complete, doneIn, overcomeIn, encountered }).filter(
-        ([, value]) => value !== undefined
-      );
-      undo.marks.push({ list: row.list, key: row.key, before: Object.fromEntries(marks) });
-    }
     patch = withRowStates(record, sceneId, ticks);
     scenes = patch.storyScenes;
+    // Only the marks this step changed, each as it was and as it was left: Undo puts a mark back only while it
+    // still reads what this step left, so a correction made since is kept.
+    for (const { row } of ticks) {
+      const after = (patch[row.list] ?? []).find(entry => rowKey(entry) === row.key);
+      if (!after) continue;
+      const changed = MARKS.filter(mark => (row.entry[mark] ?? null) !== (after[mark] ?? null));
+      if (!changed.length) continue;
+      undo.marks.push({
+        list: row.list,
+        key: row.key,
+        // A mark the entry did not carry is named in `absent`, since a stored note cannot hold undefined.
+        before: Object.fromEntries(
+          changed.filter(mark => row.entry[mark] !== undefined).map(mark => [mark, row.entry[mark]])
+        ),
+        absent: changed.filter(mark => row.entry[mark] === undefined),
+        after: Object.fromEntries(changed.map(mark => [mark, after[mark] ?? null]))
+      });
+    }
   }
   const played = { ...scenes[sceneId].played, counted: counts, closed: true };
   patch = { ...patch, storyScenes: { ...scenes, [sceneId]: { ...scenes[sceneId], played } } };

@@ -42,7 +42,9 @@ import { fightHandoff } from "./fight-handoff.mjs";
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
+  findUndoNote,
   missionUndoTrusted,
+  refundOwed,
   nextStorySceneLines,
   undoNextStorySceneChanges
 } from "./next-story-scene.mjs";
@@ -206,19 +208,30 @@ registerMissionEffect("storySceneDramatic", async ({ cost }, tools) => {
   await tools.patchPending({ notes: { ...(pending?.notes ?? {}), paid: paid ? cost : 0 } });
 });
 /** Undo's refund of that purchase, once. */
-registerMissionEffect("storySceneRefund", async ({ amount }, tools) => {
+registerMissionEffect("storySceneRefund", async ({ amount, label }, tools) => {
   const pending = tools.read().setting.pending;
   if (pending?.notes?.refunded || !(amount > 0)) return;
-  await adjustGCDice(amount, loc`Undo: dramatic scene`);
+  // The reason names the story scene: when the pool's last change is this refund, only recording it failed.
+  const reason = loc`Undo: dramatic scene, ${label ?? loc`story scene`}`;
+  if (refundOwed(gcDiceStatus(), reason)) await adjustGCDice(amount, reason);
   await tools.patchPending({ notes: { ...(pending?.notes ?? {}), refunded: true } });
 });
 registerMissionEffect(
   "storySceneUndoNote",
-  async ({ label, undo, period, sceneState, mapId, mapAfter, clockTo, clockAfter }, tools) => {
+  async ({ label, undo, stamp, period, sceneState, mapId, mapAfter, clockTo, clockAfter }, tools) => {
     const pending = tools.read().setting.pending;
     if (pending?.notes?.undo) return;
+    // Posted already, by a run that stopped before it could say so: that note is this step's.
+    const posted = findUndoNote(
+      [...(game.messages ?? [])].map(message => ({ id: message.id, note: message.flags?.[SYSTEM]?.missionUndo })),
+      "undoNextStoryScene",
+      stamp
+    );
+    if (posted) return tools.patchPending({ notes: { ...(pending?.notes ?? {}), undo: posted } });
     const message = await postMissionUndo(loc`Next story scene: ${label}`, "undoNextStoryScene", {
       undo,
+      stamp,
+      label,
       period: { before: period ?? {}, after: periods().scene ?? null },
       sceneState,
       mapId,

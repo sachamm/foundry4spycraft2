@@ -24,6 +24,7 @@ const T = {
   activate: "Activate for players",
   onMap: "On the map:",
   open: "Open",
+  openJournal: "Open journal",
   show: "Show to players",
   place: "Place on map…",
   choose: "Choose what is at stake…",

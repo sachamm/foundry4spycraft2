@@ -10,6 +10,7 @@
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
 import { consoleDialog } from "../dialog.mjs";
+import { consoleAction } from "../registry.mjs";
 import { clockSteps } from "../../../../game-clock.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
@@ -200,7 +201,11 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
         setTimeout(() => root.querySelector('.form-footer button[data-action="ok"]')?.focus(), 0);
       }
     });
-    if (endMission) return ui.gc?.element?.querySelector?.('[data-action="endMission"]')?.click() ?? null;
+    // End mission is its own view's action (it need not have a button on screen, as with no planned story scene).
+    if (endMission) {
+      const end = consoleAction("endMission");
+      return end ? end(null, null, ui.gc) : refuse(loc`End mission is not available in this console yet.`);
+    }
     if (!choices || choices === "cancel") return null;
     // The pool may have been spent while the dialog was open: nothing begins that could not then be paid for.
     if (choices.paidDramatic && gcDiceNow() < dramaticCost()) {

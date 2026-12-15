@@ -189,6 +189,7 @@ const labels = () => ({
   onMap: loc`On the map:`,
   open: loc`Open`,
   show: loc`Show to players`,
+  openJournal: loc`Open journal`,
   place: loc`Place on map…`,
   countHere: loc`Count here`,
   choose: loc`Choose what is at stake…`,
@@ -344,6 +345,11 @@ registerConsoleView("play", {
       const { scene } = playing();
       const page = scene?.notesPageId ? journal?.pages?.get(scene.notesPageId) : null;
       return page ? journal.sheet.render(true, { pageId: page.id }) : refuse(loc`That notes page is gone.`);
+    },
+    /** The handouts past the three the panel has room for are in the mission's journal. */
+    openMissionJournal: () => {
+      const journal = game.journal?.get(game.settings.get("spycraft2", "mission")?.missionId);
+      return journal ? journal.sheet.render(true) : refuse(loc`The mission's journal is gone.`);
     },
     openHandout: async (event, target) => {
       const page = await fromUuid(target.dataset.id);

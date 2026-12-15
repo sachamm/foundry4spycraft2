@@ -231,6 +231,8 @@ export function nextStorySceneChanges(current, args = {}) {
     const title = String(args.next.extra.title ?? "").trim() || loc`Extra story scene`;
     scenes[toId] = { ...defaultStoryScene("standard"), sort, title, extra: true };
     undo.created = true;
+    // As made, so its Undo can tell a story scene the GC has planned further since.
+    undo.createdAs = planText(scenes[toId]);
   }
   const ranDramatic = scenes[toId].kind === "dramatic" && args.dramatic !== false;
   // A dramatic scene bought with GC dice (p.398) is paid by a step of this operation, so its Undo can refund it.
@@ -274,6 +276,8 @@ export function nextStorySceneChanges(current, args = {}) {
           args: {
             label,
             undo,
+            // One note for this step, however often its effect runs.
+            stamp: `${toId}:${scenes[toId].played.order}`,
             period: args.scenePeriod ?? null,
             sceneState: current.sceneState ?? null,
             // What the map and clock steps moved from, so the note can put them back, and what they moved to:
@@ -289,6 +293,26 @@ export function nextStorySceneChanges(current, args = {}) {
     result: { toId, label, ranDramatic }
   };
 }
+
+/**
+ * A row's entry with the marks a Next story scene changed put back. A mark that no longer reads what that step
+ * left was corrected since, and is kept. A note from before marks kept `after` puts every kept mark back.
+ */
+function restoreMarks(entry, mark) {
+  const out = { ...entry };
+  const kept = key => !!mark.after && (entry[key] ?? null) !== (mark.after[key] ?? null);
+  for (const [key, value] of Object.entries(mark.before ?? {})) if (!kept(key)) out[key] = value;
+  for (const key of mark.absent ?? []) if (!kept(key)) delete out[key];
+  return out;
+}
+
+/** A story scene's plan (everything but `played`), as text that reads the same whatever the key order. */
+const planText = scene =>
+  JSON.stringify(
+    Object.entries(scene ?? {})
+      .filter(([key]) => key !== "played")
+      .sort(([a], [b]) => a.localeCompare(b))
+  );
 
 /** Two `played` records with the same count, marks and row states. */
 function samePlayed(a, b) {
@@ -327,7 +351,9 @@ export function undoNextStorySceneChanges(current, args = {}) {
     );
   // Marks the new story scene gave (a fight that faced an NPC, a Done) go with it.
   const given = missionRows(record).filter(row => to.played.rows?.[row.key] === CLOSING[row.kind]);
-  if (undo.created) delete scenes[undo.toId];
+  // An extra story scene made by that step goes with it, unless it was planned further since: then it stays in
+  // the plan, unplayed.
+  if (undo.created && (!undo.createdAs || planText(to) === undo.createdAs)) delete scenes[undo.toId];
   else scenes[undo.toId] = { ...to, played: null };
   if (undo.fromId && scenes[undo.fromId]) scenes[undo.fromId] = { ...scenes[undo.fromId], played: undo.fromPlayed };
   let patch = { storyScenes: scenes };
@@ -337,7 +363,7 @@ export function undoNextStorySceneChanges(current, args = {}) {
   }
   for (const mark of undo.marks ?? []) {
     const list = patch[mark.list] ?? record[mark.list] ?? [];
-    patch[mark.list] = list.map(entry => (rowKey(entry) === mark.key ? { ...entry, ...mark.before } : entry));
+    patch[mark.list] = list.map(entry => (rowKey(entry) === mark.key ? restoreMarks(entry, mark) : entry));
   }
   if (undo.scenesPlayed) patch.scenesPlayed = Math.max(0, (Number(record.scenesPlayed) || 0) - undo.scenesPlayed);
   return {
@@ -347,7 +373,12 @@ export function undoNextStorySceneChanges(current, args = {}) {
       then: [
         { effect: "storySceneRevert", args: { period: args.period ?? null, sceneState: args.sceneState ?? null } },
         ...(Number(args.dramaticPaid) > 0
-          ? [{ effect: "storySceneRefund", args: { amount: Number(args.dramaticPaid) } }]
+          ? [
+              {
+                effect: "storySceneRefund",
+                args: { amount: Number(args.dramaticPaid), label: storySceneLabel(record, undo.toId) }
+              }
+            ]
           : []),
         ...(args.mapId
           ? [{ effect: "storySceneMap", args: { sceneId: args.mapId, onlyFrom: args.mapAfter ?? null } }]
@@ -360,6 +391,24 @@ export function undoNextStorySceneChanges(current, args = {}) {
     result: { fromId: undo.fromId ?? null }
   };
 }
+
+/**
+ * The Undo note a step already left: not done, the same operation and stamp. An effect that runs again (a repair
+ * after its note was posted but before that was recorded) reuses it instead of posting a second.
+ * @param {Iterable<{ id: string, note: object }>} notes  chat messages' `missionUndo` flags with their ids
+ */
+export function findUndoNote(notes, op, stamp) {
+  if (!stamp) return null;
+  for (const { id, note } of notes ?? [])
+    if (note && !note.done && note.op === op && note.args?.stamp === stamp) return id ?? true;
+  return null;
+}
+
+/**
+ * Whether Undo's refund is still owed: not once the pool's last change is that refund (its effect ran, and only
+ * recording it failed).
+ */
+export const refundOwed = (pool, reason) => String(pool?.lastReason ?? "") !== String(reason ?? "");
 
 /**
  * Whether an Undo note may be run: a GC wrote it, it is not done, and it names an allowed operation with plain-object
