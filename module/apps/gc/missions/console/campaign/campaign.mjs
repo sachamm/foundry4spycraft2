@@ -248,6 +248,9 @@ function watchMissionJournals() {
     Hooks.on(hook, journal => isWorldMissionJournal(journal) && redrawCampaignSoon());
   // A journal that has left the world can no longer be asked what it was; the redraw is cheap.
   Hooks.on("deleteJournalEntry", journal => !journal?.pack && redrawCampaignSoon());
+  // A Filed row counts who has still to settle: a reward settled from an agent's sheet, or an agent deleted.
+  Hooks.on("updateActor", (actor, changed) => changed?.system?.missionXPRewards && redrawCampaignSoon());
+  Hooks.on("deleteActor", actor => !actor?.pack && redrawCampaignSoon());
   for (const hook of ["createFolder", "updateFolder", "deleteFolder"])
     Hooks.on(hook, folder => isMissionFolder(folder) && redrawCampaignSoon());
 }
