@@ -671,7 +671,7 @@ test("Prep draws its header, four facts, Readiness and one row per story scene, 
 test("Prep's other states: a banner, a held Readiness, an open row menu, a removal to undo, unlisted maps, no mission", () => {
   const other = render(model({ world: { inPlay: { id: "cl", name: "Cold Lantern" } }, shell: { primary: null } }));
   assert.match(other, /data-banner="otherInPlay"><span class="gc-prep-banner-text">Cold Lantern is in play\.<\/span>/);
-  assert.match(other, /data-action="shellView" data-view="prep" data-mission-id="cl">Back to Cold Lantern<\/button>/);
+  assert.match(other, /data-action="shellView" data-view="prep"\s+data-mission-id="cl">Back to Cold Lantern<\/button>/);
   assert.equal(count(other, /class="[^"]*gc-primary/g), 0);
 
   const held = render(model({ guide: { shown: true, nextStep: 3, holdsReadiness: true } }));
