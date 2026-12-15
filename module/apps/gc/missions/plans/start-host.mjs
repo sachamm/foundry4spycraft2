@@ -19,7 +19,7 @@ import { readSetting } from "../../../../settings.mjs";
 import { clockEpoch, sharedTimers } from "../../../game-clock.mjs";
 import { postUndo } from "../../../undo.mjs";
 import { applySessionDiceAdjustments } from "../../mission.mjs";
-import { gcSay, gmRecipients } from "../../ui.mjs";
+import { gmRecipients } from "../../ui.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { clockDate, dateLabel } from "../dates.mjs";
 import { digestOf, registerMissionEffect, registerMissionOp } from "../ops.mjs";
@@ -148,11 +148,32 @@ const beforeData = before => ({
   }
 });
 
+/** A note from Game Control to the GCs, as message data: `post` creates it with its stamp in the same write. */
+const gcWhisper = lines => ({ speaker: { alias: loc`Game Control` }, content: note(lines), whisper: gmRecipients() });
+
+/**
+ * Run `post`, which creates an Undo note with this label, so that the note is created already carrying `stamp`:
+ * a start interrupted right after the note is made then finds it again instead of posting a second one.
+ */
+async function withStampedUndo(stamp, label, post) {
+  const hook = Hooks.on("preCreateChatMessage", message => {
+    const flags = message.flags?.[SYSTEM];
+    if (flags?.undo?.label === label && !flags.missionStart) message.updateSource({ [`${FLAGS}.missionStart`]: stamp });
+  });
+  try {
+    return await post();
+  } finally {
+    Hooks.off("preCreateChatMessage", hook);
+  }
+}
+const UNDO_LABELS = {
+  undoLiquidation: () => loc`Liquidation counts at the mission's start`,
+  undoHealing: () => loc`Injury healing and downtime at the mission's start`
+};
+
 const POSTS = {
   agentSkipped: ({ name, mission }) =>
-    gcSay(note([loc`${name} could not be found or written, so ${mission}'s start left them as they were.`]), {
-      whisper: true
-    }),
+    gcWhisper([loc`${name} could not be found or written, so ${mission}'s start left them as they were.`]),
   liquidation: ({ name, roll, target, marked }) => ({
     speaker: { alias: loc`Game Control` },
     content: esc(
@@ -190,12 +211,12 @@ const POSTS = {
   },
   undoLiquidation: ({ agents }) =>
     postUndo(
-      loc`Liquidation counts at the mission's start`,
+      UNDO_LABELS.undoLiquidation(),
       agents.map(agent => undoEntryFor(agent, [`${FLAGS}.liquidationMissions`])).filter(Boolean)
     ),
   undoHealing: ({ agents }) =>
     postUndo(
-      loc`Injury healing and downtime at the mission's start`,
+      UNDO_LABELS.undoHealing(),
       agents
         .map(agent => undoEntryFor(agent, [`${FLAGS}.criticalInjuryCare.`, `${FLAGS}.downtimeFrom`]))
         .filter(Boolean)
@@ -226,7 +247,7 @@ const POSTS = {
     }
     if (undoLiquidation) lines.push(loc`The liquidation counts have their own Undo note.`);
     if (undoHealing) lines.push(loc`Healing and downtime have their own Undo note; a rolled healing time stands.`);
-    return gcSay(note(lines), { whisper: true });
+    return gcWhisper(lines);
   }
 };
 
@@ -294,7 +315,10 @@ const host = {
       set(`${at}.missions`, next.missions);
       if (next.healed) set(`${at}.healed`, true);
     }
-    if (Object.keys(update).length) await actor.update(update);
+    // A module's hook can stop an update without an error: Foundry then answers nothing. That is a failed write,
+    // so the step stops and the GC can try again or skip this agent.
+    if (Object.keys(update).length && !(await actor.update(update)))
+      throw new RangeError(loc`A module on this world stopped ${actor.name} from being saved.`);
     return wrote;
   },
   /** One message per key and start: a repair finds the one already posted. */
@@ -306,10 +330,15 @@ const host = {
       kind === "undoLiquidation" || kind === "undoHealing"
         ? { ...data, agents: data.agents.map(agent => ({ ...agent, beforeData: beforeData(agent.before) })) }
         : data;
-    const made = await POSTS[kind](prepared);
-    // A helper that posts by itself returns the message, which is then stamped; a plain object is created stamped.
-    if (made instanceof ChatMessage) await made.setFlag(SYSTEM, "missionStart", stamp);
-    else if (made) await ChatMessage.create({ ...made, flags: { [SYSTEM]: { missionStart: stamp } } });
+    // Every message is created with its stamp, never stamped afterwards. An Undo note is posted by its own helper,
+    // so its stamp is added as it is created; the rest are plain data created here.
+    if (UNDO_LABELS[kind]) {
+      const made = await withStampedUndo(stamp, UNDO_LABELS[kind](), () => POSTS[kind](prepared));
+      if (made && made.flags?.[SYSTEM]?.missionStart !== stamp) await made.setFlag(SYSTEM, "missionStart", stamp);
+      return;
+    }
+    const made = POSTS[kind](prepared);
+    if (made) await ChatMessage.create({ ...made, flags: { [SYSTEM]: { missionStart: stamp } } });
   },
   adjustSessionDice: () => applySessionDiceAdjustments({ quiet: true }),
   /**

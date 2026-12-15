@@ -671,3 +671,12 @@ test("the dialog's markup escapes names and marks one place for the focus", () =
   );
   assert.match(hold, /Salt Line is still in play/);
 });
+
+test("a mission with no team adjusts nobody's action dice, session or not", () => {
+  const plan = startPlan(mission({ team: [], threatOverride: 9 }), world({ session: { running: true } }));
+  assert.equal(plan.sessionDice, null);
+  assert.equal(
+    plan.will.some(line => line.id === "sessionDice"),
+    false
+  );
+});

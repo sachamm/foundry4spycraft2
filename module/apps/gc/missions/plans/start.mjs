@@ -290,7 +290,8 @@ export function startPlan(record, world = {}) {
       fromClock: choices.fromClock ?? {}
     }),
     bonus = world.session?.running ? threatBonusActionDice(threat.value, levels) : 0,
-    sessionDice = world.session?.running ? { bonus, levels } : null,
+    // No team, no adjustment: the older adjustment would fall back to every player's agent.
+    sessionDice = world.session?.running && team.length ? { bonus, levels } : null,
     pool = world.gcDice?.current ? sizeGCDice(world.gcDice, record.caliber) : null,
     gcDice = pool && pool.from !== null && pool.from !== pool.caliber ? { ...pool, before: world.gcDice.value } : null;
   // The day Start leaves on each team agent's downtime anchor, for End to compare with (contract decision 8).
