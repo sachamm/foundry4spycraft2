@@ -203,13 +203,18 @@ test("what redraws nothing: other journals, other settings, the clock, fights, c
     "createActor",
     "createItem",
     "createJournalEntry",
+    "createJournalEntryPage",
+    "createScene",
     "createSetting",
     "deleteActor",
     "deleteItem",
     "deleteJournalEntry",
+    "deleteJournalEntryPage",
+    "deleteScene",
     "updateActor",
     "updateItem",
     "updateJournalEntry",
+    "updateJournalEntryPage",
     "updateSetting"
   ]);
 });
@@ -455,4 +460,42 @@ test("a view of a world journal draws from the journal the world holds now, and 
   const copy = { page: first.pages.get("p1"), journalId: "j1", pageId: "p1", world: false };
   journals.delete("j1");
   assert.equal(currentPage(copy, journals, "mission"), first.pages.get("p1"));
+});
+
+test("a page made, changed or deleted redraws the views of its own mission journal, and a map every full view", () => {
+  const asked = [];
+  const views = [
+    { kind: "view", journalId: "j1" },
+    { kind: "embed", journalId: "j1" },
+    { kind: "view", journalId: "j2" }
+  ];
+  const handlers = redrawHooks({
+    registry: { request: matches => asked.push(views.map(view => matches(view))) },
+    enabled: () => true,
+    isMission: entry => entry?.mission === true
+  });
+  const journal = { id: "j1", mission: true };
+  handlers.createJournalEntryPage({ parent: journal });
+  handlers.updateJournalEntryPage({ parent: journal }, { text: { content: "<p>Meet at dawn.</p>" } });
+  handlers.deleteJournalEntryPage({ parent: journal });
+  assert.deepEqual(asked, [
+    [true, true, false],
+    [true, true, false],
+    [true, true, false]
+  ]);
+  // A page of a journal that is no mission, or of none.
+  handlers.updateJournalEntryPage({ parent: { id: "j9" } }, {});
+  handlers.updateJournalEntryPage({}, {});
+  assert.equal(asked.length, 3);
+  handlers.createScene({ id: "s1" });
+  handlers.deleteScene({ id: "s1" });
+  assert.deepEqual(asked.slice(3), [
+    [true, false, true],
+    [true, false, true]
+  ]);
+});
+
+test("the standing Readiness reads counts among an agent's changes", () => {
+  for (const key of ["reputation", "netWorth", "affiliationType"])
+    assert.equal(actorChangeCounts({ system: { [key]: 1 } }), true, key);
 });

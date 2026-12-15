@@ -71,14 +71,14 @@ const teamOf = page => {
  * the draw and this call: only HTML the element really shows is noted, and anything else is redrawn.
  */
 function noteShown(view, template, context, unwrap) {
-  renderTemplate(template, context).then(
-    html => {
+  renderTemplate(template, context)
+    .then(html => {
       if (view.html !== null) return;
       if (showsSummary(view.element, html, { unwrap })) view.html = html;
       else summaryRedraws().request(other => other === view);
-    },
-    () => {}
-  );
+    })
+    // A draw that fails, or an element that cannot be compared: the next redraw writes it.
+    .catch(() => {});
 }
 
 /** A page view was rendered: follow the element that holds its body. A redraw by Foundry makes a new element. */
@@ -92,7 +92,8 @@ export function followView(sheet) {
       element,
       // Read at each use: the team can change while the page is open.
       get team() {
-        return teamOf(pageOf(view));
+        // A copy in a compendium names another world's agents: no actor of this one stands for them.
+        return view.world ? teamOf(pageOf(view)) : [];
       },
       html: null
     };
@@ -118,7 +119,7 @@ export function registerSummaryRedraw() {
     enabled: missionsNextEnabled,
     isMission: isWorldMissionJournal,
     // A journal just deleted is no longer in the world; its own flag still says what it was.
-    wasMission: entry => missionRecordOf(entry) !== null
+    wasMission: entry => !entry?.pack && entry?.inCompendium !== true && missionRecordOf(entry) !== null
   });
   for (const [name, handler] of Object.entries(handlers)) globalThis.Hooks.on(name, handler);
 }

@@ -136,16 +136,16 @@ export function createRedrawRegistry({
 }
 
 /**
- * The actor changes a full view follows: a name, the reward ledger, or the level progression (career level is
- * its length; a first level in a class also adds a class item, which has its own hooks below). Not wounds, dice
- * or anything else.
+ * The actor changes a full view follows: a name, the reward ledger, the level progression (career level is its
+ * length; a first level in a class also adds a class item, which has its own hooks below), or the standing that
+ * Readiness reads for a burned or targeted agent. Not wounds, dice or anything else.
  */
 export function actorChangeCounts(changes) {
   if (!changes || typeof changes !== "object") return false;
   if ("name" in changes) return true;
   const system = changes.system;
   if (!system || typeof system !== "object") return false;
-  return ["codename", "missionXPRewards", "progression"].some(
+  return ["codename", "missionXPRewards", "progression", "reputation", "netWorth", "affiliationType"].some(
     key => key in system || `-=${key}` in system || `==${key}` in system
   );
 }
@@ -181,8 +181,22 @@ export function redrawHooks({ registry, enabled, isMission, wasMission = isMissi
   const classLevel = item => {
     if (enabled() === true && item?.type === "class" && item.parent?.documentName === "Actor") agent(item.parent);
   };
+  /** The Pages list and the briefing Readiness reads: only the views of that page's own journal. */
+  const page = document => {
+    const id = document?.parent?.id;
+    if (enabled() === true && id && isMission(document.parent)) registry.request(view => view.journalId === id);
+  };
+  /** A map made or deleted: Readiness notes a linked map that is gone. */
+  const map = () => {
+    if (enabled() === true) registry.request(view => view.kind === "view");
+  };
   return {
     createJournalEntry: journal,
+    createJournalEntryPage: page,
+    updateJournalEntryPage: page,
+    deleteJournalEntryPage: page,
+    createScene: map,
+    deleteScene: map,
     deleteJournalEntry(entry) {
       if (enabled() === true && wasMission(entry)) all();
     },

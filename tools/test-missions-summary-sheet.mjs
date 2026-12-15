@@ -15,6 +15,7 @@ import {
   summaryCreateRuling
 } from "../module/apps/gc/missions/summary-page/model.mjs";
 import { missionPageRepairs } from "../module/apps/gc/missions/summary-page/repairs.mjs";
+import { missionReadiness } from "../module/apps/gc/missions/readiness.mjs";
 import { SUMMARY_TEMPLATES } from "../module/apps/gc/missions/summary-page/sheet.mjs";
 import { summaryFacts } from "../module/apps/gc/missions/summary-page/context.mjs";
 import { lineText, missionEmbedView, missionSummaryView } from "../module/apps/gc/missions/summary-page/view.mjs";
@@ -136,6 +137,43 @@ test("the world facts: a Threat Level as a number, and a reopened reward is not 
     const copy = summaryFacts({ parent: { ...journal, pack: "world.missions" } });
     assert.equal(copy.world.threatLevel, null);
     assert.equal(copy.world.settled, undefined);
+  });
+});
+
+test("a Planned mission's Readiness count and season are read as Prep reads them", async () => {
+  const mission = {
+    code: "PM",
+    caliber: 2,
+    seasonId: "s1",
+    team: ["a"],
+    storyScenes: { i1: { id: "i1", kind: "intel", notesPageId: "b1", order: 0 } }
+  };
+  const briefing = { id: "b1", type: "text", sort: 1, text: { content: "<p></p>" } };
+  const pages = Object.assign([briefing], { get: id => (id === "b1" ? briefing : undefined) });
+  const journal = { id: "j1", name: "Paper Moon", ownership: { default: 0 }, pages };
+  journal.flags = { spycraft2: { mission } };
+  await withGame(journal, async () => {
+    globalThis.game.journal = [journal];
+    globalThis.game.actors = Object.assign([], { get: () => undefined });
+    globalThis.game.settings.get = (scope, key) =>
+      key === "seasons" ? { s1: { name: "  Vienna 1962-63 ", qualities: ["historical", "historical"] } } : {};
+    const { record, world } = summaryFacts({ parent: journal });
+    assert.equal(world.season.name, "Vienna 1962-63");
+    assert.deepEqual(world.season.qualities, ["historical"]);
+    const expected = missionReadiness(record, world.season, { briefingEmpty: true }).notes;
+    assert.ok(expected.some(note => note.id === "briefing"));
+    assert.equal(world.readinessNotes, expected.length);
+    briefing.text.content = "<p>Meet at dawn.</p>";
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, expected.length - 1);
+    // A season id this world does not hold, by a built-in property's name: no season.
+    mission.seasonId = "constructor";
+    assert.equal(summaryFacts({ parent: journal }).world.season, null);
+    // Not Planned, or a compendium copy: no count.
+    mission.seasonId = "s1";
+    mission.state = "active";
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, undefined);
+    mission.state = "planned";
+    assert.equal(summaryFacts({ parent: { ...journal, pack: "world.missions" } }).world.readinessNotes, undefined);
   });
 });
 
