@@ -115,7 +115,7 @@ test("Tab reaches the summary's button, and a click or Enter opens the console o
     const root = document.querySelector(".journal-entry-page.mission > section");
     bindConsoleButton(root);
     bindConsoleButton(root);
-  }, uiModuleUrl("module/apps/gc/missions/summary-page/sheet.mjs"));
+  }, uiModuleUrl("module/apps/gc/missions/summary-page/console-button.mjs"));
   const button = page.locator(".sc2-mission-page button");
   for (let presses = 0; presses < 30; presses += 1) {
     await page.keyboard.press("Tab");

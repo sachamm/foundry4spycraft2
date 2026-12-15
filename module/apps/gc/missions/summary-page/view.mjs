@@ -19,7 +19,7 @@
  *   resolve(uuid)        { name } for a document in the world, else null
  *   label(kind, id)      the catalog name of a quality, security device, gear restriction or exposure objective
  *   storySceneId         the story scene being played
- *   season               { name }
+ *   season               the record's season as seasons.mjs tidies it ({ name, qualities, historicalYear, … })
  *   planned              { position, of }: its place among the Planned missions
  *   threatLevel          the level for now, while none is fixed
  *   figures              { baseXP, perStoryScene, record, objectives: { count, xp }, antagonists, complications }
@@ -32,6 +32,7 @@
 import { loc } from "../../../../i18n.mjs";
 import { MISSION_PAGE_TYPE, OWNERSHIP } from "./constants.mjs";
 import { rowState as effectiveRowState } from "../counts.mjs";
+import { dateLabel, missionDatesLabel } from "../dates.mjs";
 
 const ROMAN = [null, "I", "II", "III", "IV", "V"];
 const number = value => (Number.isFinite(Number(value)) ? Number(value).toLocaleString("en-US") : "");
@@ -63,51 +64,11 @@ const ordinal = n => {
   return ones === 1 ? loc`${n}st` : ones === 2 ? loc`${n}nd` : ones === 3 ? loc`${n}rd` : loc`${n}th`;
 };
 
-const months = () => [
-  loc`Jan`,
-  loc`Feb`,
-  loc`Mar`,
-  loc`Apr`,
-  loc`May`,
-  loc`Jun`,
-  loc`Jul`,
-  loc`Aug`,
-  loc`Sep`,
-  loc`Oct`,
-  loc`Nov`,
-  loc`Dec`
-];
-const weekdays = () => [loc`Sun`, loc`Mon`, loc`Tue`, loc`Wed`, loc`Thu`, loc`Fri`, loc`Sat`];
-const whole = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
-const dated = date => whole(date?.year, 1, 9999);
-const monthOf = date => (whole(date?.month, 1, 12) ? months()[date.month - 1] : null);
+/** When the mission is set, as a Campaign row says it (dates.mjs), or "undated". */
+export const missionSpan = (record, season = null) => missionDatesLabel(record, season) || loc`undated`;
 
-/** "Oct 1962", "1983", or null for no date. */
-function monthYear(date) {
-  if (!dated(date)) return null;
-  const month = monthOf(date);
-  return month ? `${month} ${date.year}` : String(date.year);
-}
-
-/** "Oct 1962", "Oct-Nov 1962", "Dec 1962-Jan 1963" or "undated". */
-export function missionSpan(date, endDate) {
-  const start = monthYear(date),
-    end = monthYear(endDate);
-  if (!start) return end ?? loc`undated`;
-  if (!end || end === start) return start;
-  if (date.year === endDate.year && monthOf(date) && monthOf(endDate)) return `${monthOf(date)}-${end}`;
-  return `${start}-${end}`;
-}
-
-/** "Thu 15 Mar 1962" for a full date (Gregorian), else the month and year. */
-export function missionDay(date) {
-  if (!dated(date) || !monthOf(date) || !whole(date.day, 1, 31)) return monthYear(date);
-  const day = new Date(0);
-  day.setUTCFullYear(date.year, date.month - 1, date.day);
-  // A day the month does not have (31 Feb) rolls over: print the month rather than another day's weekday.
-  if (day.getUTCMonth() !== date.month - 1 || day.getUTCDate() !== date.day) return monthYear(date);
-  return `${weekdays()[day.getUTCDay()]} ${date.day} ${monthOf(date)} ${date.year}`;
-}
+/** "Thu 15 Mar 1962" for a full date, else its month and year or its year; null for no date. */
+export const missionDay = date => dateLabel(date) || null;
 
 /** planned | active | ended | filed, from the state or, in an older record, its two booleans. */
 export function missionStateOf(record) {
@@ -265,7 +226,7 @@ export function missionSummaryView(record, world = {}) {
     state,
     chip: STATE_CHIPS()[state],
     title,
-    stateLine: [title, missionSpan(record.date, record.endDate), world.season?.name].filter(Boolean).join(" · "),
+    stateLine: [title, missionSpan(record, world.season), world.season?.name].filter(Boolean).join(" · "),
     mark: record.legacy ? loc`(older record)` : record.damaged ? loc`(damaged)` : null,
     banner: null,
     status: [],
@@ -334,6 +295,7 @@ export function missionSummaryView(record, world = {}) {
   // Facts: the four tiles, the team and, while Planned, Readiness.
   // A level "for now" is a Planned mission's only: once started the level is fixed, and a record that lost it
   // says so rather than borrow today's team.
+  const whole = (value, low, high) => Number.isInteger(value) && value >= low && value <= high;
   const fixedThreat = whole(record.threatLevel, 1, 20)
       ? record.threatLevel
       : state !== "planned" && whole(record.threatOverride, 1, 20)
