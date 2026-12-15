@@ -10,7 +10,7 @@ import { installTokenMovement } from "./module/apps/token-movement.mjs";
 import { nextTurnAllowed } from "./module/apps/gc/console-turn.mjs";
 import { installNpcImport } from "./module/apps/npc-import.mjs";
 import { installCheckRequests } from "./module/apps/gc/request-check.mjs";
-import { renderOpenSheet } from "./module/services/refresh.mjs";
+import { renderOpenSheet, readyRefreshActors } from "./module/services/refresh.mjs";
 import { installUITooltipHooks } from "./module/apps/ui-tooltips.mjs";
 import { installNumberFieldHooks } from "./module/apps/number-fields.mjs";
 import { installFocusReturn } from "./module/apps/focus-return.mjs";
@@ -36,6 +36,7 @@ import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
 import { registerMissionMapsDirectory } from "./module/apps/gc/missions/maps-directory.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
+import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
@@ -125,6 +126,7 @@ import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
+import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -305,6 +307,7 @@ Hooks.once("init", () => {
   registerMapSettings();
   // The game clock sets how much time a combat round adds (CONFIG.time.roundTime).
   gameClock.installGameClock();
+  installMissionYear();
   installGCRelay();
   installSecretBoosts();
   installAutoClose();
@@ -437,10 +440,15 @@ Hooks.once("init", () => {
 
   // Partials are loaded by the sheet part that uses them (PARTS.x.templates), when that sheet first renders.
   registerSystemHelpers(Handlebars);
-  // Roll dialogs drawn from templates are compiled now, so each one renders at once when it opens.
-  loadRollDialogTemplates().catch(error =>
-    console.error(loc`Field Agent's Handbook | Roll dialog templates failed to load`, error)
-  );
+  // Roll dialog templates compile lazily on first sheet render or before the first roll dialog opens, avoiding
+  // eager WebSocket template fetches during world startup.
+  const warmRollTemplates = () => {
+    loadRollDialogTemplates().catch(error =>
+      console.error(loc`Field Agent's Handbook | Roll dialog templates failed to load`, error)
+    );
+  };
+  Hooks.once("renderSpycraftAgentSheet", warmRollTemplates);
+  Hooks.once("renderSpycraftNpcSheet", warmRollTemplates);
 });
 
 // Buttons under posted checks come from roll pipeline contributors (module/apps/chat-controls.mjs).
@@ -448,6 +456,7 @@ Hooks.on("renderChatMessageHTML", renderCheckControls);
 // Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
 Hooks.on("renderChatMessageHTML", compactChatCard);
 Hooks.on("renderChatMessageHTML", (message, html) => renderCheckBreakdown(message, html));
+registerMissionCopyHooks();
 
 // Recompute round-based bonuses and counters when combat progresses or ends. Changes arriving together (a round
 // advance updates many combatants) are gathered into one pass; a combat change only touches that combat's agents.
@@ -478,7 +487,16 @@ Hooks.once("i18nInit", () => {
   localizeConfig(CONFIG.SPYCRAFT);
   nameSystemStatuses();
 });
-Hooks.once("ready", () => refreshCombatActorData());
+Hooks.once("ready", () => {
+  for (const actor of readyRefreshActors({
+    actors: periodResourceActors(),
+    combats: game.combats ?? [],
+    worldActors: game.actors ?? []
+  })) {
+    actor.reset();
+    renderOpenSheet(actor);
+  }
+});
 // One ordered start-up on the lead GC's client: bring stored world data up to this build's schema version
 // (module/migrations/index.mjs) first, then add the sample scenes, folders, tables and soundtrack, so nothing is
 // imported into data that is still being migrated. "spycraft2.ready" then tells the reconcilers to catch up.
@@ -496,12 +514,15 @@ Hooks.once("ready", async () => {
       loc`The Field Agent's Handbook could not update this world's data. See the console for details.`
     );
   }
-  for (const setup of [setupSampleScenes, setupActorFolders, setupGCTables, setupSoundtrack])
-    try {
-      await setup();
-    } catch (error) {
-      console.error(loc`Field Agent's Handbook | A first-load setup step failed`, error);
-    }
+  await Promise.all(
+    [setupSampleScenes, setupActorFolders, setupGCTables, setupSoundtrack].map(async setup => {
+      try {
+        await setup();
+      } catch (error) {
+        console.error(loc`Field Agent's Handbook | A first-load setup step failed`, error);
+      }
+    })
+  );
   Hooks.callAll("spycraft2.ready");
 });
 Hooks.on("updateWorldTime", () => refreshCombatActorData());
