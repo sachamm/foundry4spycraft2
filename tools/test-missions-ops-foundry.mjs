@@ -53,6 +53,8 @@ globalThis.game = {
       return settings[key];
     },
     async set(scope, key, value) {
+      // A module that vetoes the change: Foundry resolves and stores nothing.
+      if (prevented.has(key)) return;
       settings[key] = clone(value);
       hooks.updateSetting?.forEach(fn => fn({ key: `${scope}.${key}` }));
     }
@@ -168,4 +170,20 @@ test("a journal update a module prevented counts as a failed write, and is finis
   assert.equal((await reconcileMissions()).status, "done");
   assert.equal(settings.mission.pending, null);
   assert.equal(journals.get("cold").name, "Cold Lantern III");
+});
+
+test("a setting write a module prevented counts as a failed write too", async () => {
+  const { registerMissionOp } = await import("../module/apps/gc/missions/ops.mjs");
+  registerMissionOp("testScene", {
+    writes: ["mission", "sceneState"],
+    apply: () => ({ record: { caliber: 3 }, sceneState: { storySceneId: "s2" } })
+  });
+  prevented.add("sceneState");
+  const stopped = await missionOp("testScene");
+  assert.equal(stopped.status, "failed");
+  assert.equal(settings.mission.pending.op, "testScene");
+  prevented.clear();
+  assert.equal((await reconcileMissions()).status, "done");
+  assert.equal(settings.sceneState.storySceneId, "s2");
+  assert.equal(settings.mission.pending, null);
 });

@@ -262,6 +262,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   // ---------------------------------------------------------------------------------------------------- mirror
 
   let mirrorFailures = 0;
+  let dottedSaid = null;
   function cancelMirror() {
     if (mirrorTimer !== null) world.clearTimer(mirrorTimer);
     mirrorTimer = null;
@@ -273,6 +274,17 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (!setting.missionId) return false;
     const journal = world.journal(setting.missionId);
     if (!journal) return false;
+    // A key with a dot (a macro or an older build wrote it) would be taken apart by the journal update and leave
+    // the journal unlike the setting: such a record is not mirrored, and the GC's console says why.
+    const dotted = dottedKeys(setting.record);
+    if (dotted.length) {
+      if (dottedSaid !== setting.rev)
+        world.notify("error", {
+          error: new TypeError(`A mission record key may not contain a dot: ${dotted[0]}. It is not mirrored.`)
+        });
+      dottedSaid = setting.rev;
+      return false;
+    }
     const record = { ...setting.record, mirrorOf: setting.rev };
     if (same(journal.record, record)) return false;
     await world.updateJournals([{ id: journal.id, record }]);
@@ -540,7 +552,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         if (running) running.step = step.id;
         const failedBefore = readSetting().pending?.failed;
         try {
-          if (skip === "rest" && !step.idempotent) {
+          if ((skip === "rest" || readSetting().pending?.skipRest) && !step.idempotent) {
             // Left undone by the GC's choice.
           } else {
             // A step with its own `skip` sets the failing part aside and runs again; one without is passed over.
@@ -603,7 +615,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         // Take the lease before the first repair write, so a second lead waking at the same moment waits.
         // Each repair, and each choice the GC makes, gives the step its one retry again.
         const failed = pending.failed ? { ...pending.failed, tries: 0 } : null;
-        await takePending({ failed: failed ?? null });
+        // "Skip the rest" is kept with the operation: a later repair, on any console, leaves the same steps out.
+        await takePending({ failed: failed ?? null, ...(skip === "rest" ? { skipRest: true } : {}) });
         return finishPending({ skip });
       }
       const left = Math.max(0, pending.at + LEASE_MS + 100 - world.serverTime());
@@ -891,6 +904,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (resent || !lead) return refusal("moved", loc`The lead GC changed. Try again.`, { leadId: lead });
       return lead === world.userId ? runQueued(name, args, opts) : send(lead, name, args, opts, true);
     }
+    if (ack.status === "result") return again(settleLocal(ack.result));
     if (ack.status !== "queued" && ack.status !== "busy")
       return settleLocal(refusal(ack.status, ack.message ?? "", { leadId }));
     const { boot: _boot, ...shown } = ack;
@@ -978,6 +992,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       return { status: "unknown" };
     }
     if (unwanted.has(id)) return { status: "unknown" };
+    // The same request a second time is not run a second time.
+    if (accepted.has(id)) return { status: "queued" };
+    if (finished.has(id)) return { status: "result", result: finished.get(id) };
     if (!isLead()) return { status: "moved", leadId: world.leadId() };
     if (typeof id !== "string" || !ops.has(name))
       return { status: "refused", message: loc`Unknown mission operation.` };

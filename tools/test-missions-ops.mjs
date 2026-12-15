@@ -1472,3 +1472,45 @@ test("a journal is not created by a console that lost the operation while it loo
   assert.equal(report.status, "takenOver");
   assert.equal(server.journals.size, 1);
 });
+
+test("Skip the rest stays chosen: a later plain repair leaves the same steps out", async () => {
+  const { server, ana } = table();
+  server.broken = "rook";
+  await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] });
+  // The GC chooses Skip the rest, and the note that is still posted fails twice.
+  const post = ana.world.post;
+  let failures = 2;
+  ana.world.post = async (key, value) => {
+    if (failures > 0 && (failures -= 1) >= 0) throw new RangeError("cannot post");
+    return post(key, value);
+  };
+  assert.equal((await ana.ops.reconcileMissions({ skip: "rest" })).status, "failed");
+  assert.equal(server.settings.mission.pending.skipRest, true);
+  // An ordinary repair afterwards (a reload, another lead) does not run the agents step the GC left out.
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.deepEqual(server.flags, {});
+  assert.equal(server.messages["gc-note"], "started");
+  assert.equal(server.settings.mission.pending, null);
+});
+
+test("a record with a dotted key is not mirrored, and the console says so once", async () => {
+  const { server, ana } = table();
+  server.settings.mission = { ...server.settings.mission, rev: 9, names: { "Actor.a1": "Rook" } };
+  const report = await ana.ops.reconcileMissions();
+  assert.equal(report.mirrored, false);
+  assert.equal(server.journals.get("cold").record.mirrorOf, 3);
+  await ana.ops.reconcileMissions();
+  assert.equal(server.notices.filter(notice => notice.kind === "error").length, 1);
+});
+
+test("the same request delivered twice is run once", async () => {
+  const { server, ana } = table({ users: ["ana", "ben"] });
+  const request = { id: "q7", name: "addObjective", args: { title: "Tail the courier" } };
+  assert.equal(ana.ops.handleQuery(request, { user: { id: "ben" } }).status, "queued");
+  assert.equal(ana.ops.handleQuery(request, { user: { id: "ben" } }).status, "queued");
+  await settle();
+  const again = ana.ops.handleQuery(request, { user: { id: "ben" } });
+  assert.deepEqual([again.status, again.result.status], ["result", "done"]);
+  await settle();
+  assert.deepEqual(server.settings.mission.objectives, ["Tail the courier"]);
+});

@@ -120,7 +120,12 @@ const world = {
       return undefined;
     }
   },
-  setSetting: (key, value) => game.settings.set(SYSTEM, key, value),
+  async setSetting(key, value) {
+    const before = this.getSetting(key);
+    await game.settings.set(SYSTEM, key, value);
+    // A change a module prevented leaves the old value and no error: that is a failed write (see `made`).
+    if (!same(before, value) && same(this.getSetting(key), before)) made(null);
+  },
   journal(id) {
     const journal = game.journal?.get(id);
     return journal && isWorldMissionJournal(journal) ? journalView(journal) : null;
