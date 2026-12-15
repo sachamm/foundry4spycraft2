@@ -216,6 +216,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   const boots = new Map();
   const accepted = new Set();
   const unwanted = new Set();
+  let forgot = false;
   const finished = new Map();
   const reconcileListeners = new Set();
 
@@ -435,6 +436,12 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
               { guard: mine }
             );
           else await mirrorNow();
+          // Whatever the mirror did or declined to do: the setting is given up only once its journal holds it.
+          const kept = world.journal(before.missionId)?.record;
+          if (!same(kept, { ...readSetting().record, mirrorOf: readSetting().rev }))
+            throw new RangeError(
+              loc`The mission in play could not be saved to its journal, so it was not replaced. Nothing is lost.`
+            );
         } else if (!before.missionId && hasContent(before.record)) {
           // A macro or an older build wrote a mission into the setting since the last reconciliation: it has no
           // journal yet. Its journal's id is stored first, so a repeat of this step makes no second one.
@@ -585,7 +592,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
             step: step.id,
             message: messageOf(error)
           });
-          return refusal("failed", messageOf(error), { step: step.id });
+          return refusal("failed", messageOf(error), { step: step.id, run: readSetting().pending?.run ?? null });
         }
         await patchPending({ step: index + 1, failed: null });
       }
@@ -599,11 +606,17 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   // ---------------------------------------------------------------------------------------------- reconciliation
 
   /** With `pending` set: finish it, or say who still holds it. Runs inside the queue. */
-  async function settlePending({ skip = null, wait = false } = {}) {
+  async function settlePending({ skip = null, wait = false, failure = null } = {}) {
     const started = world.serverTime();
     for (;;) {
       const pending = readSetting().pending;
       if (!pending) return { ok: true, status: "done" };
+      // A choice answers one failure: after another try, another lead or another operation it no longer applies.
+      if (skip && (pending.run !== failure?.run || (pending.failed?.step ?? null) !== (failure?.step ?? null)))
+        return refusal("changed", loc`That step is no longer waiting for this choice. Look again, then choose.`, {
+          run: pending.run ?? null,
+          step: pending.failed?.step ?? null
+        });
       const mine = pending.by === world.userId;
       // A step that failed its retry has stopped: nothing runs there, so the GC's choice need not wait on its lease.
       const stopped = pending.failed?.tries >= 2;
@@ -698,18 +711,19 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           !journal.deleted && journal.id !== setting.missionId && ["active", "ended"].includes(stateOf(journal.record))
       )
       .map(journal => journal.id);
-    for (const listener of reconcileListeners) await listener(report);
-    world.notify("reconciled", report);
     return report;
   }
 
   /**
    * Put the world right after a crash or a change of lead (plan 4.2). Only the lead GC acts. `skip` answers a step
-   * that keeps failing: "step" or "rest".
+   * that keeps failing: "step" or "rest", with `failure: { run, step }` copied from the `failed` refusal it answers.
+   * A choice made for another failure is refused with `changed`, which carries the current `{ run, step }`.
    */
   function reconcileMissions(options = {}) {
     if (!world.enabled()) return Promise.resolve({ status: "off" });
     if (!isLead() || world.migrating()) return Promise.resolve({ status: "notLead" });
+    if (options.skip && !options.failure)
+      throw new TypeError("A skip choice must name the failure it answers: { failure: { run, step } }.");
     return enqueue(async () => {
       if (!isLead()) return { status: "notLead" };
       running = { name: "reconcile", step: null, journalId: null };
@@ -718,6 +732,13 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       } finally {
         running = null;
       }
+    }).then(async report => {
+      // Listeners run after the queue has moved on, so one that runs an operation of its own is not waiting on
+      // the reconciliation that is waiting on it.
+      if (report.status !== "done" || !("stray" in report)) return report;
+      for (const listener of reconcileListeners) await listener(report);
+      world.notify("reconciled", report);
+      return report;
     });
   }
 
@@ -893,7 +914,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (asked?.status === "result") return again(settleLocal(asked.result));
       if (asked?.boot) boots.set(leadId, asked.boot);
       // "Never seen" is certain only from a console known not to have reloaded since: a reload forgets what it ran.
-      const certain = asked?.status === "unknown" && Boolean(bootBefore) && asked.boot === bootBefore;
+      const certain =
+        asked?.status === "unknown" && asked.sure === true && Boolean(bootBefore) && asked.boot === bootBefore;
       if (asked?.status !== "queued")
         return settleLocal(refusal("noAnswer", loc`The lead GC did not answer.`, { leadId, uncertain: !certain }));
       ack = asked;
@@ -989,9 +1011,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         unwanted.add(id);
         if (unwanted.size > KEPT_RESULTS) unwanted.delete(unwanted.values().next().value);
       }
-      return { status: "unknown" };
+      // `sure`: no result has been dropped from the list yet, so "unknown" does mean "never run here".
+      return { status: "unknown", sure: !forgot };
     }
-    if (unwanted.has(id)) return { status: "unknown" };
+    if (unwanted.has(id)) return { status: "unknown", sure: !forgot };
     // The same request a second time is not run a second time.
     if (accepted.has(id)) return { status: "queued" };
     if (finished.has(id)) return { status: "result", result: finished.get(id) };
@@ -1014,7 +1037,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         // Kept for a while, so a sender whose result message was lost can ask for it.
         accepted.delete(id);
         finished.set(id, result);
-        if (finished.size > KEPT_RESULTS) finished.delete(finished.keys().next().value);
+        if (finished.size > KEPT_RESULTS) {
+          finished.delete(finished.keys().next().value);
+          forgot = true;
+        }
         return world.query(user.id, OP_RESULT_QUERY, { id, result }, { timeout: ACK_TIMEOUT_MS });
       })
       .catch(() => {});

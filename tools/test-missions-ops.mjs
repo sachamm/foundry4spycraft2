@@ -249,6 +249,11 @@ function table({ users = ["ana"], inPlay = true, time } = {}) {
   const clients = Object.fromEntries(users.map(id => [id, server.client(id, { registries, world })]));
   return { server, ...clients };
 }
+/** The GC's answer to the failure now shown: the choice, and which failure it answers. */
+const choice = (server, skip) => ({
+  skip,
+  failure: { run: server.settings.mission.pending?.run, step: server.settings.mission.pending?.failed?.step ?? null }
+});
 /** Everything a run leaves behind, without the lease times. */
 const outcome = server => ({
   settings: server.settings,
@@ -611,7 +616,7 @@ test("a step that keeps failing is recorded after one retry, and the GC can skip
   const blocked = await ana.ops.missionOp("addObjective", { title: "x" });
   assert.equal(blocked.status, "failed");
   // Skip this agent: into `done`, and the rest of the Start runs.
-  const report = await ana.ops.reconcileMissions({ skip: "step" });
+  const report = await ana.ops.reconcileMissions(choice(server, "step"));
   assert.equal(report.status, "done");
   assert.equal(server.settings.mission.pending, null);
   assert.deepEqual(server.flags, { "Actor.tinker:liquidation": 12 });
@@ -620,7 +625,7 @@ test("a step that keeps failing is recorded after one retry, and the GC can skip
   const second = table();
   second.server.broken = "rook";
   await second.ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] });
-  const rest = await second.ana.ops.reconcileMissions({ skip: "rest" });
+  const rest = await second.ana.ops.reconcileMissions(choice(second.server, "rest"));
   assert.equal(rest.status, "done");
   assert.equal(second.server.settings.mission.pending, null);
   assert.deepEqual(second.server.flags, {});
@@ -995,7 +1000,7 @@ test("a player coming or going runs no repair; after Skip this agent the next ag
     if (field.uuid === "Actor.tinker" && failures-- > 0) throw new Error("tinker: busy for a moment");
     return write(field);
   };
-  const report = await ana.ops.reconcileMissions({ skip: "step" });
+  const report = await ana.ops.reconcileMissions(choice(server, "step"));
   assert.equal(report.status, "done");
   assert.deepEqual(server.flags, { "Actor.tinker:liquidation": 12 });
 });
@@ -1050,11 +1055,11 @@ test("Skip the rest keeps the remaining writes when one of them fails, and the n
       throw new RangeError("write failed: sceneState");
     return write(kind, detail);
   };
-  const report = await ana.ops.reconcileMissions({ skip: "rest" });
+  const report = await ana.ops.reconcileMissions(choice(server, "rest"));
   assert.equal(report.status, "failed");
   assert.equal(server.settings.mission.pending.then.length, 1, "the unfinished write is kept");
   assert.equal(server.settings.sceneState.storySceneId, "s1");
-  assert.equal((await ana.ops.reconcileMissions({ skip: "rest" })).status, "done");
+  assert.equal((await ana.ops.reconcileMissions(choice(server, "rest"))).status, "done");
   assert.equal(server.settings.mission.pending, null);
   assert.equal(server.settings.sceneState.storySceneId, null);
 });
@@ -1115,7 +1120,7 @@ test("a new lead's choice for a step that failed on another console does not wai
     ["ben", server.users.get("ben")],
     ["ana", server.users.get("ana")]
   ]);
-  const report = await ben.ops.reconcileMissions({ skip: "step" });
+  const report = await ben.ops.reconcileMissions(choice(server, "step"));
   assert.equal(report.status, "done");
   assert.equal(server.settings.mission.pending, null);
   assert.deepEqual(server.flags, { "Actor.tinker:liquidation": 12 });
@@ -1156,7 +1161,7 @@ test("a Skip whose own write fails is tried again before the step runs", async (
   await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook", "tinker"] });
   // Write 1 takes the step up again; write 2 is the Skip's own, and it fails once.
   server.failAt = 2;
-  const report = await ana.ops.reconcileMissions({ skip: "step" });
+  const report = await ana.ops.reconcileMissions(choice(server, "step"));
   assert.equal(report.status, "done");
   assert.equal(server.settings.mission.pending, null);
   assert.deepEqual(server.flags, { "Actor.tinker:liquidation": 12 });
@@ -1453,10 +1458,10 @@ test("Skip this step never drops the remaining writes of a plain operation: they
   };
   const failed = await ana.ops.missionOp("reorder", { other: "paper" });
   assert.equal(failed.status, "failed");
-  assert.equal((await ana.ops.reconcileMissions({ skip: "step" })).status, "failed");
+  assert.equal((await ana.ops.reconcileMissions(choice(server, "step"))).status, "failed");
   assert.equal(server.settings.mission.pending.op, "reorder", "still unfinished");
   broken = false;
-  assert.equal((await ana.ops.reconcileMissions({ skip: "step" })).status, "done");
+  assert.equal((await ana.ops.reconcileMissions(choice(server, "step"))).status, "done");
   assert.equal(server.journals.get("paper").name, "Paper Moon (first)");
   assert.equal(server.settings.campaign.reordered, true);
 });
@@ -1484,7 +1489,7 @@ test("Skip the rest stays chosen: a later plain repair leaves the same steps out
     if (failures > 0 && (failures -= 1) >= 0) throw new RangeError("cannot post");
     return post(key, value);
   };
-  assert.equal((await ana.ops.reconcileMissions({ skip: "rest" })).status, "failed");
+  assert.equal((await ana.ops.reconcileMissions(choice(server, "rest"))).status, "failed");
   assert.equal(server.settings.mission.pending.skipRest, true);
   // An ordinary repair afterwards (a reload, another lead) does not run the agents step the GC left out.
   assert.equal((await ana.ops.reconcileMissions()).status, "done");
@@ -1513,4 +1518,52 @@ test("the same request delivered twice is run once", async () => {
   assert.deepEqual([again.status, again.result.status], ["result", "done"]);
   await settle();
   assert.deepEqual(server.settings.mission.objectives, ["Tail the courier"]);
+});
+
+test("Start does not replace a mission in play that its journal cannot hold", async () => {
+  const { server, ana } = table();
+  // A macro left a dotted key in the record: it is not mirrored, so the setting is the only whole copy.
+  server.settings.mission = { ...server.settings.mission, rev: 9, names: { "Actor.a1": "Rook" } };
+  const result = await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook"] });
+  assert.equal(result.status, "failed");
+  assert.deepEqual(
+    [server.settings.mission.missionId, server.settings.mission.names],
+    ["cold", { "Actor.a1": "Rook" }]
+  );
+  assert.equal(server.settings.mission.pending.op, "start");
+});
+
+test("a listener of the reconciliation can run an operation of its own", async () => {
+  const { server, ana } = table();
+  server.settings.mission.rev = 9;
+  ana.ops.onReconcile(async () => {
+    await ana.ops.missionOp("addObjective", { title: "Added by a listener" });
+    await ana.ops.mirror();
+  });
+  const report = await ana.ops.reconcileMissions();
+  assert.equal(report.status, "done");
+  assert.deepEqual(server.settings.mission.objectives, ["Added by a listener"]);
+});
+
+test("a choice answers one failure: after another try or another operation it is refused", async () => {
+  const { server, ana } = table();
+  server.broken = "rook";
+  await ana.ops.missionOp("start", { journalId: "paper", agents: ["rook", "tinker"] });
+  const shown = choice(server, "step");
+  // Before the GC answers, an ordinary repair tries again and fails again: a new run.
+  assert.equal((await ana.ops.reconcileMissions()).status, "failed");
+  const stale = await ana.ops.reconcileMissions(shown);
+  assert.equal(stale.status, "changed");
+  assert.equal(server.settings.mission.pending.failed.step, "agents", "nothing was skipped");
+  assert.equal((await ana.ops.reconcileMissions({ ...shown, failure: stale })).status, "done");
+  assert.throws(() => ana.ops.reconcileMissions({ skip: "rest" }), /must name the failure/);
+});
+
+test("a lead that has dropped old results cannot vouch that a request never ran", async () => {
+  const { server, ana, ben } = table({ users: ["ana", "ben"] });
+  for (let i = 0; i < 52; i += 1) await ben.ops.missionOp("setCaliber", { caliber: (i % 5) + 1 });
+  server.lostQueries = (name, payload) => name === OP_QUERY && !payload.poll;
+  const unsent = await ben.ops.missionOp("setCaliber", { caliber: 9 });
+  assert.deepEqual([unsent.status, unsent.uncertain], ["noAnswer", true]);
+  assert.equal(ana.ops.status(), null);
 });

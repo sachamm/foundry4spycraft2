@@ -194,7 +194,7 @@ const engine = createMissionOps(world);
  * @returns {Promise<{ ok: boolean, status: string, message?: string, result?: any, rev?: number }>}
  */
 export const missionOp = (name, args = {}, opts = {}) => engine.missionOp(name, args, opts);
-/** Repair after a crash or a change of lead (4.2); acts on the lead GC only. `{ skip: "step" | "rest" }` answers a step that keeps failing. */
+/** Repair after a crash or a change of lead (4.2); acts on the lead GC only. `{ skip: "step" | "rest", failure: { run, step } }` answers the step that refusal named. */
 export const reconcileMissions = (options = {}) => engine.reconcileMissions(options);
 /** Mirror the mission in play to its journal now (the lead GC only). */
 export const mirrorMission = () => engine.mirror();
