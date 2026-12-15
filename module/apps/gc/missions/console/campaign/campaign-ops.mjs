@@ -63,7 +63,16 @@ export function deleteMission(current, { journalId, folderId } = {}) {
 export function restoreMission(current, { journalId, folderId = null } = {}) {
   const journal = target(current, journalId);
   if (!journal) throw new Refusal(loc`That mission's journal is gone.`);
-  return { journals: { [journalId]: { folderId } }, result: { from: journal.folderId ?? null } };
+  const change = { folderId };
+  // The planned order may have been renumbered while it was away: it comes back last, not onto a taken place.
+  if (journal.record && missionState(journal.record) === "planned") {
+    const planned = (current.journals ?? []).filter(
+      other => other.id !== journalId && other.record && !other.deleted && missionState(other.record) === "planned"
+    );
+    if (planned.some(other => other.record.order === journal.record.order))
+      change.record = { order: lastOrder(planned.map(other => other.record)) };
+  }
+  return { journals: { [journalId]: change }, result: { from: journal.folderId ?? null } };
 }
 
 /**

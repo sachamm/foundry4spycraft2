@@ -16,7 +16,7 @@ import { esc } from "../../../../../html.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { systemDialog } from "../../../../dialog-theme.mjs";
 import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
-import { DELETED_MISSIONS_FLAG, MISSIONS_ROOT_FLAG, isWorldMissionJournal, missionRecordOf } from "../../access.mjs";
+import { isWorldMissionJournal, missionRecordOf } from "../../access.mjs";
 import { duplicateMission } from "../../copies-world.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
@@ -240,9 +240,6 @@ function redrawCampaignSoon() {
     for (const app of open) app.render();
   }, 150);
 }
-const isMissionFolder = folder =>
-  folder?.type === "JournalEntry" &&
-  (folder.flags?.spycraft2?.[MISSIONS_ROOT_FLAG] === true || folder.flags?.spycraft2?.[DELETED_MISSIONS_FLAG] === true);
 function watchMissionJournals() {
   for (const hook of ["createJournalEntry", "updateJournalEntry"])
     Hooks.on(hook, journal => isWorldMissionJournal(journal) && redrawCampaignSoon());
@@ -251,8 +248,12 @@ function watchMissionJournals() {
   // A Filed row counts who has still to settle: a reward settled from an agent's sheet, or an agent deleted.
   Hooks.on("updateActor", (actor, changed) => changed?.system?.missionXPRewards && redrawCampaignSoon());
   Hooks.on("deleteActor", actor => !actor?.pack && redrawCampaignSoon());
+  // A row counts its written pages.
+  for (const hook of ["createJournalEntryPage", "updateJournalEntryPage", "deleteJournalEntryPage"])
+    Hooks.on(hook, page => !page?.parent?.pack && redrawCampaignSoon());
+  // Any journal folder can be moved into or out of Deleted missions, taking its missions with it.
   for (const hook of ["createFolder", "updateFolder", "deleteFolder"])
-    Hooks.on(hook, folder => isMissionFolder(folder) && redrawCampaignSoon());
+    Hooks.on(hook, folder => folder?.type === "JournalEntry" && !folder.pack && redrawCampaignSoon());
 }
 
 /** Register the Campaign view and its operations. Called once in `init`. */

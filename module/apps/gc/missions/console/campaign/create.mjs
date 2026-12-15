@@ -88,7 +88,9 @@ export async function createMission(given, world) {
         { mode: missionState(from) === "filed" ? "runAgain" : "asIs" }
       ),
       copied = plan.data.flags[SYSTEM],
-      { record, briefingId } = newMissionRecord(form, rules, copied[MISSION_FLAG]);
+      { record, briefingId } = newMissionRecord(form, rules, copied[MISSION_FLAG], {
+        pageIds: (plan.data.pages ?? []).map(page => page._id)
+      });
     data = {
       ...plan.data,
       pages: briefingId ? [...(plan.data.pages ?? []), briefingPage(briefingId)] : plan.data.pages,

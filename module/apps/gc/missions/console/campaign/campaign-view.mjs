@@ -34,11 +34,18 @@ const text = value => String(value ?? "").trim();
 const byOrder = key => (a, b) =>
   (Number(a.record?.[key]) || 0) - (Number(b.record?.[key]) || 0) || a.name.localeCompare(b.name);
 
+/** A stored decade as a number, null for none. Years 1 to 9 are decade 0, which is not "no decade". */
+const decadeOf = value => {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const decade = Number(value);
+  return Number.isSafeInteger(decade) && decade >= 0 ? decade : null;
+};
+
 /** The view's own choices, completed: filters, sort, what is unfolded and the page of the date order. */
 export function campaignChoices(stored = {}) {
   return {
     season: text(stored?.season),
-    decade: Number.isSafeInteger(Number(stored?.decade)) && Number(stored?.decade) > 0 ? Number(stored.decade) : null,
+    decade: decadeOf(stored?.decade),
     sort: CAMPAIGN_SORTS.includes(stored?.sort) ? stored.sort : "planned",
     allPlanned: stored?.allPlanned === true,
     filed: stored?.filed === true,

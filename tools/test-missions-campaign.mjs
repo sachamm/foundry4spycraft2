@@ -310,6 +310,30 @@ test("two missions made at once: the lead gives the newer one a code and a plann
   assert.deepEqual(placeNewMission(current(twins), { journalId: "f" }), { result: {} });
 });
 
+test("a restored Planned mission does not come back onto a taken place", () => {
+  // Delete the first of three, renumber the other two, restore the first.
+  const after = [
+    { id: "a", name: "A", folderId: "bin", deleted: true, record: record({ order: 1 }) },
+    { id: "b", name: "B", folderId: "root", record: record({ order: 1 }) },
+    { id: "c", name: "C", folderId: "root", record: record({ order: 2 }) }
+  ];
+  assert.deepEqual(restoreMission(current(after), { journalId: "a", folderId: "root" }).journals.a, {
+    folderId: "root",
+    record: { order: 3 }
+  });
+});
+
+test("a copy whose Intel Phase lost its Briefing page gets a new one; decade 0 is a decade", () => {
+  const base = record({ storyScenes: { i: { sort: 0, kind: "intel", notesPageId: "lost" } } }),
+    world = { missions: WORLD, seasons: SEASONS, newId: () => "b9" },
+    form = { name: "Again", caliber: 1 };
+  const mended = newMissionRecord(form, world, base, { pageIds: ["other"] });
+  assert.deepEqual([mended.intelId, mended.briefingId, mended.record.storyScenes.i.notesPageId], ["i", "b9", "b9"]);
+  assert.equal(newMissionRecord(form, world, base, { pageIds: ["lost"] }).briefingId, null);
+  assert.equal(campaignChoices({ decade: "0" }).decade, 0);
+  assert.equal(campaignChoices({ decade: "" }).decade, null);
+});
+
 test("a season deleted while the dialog was open is refused", () => {
   assert.match(newMissionRefusal({ name: "X", seasonId: "gone" }, { seasons: SEASONS }), /no longer in this world/);
 });

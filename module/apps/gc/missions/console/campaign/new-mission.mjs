@@ -162,10 +162,11 @@ export function newMissionRefusal(form, { seasons = {} } = {}) {
  * @param {object} form
  * @param {object} world  `{ missions, seasons, newId }`
  * @param {object|null} [base]  a Planned record to build on ("Copy from"); a blank mission when null
+ * @param {{pageIds?: string[]|null}} [copied]  the ids of the pages that came with the copy, when known
  * @returns {{ record: object, intelId: string|null, briefingId: string|null }}  the ids are null on a copy that
  *   brought its Intel Phase and pages from its source; a copy without one (a legacy source) gets them like a blank
  */
-export function newMissionRecord(form, world = {}, base = null) {
+export function newMissionRecord(form, world = {}, base = null, { pageIds = null } = {}) {
   const tidy = tidyMissionForm(form),
     { missions = [], seasons = {}, newId } = world,
     records = missions.map(mission => mission.record).filter(Boolean),
@@ -186,8 +187,16 @@ export function newMissionRecord(form, world = {}, base = null) {
     record.threatOverride = null;
     // Nor is a copied own year, which would outrank the date typed here.
     record.ownYear = null;
-    const hasIntel = Object.values(record.storyScenes ?? {}).some(scene => scene?.kind === "intel");
-    if (hasIntel) return { record, intelId: null, briefingId: null };
+    const intel = Object.entries(record.storyScenes ?? {}).find(([, scene]) => scene?.kind === "intel");
+    if (intel) {
+      const [id, scene] = intel;
+      // Its Briefing page came with the copy, unless the source's was deleted: then it gets a new one.
+      if (!pageIds || (scene.notesPageId && pageIds.includes(scene.notesPageId)))
+        return { record, intelId: null, briefingId: null };
+      const briefingId = newId();
+      record.storyScenes = { ...record.storyScenes, [id]: { ...scene, notesPageId: briefingId } };
+      return { record, intelId: id, briefingId };
+    }
   }
   const intelId = newId(),
     briefingId = newId(),
