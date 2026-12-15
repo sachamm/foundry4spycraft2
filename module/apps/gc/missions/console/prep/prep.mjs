@@ -81,7 +81,8 @@ async function prepare(shell) {
     kept = memory(app),
     missionId = prepMissionId({
       opened: shell.missionId,
-      inPlayId: shell.record?.missionId ?? null,
+      // A Filed mission the setting still holds is not in play.
+      inPlayId: shell.state !== "none" ? (shell.record?.missionId ?? null) : null,
       missions: shell.missions
     });
   // The mission shown becomes the window's, so this view's actions act on it.
@@ -90,6 +91,9 @@ async function prepare(shell) {
     found = missionId ? prepWorld(missionId) : null;
   if (!found) return { none: true, t, newMissionAction: "newMission" };
   if (kept.removed && kept.removed.missionId !== missionId) kept.removed = null;
+  // Another mission, however it was reached: a copy shares its story scenes' ids, so no row menu stays open.
+  if (kept.missionId !== missionId) kept.menu = null;
+  kept.missionId = missionId;
   // The guide holds Readiness for the mission this console shows (the sidebar and the window each have their own).
   const guide = consoleFact("guide", null, { missionId });
   const model = prepModel({ ...found, shell, guide, open: kept.open });
@@ -234,7 +238,9 @@ const VIEW = {
     },
     /** A map of the mission's folder that no story scene lists: choose the story scene it belongs to. */
     async linkUnlistedMap(event, target, app) {
-      const found = prepWorld(app.missionId);
+      // Read before the dialog: the picker can show another mission while it is open.
+      const journalId = app.missionId,
+        found = prepWorld(journalId);
       if (!found) return;
       const scenes = prepModel({ ...found, shell: { missions: [] } }).scenes.rows;
       if (!scenes.length) throw new Refusal(loc`Add a story scene first.`);
@@ -246,7 +252,7 @@ const VIEW = {
       });
       if (!chosen?.sceneId) return;
       await runPlanOp("listInStoryScene", {
-        journalId: app.missionId,
+        journalId,
         id: chosen.sceneId,
         list: "maps",
         key: target.dataset.key,
@@ -286,6 +292,10 @@ function onRender(element, context, app) {
     if (!dragged) return;
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", dragged);
+  });
+  // A drag given up (Esc, or dropped elsewhere) is over: a later, unrelated drop moves nothing.
+  grid.addEventListener("dragend", () => {
+    dragged = null;
   });
   grid.addEventListener("dragover", event => {
     if (dragged && event.target.closest?.('[role="row"]')) event.preventDefault();

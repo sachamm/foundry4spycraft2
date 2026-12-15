@@ -24,7 +24,7 @@
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { rowKey, rowStartState } from "../../counts.mjs";
-import { STORY_SCENE_KINDS, defaultStoryScene } from "../../record.mjs";
+import { STORY_SCENE_KINDS, defaultStoryScene, missionState } from "../../record.mjs";
 
 export const TITLE_MAX = 80;
 const WRITES = ["mission", "journal"];
@@ -86,7 +86,10 @@ function sceneOf(record, id) {
 }
 /** The story scene the table is in: only the mission in play has one. */
 const beingPlayed = (current, id) =>
-  current.inPlay === true && current.sceneState?.storySceneId === id && !!current.record?.storyScenes?.[id]?.played;
+  current.inPlay === true &&
+  missionState(current.record) === "active" &&
+  current.sceneState?.storySceneId === id &&
+  !!current.record?.storyScenes?.[id]?.played;
 
 function addStoryScene(current, { id, title = "", kind = "standard" } = {}) {
   const record = recordOf(current),
@@ -113,7 +116,7 @@ const FIELDS = {
   },
   style: value => (value ? String(value) : null),
   ownYear(value) {
-    if (value === null || value === "" || value === undefined) return null;
+    if (value === null || value === undefined || String(value).trim() === "") return null;
     const year = Number(value);
     if (!Number.isSafeInteger(year)) throw new Refusal(loc`A year is a whole number.`);
     return year;
@@ -126,7 +129,7 @@ function updateStoryScene(current, { id, changes = {} } = {}) {
     scene = sceneOf(record, id),
     next = { ...scene };
   for (const [key, value] of Object.entries(changes)) {
-    if (!FIELDS[key]) throw new RangeError(`A story scene's ${key} is not set this way.`);
+    if (!Object.hasOwn(FIELDS, key)) throw new RangeError(`A story scene's ${key} is not set this way.`);
     next[key] = FIELDS[key](value, scene);
   }
   return { record: { storyScenes: { ...record.storyScenes, [id]: next } } };

@@ -154,6 +154,7 @@ test("a story scene's title, kind, style, own year and notes page are set one fi
   assert.equal(after("updateStoryScene", { id: "b", changes: { kind: "standard" } }).storyScenes.b.kind, "standard");
   assert.equal(after("updateStoryScene", { id: "a", changes: { ownYear: "1955" } }).storyScenes.a.ownYear, 1955);
   assert.equal(after("updateStoryScene", { id: "a", changes: { ownYear: "" } }).storyScenes.a.ownYear, null);
+  assert.equal(after("updateStoryScene", { id: "a", changes: { ownYear: "   " } }).storyScenes.a.ownYear, null);
   assert.equal(after("updateStoryScene", { id: "a", changes: { style: "" } }).storyScenes.a.style, null);
   assert.equal(after("updateStoryScene", { id: "i", changes: { notesPageId: "p1" } }).storyScenes.i.notesPageId, "p1");
   assert.throws(() => apply("updateStoryScene", { id: "i", changes: { kind: "dramatic" } }), refused(/Intel Phase/));

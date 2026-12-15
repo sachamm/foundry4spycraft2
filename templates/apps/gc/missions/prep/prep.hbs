@@ -35,7 +35,7 @@
       <span class="gc-row-actions">{{#if fix}}<button type="button" class="sc2-action" data-action="{{fix.action}}"
         {{#if fix.sceneId}}data-key="{{fix.sceneId}}" data-mission-id="{{fix.key}}"{{else}}data-key="{{fix.key}}"{{/if}}
         aria-label="{{fix.name}}"{{#if fix.field}} data-field="{{fix.field}}"{{/if}}{{#if fix.spot}}
-        data-at="{{fix.spot}}"{{/if}}{{#if fix.section}} data-section="{{fix.section}}"{{/if}}>{{fix.label}}</button>{{/if}}{{#each answers}}
+        data-at="{{fix.spot}}"{{/if}}{{#if fix.section}} data-section="{{fix.section}}"{{/if}}{{#if fix.row}} data-row="{{fix.row}}"{{/if}}>{{fix.label}}</button>{{/if}}{{#each answers}}
       <button type="button" class="sc2-action" data-action="readinessFix" data-key="{{key}}" data-op="{{op}}"{{#if year}} data-year="{{year}}"{{/if}}
         aria-label="{{name}}">{{label}}</button>{{/each}}</span></li>{{/each}}
   </ul>

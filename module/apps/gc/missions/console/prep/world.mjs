@@ -9,7 +9,7 @@
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP, threatLevel } from "../../../../../rules/gc/mission.mjs";
 import { standingStatus } from "../../../../../rules/standing.mjs";
-import { getSceneState, teamLevels } from "../../../state.mjs";
+import { getMission, getSceneState, teamLevels } from "../../../state.mjs";
 import { DELETED_MISSIONS_FLAG, missionInPlay, missionJournals, missionRecordOf } from "../../access.mjs";
 import { withMissionCounts } from "../../counts.mjs";
 import { clockDate } from "../../dates.mjs";
@@ -72,7 +72,8 @@ export function prepWorld(missionId) {
     season = seasonOf(record),
     qualities = seasonQualities(season),
     playing = safe(() => missionInPlay(), null),
-    inSetting = !!record.missionId || playing?.id === missionId,
+    // The `mission` setting holds this one: in play, or the last one filed (a journal's own copy says nothing here).
+    inSetting = safe(() => getMission()?.missionId, null) === missionId,
     intel = Object.values(record.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
     briefing = intel?.notesPageId ? (journal.pages?.get(intel.notesPageId) ?? null) : null,
     // An Intel Phase whose Briefing page was never made, or is gone, has no briefing either.
