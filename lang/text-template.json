@@ -4977,7 +4977,7 @@
    "H_0vu5ox5": "{0} h",
    "HadLeftThisTurnThisTook_026n00x": "{0} had {1} {2} left this turn; this took more, and the turn is now used up.",
    "HadLeftThisTurnThisTook_0f6xlqz": "{0} had {1} {2} left this turn; this took more. The GC decides whether it stands.",
-   "HadNoLevelOfTheirOwn_06w7qiy": "{0}: {1} had no level of their own: now GC only. To show a page, use Show to players or the page's own ownership.",
+   "HadNoLevelSetNowGC_07t6n6h": "{0}: {1} had no level set: now GC only. To show a page, use Show to players or the page's own ownership.",
    "HaggleCheck_1gyxg43": "Haggle Check",
    "HailMarySkillOptions_1qu3jz5": "Hail Mary skill options",
    "HailOfFire2FinalAttacks_1km5ftn": "Hail of Fire: 2 final attacks; −4 attack/skill checks",

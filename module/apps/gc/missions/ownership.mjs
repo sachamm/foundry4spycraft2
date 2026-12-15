@@ -211,7 +211,7 @@ export function ownershipNotices(notices, entry) {
     const list = notice.pages.join(", ");
     return {
       level: notice.level,
-      text: loc`${name}: ${list} had no level of their own: now GC only. To show a page, use Show to players or the page's own ownership.`
+      text: loc`${name}: ${list} had no level set: now GC only. To show a page, use Show to players or the page's own ownership.`
     };
   });
 }
@@ -232,7 +232,8 @@ export function ensureOwnership(entry, { cause = null, inherit = "none", notify 
     if (!isWorldJournal(entry)) return null;
     const repairs = ownershipRepairs(plainJournal(entry), { players: playerIds(), cause, inherit });
     if (repairs.pages.length) await entry.updateEmbeddedDocuments("JournalEntryPage", repairs.pages, ensureOptions());
-    if (repairs.entry && isWorldJournal(entry)) await entry.update(repairs.entry, ensureOptions());
+    if (!isWorldJournal(entry)) return null;
+    if (repairs.entry) await entry.update(repairs.entry, ensureOptions());
     if (notify)
       for (const { level: kind, text } of ownershipNotices(repairs.notices, entry))
         globalThis.ui?.notifications?.[kind]?.(text);

@@ -421,7 +421,8 @@ test("hooks: dark while the gate is off, skip the system's own writes, and only 
   };
   hooks.preCreateJournalEntryPage(own, {}, {}, "gm");
   assert.deepEqual(own.ownership, { default: NONE }, "a summary made without a level never inherits");
-  hooks.preCreateJournalEntryPage(own, {}, ENSURE_MARK, "gm");
+  const marked = { type: "mission", parent: entry, updateSource: () => assert.fail("the system's own write") };
+  hooks.preCreateJournalEntryPage(marked, {}, ENSURE_MARK, "gm");
 });
 
 test("hooks: a GC who does not lead writes nothing and is told what the lead sets back", () => {
@@ -491,4 +492,20 @@ test("review: moving or flagging a journal folder applies the rule to every miss
   on = false;
   hooks.updateFolder(arc, { folder: "bin" }, {}, "gm");
   assert.deepEqual(calls, ["j1", "j1"], "a rename, another folder type and a closed gate do nothing");
+});
+
+test("review: a journal deleted while its pages are written gets no second write and no notice", async () => {
+  const w = world();
+  const entry = w.make("j1", "Paper Moon", { default: OBSERVER }, [summary({ default: OBSERVER })]);
+  const write = entry.updateEmbeddedDocuments;
+  entry.updateEmbeddedDocuments = async (...args) => {
+    await write(...args);
+    globalThis.game.journal.delete("j1");
+  };
+  assert.equal(await ensureOwnership(entry, { cause: "entry", notify: true }), null);
+  assert.deepEqual(
+    w.log.map(l => l[0]),
+    ["pages"]
+  );
+  assert.deepEqual(w.notes, []);
 });
