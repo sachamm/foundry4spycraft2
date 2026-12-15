@@ -20,7 +20,7 @@ const hbs = createEnvironment();
 
 const REPLACED = {
   "missions/console/context.mjs": `
-import { primaryAction, settingState, shellView, statusStrip } from "./shell-view.mjs";
+import { prepMissionOf, primaryAction, settingState, shellView, statusStrip } from "./shell-view.mjs";
 import { consoleFact } from "./registry.mjs";
 export function shellContext({ stored = null, missionId = null } = {}) {
   const w = globalThis.__world, playing = w.inPlay ? w.records[w.inPlay] : null;
@@ -28,7 +28,7 @@ export function shellContext({ stored = null, missionId = null } = {}) {
   const missions = Object.entries(w.records).map(([id, r]) => ({ id, name: r.name, state: r.state, order: r.order, code: r.code }))
     .sort((a, b) => a.order - b.order);
   const view = shellView(state, stored, null), first = missions.find(m => m.state === "planned") ?? null;
-  const prepMission = missions.find(m => m.id === missionId) ?? null;
+  const prepMission = prepMissionOf(missions, missionId, playing ? w.inPlay : null);
   return { view, state, key: null, setting, record: playing ? { ...playing, missionId: w.inPlay } : null, missions,
     missionId: prepMission?.id ?? null, fight: null,
     strip: statusStrip({ record: playing, nextPlanned: first, missions: missions.length }),
@@ -63,7 +63,7 @@ export async function missionOp(name, args) {
     return { ok: false, status: "refused", message: error.message };
   }
 }`,
-  "apps/dialog-theme.mjs": `export const systemDialog = {};`
+  "missions/console/dialog.mjs": `export const consoleDialog = async () => null, confirmKeyLabel = () => "", refocusConsoleDialog = () => {};`
 };
 
 /** Foundry's part of the frame: a tab that draws one template, keeps its root element and routes `data-action`. */
@@ -395,6 +395,35 @@ test("dragging a story scene onto another changes the planned order", async ({ p
   await expect(rows(page).nth(1)).toContainText("1Border crossing");
   await expect(rows(page).nth(2)).toContainText("2Embassy reception");
   expect(await ops(page)).toEqual(["moveStoryScene"]);
+});
+
+test("Alt+Up and Alt+Down move a story scene among the numbered ones; the Intel Phase stays first", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  const open = key => view(page).locator(`.gc-prep-open[data-key="${key}"]`);
+  await open("c").focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(rows(page).nth(2)).toContainText("2Train to Linz");
+  await expect(open("c")).toBeFocused();
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(rows(page).nth(1)).toContainText("1Train to Linz");
+  // First of the numbered ones: it does not pass the Intel Phase, and the GC is told.
+  await page.keyboard.press("Alt+ArrowUp");
+  await expect(rows(page).first()).toContainText("IntelControl's office");
+  await expect(rows(page).nth(1)).toContainText("1Train to Linz");
+  expect(await page.evaluate(() => globalThis.__notices)).toEqual(["Already the first story scene."]);
+  await page.keyboard.press("Alt+ArrowDown");
+  await expect(rows(page).nth(2)).toContainText("2Train to Linz");
+  expect(await ops(page)).toEqual(["moveStoryScene", "moveStoryScene", "moveStoryScene"]);
+  // The list is one Tab stop; Enter on a row opens it, Shift+F10 its menu.
+  await page.keyboard.press("Shift+F10");
+  await expect(view(page).locator(".gc-prep-row-menu button")).toHaveText([
+    "Open",
+    "Make dramatic",
+    "Move to top",
+    "Remove"
+  ]);
 });
 
 test("the picker opens another mission; a Planned mission behind the first has a plain Start that says why", async ({

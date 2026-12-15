@@ -24,8 +24,8 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
-import { systemDialog } from "../../../../dialog-theme.mjs";
 import { missionOp, registerMissionOp } from "../../ops.mjs";
+import { consoleDialog } from "../dialog.mjs";
 import { consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { PLAN_OPS, plannedIds } from "./plan.mjs";
 import { prepMissionId, prepModel } from "./prep-view.mjs";
@@ -134,9 +134,19 @@ const VIEW = {
       memory(app).menu = null;
       await runPlanOp("moveStoryScene", { journalId: app.missionId, id: target.dataset.key, to: 0 });
     },
-    /** Called by the shell's list keys (Alt+Up, Alt+Down) and by a drop: `{ key, to }`. */
-    async reorderStoryScene(event, row, app, { key, to } = {}) {
-      if (!key || !Number.isFinite(to)) return;
+    /**
+     * Called by the shell's list keys (Alt+Up, Alt+Down) as `{ key, delta }`, and by a drop as `{ key, planned }`
+     * (the new place among the planned story scenes). The grid's first row is the Intel Phase, so the shell's own
+     * `to` is not the planned place.
+     */
+    async reorderStoryScene(event, row, app, { key, delta = 0, planned = null } = {}) {
+      if (!key) return;
+      const order = plannedIds(prepWorld(app.missionId)?.record),
+        at = order.indexOf(key);
+      if (at < 0) throw new Refusal(loc`Only the numbered story scenes change places.`);
+      const to = planned ?? at + Math.sign(delta);
+      if (to < 0) throw new Refusal(loc`Already the first story scene.`);
+      if (to >= order.length) throw new Refusal(loc`Already the last story scene.`);
       await runPlanOp("moveStoryScene", { journalId: app.missionId, id: key, to });
     },
     /** A removal a tick cannot put back leaves a line with Undo (6.4). */
@@ -208,9 +218,8 @@ const VIEW = {
               .join("")}</tbody>`
         )
         .join("");
-      await systemDialog.prompt({
+      await consoleDialog("prompt", {
         window: { title: loc`${found.name}: base XP` },
-        position: { width: 560 },
         content: `<table class="sc2-table gc-prep-xp"><caption class="sc2-visually-hidden">${esc(loc`Base XP, row by row`)}</caption>${body}
         <tfoot><tr><th scope="row">${esc(loc`Base XP`)}</th><td class="sc2-num">${esc(xp.rawTotal)}</td></tr></tfoot></table>`,
         ok: { label: loc`Close` },
@@ -224,9 +233,8 @@ const VIEW = {
       const scenes = prepModel({ ...found, shell: { missions: [] } }).scenes.rows;
       if (!scenes.length) throw new Refusal(loc`Add a story scene first.`);
       const options = scenes.map(row => `<option value="${esc(row.id)}">${esc(row.name)}</option>`).join("");
-      const chosen = await systemDialog.input({
+      const chosen = await consoleDialog("input", {
         window: { title: loc`Link ${target.dataset.name || loc`this map`}` },
-        position: { width: 560 },
         content: `<label>${esc(loc`Story scene`)} <select name="sceneId" autofocus>${options}</select></label>`,
         ok: { label: loc`Link` }
       });
@@ -286,7 +294,7 @@ function onRender(element, context, app) {
       over = order.indexOf(row.dataset.key);
     // Dropped on the Intel Phase: first place. On an extra story scene: last.
     const to = over >= 0 ? over : row.dataset.kind === "intel" ? 0 : order.length - 1;
-    app.runAction(() => VIEW.actions.reorderStoryScene(event, row, app, { key, to }), event, row);
+    app.runAction(() => VIEW.actions.reorderStoryScene(event, row, app, { key, planned: to }), event, row);
   });
 }
 
