@@ -147,7 +147,8 @@ const VIEW = {
       const to = planned ?? at + Math.sign(delta);
       if (to < 0) throw new Refusal(loc`Already the first story scene.`);
       if (to >= order.length) throw new Refusal(loc`Already the last story scene.`);
-      await runPlanOp("moveStoryScene", { journalId: app.missionId, id: key, to });
+      // `{ to, of }` among the numbered story scenes: the shell announces that place, not the grid row's.
+      return runPlanOp("moveStoryScene", { journalId: app.missionId, id: key, to });
     },
     /** A removal a tick cannot put back leaves a line with Undo (6.4). */
     async sceneRemove(event, target, app) {
