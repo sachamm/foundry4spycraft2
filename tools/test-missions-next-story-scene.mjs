@@ -446,6 +446,67 @@ test("a fight begun under the open dialog refuses where the operation is applied
   assert.deepEqual([steps.pending.then.at(-1).args.clockTo, steps.pending.then.at(-1).args.clockAfter], [null, null]);
 });
 
+test("a type faced in a story scene closed uncounted can still be faced, and paid, in a later one", () => {
+  let record = set(mission(), "antagonist", "guard", "faced");
+  record = apply(record, closeStoryScene(record, "a2", { counted: false }).patch);
+  record.storyScenes.a3.played = begun(4);
+  const later = { storySceneId: "a3", dramatic: false };
+  const row = atStake(record, "a3").here.find(entry => entry.key === "guard");
+  assert.ok(row.choices, "the choice is offered: the uncounted story scene gave no credit");
+  const patch = facedChanges(record, { keys: ["guard"] }, later);
+  assert.equal(patch.storyScenes.a3.played.rows.guard, "faced");
+  // Counted, the earlier story scene keeps the once-per-mission credit.
+  let counted = set(mission(), "antagonist", "guard", "faced");
+  counted = apply(counted, closeStoryScene(counted, "a2", {}).patch);
+  counted.storyScenes.a3.played = begun(4);
+  assert.equal(facedChanges(counted, { keys: ["guard"] }, later), null);
+});
+
+test("the digest moves when the story scene being played was ended and resumed with another count", () => {
+  const record = mission();
+  const closed = mission();
+  closed.storyScenes.a2.played = begun(3, { counted: false, closed: true });
+  assert.notEqual(digestOf(nextStorySceneLines(record, playing)), digestOf(nextStorySceneLines(closed, playing)));
+});
+
+test("Undo refuses after an End and Resume, and after the ended story scene was corrected", async () => {
+  const { server, ran, engine } = world();
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" } }, { digest });
+  await settle();
+  const note = ran.at(-1)[1];
+  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
+  assert.ok(undoNextStorySceneChanges(now, { undo: note.undo }));
+  const resumed = structuredClone(now);
+  resumed.record.storyScenes.a3.played.closed = true;
+  assert.throws(() => undoNextStorySceneChanges(resumed, { undo: note.undo }), /ended and resumed since/);
+  const corrected = structuredClone(now);
+  corrected.record.storyScenes.a2.played.rows = { o1: "done" };
+  assert.throws(() => undoNextStorySceneChanges(corrected, { undo: note.undo }), /was changed since/);
+});
+
+test("a dramatic scene bought in the dialog is a step of the operation, and its Undo refunds what was paid", () => {
+  const current = { record: mission(), sceneState: playing, gcDice: 5, dramaticCost: 4 };
+  const args = { fromId: "a2", next: { id: "a4" }, dramatic: true, paidDramatic: true };
+  const steps = nextStorySceneChanges(current, args).pending.then;
+  assert.deepEqual(
+    steps.map(step => step.effect),
+    ["storyScenePeriod", "storySceneDramatic", "storySceneUndoNote"]
+  );
+  assert.deepEqual(steps[1].args, { cost: 4 });
+  assert.throws(() => nextStorySceneChanges({ ...current, gcDice: 3 }, args), /no longer has the action dice/);
+  // A planned dramatic story scene costs nothing, whatever the dialog sent.
+  const planned = nextStorySceneChanges(current, { ...args, next: { id: "a3" } }).pending.then;
+  assert.ok(!planned.some(step => step.effect === "storySceneDramatic"));
+  // The note's refund is a step of the Undo.
+  const after = apply(current.record, nextStorySceneChanges(current, args).record);
+  const undone = undoNextStorySceneChanges(
+    { record: after, sceneState: { storySceneId: "a4" } },
+    { undo: { toId: "a4", fromId: "a2", fromPlayed: current.record.storyScenes.a2.played }, dramaticPaid: 4 }
+  );
+  assert.deepEqual(undone.pending.then[1], { effect: "storySceneRefund", args: { amount: 4 } });
+});
+
 test("an Undo note is run only for a GC's note naming an allowed operation", () => {
   const allowed = new Set(["undoNextStoryScene"]);
   const note = { op: "undoNextStoryScene", args: { undo: {} } };

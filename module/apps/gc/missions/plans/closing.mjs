@@ -116,12 +116,17 @@ export function storySceneInPlay(record, sceneState) {
   return id && record?.storyScenes?.[id]?.played ? id : null;
 }
 
-/** The other played story scene that closed a row (Done, Overcome) or faced an ordinary type, first by play order. */
+/**
+ * The other played story scene that closed a row (Done, Overcome) or faced an ordinary type, first by play order.
+ * A type's once-per-mission credit comes only from a story scene that counts: one closed uncounted, or the Intel
+ * Phase, faced it for nothing, so a later story scene may still face it.
+ */
 function closedElsewhere(record, row, sceneId) {
   const closing = CLOSING[row.kind];
+  const pays = scene => row.kind !== "antagonist" || (scene.played.counted !== false && scene.kind !== "intel");
   return (
     storyScenesOf(record)
-      .filter(scene => scene.id !== sceneId && scene.played?.rows?.[row.key] === closing)
+      .filter(scene => scene.id !== sceneId && scene.played?.rows?.[row.key] === closing && pays(scene))
       .sort((a, b) => (a.played.order ?? 0) - (b.played.order ?? 0))[0] ?? null
   );
 }
@@ -323,14 +328,14 @@ export function closingRows(record, sceneId, { fought = {} } = {}) {
  * End a played story scene: its ticks, its count and `scenesPlayed` (a counted one that is not the Intel Phase, once).
  * `rows` is `{ [rowId]: boolean }` and holds only the ticks the GC changed: an untick writes Not here or Not faced,
  * a re-tick Open, Counted or Faced.
- * @returns {{ patch: object, undo: { fromId, fromPlayed, marks, scenesPlayed } }} `patch` is a top-level record patch;
+ * @returns {{ patch: object, undo: { fromId, fromPlayed, fromAfter, marks, scenesPlayed } }} `patch` is a top-level record patch;
  *   `undo` holds what puts it back (the story scene's `played` and each changed row's marks as they were).
  */
 export function closeStoryScene(record, sceneId, { counted = true, rows = {} } = {}) {
   const closing = closingRows(record, sceneId);
   if (!closing) throw new RangeError("Only a played story scene can be ended.");
   const before = record.storyScenes[sceneId].played;
-  const undo = { fromId: sceneId, fromPlayed: before, marks: [], scenesPlayed: 0 };
+  const undo = { fromId: sceneId, fromPlayed: before, fromAfter: null, marks: [], scenesPlayed: 0 };
   const counts = !closing.intel && counted !== false;
   const ticks = closing.rows
     .filter(row => rows?.[row.id] !== undefined && !!rows[row.id] !== row.ticked)
@@ -354,6 +359,8 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
   }
   const played = { ...scenes[sceneId].played, counted: counts, closed: true };
   patch = { ...patch, storyScenes: { ...scenes, [sceneId]: { ...scenes[sceneId], played } } };
+  // What this step left, so its Undo can tell an edit made since.
+  undo.fromAfter = played;
   const wasCounted = before.closed === true && before.counted !== false && !closing.intel;
   const delta = (counts ? 1 : 0) - (wasCounted ? 1 : 0);
   if (delta) {

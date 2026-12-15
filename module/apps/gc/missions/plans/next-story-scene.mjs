@@ -162,9 +162,12 @@ export function nextStoryScenePlan(record, world = {}) {
  */
 export function nextStorySceneLines(record, sceneState) {
   const endingId = storySceneInPlay(record, sceneState);
+  const ending = endingId ? record.storyScenes?.[endingId]?.played : null;
   return [
     missionState(record ?? {}),
     endingId ?? "",
+    // An End and Resume under the open dialog may have set another count for the story scene being played.
+    ending ? `counted=${ending.counted !== false}:closed=${ending.closed === true}` : "",
     ...(endingId
       ? atStake(record, endingId)
           .here.filter(row => row.choices)
@@ -206,7 +209,7 @@ export function nextStorySceneChanges(current, args = {}) {
   if ((args.fromId ?? null) !== fromId) throw new Refusal(nextStorySceneChanged(current, args));
 
   let patch = {};
-  let undo = { fromId: null, fromPlayed: null, marks: [], scenesPlayed: 0 };
+  let undo = { fromId: null, fromPlayed: null, fromAfter: null, marks: [], scenesPlayed: 0 };
   if (fromId) ({ patch, undo } = closeStoryScene(record, fromId, { counted: args.counted, rows: args.rows }));
   else if (args.counted !== false) {
     // No story scene is being played (a mission with no plan): counted as today's Next scene counts.
@@ -230,6 +233,10 @@ export function nextStorySceneChanges(current, args = {}) {
     undo.created = true;
   }
   const ranDramatic = scenes[toId].kind === "dramatic" && args.dramatic !== false;
+  // A dramatic scene bought with GC dice (p.398) is paid by a step of this operation, so its Undo can refund it.
+  const paidCost = args.paidDramatic && scenes[toId].kind !== "dramatic" ? Number(current.dramaticCost) || 4 : 0;
+  if (paidCost && Number.isFinite(current.gcDice) && current.gcDice < paidCost)
+    throw new Refusal(loc`The GC no longer has the action dice a dramatic scene costs.`);
   scenes[toId] = {
     ...scenes[toId],
     played: {
@@ -259,6 +266,7 @@ export function nextStorySceneChanges(current, args = {}) {
             sceneState: { storySceneId: toId, dramatic: ranDramatic, source: ranDramatic ? "scripted" : null }
           }
         },
+        ...(paidCost ? [{ effect: "storySceneDramatic", args: { cost: paidCost } }] : []),
         ...(mapId ? [{ effect: "storySceneMap", args: { sceneId: mapId } }] : []),
         ...(clockTo !== null ? [{ effect: "storySceneClock", args: { to: clockTo } }] : []),
         {
@@ -282,6 +290,17 @@ export function nextStorySceneChanges(current, args = {}) {
   };
 }
 
+/** Two `played` records with the same count, marks and row states. */
+function samePlayed(a, b) {
+  if (!a || !b) return a === b;
+  const rows = value => JSON.stringify(Object.entries(value?.rows ?? {}).sort(([x], [y]) => x.localeCompare(y)));
+  return (
+    (a.counted !== false) === (b.counted !== false) &&
+    (a.closed === true) === (b.closed === true) &&
+    rows(a) === rows(b)
+  );
+}
+
 /**
  * The `undoNextStoryScene` operation: the record as it was before a Next story scene, field by field. `args.undo` is
  * the data its Undo note kept. Refuses once a later story scene has begun.
@@ -295,6 +314,17 @@ export function undoNextStorySceneChanges(current, args = {}) {
     throw new Refusal(loc`A later story scene has begun since, so that Next story scene can no longer be taken back.`);
   if (missionState(record) !== "active")
     throw new Refusal(loc`${endedLine(record.name)} Resume it before taking back a Next story scene.`);
+  // Ended and resumed since: End closed the new story scene and may have counted it, which this note does not hold.
+  if (to.played.closed === true)
+    throw new Refusal(
+      loc`The mission was ended and resumed since, so that Next story scene can no longer be taken back.`
+    );
+  // The story scene it ended was corrected since: putting its old states back would lose that correction.
+  const from = undo.fromId ? scenes[undo.fromId] : null;
+  if (from && undo.fromAfter && !samePlayed(from.played, undo.fromAfter))
+    throw new Refusal(
+      loc`${storySceneLabel(record, undo.fromId)} was changed since, so that Next story scene can no longer be taken back.`
+    );
   // Marks the new story scene gave (a fight that faced an NPC, a Done) go with it.
   const given = missionRows(record).filter(row => to.played.rows?.[row.key] === CLOSING[row.kind]);
   if (undo.created) delete scenes[undo.toId];
@@ -316,6 +346,9 @@ export function undoNextStorySceneChanges(current, args = {}) {
     pending: {
       then: [
         { effect: "storySceneRevert", args: { period: args.period ?? null, sceneState: args.sceneState ?? null } },
+        ...(Number(args.dramaticPaid) > 0
+          ? [{ effect: "storySceneRefund", args: { amount: Number(args.dramaticPaid) } }]
+          : []),
         ...(args.mapId
           ? [{ effect: "storySceneMap", args: { sceneId: args.mapId, onlyFrom: args.mapAfter ?? null } }]
           : []),
