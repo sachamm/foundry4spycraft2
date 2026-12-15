@@ -375,6 +375,9 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
 
   function toolsFor(def) {
     // A step's own writes are fenced like the engine's: checked last thing before each one.
+    // Accepted limit (build contract decision 10): Foundry has no server-side compare-and-set, so a write already
+    // sent when another lead takes the operation over still lands. The gap is this one call wide; the setting stays
+    // the authority, and the next reconciliation mirrors it over whatever a late journal write left.
     const mine = () => owned(readSetting());
     const guarded = Object.assign(Object.create(world), {
       writeField: entry => world.writeField({ ...entry, guard: mine }),
