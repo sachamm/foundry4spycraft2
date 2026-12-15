@@ -111,13 +111,17 @@ export function summaryFacts(page) {
   const team = (record.team ?? []).map(id => game?.actors?.get(id)).filter(Boolean),
     levels = team.map(actor => actor.system?.level).filter(level => Number.isSafeInteger(level) && level > 0);
   try {
-    world.threatLevel = levels.length ? threatLevel(record, levels) : null;
+    world.threatLevel = levels.length ? threatLevel(record, levels).value : null;
   } catch {
     world.threatLevel = null;
   }
   if (record.periodKey)
     world.settled = team
-      .filter(actor => actor.system?.missionXPRewards?.[rewardKey(record.periodKey)])
+      .filter(actor => {
+        // A reward reopened by Resume mission is owed again (action-dice.mjs).
+        const reward = actor.system?.missionXPRewards?.[rewardKey(record.periodKey)];
+        return !!reward && !reward.reopened;
+      })
       .map(actor => actor.id);
 
   if (inWorld) {

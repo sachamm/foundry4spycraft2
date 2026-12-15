@@ -15,6 +15,7 @@ import {
   summaryCreateRuling
 } from "../module/apps/gc/missions/summary-page/model.mjs";
 import { SUMMARY_TEMPLATES } from "../module/apps/gc/missions/summary-page/sheet.mjs";
+import { summaryFacts } from "../module/apps/gc/missions/summary-page/context.mjs";
 import { lineText, missionEmbedView, missionSummaryView } from "../module/apps/gc/missions/summary-page/view.mjs";
 
 const ruling = facts =>
@@ -101,6 +102,34 @@ test("the data model stores nothing and refuses a second summary on the creating
     }
   );
   assert.equal(await new Refusing()._preCreate({}, {}, {}), false);
+});
+
+test("the world facts: a Threat Level as a number, and a reopened reward is not settled", async () => {
+  const actor = (id, reward) => ({
+    id,
+    name: id,
+    system: { level: 5, missionXPRewards: reward ? { p1: reward } : {} }
+  });
+  const actors = new Map([
+    ["a", actor("a", { xp: 100 })],
+    ["b", actor("b", { xp: 100, reopened: true })],
+    ["c", actor("c")]
+  ]);
+  const journal = {
+    id: "j1",
+    name: "Paper Moon",
+    ownership: { default: 0 },
+    pages: [],
+    flags: { spycraft2: { mission: { code: "PM", team: ["a", "b", "c"], periodKey: "p1" } } }
+  };
+  await withGame(journal, async () => {
+    globalThis.game.actors = actors;
+    globalThis.game.journal = [journal];
+    const { record, world } = summaryFacts({ parent: journal });
+    assert.equal(world.threatLevel, 3);
+    assert.deepEqual(world.settled, ["a"]);
+    assert.equal(missionSummaryView(record, world).tiles[1].value, "3 for now");
+  });
 });
 
 test("the embed and its attach callback go to the registered handlers", async () => {
