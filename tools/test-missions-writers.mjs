@@ -11,7 +11,7 @@ import path from "node:path";
  *
  * - You removed a direct write: lower that file's number here (or delete its line at 0) in the same change.
  * - Your new file must write before it can use named operations (build contract, decision 5): add one line for it
- *   under "New files", with the issue that will move it. The switch-over checks that section is empty.
+ *   to NEW_FILES with the issue that will move it. The switch-over checks that list is empty.
  * - Anything else: make the write a named operation instead (registerMissionOp, then missionOp).
  *
  * What counts as a direct write:
@@ -27,7 +27,14 @@ const WRITERS = {
   "module/apps/gc/state.mjs": 5,
   "module/apps/undo.mjs": 8,
   "tools/lib/glass-wake-setup.mjs": 1
-  // New files (one line each, with the issue that moves it to named operations):
+};
+/**
+ * Files of the redesign that write directly until they move to named operations, with the issue that moves each.
+ * A listed file may write any number of times, and need not exist yet (its pull request may merge after this one).
+ */
+const NEW_FILES = {
+  "module/apps/gc/missions/copies.mjs": "#482",
+  "module/apps/gc/missions/seasons.mjs": "#477"
 };
 /** The write path itself, and the readers that define the flag. */
 const EXEMPT = [
@@ -80,7 +87,7 @@ test("the counter sees each kind of direct mission write and skips comments, imp
 test("mission state is written only through named operations, apart from the listed writers", () => {
   const found = {};
   for (const file of sources) {
-    if (EXEMPT.includes(file)) continue;
+    if (EXEMPT.includes(file) || file in NEW_FILES) continue;
     const count = missionWrites(fs.readFileSync(new URL(file, root), "utf8"));
     if (count) found[file] = count;
   }
@@ -95,5 +102,10 @@ test("mission state is written only through named operations, apart from the lis
     fell,
     [],
     "A writer moved to named operations: lower its number in tools/test-missions-writers.mjs."
+  );
+  assert.deepEqual(
+    Object.keys(NEW_FILES).filter(file => file in WRITERS || !/^#\d+$/.test(NEW_FILES[file])),
+    [],
+    "A new file is listed once, with the issue that moves it to named operations."
   );
 });
