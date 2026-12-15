@@ -54,6 +54,15 @@ async function makeMapsFolder(name) {
   return Folder().create({ name, type: "Scene", folder: root.id });
 }
 
+/** The empty Briefing page a new mission's Intel Phase keeps its notes on, shown to nobody. */
+const briefingPage = id => ({
+  _id: id,
+  name: loc`Briefing`,
+  type: "text",
+  text: { content: "", format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML },
+  ownership: { default: NONE() }
+});
+
 /**
  * Make a Planned mission from the New mission form.
  * @param {object} form  the tidied form (new-mission.mjs)
@@ -77,9 +86,10 @@ export async function createMission(form, world) {
         { mode: missionState(from) === "filed" ? "runAgain" : "asIs" }
       ),
       copied = plan.data.flags[SYSTEM],
-      { record } = newMissionRecord(form, rules, copied[MISSION_FLAG]);
+      { record, briefingId } = newMissionRecord(form, rules, copied[MISSION_FLAG]);
     data = {
       ...plan.data,
+      pages: briefingId ? [...(plan.data.pages ?? []), briefingPage(briefingId)] : plan.data.pages,
       name: form.name,
       folder: folder.id,
       flags: { ...plan.data.flags, [SYSTEM]: { ...copied, [MISSION_FLAG]: record } }
@@ -92,15 +102,7 @@ export async function createMission(form, world) {
       folder: folder.id,
       ownership: { default: NONE() },
       flags: { [SYSTEM]: { [MISSION_FLAG]: record } },
-      pages: [
-        {
-          _id: briefingId,
-          name: loc`Briefing`,
-          type: "text",
-          text: { content: "", format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML },
-          ownership: { default: NONE() }
-        }
-      ]
+      pages: [briefingPage(briefingId)]
     };
     options = { keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } };
   }

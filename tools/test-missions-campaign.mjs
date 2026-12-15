@@ -465,6 +465,20 @@ test("Copy from keeps the copied plan and lays the dialog's fields over it", () 
   assert.equal(Object.keys(made.storyScenes).length, 4);
 });
 
+test("Copy from drops a copied fixed Threat Level, and a copy without an Intel Phase gets one", () => {
+  const ids = ["i1", "b1"],
+    world = { missions: WORLD, seasons: SEASONS, newId: () => ids.shift() },
+    form = { name: "Glass Wake again", seasonId: "s1", caliber: 1, team: ["k"] };
+  const kept = newMissionRecord(form, world, record({ storyScenes: scenes(3), threatOverride: 20 }));
+  assert.deepEqual([kept.record.threatOverride, kept.intelId, kept.briefingId], [null, null, null]);
+  // A legacy source's plan is its page, so its copy arrives with no story scenes at all.
+  const bare = newMissionRecord(form, world, record({ order: 7, recordId: "r7", storyScenes: {} })),
+    intel = bare.record.storyScenes.i1;
+  assert.deepEqual([bare.intelId, bare.briefingId], ["i1", "b1"]);
+  assert.deepEqual([intel.kind, intel.notesPageId], ["intel", "b1"]);
+  assert.deepEqual([bare.record.order, bare.record.recordId], [7, "r7"], "the copy's own order and id stay");
+});
+
 test("season rows say the Historical year, the qualities, the missions and which is in force", () => {
   const rows = seasonRows({
     seasons: SEASONS,
@@ -547,6 +561,19 @@ test("the empty view says what a mission is and fills New mission", () => {
   assert.match(html, /\[empty\]/);
   assert.match(html, /class="gc-primary" data-action="newMission"/);
   assert.doesNotMatch(html, /data-campaign-choice/);
+});
+
+test("with only deleted missions the empty view still offers Deleted and its Restore", () => {
+  const list = campaignMissions({
+    missions: [mission("gone", "Gone Dark", { state: "planned" }, { deleted: true })],
+    choices: { deleted: true }
+  });
+  assert.equal(list.empty, true);
+  const html = draw(VIEW, { list, seasonList: [], start: null, newFilled: true, t: T });
+  assert.match(html, /\[empty\]/);
+  assert.match(html, /data-campaign-group="deleted"/);
+  assert.match(html, /data-action="restoreMission"\s+data-key="gone"/);
+  assert.doesNotMatch(html, /data-campaign-choice=/);
 });
 
 test("the date order draws its gaps and page buttons", () => {

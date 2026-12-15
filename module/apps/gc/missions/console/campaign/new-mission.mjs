@@ -160,8 +160,8 @@ export function newMissionRefusal(form, { seasons = {} } = {}) {
  * @param {object} form
  * @param {object} world  `{ missions, seasons, newId }`
  * @param {object|null} [base]  a Planned record to build on ("Copy from"); a blank mission when null
- * @returns {{ record: object, intelId: string|null, briefingId: string|null }}  the ids are null on a copy, whose
- *   Intel Phase and pages come from its source
+ * @returns {{ record: object, intelId: string|null, briefingId: string|null }}  the ids are null on a copy that
+ *   brought its Intel Phase and pages from its source; a copy without one (a legacy source) gets them like a blank
  */
 export function newMissionRecord(form, world = {}, base = null) {
   const tidy = tidyMissionForm(form),
@@ -179,14 +179,22 @@ export function newMissionRecord(form, world = {}, base = null) {
   });
   // A copy's own code was already made unique by the copy; a typed or suggested one is checked here.
   if (tidy.code || !base) record.code = uniqueCode(tidy.code || suggestCode(tidy.name), codes);
-  if (base) return { record, intelId: null, briefingId: null };
+  if (base) {
+    // The dialog shows the Threat Level from the team and Adjust alone, so a copied fixed level is not kept.
+    record.threatOverride = null;
+    const hasIntel = Object.values(record.storyScenes ?? {}).some(scene => scene?.kind === "intel");
+    if (hasIntel) return { record, intelId: null, briefingId: null };
+  }
   const intelId = newId(),
     briefingId = newId(),
     introMap = tidy.seasonId ? (seasons[tidy.seasonId]?.introMapId ?? null) : null;
-  record.order = lastOrder(records);
-  record.recordId = newId();
+  if (!base) {
+    record.order = lastOrder(records);
+    record.recordId = newId();
+  }
   // Every mission has its Intel Phase (p.423), with the Briefing page as its notes.
   record.storyScenes = {
+    ...(base ? record.storyScenes : {}),
     [intelId]: { ...defaultStoryScene("intel"), sort: 0, notesPageId: briefingId, maps: introMap ? [introMap] : [] }
   };
   return { record, intelId, briefingId };
