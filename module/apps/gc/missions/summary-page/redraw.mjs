@@ -53,15 +53,16 @@ export function createRedrawRegistry({
         continue;
       }
       if (!view.dirty) continue;
+      // Taken before the render: a request that arrives while the template renders marks it again, and the
+      // flush that request scheduled then draws the newer page.
+      view.dirty = false;
       const html = await render(view);
       // Removed or redrawn by Foundry while the template rendered.
       if (!views.has(view) || !connected(view)) continue;
-      if (html === view.html) {
-        view.dirty = false;
-        continue;
-      }
+      if (html === view.html) continue;
       if (selecting(view)) {
-        // Stays dirty: the reader keeps the older page until the selection changes.
+        // Dirty again: the reader keeps the older page until the selection changes.
+        view.dirty = true;
         if (!waiting) {
           waiting = true;
           onSelectionChange(() => {
@@ -71,7 +72,6 @@ export function createRedrawRegistry({
         }
         continue;
       }
-      view.dirty = false;
       view.html = html;
       apply(view, html);
     }

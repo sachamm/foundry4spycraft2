@@ -232,3 +232,43 @@ test("every trigger returns at once while the missions code is switched off", ()
   handlers.deleteItem({ type: "class", parent: { documentName: "Actor", id: "kestrel" } });
   assert.deepEqual(requests, []);
 });
+
+test("a request made while a view's template renders is not lost", async () => {
+  const state = { timers: [], applied: [], pending: [] };
+  const registry = createRedrawRegistry({
+    render: () => new Promise(resolve => state.pending.push(resolve)),
+    apply: (view, html) => state.applied.push(html),
+    setTimer: fn => state.timers.push(fn)
+  });
+  registry.add({ id: "a", kind: "view", journalId: "j1", team: [], html: "old" });
+  registry.request();
+  state.timers.splice(0).forEach(fn => fn());
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(state.pending.length, 1, "the first render is under way");
+  // A second change arrives before the first render is back.
+  registry.request();
+  state.pending.shift()("first");
+  state.timers.splice(0).forEach(fn => fn());
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(state.pending.length, 1, "the second flush renders again");
+  state.pending.shift()("second");
+  await registry.settled();
+  assert.deepEqual(state.applied, ["first", "second"]);
+});
+
+test("a team agent added while the page is open is followed", () => {
+  const record = { team: ["kestrel"] };
+  const asked = [];
+  const open = {
+    kind: "view",
+    get team() {
+      return [...record.team];
+    }
+  };
+  const handlers = redrawHooks({ registry: { request: matches => asked.push(matches(open)) }, enabled: () => true });
+  handlers.updateActor({ id: "gannet" }, { name: "Gannet" });
+  record.team.push("gannet");
+  handlers.updateActor({ id: "gannet" }, { name: "Gannet" });
+  assert.deepEqual(asked, [false, true]);
+});

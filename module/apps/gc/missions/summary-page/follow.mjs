@@ -33,7 +33,17 @@ export function followView(sheet) {
   const element = sheet.element?.querySelector?.("[data-mission-summary]");
   if (!element || !missionsNextEnabled()) return;
   const page = sheet.document,
-    view = { kind: "view", page, element, journalId: page.parent?.id ?? null, team: teamOf(page), html: null };
+    view = {
+      kind: "view",
+      page,
+      element,
+      journalId: page.parent?.id ?? null,
+      // Read at each use: the team can change while the page is open.
+      get team() {
+        return teamOf(page);
+      },
+      html: null
+    };
   summaryRedraws().add(view);
   // What it shows now, so that a redraw with nothing new touches nothing.
   renderTemplate(SUMMARY_TEMPLATES.body, summaryContext(page)).then(
