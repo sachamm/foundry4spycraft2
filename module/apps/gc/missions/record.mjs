@@ -81,7 +81,8 @@ const FIELDS = Object.freeze({
   // The plan
   published: plan("boolean", false),
   mapsFolderId: plan("string", null, { nullable: true }),
-  keepFolder: plan("boolean", false),
+  // Read from the source by a copy to decide whether `mapsFolderId` comes along (4.7); the copy starts without it.
+  keepFolder: result("boolean", false),
   storyScenes: plan("object", () => ({})),
   dramaticOverride: plan("any", null, { nullable: true }),
   caliber: plan("integer", today.caliber),
@@ -180,7 +181,7 @@ export function missionState(record) {
   if (MISSION_STATES.includes(record?.state)) return record.state;
   if (record?.active) return "active";
   if (record?.ended) return "ended";
-  if (record && !("ended" in record) && record.threatLevel != null) return "ended";
+  if (plainObject(record) && !("ended" in record) && record.threatLevel != null) return "ended";
   return "planned";
 }
 
@@ -227,8 +228,11 @@ const storySceneProblems = (id, scene) => {
     else {
       if (scene.played.ranDramatic != null && typeof scene.played.ranDramatic !== "boolean")
         problems.push(`storyScenes.${id}.played.ranDramatic: not boolean`);
-      for (const [row, value] of Object.entries(scene.played.rows ?? {}))
-        if (!ROW_RESULTS.includes(value)) problems.push(`storyScenes.${id}.played.rows.${row}: unknown value`);
+      if (scene.played.rows != null && !plainObject(scene.played.rows))
+        problems.push(`storyScenes.${id}.played.rows: not object`);
+      else
+        for (const [row, value] of Object.entries(scene.played.rows ?? {}))
+          if (!ROW_RESULTS.includes(value)) problems.push(`storyScenes.${id}.played.rows.${row}: unknown value`);
     }
   }
   return problems;
@@ -257,7 +261,7 @@ export function missionRecordProblems(record) {
     if (problem) problems.push(problem);
   }
   for (const key of Object.keys(record))
-    if (!(key in FIELDS) && !ENVELOPE_KEYS.includes(key)) problems.push(`${key}: unknown key`);
+    if (!Object.hasOwn(FIELDS, key) && !ENVELOPE_KEYS.includes(key)) problems.push(`${key}: unknown key`);
   if (plainObject(record.storyScenes))
     for (const [id, scene] of Object.entries(record.storyScenes)) problems.push(...storySceneProblems(id, scene));
   if (MISSION_STATES.includes(record.state)) {
@@ -290,7 +294,8 @@ export function checkedMissionRecord(record) {
   const repaired = { ...source };
   for (const [key, field] of Object.entries(FIELDS))
     if (fieldProblem(key, field, source[key])) repaired[key] = initialOf(field);
-  for (const key of Object.keys(repaired)) if (!(key in FIELDS) && !ENVELOPE_KEYS.includes(key)) delete repaired[key];
+  for (const key of Object.keys(repaired))
+    if (!Object.hasOwn(FIELDS, key) && !ENVELOPE_KEYS.includes(key)) delete repaired[key];
   for (const [id, scene] of Object.entries(repaired.storyScenes))
     if (storySceneProblems(id, scene).length)
       repaired.storyScenes = { ...repaired.storyScenes, [id]: repairedStoryScene(id, scene) };
@@ -302,7 +307,11 @@ const dataFieldFor = (field, fields) => {
   const options = { required: true, nullable: Boolean(field.nullable), initial: field.initial };
   switch (field.kind) {
     case "string":
-      return new fields.StringField({ ...options, blank: true, ...(field.choices ? { choices: field.choices } : {}) });
+      return new fields.StringField({
+        ...options,
+        blank: !field.choices,
+        ...(field.choices ? { choices: field.choices } : {})
+      });
     case "number":
       return new fields.NumberField(options);
     case "integer":
