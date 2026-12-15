@@ -14,7 +14,7 @@
     "test:layout": "playwright test --config tools/playwright.config.mjs",
     "validate": "node tools/validate-data.mjs",
     "lint": "eslint . --max-warnings 0 && npm run lint:css",
-    "lint:css": "stylelint \"styles/*.css\" --max-warnings 32",
+    "lint:css": "stylelint \"styles/*.css\" --max-warnings 0",
     "format": "prettier --write \"**/*.{mjs,css}\"",
     "format:check": "prettier --check \"**/*.{mjs,css}\"",
     "check:schemas": "node tools/check-schemas.mjs",
