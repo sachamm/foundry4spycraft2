@@ -31,6 +31,8 @@ import { installFallingTimeHooks } from "./module/apps/falling-time.mjs";
 import { installShakenInitiativeHooks, shakenCombatantClass } from "./module/apps/shaken-initiative.mjs";
 import { rollPipeline } from "./module/rolls/index.mjs";
 import { registerMigrationSettings, runWorldMigrations } from "./module/migrations/index.mjs";
+import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
+import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
@@ -278,6 +280,7 @@ Hooks.once("init", () => {
     }
   });
   registerGCSettings();
+  registerMissionsGate();
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
@@ -356,6 +359,7 @@ Hooks.once("init", () => {
       run: runConsoleTool,
       console: null,
       mission: { ...gcMission, get: getMission, threatLevel: missionThreatLevel, xp: missionXP },
+      missions: missionReaders,
       spend: spendGCDice,
       setDramaticScene,
       isDramaticScene,
