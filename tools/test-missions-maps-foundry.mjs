@@ -265,6 +265,12 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), true);
   assert.equal(folders.get(clFolder).parentId, root.id);
   assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), false);
+  // A folder the GC sorted deeper inside Filed comes out too.
+  const season = folderDoc({ name: "Season 1", type: "Scene", folder: filed.id });
+  await folders.get(clFolder).update({ folder: season.id });
+  assert.equal(maps.unfileMapsFor("cl").offered, true);
+  assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), true);
+  assert.equal(folders.get(clFolder).parentId, root.id);
 });
 
 test("a mission row dropped on the hotbar makes one macro that opens Prep on it", async () => {

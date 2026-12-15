@@ -275,7 +275,9 @@ export function registerMissionMapsDirectory() {
   });
   Hooks.on("hotbarDrop", onMissionHotbarDrop);
   const settingChanged = setting => {
-    if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`, `${SYSTEM}.missionsNext`].includes(setting?.key)) refreshBadges();
+    if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`].includes(setting?.key)) refreshBadges();
+    // Switching the new missions on or off draws or clears every badge.
+    else if (setting?.key === `${SYSTEM}.missionsNext` && game.user?.isGM && ui.scenes?.rendered) ui.scenes.render();
   };
   Hooks.on("createSetting", settingChanged);
   Hooks.on("updateSetting", settingChanged);

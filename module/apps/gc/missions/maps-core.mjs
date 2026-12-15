@@ -321,31 +321,43 @@ export function mapsFolderPlace(world) {
 }
 
 /** The other missions, in play or Planned, whose maps folder is this one. */
-const otherOwners = (world, folderId, journalId) =>
+const otherOwners = (world, folderIds, journalId) =>
   (world.missions ?? []).filter(
     mission =>
-      mission.id !== journalId && mission.record?.mapsFolderId === folderId && live(missionState(mission.record))
+      mission.id !== journalId && folderIds.has(mission.record?.mapsFolderId) && live(missionState(mission.record))
   );
 
 /**
  * What File's "Move its maps folder into Missions › Filed" does for one mission (4.4):
- *   - `offered`: false when the mission has no maps folder, or it already sits in Filed
+ *   - `offered`: false when the mission has no maps folder, it already sits in Filed, or it is (or holds)
+ *     Missions, Shared maps or Filed
  *   - `ticked` and `reason`: unticked, with the reason, when another mission in play or Planned keeps its maps in
- *     the same folder, or the move would nest folders deeper than Foundry allows
+ *     the same folder or in one inside it, or the move would nest folders deeper than Foundry allows
  *   - `shared`: maps in it that a Planned or in-play mission, or a season's Intel Phase, uses; they move to
  *     Missions › Shared maps first: `[{ sceneId, name, line }]`, and `lines` holds each one's line for the dialog
  */
 export function filingMoves(world, journalId, uses = mapUses(world)) {
   const mission = (world.missions ?? []).find(entry => entry.id === journalId);
   const folder = folderOf(world, mission?.record?.mapsFolderId);
-  const { root, filed } = mapsFolders(world);
+  const { root, shared, filed } = mapsFolders(world);
   const none = { offered: false, ticked: false, reason: null, folderId: folder?.id ?? null, shared: [], lines: [] };
-  if (!folder || folder.id === root?.id || folder.id === filed?.id || isUnder(world, folder.id, filed)) return none;
+  if (!folder || isUnder(world, folder.id, filed)) return none;
+  // Missions, Shared maps and Filed themselves, and any folder that holds one of them, are never filed.
+  const inside = foldersUnder(world, folder.id);
+  if ([root, shared, filed].some(reserved => reserved && inside.has(reserved.id))) return none;
   const plan = { ...none, offered: true, ticked: true };
-  const owner = otherOwners(world, folder.id, journalId)[0];
+  const owner = otherOwners(world, inside, journalId)[0];
   const rootDepth = root ? folderDepth(world, root.id) : 1;
   const filedDepth = filed ? folderDepth(world, filed.id) : rootDepth + 1;
-  if (owner) return { ...plan, ticked: false, reason: loc`${owner.name} keeps its maps in this folder too.` };
+  if (owner)
+    return {
+      ...plan,
+      ticked: false,
+      reason:
+        owner.record.mapsFolderId === folder.id
+          ? loc`${owner.name} keeps its maps in this folder too.`
+          : loc`${owner.name} keeps its maps in a folder inside this one.`
+    };
   if (filedDepth + folderHeight(world, folder.id) > world.maxDepth)
     return {
       ...plan,
@@ -365,6 +377,9 @@ export function filingMoves(world, journalId, uses = mapUses(world)) {
   return { ...plan, lines: plan.shared.map(entry => entry.line) };
 }
 
+/** True for a folder anywhere inside Filed. */
+export const inFiledMaps = (world, folderId) => isUnder(world, folderId, mapsFolders(world).filed);
+
 /**
  * What Duplicate offers for a filed mission's maps folder (4.4, "Move Cold Lantern's maps folder out of Filed for
  * the copy"): `offered` when the folder sits in Filed, `ticked` when no mission in play or Planned owns it.
@@ -377,7 +392,7 @@ export function unfileMapsPlan(world, journalId) {
     return { offered: false, ticked: false, folderId: null, label: null };
   return {
     offered: true,
-    ticked: otherOwners(world, folder.id, journalId).length === 0,
+    ticked: otherOwners(world, new Set([folder.id]), journalId).length === 0,
     folderId: folder.id,
     label: loc`Move ${mission.name}'s maps folder out of Filed for the copy (${mission.name} keeps its map links)`
   };

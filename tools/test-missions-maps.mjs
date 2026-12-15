@@ -329,6 +329,22 @@ test("filing: not offered without a folder or once in Filed; unticked with the r
   assert.deepEqual([held.offered, held.ticked], [true, false]);
   assert.equal(held.reason, "Paper Moon keeps its maps in this folder too.");
 
+  const nested = sampleWorld();
+  nested.missions[0].record.mapsFolderId = "fCLsub";
+  const inner = filingMoves(nested, "cl");
+  assert.deepEqual([inner.offered, inner.ticked], [true, false]);
+  assert.equal(inner.reason, "Paper Moon keeps its maps in a folder inside this one.");
+
+  // Missions, Shared maps and Filed themselves, or a folder that holds one of them, are never filed.
+  for (const reserved of ["root", "shared", "outer"]) {
+    const odd = sampleWorld();
+    odd.folders.push(folder("shared", "Shared maps", "root", flag(SHARED_MAPS_FLAG)));
+    odd.folders.push(folder("outer", "Everything"));
+    odd.folders.find(entry => entry.id === "root").parentId = "outer";
+    odd.missions[1].record.mapsFolderId = reserved;
+    assert.equal(filingMoves(odd, "cl").offered, false, reserved);
+  }
+
   // Missions (1) > Filed (2) > Cold Lantern (3) > Interiors (4) fits a limit of 4; one more level does not.
   assert.equal(filingMoves(sampleWorld(), "cl").ticked, true);
   const tall = sampleWorld();

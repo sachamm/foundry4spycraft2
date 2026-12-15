@@ -36,6 +36,7 @@ import {
   MAPS_ROOT_FLAG,
   SHARED_MAPS_FLAG,
   filingMoves,
+  inFiledMaps,
   linkChange,
   mapsFolderPlace,
   mapsFolderRename,
@@ -186,9 +187,9 @@ export async function createMapInMapsFolder(journalId) {
 /** Move a maps folder out of Filed, back beside the other maps folders (for a copy of a filed mission). */
 export async function moveMapsFolderOutOfFiled(folderId) {
   const folder = game.folders?.get(folderId);
-  const { filed, root } = mapsFolders(mapsWorld());
-  if (!folder || !filed || folder.folder?.id !== filed.id) return false;
-  await folder.update({ folder: root?.id ?? null });
+  const world = mapsWorld();
+  if (!folder || !inFiledMaps(world, folderId)) return false;
+  await folder.update({ folder: mapsFolders(world).root?.id ?? null });
   return true;
 }
 
