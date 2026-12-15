@@ -16,7 +16,7 @@ import { defaultMissionRecord, defaultStoryScene } from "../../module/apps/gc/mi
 import { endPlan } from "../../module/apps/gc/missions/plans/end.mjs";
 import { filePlan } from "../../module/apps/gc/missions/plans/file.mjs";
 import { wrapupModel } from "../../module/apps/gc/missions/console/wrapup/model.mjs";
-import { endDialogContent, fileDialogContent } from "../../module/apps/gc/missions/console/wrapup/dialogs.mjs";
+import { endDialogContent, fileDialogContent } from "../../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
 const hbs = createEnvironment();
