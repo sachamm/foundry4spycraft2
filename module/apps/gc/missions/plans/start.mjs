@@ -451,7 +451,17 @@ export const byPlannedOrder = (a, b) =>
 
 /** The lines of the preview with every tick at its default: what the digest is made from. */
 export function startDigestLines(record, world = {}) {
-  const plan = startPlan(record, { ...world, choices: {} });
+  return confirmLines(record, { ...world, choices: {} });
+}
+
+/**
+ * The lines of the preview with the ticks the GC confirmed. Start stores their digest as it begins and compares
+ * it when it adopts the mission, so a start that was interrupted never goes on to apply a plan nobody confirmed.
+ */
+export const startConfirmedLines = (record, world = {}) => confirmLines(record, world);
+
+function confirmLines(record, world) {
+  const plan = startPlan(record, world);
   if (plan.status !== "ready") return [plan.status, plan.message];
   // The day each agent's downtime is counted from goes in as it is stored: two anchors can give the same lines
   // at the default ticks and different ones once a tick is set, and a tick must never write over a changed day.

@@ -492,4 +492,24 @@ test("a downtime day moved between the plan and the write is kept, with the heal
   const applied = server.messages.gcNote.agents.find(agent => agent.id === "tinker").applied;
   assert.equal("downtimeFrom" in applied, false);
   assert.deepEqual(applied.care, {});
+  // Nothing of Tinker's healing was written, so the healing Undo note does not list them.
+  assert.equal(
+    (server.messages.undoHealing?.agents ?? []).some(agent => agent.id === "tinker"),
+    false
+  );
+});
+
+test("a Start interrupted before the mission is adopted does not go on with a plan that changed meanwhile", async () => {
+  const { server, ana, start } = table();
+  server.brokenPeriod = true;
+  const failed = await start();
+  assert.equal(failed.step, "period");
+  // While it is stopped, someone corrects Tinker's downtime day: the confirmed preview no longer holds.
+  server.agents.tinker.downtimeFrom = { year: 1962, month: 9, day: 28 };
+  server.brokenPeriod = false;
+  const report = await ana.ops.reconcileMissions();
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal(server.journals.get("paper").record.state, "planned", JSON.stringify(report));
+  assert.deepEqual(server.agents.tinker.downtimeFrom, { year: 1962, month: 9, day: 28 });
+  assert.equal("card" in server.messages, false);
 });

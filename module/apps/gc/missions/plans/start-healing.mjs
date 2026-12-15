@@ -72,7 +72,12 @@ export function healedCare(care = {}, total, steps) {
 export function agentWrite(live = {}, change = {}, before = null) {
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null),
     out = { care: {} };
-  if ("liquidationMissions" in change) out.liquidationMissions = change.liquidationMissions;
+  if ("liquidationMissions" in change) {
+    // A liquidation count changed since `before` (an Undo note pressed, a correction) is left as it is too.
+    const now = count(live?.liquidationMissions),
+      changedSince = before && now !== count(before.liquidationMissions) && now !== count(change.liquidationMissions);
+    if (!changedSince) out.liquidationMissions = change.liquidationMissions;
+  }
   if (change.downtimeFrom) {
     const now = dayOf(live?.downtimeFrom);
     const movedSince = before && !same(now, dayOf(before.downtimeFrom)) && !same(now, dayOf(change.downtimeFrom));

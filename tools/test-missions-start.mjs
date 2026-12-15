@@ -744,3 +744,11 @@ test("a resumed write keeps what was recorded since the rolls: a healing time, a
   const elsewhere = { downtimeFrom: d(1962, 3, 20), care: { i1: { healingTotal: 4, missions: 1, healed: true } } };
   assert.deepEqual(agentWrite(elsewhere, change, before).care, {});
 });
+
+test("a liquidation count changed since the rolls is left as it is; the same write made again is not", () => {
+  const before = { liquidationMissions: 1, care: {} },
+    change = { liquidationMissions: 2, care: {} };
+  assert.equal(agentWrite({ liquidationMissions: 1 }, change, before).liquidationMissions, 2);
+  assert.equal(agentWrite({ liquidationMissions: 2 }, change, before).liquidationMissions, 2);
+  assert.equal("liquidationMissions" in agentWrite({ liquidationMissions: 0 }, change, before), false);
+});

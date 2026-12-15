@@ -233,6 +233,10 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
   if (!input) return null;
   // Another GC may have started, ended or changed the mission while this was open: its Caliber sizes the pool, so
   // the dialog is shown again with what is true now instead of beginning on what was.
+  // Known limit, kept on purpose: the writes below are the same services, in the same order, as the Begin session
+  // this replaces (period, pool, dice, Favored Gear), each guarded by its own lock, and they are not one mission
+  // operation. Two GCs who both confirm within the same instant can still both begin; this check covers the case
+  // that happens at a table, a dialog left open while another GC begins.
   if (sessionMission() !== shown) {
     ui.notifications?.warn(loc`The mission or the session changed while this was open. Look again, then begin.`);
     return openBeginSession(app);

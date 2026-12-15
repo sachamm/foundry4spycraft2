@@ -232,7 +232,9 @@ const POSTS = {
         lines.push(loc`${agent.name}: left as they were.`);
         continue;
       }
-      if (agent.liquidation)
+      if (agent.liquidation && agent.applied && !("liquidationMissions" in agent.applied))
+        lines.push(loc`${agent.name}: liquidation count changed since the preview and left as it is.`);
+      else if (agent.liquidation)
         lines.push(
           agent.liquidation.roll
             ? loc`${agent.name}: liquidation count ${agent.liquidation.before} → ${agent.liquidation.missions}; rolled ${agent.liquidation.roll.total}, needing ${agent.liquidation.target} or less.`
