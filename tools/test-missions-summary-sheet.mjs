@@ -15,6 +15,7 @@ import {
   summaryCreateRuling
 } from "../module/apps/gc/missions/summary-page/model.mjs";
 import { missionPageRepairs } from "../module/apps/gc/missions/summary-page/repairs.mjs";
+import { missionReadiness } from "../module/apps/gc/missions/readiness.mjs";
 import { SUMMARY_TEMPLATES } from "../module/apps/gc/missions/summary-page/sheet.mjs";
 import { summaryFacts } from "../module/apps/gc/missions/summary-page/context.mjs";
 import { lineText, missionEmbedView, missionSummaryView } from "../module/apps/gc/missions/summary-page/view.mjs";
@@ -132,6 +133,71 @@ test("the world facts: a Threat Level as a number, and a reopened reward is not 
     assert.equal(world.threatLevel, 3);
     assert.deepEqual(world.settled, ["a"]);
     assert.equal(missionSummaryView(record, world).tiles[1].value, "3 for now");
+    // A compendium copy's team ids are another world's: actors here with the same ids count for nothing.
+    const copy = summaryFacts({ parent: { ...journal, pack: "world.missions" } });
+    assert.equal(copy.world.threatLevel, null);
+    assert.equal(copy.world.settled, undefined);
+  });
+});
+
+test("a Planned mission's Readiness count and season are read as Prep reads them", async () => {
+  const mission = {
+    code: "PM",
+    caliber: 2,
+    seasonId: "s1",
+    team: ["a"],
+    storyScenes: { i1: { id: "i1", kind: "intel", notesPageId: "b1", order: 0 } }
+  };
+  const briefing = { id: "b1", type: "text", sort: 1, text: { content: "<p></p>" } };
+  const pages = Object.assign([briefing], { get: id => (id === "b1" ? briefing : undefined) });
+  const journal = { id: "j1", name: "Paper Moon", ownership: { default: 0 }, pages };
+  journal.flags = { spycraft2: { mission } };
+  await withGame(journal, async () => {
+    globalThis.game.journal = [journal];
+    globalThis.game.actors = Object.assign([], { get: () => undefined });
+    globalThis.game.settings.get = (scope, key) =>
+      key === "seasons" ? { s1: { name: "  Vienna 1962-63 ", qualities: ["historical", "historical"] } } : {};
+    const { record, world } = summaryFacts({ parent: journal });
+    assert.equal(world.season.name, "Vienna 1962-63");
+    assert.deepEqual(world.season.qualities, ["historical"]);
+    const expected = missionReadiness(record, world.season, { briefingEmpty: true }).notes;
+    assert.ok(expected.some(note => note.id === "briefing"));
+    assert.equal(world.readinessNotes, expected.length);
+    briefing.text.content = "<p>Meet at dawn.</p>";
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, expected.length - 1);
+    // A linked map that is gone, an antagonist whose actor no longer resolves, a burned agent on the team.
+    const base = summaryFacts({ parent: journal }).world.readinessNotes;
+    mission.storyScenes.k1 = { id: "k1", kind: "scene", order: 1, maps: ["m1"], objectives: ["o1"] };
+    const withMap = summaryFacts({ parent: journal }).world.readinessNotes;
+    globalThis.game.scenes = [{ id: "m1" }];
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, withMap - 1, "the map exists again");
+    mission.antagonists = [{ id: "n1", name: "The Courier", uuid: "Actor.villain", xp: 10 }];
+    const prior = globalThis.fromUuidSync;
+    try {
+      globalThis.fromUuidSync = () => null;
+      const gone = summaryFacts({ parent: journal }).world.readinessNotes;
+      globalThis.fromUuidSync = uuid => (uuid === "Actor.villain" ? { id: "villain", name: "The Courier" } : null);
+      assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, gone - 1, "the actor resolves again");
+    } finally {
+      globalThis.fromUuidSync = prior;
+    }
+    delete mission.antagonists;
+    const calm = summaryFacts({ parent: journal }).world.readinessNotes;
+    const agent = { id: "a", name: "Kestrel", type: "agent", system: { reputation: -3 } };
+    globalThis.game.actors = Object.assign([agent], { get: id => (id === "a" ? agent : undefined) });
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, calm + 1, "a burned agent is noted");
+    globalThis.game.actors = Object.assign([], { get: () => undefined });
+    delete mission.storyScenes.k1;
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, base);
+    // A season id this world does not hold, by a built-in property's name: no season.
+    mission.seasonId = "constructor";
+    assert.equal(summaryFacts({ parent: journal }).world.season, null);
+    // Not Planned, or a compendium copy: no count.
+    mission.seasonId = "s1";
+    mission.state = "active";
+    assert.equal(summaryFacts({ parent: journal }).world.readinessNotes, undefined);
+    mission.state = "planned";
+    assert.equal(summaryFacts({ parent: { ...journal, pack: "world.missions" } }).world.readinessNotes, undefined);
   });
 });
 
@@ -197,6 +263,8 @@ function hooks(extra = {}) {
     // As the pure repairs judge it: a mission with no summary, or a summary with no mission.
     needsRepair: journal =>
       Boolean(journal.record) !== (journal.pages ?? []).some(page => page.type === MISSION_PAGE_TYPE),
+    hasSummary: journal =>
+      (journal.pages ?? []).some(page => page.id === MISSION_PAGE_ID && page.type === MISSION_PAGE_TYPE),
     ensure: (journal, options) => calls.ensure.push([journal.id, options]),
     notify: text => calls.notices.push(text),
     ...extra
@@ -228,6 +296,23 @@ test("a deleted summary comes back with the name and place it had", () => {
   });
   assert.equal(repairs.create[0].name, "Dossier");
   assert.equal(repairs.create[0].sort, 250000);
+});
+
+test("a stray second summary deleted by hand brings nothing back and says nothing", () => {
+  const { handlers, calls } = hooks();
+  const journal = mission({ pages: [{ id: MISSION_PAGE_ID, type: MISSION_PAGE_TYPE }] });
+  handlers.deleteJournalEntryPage({ id: "strayStrayStray00", type: MISSION_PAGE_TYPE, parent: journal }, {}, "ana");
+  assert.deepEqual(calls, { ensure: [], notices: [] });
+});
+
+test("a stray summary deleted from a journal that needs another repair is repaired without the notice", () => {
+  const { handlers, calls } = hooks({ needsRepair: () => true });
+  const journal = mission({ pages: [{ id: MISSION_PAGE_ID, type: MISSION_PAGE_TYPE }] });
+  handlers.deleteJournalEntryPage({ id: "strayStrayStray00", type: MISSION_PAGE_TYPE, parent: journal }, {}, "ana");
+  assert.deepEqual(calls, { ensure: [["j1", { ownership: "ifRepaired" }]], notices: [] });
+  // The summary itself, deleted from the same journal: said.
+  handlers.deleteJournalEntryPage({ id: MISSION_PAGE_ID, type: MISSION_PAGE_TYPE, parent: journal }, {}, "ana");
+  assert.equal(calls.notices.length, 1);
 });
 
 test("a summary renamed or moved is checked again, and a namespace taken off the journal too", () => {
