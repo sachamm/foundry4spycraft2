@@ -251,12 +251,12 @@ export function fileDialogContent(plan) {
   return `<div class="gc-wrapup-dialog">${parts.join("")}</div>`;
 }
 
-/** A mission whose Start waits on this File (6.5): Wrap-up's header names it and File's button starts it. */
-let waiting = null;
-export const nextStart = () => waiting;
-export function setNextStart(mission) {
-  waiting = mission?.id ? { id: mission.id, name: mission.name ?? "" } : null;
-}
+/**
+ * What the File dialog borrows from the Start dialogs and the maps module. The view fills it in, so this file loads
+ * without Foundry for the tests.
+ */
+const host = {};
+export const setFileHost = parts => Object.assign(host, parts);
 
 const settingJournalId = () => game.settings.get("spycraft2", "mission")?.missionId ?? null;
 
@@ -286,8 +286,8 @@ function fileWorldNow(record, journalId) {
     shown: journal
       ? shownPages(plainJournal(journal), { players: playerIds() }).map(page => ({ id: page.id, name: page.name }))
       : [],
-    maps: null,
-    next: waiting
+    maps: host.filingMovesFor?.(journalId) ?? null,
+    next: host.waitingStart?.() ?? null
   };
 }
 
@@ -329,11 +329,10 @@ export async function fileMissionDialog(app = null) {
         digest: filePlan(record, world, choices).digest
       });
     if (!result.ok) return refuse(result.message ?? loc`The mission could not be filed.`);
-    const next = waiting;
-    waiting = null;
+    const next = host.waitingStart?.() ?? null;
+    host.forgetWaitingStart?.();
     // "File and start Paper Moon": the Start dialog opens on the mission that was waiting (6.5).
-    if (next)
-      await consoleAction("startMission")?.call(app, null, { dataset: { missionId: next.id, key: next.id } }, app);
+    if (next) await host.openStartMission?.(next.id, app);
     return result;
   }
 }

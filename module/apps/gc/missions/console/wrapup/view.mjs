@@ -16,7 +16,9 @@ import { missionOp } from "../../ops.mjs";
 import { missionState } from "../../record.mjs";
 import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
 import { registerConsoleFact, registerConsoleView } from "../registry.mjs";
-import { endMissionDialog, fileMissionDialog, nextStart, setNextStart } from "./dialogs.mjs";
+import { filingMovesFor } from "../../maps.mjs";
+import { forgetWaitingStart, openStartMission, waitingStart } from "../start/index.mjs";
+import { endMissionDialog, fileMissionDialog, setFileHost } from "./dialogs.mjs";
 import { wrapupModel } from "./model.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
 import { settleLate, standingOf, wontSettle } from "./settle.mjs";
@@ -52,7 +54,7 @@ function prepare(shell) {
     running: runningPeriod(),
     baseXP: Number.isSafeInteger(kept) ? kept : missionXP().total,
     afterAction: !!afterActionPage(settingJournal()),
-    next: nextStart(),
+    next: waitingStart(),
     primary: shell.primary
   });
 }
@@ -66,7 +68,7 @@ async function resumeMission() {
     });
   const result = await run("resume", { settled: settled.map(actor => actor.uuid) });
   if (!result) return null;
-  setNextStart(null);
+  forgetWaitingStart();
   await gcSay(
     `<b>${esc(loc`Mission ${record.name || ""} resumed.`)}</b>${settled.length ? ` ${esc(loc`XP reopened for ${settled.map(characterName).join(", ")}: settling again adds only the difference.`)}` : ""}`,
     { whisper: true }
@@ -146,7 +148,7 @@ registerConsoleView("wrapup", {
     undoWontSettle: (event, target) => run("undoWontSettle", { actorId: target.dataset.key }),
     settleLate: (event, target) => settleLate(lateKey(target).journalId, lateKey(target).actorId),
     wontSettleLate: (event, target) => wontSettle(lateKey(target).journalId, lateKey(target).actorId),
-    forgetNextStart: () => setNextStart(null),
+    forgetNextStart: () => forgetWaitingStart(),
     setScenesOverride,
     clearScenesOverride: (event, target) =>
       run("setScenesOverride", { list: target.dataset.list, key: target.dataset.key, value: null }),
@@ -156,6 +158,4 @@ registerConsoleView("wrapup", {
 });
 registerConsoleFact("canUndoFile", () => missionState(getMission()) === "filed" && !!settingJournalId());
 registerConsoleFact("prepSettleBanner", () => prepSettleBanner);
-
-/** For Start's hold line "[Go to Wrap-up]" (6.5): the mission that starts once this one is filed. */
-export { setNextStart };
+setFileHost({ filingMovesFor, waitingStart, forgetWaitingStart, openStartMission });
