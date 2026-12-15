@@ -9,7 +9,7 @@
  *                              gcDice, maps, viewedMap, timers, owed, readiness }
  *     period()                 the mission usage period running (a plain value, compared with ===)
  *     startPeriod()            start a new mission usage period; throws a Refusal when it will not
- *     periodKey(record)        the key rewards of this record are booked under, for the period running
+ *     periodKey()              the key rewards are booked under: the mission usage period running
  *     sessionKey(), sceneKey() the session and scene usage periods running
  *     now()                    the wall clock, for `startedAt` (read once, in `apply`)
  *     randomID()
@@ -113,7 +113,7 @@ export function startOperation(host) {
           ...record,
           ...startRecord(plan, record, {
             startedAt: pending.startedAt,
-            periodKey: host.periodKey(record),
+            periodKey: host.periodKey(),
             playedOrder: Math.max(0, ...orders) + 1,
             session: host.sessionKey()
           })
@@ -334,7 +334,7 @@ export function startOperation(host) {
       const held = current.setting.missionId,
         stamp = held && held !== current.journalId && current.inPlayRecord?.periodKey == null;
       return {
-        ...(stamp ? { journals: { [held]: { record: { periodKey: host.periodKey(current.inPlayRecord) } } } } : {}),
+        ...(stamp ? { journals: { [held]: { record: { periodKey: host.periodKey() } } } } : {}),
         pending: { beforePeriod: host.period(), choices: args.choices ?? {}, startedAt: host.now() },
         result: { journalId: current.journalId }
       };

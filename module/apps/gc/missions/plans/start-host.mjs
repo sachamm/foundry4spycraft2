@@ -235,10 +235,8 @@ const host = {
   world: current => startWorld(current.record),
   period: () => String(periods().mission ?? "initial"),
   startPeriod: () => startUsagePeriod("mission"),
-  periodKey(record) {
-    const period = String(periods().mission ?? "initial");
-    return record?.recordId ? `${period}:${record.recordId}` : period;
-  },
+  // The plain mission usage period: rewards, their guard and the award ledger are keyed by it.
+  periodKey: () => String(periods().mission ?? "initial"),
   sessionKey: () => String(periods().session ?? "initial"),
   sceneKey: () => String(periods().scene ?? "initial"),
   now: () => Date.now(),
