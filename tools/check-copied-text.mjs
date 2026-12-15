@@ -112,20 +112,23 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     ...readdirSync(join(root, "src/data"))
       .filter(f => f.endsWith(".json"))
       .map(f => join(root, "src/data", f)),
-    join(root, "lang/en.json"),
-    // The text written in the JavaScript, as collected by `npm run strings`.
-    join(root, "lang/text-template.json")
+    join(root, "lang/en.json")
   ].filter(existsSync);
   const hits = [];
+  const scan = (file, path, text) => {
+    // A long label run must not hide a shorter prose run in the same string: prose is reported first.
+    const runs = matchingRuns(text, book),
+      shown = runs.find(run => run.prose) ?? (showAll ? runs[0] : null);
+    if (shown) hits.push({ file, path, ...shown });
+  };
   for (const file of files) {
     const data = JSON.parse(readFileSync(file, "utf8"));
-    for (const [path, text] of strings(data)) {
-      // A long label run must not hide a shorter prose run in the same string: prose is reported first.
-      const runs = matchingRuns(text, book),
-        shown = runs.find(run => run.prose) ?? (showAll ? runs[0] : null);
-      if (shown) hits.push({ file: relative(root, file), path, ...shown });
-    }
+    for (const [path, text] of strings(data)) scan(relative(root, file), path, text);
   }
+  // The text written in the JavaScript, collected from the source itself, so that lang/text-template.json being
+  // behind (it is refreshed before a release, not in every change) never hides a new string from this check.
+  const { collectStrings } = await import("./extract-strings.mjs");
+  for (const [key, text] of collectStrings()) scan("module/ (loc text)", `/SPYCRAFT/Text/${key}`, text);
   hits.sort((a, b) => b.length - a.length);
   const failing = hits.filter(h => h.prose && h.length >= minRun);
   for (const h of hits) {
