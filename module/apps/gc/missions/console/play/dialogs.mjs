@@ -10,7 +10,7 @@
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
 import { consoleDialog } from "../dialog.mjs";
-import { consoleAction } from "../registry.mjs";
+import { consoleAction, consoleFact } from "../registry.mjs";
 import { clockSteps } from "../../../../game-clock.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
@@ -67,6 +67,9 @@ function planWorld() {
     carrying: carryingDamage(),
     mapNames,
     caliber: roman(record?.caliber),
+    // Whoever raises the Caliber (Campaign's "Raise the Caliber…") registers this fact: the new Caliber as a Roman
+    // numeral while it rose in the story scene being played, else nothing.
+    caliberRose: consoleFact("caliberRose", null),
     dramaticCost: dramaticCost(),
     gcDice: gcDiceNow(),
     baseXP,

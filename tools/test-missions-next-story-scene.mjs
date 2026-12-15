@@ -491,6 +491,27 @@ test("closing a story scene uncounted takes back the reward of an NPC faced only
   assert.equal(apply(twice, closeStoryScene(twice, "a2", { counted: false }).patch).antagonists[0].encountered, true);
 });
 
+test("an NPC met before any story scene keeps that mark when its Faced is taken back or undone", async () => {
+  const met = mission();
+  met.antagonists[2] = { ...met.antagonists[2], encountered: true };
+  const faced = set(met, "antagonist", "notary", "faced");
+  assert.deepEqual(faced.storyScenes.a2.played.had, { notary: true });
+  const back = set(faced, "antagonist", "notary", "notfaced");
+  assert.equal(back.antagonists[2].encountered, true);
+  assert.equal(back.storyScenes.a2.played.had, undefined);
+  // The same through Next story scene and its Undo; and no Undo during a fight.
+  const { server, ran, engine } = world(met);
+  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
+  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a4" } }, { digest });
+  await settle();
+  await engine.missionOp("setRowState", { kind: "antagonist", key: "notary", state: "faced" });
+  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
+  const note = ran.find(entry => entry[0] === "note")[1];
+  const undone = apply(now.record, undoNextStorySceneChanges(now, { undo: note.undo }).record);
+  assert.equal(undone.antagonists[2].encountered, true);
+  assert.throws(() => undoNextStorySceneChanges({ ...now, fight: true }, { undo: note.undo }), /A fight is on/);
+});
+
 test("the end-of-fight offer marks NPCs in the story scene the fight was in, whatever is being played by then", () => {
   const record = mission();
   record.storyScenes.a2.played = begun(3, { closed: true });
@@ -591,8 +612,9 @@ test("Undo keeps a mark corrected since, and an extra story scene planned furthe
 
 test("a step that runs again reuses its Undo note and does not refund twice", () => {
   const notes = [
-    { id: "m1", note: { op: "undoNextStoryScene", done: true, args: { stamp: "a3:4" } } },
-    { id: "m2", note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
+    { id: "m0", authorIsGM: false, note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
+    { id: "m1", authorIsGM: true, note: { op: "undoNextStoryScene", done: true, args: { stamp: "a3:4" } } },
+    { id: "m2", authorIsGM: true, note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
     { id: "m3", note: null }
   ];
   assert.equal(findUndoNote(notes, "undoNextStoryScene", "a3:4"), "m2");

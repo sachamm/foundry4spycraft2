@@ -277,7 +277,7 @@ export function nextStorySceneChanges(current, args = {}) {
             label,
             undo,
             // One note for this step, however often its effect runs.
-            stamp: `${toId}:${scenes[toId].played.order}`,
+            stamp: `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}`,
             period: args.scenePeriod ?? null,
             sceneState: current.sceneState ?? null,
             // What the map and clock steps moved from, so the note can put them back, and what they moved to:
@@ -338,6 +338,7 @@ export function undoNextStorySceneChanges(current, args = {}) {
     throw new Refusal(loc`A later story scene has begun since, so that Next story scene can no longer be taken back.`);
   if (missionState(record) !== "active")
     throw new Refusal(loc`${endedLine(record.name)} Resume it before taking back a Next story scene.`);
+  if (current.fight) throw new Refusal(loc`A fight is on. End it before taking back a Next story scene.`);
   // Ended and resumed since: End closed the new story scene and may have counted it, which this note does not hold.
   if (to.played.closed === true)
     throw new Refusal(
@@ -350,7 +351,10 @@ export function undoNextStorySceneChanges(current, args = {}) {
       loc`${storySceneLabel(record, undo.fromId)} was changed since, so that Next story scene can no longer be taken back.`
     );
   // Marks the new story scene gave (a fight that faced an NPC, a Done) go with it.
-  const given = missionRows(record).filter(row => to.played.rows?.[row.key] === CLOSING[row.kind]);
+  // A mark that was already set by other means when the row was closed there (`had`) stays.
+  const given = missionRows(record).filter(
+    row => to.played.rows?.[row.key] === CLOSING[row.kind] && !to.played.had?.[row.key]
+  );
   // An extra story scene made by that step goes with it, unless it was planned further since: then it stays in
   // the plan, unplayed.
   if (undo.created && (!undo.createdAs || planText(to) === undo.createdAs)) delete scenes[undo.toId];
@@ -399,12 +403,13 @@ export function undoNextStorySceneChanges(current, args = {}) {
 /**
  * The Undo note a step already left: not done, the same operation and stamp. An effect that runs again (a repair
  * after its note was posted but before that was recorded) reuses it instead of posting a second.
- * @param {Iterable<{ id: string, note: object }>} notes  chat messages' `missionUndo` flags with their ids
+ * Only a GC's note counts: chat flags are anyone's to write, and a player's must not stand in for the real one.
+ * @param {Iterable<{ id: string, note: object, authorIsGM: boolean }>} notes  chat messages' `missionUndo` flags
  */
 export function findUndoNote(notes, op, stamp) {
   if (!stamp) return null;
-  for (const { id, note } of notes ?? [])
-    if (note && !note.done && note.op === op && note.args?.stamp === stamp) return id ?? true;
+  for (const { id, note, authorIsGM } of notes ?? [])
+    if (authorIsGM === true && note && !note.done && note.op === op && note.args?.stamp === stamp) return id ?? true;
   return null;
 }
 

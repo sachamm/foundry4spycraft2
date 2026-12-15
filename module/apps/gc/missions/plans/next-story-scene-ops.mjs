@@ -160,7 +160,8 @@ registerMissionOp("nextStoryScene", {
 });
 registerMissionOp("undoNextStoryScene", {
   writes: ["mission", "sceneState"],
-  apply: undoNextStorySceneChanges
+  // As Next story scene itself: never during a fight.
+  apply: (current, args) => undoNextStorySceneChanges({ ...current, fight: !!game.combat }, args)
 });
 
 registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) => {
@@ -229,7 +230,11 @@ registerMissionEffect(
     if (pending?.notes?.undo) return;
     // Posted already, by a run that stopped before it could say so: that note is this step's.
     const posted = findUndoNote(
-      [...(game.messages ?? [])].map(message => ({ id: message.id, note: message.flags?.[SYSTEM]?.missionUndo })),
+      [...(game.messages ?? [])].map(message => ({
+        id: message.id,
+        note: message.flags?.[SYSTEM]?.missionUndo,
+        authorIsGM: message.author?.isGM === true
+      })),
       "undoNextStoryScene",
       stamp
     );

@@ -207,6 +207,9 @@ export function markOf(scenes, row) {
   return { encountered: !!where };
 }
 
+/** Whether an entry (or a mark worked out for it) says done, overcome or met. */
+export const marked = entry => !!(entry?.complete || entry?.overcomeIn || entry?.encountered);
+
 /**
  * The record patch that gives rows their states in one played story scene: `storyScenes` and each row list whose
  * mark changes. `states` is `[{ row, state }]`. A mark is only worked out again for a row that enters or leaves its
@@ -215,14 +218,25 @@ export function markOf(scenes, row) {
 function withRowStates(record, sceneId, states) {
   const scene = record.storyScenes[sceneId];
   const rows = { ...(scene.played.rows ?? {}) };
+  // `had`: rows whose mark was already set by other means (an NPC met before any story scene) when they entered
+  // their closing state here. Leaving that state, or an Undo, then leaves the mark as it was.
+  const had = { ...(scene.played.had ?? {}) };
   const touched = [];
   for (const { row, state } of states) {
     const before = rows[row.key] ?? null;
     if (before === state) continue;
     rows[row.key] = state;
-    if (before === CLOSING[row.kind] || state === CLOSING[row.kind]) touched.push(row);
+    const closing = CLOSING[row.kind];
+    if (state === closing && marked(row.entry) && !marked(markOf(record.storyScenes, row))) had[row.key] = true;
+    else if (before === closing && had[row.key]) {
+      delete had[row.key];
+      continue;
+    }
+    if (before === closing || state === closing) touched.push(row);
   }
-  const storyScenes = { ...record.storyScenes, [sceneId]: { ...scene, played: { ...scene.played, rows } } };
+  const played = { ...scene.played, rows, ...(Object.keys(had).length ? { had } : {}) };
+  if (!Object.keys(had).length) delete played.had;
+  const storyScenes = { ...record.storyScenes, [sceneId]: { ...scene, played } };
   let patch = { storyScenes };
   for (const row of touched) {
     const now = findRow({ ...record, ...patch }, row.kind, row.key);
@@ -359,7 +373,7 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
   patch = { ...patch, storyScenes: { ...scenes, [sceneId]: { ...scenes[sceneId], played } } };
   // The count decides whether an NPC faced here keeps its reward: worked out again with the count as it now is.
   for (const row of missionRows(record).filter(
-    row => row.kind === "antagonist" && played.rows?.[row.key] === "faced"
+    row => row.kind === "antagonist" && played.rows?.[row.key] === "faced" && !played.had?.[row.key]
   )) {
     const now = findRow({ ...record, ...patch }, row.kind, row.key);
     const mark = markOf(patch.storyScenes, row);
