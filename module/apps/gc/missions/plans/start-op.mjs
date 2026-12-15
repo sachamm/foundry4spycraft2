@@ -321,6 +321,8 @@ export function startOperation(host) {
   ];
 
   const def = {
+    // Named in the write path's "stopped at step N of M" dialog.
+    label: () => loc`Start`,
     writes: ["mission", "journal", "sceneState", "campaign"],
     adopts: true,
     steps,
