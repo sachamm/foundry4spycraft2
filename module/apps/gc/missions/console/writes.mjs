@@ -14,6 +14,9 @@ const waiting = new Map(),
  * A write that fails rejects the flush that started or joined it. When the pause started it and no flush joined,
  * nobody is waiting, so `failed(error)` is called instead: each failure is told once.
  */
+/** The flushes under way: each hears of the failures of its own writes. */
+const flushes = new Set();
+
 export function deferWrite(key, write, delay = 400, failed = null) {
   clearTimeout(waiting.get(key)?.timer);
   const entry = {
@@ -32,9 +35,21 @@ function runWrite(key, entry) {
   waiting.delete(key);
   clearTimeout(entry.timer);
   const job = { key, joined: false };
-  job.saving = Promise.resolve()
+  // One save at a time, whatever the key: two rows of one mission are not written over each other, and a newer
+  // choice is written after the older one settles, so it is the one kept.
+  const before = [...running].map(other => other.saving.catch(() => null));
+  job.saving = Promise.all(before)
     .then(() => entry.write())
     .finally(() => running.delete(job));
+  // A flush under way is told of every failure of its own writes, also of one that starts and fails between two of
+  // its rounds; it then counts as having joined, so the failure is told once.
+  job.saving.catch(error => {
+    for (const watch of flushes) {
+      if (!watch.mine(key)) continue;
+      watch.failures.push(error);
+      job.joined = true;
+    }
+  });
   running.add(job);
   return job;
 }
@@ -44,13 +59,22 @@ function runWrite(key, entry) {
  * they are saved; the first failure is thrown.
  */
 export async function flushWrites(key = null) {
-  const entries = key === null ? [...waiting] : waiting.has(key) ? [[key, waiting.get(key)]] : [];
-  for (const [name, entry] of entries) runWrite(name, entry);
-  const under = [...running].filter(job => key === null || job.key === key);
-  for (const job of under) job.joined = true;
-  const results = await Promise.allSettled(under.map(job => job.saving));
-  const failed = results.find(result => result.status === "rejected");
-  if (failed) throw failed.reason;
+  const mine = name => key === null || name === key,
+    watch = { mine, failures: [] };
+  flushes.add(watch);
+  try {
+    // Round after round, until nothing is left: a choice made while a save was under way is saved too.
+    for (;;) {
+      for (const [name, entry] of [...waiting]) if (mine(name)) runWrite(name, entry);
+      const under = [...running].filter(job => mine(job.key));
+      for (const job of under) job.joined = true;
+      await Promise.allSettled(under.map(job => job.saving));
+      if (watch.failures.length) throw watch.failures[0];
+      if (!under.length) return;
+    }
+  } finally {
+    flushes.delete(watch);
+  }
 }
 
 export const writesWaiting = () => waiting.size + running.size;

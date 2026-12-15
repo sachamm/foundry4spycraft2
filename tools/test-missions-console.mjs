@@ -100,6 +100,18 @@ test("a panel is drawn while its test holds, and a fact falls back when nobody r
   assert.equal(consoleAction("startMission")(), "start");
   assert.throws(() => registerConsoleActions("other", { startMission() {} }), /already registered by actions:start/);
   registerConsoleActions("start", { beginSession: () => "begin" });
+  // A hook given as undefined keeps its default.
+  const loose = registerConsolePanel("loose", { template: "x.hbs", prepare: undefined, when: undefined });
+  assert.deepEqual(loose.prepare(), {});
+  assert.equal(loose.when(), true);
+  // The frame's own action names are not a view's to take: its handler would never be reached.
+  assert.throws(() => registerConsoleActions("start", { shellFind() {} }), /the frame's own/);
+  assert.equal(consoleAction("beginSession")(), "begin");
+  // A story scene entry that holds nothing is not a planned story scene.
+  assert.deepEqual(
+    numberedStoryScenes({ storyScenes: { a: { sort: 1 }, gone: null } }).map(scene => scene.id),
+    ["a"]
+  );
   assert.equal(consoleAction("startMission"), null);
   assert.equal(consoleAction("beginSession")(), "begin");
   assert.equal(consoleFact("guide", "none"), "none");
@@ -345,6 +357,49 @@ test("a waiting write is replaced by a newer one, saved once, and awaited by a f
   await assert.rejects(flushWrites(), /Not saved/);
   await new Promise(resolve => setTimeout(resolve, 5));
   assert.deepEqual(told, ["Not saved."]);
+  // Two saves of one key never overlap: the newer one starts when the older has settled, so it is the one kept.
+  const order = [];
+  const save = (name, ms) => async () => {
+    order.push(`${name}:start`);
+    await new Promise(resolve => setTimeout(resolve, ms));
+    order.push(`${name}:end`);
+  };
+  deferWrite("same", save("old", 40), 1);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  deferWrite("same", save("new", 1), 10000);
+  await flushWrites();
+  assert.deepEqual(order, ["old:start", "old:end", "new:start", "new:end"]);
+  // A choice made while a flush waits on a slow save is saved by that same flush.
+  order.length = 0;
+  deferWrite("late", save("first", 30), 10000);
+  const flushing = flushWrites();
+  await new Promise(resolve => setTimeout(resolve, 5));
+  deferWrite("late", save("second", 1), 10000);
+  await flushing;
+  assert.deepEqual(order, ["first:start", "first:end", "second:start", "second:end"]);
+  // Two rows waiting are saved one after the other: both write the same mission.
+  order.length = 0;
+  deferWrite("rowA", save("a", 20), 10000);
+  deferWrite("rowB", save("b", 1), 10000);
+  await flushWrites();
+  assert.deepEqual(order, ["a:start", "a:end", "b:start", "b:end"]);
+  // A write of another key that starts and fails while the flush still waits on a slow one stops that flush, and
+  // is told once: by the flush, not by its own failure callback.
+  const lateTold = [];
+  deferWrite("slowKey", save("slowOne", 40), 10000);
+  const both = flushWrites();
+  deferWrite(
+    "quickKey",
+    async () => {
+      throw new RangeError("Quick one not saved");
+    },
+    5,
+    error => lateTold.push(error.message)
+  );
+  await assert.rejects(both, /Quick one not saved/);
+  assert.deepEqual(lateTold, []);
+  assert.equal(writesWaiting(), 0);
+  assert.equal(writesWaiting(), 0);
   // Left alone, a write saves itself after its pause.
   deferWrite("soon", async () => saved.push("soon"), 5);
   await new Promise(resolve => setTimeout(resolve, 30));
@@ -473,4 +528,76 @@ test("Prep shows the mission opened, else the one in play, else the first Planne
   assert.equal(prepMissionOf(missions, null, null).id, "c");
   assert.equal(prepMissionOf([{ id: "a", state: "filed" }]), null);
   assert.equal(prepMissionOf([]), null);
+});
+
+test("a registration that fails leaves the owner's earlier actions in place", () => {
+  resetConsoleRegistry();
+  registerConsoleActions("one", { alpha: () => "a" });
+  registerConsoleActions("two", { beta: () => "b" });
+  assert.throws(() => registerConsoleActions("one", { gamma: () => "c", beta: () => "x" }), RangeError);
+  assert.equal(consoleAction("alpha")(), "a");
+  assert.equal(consoleAction("gamma"), null);
+  registerConsoleActions("one", { alpha: () => "a2" });
+  assert.equal(consoleAction("alpha")(), "a2");
+  resetConsoleRegistry();
+});
+
+test("a step that is not undone: a plain or held Enter never confirms, Ctrl+Enter and ⌘+Enter press the confirming button", async () => {
+  const { wireConsoleDialog, confirmKeyLabel } = await import("../module/apps/gc/missions/console/dialog.mjs");
+  assert.equal(confirmKeyLabel("MacIntel"), "⌘+Enter");
+  assert.equal(confirmKeyLabel("Win32"), "Ctrl+Enter");
+  // The least of a dialog the rule touches: a footer with a default Cancel before the confirming button.
+  const pressed = [],
+    listeners = {},
+    line = { textContent: "" },
+    button = name => ({ click: () => pressed.push(name) }),
+    found = {
+      '.form-footer button[data-action="ok"]': button("ok"),
+      ".form-footer button.default": button("cancel"),
+      ".gc-dialog-status": line
+    },
+    element = {
+      dataset: {},
+      classList: { add() {} },
+      ownerDocument: { defaultView: { requestAnimationFrame: fill => fill() } },
+      addEventListener: (type, listener) => void (listeners[type] = listener),
+      querySelector: selector => found[selector] ?? null
+    };
+  wireConsoleDialog(element, { hint: "Press Ctrl+Enter to start." });
+  const press = (change = {}) => {
+    const event = {
+      key: "Enter",
+      target: { closest: () => null, tagName: "INPUT" },
+      stopped: false,
+      preventDefault() {
+        this.stopped = true;
+      },
+      stopPropagation() {},
+      ...change
+    };
+    listeners.keydown(event);
+    return event.stopped;
+  };
+  assert.equal(press(), true);
+  assert.equal(line.textContent, "Press Ctrl+Enter to start.");
+  assert.deepEqual(pressed, []);
+  // An Enter held since before the dialog opened is swallowed and says nothing.
+  line.textContent = "";
+  assert.equal(press({ repeat: true }), true);
+  assert.equal(line.textContent, "");
+  // A button, and a textarea's new line, keep their own Enter.
+  assert.equal(press({ target: { closest: () => ({}), tagName: "BUTTON" } }), false);
+  assert.equal(press({ target: { closest: () => null, tagName: "TEXTAREA" } }), false);
+  assert.deepEqual(pressed, []);
+  press({ ctrlKey: true });
+  press({ metaKey: true });
+  assert.deepEqual(pressed, ["ok", "ok"]);
+  // A submit that names no button (Enter in a field, by the browser) is held back; a pressed button's is not.
+  const submit = submitter => {
+    const event = { submitter, held: false, preventDefault: () => (event.held = true), stopImmediatePropagation() {} };
+    listeners.submit(event);
+    return event.held;
+  };
+  assert.equal(submit(null), true);
+  assert.equal(submit({}), false);
 });
