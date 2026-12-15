@@ -322,3 +322,13 @@ test("the File dialog shows open steps with their buttons, the maps row and the 
   assert.ok(locked.includes('name="moveMaps" disabled'));
   assert.ok(locked.includes("Too deep."));
 });
+
+test("End starts the count tick from the stored count of the story scene being played", () => {
+  const uncounted = coldLantern();
+  uncounted.storyScenes.d.played.counted = false;
+  assert.equal(endPlan(uncounted, world).counted, false);
+  assert.equal(endDialogContent(endPlan(uncounted, world)).includes("data-counted-list hidden"), true);
+  assert.equal(endPlan(uncounted, world, { counted: true }).counted, true);
+  assert.equal(endPlan(coldLantern(), world).counted, true);
+  assert.equal(endPlan(coldLantern(), world, { counted: false }).counted, false);
+});

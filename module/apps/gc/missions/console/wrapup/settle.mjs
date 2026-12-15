@@ -14,10 +14,12 @@ import { characterName } from "../../../../../rules/token-numbers.mjs";
 import { missionJournals, missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
 import { recordBaseXP } from "../../plans/end.mjs";
-import { postMissionUndo } from "../../plans/next-story-scene-ops.mjs";
+import { allowMissionUndo, postMissionUndo } from "../../plans/next-story-scene-ops.mjs";
 import { settlementPeriod, settlementStanding } from "../../plans/settle.mjs";
 import { missionState } from "../../record.mjs";
 import { runningPeriod } from "./ops.mjs";
+
+allowMissionUndo("undoWontSettle");
 
 /** The team's agents still in the world (a deleted agent never owes), with their reward ledgers. */
 export function teamLedgers(record) {

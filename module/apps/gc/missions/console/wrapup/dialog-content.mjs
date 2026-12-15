@@ -39,7 +39,7 @@ export function endDialogContent(plan, { critical = "" } = {}) {
       `<fieldset class="gc-wrapup-group"><legend>${esc(loc`Ending: ${closing.label}`)}</legend>${
         closing.intel
           ? ""
-          : `${tick("counted", esc(closing.countLabel), { on: true, first: true })}<ul class="gc-wrapup-list" data-counted-list>${rows}</ul>`
+          : `${tick("counted", esc(closing.countLabel), { on: plan.counted, first: true })}<ul class="gc-wrapup-list" data-counted-list${plan.counted ? "" : " hidden"}>${rows}</ul>`
       }</fieldset>`
     );
   }

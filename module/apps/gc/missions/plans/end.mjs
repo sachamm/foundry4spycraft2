@@ -164,7 +164,8 @@ export function endPlan(record, world = {}, choices = {}) {
 
   // The story scene being played closes with the mission (6.9), as it does at Next story scene (6.7).
   const closing = sceneId ? closingRows(record, sceneId) : null,
-    counted = !!closing && !closing.intel && choices.counted !== false;
+    // Unasked, the count starts as stored: a story scene closed uncounted and resumed is not silently counted.
+    counted = !!closing && !closing.intel && (choices.counted ?? closing.counted) !== false;
   let after = record;
   if (closing) after = { ...after, ...closeStoryScene(record, sceneId, { counted, rows: choices.rows ?? {} }).patch };
 
