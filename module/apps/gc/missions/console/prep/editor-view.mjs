@@ -46,7 +46,7 @@ const kindOf = npc =>
  * @param {object} record  the mission record (plan 11.1)
  * @param {string} sceneId
  * @param {object} [world]  `maps` `{ id: name }` of the maps that exist; `docs` `{ uuid: name }` of the handouts that
- *   resolve; `pages` `{ id: name }` of the mission journal's pages; `nowId` the story scene being played; `xp`
+ *   resolve; `pages` `{ id: name }` of the mission journal's pages; `shown` `{ uuid or page id: "shown to …" }`; `nowId` the story scene being played; `xp`
  *   `[{ id, xp }]` from `storySceneXP`; `published`
  * @param {{ list: string, key: string }|null} [ask]  a row just unticked here that still counts (4.3)
  */
@@ -62,6 +62,7 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
     pages = world.pages ?? {},
     // The NPC actors that can no longer be found (null: not checked, all taken as there).
     goneActors = new Set(world.goneActors ?? []),
+    shown = world.shown ?? {},
     live = world.nowId === sceneId,
     style = foldStyle(scene.style);
 
@@ -204,12 +205,20 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
     moreAntagonists,
     leadsTo,
     leadChoices,
+    // "shown to players", "shown to Mara": who can read each handout now (4.1); the world says, the model shows.
     handouts: (scene.handouts ?? []).map(uuid => ({
       uuid,
       name: docs[uuid] ?? loc`handout deleted`,
-      missing: !(uuid in docs)
+      missing: !(uuid in docs),
+      shown: shown[uuid] ?? ""
     })),
-    notes: { pageId: scene.notesPageId ?? "", exists: !!scene.notesPageId && scene.notesPageId in pages },
+    notes: {
+      pageId: scene.notesPageId ?? "",
+      exists: !!scene.notesPageId && scene.notesPageId in pages,
+      // Only the Briefing is shown to players from here; a story scene's notes are the GC's.
+      canShow: intel && !!scene.notesPageId && scene.notesPageId in pages,
+      shown: intel ? (shown[scene.notesPageId] ?? "") : ""
+    },
     xpLine:
       intel || scene.extra || !Number.isFinite(own) || world.published
         ? ""
@@ -262,6 +271,8 @@ export const editorLabels = (model = {}) => ({
   noHandouts: loc`Drop a journal entry or page here to list it as a handout.`,
   notes: model.intel ? loc`Briefing` : loc`Notes`,
   openNotes: model.intel ? loc`Open Briefing page` : loc`Open notes page`,
+  show: loc`Show to players`,
+  showHint: loc`Players can read it from now on, and it opens on their screens`,
   useIt: loc`Use it`,
   undo: loc`Undo`,
   stop: loc`Stop counting`,

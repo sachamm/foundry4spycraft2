@@ -42,6 +42,32 @@ const AT = {
   briefing: '[data-action="editorOpenNotes"]'
 };
 
+/** "shown to players" or "shown to Mara, Lev" for a page players can read now, else "". */
+function shownLine(page) {
+  if (!page?.ownership) return "";
+  const users = [...(globalThis.game?.users ?? [])].filter(user => !user.isGM),
+    level = key => page.ownership[key],
+    reads = key => Number(level(key)) >= 2;
+  if (reads("default")) return loc`shown to players`;
+  const names = users.filter(user => reads(user.id)).map(user => user.name);
+  return names.length ? loc`shown to ${names.join(", ")}` : "";
+}
+
+/** Who can read the Briefing and each handout: by the handout's UUID and the Briefing's page id. */
+function shownLines(journal, scene) {
+  const lines = {};
+  const briefing = scene?.notesPageId ? journal?.pages?.get?.(scene.notesPageId) : null;
+  if (briefing) lines[scene.notesPageId] = shownLine(briefing);
+  for (const uuid of scene?.handouts ?? []) {
+    const doc = safe(() => fromUuidSync(uuid), null);
+    // A whole journal counts as shown once every page of it is.
+    const pages = doc?.pages ? [...doc.pages] : doc ? [doc] : [];
+    const each = pages.map(shownLine);
+    lines[uuid] = each.length && each.every(Boolean) ? each[0] : "";
+  }
+  return lines;
+}
+
 /** The names the world supplies to `editorModel` for one story scene, or null when the mission is gone. */
 export function editorWorld(missionId, sceneId, known = new Map()) {
   const found = prepWorld(missionId);
@@ -64,6 +90,7 @@ export function editorWorld(missionId, sceneId, known = new Map()) {
           return placed && !nameOf(placed);
         })
         .map(row => row.uuid),
+      shown: shownLines(journal, scene),
       nowId: found.world.nowId,
       xp: found.xp?.scenes ?? [],
       // Readiness's exception is for a published mission (record.published), whatever its state.
@@ -178,6 +205,10 @@ function editorClass() {
         },
         editorPlace(event, target) {
           return this.interact(() => this.place(target.dataset.key), target);
+        },
+        /** Show to players (4.1): the Briefing (`data-page`) or a handout (`data-key`, a UUID). */
+        editorShow(event, target) {
+          return this.run(() => this.show(target.dataset), target);
         },
         editorOpenNotes(event, target) {
           return this.interact(() => this.openNotes(), target);
@@ -655,6 +686,19 @@ function editorClass() {
       await journal.sheet.render(true, { pageId: page.id });
     }
 
+    /** Show the Briefing or a handout to the players: readable from now on, and opened on their screens. */
+    async show({ page: pageId, key: uuid }) {
+      const journal = game.journal.get(this.missionId);
+      const doc = pageId ? journal?.pages.get(pageId) : await fromUuid(uuid);
+      const pages = doc?.pages ? [...doc.pages] : doc ? [doc] : [];
+      if (!pages.length) throw new Refusal(loc`That page is gone.`);
+      const { showToPlayers } = await import("../../ownership.mjs");
+      let shown = 0;
+      for (const page of pages) if (await showToPlayers(page)) shown += 1;
+      if (!shown) throw new Refusal(loc`${doc.name} could not be shown: it is not a journal page of this world.`);
+      ui.notifications.info(loc`${doc.name} is shown to the players.`);
+    }
+
     /**
      * Close and Esc write the field being typed in first (6.4). A write refused then keeps the editor open with the
      * draft in its field, to correct or try again; a second Close straight after closes without it.
@@ -688,10 +732,11 @@ function selectorOf(target) {
     const value = target.type === "radio" ? `[value="${CSS.escape(target.value)}"]` : "";
     return `[name="${CSS.escape(target.name)}"]${key}${value}`;
   }
-  const { action, key, list, answer } = target.dataset;
+  const { action, key, list, answer, page } = target.dataset;
   if (!action) return null;
   return (
     `[data-action="${CSS.escape(action)}"]` +
+    (page ? `[data-page="${CSS.escape(page)}"]` : "") +
     (list ? `[data-list="${CSS.escape(list)}"]` : "") +
     (key ? `[data-key="${CSS.escape(key)}"]` : "") +
     (answer ? `[data-answer="${CSS.escape(answer)}"]` : "")

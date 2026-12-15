@@ -72,6 +72,7 @@ const paperMoon = (change = {}) => ({
   },
   ...change
 });
+const render = context => createEnvironment().render(TEMPLATE, context, { root: context });
 const world = (change = {}) => ({
   maps: { m1: "Embassy basement" },
   docs: { "JournalEntry.h1": "Cable from Control" },
@@ -353,11 +354,31 @@ test("the Intel Phase drops Kind and the XP line and adds the Briefing and hando
   assert.deepEqual(model.kinds, []);
   assert.equal(model.xpLine, "");
   assert.deepEqual(model.handouts, [
-    { uuid: "JournalEntry.h1", name: "Cable from Control", missing: false },
-    { uuid: "JournalEntry.gone", name: "handout deleted", missing: true }
+    { uuid: "JournalEntry.h1", name: "Cable from Control", missing: false, shown: "" },
+    { uuid: "JournalEntry.gone", name: "handout deleted", missing: true, shown: "" }
   ]);
-  assert.deepEqual(model.notes, { pageId: "p0", exists: true });
-  assert.deepEqual(editorModel(paperMoon(), "a", world()).notes, { pageId: "", exists: false });
+  assert.deepEqual(model.notes, { pageId: "p0", exists: true, canShow: true, shown: "" });
+  // A story scene's own notes are the GC's: nothing there is shown to players.
+  assert.deepEqual(editorModel(paperMoon(), "a", world({ shown: { p0: "shown to players" } })).notes, {
+    pageId: "",
+    exists: false,
+    canShow: false,
+    shown: ""
+  });
+  const shown = editorModel(
+    paperMoon(),
+    "i",
+    world({ shown: { p0: "shown to players", "JournalEntry.h1": "shown to Mara" } })
+  );
+  assert.equal(shown.notes.shown, "shown to players");
+  assert.equal(shown.handouts[0].shown, "shown to Mara");
+  const html = render({ ...shown, uid: "ed", titleMax: 80, t: editorLabels(shown) });
+  assert.match(html, /data-action="editorShow" data-page="p0"/);
+  assert.match(html, /\(shown to players\)/);
+  assert.match(html, /Cable from Control <span class="gc-note">\(shown to Mara\)<\/span>/);
+  // A handout that is gone has nothing to show; it can still be removed.
+  assert.equal([...html.matchAll(/data-action="editorShow" data-key="/g)].length, 1);
+  assert.equal([...html.matchAll(/data-action="editorUnlist" data-list="handouts"/g)].length, 2);
 });
 
 test("the story scene being played says so, and a row unticked there that still counts is asked about", () => {
@@ -373,7 +394,6 @@ test("the story scene being played says so, and a row unticked there that still 
   assert.equal(editorModel(record, "a", world(), { list: "objectives", key: "o1" }).asked, null);
 });
 
-const render = context => createEnvironment().render(TEMPLATE, context, { root: context });
 const count = (html, pattern) => [...html.matchAll(pattern)].length;
 const drawn = (id, change = {}, worldChange = {}, record = paperMoon()) => {
   const model = editorModel(record, id, world(worldChange));
