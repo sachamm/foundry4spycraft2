@@ -26,6 +26,7 @@ import {
   inPlay,
   missionFindEntries,
   numberedStoryScenes,
+  prepMissionOf,
   primaryAction,
   sessionAge,
   sessionDay,
@@ -444,4 +445,18 @@ test("the new shortcuts are registered only while the switch is on: Alt+Shift+N 
     globalThis.game = before.game;
     globalThis.ui = before.ui;
   }
+});
+
+test("Prep shows the mission opened, else the one in play, else the first Planned", () => {
+  const missions = [
+    { id: "a", state: "filed" },
+    { id: "b", state: "active" },
+    { id: "c", state: "planned" },
+    { id: "d", state: "planned" }
+  ];
+  assert.equal(prepMissionOf(missions, "d", "b").id, "d");
+  assert.equal(prepMissionOf(missions, "gone", "b").id, "b");
+  assert.equal(prepMissionOf(missions, null, null).id, "c");
+  assert.equal(prepMissionOf([{ id: "a", state: "filed" }]), null);
+  assert.equal(prepMissionOf([]), null);
 });

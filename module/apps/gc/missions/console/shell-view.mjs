@@ -161,6 +161,18 @@ export function statusStrip({
 }
 
 /**
+ * The mission Prep shows (6.3): the last one opened, else the mission in play, else the first Planned one.
+ * @param {{id: string, state: string}[]} missions  in planned order
+ * @param {string|null} [opened]  the mission the GC last opened in Prep
+ * @param {string|null} [inPlayId]  the mission in play, if any
+ * @returns {{id: string, state: string}|null}
+ */
+export function prepMissionOf(missions, opened = null, inPlayId = null) {
+  const byId = id => (id ? missions.find(mission => mission.id === id) : null);
+  return byId(opened) ?? byId(inPlayId) ?? missions.find(mission => mission.state === "planned") ?? null;
+}
+
+/**
  * The one filled button of a view (8): the first row that matches wins. Returns `{ action, missionId? }` or null.
  * Actions: nextTurn, groupInitiative, newMission, startMission, goToWrapup, beginSession, nextStoryScene,
  * endMission, postXPReport, awardStanding, fileMission.
