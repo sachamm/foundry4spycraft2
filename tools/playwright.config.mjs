@@ -29,7 +29,8 @@ export default defineConfig({
     "drained.spec.mjs",
     "blast.spec.mjs",
     "required-fields.spec.mjs",
-    "dialog-space.spec.mjs"
+    "dialog-space.spec.mjs",
+    "mission-summary.spec.mjs"
   ],
   fullyParallel: true,
   workers: 2,
