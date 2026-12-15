@@ -11,7 +11,7 @@ import { loc } from "../../../../i18n.mjs";
 import { isLeadGM } from "../../../../writers.mjs";
 import { missionRecordOf } from "../access.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
-import { MISSION_PAGE_TYPE } from "./constants.mjs";
+import { MISSION_PAGE_ID, MISSION_PAGE_TYPE } from "./constants.mjs";
 import { ensureMissionPage, plainSummaryJournal } from "./ensure.mjs";
 import { inWorldJournal } from "./model.mjs";
 import { missionPageRepairs, repairsEmpty } from "./repairs.mjs";
@@ -28,8 +28,9 @@ export function summaryPageHooks({
   notify = text => globalThis.ui?.notifications?.info(text)
 } = {}) {
   const ours = options => options?.spycraft2?.ensure === true;
-  const repair = journal => {
-    if (isLead()) Promise.resolve(ensure(journal, { ownership: "ifRepaired" })).catch(report);
+  const repair = (journal, restore = null) => {
+    const options = restore ? { ownership: "ifRepaired", restore } : { ownership: "ifRepaired" };
+    if (isLead()) Promise.resolve(ensure(journal, options)).catch(report);
   };
   return {
     /** A new journal, or an imported one: its summary rode in with it, or is missing. */
@@ -72,7 +73,8 @@ export function summaryPageHooks({
         notify(
           loc`The Mission summary only shows ${missionTitle(record, journal)}'s record, so it was put back; to remove the mission, use Delete… on its Campaign row.`
         );
-      repair(journal);
+      // Put back with its name and place (design 4.9).
+      repair(journal, page.id === MISSION_PAGE_ID ? { name: page.name, sort: page.sort } : null);
     }
   };
 }

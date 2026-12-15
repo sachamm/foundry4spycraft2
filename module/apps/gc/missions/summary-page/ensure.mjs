@@ -17,8 +17,9 @@ import { missionPageRepairs, repairsEmpty } from "./repairs.mjs";
 const queues = new Map();
 
 /** The journal as `missionPageRepairs` reads it. */
-export function plainSummaryJournal(journal) {
+export function plainSummaryJournal(journal, restore = null) {
   return {
+    restore,
     world: inWorldJournal(journal),
     inCompendium: Boolean(journal?.inCompendium || journal?.pack),
     record: missionRecordOf(journal),
@@ -37,15 +38,16 @@ export function plainSummaryJournal(journal) {
  * nothing left to do.
  * @param {JournalEntry} journal
  * @param {object} [opts]  `ownership`: "always" (the default) applies the ownership rule afterwards, "ifRepaired"
- *   only when a page was written, "never" leaves it to the caller.
+ *   only when a page was written, "never" leaves it to the caller. `restore`: the name and sort of a summary
+ *   just deleted, which the one put back takes.
  * @returns {Promise<object|null>} the repairs carried out, or null when this client is not the lead GC, the
  *   missions code is switched off, or the journal is not a world journal.
  */
-export function ensureMissionPage(journal, { ownership = "always" } = {}) {
+export function ensureMissionPage(journal, { ownership = "always", restore = null } = {}) {
   if (!missionsNextEnabled() || !isLeadGM() || !inWorldJournal(journal)) return Promise.resolve(null);
   const run = async () => {
     if (!inWorldJournal(journal)) return null;
-    const repairs = missionPageRepairs(plainSummaryJournal(journal));
+    const repairs = missionPageRepairs(plainSummaryJournal(journal, restore));
     if (!repairsEmpty(repairs)) {
       if (repairs.delete.length)
         await journal.deleteEmbeddedDocuments("JournalEntryPage", repairs.delete, ensureOptions());

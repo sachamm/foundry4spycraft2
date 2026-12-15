@@ -14,6 +14,7 @@ import {
   missionPageDocumentClass,
   summaryCreateRuling
 } from "../module/apps/gc/missions/summary-page/model.mjs";
+import { missionPageRepairs } from "../module/apps/gc/missions/summary-page/repairs.mjs";
 import { SUMMARY_TEMPLATES } from "../module/apps/gc/missions/summary-page/sheet.mjs";
 import { summaryFacts } from "../module/apps/gc/missions/summary-page/context.mjs";
 import { lineText, missionEmbedView, missionSummaryView } from "../module/apps/gc/missions/summary-page/view.mjs";
@@ -212,6 +213,21 @@ test("every hook returns at once while the missions code is switched off", () =>
   handlers.createJournalEntryPage(summaryPage(mission()), {});
   handlers.deleteJournalEntryPage(summaryPage(mission()), {}, "ana");
   assert.deepEqual(calls, { ensure: [], notices: [] });
+});
+
+test("a deleted summary comes back with the name and place it had", () => {
+  const { handlers, calls } = hooks();
+  const page = { id: MISSION_PAGE_ID, type: MISSION_PAGE_TYPE, name: "Dossier", sort: 250000, parent: mission() };
+  handlers.deleteJournalEntryPage(page, {}, "ben");
+  assert.deepEqual(calls.ensure, [["j1", { ownership: "ifRepaired", restore: { name: "Dossier", sort: 250000 } }]]);
+  const repairs = missionPageRepairs({
+    world: true,
+    record: { code: "PM" },
+    pages: [{ _id: "p1", type: "text", sort: 100000 }],
+    restore: { name: "Dossier", sort: 250000 }
+  });
+  assert.equal(repairs.create[0].name, "Dossier");
+  assert.equal(repairs.create[0].sort, 250000);
 });
 
 test("a summary renamed or moved is checked again, and a namespace taken off the journal too", () => {
