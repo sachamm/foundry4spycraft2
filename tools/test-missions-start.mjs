@@ -5,6 +5,12 @@ import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { sizeGCDice } from "../module/apps/gc/missions/plans/start-dice.mjs";
 import { dayOf, healedCare, healingPlan, monthsOn } from "../module/apps/gc/missions/plans/start-healing.mjs";
 import { startChecks, startDigestLines, startPlan, startRecord } from "../module/apps/gc/missions/plans/start.mjs";
+import { beginSessionPlan, gcDiceTotal, timeOfDay } from "../module/apps/gc/missions/plans/start-session.mjs";
+import {
+  startChoices,
+  startDialogHtml,
+  startDialogModel
+} from "../module/apps/gc/missions/console/start/start-view.mjs";
 
 const d = (year, month = null, day = null, hour = null) => ({ year, month, day, hour });
 const SEASONS = {
@@ -558,4 +564,108 @@ test("the record a start writes", () => {
   });
   assert.equal(patch.storyScenes.b.played, null);
   assert.equal("storyScenes" in startRecord(startPlan(mission(), world()), mission(), {}), false);
+});
+
+/* ------------------------------------------------ The dialog and Begin session ------------------------------------------------ */
+
+test("the dialog's content follows the plan, and its form gives the choices back", () => {
+  const plan = startPlan(
+    mission({ date: d(1963, 10), seasonId: "vienna" }),
+    world({ clock: d(1964, 1, 20), owed: [{ id: "cl", name: "Cold Lantern", agents: [{ id: "g", name: "Gannet" }] }] })
+  );
+  const model = startDialogModel(plan, { confirmKey: "⌘+Enter" });
+  assert.equal(model.firstFocus, "owed");
+  assert.equal(model.footer.warning, "Start cannot be undone. ⌘+Enter starts Paper Moon.");
+  assert.equal(model.footer.hint, "Press ⌘+Enter, or Start Paper Moon, to start.");
+  assert.deepEqual(
+    model.clockOptions.map(option => [option.value, option.chosen]),
+    [
+      ["redate", true],
+      ["back", false]
+    ]
+  );
+  assert.equal(model.seasonRow.name, "season");
+  assert.deepEqual(
+    model.notes.map(check => check.id),
+    ["season"]
+  );
+  assert.equal(startDialogModel(startPlan(mission(), world())).firstFocus, "identity");
+  const hold = startDialogModel(startPlan(mission(), world({ inPlay: { id: "sl", name: "Salt Line" } })));
+  assert.equal(hold.status, "hold");
+  assert.equal(hold.inPlayId, "sl");
+  assert.match(hold.help, /^A wrong start still counts as a start/);
+  assert.deepEqual(
+    startChoices({ season: false, behind: "back", map: true, "fromClock.tinker": true, "fromClock.rook": false }),
+    { season: false, map: true, behind: "back", fromClock: { tinker: true } }
+  );
+  assert.deepEqual(startChoices({}), {});
+});
+
+test("Begin session: the lines, the Caliber and a session already begun today", () => {
+  const HOUR = 3600000,
+    now = Date.UTC(2026, 11, 15, 20, 0),
+    active = { ...mission({ caliber: 2 }), state: "active", active: true, threatLevel: 9, startedAt: now - HOUR };
+  const first = beginSessionPlan({
+    mission: active,
+    missionName: "Paper Moon",
+    team: 3,
+    levels: [3, 3, 3],
+    pool: { startedAt: now - 30 * HOUR, startedOffset: 0, playersPresent: 3 },
+    now,
+    storyScene: "Intel Phase"
+  });
+  assert.deepEqual(first.lines, [
+    "Start a new session: abilities usable once per session come back and each agent's action dice reset.",
+    "Paper Moon's first session. Story scene in play: Intel Phase.",
+    "Threat Level 9 gives each agent 3 more starting action dice (p.61); campaign qualities may add more."
+  ]);
+  assert.deepEqual(first.caliber, { value: 2, choose: false, note: "Paper Moon" });
+  assert.equal(first.present, 3);
+  assert.equal(first.again, false);
+  // A second sitting the same session day, in the offset stored with the first.
+  const again = beginSessionPlan({
+    mission: { ...active, startedAt: now - 10 * HOUR },
+    missionName: "Paper Moon",
+    team: 3,
+    levels: [9, 9, 9],
+    pool: { startedAt: now - 6 * HOUR + 2 * 60000, startedOffset: 0, playersPresent: 4 },
+    now,
+    fights: "Docks, round 2",
+    storyScene: "Intel Phase"
+  });
+  assert.equal(again.again, true);
+  assert.equal(
+    again.lines[0],
+    "A session began today at 14:02 with 4 agents present. If this is a new sitting, begin another."
+  );
+  assert.equal(again.lines[1], "A fight is running (Docks, round 2).");
+  assert.equal(
+    again.lines.some(line => line.includes("first session")),
+    false
+  );
+  assert.match(again.lines.at(-1), /^Threat Level 9 is not far enough/);
+  // No mission in play: the GC chooses the Caliber, offered from the next planned mission.
+  const none = beginSessionPlan({ next: { name: "Paper Moon", caliber: 3 }, now });
+  assert.deepEqual(none.caliber, { value: 3, choose: true, note: "Paper Moon, next" });
+  assert.equal(none.present, 1);
+  assert.deepEqual(beginSessionPlan({ now }).caliber, { value: 1, choose: true, note: "no mission planned" });
+  assert.equal(gcDiceTotal(3, 2, 3), "GC dice: 3 present + 2 × Caliber II = 7.");
+  assert.equal(
+    gcDiceTotal(4, 2, 3),
+    "GC dice: 4 present + 2 × Caliber II = 8. That is more than the team's 3 agents: count guests only."
+  );
+  assert.equal(timeOfDay(Date.UTC(2026, 0, 1, 1, 5), -480), "17:05");
+});
+
+test("the dialog's markup escapes names and marks one place for the focus", () => {
+  const plan = startPlan(mission({ name: "<b>Moon</b>" }), world({ name: "<b>Moon</b>" }));
+  const html = startDialogHtml(startDialogModel(plan));
+  assert.equal(html.includes("<b>Moon</b>"), false);
+  assert.match(html, /&lt;b&gt;Moon&lt;\/b&gt; \(PM\)/);
+  assert.equal(html.split("data-sc2-first").length - 1, 1);
+  assert.match(html, /data-start="details" data-field="caliber" aria-label="Edit details: Caliber"/);
+  const hold = startDialogHtml(
+    startDialogModel(startPlan(mission(), world({ inPlay: { id: "sl", name: "Salt Line" } })))
+  );
+  assert.match(hold, /Salt Line is still in play/);
 });

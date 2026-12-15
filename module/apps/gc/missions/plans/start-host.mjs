@@ -5,7 +5,8 @@
  *
  *  - `startWorld(record)`: what `startPlan` reads from the world beyond the settings.
  *  - `startPreview(journalId, choices)`: the plan and its digest for the Start dialog.
- *  - `setOwedSettlementsSource(fn)`: who lists filed missions still to settle (`fn() => [{ id, name, agents }]`).
+ *  - `setOwedSettlementsSource(fn, handlers)`: who lists filed missions still to settle (`fn() => [{ id, name,
+ *    agents }]`) and what settles them.
  */
 import { esc } from "../../../../html.mjs";
 import { loc } from "../../../../i18n.mjs";
@@ -32,9 +33,18 @@ const periods = () => readSetting("usagePeriods", {}) ?? {};
 const whole = value => Math.max(0, Math.trunc(Number(value) || 0));
 const money = value => `$${Math.abs(value).toLocaleString("en-US")}`;
 
-let owedSource = () => [];
-/** Register who lists the filed missions still to settle, most recently played first (the same list Campaign marks). */
-export const setOwedSettlementsSource = source => (owedSource = typeof source === "function" ? source : () => []);
+let owedSource = () => [],
+  owedHandlers = null;
+/**
+ * Register who lists the filed missions still to settle, most recently played first (the same list Campaign marks),
+ * and, with `handlers = { settleLate(journalId, actorId), wontSettle(journalId, actorId) }`, what the Start dialog's
+ * Settle… and Won't settle buttons call.
+ */
+export function setOwedSettlementsSource(source, handlers = null) {
+  owedSource = typeof source === "function" ? source : () => [];
+  owedHandlers = handlers?.settleLate && handlers?.wontSettle ? handlers : null;
+}
+export const owedSettlementHandlers = () => owedHandlers;
 
 /** An agent's open injuries that heal in missions, as `healingPlan` reads them. */
 function openInjuries(actor) {
