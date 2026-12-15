@@ -42,13 +42,15 @@ function starterActorData(document, folder) {
   data.ownership = { default: 0 };
   data.flags ??= {};
   data.flags.core = { ...data.flags.core, sourceId: document.uuid };
-  // Starter pack documents already carry their full starting pools; stamp their prepared maximums up front so
-  // first-load creation does not trigger a post-create poolMax resource-lock storm across every starter actor.
+  // Starter pack documents already carry their full starting pools; stamp their prepared maximums up front when
+  // stored values match max so first-load creation avoids a post-create poolMax lock storm, while any uninitialized
+  // positive-max pool still falls through to normal first-time fill.
   const pools = poolRules(data.type ?? document.type).pools;
   const poolMax = {};
   for (const key of pools) {
     const max = document.system?.[key]?.max;
-    if (Number.isSafeInteger(max)) poolMax[key] = max;
+    const value = document.system?.[key]?.value;
+    if (Number.isSafeInteger(max) && (max <= 0 || value === max)) poolMax[key] = max;
   }
   if (Object.keys(poolMax).length === pools.length) {
     data.flags[SYSTEM] = { ...data.flags[SYSTEM], [POOL_MAX_FLAG]: poolMax };
@@ -131,71 +133,88 @@ async function seedActors() {
       }
     }
 
+    let importedDirty = false;
+    const flushImported = async () => {
+      if (!importedDirty) return;
+      await game.settings.set(SYSTEM, SAMPLES, structuredClone(state));
+      importedDirty = false;
+    };
     const pendingCreates = [];
-    for (const entry of batches) {
-      const { flag, slug, folder } = entry;
-      const key = `${flag}:${slug}`;
-      if (state.imported[key]) continue;
-      // This also finds a copy committed just before a disconnected settings write.
-      const actor = game.actors.find(candidate => candidate.getFlag(SYSTEM, flag) === slug);
-      if (actor) {
-        if (actor.folder?.id !== folder.id) await actor.update({ folder: folder.id });
-        const companionResult = await ensureSampleCompanions(actor);
-        if (companionResult?.error) throw companionResult.error;
-        state.imported[key] = actor.id;
-      } else {
-        pendingCreates.push({ ...entry, key });
+    try {
+      for (const entry of batches) {
+        const { flag, slug, folder } = entry;
+        const key = `${flag}:${slug}`;
+        if (state.imported[key]) continue;
+        // This also finds a copy committed just before a disconnected settings write.
+        const actor = game.actors.find(candidate => candidate.getFlag(SYSTEM, flag) === slug);
+        if (actor) {
+          if (actor.folder?.id !== folder.id) await actor.update({ folder: folder.id });
+          const companionResult = await ensureSampleCompanions(actor);
+          if (companionResult?.error) throw companionResult.error;
+          state.imported[key] = actor.id;
+          importedDirty = true;
+        } else {
+          pendingCreates.push({ ...entry, key });
+        }
       }
-    }
 
-    if (pendingCreates.length > 1 && typeof globalThis.Actor?.createDocuments === "function") {
-      const created =
-        (await globalThis.Actor.createDocuments(
-          pendingCreates.map(({ document, folder }) => starterActorData(document, folder)),
-          { spycraft2KeepPoolMax: true }
-        )) ?? [];
-      const createdByKey = new Map();
-      for (const actor of created) {
-        for (const flag of ["sampleNpc", "sampleAgent"]) {
-          const slug = actor?.getFlag?.(SYSTEM, flag) ?? actor?.flags?.[SYSTEM]?.[flag];
-          if (slug) createdByKey.set(`${flag}:${slug}`, actor);
+      if (pendingCreates.length > 1 && typeof globalThis.Actor?.createDocuments === "function") {
+        const created =
+          (await globalThis.Actor.createDocuments(
+            pendingCreates.map(({ document, folder }) => starterActorData(document, folder)),
+            { spycraft2KeepPoolMax: true }
+          )) ?? [];
+        const createdByKey = new Map();
+        for (const actor of created) {
+          for (const flag of ["sampleNpc", "sampleAgent"]) {
+            const slug = actor?.getFlag?.(SYSTEM, flag) ?? actor?.flags?.[SYSTEM]?.[flag];
+            if (slug) createdByKey.set(`${flag}:${slug}`, actor);
+          }
         }
-      }
-      let missingCount = 0;
-      for (const { flag, slug, key } of pendingCreates) {
-        const actor =
-          createdByKey.get(key) ?? game.actors.find(candidate => candidate.getFlag(SYSTEM, flag) === slug) ?? null;
-        if (!actor) {
-          missingCount++;
-          continue;
+        let missingCount = 0;
+        for (const { flag, slug, key } of pendingCreates) {
+          const actor =
+            createdByKey.get(key) ?? game.actors.find(candidate => candidate.getFlag(SYSTEM, flag) === slug) ?? null;
+          if (!actor) {
+            missingCount++;
+            continue;
+          }
+          const companionResult = await ensureSampleCompanions(actor);
+          if (companionResult?.error) throw companionResult.error;
+          state.imported[key] = actor.id;
+          importedDirty = true;
         }
-        const companionResult = await ensureSampleCompanions(actor);
-        if (companionResult?.error) throw companionResult.error;
-        state.imported[key] = actor.id;
-      }
-      if (missingCount > 0) {
-        await game.settings.set(SYSTEM, SAMPLES, structuredClone(state));
-        console.error(
-          "Field Agent's Handbook | Starter Actor setup failed; retrying on the next GM launch",
-          `Starter Actor batch creation omitted ${missingCount} actor(s).`
-        );
-        return;
-      }
-    } else {
-      for (const { document, folder, key } of pendingCreates) {
-        const actor = await globalThis.Actor.create(starterActorData(document, folder), { spycraft2KeepPoolMax: true });
-        if (!actor?.id) {
+        if (missingCount > 0) {
+          await flushImported();
           console.error(
             "Field Agent's Handbook | Starter Actor setup failed; retrying on the next GM launch",
-            `Starter Actor creation was cancelled: ${document.name}`
+            `Starter Actor batch creation omitted ${missingCount} actor(s).`
           );
           return;
         }
-        const companionResult = await ensureSampleCompanions(actor);
-        if (companionResult?.error) throw companionResult.error;
-        state.imported[key] = actor.id;
-        await game.settings.set(SYSTEM, SAMPLES, structuredClone(state));
+      } else {
+        for (const { document, folder, key } of pendingCreates) {
+          const actor = await globalThis.Actor.create(starterActorData(document, folder), {
+            spycraft2KeepPoolMax: true
+          });
+          if (!actor?.id) {
+            await flushImported();
+            console.error(
+              "Field Agent's Handbook | Starter Actor setup failed; retrying on the next GM launch",
+              `Starter Actor creation was cancelled: ${document.name}`
+            );
+            return;
+          }
+          const companionResult = await ensureSampleCompanions(actor);
+          if (companionResult?.error) throw companionResult.error;
+          state.imported[key] = actor.id;
+          importedDirty = true;
+          await flushImported();
+        }
       }
+    } catch (error) {
+      await flushImported().catch(() => {});
+      throw error;
     }
     await game.settings.set(SYSTEM, SAMPLES, { ...state, status: "done" });
   } catch (error) {

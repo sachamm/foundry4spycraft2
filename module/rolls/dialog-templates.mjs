@@ -59,7 +59,7 @@ export function loadRollDialogTemplate(id) {
 }
 
 /** Warm every roll dialog template through Foundry, caching each file independently so failed ones remain retryable. */
-export function loadRollDialogTemplates() {
+export async function loadRollDialogTemplates() {
   const missing = [
     ...new Set(
       Object.entries(ROLL_DIALOG_TEMPLATES)
@@ -67,8 +67,10 @@ export function loadRollDialogTemplates() {
         .map(([, path]) => path)
     )
   ];
-  if (!missing.length) return Promise.resolve();
-  return Promise.allSettled(missing.map(loadTemplatePath)).then(() => undefined);
+  if (!missing.length) return;
+  const results = await Promise.allSettled(missing.map(loadTemplatePath));
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) throw failure.reason;
 }
 
 /** Use an already compiled template for a dialog (the test harness compiles the real files). */

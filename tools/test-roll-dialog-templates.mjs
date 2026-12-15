@@ -332,7 +332,7 @@ test("one failed roll dialog template does not block unrelated dialogs and retri
     }
   };
   try {
-    await fresh.loadRollDialogTemplates();
+    await assert.rejects(() => fresh.loadRollDialogTemplates(), /temporary failure/);
     await fresh.loadRollDialogTemplate("save");
     assert.match(fresh.renderRollDialog("save", {}), /save-options\.hbs/);
     assert.equal(counts.get(ROLL_DIALOG_TEMPLATES.save), 1);
