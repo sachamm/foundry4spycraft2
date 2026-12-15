@@ -97,7 +97,7 @@ import { startConflictDialog, advanceConflict, manageConflict } from "./module/a
 import { rollNpcSkill, npcDamageSave, resetDamageTrack, manageDisposition } from "./module/apps/gc/npc-play.mjs";
 import * as gcMission from "./module/apps/gc/mission.mjs";
 import * as gcTables from "./module/apps/gc/tables.mjs";
-import "./module/apps/gc/missions/summary-page/index.mjs"; // Mission summary page (issue 480): pure half; nothing runs yet
+import { registerMissionSummaryPage } from "./module/apps/gc/missions/summary-page/index.mjs";
 import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
@@ -292,6 +292,7 @@ Hooks.once("init", () => {
   registerStorySceneOps();
   registerPlayView();
   registerOwnershipHooks();
+  registerMissionSummaryPage();
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
