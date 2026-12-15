@@ -6,7 +6,8 @@
  * The Campaign view's named operations (docs/design/gc-console.md 6.1, 4.2 "Delete…", 11.2), as pure functions of
  * the write path's `current`, registered by the view's module (`campaign.mjs`):
  *
- * - `reorderMissions` `{ id, to, deletedFolderId? }`: move a Planned mission to index `to` of the planned order.
+ * - `reorderMissions` `{ id, to }`: move a Planned mission to index `to` of the planned order (deleted ones,
+ *   which the write path marks `deleted` wherever under Deleted missions they sit, have no place in it).
  *   Result `{ place, of }`.
  * - `deleteMission` `{ journalId, folderId }`: move a mission's journal into the Deleted missions folder
  *   (`folderId`, made by the caller). Refused for the mission the setting holds. Result `{ from }`, the folder it left.
@@ -19,14 +20,14 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { missionState } from "../../record.mjs";
 import { plannedOrderAfterMove } from "./campaign-view.mjs";
 
-export function reorderMissions(current, { id, to, deletedFolderId = null } = {}) {
+export function reorderMissions(current, { id, to } = {}) {
   const planned = (current.journals ?? [])
     .filter(
       journal =>
         journal.record &&
         missionState(journal.record) === "planned" &&
         journal.id !== current.setting?.missionId &&
-        (!deletedFolderId || journal.folderId !== deletedFolderId)
+        journal.deleted !== true
     )
     .map(journal => ({ id: journal.id, name: journal.name, order: journal.record.order }));
   if (!planned.some(entry => entry.id === id))
@@ -52,7 +53,7 @@ export function deleteMission(current, { journalId, folderId } = {}) {
         : loc`${journal.name} is in play. End and file it first; a filed mission can be deleted after the next Start.`
     );
   }
-  if (journal.folderId === folderId) return { result: { from: folderId } };
+  if (journal.deleted === true || journal.folderId === folderId) return { result: { from: journal.folderId } };
   return { journals: { [journalId]: { folderId } }, result: { from: journal.folderId ?? null } };
 }
 

@@ -27,7 +27,7 @@ import { createMission, ensureDeletedFolder } from "./create.mjs";
 import { askNewMission } from "./new-mission-dialog.mjs";
 import { lastTeam } from "./new-mission.mjs";
 import { openRowMenu } from "./row-menu.mjs";
-import { campaignWorld, deletedMissionsFolder, missionsRootFolder } from "./world.mjs";
+import { campaignWorld, missionsRootFolder } from "./world.mjs";
 
 export const CAMPAIGN_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/campaign.hbs";
 
@@ -180,7 +180,7 @@ async function restore(id, app) {
   app.announce(loc`${row.name} was restored.`);
 }
 
-const reorder = (id, to) => run("reorderMissions", { id, to, deletedFolderId: deletedMissionsFolder()?.id ?? null });
+const reorder = (id, to) => run("reorderMissions", { id, to });
 
 /** The filters and the folded groups are choices, not actions: they redraw the view themselves. */
 function onRender(element, context, app) {

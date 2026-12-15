@@ -15,7 +15,13 @@ import { countNoun, loc } from "../../../../../i18n.mjs";
 import { SUMMARY_PAGE_ID } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
 import { calendarDate, compareDates, missionDatesLabel, missionYear } from "../../dates.mjs";
-import { normalSeason, seasonFixedYear, seasonHasHistorical, sortedSeasons } from "../../seasons.mjs";
+import {
+  normalSeason,
+  seasonFixedYear,
+  seasonHasHistorical,
+  seasonIsFlashback,
+  sortedSeasons
+} from "../../seasons.mjs";
 import { numberedStoryScenes, stateChip } from "../shell-view.mjs";
 
 /** Planned rows shown before "+N more": 7, or 6 beside an in-play row or a Deleted group, or 4 under the guide. */
@@ -41,9 +47,17 @@ export function campaignChoices(stored = {}) {
   };
 }
 
-/** The year a mission is set in, for the decade filter and the date order: its year rule, else its date's year. */
-export const missionSetYear = (record, season = null) =>
-  missionYear(record, season) ?? calendarDate(record?.date).year ?? null;
+/**
+ * The year a mission is set in, for the decade filter and the date order. This is where it sits in the world's
+ * time, not the year its prices follow: its own year, or the fixed year of a season played as a flashback; else
+ * the year of its date; and only an undated mission falls back on its season's fixed year.
+ */
+export function missionSetYear(record, season = null) {
+  const own = Number(record?.ownYear);
+  if (Number.isSafeInteger(own) && own >= 1 && own <= 9999) return own;
+  if (seasonIsFlashback(season)) return seasonFixedYear(season) ?? calendarDate(record?.date).year ?? null;
+  return calendarDate(record?.date).year ?? missionYear(record, season) ?? null;
+}
 
 /** Where a mission sits on the one timeline: `{ year, month, day }`, parts it lacks null; null when undated. */
 export function timelineDate(record, season = null) {

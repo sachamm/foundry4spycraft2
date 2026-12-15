@@ -16,6 +16,8 @@ import {
   campaignMissions,
   deleteRefusal,
   journalOpenPage,
+  missionSetYear,
+  timelineDate,
   missionMenu,
   plannedOrderAfterMove,
   seasonRows
@@ -253,12 +255,22 @@ const JOURNALS = [
   { id: "pm", name: "Paper Moon", folderId: "root", record: record({ order: 1 }) },
   { id: "sl", name: "Salt Line", folderId: "root", record: record({ order: 2 }) },
   { id: "qo", name: "Quiet Orchard", folderId: "root", record: record({ order: 3 }) },
-  { id: "old", name: "Dropped Thread", folderId: "bin", record: record({ order: 4 }) },
+  { id: "old", name: "Dropped Thread", folderId: "bin-child", deleted: true, record: record({ order: 4 }) },
   { id: "cl", name: "Cold Lantern", folderId: "root", record: record({ state: "filed", order: 0 }) }
 ];
 
+test("a mission sits on the timeline at its own date, not at its season's pricing year", () => {
+  const fixed = { name: "Sixties", qualities: ["historical"], historicalYear: 1968 },
+    flashback = { ...fixed, playedAsFlashback: true },
+    dated = record({ date: { year: 1971, month: 5 } });
+  assert.deepEqual(timelineDate(dated, fixed), { year: 1971, month: 5, day: null });
+  assert.equal(missionSetYear(record({}), fixed), 1968, "undated: the season's year is all there is");
+  assert.deepEqual(timelineDate(dated, flashback), { year: 1968, month: null, day: null });
+  assert.equal(missionSetYear(record({ ownYear: 1944, date: { year: 1971 } }), fixed), 1944);
+});
+
 test("reorderMissions writes each moved mission's planned order and leaves deleted and filed ones alone", () => {
-  const changes = reorderMissions(current(JOURNALS), { id: "qo", to: 0, deletedFolderId: "bin" });
+  const changes = reorderMissions(current(JOURNALS), { id: "qo", to: 0 });
   assert.deepEqual(changes.journals, {
     qo: { record: { order: 1 } },
     pm: { record: { order: 2 } },
@@ -274,7 +286,7 @@ test("deleteMission moves the journal to Deleted missions, restoreMission moves 
     result: { from: "root" }
   });
   assert.deepEqual(deleteMission(current(JOURNALS), { journalId: "old", folderId: "bin" }), {
-    result: { from: "bin" }
+    result: { from: "bin-child" }
   });
   assert.throws(
     () =>
@@ -295,7 +307,7 @@ test("deleteMission moves the journal to Deleted missions, restoreMission moves 
   assert.throws(() => deleteMission(current(JOURNALS), { journalId: "gone", folderId: "bin" }), /journal is gone/);
   assert.deepEqual(restoreMission(current(JOURNALS), { journalId: "old", folderId: "root" }), {
     journals: { old: { folderId: "root" } },
-    result: { from: "bin" }
+    result: { from: "bin-child" }
   });
   for (const definition of Object.values(CAMPAIGN_OPS)) assert.deepEqual(definition.writes, ["journal"]);
 });

@@ -323,7 +323,7 @@ test("the menu's choices act: Move to top asks for the reorder, Open in Prep ope
   await page.locator('[role="menuitem"]', { hasText: "Move to top" }).click();
   await expect
     .poll(() => page.evaluate(() => globalThis.__ops))
-    .toEqual([{ name: "reorderMissions", args: { id: "qo", to: 0, deletedFolderId: "bin" } }]);
+    .toEqual([{ name: "reorderMissions", args: { id: "qo", to: 0 } }]);
   // The first Planned mission cannot move further up; a press outside closes the menu.
   await page.locator('[data-row-menu][data-key="pm"]').click();
   await expect(page.locator('[role="menuitem"]', { hasText: "Open maps folder" })).toHaveCount(1);
