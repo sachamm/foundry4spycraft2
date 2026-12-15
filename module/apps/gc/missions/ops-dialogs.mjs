@@ -139,31 +139,44 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
   }
 
   /** Journals that say Active or Ended while another mission is in play: each is asked about once per session. */
+  async function ask(id) {
+    const name = missionName(id);
+    const file = filer?.() ?? null;
+    const choice = await dialog("wait", {
+      window: { title: loc`A mission out of place` },
+      content:
+        p(loc`${name} says it is in play but is not.`) +
+        p(
+          loc`Only one mission is in play at a time. Make it Planned keeps everything in it and only changes its state.`
+        ),
+      rejectClose: false,
+      buttons: [
+        ...(file ? [{ action: "file", label: loc`File it…` }] : []),
+        { action: "planned", label: loc`Make it Planned`, default: true },
+        { action: "cancel", label: loc`Cancel` }
+      ]
+    });
+    if (choice === "file" && file) await file(id);
+    else if (choice === "planned") {
+      const result = await run("makePlanned", { journalId: id }, {});
+      if (!result?.ok && result?.message) say("warn", result.message);
+    }
+  }
   function stray(ids) {
     const fresh = ids.filter(id => !asked.has(id));
     fresh.forEach(id => asked.add(id));
     strays = strays.then(async () => {
       for (const id of fresh) {
-        const name = missionName(id);
-        const file = filer?.() ?? null;
-        const choice = await dialog("wait", {
-          window: { title: loc`A mission out of place` },
-          content:
-            p(loc`${name} says it is in play but is not.`) +
-            p(
-              loc`Only one mission is in play at a time. Make it Planned keeps everything in it and only changes its state.`
-            ),
-          rejectClose: false,
-          buttons: [
-            ...(file ? [{ action: "file", label: loc`File it…` }] : []),
-            { action: "planned", label: loc`Make it Planned`, default: true },
-            { action: "cancel", label: loc`Cancel` }
-          ]
-        });
-        if (choice === "file" && file) await file(id);
-        else if (choice === "planned") {
-          const result = await run("makePlanned", { journalId: id }, {});
-          if (!result?.ok && result?.message) say("warn", result.message);
+        // One journal's failure (a write that was stopped) is said and does not keep the others, or a later
+        // reconciliation's, from being asked about; that journal is asked about again next time.
+        try {
+          await ask(id);
+        } catch (error) {
+          asked.delete(id);
+          say(
+            "warn",
+            loc`${missionName(id)}: the change could not be saved (${esc(error?.message ?? String(error))}).`
+          );
         }
       }
     });

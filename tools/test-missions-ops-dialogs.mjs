@@ -157,3 +157,24 @@ test("a stray mission is asked about once a session; Make it Planned runs the op
   assert.deepEqual(filing.state.shown[0].buttons, ["file", "planned", "cancel"]);
   assert.deepEqual([filed, filing.state.ran], [["cold"], []]);
 });
+
+test("a Make it Planned that cannot be saved is said, and the strays after it are still asked about", async () => {
+  const { state, dialogs } = desk({ answers: ["planned", "planned", "planned"] });
+  let fail = true;
+  state.ran.push = entry => {
+    if (fail && !(fail = false)) throw new Error("write stopped");
+    return Array.prototype.push.call(state.ran, entry);
+  };
+  await dialogs.stray(["cold", "paper"]);
+  assert.deepEqual(state.said, [["warn", "Cold Lantern: the change could not be saved (write stopped)."]]);
+  assert.deepEqual(
+    state.ran.map(ran => ran.args.journalId),
+    ["paper"]
+  );
+  // The one that failed is asked about again at the next reconciliation.
+  await dialogs.stray(["cold", "paper"]);
+  assert.deepEqual(
+    state.ran.map(ran => ran.args.journalId),
+    ["paper", "cold"]
+  );
+});
