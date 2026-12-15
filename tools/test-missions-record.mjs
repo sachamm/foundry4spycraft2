@@ -124,6 +124,12 @@ test("the data model's schema is built from the same table", () => {
     const schema = MissionRecord.defineSchema();
     assert.deepEqual(Object.keys(schema), Object.keys(RECORD_KEYS));
     assert.equal(schema.state.kind, "StringField");
+    const strings = made.filter(field => field.kind === "StringField").map(field => field.args[0]);
+    assert.deepEqual(
+      strings.filter(options => !options.blank).map(options => options.choices),
+      [MISSION_STATES],
+      "only a field with choices refuses an empty string"
+    );
     assert.equal(schema.storyScenes.kind, "ObjectField");
     assert.equal(schema.team.kind, "ArrayField");
     assert.throws(() => MissionRecord.validateJoint({ ...defaultMissionRecord(), active: true }), /flags disagree/);
@@ -200,6 +206,11 @@ test("a failing record is written with defaults in the failing places and marked
   );
   assert.deepEqual(missionRecordProblems({ ...record, damaged: false }), []);
   assert.equal(checkedMissionRecord(null).record.damaged, true);
+  const rows = { ...good, storyScenes: { k1: { ...scene, played: { ranDramatic: true, rows: ["done"] } } } };
+  assert.deepEqual(missionRecordProblems(rows), ["storyScenes.k1.played.rows: not object"]);
+  assert.equal(checkedMissionRecord(rows).record.storyScenes.k1.played, null);
+  assert.deepEqual(missionRecordProblems({ ...good, toString: 1 }), ["toString: unknown key"]);
+  assert.equal(missionState("planned"), "planned", "a value that is not a record reads as planned");
 });
 
 test("reading completes a stored record and never judges it", () => {
@@ -236,6 +247,8 @@ test("a journal's record is the setting when the setting points at it, else its 
     const play = missionInPlay();
     assert.deepEqual([play.id, play.journal, play.record.state, play.record.caliber], ["j1", paper, "active", 4]);
     assert.equal(missionForDefaults().caliber, 4);
+    paper.name = "Paper Moon II";
+    assert.equal(missionForDefaults().name, "Paper Moon II", "the name is the journal's here too");
   } finally {
     installed.restore();
   }
