@@ -46,9 +46,13 @@ const listOf = world =>
     canUndoFile: !!consoleAction("undoFile")
   });
 
-/** Run a named operation; a refusal or a lead that did not answer becomes the notice the shell shows. */
+/**
+ * Run a named operation; a refusal or a failure becomes the notice the shell shows. Null when the GC cancelled the
+ * write path's own "the lead GC did not answer" question: nothing was done and there is nothing to say.
+ */
 async function run(name, args) {
   const result = await missionOp(name, args);
+  if (result?.cancelled) return null;
   if (!result?.ok) throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
   return result;
 }
@@ -168,7 +172,7 @@ async function deleteMission(id, app) {
   });
   if (!sure) return;
   const folder = await ensureDeletedFolder();
-  await run("deleteMission", { journalId: id, folderId: folder.id });
+  if (!(await run("deleteMission", { journalId: id, folderId: folder.id }))) return;
   choose({ deleted: true });
   if (app.missionId === id) app.missionId = null;
   app.announce(loc`${row.name} moved to Deleted missions.`);
@@ -176,12 +180,12 @@ async function deleteMission(id, app) {
 
 async function restore(id, app) {
   const { row } = rowOf(id);
-  await run("restoreMission", { journalId: id, folderId: missionsRootFolder()?.id ?? null });
+  if (!(await run("restoreMission", { journalId: id, folderId: missionsRootFolder()?.id ?? null }))) return;
   app.announce(loc`${row.name} was restored.`);
 }
 
 async function reorder(id, to, app) {
-  const { result } = await run("reorderMissions", { id, to });
+  const result = (await run("reorderMissions", { id, to }))?.result;
   // `result` is null when the lead repaired an interrupted write: the place is then read from the redraw.
   if (result?.place && result.of) app?.announce?.(loc`Now ${result.place} of ${result.of} in planned order.`);
 }
