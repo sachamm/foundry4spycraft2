@@ -51,9 +51,9 @@ import {
 
 const SYSTEM = "spycraft2";
 const periods = () => game.settings.get(SYSTEM, "usagePeriods") ?? {};
-const dramaticCost = () => GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4;
+export const dramaticCost = () => GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4;
 /** Dice in the GC's pool, or 0 before a session's pool is set up. */
-const gcDiceNow = () => {
+export const gcDiceNow = () => {
   const status = gcDiceStatus();
   return status?.current === false ? 0 : Number(status?.value) || 0;
 };

@@ -14,13 +14,17 @@ import { consoleAction } from "../registry.mjs";
 import { clockSteps } from "../../../../game-clock.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
-import { GC_SPENDS } from "../../../../../rules/gc/gc-spend.mjs";
 import { damageSaveState, npcIsSpecial } from "../../../npc-play.mjs";
-import { gcDiceStatus } from "../../../../../services/gc-dice.mjs";
 import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
 import { missionOp } from "../../ops.mjs";
 import { nextStoryScenePlan } from "../../plans/next-story-scene.mjs";
-import { nextStorySceneDigest, scenePeriodBlock, scenePeriodNow } from "../../plans/next-story-scene-ops.mjs";
+import {
+  dramaticCost,
+  gcDiceNow,
+  nextStorySceneDigest,
+  scenePeriodBlock,
+  scenePeriodNow
+} from "../../plans/next-story-scene-ops.mjs";
 import { roman } from "./play-view.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
@@ -53,12 +57,6 @@ function baseXP(record) {
 }
 
 /** What the world adds to the plan's lines. */
-/** Dice in the GC's pool, or 0 before a session's pool is set up. */
-const gcDiceNow = () => {
-  const status = gcDiceStatus();
-  return status?.current === false ? 0 : Number(status?.value) || 0;
-};
-const dramaticCost = () => GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4;
 
 function planWorld() {
   const record = getMission();
