@@ -875,3 +875,40 @@ test("a step that is not undone: a plain Enter never confirms, Ctrl+Enter, a cli
   expect(await submits(page)).toEqual(["ok", "ok", "ok", "cancel"]);
   await expect(status).toHaveAttribute("role", "status");
 });
+
+test("a state option that is switched off is passed over by the arrows and cannot be chosen by a click", async ({
+  page
+}) => {
+  await openPrep(page);
+  const option = value => page.locator(`[role="radio"][data-value="${value}"]`);
+  await option("overcome").evaluate(el => el.setAttribute("aria-disabled", "true"));
+  await option("overcome").click({ force: true });
+  await expect(option("counted")).toHaveAttribute("aria-checked", "true");
+  await option("counted").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(option("bypassed")).toBeFocused();
+  await expect(option("overcome")).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => page.evaluate(() => globalThis.__ran)).toEqual(["state:sec1:bypassed"]);
+});
+
+test("the sidebar tab and its pop-out run one action at a time between them", async ({ page }) => {
+  await openPrep(page);
+  const ran = await page.evaluate(async () => {
+    const app = globalThis.__app,
+      other = new app.constructor({ popout: true }),
+      order = [];
+    let release;
+    const first = app.runAction(async () => {
+      order.push("first:start");
+      await new Promise(resolve => (release = resolve));
+      order.push("first:end");
+    });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const second = await other.runAction(async () => void order.push("second"));
+    release();
+    await first;
+    return { order, second };
+  });
+  expect(ran).toEqual({ order: ["first:start", "first:end"], second: false });
+});

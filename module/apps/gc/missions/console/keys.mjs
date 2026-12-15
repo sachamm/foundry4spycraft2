@@ -38,7 +38,10 @@ import { consoleAction } from "./registry.mjs";
 import { deferWrite, flushWrites } from "./writes.mjs";
 
 const CONTROLS = "button, input, select, a[href]";
-const usable = control => !control.disabled && !control.closest("[hidden], [data-find-hidden]");
+const usable = control =>
+  !control.disabled &&
+  control.getAttribute("aria-disabled") !== "true" &&
+  !control.closest("[hidden], [data-find-hidden]");
 const everyRow = grid =>
   [...grid.querySelectorAll('[role="row"]')].filter(row => row.closest('[role="grid"]') === grid);
 const controlsOf = row => [...row.querySelectorAll(CONTROLS)].filter(usable);
@@ -195,7 +198,9 @@ function gridKey(event, app, current) {
 
 /** Select an option of a state choice: shown and announced at once, written after a pause. */
 function choose(group, option, app) {
-  if (!option || option.getAttribute("aria-checked") === "true") return option?.focus();
+  // An option that is switched off is neither chosen nor saved.
+  if (!option || !usable(option)) return;
+  if (option.getAttribute("aria-checked") === "true") return option.focus();
   for (const other of group.querySelectorAll('[role="radio"]')) {
     other.setAttribute("aria-checked", String(other === option));
     other.tabIndex = other === option ? 0 : -1;

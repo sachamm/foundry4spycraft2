@@ -106,7 +106,8 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   /** The mission open in Prep (a journal id), per window. */
   missionId = null;
   #find = { open: false, query: "", opener: null };
-  #busy = false;
+  /** One action at a time across the sidebar tab and its pop-out: both act on the same world. */
+  static #busy = false;
   #kept = null;
   #focusNext = null;
   #focusOnlyFrom = null;
@@ -293,9 +294,9 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
   async runAction(handler, event, target) {
     // A control that is switched off does nothing, however it was reached (a click, Enter, a shortcut).
     if (target?.disabled || target?.getAttribute?.("aria-disabled") === "true") return false;
-    if (this.#busy) return false;
+    if (MissionsConsole.#busy) return false;
     let result = false;
-    this.#busy = true;
+    MissionsConsole.#busy = true;
     // A keyboard press that opens a dialog leaves the focus on the page; the pressed control gets it back. Kept
     // here until the action's own redraw: a redraw in between (a save, the world moving on) would use it up.
     const selector = focusSelector(target),
@@ -325,7 +326,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     } catch (error) {
       console.error("spycraft2 | the console could not be redrawn", error);
     } finally {
-      this.#busy = false;
+      MissionsConsole.#busy = false;
       target?.removeAttribute?.("aria-busy");
     }
     return result;
@@ -539,7 +540,7 @@ export class MissionsConsole extends HandlebarsApplicationMixin(AbstractSidebarT
     const moved = before && leads && (before.state !== now.state || (before.fight && !now.fight));
     const idle = !doc.activeElement || doc.activeElement === doc.body || root.contains(doc.activeElement);
     // A redraw while an action's dialog still has the keyboard leaves the move for the action's own redraw.
-    if (!(moved && !idle && this.#busy)) this.#last = now;
+    if (!(moved && !idle && MissionsConsole.#busy)) this.#last = now;
     let target = null;
     if (asked) target = find(asked) ?? (kept || idle ? landing() : null);
     else if (moved && idle) target = landing();
