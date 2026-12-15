@@ -1,0 +1,79 @@
+{{!-- The Prep view of the GC Console (docs/design/gc-console.md, 6.3). Every string is built in prep.mjs; actions other
+     views own are drawn from data. --}}
+{{#if none}}
+<p class="gc-note gc-prep-none">{{t.none}}</p>
+<p class="controls">
+  <button type="button" data-action="shellView" data-view="campaign">{{t.toCampaign}}</button>
+  <button type="button" data-action="{{newMissionAction}}">{{t.newMission}}</button>
+</p>
+{{else}}
+{{#if banner}}
+<p class="gc-prep-banner gc-wide" data-banner="{{banner.id}}"><span class="gc-prep-banner-text">{{banner.text}}</span>{{#each banner.buttons}}
+  <button type="button" class="sc2-action" data-action="{{action}}"{{#if view}} data-view="{{view}}"{{/if}}{{#if missionId}} data-mission-id="{{missionId}}"{{/if}}{{#if key}} data-key="{{key}}"{{/if}}>{{label}}</button>{{/each}}</p>
+{{/if}}
+<div class="gc-prep-header gc-wide">
+  <span class="tag gc-state-chip" data-state="{{state}}">{{chip}}</span>
+  <select name="prepMission" class="gc-prep-picker" aria-label="{{t.mission}}">{{#each picker}}
+    <optgroup label="{{label}}">{{#each choices}}<option value="{{id}}"{{#if selected}} selected{{/if}}>{{name}}</option>{{/each}}</optgroup>{{/each}}
+  </select>
+  {{#if date}}<span class="gc-note gc-prep-date">{{date}}</span>{{/if}}
+  {{#if start}}<button type="button" class="gc-prep-start{{#if start.filled}} gc-primary{{/if}}" data-action="{{startAction}}"
+    data-mission-id="{{start.missionId}}" aria-label="{{start.label}}" data-tooltip="{{start.tooltip}}"><span>{{start.before}}</span><span
+    class="gc-prep-start-name">{{start.name}}</span><span>{{start.after}}</span></button>{{/if}}
+  <button type="button" class="sc2-action gc-prep-menu" data-action="{{menu.action}}" data-key="{{missionId}}" data-from="{{menu.from}}"
+    aria-label="{{t.menu}}" aria-haspopup="menu" data-tooltip="{{t.menuHint}}">⋮</button>
+</div>
+<div class="gc-facts gc-prep-facts gc-wide">{{#each facts}}
+  <button type="button" class="sc2-field" data-action="{{action}}" data-key="{{key}}"{{#if field}} data-field="{{field}}"{{/if}}
+    data-fact="{{id}}" data-tooltip="{{tooltip}}"><span class="sc2-caption">{{label}}</span><span class="sc2-value">{{value}}</span></button>{{/each}}
+</div>
+<div class="gc-wide" data-guide-slot hidden></div>
+<details class="gc-section gc-prep-readiness" data-section="readiness"{{#if readiness.open}} open{{/if}}>
+  <summary><span class="gc-section-title">{{readiness.summary}}</span></summary>
+  <ul class="gc-rows gc-prep-notes">{{#each readiness.notes}}
+    <li class="gc-row{{#if info}} gc-prep-info{{/if}}" data-note="{{id}}"><span class="gc-row-text">{{text}}</span>
+      <span class="gc-row-actions">{{#if fix}}<button type="button" class="sc2-action" data-action="{{fix.action}}"
+        {{#if fix.sceneId}}data-key="{{fix.sceneId}}" data-mission-id="{{fix.key}}"{{else}}data-key="{{fix.key}}"{{/if}}
+        aria-label="{{fix.name}}"{{#if fix.field}} data-field="{{fix.field}}"{{/if}}{{#if fix.spot}}
+        data-at="{{fix.spot}}"{{/if}}{{#if fix.section}} data-section="{{fix.section}}"{{/if}}>{{fix.label}}</button>{{/if}}{{#each answers}}
+      <button type="button" class="sc2-action" data-action="readinessFix" data-key="{{key}}" data-op="{{op}}"{{#if year}} data-year="{{year}}"{{/if}}
+        aria-label="{{name}}">{{label}}</button>{{/each}}</span></li>{{/each}}
+  </ul>
+</details>
+<div class="gc-prep-frame">
+  <details class="gc-section gc-prep-scenes" data-section="storyScenes"{{#if scenes.open}} open{{/if}}>
+    <summary><span class="gc-section-title">{{scenes.summary}}</span></summary>
+    {{#if removed}}<p class="gc-note gc-prep-removed" role="status"><span>{{removed.text}}</span>
+      <button type="button" class="sc2-action" data-action="undoSceneRemove">{{t.undo}}</button></p>{{/if}}
+    {{#if scenes.none}}<p class="gc-note">{{t.noScenes}}</p>{{else}}
+    <div role="grid" class="gc-prep-grid" aria-label="{{t.storyScenes}}" data-grid="storyScenes" data-reorder="reorderStoryScene"
+      data-tooltip="{{t.reorderHint}}" data-tooltip-direction="UP">{{#each scenes.rows}}
+      <div role="row" class="gc-prep-scene" data-key="{{id}}" data-name="{{title}}"{{#if movable}} draggable="true"{{/if}}>
+        <div role="gridcell" class="gc-prep-scene-main"><button type="button" class="gc-prep-open" data-action="openStoryScene"
+          data-key="{{id}}" aria-label="{{full}}" data-tooltip="{{full}}"><span class="gc-prep-mark">{{mark}}</span><span
+          class="gc-prep-title">{{title}}</span>{{#each tags}}<span class="tag" data-tag="{{id}}">{{text}}</span>{{/each}}{{#each facts}}<span
+          class="gc-prep-fact{{#if lacking}} gc-prep-lacking{{/if}}">{{text}}</span>{{/each}}</button></div>
+        <div role="gridcell"><button type="button" class="sc2-action" data-row-menu data-action="storySceneMenu" data-key="{{id}}"
+          aria-label="{{menuLabel}}" aria-expanded="{{#if menuOpen}}true{{else}}false{{/if}}">⋮</button></div>
+        {{#if menuOpen}}<div role="gridcell" class="controls gc-prep-row-menu">
+          <button type="button" data-action="openStoryScene" data-key="{{id}}" data-from="menu">{{@root.t.open}}</button>
+          {{#if canMakeDramatic}}<button type="button" data-action="sceneKind" data-key="{{id}}" data-kind="dramatic">{{@root.t.makeDramatic}}</button>{{/if}}
+          {{#if canMakeStandard}}<button type="button" data-action="sceneKind" data-key="{{id}}" data-kind="standard">{{@root.t.makeStandard}}</button>{{/if}}
+          {{#if canMoveTop}}<button type="button" data-action="sceneMoveTop" data-key="{{id}}">{{@root.t.moveTop}}</button>{{/if}}
+          {{#if canRemove}}<button type="button" class="gc-danger" data-action="sceneRemove" data-key="{{id}}">{{@root.t.remove}}</button>{{else}}<span
+            class="gc-note">{{@root.t.played}}</span>{{/if}}
+        </div>{{/if}}
+      </div>{{/each}}
+    </div>{{/if}}
+    <p class="gc-quick-add gc-prep-add"><input type="text" name="prepNewStoryScene" maxlength="80" data-guide-target="quickAdd"
+      aria-label="{{t.newTitle}}" placeholder="{{t.newTitlePlaceholder}}" />
+      <button type="button" class="sc2-action" data-action="addStoryScene" data-from="field">{{t.add}}</button></p>
+    {{#if unlisted}}<p class="gc-note gc-prep-unlisted"><span>{{unlisted.lead}}</span>{{#each unlisted.maps}}
+      <span class="gc-prep-unlisted-map">{{name}} <button type="button" class="sc2-action" data-action="linkUnlistedMap" data-key="{{id}}"
+        data-name="{{name}}" aria-label="{{label}}">{{@root.t.link}}</button></span>{{/each}}</p>{{/if}}
+  </details>
+  <div class="controls gc-prep-frame-actions" role="group" aria-label="{{t.storyScenes}}">
+    <button type="button" data-action="addStoryScene" data-tooltip="{{t.addStorySceneHint}}">{{t.addStoryScene}}</button>
+  </div>
+</div>
+{{/if}}

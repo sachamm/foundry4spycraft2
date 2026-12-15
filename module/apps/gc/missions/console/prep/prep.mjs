@@ -1,0 +1,317 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The Prep view of the new GC Console (docs/design/gc-console.md, 6.3): one mission's header, facts, Readiness and
+ * story-scene list, registered with the console shell. What it shows is worked out in prep-view.mjs from the world
+ * read in world.mjs; every change goes through the named operations of plan.mjs on the lead GC (11.2).
+ *
+ * Actions this view registers: openStoryScene, storySceneMenu, sceneKind, sceneMoveTop, sceneRemove,
+ * undoSceneRemove, reorderStoryScene, addStoryScene, addIntelPhase, focusStoryScenes, prepSection, readinessFix,
+ * prepXPBreakdown, linkUnlistedMap. Actions it presses but other views own are drawn from data, never written in the
+ * template: missionMenu, editDetails, newMission, restoreMission (Campaign), startMission (Start), undoFile
+ * (Wrap-up), showGuide (the first mission guide).
+ *
+ * For other workstreams:
+ * - `prepHooks.editor` is the story scene editor's opener, `({ app, missionId, sceneId, at }) => Promise`; the
+ *   `openStoryScene` action calls it (`data-key` the story scene, optional `data-mission-id`, `data-at`).
+ * - The template has `<div data-guide-slot hidden>` under the header and facts, and the quick-add field carries
+ *   `data-guide-target="quickAdd"`.
+ * - `registerConsoleFact("readinessCount", () => journalId => number)` is registered here for the guide.
+ * - Facts read through the shell's registry: `guide` (`holdsReadiness`), `unlistedMaps` (`journalId => [{ id,
+ *   name }]`), `prepSettleBanner` (`journalId => { text, buttons } | null`), `canUndoFile`.
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { Refusal } from "../../../../../error-notices.mjs";
+import { systemDialog } from "../../../../dialog-theme.mjs";
+import { missionOp, registerMissionOp } from "../../ops.mjs";
+import { consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { PLAN_OPS, plannedIds } from "./plan.mjs";
+import { prepMissionId, prepModel } from "./prep-view.mjs";
+import { missionXPRows, prepWorld } from "./world.mjs";
+
+const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/prep/prep.hbs";
+const QUICK_ADD = 'input[name="prepNewStoryScene"]';
+
+/** What later slices and other workstreams plug in. */
+export const prepHooks = { editor: null };
+
+const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
+const newId = () => foundry.utils.randomID();
+
+/** Run a named operation; a refusal becomes the notice the shell shows. Returns the operation's own result. */
+export async function runPlanOp(name, args) {
+  const answer = await missionOp(name, args);
+  if (!answer?.ok) throw new Refusal(answer?.message || loc`That change could not be made.`);
+  return answer.result ?? null;
+}
+
+/** What this window remembers between redraws: open sections, the open row menu, the last removal. */
+const memory = app => (app._prep ??= { open: {}, menu: null, removed: null });
+
+const labels = () => ({
+  none: loc`No mission chosen.`,
+  toCampaign: loc`Go to Campaign`,
+  newMission: loc`New mission…`,
+  mission: loc`Mission`,
+  menu: loc`More for this mission`,
+  menuHint: loc`Edit details, Duplicate, Open journal, Delete`,
+  fix: loc`Fix`,
+  storyScenes: loc`Story scenes`,
+  addStoryScene: loc`Add story scene`,
+  addStorySceneHint: loc`Moves to the title field: type a title and press Enter`,
+  newTitle: loc`New story scene title`,
+  newTitlePlaceholder: loc`New story scene title…`,
+  add: loc`Add`,
+  noScenes: loc`No story scenes yet. A story scene is one stretch of the mission: a place, its objectives and its NPCs.`,
+  open: loc`Open`,
+  makeDramatic: loc`Make dramatic`,
+  makeStandard: loc`Make standard`,
+  moveTop: loc`Move to top`,
+  remove: loc`Remove`,
+  played: loc`Played: it stays in the plan`,
+  undo: loc`Undo`,
+  link: loc`Link`,
+  reorderHint: loc`Drag a row, or press Alt+Up or Alt+Down, to change the order`
+});
+
+async function prepare(shell) {
+  const app = shell.app,
+    kept = memory(app),
+    missionId = prepMissionId({
+      opened: shell.missionId,
+      inPlayId: shell.record?.missionId ?? null,
+      missions: shell.missions
+    });
+  // The view's own choice becomes the window's, so the shell's filled button and Find agree with what is shown.
+  if (app && missionId && app.missionId !== missionId) app.missionId = missionId;
+  const t = labels(),
+    found = missionId ? prepWorld(missionId) : null;
+  if (!found) return { none: true, t, newMissionAction: "newMission" };
+  if (kept.removed && kept.removed.missionId !== missionId) kept.removed = null;
+  const guide = consoleFact("guide", null);
+  const model = prepModel({ ...found, shell, guide, open: kept.open });
+  // The shell works its filled button out before the view chose a mission: the first Planned one shown by default
+  // is the one the button belongs to (8).
+  if (model.start && !shell.primary && shell.missionId !== missionId) {
+    const first = shell.missions.find(mission => mission.state === "planned");
+    model.start.filled =
+      !shell.fight && !found.world.inPlay && first?.id === missionId && !guide?.holdsReadiness && shell.view === "prep";
+  }
+  for (const row of model.scenes.rows) row.menuOpen = kept.menu === row.id;
+  return {
+    ...model,
+    t,
+    menu: { action: "missionMenu", from: "prep" },
+    startAction: "startMission",
+    removed: kept.removed ? { text: loc`Removed ${kept.removed.title}.` } : null
+  };
+}
+
+const sceneTitle = scene =>
+  scene.kind === "intel" ? scene.title || loc`the Intel Phase` : scene.title || loc`Untitled`;
+
+/** The view as the shell takes it. Its actions are written as a literal: the template test reads their names. */
+const VIEW = {
+  template: TEMPLATE,
+  prepare,
+  actions: {
+    /** Open a story scene's editor (the row, a Readiness fix, a guide step). */
+    async openStoryScene(event, target, app) {
+      const missionId = target.dataset.missionId || app.missionId;
+      if (missionId && missionId !== app.missionId) app.missionId = missionId;
+      memory(app).menu = null;
+      return prepHooks.editor?.({ app, missionId, sceneId: target.dataset.key, at: target.dataset.at || null });
+    },
+    /** The row's menu opens under the row and closes on a second press. */
+    storySceneMenu(event, target, app) {
+      const kept = memory(app);
+      kept.menu = kept.menu === target.dataset.key ? null : target.dataset.key;
+    },
+    async sceneKind(event, target, app) {
+      memory(app).menu = null;
+      await runPlanOp("updateStoryScene", {
+        journalId: app.missionId,
+        id: target.dataset.key,
+        changes: { kind: target.dataset.kind }
+      });
+    },
+    async sceneMoveTop(event, target, app) {
+      memory(app).menu = null;
+      await runPlanOp("moveStoryScene", { journalId: app.missionId, id: target.dataset.key, to: 0 });
+    },
+    /** Called by the shell's list keys (Alt+Up, Alt+Down) and by a drop: `{ key, to }`. */
+    async reorderStoryScene(event, row, app, { key, to } = {}) {
+      if (!key || !Number.isFinite(to)) return;
+      await runPlanOp("moveStoryScene", { journalId: app.missionId, id: key, to });
+    },
+    /** A removal a tick cannot put back leaves a line with Undo (6.4). */
+    async sceneRemove(event, target, app) {
+      const kept = memory(app);
+      kept.menu = null;
+      const removed = await runPlanOp("removeStoryScene", { journalId: app.missionId, id: target.dataset.key });
+      if (removed) kept.removed = { missionId: app.missionId, ...removed, title: sceneTitle(removed.scene) };
+      app.announce(loc`Removed ${sceneTitle(removed.scene)}.`);
+    },
+    async undoSceneRemove(event, target, app) {
+      const kept = memory(app),
+        { missionId, id, scene, leadsFrom } = kept.removed ?? {};
+      if (!id) return;
+      await runPlanOp("restoreStoryScene", { journalId: missionId, id, scene, leadsFrom });
+      kept.removed = null;
+    },
+    /** Quick-add: the title typed becomes a standard story scene at the end of the plan; the field keeps the focus. */
+    async addStoryScene(event, target, app) {
+      const input = app.element.querySelector(QUICK_ADD),
+        title = input?.value.trim() ?? "";
+      if (!title) {
+        // The section's own button, or an empty field: go to the field rather than refuse.
+        memory(app).open.storyScenes = true;
+        await app.showView("prep", { focus: QUICK_ADD });
+        return;
+      }
+      await runPlanOp("addStoryScene", { journalId: app.missionId, id: newId(), title });
+      input.value = "";
+      app.announce(loc`Added ${title}.`);
+    },
+    async addIntelPhase(event, target, app) {
+      await runPlanOp("addStoryScene", { journalId: target.dataset.key || app.missionId, id: newId(), kind: "intel" });
+    },
+    focusStoryScenes(event, target, app) {
+      memory(app).open.storyScenes = true;
+      return app.showView("prep", { focus: QUICK_ADD });
+    },
+    /** A Readiness fix that lives in one of Prep's sections: open it and go to its first tool. */
+    prepSection(event, target, app) {
+      const section = target.dataset.section;
+      memory(app).open[section] = true;
+      return app.showView("prep", { focus: `details[data-section="${CSS.escape(section)}"] button` });
+    },
+    /** The one-press answers of a Readiness note (11.4). */
+    async readinessFix(event, target, app) {
+      const { op, year } = target.dataset,
+        journalId = target.dataset.key || app.missionId;
+      if (op === "setOwnYear") return runPlanOp("setOwnYear", { journalId, year: Number(year) });
+      if (op === "clearDate") return runPlanOp("clearDate", { journalId });
+      if (op === "setSeasonFlashback") {
+        const seasonId = prepWorld(journalId)?.record.seasonId;
+        return runPlanOp("updateSeason", { id: seasonId, changes: { playedAsFlashback: true } });
+      }
+      throw new RangeError(`Unknown Readiness answer: ${op}`);
+    },
+    /** The base XP as it is worked out, row by row. */
+    async prepXPBreakdown(event, target, app) {
+      const found = prepWorld(target.dataset.key || app.missionId);
+      if (!found) return;
+      const xp = missionXPRows(found.record, found.season),
+        groups = [...new Set(xp.rows.map(row => row.group))];
+      const body = groups
+        .map(
+          group =>
+            `<tbody><tr><th scope="rowgroup" colspan="2">${esc(group)}</th></tr>${xp.rows
+              .filter(row => row.group === group)
+              .map(row => `<tr><td>${esc(row.label)}</td><td class="sc2-num">${esc(row.xp)}</td></tr>`)
+              .join("")}</tbody>`
+        )
+        .join("");
+      await systemDialog.prompt({
+        window: { title: loc`${found.name}: base XP` },
+        position: { width: 560 },
+        content: `<table class="sc2-table gc-prep-xp"><caption class="sc2-visually-hidden">${esc(loc`Base XP, row by row`)}</caption>${body}
+        <tfoot><tr><th scope="row">${esc(loc`Base XP`)}</th><td class="sc2-num">${esc(xp.rawTotal)}</td></tr></tfoot></table>`,
+        ok: { label: loc`Close` },
+        rejectClose: false
+      });
+    },
+    /** A map of the mission's folder that no story scene lists: choose the story scene it belongs to. */
+    async linkUnlistedMap(event, target, app) {
+      const found = prepWorld(app.missionId);
+      if (!found) return;
+      const scenes = prepModel({ ...found, shell: { missions: [] } }).scenes.rows;
+      if (!scenes.length) throw new Refusal(loc`Add a story scene first.`);
+      const options = scenes.map(row => `<option value="${esc(row.id)}">${esc(row.name)}</option>`).join("");
+      const chosen = await systemDialog.input({
+        window: { title: loc`Link ${target.dataset.name || loc`this map`}` },
+        position: { width: 560 },
+        content: `<label>${esc(loc`Story scene`)} <select name="sceneId" autofocus>${options}</select></label>`,
+        ok: { label: loc`Link` }
+      });
+      if (!chosen?.sceneId) return;
+      await runPlanOp("listInStoryScene", {
+        journalId: app.missionId,
+        id: chosen.sceneId,
+        list: "maps",
+        key: target.dataset.key,
+        listed: true
+      });
+    }
+  },
+  onRender,
+  find
+};
+
+/** Wiring the template cannot say: the picker, Enter in quick-add, open sections, and dragging a row. */
+function onRender(element, context, app) {
+  if (!element || !context) return;
+  const kept = memory(app);
+  element.querySelector('select[name="prepMission"]')?.addEventListener("change", event => {
+    kept.menu = null;
+    app.showView("prep", { missionId: event.target.value, focus: 'select[name="prepMission"]' });
+  });
+  const input = element.querySelector(QUICK_ADD);
+  input?.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    // The field itself is the action's target, so the focus comes back to it after the redraw (9).
+    app.runAction(VIEW.actions.addStoryScene, event, input);
+  });
+  for (const section of element.querySelectorAll("details[data-section]"))
+    section.addEventListener("toggle", () => {
+      // A section Find opened is not the GC's own choice.
+      if (!section.dataset.findOpened) kept.open[section.dataset.section] = section.open;
+    });
+  const grid = element.querySelector('[data-grid="storyScenes"]');
+  if (!grid) return;
+  let dragged = null;
+  grid.addEventListener("dragstart", event => {
+    dragged = event.target.closest?.('[role="row"][draggable="true"]')?.dataset.key ?? null;
+    if (!dragged) return;
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", dragged);
+  });
+  grid.addEventListener("dragover", event => {
+    if (dragged && event.target.closest?.('[role="row"]')) event.preventDefault();
+  });
+  grid.addEventListener("drop", event => {
+    const row = event.target.closest?.('[role="row"]'),
+      key = dragged;
+    dragged = null;
+    if (!key || !row || row.dataset.key === key) return;
+    event.preventDefault();
+    const order = plannedIds(prepWorld(app.missionId)?.record),
+      over = order.indexOf(row.dataset.key);
+    // Dropped on the Intel Phase: first place. On an extra story scene: last.
+    const to = over >= 0 ? over : row.dataset.kind === "intel" ? 0 : order.length - 1;
+    app.runAction(() => VIEW.actions.reorderStoryScene(event, row, app, { key, to }), event, row);
+  });
+}
+
+/** What Find answers from the other views. */
+function find() {
+  return [
+    { label: loc`Add story scene`, words: loc`story scene plan new`, action: "addStoryScene" },
+    { label: loc`Readiness`, words: loc`notes ready check fix` }
+  ];
+}
+
+let registered = false;
+/** Register the plan's operations and the Prep view. Called once, at `init`. */
+export function registerPrepView() {
+  if (registered) return;
+  registered = true;
+  for (const [name, definition] of Object.entries(PLAN_OPS)) registerMissionOp(name, definition);
+  registerConsoleView("prep", VIEW);
+  // For the first mission guide's last step: how many Readiness notes a mission has.
+  registerConsoleFact("readinessCount", () => missionId => prepWorld(missionId)?.readiness.notes.length ?? 0);
+}
