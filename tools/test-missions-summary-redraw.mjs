@@ -344,3 +344,40 @@ test("a journal's flags count as changed when a whole namespace goes or is repla
   handlers.updateJournalEntry({ id: "j1" }, { name: "Notes" });
   assert.equal(asked.length, 1);
 });
+
+test("a selection is waited on in each view's own document", async () => {
+  const state = { timers: [], applied: [], selected: new Set(["a", "b"]), listeners: [] };
+  const registry = createRedrawRegistry({
+    render: async () => "new",
+    apply: entry => state.applied.push(entry.id),
+    selecting: entry => state.selected.has(entry.id),
+    scope: entry => entry.doc,
+    onSelectionChange: (fn, entry) => state.listeners.push({ fn, doc: entry.doc }),
+    setTimer: fn => state.timers.push(fn)
+  });
+  const run = async () => {
+    state.timers.splice(0).forEach(fn => fn());
+    await registry.settled();
+  };
+  registry.add({ id: "a", doc: "main", kind: "view", team: [], html: "old" });
+  registry.add({ id: "b", doc: "popout", kind: "view", team: [], html: "old" });
+  registry.add({ id: "c", doc: "popout", kind: "view", team: [], html: "old" });
+  registry.request();
+  await run();
+  assert.deepEqual(state.applied, ["c"]);
+  assert.deepEqual(
+    state.listeners.map(entry => entry.doc),
+    ["main", "popout"],
+    "one listener per document"
+  );
+  // The selection in the popped-out window goes: its view is redrawn, the other still waits.
+  state.selected.delete("b");
+  state.listeners.find(entry => entry.doc === "popout").fn();
+  await run();
+  assert.deepEqual(state.applied, ["c", "b"]);
+});
+
+test("a level gained in a class the agent already has redraws its mission's page", () => {
+  assert.equal(actorChangeCounts({ system: { progression: [{ classId: "soldier" }] } }), true);
+  assert.equal(actorChangeCounts({ system: { wounds: { value: 3 } } }), false);
+});

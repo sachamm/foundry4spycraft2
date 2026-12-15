@@ -20,7 +20,9 @@ export const REDRAW_DELAY = 250;
  * @param {(view: object, html: string) => void} deps.apply write it into the view's element
  * @param {(view: object) => boolean} deps.connected        the view's element is still in the document
  * @param {(view: object) => boolean} deps.selecting        the reader has text selected inside it
- * @param {(fn: () => void) => void} deps.onSelectionChange call `fn` once, at the next change of selection
+ * @param {(fn: () => void, view: object) => void} deps.onSelectionChange call `fn` once, at the next change of
+ *   selection in the view's document
+ * @param {(view: object) => any} [deps.scope]               the view's document (a popped-out window has its own)
  * @param {number} [deps.delay]
  */
 export function createRedrawRegistry({
@@ -29,13 +31,15 @@ export function createRedrawRegistry({
   connected = () => true,
   selecting = () => false,
   onSelectionChange = () => {},
+  scope = () => null,
   delay = REDRAW_DELAY,
   setTimer = (fn, ms) => globalThis.setTimeout(fn, ms),
   report = error => console.error("spycraft2 | Mission summary: redraw failed", error)
 }) {
   const views = new Set();
   let timer = null,
-    waiting = false,
+    // The documents a selection is being waited on in: one listener each.
+    waiting = new Set(),
     running = Promise.resolve();
 
   const schedule = () => {
@@ -77,12 +81,13 @@ export function createRedrawRegistry({
     if (selecting(view)) {
       // Dirty again: the reader keeps the older page until the selection changes.
       view.dirty = true;
-      if (!waiting) {
-        waiting = true;
+      const where = scope(view);
+      if (!waiting.has(where)) {
+        waiting.add(where);
         onSelectionChange(() => {
-          waiting = false;
+          waiting.delete(where);
           schedule();
-        });
+        }, view);
       }
       return;
     }
@@ -119,15 +124,18 @@ export function createRedrawRegistry({
 }
 
 /**
- * The actor changes a full view follows: a name or the reward ledger. (A level changes with the agent's class
- * items, which have their own hooks below.) Not wounds, dice or anything else.
+ * The actor changes a full view follows: a name, the reward ledger, or the level progression (career level is
+ * its length; a first level in a class also adds a class item, which has its own hooks below). Not wounds, dice
+ * or anything else.
  */
 export function actorChangeCounts(changes) {
   if (!changes || typeof changes !== "object") return false;
   if ("name" in changes) return true;
   const system = changes.system;
   if (!system || typeof system !== "object") return false;
-  return ["codename", "missionXPRewards"].some(key => key in system || `-=${key}` in system || `==${key}` in system);
+  return ["codename", "missionXPRewards", "progression"].some(
+    key => key in system || `-=${key}` in system || `==${key}` in system
+  );
 }
 
 /** True when a journal update touches the system's flags, a whole namespace removed or replaced included. */

@@ -21,7 +21,10 @@ export function summaryRedraws() {
     apply: (view, html) => writeSummary(view.element, html, { unwrap: view.kind === "embed" }),
     connected: view => view.element?.isConnected === true,
     selecting: view => selectionInside(view.element),
-    onSelectionChange: fn => globalThis.document.addEventListener("selectionchange", fn, { once: true })
+    // A popped-out window has a document of its own, and its selection changes there.
+    scope: view => view.element?.ownerDocument ?? globalThis.document,
+    onSelectionChange: (fn, view) =>
+      (view?.element?.ownerDocument ?? globalThis.document).addEventListener("selectionchange", fn, { once: true })
   });
   return registry;
 }
