@@ -344,7 +344,8 @@ test("an agent that cannot be written stops the Start; Skip this agent sets it a
   assert.equal(failed.status, "failed");
   assert.equal(failed.step, "agents");
   assert.equal(server.settings.mission.pending.failed.step, "agents");
-  const report = await ana.ops.reconcileMissions({ skip: "step" });
+  assert.equal(typeof failed.run, "string", "the refusal names the run a skip must answer");
+  const report = await ana.ops.reconcileMissions({ skip: "step", failure: { run: failed.run, step: failed.step } });
   assert.equal(report.status, "done");
   assert.equal(server.settings.mission.pending, null);
   assert.equal(server.agents.gannet.liquidationMissions, 1, "Gannet was not written");
