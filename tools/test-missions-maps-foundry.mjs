@@ -295,7 +295,10 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(macros.length, 1);
-  assert.match(macros[0].command, /showView\?\.\("prep", \{ missionId: "pm" \}\)/);
+  assert.match(
+    macros[0].command,
+    /const app = await game\.spycraft2\.gc\.open\(\);\nawait app\?\.showView\?\.\("prep", \{ missionId: "pm" \}\)/
+  );
   assert.deepEqual(assigned, [
     ["Open Paper Moon in Prep", 3],
     ["Open Paper Moon in Prep", 3]

@@ -230,9 +230,12 @@ export function actorMenuEntry() {
 
 /** The drag data of a mission row in the Campaign view: `{ type, id: journalId, name }`. */
 export const MISSION_DRAG = "spycraft2.mission";
-/** The macro a mission row makes on the hotbar: it opens the console's Prep view on that mission. */
+/**
+ * The macro a mission row makes on the hotbar: it opens the console's Prep view on that mission, in the window
+ * `open()` answers with (the popout when the console is windowed; the mission shown is per window).
+ */
 export const prepMacroCommand = journalId =>
-  `await game.spycraft2.gc.open();\nui.gc?.showView?.("prep", { missionId: ${JSON.stringify(journalId)} });`;
+  `const app = await game.spycraft2.gc.open();\nawait app?.showView?.("prep", { missionId: ${JSON.stringify(journalId)} });`;
 
 /** `hotbarDrop`: a mission row makes (or finds) its macro. Returns false when it took the drop. */
 export function onMissionHotbarDrop(_bar, data, slot) {
