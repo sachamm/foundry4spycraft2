@@ -28,6 +28,7 @@
     "styles/gc-missions-shell.css",
     "styles/gc-missions-wrapup.css",
     "styles/gc-missions-start.css",
+    "styles/gc-missions-maps.css",
     "styles/chat.css",
     "styles/chat-search.css",
     "styles/chat-dice.css"

@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  MISSION_RECORD_SCHEMA,
   legacyInsertPlan,
   legacyRecord,
   missionsMigrationNotice,
@@ -10,6 +9,13 @@ import {
 } from "../module/apps/gc/missions/migrate.mjs";
 import { defaultMission, missionBaseXP, missionPlan } from "../module/rules/gc/mission.mjs";
 import { missionCatalog } from "../module/rules/gc/mission-catalog.mjs";
+import {
+  ENVELOPE_KEYS,
+  MISSION_SCHEMA,
+  RECORD_KEYS,
+  STORY_SCENE_KEYS,
+  missionRecordProblems
+} from "../module/apps/gc/missions/record.mjs";
 
 /** Ids that are unique, 16 characters and the same on every run. */
 const ids = () => {
@@ -126,7 +132,7 @@ test("an active mission becomes a journal that mirrors the setting, which keeps 
   assert.equal(entry.name, "Paper Moon");
   assert.equal(entry.folder, plan.folders[0]._id);
   assert.deepEqual(entry.flags.spycraft2.missionSource, { kind: "setting", key: "rec1" });
-  assert.equal(record.schema, MISSION_RECORD_SCHEMA);
+  assert.equal(record.schema, MISSION_SCHEMA);
   assert.equal(record.state, "active");
   assert.equal(record.mirrorOf, 1);
   assert.equal(record.playedOrder, 2, "one after the highest old record");
@@ -140,9 +146,9 @@ test("an active mission becomes a journal that mirrors the setting, which keeps 
   for (const [key, value] of Object.entries(stored)) assert.deepEqual(setting[key], value, `the setting keeps ${key}`);
   assert.equal(setting.missionId, entry._id);
   assert.equal(setting.rev, 1);
-  assert.equal("mirrorOf" in setting, false);
+  assert.equal(setting.mirrorOf, 0);
   const { mirrorOf: _mirrorOf, ...mirrored } = record,
-    { missionId: _missionId, rev: _rev, ...authority } = setting;
+    { missionId: _missionId, rev: _rev, mirrorOf: _zero, ...authority } = setting;
   assert.deepEqual(mirrored, authority, "the journal holds what the setting holds");
 
   const scenes = Object.entries(record.storyScenes).sort(([, a], [, b]) => a.sort - b.sort);
@@ -181,7 +187,7 @@ test("mission XP is the same before and after, running and as planned", () => {
 
 test("an ended mission keeps the qualities of the day and leaves the scene state alone", () => {
   // A record ended before the "ended" flag existed: inactive, with its Threat Level still fixed.
-  const { ended: _ended, ...old } = runningMission({ active: false, recordId: undefined });
+  const { ended: _ended, recordId: _recordId, ...old } = runningMission({ active: false });
   const plan = missionsMigrationPlan(
     { mission: old, campaign: { qualities: ["bleak"] }, sceneState: { scene: "7" } },
     {},
@@ -191,9 +197,9 @@ test("an ended mission keeps the qualities of the day and leaves the scene state
   assert.equal(record.state, "ended");
   assert.equal(record.ended, true);
   assert.deepEqual(record.qualitiesAtEnd, ["bleak"]);
-  assert.deepEqual(record.date, { year: null, month: null, day: null, hour: null }, "no clock date, no date");
+  assert.equal(record.date, null, "no clock date, no date");
   assert.equal("sceneState" in plan.settings, false);
-  assert.equal(plan.settings.mission.recordId, undefined, "no new record id: the settlement key must still match");
+  assert.equal(plan.settings.mission.recordId, null, "no new record id: the settlement key must still match");
   assert.deepEqual(plan.journals.create[0].flags.spycraft2.missionSource, { kind: "setting", key: "mission" });
 });
 
@@ -207,7 +213,7 @@ test("a plan not yet started becomes a Planned journal and the setting is emptie
   assert.equal(record.state, "planned");
   assert.equal(record.order, 1);
   assert.equal(record.playedOrder, null);
-  assert.equal(typeof record.recordId, "string");
+  assert.equal(record.recordId.length, 16);
   assert.deepEqual(record.team, ["a1"]);
   assert.deepEqual(
     Object.values(record.storyScenes).map(scene => [scene.kind, scene.played]),
@@ -292,10 +298,7 @@ test("old filed records are numbered by when they were made, then by name, where
     ["t2", 5]
   ]);
   const zulu = plan.journals.update[0].flags.spycraft2.mission;
-  assert.deepEqual(
-    [zulu.state, zulu.legacy, zulu.seasonId, zulu.name, zulu.date.year],
-    ["filed", true, "s1", "Zulu", null]
-  );
+  assert.deepEqual([zulu.state, zulu.legacy, zulu.seasonId, zulu.name, zulu.date], ["filed", true, "s1", "Zulu", null]);
   assert.equal(new Set(plan.journals.update.map(update => update.flags.spycraft2.mission.recordId)).size, 5);
   assert.deepEqual(seen.sort(), ["a", "b", "c", "t1", "t2"]);
   assert.equal(plan.ownership.find(row => row.id === "a").repairs.pages[0]._id, "ap");
@@ -377,6 +380,69 @@ test("the scene state is still linked when a run stopped between the two setting
   assert.equal(second.nothing, false);
   assert.deepEqual(second.settings, { sceneState: first.settings.sceneState });
   const done = carryOut(stopped.settings, stopped.index, second);
+  assert.equal(missionsMigrationPlan(done.settings, done.index, { newId: ids() }).nothing, true);
+});
+
+test("every migrated record holds exactly the record model's keys and passes its check", () => {
+  const settings = {
+    mission: runningMission(),
+    campaign: { qualities: ["bleak"] },
+    missionDrafts: { d1: { name: "Quiet Orchard", savedAt: 1, plan: missionPlan(runningMission()) } }
+  };
+  const index = { folders: [recordsFolder], entries: [filedEntry("f1", "Cold Lantern", 10)] };
+  const running = missionsMigrationPlan(settings, index, {
+    newId: ids(),
+    clockDate: { year: 1962, month: 10, day: 4 }
+  });
+  const ended = missionsMigrationPlan(
+    { ...settings, mission: runningMission({ active: false, ended: true }), missionDrafts: {} },
+    {},
+    { newId: ids() }
+  );
+  const planning = missionsMigrationPlan(
+    { mission: { ...defaultMission(), name: "Salt Line", notes: "x", recordId: "" }, campaign: { qualities: [] } },
+    {},
+    { newId: ids() }
+  );
+  assert.equal(mirror(planning).recordId.length, 16, "an empty record id is replaced");
+  const records = [running, ended, planning].flatMap(plan => [
+    ...plan.journals.create.map(entry => entry.flags.spycraft2.mission),
+    ...plan.journals.update.map(update => update.flags.spycraft2.mission)
+  ]);
+  assert.equal(records.length, 5);
+  const known = Object.keys(RECORD_KEYS).sort();
+  for (const record of records) {
+    assert.deepEqual(Object.keys(record).sort(), known, record.name);
+    assert.deepEqual(missionRecordProblems(record), [], record.name);
+    for (const scene of Object.values(record.storyScenes))
+      assert.deepEqual(Object.keys(scene).sort(), Object.keys(STORY_SCENE_KEYS).sort());
+  }
+  for (const plan of [running, ended]) {
+    const setting = plan.settings.mission;
+    assert.deepEqual(missionRecordProblems(setting), []);
+    assert.deepEqual(Object.keys(setting).sort(), [...known, ...ENVELOPE_KEYS.filter(key => key !== "pending")].sort());
+  }
+});
+
+test("a journal left by an interrupted run with a stale number is renumbered after the old records", () => {
+  const settings = { mission: runningMission(), campaign: { qualities: [] } };
+  // The first run saw no old records, so the mission took number 1; they were found on the retry.
+  const first = missionsMigrationPlan(settings, {}, { newId: ids() });
+  assert.equal(mirror(first).playedOrder, 1);
+  const stopped = carryOut(settings, {}, first, { settingWrites: false });
+  const index = {
+    folders: [...stopped.index.folders, recordsFolder],
+    entries: [...stopped.index.entries, filedEntry("f1", "Cold Lantern", 10), filedEntry("f2", "Glass Harbor", 20)]
+  };
+  const second = missionsMigrationPlan(settings, index, { newId: ids() });
+  const madeId = first.journals.create[0]._id;
+  assert.deepEqual(
+    second.journals.update.find(update => update._id === madeId),
+    { _id: madeId, flags: { spycraft2: { mission: { playedOrder: 3 } } } }
+  );
+  assert.equal(second.settings.mission.playedOrder, 3);
+  const done = carryOut(settings, index, second);
+  assert.equal(done.index.entries.find(entry => entry.id === madeId).flags.spycraft2.mission.playedOrder, 3);
   assert.equal(missionsMigrationPlan(done.settings, done.index, { newId: ids() }).nothing, true);
 });
 
@@ -474,5 +540,6 @@ test("the first old record of a world takes number 1 and moves the mission in pl
   assert.deepEqual(plan, { playedOrder: 1, shifts: [{ id: "inPlay", playedOrder: 2 }] });
   assert.deepEqual(legacyInsertPlan([], { id: "new" }), { playedOrder: 1, shifts: [] });
   const record = legacyRecord({ name: "Cold Lantern", seasonId: "s1", playedOrder: 1, recordId: "r" });
-  assert.deepEqual([record.state, record.legacy, record.active, record.ended], ["filed", true, false, true]);
+  assert.deepEqual([record.state, record.legacy, record.active, record.ended], ["filed", true, false, false]);
+  assert.deepEqual(missionRecordProblems(record), []);
 });

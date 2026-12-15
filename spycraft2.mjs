@@ -36,6 +36,8 @@ import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
 import "./module/apps/gc/missions/console/start/index.mjs";
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
+import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
+import { registerMissionMapsDirectory } from "./module/apps/gc/missions/maps-directory.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
@@ -99,6 +101,7 @@ import { startConflictDialog, advanceConflict, manageConflict } from "./module/a
 import { rollNpcSkill, npcDamageSave, resetDamageTrack, manageDisposition } from "./module/apps/gc/npc-play.mjs";
 import * as gcMission from "./module/apps/gc/mission.mjs";
 import * as gcTables from "./module/apps/gc/tables.mjs";
+import "./module/apps/gc/missions/summary-page/index.mjs"; // Mission summary page (issue 480): pure half; nothing runs yet
 import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
@@ -293,6 +296,8 @@ Hooks.once("init", () => {
   registerOwnershipHooks();
   registerStorySceneOps();
   registerConsoleKeybindings();
+  registerMissionMaps();
+  registerMissionMapsDirectory();
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);

@@ -1,0 +1,336 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+/* Maps bound to Foundry (module/apps/gc/missions/maps.mjs, maps-directory.mjs), against a stand-in for the globals. */
+const clone = value => (value === undefined ? undefined : structuredClone(value));
+const hooks = {};
+const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {}, seasons: {} };
+const collection = () => {
+  const map = new Map();
+  return Object.assign(map, { [Symbol.iterator]: () => map.values() });
+};
+const journals = collection();
+const folders = Object.assign(collection(), { _expanded: {} });
+const scenes = collection();
+const users = new Map([["ana", { id: "ana", active: true, isGM: true, name: "Ana" }]]);
+let ids = 0;
+const confirms = [];
+let confirmAnswer = true;
+
+function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1)}`) {
+  const doc = {
+    id,
+    uuid: `Folder.${id}`,
+    name,
+    type,
+    flags,
+    parentId: folder,
+    get folder() {
+      return folders.get(doc.parentId) ?? null;
+    },
+    async update(change) {
+      if ("folder" in change) doc.parentId = change.folder;
+      if ("name" in change) doc.name = change.name;
+    }
+  };
+  folders.set(id, doc);
+  return doc;
+}
+function sceneDoc(id, name, folderId = null) {
+  const doc = {
+    id,
+    name,
+    folderId,
+    get folder() {
+      return folders.get(doc.folderId) ?? null;
+    }
+  };
+  scenes.set(id, doc);
+  return doc;
+}
+function journalDoc(id, name, record) {
+  const doc = {
+    id,
+    name,
+    folder: null,
+    flags: { spycraft2: { mission: record } },
+    async update(change, options = {}) {
+      hooks.preUpdateJournalEntry?.forEach(fn => fn(doc, change, options, "ana"));
+      for (const [key, value] of Object.entries(change)) {
+        if (key === "name") doc.name = value;
+        else if (key === "flags.spycraft2.==mission") doc.flags.spycraft2.mission = clone(value);
+        else throw new RangeError(`unexpected update key ${key}`);
+      }
+      hooks.updateJournalEntry?.forEach(fn => fn(doc, change, options, "ana"));
+    }
+  };
+  journals.set(id, doc);
+  return doc;
+}
+
+class SceneDirectory {}
+class ActorDirectory {}
+globalThis.HTMLElement = class {};
+globalThis.CONST = { FOLDER_MAX_DEPTH: 4 };
+globalThis.foundry = {
+  utils: { deepClone: clone, randomID: () => `r${(ids += 1)}`, escapeHTML: text => text },
+  applications: {
+    sidebar: { tabs: { SceneDirectory, ActorDirectory } },
+    api: {
+      DialogV2: {
+        confirm: async options => (confirms.push(options.content), confirmAnswer),
+        prompt: async () => true,
+        input: async () => null
+      }
+    }
+  },
+  documents: {
+    Folder: { implementation: { create: async data => folderDoc(data) } },
+    Scene: {
+      implementation: {
+        async updateDocuments(updates) {
+          for (const { _id, folder } of updates) scenes.get(_id).folderId = folder;
+        },
+        createDialog: async data => ({ created: data })
+      }
+    }
+  }
+};
+globalThis.CONFIG = { queries: {} };
+globalThis.Hooks = {
+  on: (name, fn) => (hooks[name] ??= []).push(fn),
+  once: (name, fn) => (hooks[name] ??= []).push(fn),
+  callAll: (name, ...args) => hooks[name]?.forEach(fn => fn(...args))
+};
+globalThis.ui = { notifications: { warn() {}, error() {}, info() {} } };
+globalThis.game = {
+  user: users.get("ana"),
+  users: Object.assign(users, { activeGM: users.get("ana") }),
+  time: { serverTime: 5000 },
+  journal: journals,
+  folders,
+  scenes,
+  actors: new Map([["guard", { id: "guard", uuid: "Actor.guard", name: "Dock guard", type: "npc" }]]),
+  i18n: { has: () => false, localize: key => key, format: key => key },
+  settings: {
+    get(scope, key) {
+      if (!(key in settings)) throw new RangeError(`"${key}" is not a registered setting`);
+      return settings[key];
+    },
+    async set(scope, key, value) {
+      settings[key] = clone(value);
+      hooks.updateSetting?.forEach(fn => fn({ key: `${scope}.${key}` }));
+    }
+  }
+};
+
+const { missionOp, registerMissionOps } = await import("../module/apps/gc/missions/ops.mjs");
+const { completeMissionRecord, defaultStoryScene } = await import("../module/apps/gc/missions/record.mjs");
+const maps = await import("../module/apps/gc/missions/maps.mjs");
+const directory = await import("../module/apps/gc/missions/maps-directory.mjs");
+const { MAPS_ROOT_FLAG, SHARED_MAPS_FLAG, FILED_MAPS_FLAG } = await import("../module/apps/gc/missions/maps-core.mjs");
+registerMissionOps();
+maps.registerMissionMaps();
+directory.registerMissionMapsDirectory();
+
+const flagOf = (doc, key) => doc?.flags?.spycraft2?.[key] === true;
+const flaggedFolder = key => [...folders].find(folder => flagOf(folder, key)) ?? null;
+const recordOf = id => journals.get(id).flags.spycraft2.mission;
+const planned = (name, more = {}) => ({ ...completeMissionRecord({ name }), ...more });
+
+test("with the switch off the hooks do nothing and the menus offer nothing", () => {
+  journalDoc("pm", "Paper Moon", planned("Paper Moon", { code: "PM" }));
+  const entries = [];
+  hooks.getSceneContextOptions.forEach(fn => fn(new SceneDirectory(), entries));
+  assert.equal(entries.length, 4);
+  const target = Object.assign(new HTMLElement(), { closest: () => ({ dataset: { entryId: "docks" } }) });
+  assert.deepEqual(
+    entries.map(entry => Boolean(entry.condition(target))),
+    [false, false, false, false]
+  );
+  const actorEntries = [];
+  hooks.getActorContextOptions.forEach(fn => fn(new ActorDirectory(), actorEntries));
+  assert.equal(Boolean(actorEntries[0].condition(target)), false);
+  const others = [];
+  hooks.getSceneContextOptions.forEach(fn => fn({ navigation: true }, others));
+  assert.deepEqual(others, [], "the navigation bar's Scene menu gets no entry");
+});
+
+test("a maps folder is made inside Missions, made first, and linked to the mission", async () => {
+  settings.missionsNext = true;
+  const id = await maps.makeMapsFolder("pm");
+  const root = flaggedFolder(MAPS_ROOT_FLAG);
+  assert.deepEqual([root.name, root.type, root.parentId], ["Missions", "Scene", null]);
+  assert.deepEqual([folders.get(id).name, folders.get(id).parentId], ["Paper Moon", root.id]);
+  assert.equal(recordOf("pm").mapsFolderId, id);
+  assert.equal(await maps.makeMapsFolder("pm"), id, "a mission that has a folder keeps it");
+  assert.equal(folders.size, 2);
+  assert.equal(await maps.makeMapsFolder("nobody"), null);
+  assert.deepEqual(await maps.createMapInMapsFolder("pm"), { created: { folder: id } });
+});
+
+test("linking and unlinking a map are operations that edit one story scene's maps", async () => {
+  const record = recordOf("pm");
+  await journals.get("pm").update({
+    "flags.spycraft2.==mission": { ...record, storyScenes: { a: { ...defaultStoryScene(), sort: 1, title: "Pier" } } }
+  });
+  sceneDoc("docks", "Docks", record.mapsFolderId);
+  sceneDoc("spare", "Old mill", record.mapsFolderId);
+  assert.deepEqual(maps.unlistedMaps("pm"), [
+    { id: "docks", name: "Docks" },
+    { id: "spare", name: "Old mill" }
+  ]);
+  assert.equal((await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" })).ok, true);
+  assert.deepEqual(recordOf("pm").storyScenes.a.maps, ["docks"]);
+  assert.deepEqual(maps.unlistedMaps("pm"), [{ id: "spare", name: "Old mill" }]);
+  const gone = await missionOp("linkMap", { journalId: "pm", storySceneId: "zz", sceneId: "docks" });
+  assert.deepEqual([gone.ok, gone.message], [false, "That story scene is no longer in the plan."]);
+  assert.equal((await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" })).ok, true);
+  assert.deepEqual(recordOf("pm").storyScenes.a.maps, []);
+  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" });
+});
+
+test("the directory menu names the one link it would remove, and works from the entry it is handed", async () => {
+  const entries = [];
+  hooks.getSceneContextOptions.forEach(fn => fn(new SceneDirectory(), entries));
+  const target = id => Object.assign(new HTMLElement(), { closest: () => ({ dataset: { entryId: id } }) });
+  const shown = id => entries.filter(entry => entry.condition(target(id))).map(entry => entry.name);
+  assert.deepEqual(shown("docks"), [
+    "Link this map to a story scene…",
+    "Unlink from Paper Moon: Pier (1)",
+    "Missions using this map…"
+  ]);
+  assert.deepEqual(shown("spare"), ["Link this map to a story scene…"]);
+  entries[1].condition(target("docks"));
+  entries[1].callback(target("docks"));
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(recordOf("pm").storyScenes.a.maps, [], "the single link is removed without a question");
+});
+
+test("renaming the mission offers to rename a folder that still has its old name", async () => {
+  const folder = folders.get(recordOf("pm").mapsFolderId);
+  await journals.get("pm").update({ name: "Paper Sun" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(confirms.length, 1);
+  assert.match(confirms[0], /Rename the folder to "Paper Sun" too\?/);
+  assert.equal(folder.name, "Paper Sun");
+  confirmAnswer = false;
+  await folder.update({ name: "My maps" });
+  await journals.get("pm").update({ name: "Paper Moon" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(confirms.length, 1, "a folder the GC named by hand is not asked about");
+  assert.equal(folder.name, "My maps");
+});
+
+test("File's effect moves shared maps to Shared maps, then the folder into Filed, and a second run changes nothing", async () => {
+  const folderId = (await maps.makeMapsFolder("cl")) ?? null;
+  assert.equal(folderId, null, "no such mission yet");
+  journalDoc("cl", "Cold Lantern", planned("Cold Lantern", { code: "CL" }));
+  const clFolder = await maps.makeMapsFolder("cl");
+  sceneDoc("cellar", "Cellar", clFolder);
+  sceneDoc("roof", "Roof", clFolder);
+  await journals.get("cl").update({
+    "flags.spycraft2.==mission": {
+      ...recordOf("cl"),
+      storyScenes: { a: { ...defaultStoryScene(), sort: 1, title: "Cellar", maps: ["cellar", "roof"] } }
+    }
+  });
+  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "cellar" });
+  const preview = maps.filingMovesFor("cl");
+  assert.deepEqual([preview.offered, preview.ticked], [true, true]);
+  assert.deepEqual(preview.lines, ["Cellar moves to Shared maps: Paper Moon uses it."]);
+
+  assert.equal(await maps.fileMaps({ journalId: "cl" }), true);
+  const root = flaggedFolder(MAPS_ROOT_FLAG),
+    shared = flaggedFolder(SHARED_MAPS_FLAG),
+    filed = flaggedFolder(FILED_MAPS_FLAG);
+  assert.deepEqual(
+    [shared.name, shared.parentId, filed.name, filed.parentId],
+    ["Shared maps", root.id, "Filed", root.id]
+  );
+  assert.equal(scenes.get("cellar").folderId, shared.id);
+  assert.equal(scenes.get("roof").folderId, clFolder);
+  assert.equal(folders.get(clFolder).parentId, filed.id);
+  assert.equal(recordOf("cl").mapsFolderId, clFolder, "the link to the folder is unchanged");
+
+  const count = folders.size;
+  assert.equal(await maps.fileMaps({ journalId: "cl" }), false);
+  assert.equal(folders.size, count);
+  assert.equal(maps.filingMovesFor("cl").offered, false);
+
+  const back = maps.unfileMapsFor("cl");
+  assert.deepEqual([back.offered, back.ticked], [true, true]);
+  assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), true);
+  assert.equal(folders.get(clFolder).parentId, root.id);
+  assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), false);
+});
+
+test("a mission row dropped on the hotbar makes one macro that opens Prep on it", async () => {
+  const macros = [];
+  const assigned = [];
+  globalThis.Macro = { create: async data => (macros.push({ ...data, isOwner: true }), macros.at(-1)) };
+  game.macros = macros;
+  game.user.assignHotbarMacro = async (macro, slot) => assigned.push([macro.name, slot]);
+  const drop = data => hooks.hotbarDrop.map(fn => fn(null, data, 3));
+  assert.deepEqual(drop({ type: "Item", uuid: "x" }), [true]);
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "nobody" }), [true]);
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(macros.length, 1);
+  assert.match(macros[0].command, /showView\?\.\("prep", \{ missionId: "pm" \}\)/);
+  assert.deepEqual(assigned, [
+    ["Open Paper Moon in Prep", 3],
+    ["Open Paper Moon in Prep", 3]
+  ]);
+});
+
+test("badges are drawn once per map and a redraw replaces them", () => {
+  const made = [];
+  const element = (dataset = {}) => {
+    const node = {
+      dataset,
+      children: [],
+      attributes: {},
+      className: "",
+      textContent: "",
+      setAttribute: (key, value) => (node.attributes[key] = value),
+      append: child => node.children.push(child),
+      remove: () => entriesList.forEach(entry => (entry.children = entry.children.filter(child => child !== node)))
+    };
+    return node;
+  };
+  const entriesList = [element({ entryId: "cellar" }), element({ entryId: "loose" })];
+  const root = {
+    ownerDocument: { createElement: () => (made.push(element()), made.at(-1)) },
+    querySelectorAll: selector =>
+      selector === "[data-entry-id]"
+        ? entriesList
+        : entriesList.flatMap(entry => entry.children.filter(child => child.className === directory.BADGES_CLASS))
+  };
+  const badges = {
+    cellar: {
+      badges: [
+        { text: "now", kind: "now" },
+        { text: "CL 3", kind: "use" }
+      ],
+      lines: ["Cold Lantern: Cellar (3)", "a <b>"]
+    }
+  };
+  directory.drawMapBadges(root, badges);
+  directory.drawMapBadges(root, badges);
+  assert.equal(entriesList[0].children.length, 1);
+  assert.equal(entriesList[1].children.length, 0);
+  const holder = entriesList[0].children[0];
+  assert.deepEqual(
+    holder.children.map(child => [child.textContent, child.className]),
+    [
+      ["now", "sc2-map-badge sc2-map-badge-now"],
+      ["CL 3", "sc2-map-badge sc2-map-badge-use"]
+    ]
+  );
+  assert.equal(holder.attributes["aria-label"], "Cold Lantern: Cellar (3); a <b>");
+  assert.equal(holder.dataset.tooltip, "Cold Lantern: Cellar (3) · a <b>");
+});

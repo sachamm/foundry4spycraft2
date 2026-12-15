@@ -1,0 +1,43 @@
+/* Mission badges on maps in the Scenes directory (GC only). The sidebar is Foundry's, so these use its fixed light
+   and dark colours: light text on a dark pill reads over any map thumbnail in both themes. */
+.sc2-map-badges {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  max-width: calc(100% - 4px);
+  pointer-events: auto;
+}
+.directory-item:has(> .sc2-map-badges) {
+  position: relative;
+}
+.sc2-map-badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 5px;
+  overflow: hidden;
+  border: 1px solid var(--color-light-1);
+  border-radius: 9px;
+  background: var(--color-dark-1);
+  color: var(--color-light-1);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  text-shadow: none;
+  white-space: nowrap;
+}
+.sc2-map-badge-now {
+  flex: 0 0 auto;
+  border-color: var(--color-dark-1);
+  background: var(--color-light-1);
+  color: var(--color-dark-1);
+}
+.sc2-map-badge-folder {
+  border-style: dashed;
+}
+.sc2-map-badge-more {
+  flex: 0 0 auto;
+}
