@@ -71,9 +71,12 @@ function filedRecord(extra = {}) {
     objectives: [{ key: "o1", name: "Find the manifest", grade: "B", complete: true, doneIn: "k2" }],
     antagonists: [{ key: "a1", name: "The broker", mayTurnUp: true, encountered: true, promoted: true, scenes: 2 }],
     security: [{ key: "s1", id: "vault", overcomeIn: "k2" }],
-    otherComplications: [{ key: "c1", name: "Storm", overcomeIn: "k1", overcome: true }],
+    otherComplications: [{ key: "c1", name: "Storm", xp: 100, overcomeIn: "k1", overcome: true, ignored: true }],
+    gearRestrictions: [{ id: "no-guns", ignored: true }],
+    exposure: [{ id: "press", ignored: true }],
+    timeLimit: { hours: 12, ignored: true },
     qualities: [
-      { id: "bloodbath", scripted: true },
+      { id: "bloodbath", scripted: true, ignored: true },
       { id: "paid-in-play", scripted: false }
     ],
     scriptedEvents: [
@@ -224,6 +227,12 @@ test("copyReset keeps the plan and rebuilds every result from the defaults", () 
   assert.deepEqual(copy.storyScenes.k2.antagonists, source.storyScenes.k2.antagonists);
   for (const list of [copy.objectives, copy.antagonists, copy.security, copy.otherComplications])
     for (const row of list) for (const key of ROW_RESULT_KEYS) assert.ok(!(key in row), `${key} left on a row`);
+  // A complication ignored in play (half XP, pp.435-439) is whole again in a copy.
+  assert.deepEqual(copy.otherComplications, [{ key: "c1", name: "Storm", xp: 100 }]);
+  assert.deepEqual(copy.gearRestrictions, [{ id: "no-guns" }]);
+  assert.deepEqual(copy.exposure, [{ id: "press" }]);
+  assert.deepEqual(copy.timeLimit, { hours: 12 });
+  assert.equal(copyReset({ ...source, timeLimit: false }).timeLimit, false);
   assert.equal(copy.antagonists[0].mayTurnUp, true);
   assert.equal(copy.antagonists[0].scenes, 2);
   assert.deepEqual(copy.qualities, [{ id: "bloodbath", scripted: true }]);
@@ -464,6 +473,12 @@ test("rewriteOwnLinks leaves the shared summary page and other journals alone", 
     `${link(COPY, BRIEF)} ${link(SOURCE, SUMMARY_PAGE_ID)} ${link(SOURCE, PHOTO)} JournalEntry.${SOURCE}`
   );
   assert.equal(rewriteOwnLinks(text, own, COPY, { fromId: OTHER }), text);
+  // A copy that was itself made from a copy: `copiedFrom` names an ancestor, yet a link to the journal it was
+  // archived from, gone from this world, still follows it.
+  assert.equal(
+    rewriteOwnLinks(link(SOURCE, BRIEF), own, COPY, { fromId: OTHER, known: journalId => journalId === OTHER }),
+    link(COPY, BRIEF)
+  );
   assert.equal(rewriteOwnLinks(undefined, own, COPY), undefined);
 });
 
@@ -633,6 +648,56 @@ test("the create hooks reset a Foundry Duplicate and the lead rewrites its links
     world.sourceUpdates.length = 0;
     Hooks.callAll("preCreateJournalEntry", keptDoc, kept, { spycraft2: { keepRecord: true } }, "user1");
     assert.deepEqual(world.sourceUpdates, []);
+  } finally {
+    world.restore();
+  }
+});
+
+test("journals created in one batch get different codes, places and no shared record", () => {
+  const source = journal(filedRecord({ state: "planned", order: 1 })),
+    world = hookWorld({ journals: [source] });
+  try {
+    const made = ["A", "B"].map(letter => {
+      const data = { ...structuredClone(source), _id: id(`batch${letter}`), name: `Salt Line ${letter}` };
+      Hooks.callAll("preCreateJournalEntry", fakeDoc(data, world), data, { keepId: true }, "user1");
+      return data.flags.spycraft2.mission;
+    });
+    // Reservations made earlier in this file still count, so only what matters is asserted: no two alike.
+    assert.equal(new Set(["SL", ...made.map(record => record.code)]).size, 3);
+    assert.equal(new Set([1, ...made.map(record => record.order)]).size, 3);
+    assert.ok(made[1].order > made[0].order);
+    assert.notEqual(made[0].recordId, made[1].recordId);
+  } finally {
+    world.restore();
+  }
+});
+
+test("the Adventure warning finds an antagonist's NPC by its UUID", () => {
+  const world = hookWorld();
+  try {
+    world.settings.mission = {
+      active: true,
+      name: "Paper Moon",
+      team: [],
+      antagonists: [
+        { name: "The broker", uuid: `Actor.${id("npcBroker")}`, typeKey: `Actor.${id("npcBroker")}` },
+        {
+          name: "Guard",
+          uuid: `Scene.${id("scenePier")}.Token.${id("tokenGuard")}`,
+          typeKey: `Actor.${id("npcGuard")}`
+        },
+        { name: "Unnamed", uuid: null, typeKey: null }
+      ]
+    };
+    const toUpdate = {
+      Actor: [
+        { _id: id("npcBroker"), name: "The broker" },
+        { _id: id("npcGuard"), name: "Dock guard" },
+        { _id: id("npcOther"), name: "Bystander" }
+      ]
+    };
+    Hooks.callAll("preImportAdventure", {}, {}, {}, toUpdate);
+    assert.match(world.notices[0].message, /Paper Moon uses in play: The broker, Dock guard\.$/);
   } finally {
     world.restore();
   }

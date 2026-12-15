@@ -48,14 +48,19 @@ export function copyFlags(flags, record) {
 /* ------------------------------------------------------------------ */
 
 /** What play leaves on a plan row (objective, antagonist, security device, complication): never part of a copy. */
-export const ROW_RESULT_KEYS = ["complete", "doneIn", "encountered", "promoted", "overcome", "overcomeIn"];
+export const ROW_RESULT_KEYS = ["complete", "doneIn", "encountered", "promoted", "overcome", "overcomeIn", "ignored"];
 
-const planRows = rows =>
-  (Array.isArray(rows) ? rows : []).map(row => {
-    const kept = { ...clone(row) };
-    for (const key of ROW_RESULT_KEYS) delete kept[key];
-    return kept;
-  });
+/** One plan entry without what play left on it. An entry that is not an object (an id, a tick) is kept as it is. */
+const planEntry = entry => {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return clone(entry);
+  const kept = { ...clone(entry) };
+  for (const key of ROW_RESULT_KEYS) delete kept[key];
+  return kept;
+};
+
+const planRows = rows => (Array.isArray(rows) ? rows : []).map(planEntry);
+/** A plan value that is a list of entries or one entry: a complication ignored in play is not ignored in a copy. */
+const planValue = value => (Array.isArray(value) ? value.map(planEntry) : planEntry(value));
 
 /** Plan keys that hold results inside them, and how each is cleaned. */
 const PLAN_CLEANERS = {
@@ -70,8 +75,11 @@ const PLAN_CLEANERS = {
   antagonists: planRows,
   security: planRows,
   otherComplications: planRows,
+  gearRestrictions: planValue,
+  exposure: planValue,
+  timeLimit: planValue,
   // A quality the GC paid for in play (scripted: false) belongs to that run.
-  qualities: list => (Array.isArray(list) ? list : []).filter(entry => entry?.scripted !== false).map(clone),
+  qualities: list => (Array.isArray(list) ? list : []).filter(entry => entry?.scripted !== false).map(planEntry),
   // A Marked for Death event from a liquidation roll belongs to the Start that rolled it (p.440).
   scriptedEvents: list => (Array.isArray(list) ? list : []).filter(entry => entry?.source !== "liquidation").map(clone)
 };
@@ -199,15 +207,15 @@ const OWN_LINK = /JournalEntry\.([A-Za-z0-9]{16})\.JournalEntryPage\.([A-Za-z0-9
 
 /**
  * Point links to a copy's own pages at the copy. A link `JournalEntry.<j>.JournalEntryPage.<p>` is rewritten to
- * journal `toId` when `p` is one of `pageIds` and `j` is the known source (`fromId`), or, with no source known (a
- * journal back from a pack or another world), when `known(j)` says no such journal is in the world.
+ * journal `toId` when `p` is one of `pageIds` and `j` is the known source (`fromId`) or, as for a journal back from
+ * a pack or another world, `known(j)` says no such journal is in the world.
  */
 export function rewriteOwnLinks(text, pageIds, toId, { fromId = null, known = () => true } = {}) {
   if (typeof text !== "string" || !text.includes("JournalEntry.")) return text;
   const own = pageIds instanceof Set ? pageIds : new Set(pageIds);
   return text.replace(OWN_LINK, (match, journalId, pageId) => {
     if (journalId === toId || !own.has(pageId)) return match;
-    if (fromId ? journalId !== fromId : known(journalId)) return match;
+    if (journalId !== fromId && known(journalId)) return match;
     return `JournalEntry.${toId}.JournalEntryPage.${pageId}`;
   });
 }
@@ -502,15 +510,28 @@ const REPAIR = Object.freeze({ render: false, spycraft2: { ensure: true } });
 const isLead = () => globalThis.game?.users?.activeGM?.isSelf === true;
 const newId = () => foundry.utils.randomID();
 
+/**
+ * Records this client's create hook has handed out and the world may not hold yet. One call can create several
+ * journals (an Adventure import), and each is reset before any exists, so codes, planned order and record ids
+ * already given are counted until the journals show up, or ten seconds pass.
+ */
+const reserved = [];
+const RESERVED_MS = 10_000;
+
 /** Every world mission journal, soft-deleted ones included, as the pure functions read them. */
-function worldMissions({ except = null } = {}) {
-  return [...(game.journal ?? [])]
-    .filter(journal => journal.id !== except && recordIn(journal))
+function worldMissions() {
+  const missions = [...(game.journal ?? [])]
+    .filter(journal => recordIn(journal))
     .map(journal => ({
       id: journal.id,
       pageIds: ordinaryPageIds(journal.pages.contents),
       record: recordIn(journal)
     }));
+  const held = new Set(missions.map(mission => mission.record.recordId).filter(Boolean)),
+    now = Date.now();
+  for (let i = reserved.length - 1; i >= 0; i -= 1)
+    if (now - reserved[i].at > RESERVED_MS || held.has(reserved[i].record.recordId)) reserved.splice(i, 1);
+  return [...missions, ...reserved.map(entry => ({ id: null, pageIds: [], record: entry.record }))];
 }
 
 /** A journal's own-link fixes, written by the lead in one entry update and one page batch. */
@@ -523,6 +544,8 @@ function onPreCreateJournalEntry(doc, _data, options) {
   if (!missionsNextEnabled()) return;
   const entry = doc.toObject(),
     incoming = incomingMission({ ...entry, pack: doc.pack }, options, { missions: worldMissions(), newId });
+  if (incoming.kind === "returned" || incoming.kind === "copy")
+    reserved.push({ record: incoming.record, at: Date.now() });
   if (incoming.kind === "returned") {
     doc.updateSource({ flags: { ...entry.flags, spycraft2: { ...entry.flags.spycraft2, mission: incoming.record } } });
     ui.notifications.info(
@@ -575,7 +598,15 @@ function inPlayLinks() {
   return {
     name: mission.name ?? "",
     sceneIds: Object.values(mission.storyScenes ?? {}).flatMap(scene => scene?.maps ?? []),
-    actorIds: [...(mission.team ?? []), ...(mission.antagonists ?? []).map(entry => entry?.actorId).filter(Boolean)]
+    // An antagonist names its NPC by UUID (`uuid`, and `typeKey` for the base actor of a token's).
+    actorIds: [
+      ...(mission.team ?? []),
+      ...(mission.antagonists ?? []).flatMap(entry =>
+        [entry?.uuid, entry?.typeKey]
+          .map(ref => /(?:^|\.)Actor\.([A-Za-z0-9]{16})/.exec(ref ?? "")?.[1])
+          .filter(Boolean)
+      )
+    ]
   };
 }
 
