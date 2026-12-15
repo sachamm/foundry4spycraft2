@@ -98,7 +98,10 @@ const settingHoldsMission = setting =>
  */
 export function missionForDefaults() {
   const setting = storedSetting();
-  if (settingHoldsMission(setting)) return completeMissionRecord(setting);
+  if (settingHoldsMission(setting)) {
+    const name = setting.missionId ? globalThis.game?.journal?.get?.(setting.missionId)?.name : null;
+    return { ...completeMissionRecord(setting), ...(name ? { name } : {}) };
+  }
   const planned = missionJournals()
     .map(journal => missionRecordOf(journal))
     .filter(record => record && missionState(record) === "planned")

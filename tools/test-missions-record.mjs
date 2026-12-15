@@ -124,6 +124,12 @@ test("the data model's schema is built from the same table", () => {
     const schema = MissionRecord.defineSchema();
     assert.deepEqual(Object.keys(schema), Object.keys(RECORD_KEYS));
     assert.equal(schema.state.kind, "StringField");
+    const strings = made.filter(field => field.kind === "StringField").map(field => field.args[0]);
+    assert.deepEqual(
+      strings.filter(options => !options.blank).map(options => options.choices),
+      [MISSION_STATES],
+      "only a field with choices refuses an empty string"
+    );
     assert.equal(schema.storyScenes.kind, "ObjectField");
     assert.equal(schema.team.kind, "ArrayField");
     assert.throws(() => MissionRecord.validateJoint({ ...defaultMissionRecord(), active: true }), /flags disagree/);
@@ -165,7 +171,11 @@ test("a failing record is written with defaults in the failing places and marked
     state: "paused",
     stray: 1,
     rev: 4,
-    storyScenes: { k1: scene, k2: { ...scene, kind: "chase", played: { ranDramatic: "yes", rows: { o1: "won" } } } }
+    storyScenes: {
+      k1: scene,
+      k3: { ...scene, maps: "harbour", dramaticBypassed: 1 },
+      k2: { ...scene, kind: "chase", played: { ranDramatic: "yes", rows: { o1: "won" } } }
+    }
   };
   delete broken.objectives;
   const { record, problems } = checkedMissionRecord(broken);
@@ -174,6 +184,8 @@ test("a failing record is written with defaults in the failing places and marked
     "team: not array",
     "objectives: missing",
     "stray: unknown key",
+    "storyScenes.k3.maps: not array",
+    "storyScenes.k3.dramaticBypassed: not boolean",
     "storyScenes.k2.kind: unknown value",
     "storyScenes.k2.played.ranDramatic: not boolean",
     "storyScenes.k2.played.rows.o1: unknown value"
@@ -187,8 +199,18 @@ test("a failing record is written with defaults in the failing places and marked
   assert.equal(record.storyScenes.k1, scene);
   assert.deepEqual([record.storyScenes.k2.kind, record.storyScenes.k2.played], ["standard", null]);
   assert.equal(record.storyScenes.k2.title, "Docks at night");
+  assert.deepEqual(
+    [record.storyScenes.k3.maps, record.storyScenes.k3.dramaticBypassed, record.storyScenes.k3.kind],
+    [[], false, "dramatic"],
+    "only the failing fields of a story scene go back to their defaults"
+  );
   assert.deepEqual(missionRecordProblems({ ...record, damaged: false }), []);
   assert.equal(checkedMissionRecord(null).record.damaged, true);
+  const rows = { ...good, storyScenes: { k1: { ...scene, played: { ranDramatic: true, rows: ["done"] } } } };
+  assert.deepEqual(missionRecordProblems(rows), ["storyScenes.k1.played.rows: not object"]);
+  assert.equal(checkedMissionRecord(rows).record.storyScenes.k1.played, null);
+  assert.deepEqual(missionRecordProblems({ ...good, toString: 1 }), ["toString: unknown key"]);
+  assert.equal(missionState("planned"), "planned", "a value that is not a record reads as planned");
 });
 
 test("reading completes a stored record and never judges it", () => {
@@ -225,6 +247,8 @@ test("a journal's record is the setting when the setting points at it, else its 
     const play = missionInPlay();
     assert.deepEqual([play.id, play.journal, play.record.state, play.record.caliber], ["j1", paper, "active", 4]);
     assert.equal(missionForDefaults().caliber, 4);
+    paper.name = "Paper Moon II";
+    assert.equal(missionForDefaults().name, "Paper Moon II", "the name is the journal's here too");
   } finally {
     installed.restore();
   }
