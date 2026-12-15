@@ -1,0 +1,193 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The rules of the New mission dialog, as pure functions of plain data (docs/design/gc-console.md 6.2, 4.3, 4.8):
+ * what the dialog offers, what it refuses, and the Planned record it makes. `new-mission-dialog.mjs` shows the
+ * dialog and `create.mjs` makes the journal.
+ *
+ * The world comes in as `{ missions: [{ id, name, record }], seasons, campaign, prepMissionId, settingId,
+ * agents: [{ id, name, codename, level, hasPlayer }] }`; a form as `{ name, code, copyFrom, seasonId,
+ * date: { year, month, day }, caliber, team: [actorId], threatAdjust, mapsFolder }`.
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { GC_DATA } from "../../../../../rules/gc-tables.mjs";
+import { defaultThreatLevel, threatLevel } from "../../../../../rules/gc/mission.mjs";
+import { lastOrder, uniqueCode } from "../../copies.mjs";
+import { monthLabel, storedDate } from "../../dates.mjs";
+import { defaultMissionRecord, defaultStoryScene, missionState } from "../../record.mjs";
+import { newMissionSeasonId, normalSeason, seasonUsesMissionDates, sortedSeasons } from "../../seasons.mjs";
+
+const M = GC_DATA.core.mission;
+const text = value => String(value ?? "").trim();
+const whole = (value, min, max) => {
+  const number = typeof value === "string" && value.trim() === "" ? NaN : Number(value);
+  return Number.isSafeInteger(number) && number >= min && number <= max ? number : null;
+};
+const ROMAN = ["I", "II", "III", "IV", "V"];
+export const CALIBERS = Object.freeze([1, 2, 3, 4, 5]);
+
+/** A short code for map badges from a mission's name: the initials of its words, without a leading "Operation". */
+export function suggestCode(name) {
+  const words = text(name)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  if (words.length > 1 && words[0].toLocaleLowerCase() === loc`Operation`.toLocaleLowerCase()) words.shift();
+  if (words.length === 1) return words[0].slice(0, 2).toLocaleUpperCase();
+  return words
+    .slice(0, 3)
+    .map(word => word[0])
+    .join("")
+    .toLocaleUpperCase();
+}
+
+/** The team a new mission starts with: the last mission's, else every agent a player owns. */
+export function lastTeam({ missions = [], settingId = null, agents = [] } = {}) {
+  const known = new Set(agents.map(agent => agent.id)),
+    teamOf = record => (record?.team ?? []).filter(id => known.has(id));
+  const setting = missions.find(mission => mission.id === settingId);
+  const started = missions
+    .filter(mission => missionState(mission.record) !== "planned")
+    .sort((a, b) => (Number(b.record?.playedOrder) || 0) - (Number(a.record?.playedOrder) || 0));
+  for (const mission of [setting, ...started].filter(Boolean)) {
+    const team = teamOf(mission.record);
+    if (team.length) return team;
+  }
+  return agents.filter(agent => agent.hasPlayer).map(agent => agent.id);
+}
+
+/** The Threat Level line for a ticked team: the figure and how it comes about (p.423). */
+export function threatLine(levels = [], adjust = 0) {
+  const valid = levels.filter(level => Number.isSafeInteger(level) && level > 0);
+  if (!valid.length) return loc`Set at Start from the team's career levels (p.423).`;
+  const tl = threatLevel({ threatAdjust: adjust }, valid),
+    sum = valid.reduce((total, level) => total + level, 0),
+    base = defaultThreatLevel(valid),
+    shown = valid.length > 1 ? loc`${valid.join(" + ")} = ${sum}` : String(sum),
+    how = loc`career levels ${shown}, divided by ${M.threatLevel.divisor}, rounded up (p.423)`;
+  if (!tl.adjust) return loc`${tl.value}: ${how}.`;
+  const shift = tl.adjust > 0 ? loc`raised by ${tl.adjust}` : loc`lowered by ${-tl.adjust}`;
+  return loc`${tl.value}: ${how} gives ${base}, ${shift}.`;
+}
+
+/** What the dialog shows when it opens. */
+export function newMissionModel(world = {}) {
+  const { missions = [], seasons = {}, campaign = {}, prepMissionId = null, agents = [] } = world,
+    prep = missions.find(mission => mission.id === prepMissionId)?.record ?? null,
+    seasonId = newMissionSeasonId({ prepRecord: prep, seasons, campaign }),
+    team = new Set(lastTeam(world)),
+    max = M.threatLevel.maxAdjust;
+  const agentRows = agents.map(agent => {
+    const call = text(agent.codename),
+      name = call && call !== agent.name ? loc`${call} (${agent.name})` : agent.name,
+      level = Number.isSafeInteger(agent.level) && agent.level > 0 ? loc`L${agent.level}` : "";
+    return {
+      id: agent.id,
+      label: [name, level].filter(Boolean).join(" "),
+      level: Number.isSafeInteger(agent.level) ? agent.level : 0,
+      ticked: agent.hasPlayer && team.has(agent.id),
+      note: agent.hasPlayer ? "" : loc`(no player; tick to include)`
+    };
+  });
+  return {
+    seasonId,
+    seasons: sortedSeasons(seasons).map(season => ({
+      value: season.id,
+      label: season.name,
+      selected: season.id === seasonId,
+      needsYear: seasonUsesMissionDates(season)
+    })),
+    copies: [
+      { value: "", label: loc`Blank mission`, selected: true },
+      ...[...missions]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map(mission => ({
+          value: mission.id,
+          label: mission.record?.code ? loc`${mission.name} (${mission.record.code})` : mission.name
+        }))
+    ],
+    months: [
+      { value: "", label: "", selected: true },
+      ...Array.from({ length: 12 }, (_, index) => ({ value: String(index + 1), label: monthLabel(index + 1) }))
+    ],
+    calibers: CALIBERS.map(caliber => ({ value: String(caliber), label: ROMAN[caliber - 1], selected: caliber === 1 })),
+    agents: agentRows,
+    noAgents: !agentRows.length,
+    adjusts: Array.from({ length: 2 * max + 1 }, (_, index) => {
+      const value = index - max;
+      return { value: String(value), label: value > 0 ? `+${value}` : String(value), selected: value === 0 };
+    }),
+    threat: threatLine(
+      agentRows.filter(agent => agent.ticked).map(agent => agent.level),
+      0
+    )
+  };
+}
+
+/** A form as read from the dialog, tidied. */
+export function tidyMissionForm(form = {}) {
+  return {
+    name: text(form.name),
+    code: text(form.code).slice(0, 6),
+    copyFrom: text(form.copyFrom) || null,
+    seasonId: text(form.seasonId) || null,
+    date: storedDate({
+      year: whole(form.date?.year, 1, 9999),
+      month: whole(form.date?.month, 1, 12),
+      day: whole(form.date?.day, 1, 31),
+      hour: null
+    }),
+    caliber: whole(form.caliber, 1, 5) ?? 1,
+    team: [...new Set((Array.isArray(form.team) ? form.team : []).map(text).filter(Boolean))],
+    threatAdjust: whole(form.threatAdjust, -M.threatLevel.maxAdjust, M.threatLevel.maxAdjust) ?? 0,
+    mapsFolder: form.mapsFolder !== false
+  };
+}
+
+/** Why this form cannot make a mission, or "". Nothing else is refused: the plan can be filled in later. */
+export function newMissionRefusal(form, { seasons = {} } = {}) {
+  const tidy = tidyMissionForm(form);
+  if (!tidy.name) return loc`A mission needs a name.`;
+  const season = tidy.seasonId && seasons[tidy.seasonId] ? normalSeason(seasons[tidy.seasonId]) : null;
+  if (season && seasonUsesMissionDates(season) && !tidy.date)
+    return loc`${season.name} takes its prices and gear from each mission's date, so this mission needs a year.`;
+  return "";
+}
+
+/**
+ * The fields the dialog decides, laid over a record: a blank one, or the plan copied from another mission.
+ * @param {object} form
+ * @param {object} world  `{ missions, seasons, newId }`
+ * @param {object|null} [base]  a Planned record to build on ("Copy from"); a blank mission when null
+ * @returns {{ record: object, intelId: string|null, briefingId: string|null }}  the ids are null on a copy, whose
+ *   Intel Phase and pages come from its source
+ */
+export function newMissionRecord(form, world = {}, base = null) {
+  const tidy = tidyMissionForm(form),
+    { missions = [], seasons = {}, newId } = world,
+    records = missions.map(mission => mission.record).filter(Boolean),
+    codes = records.map(record => record.code),
+    record = { ...(base ?? defaultMissionRecord()) };
+  Object.assign(record, {
+    name: tidy.name,
+    seasonId: tidy.seasonId,
+    date: tidy.date,
+    caliber: tidy.caliber,
+    team: tidy.team,
+    threatAdjust: tidy.threatAdjust
+  });
+  // A copy's own code was already made unique by the copy; a typed or suggested one is checked here.
+  if (tidy.code || !base) record.code = uniqueCode(tidy.code || suggestCode(tidy.name), codes);
+  if (base) return { record, intelId: null, briefingId: null };
+  const intelId = newId(),
+    briefingId = newId(),
+    introMap = tidy.seasonId ? (seasons[tidy.seasonId]?.introMapId ?? null) : null;
+  record.order = lastOrder(records);
+  record.recordId = newId();
+  // Every mission has its Intel Phase (p.423), with the Briefing page as its notes.
+  record.storyScenes = {
+    [intelId]: { ...defaultStoryScene("intel"), sort: 0, notesPageId: briefingId, maps: introMap ? [introMap] : [] }
+  };
+  return { record, intelId, briefingId };
+}

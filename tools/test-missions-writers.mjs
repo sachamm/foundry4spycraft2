@@ -33,6 +33,7 @@ const WRITERS = {
  * A listed file may write any number of times, and need not exist yet (its pull request may merge after this one).
  */
 const NEW_FILES = {
+  "module/apps/gc/missions/console/campaign/create.mjs": "#484",
   "module/apps/gc/missions/copies.mjs": "#482",
   "module/apps/gc/missions/seasons.mjs": "#477"
 };

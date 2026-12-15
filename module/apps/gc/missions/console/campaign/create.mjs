@@ -1,0 +1,110 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * Makes what New mission and Delete… need in the world (docs/design/gc-console.md 6.2, 4.1, 4.4, 4.2): the mission's
+ * journal with its record and Briefing page, its maps folder, and the Missions and Deleted missions folders on first
+ * use. A journal cannot be made by a named operation, so the create is a plain document write here (contract
+ * decision 5; this file is listed in tools/test-missions-writers.mjs).
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { Refusal } from "../../../../../error-notices.mjs";
+import { DELETED_MISSIONS_FLAG, MISSION_FLAG, MISSIONS_ROOT_FLAG, missionRecordOf } from "../../access.mjs";
+import { duplicatePlan } from "../../copies.mjs";
+import { missionState } from "../../record.mjs";
+import { newMissionRecord, newMissionRefusal } from "./new-mission.mjs";
+import { deletedMissionsFolder, mapsRootFolder, missionsRootFolder } from "./world.mjs";
+
+const SYSTEM = "spycraft2";
+const newId = () => foundry.utils.randomID();
+const Folder = () => foundry.documents.Folder.implementation;
+const NONE = () => CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE;
+
+/** The Missions journal folder, made on first use. */
+export async function ensureMissionsFolder() {
+  return (
+    missionsRootFolder() ??
+    Folder().create({ name: loc`Missions`, type: "JournalEntry", flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } } })
+  );
+}
+
+/** The Deleted missions folder, made on first use inside Missions. */
+export async function ensureDeletedFolder() {
+  const found = deletedMissionsFolder();
+  if (found) return found;
+  const root = await ensureMissionsFolder();
+  return Folder().create({
+    name: loc`Deleted missions`,
+    type: "JournalEntry",
+    folder: root.id,
+    flags: { [SYSTEM]: { [DELETED_MISSIONS_FLAG]: true } }
+  });
+}
+
+/** A maps folder named after the mission, under the Scene folder "Missions" (made on first use). */
+async function makeMapsFolder(name) {
+  const root =
+    mapsRootFolder() ??
+    (await Folder().create({
+      name: loc`Missions`,
+      type: "Scene",
+      flags: { [SYSTEM]: { [MISSIONS_ROOT_FLAG]: true } }
+    }));
+  return Folder().create({ name, type: "Scene", folder: root.id });
+}
+
+/**
+ * Make a Planned mission from the New mission form.
+ * @param {object} form  the tidied form (new-mission.mjs)
+ * @param {object} world  `campaignWorld()`
+ * @returns {Promise<JournalEntry>}
+ */
+export async function createMission(form, world) {
+  const refusal = newMissionRefusal(form, world);
+  if (refusal) throw new Refusal(refusal);
+  const Journal = foundry.documents.JournalEntry.implementation,
+    rules = { missions: world.missions, seasons: world.seasons, newId },
+    source = form.copyFrom ? game.journal.get(form.copyFrom) : null;
+  if (form.copyFrom && !source) throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
+  const folder = await ensureMissionsFolder();
+  let data, options;
+  if (source) {
+    const from = missionRecordOf(source),
+      plan = duplicatePlan(
+        { id: source.id, entry: source.toObject(), record: from },
+        { missions: world.missions, newId, seasonId: form.seasonId, lastTeam: form.team },
+        { mode: missionState(from) === "filed" ? "runAgain" : "asIs" }
+      ),
+      copied = plan.data.flags[SYSTEM],
+      { record } = newMissionRecord(form, rules, copied[MISSION_FLAG]);
+    data = {
+      ...plan.data,
+      name: form.name,
+      folder: folder.id,
+      flags: { ...plan.data.flags, [SYSTEM]: { ...copied, [MISSION_FLAG]: record } }
+    };
+    options = plan.options;
+  } else {
+    const { record, briefingId } = newMissionRecord(form, rules);
+    data = {
+      name: form.name,
+      folder: folder.id,
+      ownership: { default: NONE() },
+      flags: { [SYSTEM]: { [MISSION_FLAG]: record } },
+      pages: [
+        {
+          _id: briefingId,
+          name: loc`Briefing`,
+          type: "text",
+          text: { content: "", format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML },
+          ownership: { default: NONE() }
+        }
+      ]
+    };
+    options = { keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } };
+  }
+  const record = data.flags[SYSTEM][MISSION_FLAG];
+  if (form.mapsFolder && !record.mapsFolderId) record.mapsFolderId = (await makeMapsFolder(form.name)).id;
+  return Journal.create(data, options);
+}

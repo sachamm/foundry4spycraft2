@@ -1,0 +1,283 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The Campaign view of the new GC Console (docs/design/gc-console.md 6.1, 6.2): registers the view with the shell,
+ * draws the missions and seasons from campaign-view.mjs, and wires New mission, the row menu, Duplicate, Delete…,
+ * Restore and the planned order. Reached only while `spycraft2.missionsNext` is on (the shell is).
+ *
+ * Actions other views may press (I.md): `newMission`; `openMission` and `missionMenu` with `data-key="<journal id>"`
+ * (`data-from="prep"` leaves out "Open in Prep" and adds "Edit details…"); `editDetails` with `data-key` and an
+ * optional `data-field`.
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { esc } from "../../../../../html.mjs";
+import { Refusal } from "../../../../../error-notices.mjs";
+import { systemDialog } from "../../../../dialog-theme.mjs";
+import { campaignQuality } from "../../../../../rules/gc/campaign.mjs";
+import { missionRecordOf } from "../../access.mjs";
+import { duplicateMission } from "../../copies.mjs";
+import { missionOp } from "../../ops.mjs";
+import { seasonInForce } from "../../seasons.mjs";
+import { consoleAction, consoleFact, registerConsoleView } from "../registry.mjs";
+import { registerCampaignOps } from "./campaign-ops.mjs";
+import { campaignChoices, campaignMissions, deleteRefusal, journalOpenPage, seasonRows } from "./campaign-view.mjs";
+import { createMission, ensureDeletedFolder } from "./create.mjs";
+import { askNewMission } from "./new-mission-dialog.mjs";
+import { lastTeam } from "./new-mission.mjs";
+import { openRowMenu } from "./row-menu.mjs";
+import { campaignWorld, deletedMissionsFolder, missionsRootFolder } from "./world.mjs";
+
+export const CAMPAIGN_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/campaign.hbs";
+
+/** The GC's choices in this view (filters, sort, what is unfolded); kept while the page is open. */
+let choices = campaignChoices();
+const choose = change => (choices = campaignChoices({ ...choices, ...change }));
+
+const listOf = world =>
+  campaignMissions({
+    missions: world.missions,
+    seasons: world.seasons,
+    settingId: world.settingId,
+    choices,
+    guide: consoleFact("guide", null)?.shown === true,
+    canUndoFile: !!consoleAction("undoFile")
+  });
+
+/** Run a named operation; a refusal or a lead that did not answer becomes the notice the shell shows. */
+async function run(name, args) {
+  const result = await missionOp(name, args);
+  if (!result?.ok) throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
+  return result;
+}
+
+function prepare(shell) {
+  const world = campaignWorld({ prepMissionId: shell.missionId }),
+    list = listOf(world),
+    inForce = seasonInForce(world.seasons, world.campaign),
+    primary = shell.primary ?? null,
+    first = shell.missions?.find(mission => mission.state === "planned") ?? null,
+    playing = shell.setting === "active" || shell.setting === "ended";
+  const seasonList = seasonRows({
+    seasons: world.seasons,
+    campaign: world.campaign,
+    missions: world.missions,
+    qualityName: id => campaignQuality(id)?.name ?? ""
+  });
+  return {
+    list,
+    seasonList,
+    // The first Planned mission's Start, while nothing is in play; filled when the shell says so (plan 8).
+    start:
+      first && !playing
+        ? {
+            id: first.id,
+            label: loc`Start ${first.name}…`,
+            filled: primary?.action === "startMission" && primary.missionId === first.id
+          }
+        : null,
+    newFilled: primary?.action === "newMission",
+    t: {
+      missions: loc`Missions (${list.total})`,
+      inForce: inForce ? loc`season in force: ${inForce.name}` : "",
+      newMission: loc`New mission…`,
+      newMissionHint: loc`Plan a mission: its name, season, date, Caliber and team`,
+      empty: loc`No missions yet. A mission holds one operation's plan: its story scenes, maps, objectives and NPCs.`,
+      noMatch: loc`No missions match these filters.`,
+      clearFilters: loc`Clear filters`,
+      seasonFilter: loc`Show missions of one season`,
+      decadeFilter: loc`Show missions of one decade`,
+      sortLabel: loc`Order of the list`,
+      restore: loc`Restore`,
+      undated: loc`undated`,
+      menu: loc`Menu`,
+      previous: loc`Previous page`,
+      next: loc`Next page`,
+      seasons: loc`Seasons (${seasonList.length})`,
+      seasonsGrid: loc`Seasons`
+    }
+  };
+}
+
+const journalOf = id => {
+  const journal = game.journal?.get(id);
+  if (!journal) throw new Refusal(loc`That mission's journal is gone.`);
+  return journal;
+};
+const rowOf = id => {
+  const world = campaignWorld(),
+    row = listOf(world).index[id];
+  if (!row) throw new Refusal(loc`That mission's journal is gone.`);
+  return { row, world };
+};
+
+async function openJournal(id) {
+  const journal = journalOf(id),
+    pageId = journalOpenPage(missionRecordOf(journal), [...journal.pages]);
+  await journal.sheet.render(true, pageId ? { pageId } : {});
+}
+
+async function openMapsFolder(id) {
+  const folder = game.folders?.get(missionRecordOf(journalOf(id))?.mapsFolderId);
+  if (!folder) throw new Refusal(loc`This mission's maps folder is gone. Pick another in Mission details.`);
+  for (let at = folder; at; at = at.folder) game.folders._expanded[at.uuid] = true;
+  ui.sidebar?.changeTab?.("scenes", "primary");
+  await ui.scenes?.render?.();
+}
+
+/** Duplicate (plan 4.1): a Filed mission asks which copy first. */
+async function duplicate(id, app) {
+  const journal = journalOf(id),
+    { row, world } = rowOf(id);
+  let mode = "asIs";
+  if (row.state === "filed") {
+    const answer = await systemDialog.input({
+      window: { title: loc`Duplicate ${row.name}` },
+      rejectClose: false,
+      content: `<div class="spycraft2-roll-options"><label><input type="radio" name="mode" value="runAgain" checked data-sc2-first> ${esc(
+        loc`Run it again now: the season in force, undated, no own year, the last mission's team`
+      )}</label><label><input type="radio" name="mode" value="exact"> ${esc(
+        loc`Exact copy: its plan as it was, with its planned date`
+      )}</label></div>`,
+      ok: { label: loc`Duplicate` }
+    });
+    if (!answer) return;
+    mode = answer.mode === "exact" ? "exact" : "runAgain";
+  }
+  const copy = await duplicateMission(journal, {
+    mode,
+    record: missionRecordOf(journal),
+    seasonId: world.campaign?.seasonId ?? null,
+    lastTeam: lastTeam(world)
+  });
+  if (copy) app.announce(loc`${copy.name} was made.`);
+}
+
+async function deleteMission(id, app) {
+  const { row } = rowOf(id),
+    refusal = deleteRefusal(row);
+  if (refusal) throw new Refusal(refusal);
+  const sure = await systemDialog.confirm({
+    window: { title: loc`Delete ${row.name}` },
+    content: `<p>${esc(
+      loc`${row.name}'s journal moves to the Deleted missions folder. Restore it from the Deleted group of the Campaign view. Its maps are not deleted.`
+    )}</p>`,
+    yes: { label: loc`Delete` },
+    rejectClose: false
+  });
+  if (!sure) return;
+  const folder = await ensureDeletedFolder();
+  await run("deleteMission", { journalId: id, folderId: folder.id });
+  choose({ deleted: true });
+  if (app.missionId === id) app.missionId = null;
+  app.announce(loc`${row.name} moved to Deleted missions.`);
+}
+
+async function restore(id, app) {
+  const { row } = rowOf(id);
+  await run("restoreMission", { journalId: id, folderId: missionsRootFolder()?.id ?? null });
+  app.announce(loc`${row.name} was restored.`);
+}
+
+const reorder = (id, to) => run("reorderMissions", { id, to, deletedFolderId: deletedMissionsFolder()?.id ?? null });
+
+/** The filters and the folded groups are choices, not actions: they redraw the view themselves. */
+function onRender(element, context, app) {
+  if (!element) return;
+  for (const select of element.querySelectorAll("select[data-campaign-choice]"))
+    select.addEventListener("change", () => {
+      choose({ [select.dataset.campaignChoice]: select.value, page: 0 });
+      app.render();
+    });
+  // A mission row dragged to the hotbar carries its journal id (the maps workstream makes the macro).
+  for (const row of element.querySelectorAll(".gc-mission-row[data-state]")) {
+    row.draggable = true;
+    row.addEventListener("dragstart", event =>
+      event.dataTransfer?.setData(
+        "text/plain",
+        JSON.stringify({ type: "spycraft2.mission", id: row.dataset.key, name: row.dataset.name })
+      )
+    );
+  }
+  for (const group of element.querySelectorAll("details[data-campaign-group]"))
+    group.addEventListener("toggle", () => {
+      const key = group.dataset.campaignGroup;
+      if (choices[key] === group.open) return;
+      choose({ [key]: group.open });
+      app.render();
+    });
+}
+
+const find = () => [
+  { label: loc`New mission…`, words: loc`create plan operation`, view: "campaign", action: "newMission" }
+];
+
+/** Register the Campaign view and its operations. Called once in `init`. */
+export function registerCampaignView() {
+  registerCampaignOps();
+  registerConsoleView("campaign", {
+    template: CAMPAIGN_TEMPLATE,
+    prepare,
+    onRender,
+    find,
+    actions: {
+      async newMission(event, target, app) {
+        const world = campaignWorld({ prepMissionId: app.missionId }),
+          form = await askNewMission(world);
+        if (!form) return;
+        // The world may have moved while the dialog was open (another GC's mission, a new code).
+        const journal = await createMission(form, campaignWorld({ prepMissionId: app.missionId }));
+        await app.showView("prep", { missionId: journal.id });
+      },
+      openMission(event, target, app) {
+        return app.showView("prep", { missionId: target.dataset.key });
+      },
+      async missionMenu(event, target, app) {
+        const id = target.dataset.key,
+          { row } = rowOf(id),
+          fromPrep = target.dataset.from === "prep",
+          items = fromPrep
+            ? [{ id: "details", label: loc`Edit details…` }, ...row.menu.filter(item => item.id !== "open")]
+            : row.menu;
+        const choice = await openRowMenu(target, items, { label: loc`${row.name}: menu` });
+        const pass = (name, dataset) => {
+          const handler = consoleAction(name);
+          if (!handler) throw new Refusal(loc`That tool is not in this build yet.`);
+          return handler.call(app, event, { dataset }, app);
+        };
+        if (choice === "open") return app.showView("prep", { missionId: id });
+        if (choice === "details") return pass("editDetails", { key: id });
+        if (choice === "start") return pass("startMission", { key: id, missionId: id });
+        if (choice === "undoFile") return pass("undoFile", { key: id, missionId: id });
+        if (choice === "duplicate") return duplicate(id, app);
+        if (choice === "journal") return openJournal(id);
+        if (choice === "maps") return openMapsFolder(id);
+        if (choice === "top") return reorder(id, 0);
+        if (choice === "delete") return deleteMission(id, app);
+        if (choice === "restore") return restore(id, app);
+        return null;
+      },
+      restoreMission(event, target, app) {
+        return restore(target.dataset.key, app);
+      },
+      /** Alt+Up/Down in the planned list (the shell's list keys call it with where the row goes). */
+      async reorderMission(event, row, app, move = {}) {
+        const id = move.key ?? row?.dataset?.key;
+        if (id && Number.isSafeInteger(move.to)) await reorder(id, move.to);
+      },
+      morePlanned() {
+        choose({ allPlanned: true });
+      },
+      clearMissionFilters() {
+        choose({ season: "", decade: null });
+      },
+      missionsPage(event, target) {
+        choose({ page: choices.page + (target.dataset.step === "previous" ? -1 : 1) });
+      },
+      editDetails() {
+        throw new Refusal(loc`Mission details are not in this build yet.`);
+      }
+    }
+  });
+}
