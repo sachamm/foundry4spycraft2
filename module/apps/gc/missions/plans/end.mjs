@@ -25,7 +25,8 @@
  */
 import { loc } from "../../../../i18n.mjs";
 import { Refusal } from "../../../../error-notices.mjs";
-import { missionBaseXP } from "../../../../rules/gc/mission.mjs";
+import { GC_DATA } from "../../../../rules/gc-tables.mjs";
+import { exposurePenalty, missionBaseXP } from "../../../../rules/gc/mission.mjs";
 import { missionCatalog } from "../../../../rules/gc/mission-catalog.mjs";
 import { missionCounts, rowKey, storyScenesOf, withMissionCounts } from "../counts.mjs";
 import { calendarDate, compareDates, dateLabel, startsAsFlashback } from "../dates.mjs";
@@ -260,6 +261,26 @@ export function endPlan(record, world = {}, choices = {}) {
   };
 }
 
+/**
+ * Critical objectives left undone are exposure for every agent, by grade (pp.435–436): each with its table row, and
+ * for one agent those not yet charged to them (an earlier End before a Resume charged some already).
+ */
+export function criticalExposure(record) {
+  const table = GC_DATA.tables.exposure.find(row => row.id === "complete-critical-objective-complication");
+  const failed = (record?.objectives ?? [])
+    .filter(objective => objective.critical && !objective.complete)
+    .map(objective => ({ objective, infraction: table?.infractions?.[Number(objective.grade) - 1] }))
+    .filter(entry => entry.infraction)
+    .map(entry => ({ ...entry, penalty: exposurePenalty(entry.infraction) }));
+  const charged = actorId =>
+    new Set(
+      (record?.infractions ?? [])
+        .filter(entry => entry.actor === actorId)
+        .flatMap(entry => entry.criticalObjectives ?? [])
+    );
+  return { failed, dueFor: actorId => failed.filter(({ objective }) => !charged(actorId).has(objective.id)) };
+}
+
 /** One dramatic row's XP line: "Base XP: did not come up 1,325; bypassed 1,375 (p.435)". */
 export const dramaticXPLine = row =>
   loc`Base XP: did not come up ${number(row.xp.none)}; bypassed ${number(row.xp.bypassed)} (p.435)`;
@@ -341,6 +362,43 @@ export const END_OPS = Object.freeze({
     apply(current, args = {}) {
       const plan = planOrRefuse(resumePlan(inSetting(current), { settled: args.settled }));
       return { record: plan.record, pending: { then: plan.then } };
+    }
+  },
+  /** `{ rows }`: exposure rows to add to the mission in the setting (End's charge for critical objectives). */
+  addInfractions: {
+    writes: ["mission"],
+    apply(current, { rows = [] } = {}) {
+      const record = inSetting(current);
+      return { record: { infractions: [...(record.infractions ?? []), ...rows] } };
+    }
+  },
+  /** `{ rowId, ignored }`: a mission-wide complication's "ignored (half)" tick, in Wrap-up. */
+  setIgnored: {
+    writes: ["mission"],
+    apply(current, { rowId, ignored } = {}) {
+      const record = inSetting(current);
+      if (!missionWideRows(record).some(row => row.id === rowId)) throw new Refusal(loc`That complication is gone.`);
+      return { record: ignoredPatch(record, { [rowId]: ignored === true }) };
+    }
+  },
+  /** `{ list: "objectives" | "antagonists", key, value }`: the GC's own story-scene count for a row; null clears it. */
+  setScenesOverride: {
+    writes: ["mission"],
+    apply(current, { list, key, value = null } = {}) {
+      const record = inSetting(current);
+      if (!["objectives", "antagonists"].includes(list) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
+        throw new Refusal(loc`That row is gone.`);
+      if (value !== null && !(Number.isSafeInteger(value) && value >= 0 && value <= 1000))
+        throw new Refusal(loc`Enter a whole number of story scenes, 0 or more.`);
+      return {
+        record: {
+          [list]: record[list].map(entry => {
+            if (rowKey(entry) !== key) return entry;
+            const { scenesOverride: _old, ...rest } = entry;
+            return value === null ? rest : { ...rest, scenesOverride: value };
+          })
+        }
+      };
     }
   }
 });

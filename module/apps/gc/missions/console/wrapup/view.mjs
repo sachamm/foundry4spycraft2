@@ -1,0 +1,161 @@
+/**
+ * The Wrap-up view of the new console (GC Console plan 6.10): registered with the shell, drawn from
+ * `wrapupModel`, and the handlers of its buttons. Steps 2, 4 and 5 are today's dialogs (`mission.mjs`); End,
+ * Resume, File, Undo file and Won't settle are named operations.
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { esc } from "../../../../../html.mjs";
+import { refuse } from "../../../../../error-notices.mjs";
+import { characterName } from "../../../../../rules/token-numbers.mjs";
+import { formDialog } from "../../../../dialog-kit.mjs";
+import * as today from "../../../mission.mjs";
+import { getMission, missionXP, teamActors } from "../../../state.mjs";
+import { gcSay } from "../../../ui.mjs";
+import { missionRecordOf } from "../../access.mjs";
+import { missionOp } from "../../ops.mjs";
+import { missionState } from "../../record.mjs";
+import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
+import { registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { endMissionDialog, fileMissionDialog, nextStart, setNextStart } from "./dialogs.mjs";
+import { wrapupModel } from "./model.mjs";
+import { afterActionPage, runningPeriod } from "./ops.mjs";
+import { settleLate, standingOf, wontSettle } from "./settle.mjs";
+
+const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
+const settingJournalId = () => game.settings.get("spycraft2", "mission")?.missionId ?? null;
+const settingJournal = () => game.journal?.get(settingJournalId()) ?? null;
+
+/** Run an operation; a refusal becomes a notice. */
+async function run(name, args = {}) {
+  const result = await missionOp(name, args);
+  return result.ok ? result : refuse(result.message ?? loc`That could not be saved.`);
+}
+/** Today's dialogs write the setting themselves; the journal's copy follows at once. */
+async function withMirror(work) {
+  const result = await work();
+  await missionOp("mirror").catch(() => null);
+  return result;
+}
+
+function prepare(shell) {
+  const record = shell.record;
+  if (!record) return wrapupModel();
+  const kept = record.settlementFigures?.baseXP;
+  return wrapupModel({
+    record,
+    setting: shell.setting,
+    team: teamActors(record).map(actor => ({
+      id: actor.id,
+      name: characterName(actor),
+      rewards: actor.system?.missionXPRewards ?? {}
+    })),
+    running: runningPeriod(),
+    baseXP: Number.isSafeInteger(kept) ? kept : missionXP().total,
+    afterAction: !!afterActionPage(settingJournal()),
+    next: nextStart(),
+    primary: shell.primary
+  });
+}
+
+async function resumeMission() {
+  const record = getMission(),
+    key = rewardKey(settlementPeriod(record, runningPeriod())),
+    settled = teamActors(record).filter(actor => {
+      const reward = actor.system?.missionXPRewards?.[key];
+      return reward && !reward.reopened;
+    });
+  const result = await run("resume", { settled: settled.map(actor => actor.uuid) });
+  if (!result) return null;
+  setNextStart(null);
+  await gcSay(
+    `<b>${esc(loc`Mission ${record.name || ""} resumed.`)}</b>${settled.length ? ` ${esc(loc`XP reopened for ${settled.map(characterName).join(", ")}: settling again adds only the difference.`)}` : ""}`,
+    { whisper: true }
+  );
+  // Threat Level dice taken back by an adjustment made while the mission was ended are returned.
+  if (game.settings.get("spycraft2", "usagePeriods")?.session) await today.applySessionDiceAdjustments({ quiet: true });
+  return result;
+}
+
+/** The GC's own story-scene count for an objective or an antagonist ("2 story scenes (set by GC)"). */
+async function setScenesOverride(event, target) {
+  const { list, key } = target.dataset,
+    entry = (getMission()[list] ?? []).find(row => (row.key ?? row.id) === key);
+  if (!entry) return refuse(loc`That row is gone.`);
+  const input = await formDialog({
+    title: loc`Story scenes counted: ${entry.name || ""}`,
+    intro: loc`Your own count replaces the one worked out from the story scenes, until you clear it.`,
+    fields: [{ number: "value", label: loc`Story scenes`, min: 0, value: entry.scenesOverride ?? 1, required: true }],
+    ok: loc`Set the count`
+  });
+  if (!input) return null;
+  return run("setScenesOverride", { list, key, value: Number(input.value) });
+}
+
+/** "journalId:actorId" on a late line's button (Prep's banner, Campaign's row). */
+const lateKey = target => {
+  const [journalId, actorId] = String(target?.dataset?.key ?? "").split(":");
+  return { journalId, actorId };
+};
+
+/** Prep's banner for a filed mission with agents still to settle (6.3), as K's view draws it. */
+function prepSettleBanner(journalId) {
+  if (!journalId || journalId === settingJournalId()) return null;
+  const journal = game.journal?.get(journalId),
+    record = journal ? missionRecordOf(journal) : null;
+  if (!record || missionState(record) !== "filed" || record.periodKey == null) return null;
+  const owed = standingOf(record).owed;
+  if (!owed.length) return null;
+  const later = getMission().name;
+  const names = owed.map(agent => agent.name).join(", ");
+  return {
+    text: later ? loc`${names} did not settle before ${later} started.` : loc`${names} did not settle.`,
+    buttons: owed.flatMap(agent => [
+      { action: "settleLate", label: loc`Settle ${agent.name} late…`, key: `${journalId}:${agent.id}` },
+      {
+        action: "wontSettleLate",
+        label: owed.length > 1 ? loc`${agent.name} won't settle` : loc`Won't settle`,
+        key: `${journalId}:${agent.id}`
+      }
+    ])
+  };
+}
+
+registerConsoleView("wrapup", {
+  template: TEMPLATE,
+  prepare,
+  actions: {
+    endMission: () => endMissionDialog(),
+    resumeMission,
+    postXPReport: () => withMirror(() => today.missionReport()),
+    recordExposure: () => withMirror(() => today.recordInfraction()),
+    awardStanding: () => withMirror(() => today.awardStanding()),
+    fileMission: (event, target, app) => fileMissionDialog(app),
+    undoFile: () => run("undoFile"),
+    afterActionNotes() {
+      const journal = settingJournal(),
+        page = afterActionPage(journal);
+      return page ? journal.sheet.render(true, { pageId: page.id }) : null;
+    },
+    settleAgent(event, target) {
+      const journalId = settingJournalId(),
+        actor = game.actors?.get(target.dataset.key);
+      // A mission from before journals has no id: it settles as today, under the period running.
+      return journalId ? settleLate(journalId, target.dataset.key) : actor?.settleMissionXP();
+    },
+    wontSettle: (event, target) => wontSettle(settingJournalId(), target.dataset.key),
+    undoWontSettle: (event, target) => run("undoWontSettle", { actorId: target.dataset.key }),
+    settleLate: (event, target) => settleLate(lateKey(target).journalId, lateKey(target).actorId),
+    wontSettleLate: (event, target) => wontSettle(lateKey(target).journalId, lateKey(target).actorId),
+    forgetNextStart: () => setNextStart(null),
+    setScenesOverride,
+    clearScenesOverride: (event, target) =>
+      run("setScenesOverride", { list: target.dataset.list, key: target.dataset.key, value: null }),
+    toggleIgnored: (event, target) =>
+      run("setIgnored", { rowId: target.dataset.key, ignored: target.getAttribute("aria-pressed") !== "true" })
+  }
+});
+registerConsoleFact("canUndoFile", () => missionState(getMission()) === "filed" && !!settingJournalId());
+registerConsoleFact("prepSettleBanner", () => prepSettleBanner);
+
+/** For Start's hold line "[Go to Wrap-up]" (6.5): the mission that starts once this one is filed. */
+export { setNextStart };
