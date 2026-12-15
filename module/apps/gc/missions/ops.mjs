@@ -44,6 +44,14 @@ export { digestOf, registerMissionEffect, registerMissionOp, OP_QUERY, OP_RESULT
 const SYSTEM = "spycraft2";
 const FLAG_PATH = `flags.${SYSTEM}.${MISSION_FLAG}`;
 const clone = value => (value === undefined ? undefined : foundry.utils.deepClone(value));
+/**
+ * Foundry answers a write that a module's hook prevented with nothing instead of an error. Here that is a failed
+ * write: the step it belongs to stops and can be tried again, and no later step trusts it.
+ */
+function made(written) {
+  if (!written) throw new RangeError(loc`A module on this world stopped a mission change from being saved.`);
+  return written;
+}
 const journalView = (journal, deleted = false) => ({
   id: journal.id,
   deleted,
@@ -132,7 +140,7 @@ const world = {
       if (folderId !== undefined && folderId !== (journal.folder?.id ?? null)) change.folder = folderId;
       if (!Object.keys(change).length) continue;
       const quiet = !("name" in change) && !("folder" in change);
-      await journal.update(change, { ...(quiet ? { render: false } : {}), [SYSTEM]: { missionOp: true } });
+      made(await journal.update(change, { ...(quiet ? { render: false } : {}), [SYSTEM]: { missionOp: true } }));
     }
   },
   async createJournal({ id, name, record }) {
@@ -140,7 +148,7 @@ const world = {
       { _id: id, name, folder: await missionsFolderId(), flags: { [SYSTEM]: { [MISSION_FLAG]: record } } },
       { keepId: true, [SYSTEM]: { keepRecord: true, missionOp: true } }
     );
-    return journal.id;
+    return made(journal).id;
   },
   defaultRecord: defaultMissionRecord,
   /** Completed to the current shape first, so a record an older build wrote is not judged for what it lacks. */
@@ -159,7 +167,7 @@ const world = {
     guard?.();
     // An object replaces the old one whole: a merge would keep keys the new value no longer has.
     const whole = value !== null && typeof value === "object" && !Array.isArray(value);
-    await document.update(whole ? Object.fromEntries([replacementEntry(path, value)]) : { [path]: value });
+    made(await document.update(whole ? Object.fromEntries([replacementEntry(path, value)]) : { [path]: value }));
     return true;
   },
   query: (userId, name, payload, options) => game.users.get(userId).query(name, payload, options),

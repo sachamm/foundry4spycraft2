@@ -6,6 +6,7 @@ const clone = value => (value === undefined ? undefined : structuredClone(value)
 const hooks = {};
 const settings = { missionsNext: false, mission: {}, sceneState: {}, campaign: {} };
 const updates = [];
+const prevented = new Set();
 function journalDoc(id, name, record) {
   const doc = {
     id,
@@ -13,6 +14,8 @@ function journalDoc(id, name, record) {
     folder: null,
     flags: { spycraft2: { mission: record } },
     async update(change, options) {
+      // A module's preUpdate hook that returns false: Foundry resolves with nothing and writes nothing.
+      if (prevented.has(id)) return undefined;
       updates.push({ id, change: clone(change), options: clone(options) });
       for (const [key, value] of Object.entries(change)) {
         if (key === "name") doc.name = value;
@@ -20,6 +23,7 @@ function journalDoc(id, name, record) {
         else throw new Error(`unexpected update key ${key}`);
       }
       hooks.updateJournalEntry?.forEach(fn => fn(doc, change, options ?? {}, "ana"));
+      return doc;
     }
   };
   return doc;
@@ -149,4 +153,16 @@ test("a field write compares lists and objects by content, whatever the order of
   // An object with fewer keys replaces the old one whole.
   await run([field("system.pool", { max: 5 })]);
   assert.deepEqual(written.at(-1), { "system.==pool": { max: 5 } });
+});
+
+test("a journal update a module prevented counts as a failed write, and is finished once it goes through", async () => {
+  prevented.add("cold");
+  const stopped = await missionOp("rename", { name: "Cold Lantern III" });
+  assert.equal(stopped.status, "failed");
+  assert.equal(settings.mission.pending.op, "rename");
+  assert.equal(journals.get("cold").name, "Cold Lantern II");
+  prevented.clear();
+  assert.equal((await reconcileMissions()).status, "done");
+  assert.equal(settings.mission.pending, null);
+  assert.equal(journals.get("cold").name, "Cold Lantern III");
 });

@@ -101,6 +101,11 @@ function sampleRegistries(server) {
     },
     into
   );
+  registerMissionOp(
+    "noteNow",
+    { writes: ["mission", "journal"], apply: (current, { note }) => ({ record: { note }, mirror: "now" }) },
+    into
+  );
   registerMissionOp("damage", { writes: ["mission"], apply: () => ({ record: { objectives: "not a list" } }) }, into);
   registerMissionOp(
     "nameWithDot",
@@ -674,7 +679,8 @@ test("the lead mirrors after another client's write, and a lead who leaves answe
   await settle();
   server.users.get("ana").active = false;
   await ben.ops.usersChanged();
-  assert.equal((await sent).status, "leadLeft");
+  const left = await sent;
+  assert.deepEqual([left.status, left.uncertain], ["leadLeft", true]);
 });
 
 test("only a GC's query is run, and only a GC's result is taken", async () => {
@@ -1352,4 +1358,40 @@ test("a record that could not reach its deleted journal stays in the setting: no
   assert.equal(report.missingJournal, "cold");
   assert.equal(server.notices.filter(notice => notice.kind === "missingJournal").length, 1);
   assert.equal((await ana.ops.missionOp("setCaliber", { caliber: 4 })).status, "done");
+});
+
+test("a change that is written is done, also when the mirror asked for at once fails; the mirror follows", async () => {
+  const { server, ana } = table();
+  const write = server.write;
+  let failures = 1;
+  server.write = (kind, detail) => {
+    if (kind === "journals" && failures > 0 && (failures -= 1) >= 0) throw new RangeError("write failed: journals");
+    return write(kind, detail);
+  };
+  const result = await ana.ops.missionOp("noteNow", { note: "seen at the pier" });
+  assert.deepEqual([result.ok, result.status, result.rev], [true, "done", 4]);
+  assert.equal(server.settings.mission.note, "seen at the pier");
+  assert.equal(server.journals.get("cold").record.mirrorOf, 3);
+  await server.advance(MIRROR_DELAY_MS);
+  assert.equal(server.journals.get("cold").record.mirrorOf, 4);
+});
+
+test("a step another console began and left is looked at again when its lease runs out, unprompted", async () => {
+  const { server, ana } = table({ users: ["ana", "ben"] });
+  // Ben chose Apply here for an operation with several writes, and his console froze while still connected.
+  server.settings.mission.pending = {
+    op: "reorder",
+    journalId: "cold",
+    by: "ben",
+    run: "bens",
+    at: server.time,
+    step: 0,
+    then: [{ setting: "campaign", patch: { reordered: true } }]
+  };
+  ana.ops.settingChanged();
+  ana.ops.settingChanged();
+  assert.equal(server.timers.length, 1);
+  await server.advance(LEASE_MS + 200);
+  assert.equal(server.settings.mission.pending, null);
+  assert.equal(server.settings.campaign.reordered, true);
 });

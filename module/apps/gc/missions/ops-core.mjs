@@ -743,8 +743,15 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
     if (transition) {
       const finished = await finishPending();
       if (!finished.ok) return finished;
-    } else if (changes.mirror === "now") await mirrorNow();
-    else if (rev !== setting.rev) mirrorSoon();
+    } else if (changes.mirror === "now") {
+      // The change itself is written: a mirror that fails is tried again shortly, and is not this change's failure.
+      try {
+        await mirrorNow();
+      } catch (error) {
+        world.notify("error", { error });
+        mirrorSoon();
+      }
+    } else if (rev !== setting.rev) mirrorSoon();
     return { ok: true, status: "done", result: changes.result ?? null, rev: readSetting().rev };
   }
 
@@ -878,7 +885,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       silent = asked?.status ? 0 : silent + 1;
       if (asked?.status === "result") answer = asked.result;
       else if (!world.userActive(leadId))
-        answer = refusal("leadLeft", loc`The lead GC left before answering. Try again.`, { leadId: world.leadId() });
+        answer = refusal("leadLeft", loc`The lead GC left before answering. Check whether the change was made.`, {
+          leadId: world.leadId(),
+          uncertain: true
+        });
       else if (asked?.status === "unknown" || silent >= RESULT_POLL_TRIES)
         answer = refusal("lost", loc`The lead GC's console lost track of this change. Check whether it was made.`, {
           leadId
@@ -977,7 +987,10 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (world.userActive(entry.leadId)) continue;
       waiting.delete(id);
       entry.resolve(
-        refusal("leadLeft", loc`The lead GC left before answering. Try again.`, { leadId: world.leadId() })
+        refusal("leadLeft", loc`The lead GC left before answering. Check whether the change was made.`, {
+          leadId: world.leadId(),
+          uncertain: true
+        })
       );
     }
     return gc ? reconcileMissions() : Promise.resolve({ status: "notLead" });
@@ -986,6 +999,13 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
   function settingChanged() {
     if (!world.enabled() || !isLead()) return;
     const setting = readSetting();
+    // Another console's unfinished step (a GC who chose Apply here, then froze): looked at again when its lease
+    // would have run out, without waiting for the next operation or connection.
+    if (setting.pending && setting.pending.by !== world.userId && leaseTimer === null && !running)
+      leaseTimer = world.setTimer(() => {
+        leaseTimer = null;
+        reconcileMissions().catch(error => world.notify("error", { error }));
+      }, LEASE_MS + 100);
     if (setting.pending || !setting.missionId) return;
     if (world.journal(setting.missionId)?.record?.mirrorOf !== setting.rev) mirrorSoon();
   }
