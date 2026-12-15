@@ -9,7 +9,7 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
-import { systemDialog } from "../../../../dialog-theme.mjs";
+import { consoleDialog } from "../dialog.mjs";
 import { clockSteps } from "../../../../game-clock.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
@@ -167,10 +167,8 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
       t: labels()
     });
     let endMission = false;
-    const choices = await systemDialog.input({
+    const choices = await consoleDialog("input", {
       window: { title: loc`Next story scene` },
-      classes: ["gc-console-dialog"],
-      position: { width: 560 },
       rejectClose: false,
       content: message
         ? `<p class="gc-note bad" role="alert">${foundry.utils.escapeHTML(message)}</p>${content}`
@@ -232,10 +230,8 @@ export async function openAllAtStake({ rowsHtml, setRowState }) {
       rowsHtml: await rowsHtml(),
       intro: loc`Every objective, complication and NPC of the mission. A row counted here adds this story scene to what it pays.`
     });
-  return systemDialog.wait({
+  return consoleDialog("wait", {
     window: { title: loc`All at stake` },
-    classes: ["gc-console-dialog"],
-    position: { width: 560 },
     rejectClose: false,
     content: await draw(),
     buttons: [{ action: "close", label: loc`Close`, default: true }],
