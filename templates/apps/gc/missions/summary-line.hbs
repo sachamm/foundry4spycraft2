@@ -1,0 +1,10 @@
+{{~#each line~}}
+  {{~#if this.label~}}<strong>{{this.label}}</strong>
+  {{~else if this.linkHtml~}}{{{this.linkHtml}}}
+  {{~else if this.uuid~}}<a class="content-link" draggable="true" data-link data-uuid="{{this.uuid}}">{{this.text}}</a>
+  {{~else if this.muted~}}<span class="muted">{{this.muted}}</span>
+  {{~else if this.tag~}}<span class="sc2-chip tag">{{this.tag}}</span>
+  {{~else if this.help~}}{{this.text}}{{#if this.means}} <i class="fa-solid fa-circle-question term" data-tooltip="{{this.means}}" aria-label="{{this.means}}" role="img" tabindex="0"></i>{{/if}}
+  {{~else~}}{{this}}
+  {{~/if~}}
+{{~/each~}}

@@ -97,7 +97,7 @@ import { startConflictDialog, advanceConflict, manageConflict } from "./module/a
 import { rollNpcSkill, npcDamageSave, resetDamageTrack, manageDisposition } from "./module/apps/gc/npc-play.mjs";
 import * as gcMission from "./module/apps/gc/mission.mjs";
 import * as gcTables from "./module/apps/gc/tables.mjs";
-import "./module/apps/gc/missions/summary-page/index.mjs"; // Mission summary page (issue 480): pure half; nothing runs yet
+import { registerMissionSummaryPage } from "./module/apps/gc/missions/summary-page/index.mjs";
 import * as dataModels from "./module/data/_module.mjs";
 import { SpycraftActor } from "./module/documents/actor.mjs";
 import { SpycraftItem } from "./module/documents/item.mjs";
@@ -126,6 +126,7 @@ import { installHotbar, rollFromMacro } from "./module/apps/hotbar.mjs";
 import { installCharacterOwnership, newAgentForPlayer } from "./module/apps/character-ownership.mjs";
 import { installTokenLinks } from "./module/apps/token-links.mjs";
 import { installConditionTimeLimit } from "./module/apps/condition-time-limit.mjs";
+import { registerMissionCopyHooks } from "./module/apps/gc/missions/copies.mjs";
 
 /** Conditions this system adds to the token HUD: [id, label, icon]. Labels are read once the language is known. */
 const SYSTEM_STATUSES = [
@@ -290,6 +291,7 @@ Hooks.once("init", () => {
   registerMissionOps();
   registerConsoleKeybindings();
   registerOwnershipHooks();
+  registerMissionSummaryPage();
   registerGCConsoleTab();
   registerGCTableSetup();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
@@ -454,6 +456,7 @@ Hooks.on("renderChatMessageHTML", renderCheckControls);
 // Then the card is shortened: code name in the header, rule notes behind "Details" (module/rolls/chat-compact.mjs).
 Hooks.on("renderChatMessageHTML", compactChatCard);
 Hooks.on("renderChatMessageHTML", (message, html) => renderCheckBreakdown(message, html));
+registerMissionCopyHooks();
 
 // Recompute round-based bonuses and counters when combat progresses or ends. Changes arriving together (a round
 // advance updates many combatants) are gathered into one pass; a combat change only touches that combat's agents.
