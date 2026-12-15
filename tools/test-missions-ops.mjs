@@ -1471,6 +1471,46 @@ test("a journal changed after it took the record is written again before the set
   assert.deepEqual(server.journals.get("cold").record, record);
 });
 
+test("the journal is looked at again inside the write that empties the setting", async () => {
+  const { server, ana } = table();
+  const record = { name: "Cold Lantern", state: "filed", objectives: [], caliber: 2 };
+  server.settings.mission.pending = {
+    op: "file",
+    journalId: "cold",
+    by: "ana",
+    at: server.time,
+    step: 0,
+    then: [{ journal: { id: "cold", record } }, { emptySetting: true }]
+  };
+  // Deleted while the write waits its turn behind a lease renewal: after the first look, before the write.
+  const fresh = ana.world.defaultRecord;
+  ana.world.defaultRecord = () => {
+    server.journals.delete("cold");
+    return fresh();
+  };
+  await ana.ops.reconcileMissions();
+  assert.deepEqual([server.settings.mission.name, server.settings.mission.missionId], ["Cold Lantern", "cold"]);
+});
+
+test("a console that loses the lead during a repair leaves the rest of it to the new lead", async () => {
+  const { server, ana } = table({ users: ["ana", "ben"] });
+  server.journals.get("paper").name = "Paper Trail II";
+  server.settings.mission.pending = { op: "end", journalId: "cold", by: "ana", at: server.time, step: 1, then: [] };
+  const write = server.write;
+  let settingWrites = 0;
+  server.write = (kind, detail) => {
+    if (kind === "setting" && (settingWrites += 1) === 2) server.users.get("ana").isGM = false;
+    return write(kind, detail);
+  };
+  assert.equal((await ana.ops.reconcileMissions()).status, "notLead");
+  assert.notEqual(server.journals.get("paper").record.name, "Paper Trail II");
+  // The new lead's repair takes the planned mission's new name into its record.
+  server.write = write;
+  server.users.get("ana").isGM = true;
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.equal(server.journals.get("paper").record.name, "Paper Trail II");
+});
+
 test("a rename made in Foundry while a step was unfinished reaches the record at the next repair", async () => {
   const { server, ana } = table({ users: ["ana", "ben"] });
   server.settings.mission.pending = {

@@ -442,6 +442,14 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
         const next = checked(own);
         // The setting holds the only up-to-date copy of the mission it is about to give up: mirror it first.
         const before = readSetting();
+        // True while the journal of the mission the setting gives up holds that mission's record.
+        let held = () => true;
+        const unless = () => {
+          if (!held())
+            throw new RangeError(
+              loc`The mission in play could not be saved to its journal, so it was not replaced. Nothing is lost.`
+            );
+        };
         if (owned(before) && before.missionId && before.missionId !== journalId) {
           // Its journal is gone: the setting is then the last copy, so it gets a journal again before it leaves.
           if (!world.journal(before.missionId) && !dottedKeys(before.record).length)
@@ -455,11 +463,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
             );
           else if (world.journal(before.missionId)) await mirrorNow();
           // Whatever the mirror did or declined to do: the setting is given up only once its journal holds it.
-          const kept = world.journal(before.missionId)?.record;
-          if (!same(kept, { ...readSetting().record, mirrorOf: readSetting().rev }))
-            throw new RangeError(
-              loc`The mission in play could not be saved to its journal, so it was not replaced. Nothing is lost.`
-            );
+          held = () =>
+            same(world.journal(before.missionId)?.record, { ...readSetting().record, mirrorOf: readSetting().rev });
         } else if (!before.missionId && hasContent(before.record)) {
           // A macro or an older build wrote a mission into the setting since the last reconciliation: it has no
           // journal yet. Its journal's id is stored first, so a repeat of this step makes no second one.
@@ -473,14 +478,14 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           if (!world.journal(id))
             await world.createJournal({ id, name: record.name || loc`Mission`, record }, { guard: mine });
           else await world.updateJournals([{ id, record }], { guard: mine });
-          if (!same(world.journal(id)?.record, record))
-            throw new RangeError(
-              loc`The mission in play could not be saved to its journal, so it was not replaced. Nothing is lost.`
-            );
+          held = () => same(world.journal(id)?.record, record);
         }
+        unless();
         await locked(async () => {
           const setting = readSetting();
           const pending = owned(setting);
+          // Looked at again after the wait for this turn, last thing before the write that replaces the record.
+          unless();
           const then = [...(pending.then ?? []), ...(pendingPatch.then ?? [])];
           await writeSetting({
             record: next,
@@ -516,17 +521,22 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
           } else if (entry?.emptySetting) {
             // Looked at again here, not only when written: a journal deleted since would leave the setting as the
             // last copy of the record, so it stays there.
-            const gone = holders.filter(({ id }) => !world.journal(id));
-            gone.forEach(({ id }) => missing(id));
-            if (gone.length) continue;
-            // Changed since it was written (a module's hook, a macro): the step fails, and its retry writes the
-            // record again before the setting lets go of it.
-            if (holders.some(({ id, record }) => !same(world.journal(id).record, record)))
-              throw new RangeError(loc`A mission journal no longer holds the record written to it. Try again.`);
+            const held = () => {
+              const gone = holders.filter(({ id }) => !world.journal(id));
+              gone.forEach(({ id }) => missing(id));
+              if (gone.length) return false;
+              // Changed since it was written (a module's hook, a macro): the step fails, and its retry writes the
+              // record again before the setting lets go of it.
+              if (holders.some(({ id, record }) => !same(world.journal(id).record, record)))
+                throw new RangeError(loc`A mission journal no longer holds the record written to it. Try again.`);
+              return true;
+            };
+            if (!held()) continue;
             await locked(async () => {
               const setting = readSetting();
               const record = world.defaultRecord() ?? {};
-              if (owned(setting) && (setting.missionId || !same(setting.record, record)))
+              // `held` again after the wait for this turn, last thing before the write that empties the setting.
+              if (owned(setting) && held() && (setting.missionId || !same(setting.record, record)))
                 await writeSetting({ ...setting, record, missionId: null, rev: setting.rev + 1 });
             });
           } else if (entry?.effect) {
@@ -709,6 +719,8 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (!settled.ok) return { ...report, ...settled };
       report.repaired = before.op;
     }
+    // The repair can outlast this console's lead: what follows is then the new lead's to do.
+    if (!isLead()) return { ...report, status: "notLead" };
     let setting = readSetting();
     if (setting.missionId && !world.journal(setting.missionId)) report.missingJournal = setting.missionId;
     else if (!setting.missionId && hasContent(setting.record) && !dotted(setting)) {
@@ -742,6 +754,7 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       if (!finished.ok) return { ...report, ...finished };
       report.adopted = id;
       setting = readSetting();
+      if (!isLead()) return { ...report, status: "notLead" };
     }
     // Foundry's own Rename while a step was unfinished never became an operation: the journal's name is the newer.
     const named = setting.missionId ? world.journal(setting.missionId)?.name : null;
@@ -749,6 +762,11 @@ export function createMissionOps(world, { ops = registry, effects = effectRegist
       await lockedWrite({ ...setting, record: checked({ ...setting.record, name: named }), rev: setting.rev + 1 });
       setting = readSetting();
     }
+    const renamed = world
+      .journals()
+      .filter(({ id, deleted, name, record }) => !deleted && id !== setting.missionId && name && record?.name !== name)
+      .map(({ id, name, record }) => ({ id, record: { ...record, name } }));
+    if (renamed.length) await world.updateJournals(renamed);
     if (setting.missionId && !report.missingJournal) report.mirrored = await mirrorOrLater();
     report.stray = world
       .journals()
