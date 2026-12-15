@@ -111,7 +111,10 @@ async function seedActors() {
         const pack = game.packs.get(`${SYSTEM}.${name}`);
         if (!pack) throw new Error(`Missing starter Actor compendium: ${name}`);
         const documents = await pack.getDocuments();
-        if (documents.length !== count || new Set(documents.map(doc => doc.getFlag(SYSTEM, flag))).size !== count)
+        const slugs = documents
+          .map(doc => doc.getFlag(SYSTEM, flag))
+          .filter(slug => typeof slug === "string" && slug.length > 0);
+        if (documents.length !== count || slugs.length !== count || new Set(slugs).size !== count)
           throw new Error(`Incomplete starter Actor compendium: ${name}`);
         return { name, flag, documents };
       })

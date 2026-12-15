@@ -313,3 +313,37 @@ test("loadRollDialogTemplates fetches each unique template file once even under 
     globalThis.foundry = priorFoundry;
   }
 });
+
+test("one failed roll dialog template does not block unrelated dialogs and retries without refetching cached ones", async () => {
+  const fresh = await import(`../module/rolls/dialog-templates.mjs?partial=${Date.now()}`);
+  const priorFoundry = globalThis.foundry;
+  const counts = new Map();
+  let failFollowUp = true;
+  const followUpPath = ROLL_DIALOG_TEMPLATES.mortarDamage;
+  globalThis.foundry = {
+    applications: {
+      handlebars: {
+        getTemplate: async path => {
+          counts.set(path, (counts.get(path) ?? 0) + 1);
+          if (path === followUpPath && failFollowUp) throw new Error("temporary failure");
+          return () => `<p>${path}</p>`;
+        }
+      }
+    }
+  };
+  try {
+    await fresh.loadRollDialogTemplates();
+    await fresh.loadRollDialogTemplate("save");
+    assert.match(fresh.renderRollDialog("save", {}), /save-options\.hbs/);
+    assert.equal(counts.get(ROLL_DIALOG_TEMPLATES.save), 1);
+    await assert.rejects(() => fresh.loadRollDialogTemplate("mortarDamage"), /temporary failure/);
+    assert.equal(counts.get(ROLL_DIALOG_TEMPLATES.save), 1, "cached template was not refetched");
+    failFollowUp = false;
+    await fresh.loadRollDialogTemplate("mortarDamage");
+    assert.match(fresh.renderRollDialog("mortarDamage", {}), /follow-up-options\.hbs/);
+    assert.equal(counts.get(followUpPath), 3, "only the failed template was retried");
+    assert.equal(counts.get(ROLL_DIALOG_TEMPLATES.save), 1, "unrelated cached template stayed cached");
+  } finally {
+    globalThis.foundry = priorFoundry;
+  }
+});

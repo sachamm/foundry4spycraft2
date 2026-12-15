@@ -600,3 +600,49 @@ test("settled combatants skip resource locking when reconciling Shaken Initiativ
   await reconcileShakenInitiative(a);
   assert.equal(lockRuns, 1, "already-reconciled Shaken state skips the lock");
 });
+test("a Shaken change that restores the original grade while an earlier update is in flight still queues and reconciles", async () => {
+  const { a, c, setGrade } = fixture();
+  let releaseFirst;
+  let markEntered;
+  const enteredFirst = new Promise(resolve => {
+    markEntered = resolve;
+  });
+  let blockFirst = true;
+  const origUpdate = c.update;
+  c.update = async function (patch, opts = {}) {
+    if (blockFirst) {
+      blockFirst = false;
+      // Match Foundry's preUpdateCombatant -> async server commit lifecycle.
+      guardShakenInitiativeUpdate(this, patch, opts);
+      markEntered();
+      await new Promise(resolve => {
+        releaseFirst = resolve;
+      });
+      if (Object.hasOwn(patch, "initiative")) this.initiative = patch.initiative;
+      if (Object.hasOwn(patch, "flags.spycraft2.shakenInitiative")) {
+        this.flags.spycraft2.shakenInitiative = {
+          ...this.flags.spycraft2.shakenInitiative,
+          ...structuredClone(patch["flags.spycraft2.shakenInitiative"])
+        };
+      }
+      this.writes++;
+      return this;
+    }
+    return origUpdate.call(this, patch, opts);
+  };
+  setGrade(2);
+  const first = reconcileShakenInitiative(a);
+  await enteredFirst;
+  assert.equal(c.initiative, 20, "first update has not committed yet");
+  // Restore Shaken 0 before the first update commits: c.initiative is still 20, yet the second call must queue.
+  setGrade(0);
+  const second = reconcileShakenInitiative(a);
+  releaseFirst();
+  await Promise.all([first, second]);
+  assert.equal(c.writes, 2, "second reconciliation ran after the in-flight commit and restored initiative");
+  assert.equal(c.initiative, 20);
+  assert.equal(c.flags.spycraft2.shakenInitiative.count, 20);
+  assert.equal(c.flags.spycraft2.shakenInitiative.includedPenalty, 0);
+  assert.deepEqual(c.flags.spycraft2.shakenInitiative.shakenSources, []);
+  assert.equal(shakenInitiativeReviews(a).length, 0);
+});

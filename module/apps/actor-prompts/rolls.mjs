@@ -6,7 +6,7 @@ import { systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
-import { loadRollDialogTemplates } from "../../rolls/dialog-templates.mjs";
+import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
 
 registerActorPrompts({
   "rolls.rollCheck": (actor, { choiceSource, alternatives }) =>
@@ -23,7 +23,7 @@ registerActorPrompts({
       content: `<div class="spycraft2-roll-options"><label>${loc`Modifier the GC set for this check (0 for none)`} <input type="number" name="situationalModifier" step="1" value="0" autofocus /></label></div>`
     }),
   "rolls.rollSave": async (actor, { key, feats, stillStandingContent, options }) => {
-    await loadRollDialogTemplates();
+    await loadRollDialogTemplate("save");
     return systemDialog.input({
       window: { title: game.i18n.localize(CONFIG.SPYCRAFT.saves[key].label) },
       rejectClose: false,

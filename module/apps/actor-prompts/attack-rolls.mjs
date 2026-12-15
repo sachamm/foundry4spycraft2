@@ -9,7 +9,7 @@ import { loc } from "../../i18n.mjs";
 import { esc } from "../../html.mjs";
 import { characterName, numberedName } from "../../rules/token-numbers.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
-import { loadRollDialogTemplates } from "../../rolls/dialog-templates.mjs";
+import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
 import { restoreChoices, choiceKey } from "../remembered-choices.mjs";
 import { measureInto } from "../map.mjs";
 import { cqbRangedWeapon, recordedAttackDistance } from "../../rules/cqb.mjs";
@@ -47,7 +47,7 @@ registerActorPrompts({
       rejectClose: false
     }),
   "attack-rolls.rollAttack": async (actor, { item, needsCQB, options, reachChecked, beyond }) => {
-    await loadRollDialogTemplates();
+    await loadRollDialogTemplate("attack");
     return systemDialog.input({
       // The dialog names the attack it rolls, in its title and on its main button.
       window: { title: loc`${numberedName(characterName(actor), actor)}: ${item.name} attack` },
@@ -272,7 +272,7 @@ registerActorPrompts({
       })
     }),
   "attack-rolls.rollRangedAttack": async (actor, { item, esc, options, preview }) => {
-    await loadRollDialogTemplates();
+    await loadRollDialogTemplate("rangedAttack");
     return systemDialog.input({
       window: { title: loc`Ranged attack: ${item.name}` },
       rejectClose: false,
@@ -317,7 +317,7 @@ registerActorPrompts({
     actor,
     { attackBonusHits, item, automaticAttackBonus, sideHits, targetChoices, trickSneakHit, options }
   ) => {
-    await loadRollDialogTemplates();
+    await loadRollDialogTemplate("damage");
     return systemDialog.input({
       window: { title: attackBonusHits.length ? loc`Damage and attack benefits` : loc`Damage and sneak attack` },
       rejectClose: false,

@@ -7,7 +7,7 @@ import { systemDialog } from "../dialog-theme.mjs";
 import { registerActorPrompts } from "../../documents/actor/prompts.mjs";
 import { loc } from "../../i18n.mjs";
 import { rollPipeline } from "../../rolls/index.mjs";
-import { loadRollDialogTemplates } from "../../rolls/dialog-templates.mjs";
+import { loadRollDialogTemplate } from "../../rolls/dialog-templates.mjs";
 import { rememberedChoices, restoreChoices } from "../remembered-choices.mjs";
 import { enhanceSkillDialog, focusGearQuestion } from "../skill-dialog-ux.mjs";
 import { restoreDraft } from "../../documents/actor/skill-rolls.mjs";
@@ -17,7 +17,7 @@ registerActorPrompts({
     actor,
     { skill, validate, abilities, choices, esc, key, options, restraintRollSource, memoryKey, checks }
   ) => {
-    await loadRollDialogTemplates();
+    await loadRollDialogTemplate("skill");
     return systemDialog.input({
       window: { title: skill.name },
       position: { width: 560 },
@@ -146,7 +146,7 @@ registerActorPrompts({
       })
     }),
   "skill-rolls.rollKnowledge": async (actor, { esc }) => {
-    await loadRollDialogTemplates();
+    await loadRollDialogTemplate("knowledge");
     return systemDialog.input({
       window: { title: loc`Knowledge` },
       rejectClose: false,

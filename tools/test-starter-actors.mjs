@@ -326,3 +326,25 @@ test("partial Actor.createDocuments batch matches receipts by flag and imports o
     console.error = log;
   }
 });
+
+test("starter pack missing a slug imports nothing and stays retryable", async () => {
+  const f = fixture();
+  const pack = game.packs.get("spycraft2.sample-agents");
+  const origGet = pack.getDocuments;
+  pack.getDocuments = async () => {
+    const docs = await origGet();
+    const broken = docs.map((doc, idx) =>
+      idx === 0 ? { ...doc, getFlag: (s, k) => (k === "sampleAgent" ? "" : doc.getFlag(s, k)) } : doc
+    );
+    return broken;
+  };
+  const log = console.error;
+  console.error = () => {};
+  try {
+    await setupActorFolders();
+    assert.equal(f.actors.length, 0);
+    assert.equal(f.settings.get("sampleActorSetup").status, "pending");
+  } finally {
+    console.error = log;
+  }
+});

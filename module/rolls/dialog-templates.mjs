@@ -26,24 +26,49 @@ export const ROLL_DIALOG_TEMPLATES = Object.freeze({
 });
 
 const compiled = new Map();
-let pending = null;
+const compiledByPath = new Map();
+const pendingByPath = new Map();
 
-/** Compile every roll dialog template through Foundry, once, before the first dialog opens. */
-export function loadRollDialogTemplates() {
-  if (Object.keys(ROLL_DIALOG_TEMPLATES).every(id => compiled.has(id))) return Promise.resolve();
-  if (pending) return pending;
+function loadTemplatePath(path) {
+  if (compiledByPath.has(path)) return Promise.resolve(compiledByPath.get(path));
+  if (pendingByPath.has(path)) return pendingByPath.get(path);
   const getTemplate = globalThis.foundry?.applications?.handlebars?.getTemplate;
-  if (typeof getTemplate !== "function") return Promise.resolve();
-  const unique = [...new Set(Object.values(ROLL_DIALOG_TEMPLATES))];
-  pending = Promise.all(unique.map(async path => [path, await getTemplate(path)]))
-    .then(entries => {
-      const byPath = new Map(entries);
-      for (const [id, path] of Object.entries(ROLL_DIALOG_TEMPLATES)) compiled.set(id, byPath.get(path));
+  if (typeof getTemplate !== "function") return Promise.resolve(null);
+  const task = Promise.resolve()
+    .then(() => getTemplate(path))
+    .then(template => {
+      compiledByPath.set(path, template);
+      for (const [id, templatePath] of Object.entries(ROLL_DIALOG_TEMPLATES)) {
+        if (templatePath === path) compiled.set(id, template);
+      }
+      return template;
     })
     .finally(() => {
-      pending = null;
+      pendingByPath.delete(path);
     });
-  return pending;
+  pendingByPath.set(path, task);
+  return task;
+}
+
+/** Compile one roll dialog template through Foundry, caching by file so unrelated failures cannot block it. */
+export function loadRollDialogTemplate(id) {
+  if (compiled.has(id)) return Promise.resolve();
+  const path = ROLL_DIALOG_TEMPLATES[id];
+  if (!path) return Promise.resolve();
+  return loadTemplatePath(path).then(() => undefined);
+}
+
+/** Warm every roll dialog template through Foundry, caching each file independently so failed ones remain retryable. */
+export function loadRollDialogTemplates() {
+  const missing = [
+    ...new Set(
+      Object.entries(ROLL_DIALOG_TEMPLATES)
+        .filter(([id]) => !compiled.has(id))
+        .map(([, path]) => path)
+    )
+  ];
+  if (!missing.length) return Promise.resolve();
+  return Promise.allSettled(missing.map(loadTemplatePath)).then(() => undefined);
 }
 
 /** Use an already compiled template for a dialog (the test harness compiles the real files). */
