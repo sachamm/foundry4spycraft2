@@ -23,7 +23,7 @@
  */
 import { loc } from "../../../i18n.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
-import { RECORD_KEYS, defaultMissionRecord, keyUuid, uuidKey } from "./record.mjs";
+import { RECORD_KEYS, defaultMissionRecord, keyUuid, missionState, uuidKey } from "./record.mjs";
 
 /** The fixed id of every mission journal's Mission summary page (plan 4.9): the same in each, so never "own". */
 export const SUMMARY_PAGE_ID = "sc2MissionSummry";
@@ -403,7 +403,7 @@ export function adventureImportPlan(lists, world = {}) {
     const links = copyLinkUpdates(entry, toId, { fromId });
     if (links.record) entry.flags.spycraft2.mission = links.record;
     for (const change of links.pages) {
-      const page = entry.pages.find(candidate => candidate._id === change._id);
+      const page = entry.pages.find(candidate => (candidate._id ?? candidate.id) === change._id);
       page.text.content = change["text.content"];
     }
     entry._id = toId;
@@ -440,17 +440,8 @@ export function adventureImportPlan(lists, world = {}) {
 /** "2nd", "3rd", "11th": a place in planned order, for the Duplicate toast. */
 export function ordinal(n) {
   const tens = n % 100,
-    suffix =
-      tens >= 11 && tens <= 13
-        ? loc`th`
-        : n % 10 === 1
-          ? loc`st`
-          : n % 10 === 2
-            ? loc`nd`
-            : n % 10 === 3
-              ? loc`rd`
-              : loc`th`;
-  return `${n}${suffix}`;
+    unit = tens >= 11 && tens <= 13 ? 0 : n % 10;
+  return unit === 1 ? loc`${n}st` : unit === 2 ? loc`${n}nd` : unit === 3 ? loc`${n}rd` : loc`${n}th`;
 }
 
 /**
@@ -496,7 +487,7 @@ export function duplicatePlan(source, world = {}, { mode = "asIs" } = {}) {
   const links = copyLinkUpdates(data, id, { fromId: source.id });
   if (links.record) data.flags.spycraft2.mission = links.record;
   for (const change of links.pages)
-    data.pages.find(page => page._id === change._id).text.content = change["text.content"];
+    data.pages.find(page => (page._id ?? page.id) === change._id).text.content = change["text.content"];
   const label = copy.code ? `${copy.name} (${copy.code})` : copy.name,
     where = loc`${ordinal(spot.place)} planned`,
     kind = exact ? loc`exact copy` : filed && mode === "runAgain" ? loc`planned again` : loc`copy`;
@@ -531,6 +522,8 @@ const newId = () => foundry.utils.randomID();
  * already given are counted until the journals show up, or ten seconds pass.
  */
 const reserved = [];
+/** Forget every reservation (tests: each stand-in world starts with none). */
+export const forgetCopyReservations = () => void reserved.splice(0);
 const RESERVED_MS = 10_000;
 
 /** The stored `mission` setting: the authority for the journal its `missionId` names (plan 4.1). */
@@ -613,43 +606,50 @@ function onPreCreateJournalEntry(doc, _data, options) {
   else if (options?.fromCompendium) ui.notifications.info(loc`${entry.name} is a Planned copy: plan it in Prep.`);
 }
 
+/** Whether this client, as lead, has anything to do for a journal just created. */
+const leadHandles = (journal, options) =>
+  missionsNextEnabled() && isLead() && !journal.pack && !options?.spycraft2?.keepRecord && Boolean(recordIn(journal));
+
 /** The lead finishes what the create hook could not: links that need the copy's id, and room in played order. */
 async function onCreateJournalEntry(journal, options, waiting = new Set()) {
-  if (!missionsNextEnabled() || !isLead() || journal.pack || options?.spycraft2?.keepRecord) return;
-  const record = recordIn(journal);
-  if (!record) return;
-  const entry = journal.toObject(),
+  if (!leadHandles(journal, options)) return;
+  const record = recordIn(journal),
+    entry = journal.toObject(),
     // A Filed record back from a pack was not copied just now: its `copiedFrom` is history, not its source.
     fromId =
       record.state !== "filed" && record.copiedFrom && record.copiedFrom !== journal.id ? record.copiedFrom : null;
   await writeLinkUpdates(journal, copyLinkUpdates(entry, journal.id, { fromId, known: id => game.journal.has(id) }));
   if (record.state !== "filed") return;
+  // Its place is settled here, against the filed missions already handled: a record created in the same call and
+  // still waiting is left out, and takes its own place in its turn.
   const number = other => Number(authorityRecord(other)?.playedOrder) || 0,
-    mine = Number(record.playedOrder) || 0,
-    clash = [...game.journal].filter(
-      other =>
-        other.id !== journal.id &&
-        // A record created in the same call and not yet handled keeps the place its date gave it.
-        !waiting.has(other.id) &&
-        authorityRecord(other)?.state === "filed" &&
-        number(other) >= mine
+    settled = [...game.journal].filter(
+      other => other.id !== journal.id && !waiting.has(other.id) && authorityRecord(other)?.state === "filed"
+    ),
+    place = placeReturned(
+      record,
+      settled.map(other => ({ id: other.id, playedOrder: number(other), date: authorityRecord(other).date }))
     );
-  if (!clash.some(other => number(other) === mine)) return;
-  // The last Filed mission stays in the setting until the next Start: there the setting is moved with its mirror.
+  const changes = place.shifts.map(shift => ({
+    _id: shift.id,
+    "flags.spycraft2.mission.playedOrder": shift.playedOrder
+  }));
+  if (place.playedOrder !== record.playedOrder)
+    changes.push({ _id: journal.id, "flags.spycraft2.mission.playedOrder": place.playedOrder });
+  if (!changes.length) return;
+  await CONFIG.JournalEntry.documentClass.updateDocuments(changes, { ...REPAIR });
+  // The last Filed mission stays in the setting until the next Start: there the setting moves with its mirror.
+  // Read after the journals were written, and only while it still holds that mission.
   const setting = storedSetting(),
-    inSetting = clash.find(other => other.id === setting.missionId);
-  const moved = inSetting ? number(inSetting) + 1 : null;
-  await CONFIG.JournalEntry.documentClass.updateDocuments(
-    clash.map(other => ({ _id: other.id, "flags.spycraft2.mission.playedOrder": number(other) + 1 })),
-    { ...REPAIR }
-  );
-  // Read again: the setting may have been written while the journals were.
-  if (inSetting) await game.settings.set("spycraft2", "mission", { ...storedSetting(), playedOrder: moved });
+    moved = place.shifts.find(shift => shift.id === setting.missionId);
+  if (moved) await game.settings.set("spycraft2", "mission", { ...setting, playedOrder: moved.playedOrder });
 }
 
 function inPlayLinks() {
-  const mission = storedSetting();
-  if (!mission?.active && !mission?.ended) return null;
+  // The last Filed mission stays in the setting until the next Start, and is not in play.
+  const mission = storedSetting(),
+    state = missionState(mission);
+  if (state !== "active" && state !== "ended") return null;
   return {
     name: mission.name ?? "",
     sceneIds: Object.values(mission.storyScenes ?? {}).flatMap(scene => scene?.maps ?? []),
@@ -701,6 +701,7 @@ export function registerMissionCopyHooks() {
   let queue = Promise.resolve();
   const waiting = new Set();
   Hooks.on("createJournalEntry", (journal, options) => {
+    if (!leadHandles(journal, options)) return;
     waiting.add(journal.id);
     queue = queue
       .then(() => {

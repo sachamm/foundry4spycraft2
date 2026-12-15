@@ -15,6 +15,7 @@ import {
   duplicateMission,
   duplicatePlan,
   exactCopyPlace,
+  forgetCopyReservations,
   incomingMission,
   lastOrder,
   placeReturned,
@@ -649,6 +650,7 @@ function hookWorld({ enabled = true, journals = [] } = {}) {
       }
     }
   };
+  forgetCopyReservations();
   registerMissionCopyHooks();
   return world;
 }
@@ -720,11 +722,53 @@ test("journals created in one batch get different codes, places and no shared re
       Hooks.callAll("preCreateJournalEntry", fakeDoc(data, world), data, { keepId: true }, "user1");
       return data.flags.spycraft2.mission;
     });
-    // Reservations made earlier in this file still count, so only what matters is asserted: no two alike.
-    assert.equal(new Set(["SL", ...made.map(record => record.code)]).size, 3);
-    assert.equal(new Set([1, ...made.map(record => record.order)]).size, 3);
-    assert.ok(made[1].order > made[0].order);
+    assert.deepEqual(
+      made.map(record => record.code),
+      ["SL2", "SL3"]
+    );
+    assert.deepEqual(
+      made.map(record => record.order),
+      [2, 3]
+    );
     assert.notEqual(made[0].recordId, made[1].recordId);
+  } finally {
+    world.restore();
+  }
+});
+
+test("a batch of dated records around the filed missions ends in date order", async () => {
+  const filed = (name, year, playedOrder) =>
+      journal(
+        {
+          ...defaultMissionRecord(),
+          state: "filed",
+          name,
+          recordId: `rec-${name}`,
+          playedOrder,
+          date: { year, month: 1, day: null, hour: null }
+        },
+        { _id: id(`y${year}`) }
+      ),
+    settled = [filed("F1", 1965, 1), filed("F2", 1966, 2)],
+    world = hookWorld({ journals: settled });
+  try {
+    // The last Filed mission sits in the setting; that is not a mission in play.
+    world.settings.mission = { ...settled[1].flags.spycraft2.mission, missionId: settled[1]._id, ended: true };
+    Hooks.callAll("preImportAdventure", {}, {}, {}, { Scene: [{ _id: id("scenePier"), name: "The pier" }] });
+    assert.deepEqual(world.notices, []);
+
+    const back = [filed("R1", 1962, 1), filed("R2", 1967, 2)],
+      docs = back.map(data => fakeDoc(data, world));
+    for (const [i, doc] of docs.entries())
+      Hooks.callAll("preCreateJournalEntry", doc, back[i], { fromCompendium: true });
+    globalThis.game.journal.push(...docs);
+    for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    const order = [...settled, ...back]
+      .sort((a, b) => a.flags.spycraft2.mission.playedOrder - b.flags.spycraft2.mission.playedOrder)
+      .map(data => `${data.name} ${data.flags.spycraft2.mission.playedOrder}`);
+    assert.deepEqual(order, ["R1 1", "F1 2", "F2 3", "R2 4"]);
+    assert.equal(world.settings.mission.playedOrder, 3);
   } finally {
     world.restore();
   }
@@ -781,11 +825,13 @@ test("a Filed record back from a pack keeps its record and makes room in played 
     );
     assert.match(world.notices.at(-1).message, /Salt Line is back as a filed record, 5th played\./);
 
-    // Its number was free here; when a filed mission holds it, the lead moves that one and the later ones up.
+    // The lead settles it again: with its number held by a filed mission, an undated record goes after the
+    // last undated one, and nothing else moves.
     record.playedOrder = 4;
+    globalThis.game.journal.push(doc);
     Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
     for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(world.batch, [{ _id: id("coldLantern"), "flags.spycraft2.mission.playedOrder": 5 }]);
+    assert.deepEqual(world.batch, [{ _id: id("backAgain"), "flags.spycraft2.mission.playedOrder": 5 }]);
   } finally {
     world.restore();
   }
@@ -811,15 +857,18 @@ test("two Filed records back in one batch end with different played orders", asy
     assert.deepEqual([...orders].sort(), [1, 2, 3]);
 
     // The last Filed mission is still in the setting: its authority moves with its mirror.
+    existing.flags.spycraft2.mission.date = { year: 1970, month: 1, day: null, hour: null };
     world.settings.mission = { ...existing.flags.spycraft2.mission, missionId: existing._id, rev: 4 };
     const held = world.settings.mission.playedOrder,
-      third = filed("Back three", held, id("backThree")),
-      thirdDoc = fakeDoc(third, world);
+      third = filed("Back three", held, id("backThree"));
+    third.flags.spycraft2.mission.date = { year: 1950, month: 1, day: null, hour: null };
+    const thirdDoc = fakeDoc(third, world);
     globalThis.game.journal.push(thirdDoc);
     Hooks.callAll("createJournalEntry", thirdDoc, { fromCompendium: true }, "user1");
     for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
-    assert.equal(world.settings.mission.playedOrder, held + 1);
-    assert.equal(existing.flags.spycraft2.mission.playedOrder, held + 1);
+    assert.ok(third.flags.spycraft2.mission.playedOrder < world.settings.mission.playedOrder);
+    assert.equal(world.settings.mission.playedOrder, existing.flags.spycraft2.mission.playedOrder);
+    assert.notEqual(world.settings.mission.playedOrder, held);
     assert.equal(world.settings.mission.rev, 4, "the envelope is kept");
   } finally {
     world.restore();
@@ -911,7 +960,7 @@ test("duplicateMission makes one create call, moves the planned missions below a
     assert.equal(created[0].data.flags.spycraft2.mission.caliber, 4);
     assert.equal(created[0].data.flags.spycraft2.mission.order, 3);
     assert.deepEqual(world.batch, [{ _id: id("nextUp"), "flags.spycraft2.mission.order": 4 }]);
-    assert.match(world.notices.at(-1).message, /^Salt Line \(SL\d\): exact copy, 1st planned$/);
+    assert.match(world.notices.at(-1).message, /^Salt Line \(SL2\): exact copy, 1st planned$/);
 
     world.settings.missionsNext = false;
     assert.equal(await duplicateMission(globalThis.game.journal[0]), null);
