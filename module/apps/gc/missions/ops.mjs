@@ -85,6 +85,10 @@ function notify(kind, data) {
     ui.notifications?.warn(
       loc`A mission journal was deleted while a change to it was being made. That change was left out.`
     );
+  else if (kind === "missingDocument")
+    ui.notifications?.warn(
+      loc`A character or item was deleted while a mission change to it was being made. That change was left out.`
+    );
   else if (kind === "appliedHere") {
     if (data.leadId)
       Promise.resolve(
@@ -173,7 +177,8 @@ const world = {
   },
   async writeField({ uuid, path, value, expect, guard }) {
     const document = await fromUuid(uuid);
-    if (!document) return false;
+    // Gone, not merely different from what was expected: `null`, so the caller can say so.
+    if (!document) return null;
     const now = foundry.utils.getProperty(document, path);
     if (expect !== undefined && !same(now ?? null, expect ?? null)) return false;
     if (same(now, value)) return true;
