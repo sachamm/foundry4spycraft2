@@ -280,11 +280,10 @@ export function nextStorySceneChanges(current, args = {}) {
             stamp: `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}`,
             period: args.scenePeriod ?? null,
             sceneState: current.sceneState ?? null,
-            // What the map and clock steps moved from, so the note can put them back, and what they moved to:
-            // Undo puts back only what still stands as this step left it.
+            // What the map step moved from, so the note can put it back, and what map and clock moved to: Undo puts
+            // back only what still stands as this step left it. The clock step itself notes what it moved from.
             mapId: mapId ? (args.mapBefore ?? null) : null,
             mapAfter: mapId,
-            clockTo: clockTo !== null && Number.isFinite(args.clockFrom) ? args.clockFrom : null,
             clockAfter: clockTo
           }
         }
@@ -383,6 +382,7 @@ export function undoNextStorySceneChanges(current, args = {}) {
                 args: {
                   amount: Number(args.dramaticPaid),
                   label: storySceneLabel(record, undo.toId),
+                  stamp: args.stamp ?? undo.toId,
                   session: args.dramaticSession ?? null
                 }
               }
@@ -414,10 +414,25 @@ export function findUndoNote(notes, op, stamp) {
 }
 
 /**
- * Whether Undo's refund is still owed: not once the pool's last change is that refund (its effect ran, and only
- * recording it failed).
+ * How far the clock step moves the game clock from `now`: forward only toward `to`; a step back only down to `to`,
+ * and only while the clock still reads `onlyFrom` (what the step it takes back set). 0: nothing moves.
  */
-export const refundOwed = (pool, reason) => String(pool?.lastReason ?? "") !== String(reason ?? "");
+export function clockMove(now, { to, back = false, onlyFrom = null }) {
+  if (Number.isFinite(onlyFrom) && now !== onlyFrom) return 0;
+  return Number.isFinite(to) && (back ? now > to : now < to) ? to - now : 0;
+}
+
+/**
+ * Undo's refund as a pool receipt (`reviewUndoGCDice`): the pool keeps one receipt per `sourceUuid`, written with
+ * the credit itself, so a repair after any other dice change still finds it and never credits twice.
+ */
+export const refundReceipt = ({ stamp, amount, session, reason }) => ({
+  sourceUuid: `missionUndo:${stamp}`,
+  count: amount,
+  session: String(session),
+  credit: true,
+  note: reason
+});
 
 /**
  * Whether an Undo note may be run: a GC wrote it, it is not done, and it names an allowed operation with plain-object

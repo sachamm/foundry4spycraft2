@@ -226,7 +226,7 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
         paidDramatic: choices.paidDramatic,
         activateMap: choices.activateMap,
         mapBefore: [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null,
-        ...(choices.clock ? { clockTo: now + choices.clock, clockFrom: now } : {}),
+        ...(choices.clock ? { clockTo: now + choices.clock } : {}),
         session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
         at: now,
         scenePeriod: scenePeriodNow()

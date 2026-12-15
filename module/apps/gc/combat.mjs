@@ -2279,8 +2279,11 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     if (Array.isArray(chosen))
       for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
     let count = 0;
-    for (const actor of picked) if (await recordAntagonist(actor, { encountered: true })) count++;
-    // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the switch-over.
+    // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the
+    // switch-over. With a story scene kept, "met" comes from that scene's Faced state (the hand-off marks it, and
+    // marks it met itself when the scene is no longer played), so clearing Faced or an Undo takes it away again.
+    const viaScene = !!foughtIn && !!fightHandoff.added;
+    for (const actor of picked) if (await recordAntagonist(actor, { encountered: !viaScene })) count++;
     if (count && missionsNextEnabled()) await fightHandoff.added?.(picked, foughtIn);
     if (count) ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
   }

@@ -23,7 +23,8 @@ import {
   nextStorySceneChanges,
   findUndoNote,
   missionUndoTrusted,
-  refundOwed,
+  clockMove,
+  refundReceipt,
   nextStorySceneLines,
   mapOffer,
   nextStoryScenePlan,
@@ -368,7 +369,6 @@ test("Next story scene: one operation ends a story scene, begins the next and le
     activateMap: "m3",
     mapBefore: "m2",
     clockTo: 7200,
-    clockFrom: 3600,
     session: "s1",
     at: 3600,
     scenePeriod: "p1"
@@ -400,13 +400,13 @@ test("Next story scene: one operation ends a story scene, begins the next and le
 
   // The Undo note's data puts every field back.
   const note = ran.at(-1)[1];
-  assert.deepEqual([note.mapId, note.clockTo, note.period], ["m2", 3600, "p1"]);
+  assert.deepEqual([note.mapId, note.period], ["m2", "p1"]);
   const undone = await engine.missionOp("undoNextStoryScene", {
     undo: note.undo,
     period: { before: "p1", after: "p2" },
     sceneState: note.sceneState,
     mapId: note.mapId,
-    clockTo: note.clockTo
+    clockTo: 3600
   });
   await settle();
   assert.equal(undone.status, "done", undone.message);
@@ -426,7 +426,7 @@ test("an Undo puts the map and clock back only from where its step left them", a
   const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
   await engine.missionOp(
     "nextStoryScene",
-    { fromId: "a2", next: { id: "a3" }, activateMap: "m3", mapBefore: "m2", clockTo: 7200, clockFrom: 3600 },
+    { fromId: "a2", next: { id: "a3" }, activateMap: "m3", mapBefore: "m2", clockTo: 7200 },
     { digest }
   );
   await settle();
@@ -434,12 +434,20 @@ test("an Undo puts the map and clock back only from where its step left them", a
   assert.deepEqual([note.mapAfter, note.clockAfter], ["m3", 7200]);
   const undone = undoNextStorySceneChanges(
     { record: server.settings.mission, sceneState: server.settings.sceneState },
-    { undo: note.undo, mapId: note.mapId, mapAfter: note.mapAfter, clockTo: note.clockTo, clockAfter: note.clockAfter }
+    { undo: note.undo, mapId: note.mapId, mapAfter: note.mapAfter, clockTo: 3600, clockAfter: note.clockAfter }
   );
   assert.deepEqual(undone.pending.then.slice(1), [
     { effect: "storySceneMap", args: { sceneId: "m2", onlyFrom: "m3" } },
     { effect: "storySceneClock", args: { to: 3600, back: true, onlyFrom: 7200 } }
   ]);
+  // The clock step moves only toward its target, and a step back only from where the step left the clock: the
+  // note is given the time to go back to only when the step moved it (clockMove 0: nothing to take back).
+  assert.deepEqual(
+    [clockMove(3600, { to: 7200 }), clockMove(7200, { to: 7200 }), clockMove(9000, { to: 7200 })],
+    [3600, 0, 0]
+  );
+  assert.equal(clockMove(7200, { to: 3600, back: true, onlyFrom: 7200 }), -3600);
+  assert.equal(clockMove(9000, { to: 3600, back: true, onlyFrom: 7200 }), 0);
 });
 
 test("a fight begun under the open dialog refuses where the operation is applied; a flashback moves no clock", () => {
@@ -450,12 +458,12 @@ test("a fight begun under the open dialog refuses where the operation is applied
     /fight/i
   );
   record.storyScenes.a4.style = "Flashback";
-  const steps = nextStorySceneChanges(current, { fromId: "a2", next: { id: "a4" }, clockTo: 7200, clockFrom: 3600 });
+  const steps = nextStorySceneChanges(current, { fromId: "a2", next: { id: "a4" }, clockTo: 7200 });
   assert.deepEqual(
     steps.pending.then.map(step => step.effect),
     ["storyScenePeriod", "storySceneUndoNote"]
   );
-  assert.deepEqual([steps.pending.then.at(-1).args.clockTo, steps.pending.then.at(-1).args.clockAfter], [null, null]);
+  assert.equal(steps.pending.then.at(-1).args.clockAfter, null);
 });
 
 test("a type faced in a story scene closed uncounted can still be faced, and paid, in a later one", () => {
@@ -499,6 +507,26 @@ test("an NPC met before any story scene keeps that mark when its Faced is taken 
   const back = set(faced, "antagonist", "notary", "notfaced");
   assert.equal(back.antagonists[2].encountered, true);
   assert.equal(back.storyScenes.a2.played.had, undefined);
+  // An objective done by other means keeps its own mark fields through Done and back: no "done in" this scene.
+  const done = mission();
+  done.objectives[0] = { ...done.objectives[0], complete: true, doneIn: null };
+  const key = done.objectives[0].key ?? done.objectives[0].id;
+  const here = set(done, "objective", key, "done");
+  assert.deepEqual(here.objectives[0], done.objectives[0]);
+  assert.deepEqual(set(here, "objective", key, "open").objectives[0], done.objectives[0]);
+  // The fight hand-off for an NPC added after the fight: met only through the scene's Faced, so it goes with it.
+  const added = mission();
+  added.antagonists[2] = { ...added.antagonists[2], encountered: false };
+  const listed = apply(added, facedChanges(added, { keys: ["notary"], list: true, sceneId: "a2" }, playing));
+  assert.equal(listed.antagonists[2].encountered, true);
+  assert.equal(listed.storyScenes.a2.played.had, undefined);
+  assert.equal(set(listed, "antagonist", "notary", "notfaced").antagonists[2].encountered, false);
+  // The story scene is no longer played: the hand-off marks the NPC met itself.
+  assert.equal(
+    apply(added, facedChanges(added, { keys: ["notary"], list: true, sceneId: "zz" }, playing)).antagonists[2]
+      .encountered,
+    true
+  );
   // The same through Next story scene and its Undo; and no Undo during a fight.
   const { server, ran, engine } = world(met);
   const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
@@ -575,7 +603,7 @@ test("a dramatic scene bought in the dialog is a step of the operation, and its 
   assert.deepEqual(undone.pending.then[1], {
     effect: "storySceneRefund",
     // The session that paid goes with it: a later session's pool is not topped up.
-    args: { amount: 4, label: "Rooftop escape (4)", session: "s1" }
+    args: { amount: 4, label: "Rooftop escape (4)", stamp: "a4", session: "s1" }
   });
 });
 
@@ -620,11 +648,14 @@ test("a step that runs again reuses its Undo note and does not refund twice", ()
   assert.equal(findUndoNote(notes, "undoNextStoryScene", "a3:4"), "m2");
   assert.equal(findUndoNote(notes, "undoNextStoryScene", "a4:5"), null);
   assert.equal(findUndoNote(notes, "undoNextStoryScene", null), null);
-  assert.equal(refundOwed({ lastReason: "Dramatic scene" }, "Undo: dramatic scene, Cellar (3)"), true);
-  assert.equal(
-    refundOwed({ lastReason: "Undo: dramatic scene, Cellar (3)" }, "Undo: dramatic scene, Cellar (3)"),
-    false
-  );
+  // The refund's pool receipt is named for the step, so a repair finds it whatever changed the pool since.
+  assert.deepEqual(refundReceipt({ stamp: "a3:4", amount: 2, session: 7, reason: "Undo" }), {
+    sourceUuid: "missionUndo:a3:4",
+    count: 2,
+    session: "7",
+    credit: true,
+    note: "Undo"
+  });
 });
 
 test("an Undo note is run only for a GC's note naming an allowed operation", () => {

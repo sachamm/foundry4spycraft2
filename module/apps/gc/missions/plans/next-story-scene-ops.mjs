@@ -31,7 +31,7 @@ import {
   scenePeriodRevert,
   startUsagePeriod
 } from "../../../../services/periods.mjs";
-import { adjustGCDice, gcDiceStatus } from "../../../../services/gc-dice.mjs";
+import { gcDiceStatus, reviewUndoGCDice } from "../../../../services/gc-dice.mjs";
 import { GC_SPENDS } from "../../../../rules/gc/gc-spend.mjs";
 import { spendGCDice } from "../../spend.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
@@ -44,7 +44,8 @@ import {
   nextStorySceneChanges,
   findUndoNote,
   missionUndoTrusted,
-  refundOwed,
+  clockMove,
+  refundReceipt,
   nextStorySceneLines,
   undoNextStorySceneChanges
 } from "./next-story-scene.mjs";
@@ -185,11 +186,16 @@ registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }) => {
   if (onlyFrom && [...(game.scenes ?? [])].find(scene => scene.active)?.id !== onlyFrom) return;
   if (map && !map.active) await map.activate();
 });
-registerMissionEffect("storySceneClock", async ({ to, back = false, onlyFrom = null }) => {
+registerMissionEffect("storySceneClock", async (args, tools) => {
   const now = game.time.worldTime;
-  // Taking a step back: only while the clock still reads what that step set, so later time is never rewound.
-  if (Number.isFinite(onlyFrom) && now !== onlyFrom) return;
-  if (Number.isFinite(to) && (back ? now > to : now < to)) await game.time.advance(to - now);
+  const by = clockMove(now, args);
+  // Going forward, what this step itself moved is kept for the Undo note: time another GC advanced (the clock
+  // already at or past the target) is not this step's to take back. Said before moving, so a run that stops
+  // between the two never leaves a move the note would not know.
+  const pending = tools.read().setting.pending;
+  if (!args.back && pending?.notes?.clockFrom === undefined)
+    await tools.patchPending({ notes: { ...(pending?.notes ?? {}), clockFrom: by ? now : null } });
+  if (by) await game.time.advance(by);
 });
 /**
  * Pay for a dramatic scene bought in the dialog (p.398). What was paid is kept on the pending operation: a repair
@@ -210,22 +216,24 @@ registerMissionEffect("storySceneDramatic", async ({ cost }, tools) => {
   await tools.patchPending({ notes: { ...(pending?.notes ?? {}), paid: paid ? cost : 0, paidSession: session } });
 });
 /** Undo's refund of that purchase, once. */
-registerMissionEffect("storySceneRefund", async ({ amount, label, session = null }, tools) => {
+registerMissionEffect("storySceneRefund", async ({ amount, label, stamp, session = null }, tools) => {
   const pending = tools.read().setting.pending;
   if (pending?.notes?.refunded || !(amount > 0)) return;
   // The dice went from the pool of the session that paid: a later session's pool is never topped up.
-  if (session !== null && String(periods().session ?? "initial") !== String(session)) {
+  const now = String(periods().session ?? "initial");
+  if (session !== null && now !== String(session)) {
     ui.notifications.info(loc`The dramatic scene's dice were spent in an earlier session, so none are refunded.`);
     return;
   }
-  // The reason names the story scene: when the pool's last change is this refund, only recording it failed.
+  // Credited with a receipt named for this step, in the same pool write: a repair finds the receipt, whatever
+  // else changed the pool in between.
   const reason = loc`Undo: dramatic scene, ${label ?? loc`story scene`}`;
-  if (refundOwed(gcDiceStatus(), reason)) await adjustGCDice(amount, reason);
+  await reviewUndoGCDice(refundReceipt({ stamp, amount, session: session ?? now, reason }));
   await tools.patchPending({ notes: { ...(pending?.notes ?? {}), refunded: true } });
 });
 registerMissionEffect(
   "storySceneUndoNote",
-  async ({ label, undo, stamp, period, sceneState, mapId, mapAfter, clockTo, clockAfter }, tools) => {
+  async ({ label, undo, stamp, period, sceneState, mapId, mapAfter, clockAfter }, tools) => {
     const pending = tools.read().setting.pending;
     if (pending?.notes?.undo) return;
     // Posted already, by a run that stopped before it could say so: that note is this step's.
@@ -247,7 +255,8 @@ registerMissionEffect(
       sceneState,
       mapId,
       mapAfter,
-      clockTo,
+      // Only the time this step moved itself.
+      clockTo: Number.isFinite(pending?.notes?.clockFrom) ? pending.notes.clockFrom : null,
       clockAfter,
       dramaticPaid: Number(pending?.notes?.paid) || 0,
       dramaticSession: pending?.notes?.paidSession ?? null

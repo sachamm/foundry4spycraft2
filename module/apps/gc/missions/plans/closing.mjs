@@ -227,8 +227,12 @@ function withRowStates(record, sceneId, states) {
     if (before === state) continue;
     rows[row.key] = state;
     const closing = CLOSING[row.kind];
-    if (state === closing && marked(row.entry) && !marked(markOf(record.storyScenes, row))) had[row.key] = true;
-    else if (before === closing && had[row.key]) {
+    // Such a row's own mark fields are never rewritten here, entering or leaving (no "done in" this scene either).
+    if (state === closing && marked(row.entry) && !marked(markOf(record.storyScenes, row))) {
+      had[row.key] = true;
+      continue;
+    }
+    if (before === closing && had[row.key]) {
       delete had[row.key];
       continue;
     }
