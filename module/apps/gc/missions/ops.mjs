@@ -124,10 +124,10 @@ const world = {
       await journal.update(change, { ...(quiet ? { render: false } : {}), [SYSTEM]: { missionOp: true } });
     }
   },
-  async createJournal({ name, record }) {
+  async createJournal({ id, name, record }) {
     const journal = await foundry.documents.JournalEntry.implementation.create(
-      { name, folder: await missionsFolderId(), flags: { [SYSTEM]: { [MISSION_FLAG]: record } } },
-      { [SYSTEM]: { keepRecord: true, missionOp: true } }
+      { _id: id, name, folder: await missionsFolderId(), flags: { [SYSTEM]: { [MISSION_FLAG]: record } } },
+      { keepId: true, [SYSTEM]: { keepRecord: true, missionOp: true } }
     );
     return journal.id;
   },

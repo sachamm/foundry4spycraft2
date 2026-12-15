@@ -56,7 +56,8 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
         getSetting: key => clone(server.settings[key]),
         async setSetting(key, value) {
           server.write("setting", { key, by: userId });
-          server.settings[key] = clone(value);
+          // A stored setting is JSON: a key set to undefined does not survive.
+          server.settings[key] = JSON.parse(JSON.stringify(value));
           if (key === "mission") for (const client of server.clients.values()) client.ops.settingChanged();
         },
         journal: id => clone(server.journals.get(id)) ?? null,
@@ -65,9 +66,8 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
           server.write("journals", { ids: updates.map(update => update.id), by: userId });
           for (const { id, ...change } of clone(updates)) Object.assign(server.journals.get(id), change);
         },
-        async createJournal({ name, record }) {
+        async createJournal({ id, name, record }) {
           server.write("createJournal", { name, by: userId });
-          const id = `j${(server.serial += 1)}`;
           server.journals.set(id, { id, name, folderId: null, record: clone(record) });
           return id;
         },
@@ -84,6 +84,7 @@ export function makeServer({ mission = {}, journals = {}, users = ["ana"], time 
         async query(to, name, payload, { timeout } = {}) {
           const target = server.clients.get(to);
           if (!target || !server.users.get(to)?.active || server.unanswered.has(to)) throw new Error("timeout");
+          if (server.lostQueries?.(name, payload)) throw new Error("timeout");
           const context = { user: { id: userId } };
           const answer =
             name === OP_QUERY
