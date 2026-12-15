@@ -37,7 +37,8 @@ function desk({ answers = [], stopped = null, results = [], lead = true, filer =
     missionName: id => ({ paper: "Paper Moon", cold: "Cold Lantern", amp: "Fish & Chips's <b>" })[id] ?? "The mission",
     leadName: () => "Ana",
     say: (level, text) => state.said.push([level, text]),
-    filer: () => filer
+    filer: () => filer,
+    stillStray: id => !state.settled?.has(id)
   });
   return { state, dialogs };
 }
@@ -204,5 +205,22 @@ test("a console that stops being the lead while a stray dialog is open asks abou
   state.whileOpen = null;
   await dialogs.stray(["cold", "paper"]);
   assert.match(state.shown[1].content, /Paper Moon says/);
+  assert.equal(state.shown.length, 2);
+});
+
+test("a Make it Planned that was not made for a passing reason is asked about again; one put right meanwhile is not asked about", async () => {
+  const { state, dialogs } = desk({ answers: ["planned", "planned"] });
+  state.runResult = { ok: false, status: "pending", message: "A mission step is still being finished." };
+  await dialogs.stray(["cold"]);
+  assert.deepEqual(state.said, [["warn", "A mission step is still being finished."]]);
+  state.runResult = { ok: false, status: "refused", message: "Cold Lantern is not marked as in play any more." };
+  await dialogs.stray(["cold"]);
+  assert.equal(state.shown.length, 2);
+  // Refused is final: not asked about a third time.
+  await dialogs.stray(["cold"]);
+  assert.equal(state.shown.length, 2);
+  // Another stray was put right while nobody was looking: no dialog for it.
+  state.settled = new Set(["paper"]);
+  await dialogs.stray(["paper"]);
   assert.equal(state.shown.length, 2);
 });

@@ -20,6 +20,8 @@ import { loc } from "../../../i18n.mjs";
 import { esc } from "../../../html.mjs";
 import { consoleDialog } from "./console/dialog.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
+import { isWorldMissionJournal, missionInPlay, missionRecordOf } from "./access.mjs";
+import { missionState } from "./record.mjs";
 import { missionOp, missionOpFailure, reconcileMissions, setMissionOpPresenter } from "./ops.mjs";
 
 const p = text => `<p>${text}</p>`;
@@ -35,8 +37,20 @@ const p = text => `<p>${text}</p>`;
  * @param {() => string} deps.leadName                     plain text
  * @param {(level: "info"|"warn", text: string) => void} deps.say
  * @param {() => ((journalId: string) => any)|null} [deps.filer]
+ * @param {(journalId: string) => boolean} [deps.stillStray]   whether the journal still says it is in play and is not
  */
-export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, missionName, leadName, say, filer }) {
+export function missionOpDialogs({
+  dialog,
+  run,
+  reconcile,
+  failure,
+  isLead,
+  missionName,
+  leadName,
+  say,
+  filer,
+  stillStray
+}) {
   let asking = false;
   const asked = new Set();
   let strays = Promise.resolve();
@@ -162,6 +176,9 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
     else if (choice === "planned") {
       const result = await run("makePlanned", { journalId: id }, {});
       if (!result?.ok && result?.message) say("warn", result.message);
+      // Not made for a reason that passes (an unfinished step, a lead that did not answer): asked about again
+      // at the next reconciliation. A refusal is final: the journal is no stray any more.
+      if (!result?.ok && result?.status !== "refused") asked.delete(id);
     }
   }
   function stray(ids) {
@@ -175,6 +192,11 @@ export function missionOpDialogs({ dialog, run, reconcile, failure, isLead, miss
           // No longer the lead (the wait for an earlier dialog can be long): the new lead's console asks. What a
           // GC answers after that is still theirs to do: any GC may run `makePlanned`, which the lead carries out.
           if (!isLead()) {
+            asked.delete(id);
+            continue;
+          }
+          // Put right meanwhile (by another GC, or while an earlier dialog was open): nothing to ask.
+          if (stillStray && !stillStray(id)) {
             asked.delete(id);
             continue;
           }
@@ -216,7 +238,12 @@ export function registerMissionOpDialogs() {
     missionName: id => game.journal?.get(id)?.name ?? loc`The mission`,
     leadName: () => game.users?.activeGM?.name ?? loc`nobody`,
     say: (level, text) => ui.notifications?.[level]?.(text),
-    filer: () => strayFiler
+    filer: () => strayFiler,
+    stillStray(id) {
+      const journal = game.journal?.get(id);
+      if (!journal || !isWorldMissionJournal(journal) || missionInPlay()?.id === id) return false;
+      return ["active", "ended"].includes(missionState(missionRecordOf(journal)));
+    }
   });
   setMissionOpPresenter({
     failed: () => quietly(dialogs.failedStep()),
