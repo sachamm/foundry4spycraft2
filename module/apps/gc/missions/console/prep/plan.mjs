@@ -246,6 +246,15 @@ function listInStoryScene(current, { id, list, key, listed = true, place, mayTur
       else delete rows[entry];
     }
     next.played = { ...scene.played, rows };
+  } else if (scene.played && spec.kind && !rows[entry] && listed !== wasListed) {
+    // A story scene played earlier: a result never pressed is read from the listing, so a change to the listing
+    // first writes down what it counted. Taken off, the row keeps its result; put on, it counts nothing here.
+    rows[entry] = listed
+      ? spec.kind === "antagonist"
+        ? "notfaced"
+        : "nothere"
+      : rowStartState(record, id, spec.kind, entry);
+    next.played = { ...scene.played, rows };
   }
   return { record: { storyScenes: { ...record.storyScenes, [id]: next } } };
 }

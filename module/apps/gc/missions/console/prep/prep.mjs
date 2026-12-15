@@ -78,17 +78,24 @@ const labels = () => ({
 
 async function prepare(shell) {
   const app = shell.app,
-    kept = memory(app),
     missionId = prepMissionId({
       opened: shell.missionId,
       // A Filed mission the setting still holds is not in play.
       inPlayId: shell.state !== "none" ? (shell.record?.missionId ?? null) : null,
       missions: shell.missions
     });
+  // A mission opened here and since moved to Deleted missions is not in the list: it stays shown, with Restore.
+  const opened = app?.missionId && app.missionId !== missionId ? prepWorld(app.missionId) : null;
+  if (opened?.world.deleted) return prepared(shell, app.missionId, opened);
+  return prepared(shell, missionId, missionId ? prepWorld(missionId) : null);
+}
+
+function prepared(shell, missionId, found) {
+  const app = shell.app,
+    kept = memory(app);
   // The mission shown becomes the window's, so this view's actions act on it.
   if (app && missionId && app.missionId !== missionId) app.missionId = missionId;
-  const t = labels(),
-    found = missionId ? prepWorld(missionId) : null;
+  const t = labels();
   if (!found) return { none: true, t, newMissionAction: "newMission" };
   if (kept.removed && kept.removed.missionId !== missionId) kept.removed = null;
   // Another mission, however it was reached: a copy shares its story scenes' ids, so no row menu stays open.

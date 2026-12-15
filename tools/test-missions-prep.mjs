@@ -321,16 +321,25 @@ test("in the story scene being played, listing also starts the row and unlisting
   record.storyScenes.b.played.rows.o1 = "done";
   const stopped = after("listInStoryScene", { id: "b", list: "objectives", key: "o1", listed: false }, live);
   assert.equal("o1" in stopped.storyScenes.b.played.rows, false);
-  // A story scene played earlier, or any story scene of another mission, only changes its listing.
-  assert.deepEqual(
-    after("listInStoryScene", { id: "a", list: "complications", key: "s1" }, live).storyScenes.a.played.rows,
-    {}
+  // A story scene played earlier keeps what it earned: a row put on counts nothing there, a row taken off keeps
+  // the result it had by being listed.
+  const earlier = after("listInStoryScene", { id: "a", list: "complications", key: "s1" }, live);
+  assert.deepEqual(earlier.storyScenes.a.played.rows, { s1: "nothere" });
+  const listedThen = structuredClone(record);
+  listedThen.storyScenes.a.complications = ["s1"];
+  const offNow = after(
+    "listInStoryScene",
+    { id: "a", list: "complications", key: "s1", listed: false },
+    current(listedThen, { inPlay: true, sceneState: { storySceneId: "b" } })
   );
+  assert.deepEqual(offNow.storyScenes.a.complications, []);
+  assert.equal(offNow.storyScenes.a.played.rows.s1, "counted");
   const elsewhere = current(record, { inPlay: false, sceneState: { storySceneId: "b" } });
   assert.deepEqual(
     after("listInStoryScene", { id: "b", list: "objectives", key: "o2" }, elsewhere).storyScenes.b.played.rows,
     {
-      o1: "done"
+      o1: "done",
+      o2: "nothere"
     }
   );
 });
