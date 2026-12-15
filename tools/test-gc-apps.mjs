@@ -3255,6 +3255,18 @@ test("GC console registers a GM-only sidebar tab and opens the shared sidebar in
     registerGCConsoleTab();
     registerGCConsoleTab();
     assert.equal(CONFIG.ui.gc, GCConsole);
+    // The redesigned console takes the tab only while the hidden missionsNext switch is on (issue #483).
+    const { MissionsConsole } = await import("../module/apps/gc/missions/console/shell.mjs");
+    registered.set("spycraft2.missionsNext", { default: false });
+    registerGCConsoleTab();
+    assert.equal(CONFIG.ui.gc, GCConsole);
+    settings.set("spycraft2.missionsNext", true);
+    registerGCConsoleTab();
+    assert.equal(CONFIG.ui.gc, MissionsConsole);
+    assert.equal(MissionsConsole.tabName, "gc");
+    settings.delete("spycraft2.missionsNext");
+    registerGCConsoleTab();
+    assert.equal(CONFIG.ui.gc, GCConsole);
     // Beside the tracker it works with; Chat keeps its place at the front.
     assert.deepEqual(Object.keys(CONFIG.ui.sidebar.TABS), ["chat", "combat", "gc", "scenes"]);
     assert.equal(CONFIG.ui.sidebar.TABS.gc.gmOnly, true);
