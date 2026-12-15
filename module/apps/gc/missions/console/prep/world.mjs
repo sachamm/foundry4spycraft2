@@ -125,7 +125,8 @@ export function prepWorld(missionId) {
       briefingEmpty,
       threatLevel:
         (state !== "planned" && Number.isSafeInteger(record.threatLevel) ? record.threatLevel : null) ??
-        safe(() => threatLevel(record, teamLevels(record)).value, null),
+        // Only the agents ticked count: with none ticked there are no levels (Readiness says so), never every agent.
+        safe(() => threatLevel(record, record.team?.length ? teamLevels(record) : []).value, null),
       // The maps workstream lists the maps of the mission's folder that no story scene links (4.4).
       unlistedMaps: safe(() => consoleFact("unlistedMaps", null)?.(missionId), [])
     }
