@@ -15,6 +15,7 @@ import {
   consolePanels,
   consoleView,
   registerConsoleFact,
+  registerConsoleActions,
   registerConsolePanel,
   registerConsoleView,
   resetConsoleRegistry
@@ -93,6 +94,13 @@ test("a panel is drawn while its test holds, and a fact falls back when nobody r
   assert.equal(panel.when({ fight: null }), false);
   assert.equal(panel.when({ fight: { started: true } }), true);
   assert.equal(typeof consoleAction("nextTurn"), "function");
+  // Actions with no view of their own (dialogs) register under an owner, and share the one set of names.
+  registerConsoleActions("start", { startMission: () => "start" });
+  assert.equal(consoleAction("startMission")(), "start");
+  assert.throws(() => registerConsoleActions("other", { startMission() {} }), /already registered by actions:start/);
+  registerConsoleActions("start", { beginSession: () => "begin" });
+  assert.equal(consoleAction("startMission"), null);
+  assert.equal(consoleAction("beginSession")(), "begin");
   assert.equal(consoleFact("guide", "none"), "none");
   registerConsoleFact("guide", () => ({ shown: true, nextStep: 3 }));
   assert.deepEqual(consoleFact("guide"), { shown: true, nextStep: 3 });
