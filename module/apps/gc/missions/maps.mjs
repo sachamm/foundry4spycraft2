@@ -30,6 +30,7 @@ import { esc } from "../../../html.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
 import { missionInPlay, missionJournals, missionRecordOf } from "./access.mjs";
 import { missionOp, registerMissionEffect, registerMissionOp } from "./ops.mjs";
+import { registerConsoleFact } from "./console/registry.mjs";
 import {
   FILED_MAPS_FLAG,
   MAPS_ROOT_FLAG,
@@ -85,6 +86,8 @@ export function mapsWorld() {
 }
 
 export const unlistedMaps = journalId => unlistedMapsOf(mapsWorld(), journalId);
+// Prep reads the list through the console's registry, so it need not import this file.
+registerConsoleFact("unlistedMaps", () => unlistedMaps);
 export const filingMovesFor = journalId => filingMoves(mapsWorld(), journalId);
 export const unfileMapsFor = journalId => unfileMapsPlan(mapsWorld(), journalId);
 export const mapsFolderPlaceNow = () => mapsFolderPlace(mapsWorld());
