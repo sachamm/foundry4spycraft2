@@ -278,7 +278,9 @@ export function missionRecordProblems(record) {
  */
 export function completeMissionRecord(stored) {
   const source = plainObject(stored) ? stored : {};
-  return { ...defaultMissionRecord(), ...source, ...stateFields(missionState(source)), schema: MISSION_SCHEMA };
+  // A record a newer build wrote keeps its higher model version.
+  const schema = Number.isSafeInteger(source.schema) && source.schema > MISSION_SCHEMA ? source.schema : MISSION_SCHEMA;
+  return { ...defaultMissionRecord(), ...source, ...stateFields(missionState(source)), schema };
 }
 
 /**
@@ -319,7 +321,7 @@ const dataFieldFor = (field, fields) => {
     case "boolean":
       return new fields.BooleanField(options);
     case "array":
-      return new fields.ArrayField(new fields.AnyField(), options);
+      return new fields.ArrayField(new fields.AnyField({ nullable: true }), options);
     case "object":
       return new fields.ObjectField(options);
     default:
