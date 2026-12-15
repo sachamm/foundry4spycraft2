@@ -798,6 +798,46 @@ test("two Filed records back in one batch end with different played orders", asy
   }
 });
 
+test("two dated records back in one batch keep the order their dates give", async () => {
+  const filed = (name, year, playedOrder, journalId) =>
+      journal(
+        {
+          ...defaultMissionRecord(),
+          state: "filed",
+          name,
+          recordId: `rec-${name}`,
+          playedOrder,
+          date: { year, month: 1, day: null, hour: null }
+        },
+        { _id: journalId }
+      ),
+    existing = filed("Sixty-five", 1965, 1, id("y1965")),
+    world = hookWorld({ journals: [existing] });
+  try {
+    const back = [filed("Sixty", 1960, 1, id("y1960")), filed("Sixty-one", 1961, 1, id("y1961"))],
+      docs = back.map(data => fakeDoc(data, world));
+    for (const [i, doc] of docs.entries())
+      Hooks.callAll("preCreateJournalEntry", doc, back[i], { fromCompendium: true });
+    assert.deepEqual(
+      back.map(data => data.flags.spycraft2.mission.playedOrder),
+      [1, 2]
+    );
+    globalThis.game.journal.push(...docs);
+    for (const doc of docs) Hooks.callAll("createJournalEntry", doc, { fromCompendium: true }, "user1");
+    for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve));
+    const order = [...back, existing]
+      .sort((a, b) => a.flags.spycraft2.mission.playedOrder - b.flags.spycraft2.mission.playedOrder)
+      .map(data => data.name);
+    assert.deepEqual(order, ["Sixty", "Sixty-one", "Sixty-five"]);
+    assert.deepEqual(
+      [...back, existing].map(data => data.flags.spycraft2.mission.playedOrder),
+      [1, 2, 3]
+    );
+  } finally {
+    world.restore();
+  }
+});
+
 test("the Adventure hook changes core's own lists in place and names what the mission in play uses", () => {
   const world = hookWorld();
   try {

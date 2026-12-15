@@ -598,7 +598,7 @@ function onPreCreateJournalEntry(doc, _data, options) {
 }
 
 /** The lead finishes what the create hook could not: links that need the copy's id, and room in played order. */
-async function onCreateJournalEntry(journal, options) {
+async function onCreateJournalEntry(journal, options, waiting = new Set()) {
   if (!missionsNextEnabled() || !isLead() || journal.pack || options?.spycraft2?.keepRecord) return;
   const record = recordIn(journal);
   if (!record) return;
@@ -609,7 +609,12 @@ async function onCreateJournalEntry(journal, options) {
   const number = other => Number(authorityRecord(other)?.playedOrder) || 0,
     mine = Number(record.playedOrder) || 0,
     clash = [...game.journal].filter(
-      other => other.id !== journal.id && authorityRecord(other)?.state === "filed" && number(other) >= mine
+      other =>
+        other.id !== journal.id &&
+        // A record created in the same call and not yet handled keeps the place its date gave it.
+        !waiting.has(other.id) &&
+        authorityRecord(other)?.state === "filed" &&
+        number(other) >= mine
     );
   if (!clash.some(other => number(other) === mine)) return;
   // The last Filed mission stays in the setting until the next Start: there the setting is moved with its mirror.
@@ -676,9 +681,14 @@ export function registerMissionCopyHooks() {
   Hooks.on("preCreateJournalEntry", onPreCreateJournalEntry);
   // One at a time: journals created in one call each read the played order the one before left.
   let queue = Promise.resolve();
+  const waiting = new Set();
   Hooks.on("createJournalEntry", (journal, options) => {
+    waiting.add(journal.id);
     queue = queue
-      .then(() => onCreateJournalEntry(journal, options))
+      .then(() => {
+        waiting.delete(journal.id);
+        return onCreateJournalEntry(journal, options, waiting);
+      })
       .catch(error => console.error("spycraft2 | mission copy", error));
   });
   Hooks.on("preImportAdventure", onPreImportAdventure);
