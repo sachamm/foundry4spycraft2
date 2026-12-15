@@ -258,3 +258,153 @@
 .gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-fact:not(.gc-prep-lacking) {
   display: none;
 }
+
+/* The story scene editor (6.4): a 560px live form. A name column, then what the row holds; nothing truncates. */
+.spycraft2.gc-story-scene-editor .window-content {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-height: calc(100vh - 80px);
+  padding: 0;
+  overflow: hidden;
+}
+.spycraft2.gc-story-scene-editor .gc-editor {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--sc2-space-2) var(--sc2-space-3);
+}
+.spycraft2.gc-story-scene-editor .gc-note {
+  margin: 0;
+  color: var(--sc2-ink-muted);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-row {
+  display: grid;
+  grid-template-columns: 7.5em minmax(0, 1fr);
+  gap: var(--sc2-space-1) var(--sc2-space-2);
+  align-items: start;
+  padding: var(--sc2-space-1) 0;
+  border-top: 1px solid var(--sc2-rule);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-row:first-of-type {
+  border-top: 0;
+}
+.spycraft2.gc-story-scene-editor .gc-editor-label {
+  min-height: var(--sc2-control);
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+}
+.spycraft2.gc-story-scene-editor .gc-editor-row > div > .gc-note {
+  min-height: var(--sc2-control);
+  display: flex;
+  align-items: center;
+}
+.spycraft2.gc-story-scene-editor :is(input[type="text"], input[type="number"], select) {
+  height: var(--sc2-control);
+  min-width: 0;
+}
+.spycraft2.gc-story-scene-editor input[type="text"] {
+  width: 100%;
+}
+.spycraft2.gc-story-scene-editor input[type="number"] {
+  width: 4.5em;
+  flex: none;
+}
+.spycraft2.gc-story-scene-editor button {
+  width: auto;
+  flex: none;
+  min-height: var(--sc2-control);
+  white-space: nowrap;
+}
+.spycraft2.gc-story-scene-editor :is(.gc-editor-choices, .gc-editor-inline, .gc-editor-add, .gc-editor-place) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
+  min-height: var(--sc2-control);
+  margin: 0;
+}
+.spycraft2.gc-story-scene-editor label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--sc2-control);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-add input[type="text"] {
+  flex: 1 1 10em;
+  width: auto;
+}
+.spycraft2.gc-story-scene-editor :is(.gc-editor-list, .gc-editor-chips) {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.spycraft2.gc-story-scene-editor .gc-editor-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sc2-space-2);
+  min-height: var(--sc2-control);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-name {
+  flex: 1 1 12em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A tick and its text: a long name wraps beside its tick, not under it. */
+.spycraft2.gc-story-scene-editor label.gc-editor-name {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: var(--sc2-space-1) 0;
+}
+/* An antagonist takes two lines: who it is, then how many to place. */
+.spycraft2.gc-story-scene-editor .gc-editor-place {
+  flex: 1 0 100%;
+  padding-inline-start: var(--sc2-space-3);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sc2-space-1);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-chips > li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-inline-start: var(--sc2-space-2);
+  border: 1px solid var(--sc2-rule-strong);
+  border-radius: var(--sc2-radius);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-chips button {
+  min-width: var(--sc2-control);
+  border: 0;
+  background: none;
+}
+.spycraft2.gc-story-scene-editor :is(.gc-editor-live, .gc-editor-remote, .gc-editor-ask, .gc-editor-removed) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
+  min-height: var(--sc2-control);
+}
+.spycraft2.gc-story-scene-editor :is(.gc-editor-remote, .gc-editor-ask, .gc-editor-removed) > span {
+  flex: 1 1 12em;
+}
+.spycraft2.gc-story-scene-editor .gc-editor-remote[hidden] {
+  display: none;
+}
+.spycraft2.gc-story-scene-editor :is(.gc-editor-ask, .gc-editor-over) {
+  color: var(--sc2-warn);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-xp {
+  padding-top: var(--sc2-space-1);
+  border-top: 1px solid var(--sc2-rule);
+}
+.spycraft2.gc-story-scene-editor .gc-editor-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--sc2-space-2) var(--sc2-space-3);
+  border-top: 1px solid var(--sc2-rule-strong);
+}

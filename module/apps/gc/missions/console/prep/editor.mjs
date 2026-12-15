@@ -1,0 +1,486 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The story scene editor (docs/design/gc-console.md, 6.4): a 560px window that is a live form. Every change is
+ * written when it is made, each as one named operation (11.2); there is no Save or Cancel, only Close, and Close and
+ * Esc write the field being typed in first. One editor per story scene per client. A change made elsewhere redraws
+ * the editor but never overwrites the field being typed in: a line offers the other value instead.
+ *
+ * What it draws is `editorModel` (editor-view.mjs); what it writes are the operations of plan.mjs and rows.mjs.
+ * `openStoryScene({ missionId, sceneId, at })` is what Prep's rows, Readiness fixes and the guide open it through;
+ * `at` (maps, objective, antagonist, briefing) is where the keyboard starts.
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { Refusal, refuse } from "../../../../../error-notices.mjs";
+import { missionState } from "../../record.mjs";
+import { consoleDialog } from "../dialog.mjs";
+import { addAntagonistDialog, addObjectiveDialog } from "./add-rows.mjs";
+import { countsHere, editorLabels, editorModel } from "./editor-view.mjs";
+import { TITLE_MAX } from "./plan.mjs";
+import { parseObjectiveLine } from "./rows.mjs";
+import { runPlanOp } from "./run.mjs";
+import { prepWorld } from "./world.mjs";
+
+const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/prep/editor.hbs";
+
+const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
+const newId = () => foundry.utils.randomID();
+const safe = (read, fallback) => {
+  try {
+    return read() ?? fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+/** Where the keyboard starts for each `at` a caller may name. */
+const AT = {
+  maps: '[data-action="editorAddMap"]',
+  objective: 'input[name="objectiveLine"]',
+  antagonist: '[data-action="editorAddAntagonist"]',
+  briefing: '[data-action="editorOpenNotes"]'
+};
+
+/** The names the world supplies to `editorModel` for one story scene, or null when the mission is gone. */
+export function editorWorld(missionId, sceneId) {
+  const found = prepWorld(missionId);
+  if (!found) return null;
+  const journal = globalThis.game?.journal?.get(missionId),
+    scene = found.record.storyScenes?.[sceneId];
+  return {
+    ...found,
+    names: {
+      maps: Object.fromEntries([...(globalThis.game?.scenes ?? [])].map(map => [map.id, map.name])),
+      docs: Object.fromEntries(
+        (scene?.handouts ?? [])
+          .map(uuid => [uuid, safe(() => fromUuidSync(uuid)?.name, null)])
+          .filter(([, name]) => name)
+      ),
+      pages: Object.fromEntries([...(journal?.pages ?? [])].map(page => [page.id, page.name])),
+      nowId: found.world.nowId,
+      xp: found.xp?.scenes ?? [],
+      published: missionState(found.record) === "filed"
+    }
+  };
+}
+
+/** The open editors of this client, by mission and story scene. */
+const editors = new Map();
+const editorKey = (missionId, sceneId) => `${missionId}.${sceneId}`;
+
+let Editor = null;
+/** The editor's class, made when first needed: Foundry's application classes do not exist when modules load. */
+function editorClass() {
+  if (Editor) return Editor;
+  const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
+  Editor = class StorySceneEditor extends HandlebarsApplicationMixin(ApplicationV2) {
+    static DEFAULT_OPTIONS = {
+      classes: ["spycraft2", "gc-story-scene-editor"],
+      position: { width: 560, height: "auto" },
+      window: { resizable: false },
+      actions: {
+        editorViewMap(event, target) {
+          return this.run(() => game.scenes.get(target.dataset.key)?.view());
+        },
+        /** Remove a map link, a handout, an event, a lead or an antagonist's listing: a line with Undo follows. */
+        editorUnlist(event, target) {
+          const { list, key } = target.dataset;
+          return this.run(() => this.unlist(list, key, target.dataset.name ?? ""));
+        },
+        editorUndo() {
+          return this.run(async () => {
+            const removed = this.removed;
+            if (!removed) return;
+            this.removed = null;
+            await this.op("listInStoryScene", { list: removed.list, key: removed.key, ...removed.listing });
+            this.focusNext = removed.focus ?? null;
+          });
+        },
+        /** The answer to "Also stop counting it here?" (4.3). */
+        editorAsk(event, target) {
+          return this.run(async () => {
+            const ask = this.ask;
+            if (!ask) return;
+            this.ask = null;
+            await this.unlist(ask.list, ask.key, ask.name, { keepCounting: target.dataset.answer === "keep" });
+          });
+        },
+        editorUseRemote() {
+          const remote = this.remote,
+            input = remote ? this.field(remote.name) : null;
+          if (input) {
+            // The other value is what is stored: taking it writes nothing.
+            input.value = remote.value;
+            input.dataset.was = remote.value;
+            input.focus();
+          }
+          this.remote = null;
+          this.showRemote();
+        },
+        editorAddMap(event, target) {
+          return this.run(() => this.addMap(), target);
+        },
+        editorAddObjective(event, target) {
+          return this.run(async () => {
+            await addObjectiveDialog({ missionId: this.missionId, sceneId: this.sceneId });
+          }, target);
+        },
+        editorAddAntagonist(event, target) {
+          return this.run(async () => {
+            await addAntagonistDialog({ missionId: this.missionId, sceneId: this.sceneId });
+          }, target);
+        },
+        editorPlace(event, target) {
+          return this.run(() => this.place(target.dataset.key), target);
+        },
+        editorOpenNotes(event, target) {
+          return this.run(() => this.openNotes(), target);
+        },
+        editorClose() {
+          return this.close();
+        }
+      }
+    };
+
+    static PARTS = { body: { template: TEMPLATE } };
+
+    constructor({ missionId, sceneId, ...options } = {}) {
+      super({ ...options, id: `gc-story-scene-${missionId}-${sceneId}` });
+      this.missionId = missionId;
+      this.sceneId = sceneId;
+      /** A row unticked in the story scene being played that still counts: the editor asks before it writes. */
+      this.ask = null;
+      /** The last removal a tick cannot put back. */
+      this.removed = null;
+      /** A value changed elsewhere while its field was being typed in. */
+      this.remote = null;
+      this.focusNext = null;
+      this.queue = Promise.resolve();
+    }
+
+    get title() {
+      return this.model?.name || loc`Story scene`;
+    }
+
+    field(name) {
+      return this.element?.querySelector(`[name="${CSS.escape(name)}"]`) ?? null;
+    }
+
+    /** One named operation on this story scene; a refusal is thrown and shown by `run`. */
+    async op(name, args) {
+      return runPlanOp(name, { journalId: this.missionId, id: this.sceneId, ...args });
+    }
+
+    /**
+     * Everything the editor does runs one after another: a change written on blur is settled before the press that
+     * took the focus away is acted on, and Close waits for the last of them.
+     */
+    run(work, target = null) {
+      if (target?.dataset && this.element?.contains(target) && !this.focusNext) this.focusNext = selectorOf(target);
+      const next = this.queue.then(async () => {
+        this.drawing = false;
+        try {
+          await work();
+        } catch (error) {
+          // A refusal is said as a notice; a fault goes on to the console's error notice.
+          if (!(error instanceof Refusal)) throw error;
+          refuse(error.message);
+        }
+        if (this.rendered) await this.render();
+      });
+      this.queue = next.catch(() => {});
+      return next;
+    }
+
+    async _prepareContext() {
+      const found = editorWorld(this.missionId, this.sceneId),
+        model = found ? editorModel(found.record, this.sceneId, found.names, this.ask) : null;
+      this.model = model;
+      if (!model)
+        return { gone: true, t: { gone: loc`This story scene is no longer in the plan.`, close: loc`Close` } };
+      if (!model.live) this.ask = null;
+      return {
+        ...model,
+        uid: this.id,
+        titleMax: TITLE_MAX,
+        t: editorLabels(model),
+        asked: model.asked
+          ? { text: loc`${model.asked.name} still counts in this story scene. Also stop counting it here?` }
+          : null,
+        removed: this.removed ? { text: loc`Removed ${this.removed.name}.` } : null
+      };
+    }
+
+    /** The field being typed in is remembered before a redraw, so a change made elsewhere does not take it over. */
+    async _preRender(context, options) {
+      await super._preRender?.(context, options);
+      const input = this.element?.querySelector("input[data-was]:focus");
+      this.typing =
+        input && input.value !== input.dataset.was
+          ? { name: input.name, value: input.value, was: input.dataset.was }
+          : null;
+      // A browser may send "change" for a typed-in field as the redraw takes it away: that is not the GC's blur.
+      this.drawing = true;
+    }
+
+    _onRender(context, options) {
+      super._onRender?.(context, options);
+      const root = this.element;
+      this.drawing = false;
+      if (!root) return;
+      const heading = root.querySelector(".window-title");
+      if (heading && this.model) heading.textContent = this.model.name;
+      const typing = this.typing,
+        input = typing ? this.field(typing.name) : null;
+      this.typing = null;
+      if (input) {
+        const drawn = input.value;
+        if (drawn !== typing.was && drawn !== typing.value) this.remote = { name: typing.name, value: drawn };
+        input.value = typing.value;
+      }
+      this.showRemote();
+      if (!root.dataset.sc2Editor) {
+        root.dataset.sc2Editor = "true";
+        root.addEventListener("change", event => this.changed(event));
+        root.addEventListener("keydown", event => this.key(event));
+        // A press on "Use it" must not first write the text it replaces: the field keeps the keyboard.
+        root.addEventListener("mousedown", event => {
+          if (event.target.closest?.('[data-action="editorUseRemote"]')) event.preventDefault();
+        });
+        root.addEventListener("dragover", event => event.preventDefault());
+        root.addEventListener("drop", event => this.dropped(event));
+      }
+      const focus = this.focusNext;
+      this.focusNext = null;
+      if (focus) safe(() => root.querySelector(focus), null)?.focus();
+    }
+
+    /** "Changed elsewhere: The cipher vault [Use it]", under the field it is about. */
+    showRemote() {
+      const line = this.element?.querySelector(".gc-editor-remote");
+      if (!line) return;
+      const remote = this.remote;
+      line.hidden = !remote;
+      line.querySelector("span").textContent = remote ? loc`Changed elsewhere: ${remote.value || loc`(blank)`}` : "";
+    }
+
+    /** A field changed: write it. Ticks, numbers and choices write at once; text writes on blur or Enter. */
+    changed(event) {
+      const target = event.target,
+        name = target?.name;
+      if (!name || !this.model || this.drawing) return;
+      const { list, key } = target.dataset;
+      if (name === "title") return this.commitText(target, value => ({ title: value }));
+      if (name === "ownYear")
+        return this.commitText(target, value => ({ ownYear: value === "" ? null : Math.trunc(Number(value)) }));
+      if (name === "kind")
+        return this.run(() => this.op("updateStoryScene", { changes: { kind: target.value } }), target);
+      if (name === "style")
+        return this.run(() => this.op("updateStoryScene", { changes: { style: target.value || null } }), target);
+      if (name === "addEvent" || name === "addLead") {
+        if (!target.value) return;
+        const value = target.value;
+        return this.run(
+          () => this.op("listInStoryScene", { list: name === "addEvent" ? "events" : "leadsTo", key: value }),
+          target
+        );
+      }
+      if (target.type === "checkbox" && (list === "objectives" || list === "complications")) {
+        if (target.checked) return this.run(() => this.op("listInStoryScene", { list, key, listed: true }), target);
+        return this.run(() => this.unlist(list, key, target.dataset.name ?? "", { undo: false }), target);
+      }
+      if (list === "antagonists" && target.type === "number")
+        return this.run(() => this.op("listInStoryScene", { list, key, place: Number(target.value) }), target);
+      if (list === "antagonists" && target.type === "checkbox")
+        return this.run(() => this.op("listInStoryScene", { list, key, mayTurnUp: target.checked }), target);
+    }
+
+    /** Write a text field unless it holds what was drawn. */
+    commitText(input, changes) {
+      const value = input.value.trim();
+      if (value === input.dataset.was) return this.queue;
+      input.dataset.was = value;
+      if (this.remote?.name === input.name) this.remote = null;
+      return this.run(() => this.op("updateStoryScene", { changes: changes(value) }));
+    }
+
+    key(event) {
+      if (event.key !== "Enter" || event.isComposing) return;
+      const input = event.target;
+      if (input?.name === "objectiveLine") {
+        event.preventDefault();
+        const objective = parseObjectiveLine(input.value);
+        if (!objective) return;
+        input.value = "";
+        this.focusNext = 'input[name="objectiveLine"]';
+        return this.run(async () => {
+          await runPlanOp("addObjective", {
+            journalId: this.missionId,
+            id: newId(),
+            sceneId: this.model?.intel ? null : this.sceneId,
+            ...objective
+          });
+        });
+      }
+      if (input?.matches?.("input[data-was]")) {
+        event.preventDefault();
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    }
+
+    /**
+     * Take a row off this story scene. In the story scene being played, a row that still counts is asked about
+     * first (4.3). A removal a tick cannot put back leaves a line with Undo.
+     */
+    async unlist(list, key, name, { keepCounting = null, undo = true } = {}) {
+      const record = editorWorld(this.missionId, this.sceneId)?.record,
+        scene = record?.storyScenes?.[this.sceneId];
+      if (!scene) return;
+      if (keepCounting === null && this.model?.live && countsHere(record, this.sceneId, list, key)) {
+        this.ask = { list, key, name };
+        this.focusNext = '[data-action="editorAsk"]';
+        return;
+      }
+      const listing = list === "antagonists" ? (scene.antagonists ?? []).find(entry => entry?.key === key) : null;
+      await this.op("listInStoryScene", { list, key, listed: false, keepCounting: !!keepCounting });
+      if (undo && !["objectives", "complications"].includes(list)) {
+        this.removed = {
+          list,
+          key,
+          name: name || loc`the row`,
+          listing: listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : {}
+        };
+        this.focusNext = '[data-action="editorUndo"]';
+      }
+    }
+
+    async addMap() {
+      const listed = new Set(this.model?.maps.map(map => map.id)),
+        maps = [...game.scenes].filter(map => !listed.has(map.id)).sort((a, b) => a.name.localeCompare(b.name));
+      if (!maps.length) throw new Refusal(loc`Every map of this world is already linked here. Create one in Scenes.`);
+      const options = maps.map(map => `<option value="${esc(map.id)}">${esc(map.name)}</option>`).join("");
+      const chosen = await consoleDialog("input", {
+        window: { title: loc`Add a map` },
+        content: `<label>${esc(loc`Map`)} <select name="mapId" autofocus>${options}</select></label>
+          <p class="hint">${esc(loc`The first map linked is the main one: Start and Next story scene view it.`)}</p>`,
+        ok: { label: loc`Link map` },
+        rejectClose: false
+      });
+      if (chosen?.mapId) await this.op("listInStoryScene", { list: "maps", key: chosen.mapId });
+    }
+
+    /** Something dropped on the editor: a map, an NPC, or (in the Intel Phase) a handout. */
+    dropped(event) {
+      const data = safe(() => foundry.applications.ux.TextEditor.implementation.getDragEventData(event), null);
+      if (!data?.uuid) return;
+      event.preventDefault();
+      return this.run(async () => {
+        if (data.type === "Scene") {
+          const map = await fromUuid(data.uuid);
+          if (!map?.id || map.pack) throw new Refusal(loc`Import that map into the world first.`);
+          return this.op("listInStoryScene", { list: "maps", key: map.id });
+        }
+        if (data.type === "Actor") {
+          const actor = await fromUuid(data.uuid);
+          if (actor?.type !== "npc") throw new Refusal(loc`Only an NPC is listed as an antagonist.`);
+          return addAntagonistDialog({ missionId: this.missionId, sceneId: this.sceneId, uuid: actor.uuid });
+        }
+        if (["JournalEntry", "JournalEntryPage"].includes(data.type)) {
+          if (!this.model?.intel) throw new Refusal(loc`Handouts are listed in the Intel Phase.`);
+          return this.op("listInStoryScene", { list: "handouts", key: data.uuid });
+        }
+        throw new Refusal(loc`Drop a map, an NPC or a handout here.`);
+      });
+    }
+
+    /**
+     * Place on map… (the only placing path in Prep): the editor steps aside, the main map is viewed and Add NPC to
+     * scene opens for this NPC; the editor comes back with the keyboard on the row.
+     */
+    async place(key) {
+      const row = this.model?.antagonists.find(entry => entry.key === key),
+        mapId = this.model?.maps.find(map => map.main)?.id,
+        map = mapId ? game.scenes.get(mapId) : null;
+      if (!row?.canPlace || !map) throw new Refusal(row?.placeHint || loc`Link a map first`);
+      const { addNpcToScene } = await import("../../../add-npc.mjs");
+      await this.minimize();
+      try {
+        if (canvas?.scene?.id !== map.id) await map.view();
+        await addNpcToScene({ uuid: row.uuid, copies: row.place, hidden: true });
+      } finally {
+        await this.maximize();
+        this.focusNext = `[data-action="editorPlace"][data-key="${CSS.escape(key)}"]`;
+      }
+    }
+
+    /** The story scene's notes page (the Briefing, for the Intel Phase): made on first use, then opened. */
+    async openNotes() {
+      const journal = game.journal.get(this.missionId);
+      if (!journal) throw new Refusal(loc`That mission's journal is gone.`);
+      let page = this.model?.notes.exists ? journal.pages.get(this.model.notes.pageId) : null;
+      if (!page) {
+        const name = this.model?.intel ? loc`Briefing` : this.model?.title || this.model?.name || loc`Story scene`;
+        [page] = await journal.createEmbeddedDocuments("JournalEntryPage", [{ name, type: "text" }]);
+        await this.op("updateStoryScene", { changes: { notesPageId: page.id } });
+      }
+      await journal.sheet.render(true, { pageId: page.id });
+    }
+
+    /** Close and Esc write the field being typed in first (6.4). */
+    async close(options) {
+      const input = this.element?.querySelector("input[data-was]:focus");
+      if (input) input.dispatchEvent(new Event("change", { bubbles: true }));
+      await this.queue;
+      editors.delete(editorKey(this.missionId, this.sceneId));
+      return super.close(options);
+    }
+  };
+  return Editor;
+}
+
+/** A selector that finds a control of the editor again after a redraw. */
+function selectorOf(target) {
+  if (target.name) {
+    const key = target.dataset.key ? `[data-key="${CSS.escape(target.dataset.key)}"]` : "";
+    const value = target.type === "radio" ? `[value="${CSS.escape(target.value)}"]` : "";
+    return `[name="${CSS.escape(target.name)}"]${key}${value}`;
+  }
+  const { action, key, list } = target.dataset;
+  if (!action) return null;
+  return (
+    `[data-action="${CSS.escape(action)}"]` +
+    (list ? `[data-list="${CSS.escape(list)}"]` : "") +
+    (key ? `[data-key="${CSS.escape(key)}"]` : "")
+  );
+}
+
+/**
+ * Open a story scene's editor, or bring the one already open to the front.
+ * @param {{ missionId: string, sceneId: string, at?: string|null }} where
+ */
+export async function openStoryScene({ missionId, sceneId, at = null } = {}) {
+  const found = editorWorld(missionId, sceneId);
+  if (!found?.record.storyScenes?.[sceneId]) throw new Refusal(loc`That story scene is no longer in the plan.`);
+  const key = editorKey(missionId, sceneId);
+  let editor = editors.get(key);
+  if (!editor) {
+    editor = new (editorClass())({ missionId, sceneId });
+    editors.set(key, editor);
+  }
+  editor.focusNext = AT[at] ?? (editor.rendered ? null : 'input[name="title"]');
+  await editor.render({ force: true });
+  editor.bringToFront?.();
+  return editor;
+}
+
+/** A change to a mission anywhere redraws its open editors; one whose story scene is gone says so. */
+export function refreshStorySceneEditors(missionId = null) {
+  for (const editor of editors.values())
+    if (editor.rendered && (!missionId || editor.missionId === missionId)) editor.run(() => {});
+}
+
+/** The open editors, for tests. */
+export const openEditors = () => [...editors.values()];

@@ -1,0 +1,194 @@
+{{!-- The story scene editor (plan v17, 6.4): a live form. Strings come from the editor's own labels. --}}
+{{#if gone}}
+<p class="gc-note">{{t.gone}}</p>
+<footer class="gc-editor-foot"><button type="button" data-action="editorClose">{{t.close}}</button></footer>
+{{else}}
+<div class="gc-editor" data-scene="{{id}}">
+  {{#if live}}<p class="gc-note gc-editor-live">{{t.live}}</p>{{/if}}
+  <p class="gc-note gc-editor-remote" role="status" hidden><span></span>
+    <button type="button" data-action="editorUseRemote">{{t.useIt}}</button></p>
+  {{#if asked}}<p class="gc-note gc-editor-ask" role="alert"><span>{{asked.text}}</span>
+    <button type="button" data-action="editorAsk" data-answer="stop">{{t.stop}}</button>
+    <button type="button" data-action="editorAsk" data-answer="keep">{{t.keep}}</button></p>{{/if}}
+  {{#if removed}}<p class="gc-note gc-editor-removed" role="status"><span>{{removed.text}}</span>
+    <button type="button" data-action="editorUndo">{{t.undo}}</button></p>{{/if}}
+
+  <div class="gc-editor-row">
+    <label class="gc-editor-label" for="{{uid}}-title">{{t.title}}</label>
+    <div><input type="text" id="{{uid}}-title" name="title" value="{{title}}" data-was="{{title}}"
+        maxlength="{{titleMax}}" autocomplete="off" /></div>
+  </div>
+
+  {{#if kinds.length}}
+  <div class="gc-editor-row">
+    <span class="gc-editor-label" id="{{uid}}-kind">{{t.kind}}</span>
+    <div class="gc-editor-choices" role="radiogroup" aria-labelledby="{{uid}}-kind">
+      {{#each kinds}}<label><input type="radio" name="kind" value="{{value}}" {{#if selected}}checked{{/if}} />
+        {{label}}</label>{{/each}}
+    </div>
+  </div>
+  {{/if}}
+
+  <div class="gc-editor-row">
+    <label class="gc-editor-label" for="{{uid}}-style">{{t.style}}</label>
+    <div class="gc-editor-inline">
+      <select id="{{uid}}-style" name="style">
+        {{#each styles}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+      </select>
+      {{#if ownYear}}<label>{{t.ownYear}} <input type="number" name="ownYear" value="{{ownYear.value}}"
+          data-was="{{ownYear.value}}" step="1" placeholder="{{t.ownYearHint}}" /></label>{{/if}}
+    </div>
+  </div>
+
+  <div class="gc-editor-row">
+    <span class="gc-editor-label" id="{{uid}}-maps">{{t.maps}}</span>
+    <div>
+      {{#if maps.length}}
+      <ul class="gc-editor-list" aria-labelledby="{{uid}}-maps">
+        {{#each maps}}
+        <li><span class="gc-editor-name">{{name}}{{#if main}} <span class="gc-note">{{@root.t.main}}</span>{{/if}}</span>
+          {{#unless missing}}<button type="button" data-action="editorViewMap" data-key="{{id}}"
+            aria-label="{{@root.t.view}}: {{name}}">{{@root.t.view}}</button>{{/unless}}
+          <button type="button" data-action="editorUnlist" data-list="maps" data-key="{{id}}" data-name="{{name}}"
+            aria-label="{{@root.t.remove}}: {{name}}">{{@root.t.remove}}</button></li>
+        {{/each}}
+      </ul>
+      {{else}}<p class="gc-note">{{t.noMaps}}</p>{{/if}}
+      <p class="gc-editor-add"><button type="button" data-action="editorAddMap">{{t.addMap}}</button>
+        <span class="gc-note">{{t.dropMap}}</span></p>
+    </div>
+  </div>
+
+  {{#unless intel}}
+  <div class="gc-editor-row">
+    <span class="gc-editor-label" id="{{uid}}-objectives">{{t.objectives}}</span>
+    <div>
+      {{#if objectives.length}}
+      <ul class="gc-editor-list" aria-labelledby="{{uid}}-objectives">
+        {{#each objectives}}
+        <li><label class="gc-editor-name"><input type="checkbox" name="objective-{{key}}" data-list="objectives"
+              data-key="{{key}}" data-name="{{name}}" {{#if listed}}checked{{/if}} /><span>{{name}}, {{detail}}
+              {{#if elsewhere}}<span class="gc-note">{{elsewhere}}</span>{{/if}}</span></label></li>
+        {{/each}}
+      </ul>
+      {{else}}<p class="gc-note">{{t.noObjectives}}</p>{{/if}}
+      <p class="gc-editor-add"><input type="text" name="objectiveLine" data-was="" autocomplete="off"
+          aria-label="{{t.objectiveLine}}" placeholder="{{t.objectiveLineHint}}" />
+        <button type="button" data-action="editorAddObjective">{{t.addObjective}}</button></p>
+    </div>
+  </div>
+  {{/unless}}
+
+  <div class="gc-editor-row">
+    <span class="gc-editor-label" id="{{uid}}-antagonists">{{t.antagonists}}</span>
+    <div>
+      {{#if antagonists.length}}
+      <ul class="gc-editor-list gc-editor-npcs" aria-labelledby="{{uid}}-antagonists">
+        {{#each antagonists}}
+        <li>
+          <span class="gc-editor-name">{{name}}{{#if kind}}, {{kind}}{{/if}}</span>
+          {{#if perScene}}<label><input type="checkbox" name="turnup-{{key}}" data-list="antagonists"
+              data-key="{{key}}" {{#if mayTurnUp}}checked{{/if}} /> {{@root.t.mayTurnUp}}</label>{{/if}}
+          <button type="button" data-action="editorUnlist" data-list="antagonists" data-key="{{key}}"
+            data-name="{{name}}" aria-label="{{@root.t.remove}}: {{name}}">{{@root.t.remove}}</button>
+          {{#unless missing}}
+          <span class="gc-editor-place"><label>{{@root.t.toPlace}} <input type="number" name="place-{{key}}"
+                data-list="antagonists" data-key="{{key}}" value="{{place}}" min="0" max="99" step="1" /></label>
+            <button type="button" data-action="editorPlace" data-key="{{key}}" aria-label="{{@root.t.place}} {{name}}"
+              {{#unless canPlace}}disabled data-tooltip="{{placeHint}}"{{/unless}}>{{@root.t.place}}</button>
+            {{#unless canPlace}}<span class="gc-note">{{placeHint}}</span>{{/unless}}</span>
+          {{/unless}}
+        </li>
+        {{/each}}
+      </ul>
+      {{else}}<p class="gc-note">{{t.noAntagonists}}</p>{{/if}}
+      <p class="gc-editor-add"><button type="button" data-action="editorAddAntagonist">{{t.addAntagonist}}</button>
+        <span class="gc-note">{{t.dropNpc}}</span></p>
+    </div>
+  </div>
+
+  <div class="gc-editor-row">
+    <span class="gc-editor-label" id="{{uid}}-complications">{{t.complications}}</span>
+    <div>
+      {{#if complications.length}}
+      <ul class="gc-editor-list" aria-labelledby="{{uid}}-complications">
+        {{#each complications}}
+        <li><label class="gc-editor-name"><input type="checkbox" name="complication-{{key}}"
+              data-list="complications" data-key="{{key}}" data-name="{{name}}" {{#if listed}}checked{{/if}} /><span>
+              {{name}}{{#if kind}} ({{kind}}){{/if}}</span></label></li>
+        {{/each}}
+      </ul>
+      {{else}}<p class="gc-note">{{t.noComplications}}</p>{{/if}}
+    </div>
+  </div>
+
+  <div class="gc-editor-row">
+    <span class="gc-editor-label" id="{{uid}}-events">{{t.events}}</span>
+    <div>
+      {{#if events.length}}
+      <ul class="gc-editor-list" aria-labelledby="{{uid}}-events">
+        {{#each events}}
+        <li><span class="gc-editor-name">{{name}}</span>
+          <button type="button" data-action="editorUnlist" data-list="events" data-key="{{key}}" data-name="{{name}}"
+            aria-label="{{@root.t.remove}}: {{name}}">{{@root.t.remove}}</button></li>
+        {{/each}}
+      </ul>
+      {{else}}{{#unless moreEvents.length}}<p class="gc-note">{{t.noEvents}}</p>{{/unless}}{{/if}}
+      {{#if moreEvents.length}}
+      <p class="gc-editor-add"><select name="addEvent" aria-label="{{t.addEvent}}">
+          <option value="">{{t.chooseEvent}}</option>
+          {{#each moreEvents}}<option value="{{key}}">{{name}}</option>{{/each}}
+        </select></p>
+      {{/if}}
+    </div>
+  </div>
+
+  {{#unless intel}}
+  <div class="gc-editor-row">
+    <span class="gc-editor-label" id="{{uid}}-leads">{{t.leadsTo}}</span>
+    <div class="gc-editor-inline">
+      {{#if leadsTo.length}}
+      <ul class="gc-editor-chips" aria-labelledby="{{uid}}-leads">
+        {{#each leadsTo}}
+        <li><span>{{name}}</span><button type="button" data-action="editorUnlist" data-list="leadsTo"
+            data-key="{{id}}" data-name="{{name}}" aria-label="{{@root.t.remove}}: {{name}}">×</button></li>
+        {{/each}}
+      </ul>
+      {{/if}}
+      {{#if leadChoices.length}}
+      <select name="addLead" aria-label="{{t.addLead}}">
+        <option value="">{{t.chooseLead}}</option>
+        {{#each leadChoices}}<option value="{{id}}">{{name}}</option>{{/each}}
+      </select>
+      {{/if}}
+    </div>
+  </div>
+  {{/unless}}
+
+  {{#if intel}}
+  <div class="gc-editor-row">
+    <span class="gc-editor-label" id="{{uid}}-handouts">{{t.handouts}}</span>
+    <div>
+      {{#if handouts.length}}
+      <ul class="gc-editor-list" aria-labelledby="{{uid}}-handouts">
+        {{#each handouts}}
+        <li><span class="gc-editor-name">{{name}}</span>
+          <button type="button" data-action="editorUnlist" data-list="handouts" data-key="{{uuid}}"
+            data-name="{{name}}" aria-label="{{@root.t.remove}}: {{name}}">{{@root.t.remove}}</button></li>
+        {{/each}}
+      </ul>
+      {{/if}}
+      <p class="gc-note">{{t.noHandouts}}</p>
+    </div>
+  </div>
+  {{/if}}
+
+  <div class="gc-editor-row">
+    <span class="gc-editor-label">{{t.notes}}</span>
+    <div><button type="button" data-action="editorOpenNotes">{{t.openNotes}}</button></div>
+  </div>
+
+  {{#if xpLine}}<p class="gc-note gc-editor-xp{{#if overXP}} gc-editor-over{{/if}}">{{xpLine}}</p>{{/if}}
+</div>
+<footer class="gc-editor-foot"><button type="button" data-action="editorClose">{{t.close}}</button></footer>
+{{/if}}
