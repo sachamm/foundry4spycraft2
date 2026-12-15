@@ -263,7 +263,10 @@ test("old filed records are numbered by when they were made, then by name, where
   const seen = [];
   const plan = missionsMigrationPlan({ campaign: { qualities: [] } }, index, {
     newId: ids(),
-    ownershipRepairs: entry => (seen.push(entry.id), entry.id === "a" ? [{ page: "ap" }] : [])
+    ownershipRepairs: entry => (
+      seen.push(entry.id),
+      { entry: null, pages: entry.id === "a" ? [{ _id: "ap", ownership: { default: 0 } }] : [], notices: [] }
+    )
   });
   const numbered = plan.journals.update.map(update => [update._id, update.flags.spycraft2.mission.playedOrder]);
   assert.deepEqual(numbered, [
@@ -280,12 +283,15 @@ test("old filed records are numbered by when they were made, then by name, where
   );
   assert.equal(new Set(plan.journals.update.map(update => update.flags.spycraft2.mission.recordId)).size, 5);
   assert.deepEqual(seen.sort(), ["a", "b", "c", "t1", "t2"]);
-  assert.deepEqual(plan.ownership.find(row => row.id === "a").repairs, [{ page: "ap" }]);
+  assert.equal(plan.ownership.find(row => row.id === "a").repairs.pages[0]._id, "ap");
   assert.equal(plan.ownership.length, 5);
   assert.equal(missionsMigrationNotice(plan.counts), "5 filed records are now in the Campaign view.");
 
   const after = carryOut({ campaign: { qualities: [] } }, index, plan);
-  const again = missionsMigrationPlan(after.settings, after.index, { newId: ids(), ownershipRepairs: () => [] });
+  const again = missionsMigrationPlan(after.settings, after.index, {
+    newId: ids(),
+    ownershipRepairs: () => ({ entry: null, pages: [], notices: [] })
+  });
   assert.equal(again.nothing, true);
 });
 

@@ -14,7 +14,10 @@
  *   options       { newId, clockDate, ownershipRepairs }
  *                 newId()             a new 16-character document id (Foundry's randomID when wired)
  *                 clockDate           { year, month, day } the game clock shows, or null while it has no date
- *                 ownershipRepairs    the ownership workstream's pure rule for one entry (step 7); optional
+ *                 ownershipRepairs    the ownership rule for one entry (step 7); optional. Wire it as
+ *                                     entry => ownershipRepairs(entry, { players: playerIds(), inherit: "entry" })
+ *                                     from ../ownership.mjs: with one argument that rule makes inheriting pages
+ *                                     GC only, which is wrong here. It returns { entry, pages, notices }.
  *
  *   plan          { nothing,          true when a world needs none of it (a second run after a full first one)
  *                   folders,          journal folders to create, each with its `_id` (create with keepId)
@@ -102,6 +105,7 @@ function storyScene(sort, title, kind, played = null, extra = false) {
     handouts: [],
     notesPageId: null,
     played,
+    dramaticBypassed: false,
     extra
   };
 }
@@ -229,7 +233,7 @@ export function missionsMigrationPlan(settings = {}, journalIndex = {}, options 
     const fresh = legacy.includes(entry);
     if (!fresh && !missionFlag(entry)) continue;
     const repairs = options.ownershipRepairs?.(entry) ?? null;
-    if (fresh || (Array.isArray(repairs) ? repairs.length : repairs)) plan.ownership.push({ id: entry.id, repairs });
+    if (fresh || repairs?.entry || repairs?.pages?.length) plan.ownership.push({ id: entry.id, repairs });
   }
 
   const madeFrom = (kind, key) =>
