@@ -421,3 +421,43 @@
   padding: var(--sc2-space-2) var(--sc2-space-3);
   border-top: 1px solid var(--sc2-rule-strong);
 }
+
+/* Objectives, Antagonists, Complications: an Add button, then one row per entry; a long name wraps. */
+.gc-shell .gc-view[data-view="prep"] :is(.gc-prep-rows, .gc-prep-more) > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-rows > summary .gc-note {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-empty {
+  margin: 0;
+  padding: 4px 6px;
+}
+.gc-shell .gc-view[data-view="prep"] .gc-prep-rows .gc-row-text {
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.gc-shell .gc-view[data-view="prep"] :is(.gc-prep-tools, .gc-prep-section-add) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 4px 6px;
+}
+.gc-console-body.gc-shell .gc-view[data-view="prep"] :is(.gc-prep-tools, .gc-prep-section-add) > button {
+  flex: none;
+  width: auto;
+}
+/* A row's verbs stay beside its text; in the 300px sidebar tab they go under it. */
+.gc-shell .gc-view[data-view="prep"] .gc-prep-rows .gc-prep-notes > li {
+  flex-wrap: nowrap;
+}
+.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-rows .gc-prep-notes > li {
+  flex-wrap: wrap;
+}
+.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-rows .gc-row-text {
+  flex-basis: 100%;
+}

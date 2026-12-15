@@ -1088,3 +1088,81 @@ test("the Intel Phase's editor has no Kind or Objectives and lists the handouts"
   await expect(editor(page).locator('[data-action="editorOpenNotes"]')).toHaveText("Open Briefing page");
   expect(await fits(editor(page).locator(".gc-editor"))).toBe(true);
 });
+
+/* ------------------------------ Objectives, Antagonists, Complications, More (6.3) ------------------------------ */
+
+const section = (page, id) => view(page).locator(`details[data-section="${id}"]`);
+const rich = () => {
+  const record = paperMoon();
+  record.objectives[0].name = longName;
+  record.objectives[0].critical = true;
+  record.objectives.push({ id: "o3", name: "Plant the bug", grade: 1, secondary: true });
+  record.security = [{ key: "s1", id: "alarm", name: "Alarm grid (PR 3)", pr: 3, xp: 50, count: 2 }];
+  record.otherComplications = [{ key: "c1", name: "The buyer is early", xp: 25 }];
+  record.storyScenes.b.complications = ["s1"];
+  return record;
+};
+
+test("the lower sections are closed 44px summaries with a count; open, each row is at least 36px and wraps", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: rich() } });
+  for (const [id, text] of [
+    ["objectives", "Objectives (3)"],
+    ["antagonists", "Antagonists (1)"],
+    ["complications", "Complications (2)"],
+    ["more", "Notes and More mission tools"]
+  ]) {
+    await expect(section(page, id).locator(".gc-section-title")).toHaveText(text);
+    expect((await box(section(page, id).locator("summary"))).height).toBe(44);
+    await expect(section(page, id)).not.toHaveAttribute("open", "");
+  }
+  await section(page, "objectives").locator("summary").click();
+  await section(page, "complications").locator("summary").click();
+  const frame = await box(view(page));
+  for (const row of await view(page).locator(".gc-prep-rows li").all()) {
+    const size = await box(row);
+    expect(size.height).toBeGreaterThanOrEqual(36);
+    expect(size.right).toBeLessThanOrEqual(frame.right);
+    expect(await fits(row)).toBe(true);
+  }
+  const long = section(page, "objectives").locator("li").first();
+  expect((await box(long)).height).toBeGreaterThan(36);
+  await expect(long.locator(".gc-note")).toHaveText("grade 3, critical · In: 1, 2");
+  await expect(section(page, "objectives").locator("li").nth(2).locator(".gc-note")).toHaveText(
+    "grade 1, secondary · In no story scene"
+  );
+  await expect(section(page, "complications").locator("li").first().locator(".gc-row-text")).toContainText(
+    "Alarm grid (PR 3) × 2"
+  );
+  for (const button of await view(page).locator(".gc-prep-rows button").all())
+    expect((await box(button)).height).toBeGreaterThanOrEqual(28);
+  await shot(page, "sections");
+});
+
+test("removing a row leaves an Undo line in its section; Undo puts it back where it was listed", async ({ page }) => {
+  await openPrep(page, { records: { pm: rich() } });
+  await section(page, "objectives").locator("summary").click();
+  await section(page, "objectives").locator('[data-action="prepRemoveRow"][data-key="o2"]').click();
+  await expect(section(page, "objectives").locator(".gc-section-title")).toHaveText("Objectives (2)");
+  await expect(section(page, "objectives").locator(".gc-prep-removed span")).toHaveText("Removed Leave unseen.");
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.objectives)).toEqual(["o1"]);
+  await section(page, "objectives").locator('[data-action="prepUndoRow"]').click();
+  await expect(section(page, "objectives").locator(".gc-prep-removed")).toHaveCount(0);
+  const record = await page.evaluate(() => globalThis.__world.records.pm);
+  expect(record.objectives.map(row => row.id)).toEqual(["o1", "o2", "o3"]);
+  expect(record.storyScenes.a.objectives).toEqual(["o1", "o2"]);
+  expect(record.storyScenes.c.objectives).toEqual(["o2"]);
+  expect(await ops(page)).toEqual(["removeRow", "restoreRow"]);
+});
+
+test("the sidebar tab at 300px: the lower sections fit, and their rows wrap under the name", async ({ page }) => {
+  await openPrep(page, { records: { pm: rich() } }, { popout: false, width: 300 });
+  for (const id of ["objectives", "antagonists", "complications", "more"])
+    await section(page, id).locator("summary").click();
+  const frame = await box(view(page));
+  for (const part of await view(page).locator(".gc-prep-rows li, .gc-prep-rows summary, .gc-prep-tools button").all())
+    expect((await box(part)).right).toBeLessThanOrEqual(frame.right + 0.5);
+  expect(await fits(view(page))).toBe(true);
+  await shot(page, "sections-narrow");
+});

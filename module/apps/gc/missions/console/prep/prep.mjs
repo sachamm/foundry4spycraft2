@@ -32,6 +32,11 @@ import { PLAN_OPS, plannedIds } from "./plan.mjs";
 import { prepMissionId, prepModel } from "./prep-view.mjs";
 import { ROW_OPS } from "./rows.mjs";
 import { runPlanOp } from "./run.mjs";
+import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
+import { missionState } from "../../record.mjs";
+import { consoleAction } from "../registry.mjs";
+import { prepSections, sectionLabels } from "./sections-view.mjs";
+import { SECTIONS, removedRow } from "./sections.mjs";
 import { missionXPRows, prepWorld } from "./world.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/prep/prep.hbs";
@@ -106,8 +111,47 @@ function prepared(shell, missionId, found) {
   const guide = consoleFact("guide", null, { missionId });
   const model = prepModel({ ...found, shell, guide, open: kept.open });
   for (const row of model.scenes.rows) row.menuOpen = kept.menu === row.id;
+  const lower = prepSections({
+    record: found.record,
+    missionId,
+    xpRows: missionXPRows(found.record, found.season).rows,
+    lookup: missionCatalog,
+    open: kept.open,
+    guide,
+    has: name => !!consoleAction(name),
+    world: { inSetting: found.world.inSetting, planned: missionState(found.record) === "planned" }
+  });
+  const gone = removedRow(app)?.missionId === missionId ? removedRow(app) : null;
+  const section = (block, lists, add, edit) => ({
+    ...block,
+    add,
+    rows: block.rows.map(row => ({ ...row, list: row.list ?? lists[0], edit: row.list && !row.canEdit ? "" : edit })),
+    removed: gone && lists.includes(gone.list) ? { text: loc`Removed ${gone.name}.` } : null
+  });
   return {
     ...model,
+    lower: [
+      section(
+        lower.objectives,
+        ["objectives"],
+        { action: "prepAddObjective", label: sectionLabels().addObjective },
+        "prepEditObjective"
+      ),
+      section(
+        lower.antagonists,
+        ["antagonists"],
+        { action: "prepAddAntagonist", label: sectionLabels().addAntagonist },
+        "prepEditAntagonist"
+      ),
+      section(
+        lower.complications,
+        ["qualities", "security", "gearRestrictions", "exposure", "bundle", "otherComplications", "scriptedEvents"],
+        { action: "prepAddComplication", label: sectionLabels().addComplication },
+        "prepEditComplication"
+      )
+    ],
+    more: lower.more,
+    s: sectionLabels(),
     t,
     menu: { action: "missionMenu", from: "prep" },
     startAction: "startMission",
@@ -287,6 +331,7 @@ const VIEW = {
   onRender,
   find
 };
+Object.assign(VIEW.actions, SECTIONS.actions);
 
 /** Wiring the template cannot say: the picker, Enter in quick-add, open sections, and dragging a row. */
 function onRender(element, context, app) {

@@ -473,8 +473,8 @@ test("each state of the editor renders one root element, as Foundry's Handlebars
 test("Add objective: a name, a grade with its XP from Table 7.6, critical, secondary and Add another", () => {
   assert.deepEqual(gradeXP(), { 1: 25, 2: 50, 3: 75, 4: 100, 5: 125 });
   const form = objectiveForm({ another: true });
-  assert.match(form, new RegExp(`name="name" maxlength="${NAME_MAX}" data-sc2-first`));
-  assert.equal(count(form, /<option value="[1-5]">Grade [1-5] \(\d+ XP\)/g), 5);
+  assert.match(form, new RegExp(`name="name" maxlength="${NAME_MAX}" value="" data-sc2-first`));
+  assert.equal(count(form, /<option value="[1-5]"(?: selected)?>Grade [1-5] \(\d+ XP\)/g), 5);
   assert.match(form, /name="another" checked/);
   assert.doesNotMatch(objectiveForm(), /name="another" checked/);
 });

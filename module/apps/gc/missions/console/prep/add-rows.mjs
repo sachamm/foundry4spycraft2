@@ -26,18 +26,22 @@ export function gradeXP() {
   return xp;
 }
 
-/** The Add objective form, as markup. */
-export function objectiveForm({ another = false } = {}) {
-  const xp = gradeXP();
+/** The Add objective form, as markup; with `values` (an objective) it is the Edit form, with no "Add another". */
+export function objectiveForm({ another = false, values = null } = {}) {
+  const xp = gradeXP(),
+    chosen = values ? Number(values.grade) || 1 : 1;
   const grades = [1, 2, 3, 4, 5]
-    .map(grade => `<option value="${grade}">${esc(loc`Grade ${grade} (${xp[grade] ?? grade * 25} XP)`)}</option>`)
+    .map(
+      grade =>
+        `<option value="${grade}"${grade === chosen ? " selected" : ""}>${esc(loc`Grade ${grade} (${xp[grade] ?? grade * 25} XP)`)}</option>`
+    )
     .join("");
   return `<div class="spycraft2-roll-options">
-    <label>${esc(loc`Name`)} <input name="name" maxlength="${NAME_MAX}" data-sc2-first autofocus /></label>
+    <label>${esc(loc`Name`)} <input name="name" maxlength="${NAME_MAX}" value="${esc(values?.name ?? "")}" data-sc2-first autofocus /></label>
     <label>${esc(loc`Grade (Table 7.6, p.431)`)} <select name="grade">${grades}</select></label>
-    <label><input type="checkbox" name="critical" /> ${esc(loc`Critical objective (failing it causes exposure)`)}</label>
-    <label><input type="checkbox" name="secondary" /> ${esc(loc`Secondary objective (p.430)`)}</label>
-    <label><input type="checkbox" name="another"${tick(another)} /> ${esc(loc`Add another`)}</label>
+    <label><input type="checkbox" name="critical"${tick(values?.critical)} /> ${esc(loc`Critical objective (failing it causes exposure)`)}</label>
+    <label><input type="checkbox" name="secondary"${tick(values?.secondary)} /> ${esc(loc`Secondary objective (p.430)`)}</label>
+    ${values ? "" : `<label><input type="checkbox" name="another"${tick(another)} /> ${esc(loc`Add another`)}</label>`}
   </div>`;
 }
 

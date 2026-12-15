@@ -10,9 +10,20 @@
  *   addObjective   { id, name, grade?, critical?, secondary?, sceneId? }
  *   addAntagonist  { id, name, uuid?, typeKey?, actorName?, xp?, type?, full?, sceneId?, place? }
  *                  An NPC already among the antagonists (the same `uuid`) is not added twice: its row is listed.
+ *
+ * And the rows as Prep's own sections change them (6.3):
+ *
+ *   updateObjective    { id, changes }   name, grade, critical, secondary
+ *   updateAntagonist   { id, changes }   name, xp, type (standard or special), full
+ *   addComplication    { kind, key, ... }  quality { quality }, security { id, name, pr, xp, count }, gear { id,
+ *                      names? }, exposure { id }, bundle { name, caliber, count }, other { name, xp }
+ *   updateComplication { key, changes }  name, xp of an "other" complication
+ *   removeRow          { list, key }     refused once the row has a result; result { list, key, row, at, listings }
+ *   restoreRow         { list, row, at, listings }   the Undo of a removal
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
+import { rowKey } from "../../counts.mjs";
 import { PLAN_OPS } from "./plan.mjs";
 import { rowKey } from "../../counts.mjs";
 
@@ -163,11 +174,243 @@ function addAntagonist(
   };
 }
 
+const wholeIn = (value, low, high, fallback) => {
+  const number = Math.trunc(Number(value));
+  return number >= low && number <= high ? number : fallback;
+};
+
+const OBJECTIVE_FIELDS = {
+  name: value => {
+    const label = nameOf(value);
+    if (!label) throw new Refusal(loc`Name the objective.`);
+    return label;
+  },
+  grade: gradeOf,
+  critical: value => !!value,
+  secondary: value => !!value
+};
+const ANTAGONIST_FIELDS = {
+  name: value => {
+    const label = nameOf(value);
+    if (!label) throw new Refusal(loc`Name the antagonist.`);
+    return label;
+  },
+  xp: value => Math.max(0, Math.trunc(Number(value)) || 0),
+  type: value => (value === "special" ? "special" : "standard"),
+  full: value => !!value
+};
+
+/** Change the named fields of one row of a list; any other field is a programming error. */
+function changed(record, list, key, changes, fields, gone) {
+  const rows = record[list] ?? [];
+  if (!rows.some(entry => rowKey(entry) === key)) throw new Refusal(gone);
+  const patch = {};
+  for (const [field, value] of Object.entries(changes ?? {})) {
+    if (!fields[field]) throw new RangeError(`A row of ${list} has no field "${field}" to change here.`);
+    patch[field] = fields[field](value);
+  }
+  return { record: { [list]: rows.map(entry => (rowKey(entry) === key ? { ...entry, ...patch } : entry)) } };
+}
+
+const updateObjective = (current, { id, changes } = {}) =>
+  changed(
+    recordOf(current),
+    "objectives",
+    String(id ?? ""),
+    changes,
+    OBJECTIVE_FIELDS,
+    loc`That objective is no longer in the mission.`
+  );
+
+const updateAntagonist = (current, { id, changes } = {}) =>
+  changed(
+    recordOf(current),
+    "antagonists",
+    String(id ?? ""),
+    changes,
+    ANTAGONIST_FIELDS,
+    loc`That NPC is no longer among the mission's antagonists.`
+  );
+
+const updateComplication = (current, { key, changes } = {}) =>
+  changed(
+    recordOf(current),
+    "otherComplications",
+    String(key ?? ""),
+    changes,
+    {
+      name: value => {
+        const label = nameOf(value);
+        if (!label) throw new Refusal(loc`Name the complication.`);
+        return label;
+      },
+      xp: value => Math.trunc(Number(value)) || 0
+    },
+    loc`That complication is no longer in the mission.`
+  );
+
+/**
+ * A complication as the dialog resolved it (the rules lookups are the dialog's: a device's XP at its Power Rating,
+ * whether a campaign quality may be scripted).
+ */
+function addComplication(current, { kind, key, ...row } = {}) {
+  const record = recordOf(current),
+    id = idOf(key),
+    count = wholeIn(row.count, 1, 99, 1),
+    list = name => record[name] ?? [];
+  switch (kind) {
+    case "quality": {
+      const quality = String(row.quality ?? "");
+      if (!quality) throw new TypeError("A scripted campaign quality needs its id.");
+      if (list("qualities").some(entry => entry.id === quality))
+        throw new Refusal(loc`That campaign quality is already scripted into this mission.`);
+      return {
+        record: { qualities: [...list("qualities"), { id: quality, scripted: true }] },
+        result: { key: quality }
+      };
+    }
+    case "security": {
+      const xp = Number(row.xp);
+      if (!row.id || !Number.isFinite(xp)) throw new TypeError("A security device needs its id and XP.");
+      const device = {
+        key: id,
+        id: String(row.id),
+        name: nameOf(row.name) || String(row.id),
+        xp: Math.trunc(xp),
+        count
+      };
+      if (Number.isFinite(Number(row.pr))) device.pr = Math.trunc(Number(row.pr));
+      return { record: { security: [...list("security"), device] }, result: { key: id } };
+    }
+    case "gear": {
+      if (!row.id) throw new TypeError("A gear restriction needs its id.");
+      const entry = { key: id, id: String(row.id), count: 1 };
+      if (Array.isArray(row.names)) entry.names = row.names.map(nameOf).filter(Boolean).slice(0, 12);
+      return { record: { gearRestrictions: [...list("gearRestrictions"), entry] }, result: { key: id } };
+    }
+    case "exposure": {
+      if (!row.id) throw new TypeError("An exposure objective needs its id.");
+      const exposure = String(row.id);
+      // One of each: adding it again replaces it.
+      return {
+        record: { exposure: [...list("exposure").filter(entry => entry.id !== exposure), { key: id, id: exposure }] },
+        result: { key: id }
+      };
+    }
+    case "bundle":
+      return {
+        record: {
+          bundle: [
+            ...list("bundle"),
+            { key: id, name: nameOf(row.name) || loc`Gear pick`, caliber: wholeIn(row.caliber, 1, 5, 1), count }
+          ]
+        },
+        result: { key: id }
+      };
+    case "other": {
+      const label = nameOf(row.name);
+      if (!label) throw new Refusal(loc`Name the complication.`);
+      return {
+        record: {
+          otherComplications: [
+            ...list("otherComplications"),
+            { key: id, name: label, xp: Math.trunc(Number(row.xp)) || 0 }
+          ]
+        },
+        result: { key: id }
+      };
+    }
+    default:
+      throw new RangeError(`Unknown kind of complication: ${kind}`);
+  }
+}
+
+/** The lists Prep's sections remove from, and the story-scene list that names their rows. */
+const REMOVABLE = {
+  objectives: "objectives",
+  antagonists: "antagonists",
+  security: "complications",
+  otherComplications: "complications",
+  scriptedEvents: "events",
+  qualities: null,
+  gearRestrictions: null,
+  exposure: null,
+  bundle: null
+};
+
+/** Whether a row already has a result that XP is worked out from: it then stays in the mission. */
+function hasResult(record, list, key, row) {
+  if (list === "objectives" && row.complete) return true;
+  if (list === "antagonists" && row.encountered) return true;
+  if (row.counted || row.overcomeIn || row.doneIn) return true;
+  if (!REMOVABLE[list] || list === "scriptedEvents") return false;
+  return Object.values(record.storyScenes ?? {}).some(scene => scene?.played?.rows && key in scene.played.rows);
+}
+
+function removeRow(current, { list, key } = {}) {
+  const record = recordOf(current);
+  if (!(list in REMOVABLE)) throw new RangeError(`Rows are not removed from "${list}" here.`);
+  const rows = record[list] ?? [],
+    entry = String(key ?? ""),
+    at = rows.findIndex(candidate => rowKey(candidate) === entry);
+  if (at < 0) throw new Refusal(loc`That row is no longer in the mission.`);
+  const row = rows[at];
+  if (hasResult(record, list, entry, row))
+    throw new Refusal(
+      loc`${row.name || loc`This row`} already has a result in play: it stays, so the XP it counts toward is kept.`
+    );
+  const inScene = REMOVABLE[list],
+    listings = {},
+    patch = { [list]: rows.filter((candidate, index) => index !== at) };
+  if (inScene) {
+    const scenes = {};
+    for (const [id, scene] of Object.entries(record.storyScenes ?? {})) {
+      const before = scene[inScene] ?? [],
+        listing = before.find(other => (inScene === "antagonists" ? other?.key : other) === entry);
+      if (listing === undefined) {
+        scenes[id] = scene;
+        continue;
+      }
+      listings[id] = listing;
+      scenes[id] = { ...scene, [inScene]: before.filter(other => other !== listing) };
+    }
+    if (Object.keys(listings).length) patch.storyScenes = scenes;
+  }
+  return { record: patch, result: { list, key: entry, row, at, listings } };
+}
+
+function restoreRow(current, { list, row, at = null, listings = {} } = {}) {
+  const record = recordOf(current);
+  if (!(list in REMOVABLE)) throw new RangeError(`Rows are not put back into "${list}" here.`);
+  if (!row || typeof row !== "object") throw new TypeError("restoreRow needs the removed row.");
+  const rows = [...(record[list] ?? [])],
+    key = rowKey(row);
+  if (rows.some(candidate => rowKey(candidate) === key))
+    throw new Refusal(loc`That row is already back in the mission.`);
+  rows.splice(Number.isSafeInteger(at) && at >= 0 && at <= rows.length ? at : rows.length, 0, row);
+  const patch = { [list]: rows },
+    inScene = REMOVABLE[list];
+  if (inScene && Object.keys(listings ?? {}).length) {
+    const scenes = { ...(record.storyScenes ?? {}) };
+    // A story scene removed since then no longer lists it.
+    for (const [id, listing] of Object.entries(listings))
+      if (scenes[id]) scenes[id] = { ...scenes[id], [inScene]: [...(scenes[id][inScene] ?? []), listing] };
+    patch.storyScenes = scenes;
+  }
+  return { record: patch, result: { list, key } };
+}
+
 export const ROW_OPS = Object.freeze(
   Object.fromEntries(
-    Object.entries({ addObjective, addAntagonist }).map(([name, apply]) => [
-      name,
-      Object.freeze({ writes: WRITES, apply })
-    ])
+    Object.entries({
+      addObjective,
+      addAntagonist,
+      updateObjective,
+      updateAntagonist,
+      addComplication,
+      updateComplication,
+      removeRow,
+      restoreRow
+    }).map(([name, apply]) => [name, Object.freeze({ writes: WRITES, apply })])
   )
 );
