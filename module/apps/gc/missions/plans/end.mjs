@@ -279,7 +279,8 @@ export function endPlan(record, world = {}, choices = {}) {
   const startDay = calendarDay(record.playedAt) ?? calendarDay(record.date),
     anchors = {};
   if (clockDay)
-    for (const agent of world.team ?? []) {
+    // Only agents still on the record's team: one removed while End was open keeps its anchor.
+    for (const agent of (world.team ?? []).filter(agent => (record.team ?? []).includes(agent?.id))) {
       const before = agent?.downtimeFrom ?? null,
         start = calendarDay(record.startAnchors?.[agent?.id]) ?? startDay;
       if (agent?.id && start && sameDay(calendarDay(before), start) && compareDates(clockDay, start) > 0)
@@ -359,6 +360,7 @@ export function endPlan(record, world = {}, choices = {}) {
       // The stored done, faced and ignored marks and the settlement figures shown: another GC's edit while End is
       // open changes the XP, so it must change the digest too.
       storedDone.map(row => [row.id, row.name, row.done]),
+      [...(record.team ?? [])],
       narrated ? (record.scenesPlayed ?? 0) : null,
       dramatic.map(row => [row.id, row.name, row.xp.none, row.xp.bypassed]),
       counts,
@@ -555,16 +557,21 @@ export const END_OPS = Object.freeze({
         : { record: withFigures(record, { reportPosted: true }), result: { changed: true } };
     }
   },
-  /** `{ actorId }`: Leave it, for an agent who settled at other figures; holds until the figures change again. */
+  /**
+   * `{ actorId, expect: { baseXP, threatLevel } }`: Leave it, for an agent who settled at other figures; holds until
+   * the figures change again. `expect` is what the GC was shown: figures that moved since refuse.
+   */
   leaveFigures: {
     writes: ["mission"],
-    apply(current, { actorId } = {}) {
+    apply(current, { actorId, expect } = {}) {
       const record = inSetting(current);
       if (!record.settlementFigures || !actorId) throw new Refusal(loc`There are no settlement figures to leave.`);
       // Left at the figures the record reads now, refreshed first like every Wrap-up write.
       const patch = withFigures(record),
         figures = patch.settlementFigures ?? record.settlementFigures,
         seen = { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? null };
+      if (seen.baseXP !== expect?.baseXP || seen.threatLevel !== (expect?.threatLevel ?? null))
+        throw new Refusal(loc`The mission's figures changed since you looked. Look at Wrap-up again.`);
       return {
         record: { ...patch, settlementFigures: { ...figures, seen: { ...(figures.seen ?? {}), [actorId]: seen } } }
       };

@@ -120,7 +120,7 @@ export function filePlan(record, world = {}, choices = {}) {
 /** Undo file: Ended again, while the setting still holds the mission. Nothing File made or moved is taken back. */
 export function undoFilePlan(record) {
   if (!record || missionState(record) !== "filed") return { refuse: loc`That mission is not filed.` };
-  return { record: { ...stateFields("ended") } };
+  return { record: withFigures(record, { ...stateFields("ended") }) };
 }
 
 const fileWorld = (current, args) => ({

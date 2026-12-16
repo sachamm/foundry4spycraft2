@@ -705,12 +705,25 @@ test("every Wrap-up write refreshes the figures, new figures drop Leave it, and 
   const tl = { ...base, threatLevel: 5 };
   assert.equal(END_OPS.markReportPosted.apply(at(tl)).record.settlementFigures.threatLevel, 5);
   assert.equal(SETTLE_OPS.wontSettle.apply(at(tl), { actorId: "a1" }).record.settlementFigures.threatLevel, 5);
-  assert.equal(END_OPS.leaveFigures.apply(at(tl), { actorId: "a1" }).record.settlementFigures.threatLevel, 5);
+  assert.equal(
+    END_OPS.leaveFigures.apply(at(tl), {
+      actorId: "a1",
+      expect: { baseXP: tl.settlementFigures.baseXP, threatLevel: 5 }
+    }).record.settlementFigures.threatLevel,
+    5
+  );
+  assert.throws(
+    () => END_OPS.leaveFigures.apply(at(tl), { actorId: "a1", expect: base.settlementFigures }),
+    /changed since/,
+    "Leave it refuses figures the GC was not shown"
+  );
   // Leave it at 200, then 300, a settlement at 300, then back to 200: the new difference shows.
-  const fig = (record, baseXP) => ({ ...record, settlementFigures: { ...record.settlementFigures, baseXP } });
-  let record = fig(base, 200);
+  let record = { ...base, ...END_OPS.setBaseXp.apply(at(base), { value: 200 }).record };
   const reward = { baseXP: 100, threatLevel: record.settlementFigures.threatLevel };
-  record = { ...record, ...END_OPS.leaveFigures.apply(at(record), { actorId: "a1" }).record };
+  record = {
+    ...record,
+    ...END_OPS.leaveFigures.apply(at(record), { actorId: "a1", expect: record.settlementFigures }).record
+  };
   assert.equal(figuresDiffer(record, "a1", reward), null, "left as it is");
   record = { ...record, ...END_OPS.setBaseXp.apply(at(record), { value: 300 }).record };
   assert.deepEqual(record.settlementFigures.seen, {}, "new figures drop the Leave it");
@@ -747,4 +760,17 @@ test("blank or non-numeric fields are not 0, and End returns the ticks and count
     "a count typed elsewhere moves the digest"
   );
   assert.throws(() => END_OPS.setDone.apply({ inPlay: true, record: ended() }, { list: "toString", key: "x" }), /gone/);
+});
+
+test("End reads the record's roster: an agent removed while End was open keeps its anchor, and the digest moves", () => {
+  const record = coldLantern(),
+    full = endPlan(record, world()),
+    fewer = { ...record, team: record.team.slice(1) };
+  assert.notEqual(endPlan(fewer, world()).digest, full.digest);
+  const removed = record.team[0];
+  assert.equal(removed in endPlan(fewer, world()).anchors, false);
+  // Undo file refreshes the figures too.
+  const filed = ended({ threatLevel: 8, state: "filed" });
+  const undone = undoFilePlan(filed);
+  assert.equal(undone.record.settlementFigures.threatLevel, 8);
 });
