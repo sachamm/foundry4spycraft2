@@ -1446,8 +1446,21 @@ export function installFluidInitiativeHooks() {
     if (!isLeadGM()) return false;
     const actors = [...combatants].map(combatant => game.actors?.get?.(combatant.actorId));
     // GC Console plan 4.3: with the new missions the row is Faced in the story scene being played. Dark until the switch-over.
-    const mark = missionsNextEnabled() && fightHandoff.faced ? fightHandoff.faced : markAntagonistsFaced;
-    return Promise.resolve(mark(actors)).catch(() => 0);
+    if (!(missionsNextEnabled() && fightHandoff.faced))
+      return Promise.resolve(markAntagonistsFaced(actors)).catch(() => 0);
+    // 0 from the hand-off: nothing recorded, no mission in play, or a refused write. Marked met as before (a no-op
+    // in the first two cases), and the GC is told, so no XP is lost.
+    return Promise.resolve(fightHandoff.faced(actors))
+      .catch(() => 0)
+      .then(async count => {
+        if (count) return count;
+        const met = await Promise.resolve(markAntagonistsFaced(actors)).catch(() => 0);
+        if (met)
+          ui.notifications.warn(
+            loc`NPCs in the fight could not be marked Faced in the story scene; they count as met. Set Faced in All at stake if needed.`
+          );
+        return met;
+      });
   };
   Hooks.on("updateCombat", (combat, changed, options) => {
     if (changed?.round === 1 && !(options?.direction < 0)) faced(combat.combatants);
@@ -2275,14 +2288,15 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
       rejectClose: false
     });
     let picked = Array.isArray(chosen) ? chosen.map(index => unrecorded[index]).filter(Boolean) : [];
-    // Another mission started (or this one ran again) while the offer was open: its list is not the fight's.
-    if (picked.length && missionEpoch() !== foughtInRun) {
+    // Another mission started (or this one ran again) while the offer was open: its list is not the fight's, and
+    // the answer counts for nothing (nobody is left out of the next offer).
+    const stale = missionEpoch() !== foughtInRun;
+    if (stale && picked.length)
       ui.notifications.warn(loc`The mission changed while this was open, so nothing was added to mission XP.`);
-      picked = [];
-    }
+    if (stale) picked = [];
     // An NPC unticked in a confirmed offer is not offered again this session; "Not now" or a closed dialog asks
     // again after the next fight.
-    if (Array.isArray(chosen))
+    if (Array.isArray(chosen) && !stale)
       for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
     let count = 0;
     // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the

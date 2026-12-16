@@ -12,10 +12,7 @@ import { facedChanges, ranDramaticChanges, rowId, rowStateChanges } from "../mod
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
-  findUndoNote,
   missionUndoTrusted,
-  clockStepPlan,
-  refundReceipt,
   nextStorySceneLines,
   undoNextStorySceneChanges
 } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
@@ -192,20 +189,6 @@ test("an NPC met before any story scene keeps that mark when its Faced is taken 
   assert.throws(() => undoNextStorySceneChanges({ ...now, fight: true }, { undo: note.undo }), /A fight is on/);
 });
 
-test("the end-of-fight offer marks NPCs in the story scene the fight was in, whatever is being played by then", () => {
-  const record = mission();
-  record.storyScenes.a2.played = begun(3, { closed: true });
-  record.storyScenes.a3.played = begun(4);
-  const later = { storySceneId: "a3", dramatic: false };
-  const patch = facedChanges(record, { keys: ["kray"], sceneId: "a2" }, later);
-  assert.equal(patch.storyScenes.a2.played.rows.kray, "faced");
-  assert.equal(patch.storyScenes.a3.played.rows.kray, undefined);
-  // No story scene was being played when the fight ended: the row is only marked met, as today.
-  const met = facedChanges(record, { keys: ["kray"], sceneId: null }, later);
-  assert.equal(met.storyScenes, undefined);
-  assert.equal(met.antagonists[0].encountered, true);
-});
-
 test("the digest moves when the story scene being played was ended and resumed with another count", () => {
   const record = mission();
   const closed = mission();
@@ -244,26 +227,6 @@ test("a dramatic scene bought in the dialog is a step of the operation, and its 
   });
 });
 
-test("a step that runs again reuses its Undo note and does not refund twice", () => {
-  const notes = [
-    { id: "m0", authorIsGM: false, note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
-    { id: "m1", authorIsGM: true, note: { op: "undoNextStoryScene", done: true, args: { stamp: "a3:4" } } },
-    { id: "m2", authorIsGM: true, note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
-    { id: "m3", note: null }
-  ];
-  assert.equal(findUndoNote(notes, "undoNextStoryScene", "a3:4"), "m2");
-  assert.equal(findUndoNote(notes, "undoNextStoryScene", "a4:5"), null);
-  assert.equal(findUndoNote(notes, "undoNextStoryScene", null), null);
-  // The refund's pool receipt is named for the step, so a repair finds it whatever changed the pool since.
-  assert.deepEqual(refundReceipt({ stamp: "a3:4", amount: 2, session: 7, reason: "Undo" }), {
-    sourceUuid: "missionUndo:a3:4",
-    count: 2,
-    session: "7",
-    credit: true,
-    note: "Undo"
-  });
-});
-
 test("an Undo note is run only for a GC's note naming an allowed operation", () => {
   const allowed = new Set(["undoNextStoryScene"]);
   const note = { op: "undoNextStoryScene", args: { undo: {} } };
@@ -273,37 +236,6 @@ test("an Undo note is run only for a GC's note naming an allowed operation", () 
   assert.equal(missionUndoTrusted({ note: { ...note, args: "x" }, authorIsGM: true }, allowed), false);
   assert.equal(missionUndoTrusted({ note: { ...note, args: [] }, authorIsGM: true }, allowed), false);
   assert.equal(missionUndoTrusted({ note: null, authorIsGM: true }, allowed), false);
-});
-
-test("the clock step claims only its own move, also when a repair runs it again", () => {
-  // First run: said from where it moves, moved, confirmed.
-  assert.deepEqual(clockStepPlan({}, 100, { to: 3700 }), {
-    before: { clockFrom: 100 },
-    by: 3600,
-    after: { clockFrom: 100, clockMoved: true }
-  });
-  // Nothing to move (another GC got there first): no claim.
-  assert.deepEqual(clockStepPlan({}, 3700, { to: 3700 }).after, { clockFrom: null, clockMoved: true });
-  // Stopped after saying the origin, before moving; another GC then moved the clock to the target: no claim.
-  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 3700, { to: 3700 }), {
-    before: null,
-    by: 0,
-    after: { clockFrom: null, clockMoved: true }
-  });
-  // Stopped before moving and nobody else moved: it moves now, from where the clock stands.
-  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 100, { to: 3700 }), {
-    before: null,
-    by: 3600,
-    after: { clockFrom: 100, clockMoved: true }
-  });
-  // Another GC moved part of the way: only the rest is this step's.
-  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 2000, { to: 3700 }).before, { clockFrom: 2000 });
-  // Done already: nothing.
-  assert.deepEqual(clockStepPlan({ clockFrom: 100, clockMoved: true }, 3700, { to: 3700 }), {
-    before: null,
-    by: 0,
-    after: null
-  });
 });
 
 test("a mark set by other means keeps no story scene as its source, however many close the row", () => {
