@@ -1462,10 +1462,16 @@ export function installFluidInitiativeHooks() {
       .catch(() => 0)
       .then(async count => {
         if (count || missionEpoch() !== epoch || fightHandoff.run?.() !== run) return count;
-        const met = await Promise.resolve(markAntagonistsFaced(actors)).catch(() => 0);
-        if (met)
+        // The same actors as the hand-off (an unlinked token's own row is found by its own uuid).
+        const met = await Promise.resolve(markAntagonistsFaced(ownActors)).catch(() => 0);
+        const unmet = ownActors.filter(
+          actor => actor && antagonistRowFor(actor) && !antagonistRowFor(actor).encountered
+        );
+        if (met || unmet.length)
           ui.notifications.warn(
-            loc`NPCs in the fight could not be marked Faced in the story scene; they count as met. Set Faced in All at stake if needed.`
+            unmet.length
+              ? loc`These could not be marked Faced or met: ${unmet.map(actor => characterName(actor)).join(", ")}. Set Faced in All at stake.`
+              : loc`NPCs in the fight could not be marked Faced in the story scene; they count as met. Set Faced in All at stake if needed.`
           );
         return met;
       });

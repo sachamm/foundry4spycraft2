@@ -479,6 +479,8 @@ export async function addNpcToScene({ uuid = null } = {}) {
     }
   }
   ui.notifications.info(done.join(" "));
+  // The play of the story scene it was placed in: its Undo leaves the row alone once that story scene was replayed.
+  const inPlay = foughtIn ? { sceneId: foughtIn, play: placedPlay } : {};
   // A slip (the wrong NPC, too many) is taken back from the note: the tokens go, and their combatants with them.
   await postUndo(
     tokens.length === 1
@@ -487,11 +489,11 @@ export async function addNpcToScene({ uuid = null } = {}) {
     [],
     {
       // The antagonist row this placing recorded goes too; a row that was there before stays.
-      ...(recorded ? { antagonist: { id: recorded.id, entry: null, period: placedInRun } } : {}),
+      ...(recorded ? { antagonist: { id: recorded.id, entry: null, period: placedInRun, ...inPlay } } : {}),
       // A row that was there before stays, but loses the faced mark this placing gave it.
       // Only when no story scene took the encounter: there, its Faced state below is what Undo takes back.
       ...(wasOpen && !newlyFaced.length && antagonistRowFor(actor)?.encountered
-        ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: placedInRun } }
+        ? { antagonist: { id: wasOpen.id, entry: wasOpen, period: placedInRun, ...inPlay } }
         : {}),
       // Its Faced state in the story scene goes too (only while it still reads Faced there).
       ...(newlyFaced.length
