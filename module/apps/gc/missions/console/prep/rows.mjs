@@ -424,7 +424,18 @@ function restoreRow(current, { list, row, at = null, listings = {}, listingAt = 
   if (list === "exposure" && rows.some(candidate => candidate?.id === row.id))
     throw new Refusal(loc`That exposure objective is already in the mission again.`);
   // An NPC added again since the removal is one row per actor: that row stands.
-  if (list === "antagonists" && row.uuid && rows.some(candidate => candidate?.uuid === row.uuid))
+  // The same identity as addAntagonist: the same actor, or the same NPC type (a compendium NPC and its world copy
+  // share a typeKey; a token's own actor stays its own row).
+  const tokenRow = entry => String(entry?.uuid ?? "").includes(".Token."),
+    typeOf = entry => entry?.typeKey || entry?.uuid || null;
+  if (
+    list === "antagonists" &&
+    rows.some(
+      candidate =>
+        (row.uuid && candidate?.uuid === row.uuid) ||
+        (!tokenRow(row) && !tokenRow(candidate) && typeOf(row) && typeOf(candidate) === typeOf(row))
+    )
+  )
     throw new Refusal(loc`That NPC is already among the mission's antagonists again.`);
   rows.splice(Number.isSafeInteger(at) && at >= 0 && at <= rows.length ? at : rows.length, 0, row);
   const patch = { [list]: rows },

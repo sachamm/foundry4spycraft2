@@ -177,6 +177,17 @@ test("a removed row leaves every story scene that listed it, and comes back wher
   assert.deepEqual(back.storyScenes.a.objectives, ["o1", "o2"]);
   assert.deepEqual(back.storyScenes.x.objectives, ["o2"]);
   assert.throws(() => apply("restoreRow", removed.result), /already back/);
+  // An NPC removed, then its world copy added (same compendium type), then Undo: the copy's row stands.
+  const kray = {
+    ...paperMoon(),
+    antagonists: [
+      { id: "k1", name: "Kray", uuid: "Compendium.sc2.npcs.Actor.kray", typeKey: "Compendium.sc2.npcs.Actor.kray" }
+    ]
+  };
+  const dropped = apply("removeRow", { list: "antagonists", key: "k1" }, kray);
+  const copy = { ...kray, ...dropped.record };
+  copy.antagonists = [{ id: "k2", name: "Kray", uuid: "Actor.copy", typeKey: "Compendium.sc2.npcs.Actor.kray" }];
+  assert.throws(() => apply("restoreRow", dropped.result, copy), /already among the mission's antagonists again/);
   // The first of several listings goes back first, not last.
   const first = apply("removeRow", { list: "objectives", key: "o1" });
   assert.deepEqual(after("restoreRow", first.result, { ...paperMoon(), ...first.record }).storyScenes.a.objectives, [
