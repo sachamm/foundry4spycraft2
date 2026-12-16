@@ -321,6 +321,10 @@ test("a mission with no plan offers only an extra story scene", () => {
   assert.equal(changes.record.storyScenes.x1.extra, true);
   assert.equal(changes.record.storyScenes.x1.title, "Extra story scene 1");
   assert.equal(nextStoryScenePlan(record, { sceneState: {} }).extra.untitled, "Extra story scene 1");
+  // An extra kept in the plan by an Undo keeps its name, and the next untitled one does not reuse it.
+  const kept = structuredClone(record);
+  kept.storyScenes.k1 = { title: "Extra story scene 1", kind: "standard", order: 9 };
+  assert.equal(nextExtraTitle(kept), "Extra story scene 2");
 });
 
 test("the digest lines move with a row's state and the plan, not with ticks", () => {

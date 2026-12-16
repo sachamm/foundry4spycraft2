@@ -399,8 +399,12 @@ function samePlayed(a, b) {
  * were played (an extra story scene is made as it begins, so this counts the ones made before it).
  */
 export function nextExtraTitle(record) {
-  const made = Object.values(record?.storyScenes ?? {}).filter(scene => scene?.extra === true).length;
-  return loc`Extra story scene ${made + 1}`;
+  const scenes = Object.values(record?.storyScenes ?? {});
+  // Counted from the extras made; a name already in use (an extra kept in the plan by an Undo) is passed over.
+  const taken = new Set(scenes.map(scene => scene?.title));
+  let number = scenes.filter(scene => scene?.extra === true).length + 1;
+  while (taken.has(loc`Extra story scene ${number}`)) number++;
+  return loc`Extra story scene ${number}`;
 }
 
 /**

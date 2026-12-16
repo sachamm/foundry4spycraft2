@@ -166,7 +166,8 @@ export async function openNextStoryScene({
   storySceneId = null,
   mapId = null,
   message: why = null,
-  strict = false
+  strict = false,
+  missionId = null
 } = {}) {
   const blocked = scenePeriodBlock();
   if (blocked) return refuse(blocked);
@@ -176,11 +177,17 @@ export async function openNextStoryScene({
     const record = getMission(),
       world = planWorld(),
       plan = withChosenMap(nextStoryScenePlan(record, world), record, storySceneId, mapId);
-    if (plan.refuse) return refuse(plan.refuse);
+    // A refusal that ends the dialog still shows any What happened text typed in it, so none is lost.
+    const unsaved = kept?.value?.trim() && kept.value.trim() !== kept.was ? kept.value.trim() : null;
+    const stop = reason => refuse(unsaved ? loc`${reason} What happened was not saved: "${unsaved}"` : reason);
+    if (plan.refuse) return stop(plan.refuse);
+    // From a map: still that mission, on every retry too.
+    if (missionId && missionId !== (game.settings.get("spycraft2", "mission")?.missionId ?? null))
+      return stop(loc`That map belongs to a mission that is not in play.`);
     const digest = nextStorySceneDigest(record, world.sceneState);
     // `strict` (a map's "Go to … here…"): that story scene or nothing, also on a retry after it was played meanwhile.
     if (strict && storySceneId && !plan.choices.some(choice => choice.id === storySceneId))
-      return refuse(loc`That story scene was played or taken out of the plan meanwhile.`);
+      return stop(loc`That story scene was played or taken out of the plan meanwhile.`);
     const first = plan.choices.find(choice => choice.id === storySceneId) ?? plan.choices[0] ?? null;
     const steps = clockSteps();
     const content = await renderTemplate(`${TEMPLATES}/next-story-scene.hbs`, {

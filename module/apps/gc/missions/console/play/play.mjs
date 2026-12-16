@@ -439,7 +439,7 @@ export async function goToNextStoryScene({ storySceneId = null, mapId = null, mi
     if (missionId !== inPlay || missionState(getMission()) !== "active")
       return refuse(loc`That map belongs to a mission that is not in play.`);
   }
-  return openNextStoryScene({ storySceneId, mapId, strict: !!missionId });
+  return openNextStoryScene({ storySceneId, mapId, strict: !!missionId, missionId });
 }
 
 /**
