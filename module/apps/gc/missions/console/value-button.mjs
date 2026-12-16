@@ -184,8 +184,15 @@ function redrawControl(wrap, value) {
   return figure;
 }
 
+/** The control of figure `name` now: `wrap` itself, or the one a redraw of the view put in its place. */
+function controlNow(root, wrap, name) {
+  if (wrap?.isConnected) return wrap;
+  const key = globalThis.CSS?.escape ? CSS.escape(name) : String(name).replaceAll('"', '\\"');
+  return root?.querySelector?.(`.gc-value-wrap[data-value-for="${key}"]`) ?? null;
+}
+
 /** Turn one value button into its number field. */
-function typeOver(button, { onSet, onClear, min }, busy) {
+function typeOver(button, { onSet, onClear, min }, busy, root) {
   const name = button.dataset.name,
     wrap = button.closest(".gc-value-wrap"),
     field = button.ownerDocument.createElement("input");
@@ -204,7 +211,11 @@ function typeOver(button, { onSet, onClear, min }, busy) {
     const value = keep ? typedValue(field.value, { min }) : undefined,
       before = button.dataset.value === "" ? null : Number(button.dataset.value);
     // Esc, a typo or the same figure: no write, nothing announced. The button comes back in the field's place.
-    if (value === undefined || (value !== null && value === before) || (value === null && before === null)) {
+    if (
+      value === undefined ||
+      (value !== null && value === before) ||
+      (value === null && !wrap?.querySelector(".gc-value-set"))
+    ) {
       if (field.isConnected) field.replaceWith(button);
       if (refocus) button.focus();
       return;
@@ -224,8 +235,9 @@ function typeOver(button, { onSet, onClear, min }, busy) {
     }
     // Left by Tab or a click: the focus lands on its new place only after the blur, so wait for it first.
     if (!refocus) await new Promise(resolve => setTimeout(resolve));
-    // A callback that saved without drawing the view again leaves this control: it now shows what was saved.
-    const shown = button.isConnected ? redrawControl(wrap, value) : null;
+    // The control shows what was saved, whether it is still this one (a callback that does not draw the view again) or
+    // the one a redraw of the view put in its place meanwhile.
+    const shown = redrawControl(controlNow(root, wrap, name), value);
     // The focus comes back only if it is still here (or nowhere): a GC already typing another figure keeps it.
     if (refocus && focusFree(wrap, shown)) shown?.focus();
   };
@@ -274,13 +286,13 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
       name = button.dataset.name;
     // A figure still being saved takes no new edit and no Clear until that write settles, even if drawn again.
     if (busy.has(name)) return;
-    if (button.hasAttribute("data-value-button")) return typeOver(button, { onSet, onClear, min }, busy);
+    if (button.hasAttribute("data-value-button")) return typeOver(button, { onSet, onClear, min }, busy, root);
     // Clear pressed while the figure is being typed over: what was typed goes, the figure clears.
     wrap?.querySelector(".gc-value-field")?.sc2Drop?.();
     // As after a typed figure: a callback that does not draw the view again leaves this control to show the rule's.
     track(busy, name, wrap, button, async () => {
       await (onClear ? onClear(button.dataset.name, wrap) : setField(wrap, null));
-      const shown = redrawControl(wrap, null);
+      const shown = redrawControl(controlNow(root, wrap, name), null);
       if (focusFree(wrap, shown)) shown?.focus();
     });
   });

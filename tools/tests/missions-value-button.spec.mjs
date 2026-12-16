@@ -126,14 +126,21 @@ test("Esc keeps the old figure and the window; a blank field gives the rule's fi
   await dialog.locator("button.gc-value").click();
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Enter");
-  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
+  // Already at the rule's figure: a blank field writes nothing.
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([]);
   await dialog.locator("button.gc-value").click();
   await page.keyboard.type("1,200");
   await dialog.locator(".line").click({ position: { x: 2, y: 2 } });
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 1200]]);
+  // Set by the GC now: a blank field gives the rule's figure back.
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
   expect(await page.evaluate(() => globalThis.__calls)).toEqual([
-    ["clear", "gcDice"],
-    ["set", "gcDice", 1200]
+    ["set", "gcDice", 1200],
+    ["clear", "gcDice"]
   ]);
+  await expect(dialog.locator("button.gc-value")).toHaveText("5");
 });
 
 test("without callbacks the hidden field carries the figure and announces it; Clear empties it", async ({ page }) => {
@@ -344,8 +351,11 @@ test("a figure drawn again while its save is pending still takes no new edit", a
   await dialog.locator("button.gc-value").click();
   await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  // The control drawn again shows the figure saved, and its field starts from it.
+  await expect(dialog.locator("button.gc-value")).toHaveText("12");
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("12");
   await dialog.locator("button.gc-value").click();
-  await expect(dialog.locator("input.gc-value-field")).toHaveCount(1);
+  await expect(dialog.locator("input.gc-value-field")).toHaveValue("12");
 });
 
 test("Clear pressed while typing over a set figure clears it without saving what was typed", async ({ page }) => {
