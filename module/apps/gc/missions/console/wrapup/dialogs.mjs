@@ -238,3 +238,20 @@ export async function fileMissionDialog(app = null) {
     return result;
   }
 }
+
+/**
+ * File it… for a mission that says it is in play but is not the setting's (D's stray dialog, `setStrayFiler`): one
+ * confirm, then `file` with only its journal id, which files it as it stands and moves nothing on agents.
+ */
+export async function fileStrayDialog(journalId) {
+  const name = game.journal?.get(journalId)?.name ?? "";
+  const yes = await consoleDialog("confirm", {
+    window: { title: loc`File mission: ${name}` },
+    content: `<p>${esc(loc`${name} is filed as it stands. No XP, standing or anything else on the agents changes.`)}</p>`,
+    yes: { label: loc`File it` },
+    rejectClose: false
+  });
+  if (!yes) return null;
+  const result = await missionOp("file", { journalId });
+  return result.ok ? result : refuse(result.message ?? loc`The mission could not be filed.`);
+}

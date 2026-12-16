@@ -20,7 +20,8 @@ import { setOwedSettlementsSource } from "../../plans/start-host.mjs";
 import { registerConsoleFact, registerConsoleView } from "../registry.mjs";
 import { filingMovesFor } from "../../maps.mjs";
 import { forgetWaitingStart, openStartMission, waitingStart } from "../start/index.mjs";
-import { endMissionDialog, fileMissionDialog, setFileHost } from "./dialogs.mjs";
+import { endMissionDialog, fileMissionDialog, fileStrayDialog, setFileHost } from "./dialogs.mjs";
+import { setStrayFiler } from "../../ops-dialogs.mjs";
 import { wrapupModel } from "./model.mjs";
 import { postXPReportCard } from "./report-card.mjs";
 import { afterActionPage, runningPeriod } from "./ops.mjs";
@@ -244,5 +245,7 @@ registerConsoleView("wrapup", {
 registerConsoleFact("canUndoFile", () => missionState(getMission()) === "filed" && !!settingJournalId());
 registerConsoleFact("prepSettleBanner", () => prepSettleBanner);
 setFileHost({ filingMovesFor, waitingStart, forgetWaitingStart, openStartMission });
+// D's dialog for a stray mission (one that says it is in play but is not the setting's) offers File it….
+setStrayFiler(fileStrayDialog);
 // Start lists the filed missions still to settle and offers the same two buttons (6.5).
 setOwedSettlementsSource(owedMissions, { settleLate, wontSettle });

@@ -329,7 +329,7 @@ export function missionBaseXP(mission, lookup = {}, { planned = false } = {}) {
   // rules' breakdown, and `setByGC` with `rulesTotal` lets a reader say "set by GC" beside the rules' figure.
   const own = mission.baseXpOverride;
   const set = Number.isSafeInteger(own) && own >= 0;
-  const final = set ? own : Math.max(0, total);
+  const final = set ? own || 0 : Math.max(0, total);
   if (scenes && final / scenes > M.sceneXPMaximum)
     warnings.push(
       loc`This is more than ${M.sceneXPMaximum} base XP per scene (p.440 recommends about ${M.sceneXPTarget}).`
