@@ -23,7 +23,9 @@ const VIEWS = {
   <details class="gc-section" data-section="dice"><summary><span class="gc-section-title">GC action dice</span></summary>
     <p class="controls"><button type="button" data-action="spendDice" data-search-terms="buy boost">Spend dice</button></p></details>
   <details class="gc-section" data-section="clock" open><summary><span class="gc-section-title">Game clock</span></summary>
-    <p class="controls"><button type="button" data-action="clockAdvance">Advance time</button></p></details>`,
+    <p class="controls"><button type="button" data-action="clockAdvance">Advance time</button></p></details>
+  <section class="gc-open-rolls"><details class="gc-section" data-section="openRolls"><summary><span
+    class="gc-section-title">Open rolls (3)</span></summary><p>Kestrel: Bluff check</p></details></section>`,
   "fixture/wrapup.hbs": `<p class="controls"><button type="button" class="gc-primary" data-action="postXPReport">Post XP report</button></p>`,
   "fixture/campaign.hbs": `<details class="gc-section" open><summary><span class="gc-section-title">Missions</span></summary><p>Paper Moon</p></details>
   <details class="gc-section"><summary><span class="gc-section-title">Seasons</span></summary><p>Season 1</p></details>`,
@@ -46,7 +48,7 @@ export function shellContext({ stored = null, missionId = null } = {}) {
   return { view, state, key, setting, record: setting === "none" ? null : w.record, missions: w.missions, missionId, fight,
     strip: statusStrip({ record: w.record, storySceneId: w.storySceneId, dramatic: w.dramatic, nextPlanned: first,
       missions: w.missions.length, gcDice: w.gcDice ?? 0, round: fight?.round ?? null, requests: w.requests ?? 0,
-      session: w.session }),
+      openRolls: w.openRolls ?? 0, session: w.session }),
     primary: primaryAction({ view, fight, missions: w.missions.length, setting, firstPlannedId: first?.id ?? null,
       prepMission: w.missions.find(m => m.id === missionId) ?? null, anyStarted: true,
       reportPosted: !!w.record?.reportPosted }) };
@@ -382,7 +384,8 @@ test("the tablist is one Tab stop: arrows, Home and End move and select, and Tab
 
 for (const [name, change] of [
   ["a fight's round and requests", { fight: { started: true, round: 12, npcUnrolled: 0 }, gcDice: 14, requests: 12 }],
-  ["the last session and requests", { session: { newDay: true, daysAgo: 128 }, requests: 12 }]
+  ["the last session and requests", { session: { newDay: true, daysAgo: 128 }, requests: 12 }],
+  ["requests and open rolls", { gcDice: 14, requests: 12, openRolls: 12 }]
 ])
   test(`the sidebar tab at 300px keeps Find and the window button in view with ${name}`, async ({ page }) => {
     await openShell(page, playing(change), { popout: false, width: 300, height: 752 });
@@ -394,7 +397,23 @@ for (const [name, change] of [
       expect(place.right).toBeLessThanOrEqual(strip.right + 0.5);
     }
     await expect(page.locator('.gc-strip-fact[data-fact="requests"]')).toBeVisible();
+    if (change.openRolls) await expect(page.locator('.gc-strip-fact[data-fact="openRolls"]')).toBeVisible();
   });
+
+test("the strip's Open rolls count opens the Open rolls summary in one click, from another view too", async ({
+  page
+}) => {
+  // (None open: no count on the strip, like Requests; test-missions-console.mjs checks that.)
+  await openShell(page, playing({ openRolls: 3 }), { popout: false, width: 300, height: 752 });
+  const count = page.locator('.gc-strip-fact[data-fact="openRolls"]');
+  await expect(count).toHaveText("Open rolls 3");
+  await page.locator('[role="tab"][data-view="campaign"]').click();
+  await expect(page.locator('details[data-section="openRolls"]')).toHaveCount(0);
+  await count.click();
+  await expect(page.locator('[role="tab"][aria-selected="true"]')).toHaveText("Play");
+  await expect(page.locator('details[data-section="openRolls"]')).toHaveAttribute("open", "");
+  await expect(page.locator('details[data-section="openRolls"] > summary')).toBeFocused();
+});
 
 test("Find: Ctrl+F opens it, typing narrows the view and lists matches elsewhere, Esc closes it and gives the focus back", async ({
   page

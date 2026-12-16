@@ -8,6 +8,7 @@
  */
 import { gcDiceStatus } from "../../../../services/gc-dice.mjs";
 import { pendingRequests } from "../../../gc-relay.mjs";
+import { openRolls } from "../../../../rules/narration.mjs";
 import { getMission, getSceneState, missionEpoch, teamActors } from "../../state.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { consoleFact } from "./registry.mjs";
@@ -96,6 +97,7 @@ export function shellContext({ stored = null, missionId = null, now = Date.now()
       gcDice: dice.value ?? 0,
       round: fightNow?.started ? fightNow.round : null,
       requests: safe(() => pendingRequests(), 0),
+      openRolls: safe(() => openRolls(game.messages ?? [], { limit: Infinity }).length, 0),
       session
     }),
     primary: primaryAction({

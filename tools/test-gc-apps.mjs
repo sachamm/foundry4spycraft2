@@ -192,8 +192,9 @@ const spend = await import("../module/apps/gc/spend.mjs");
 const combat = await import("../module/apps/gc/combat.mjs");
 const conflicts = await import("../module/apps/gc/conflicts.mjs");
 const tables = await import("../module/apps/gc/tables.mjs");
-const { consoleContext, consoleSections, GCConsole, registerGCConsoleTab, openGCConsole, narrateDoneRolls } =
+const { consoleContext, consoleSections, GCConsole, registerGCConsoleTab, openGCConsole, liveLine } =
   await import("../module/apps/gc/console.mjs");
+const { narrateDoneRolls } = await import("../module/apps/gc/console-actions.mjs");
 const { initializeGCDice, gcDiceStatus } = await import("../module/services/gc-dice.mjs");
 const { missionSettlementDefaults } = await import("../module/apps/gc/mission-defaults.mjs");
 
@@ -2555,7 +2556,7 @@ test("the done-rolls count covers every ready card, and a mark taken back mid-ba
 });
 
 test("showing an open roll that the chat log no longer holds opens it in its own window", async () => {
-  const { showOpenRoll } = await import("../module/apps/gc/console.mjs");
+  const { showOpenRoll } = await import("../module/apps/gc/console-actions.mjs");
   const message = { id: "gone" };
   const prior = {
     messages: game.messages,
@@ -3254,19 +3255,10 @@ test("GC console registers a GM-only sidebar tab and opens the shared sidebar in
   try {
     registerGCConsoleTab();
     registerGCConsoleTab();
-    assert.equal(CONFIG.ui.gc, GCConsole);
-    // The redesigned console takes the tab only while the hidden missionsNext switch is on (issue #483).
+    // The redesigned console is the tab (the switch-over, #491).
     const { MissionsConsole } = await import("../module/apps/gc/missions/console/shell.mjs");
-    registered.set("spycraft2.missionsNext", { default: false });
-    registerGCConsoleTab();
-    assert.equal(CONFIG.ui.gc, GCConsole);
-    settings.set("spycraft2.missionsNext", true);
-    registerGCConsoleTab();
     assert.equal(CONFIG.ui.gc, MissionsConsole);
     assert.equal(MissionsConsole.tabName, "gc");
-    settings.delete("spycraft2.missionsNext");
-    registerGCConsoleTab();
-    assert.equal(CONFIG.ui.gc, GCConsole);
     // Beside the tracker it works with; Chat keeps its place at the front.
     assert.deepEqual(Object.keys(CONFIG.ui.sidebar.TABS), ["chat", "combat", "gc", "scenes"]);
     assert.equal(CONFIG.ui.sidebar.TABS.gc.gmOnly, true);
@@ -3900,15 +3892,12 @@ test("game terms are worded once and found by name (B-110)", async () => {
 });
 
 test("a console tool that needs only its own press can go to the hotbar and be run by name (B-124)", async () => {
-  const { hotbarTool, runConsoleTool } = await import("../module/apps/gc/console.mjs");
+  const { hotbarTool, runConsoleTool } = await import("../module/apps/gc/console-actions.mjs");
   assert.equal(hotbarTool({ dataset: { action: "spendDice", tooltip: "x" } }), true);
   assert.equal(hotbarTool({ dataset: { action: "cardNextStep", combatant: "c1" } }), false);
-  assert.equal(
-    hotbarTool({ dataset: { action: "quickObjective" }, closest: () => ({}) }),
-    false,
-    "reads a field beside it"
-  );
-  assert.equal(hotbarTool({ dataset: { action: "consoleView", view: "prep" } }), false);
+  // Only the console's kept tools: a view's own button (Prep's quick add, the old console's buttons) is not.
+  assert.equal(hotbarTool({ dataset: { action: "quickObjective" } }), false);
+  assert.equal(hotbarTool({ dataset: { action: "nextStoryScene" } }), false);
   assert.equal(hotbarTool({ dataset: { action: "spendDice" }, disabled: true }), false);
   const { onHotbarDrop } = await import("../module/apps/hotbar.mjs");
   const made = [];
@@ -3927,7 +3916,40 @@ test("a console tool that needs only its own press can go to the hotbar and be r
     globalThis.Macro = before.Macro;
     game.user.assignHotbarMacro = before.assign;
   }
-  assert.equal(typeof runConsoleTool, "function");
+  // A macro made for a tool the console no longer has says so; a kept tool runs through the console's runAction.
+  const refusals = [];
+  const keepWarn = ui.notifications.warn,
+    keepGC = ui.gc;
+  ui.notifications.warn = message => refusals.push(message);
+  try {
+    await runConsoleTool("beginSession");
+    assert.match(refusals[0], /no tool called beginSession/);
+    const ran = [];
+    ui.gc = { runAction: async (handler, event, target) => ran.push([typeof handler, target.dataset.action]) };
+    await runConsoleTool("spendDice");
+    assert.deepEqual(ran, [["function", "spendDice"]]);
+  } finally {
+    ui.notifications.warn = keepWarn;
+    ui.gc = keepGC;
+  }
+});
+
+test("the new console's live line says who is still to roll Initiative, then whose turn it is, and the requests", () => {
+  const turns = [
+    { name: "Ana", initiative: null },
+    { name: "Guard", initiative: undefined },
+    { name: "Down", initiative: null, isDefeated: true },
+    { name: "Ben", initiative: 14 }
+  ];
+  assert.equal(liveLine({ started: false, turns }), "Still to roll Initiative: Ana, Guard.");
+  assert.equal(liveLine({ started: false, turns: [turns[3]] }), "Every combatant has an Initiative Count.");
+  assert.equal(liveLine({ started: true, round: 1, combatant: { name: "Ana" }, turns }), "Round 1: Ana's turn.");
+  assert.equal(liveLine(null), "");
+  assert.equal(liveLine(null, 1), "1 player request waiting.");
+  assert.equal(
+    liveLine({ started: true, round: 2, combatant: { name: "Ben" }, turns }, 3),
+    "Round 2: Ben's turn. 3 player requests waiting."
+  );
 });
 
 test("a Joint Action puts its members on the leader's Count for one round only (p.358)", async () => {
