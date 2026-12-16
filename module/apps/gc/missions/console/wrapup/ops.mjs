@@ -37,7 +37,7 @@ registerMissionEffect("afterActionPage", async ({ journalId }) => {
   const journal = game.journal?.get(journalId);
   if (!journal || afterActionPage(journal)) return;
   const last = Math.max(0, ...journal.pages.map(page => Number(page.sort) || 0));
-  await journal.createEmbeddedDocuments(
+  const made = await journal.createEmbeddedDocuments(
     "JournalEntryPage",
     [
       {
@@ -50,6 +50,9 @@ registerMissionEffect("afterActionPage", async ({ journalId }) => {
     ],
     ensureOptions()
   );
+  // A module's hook can stop the page with no error: that is a failed step, so File stays pending and retries.
+  if (!made?.length && !afterActionPage(journal))
+    throw new RangeError(loc`A module on this world stopped the After-action notes page from being made.`);
 });
 
 registerMissionEffect("hideShownPages", async ({ journalId, pageIds }) => {
