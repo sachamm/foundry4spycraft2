@@ -58,7 +58,8 @@ function journalDoc(id, name, record, createdTime = 0) {
       doc.pages.push(...data.map(page => ({ ownership: {}, ...clone(page), id: page._id ?? `p${(ids += 1)}` })));
     },
     async updateEmbeddedDocuments(_name, updates) {
-      for (const { _id, ...change } of updates) Object.assign(doc.pages.find(page => page.id === _id) ?? {}, change);
+      for (const { _id, ...change } of updates)
+        Object.assign(doc.pages.find(page => page.id === _id) ?? {}, clone(change));
     },
     async deleteEmbeddedDocuments(_name, ids) {
       doc.pages = doc.pages.filter(page => !ids.includes(page.id));
@@ -241,13 +242,15 @@ test("a refused filing gives inheriting pages back their inheritance, unless the
   entry.ownership = { default: 2 };
   entry.pages.push(
     { id: "keep", type: "text", name: "Briefing", ownership: { default: -1 } },
-    { id: "changed", type: "text", name: "Map notes", ownership: { default: -1 } }
+    { id: "changed", type: "text", name: "Map notes", ownership: { default: -1 } },
+    { id: "added", type: "text", name: "Contacts", ownership: { default: -1 } }
   );
   // A module refuses the record's write; the GC changes one page while it is under way.
   const update = entry.update.bind(entry);
   entry.update = async (change, options) => {
     if (Object.keys(change).some(key => key.startsWith("flags."))) {
       entry.pages.find(page => page.id === "changed").ownership = { default: 0 };
+      entry.pages.find(page => page.id === "added").ownership.pia = 0;
       throw new Error("blocked by a module");
     }
     return update(change, options);
@@ -260,4 +263,9 @@ test("a refused filing gives inheriting pages back their inheritance, unless the
   assert.equal(recordOf("brief"), null);
   assert.deepEqual(entry.pages.find(page => page.id === "keep").ownership, { default: -1 }, "inherits again");
   assert.deepEqual(entry.pages.find(page => page.id === "changed").ownership, { default: 0 }, "the GC's change stays");
+  assert.deepEqual(
+    entry.pages.find(page => page.id === "added").ownership,
+    { default: 2, pia: 0 },
+    "a level another GC added stays"
+  );
 });

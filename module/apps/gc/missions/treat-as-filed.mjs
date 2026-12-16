@@ -40,7 +40,12 @@ async function restoreInheritance(journal, before, settled) {
   const back = settled
     .filter(({ _id, ownership }) => {
       const page = journal.pages.get?.(_id) ?? [...journal.pages].find(entry => entry.id === _id);
-      return page && Object.entries(ownership).every(([key, value]) => page.ownership?.[key] === value);
+      if (!page) return false;
+      // Its whole ownership must still be what was written here: a level another GC added meanwhile is kept.
+      const expected = { ...before.get(_id), ...ownership };
+      const now = page.ownership ?? {};
+      const keys = new Set([...Object.keys(expected), ...Object.keys(now)]);
+      return [...keys].every(key => now[key] === expected[key]);
     })
     .map(({ _id }) => ({ _id, ownership: before.get(_id) ?? {} }));
   if (back.length) await journal.updateEmbeddedDocuments("JournalEntryPage", back, { recursive: false });
@@ -53,7 +58,6 @@ export async function treatAsFiled(journalId) {
   const journals = missionJournals({ deleted: true }).map(entry => ({
     id: entry.id,
     name: entry.name,
-    deleted: !missionJournals().includes(entry),
     createdTime: entry._stats?.createdTime ?? null,
     record: missionRecordOf(entry)
   }));
