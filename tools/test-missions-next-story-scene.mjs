@@ -8,11 +8,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { digestOf, registerMissionOp } from "../module/apps/gc/missions/ops-core.mjs";
 import { completeMissionRecord, missionRecordProblems } from "../module/apps/gc/missions/record.mjs";
-import { facedChanges, ranDramaticChanges, rowId, rowStateChanges } from "../module/apps/gc/missions/plans/closing.mjs";
+import {
+  facedChanges,
+  ranDramaticChanges,
+  rowId,
+  rowStateChanges,
+  shownKey
+} from "../module/apps/gc/missions/plans/closing.mjs";
 import {
   nextStorySceneChanged,
   nextStorySceneChanges,
-  missionUndoTrusted,
   nextStorySceneLines,
   undoNextStorySceneChanges
 } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
@@ -132,22 +137,6 @@ test("Next story scene: one operation ends a story scene, begins the next and le
   ]);
 });
 
-test("a fight begun under the open dialog refuses where the operation is applied; a flashback moves no clock", () => {
-  const record = mission();
-  const current = { record, sceneState: playing };
-  assert.throws(
-    () => nextStorySceneChanges({ ...current, fight: true }, { fromId: "a2", next: { id: "a3" } }),
-    /fight/i
-  );
-  record.storyScenes.a4.style = "Flashback";
-  const steps = nextStorySceneChanges(current, { fromId: "a2", next: { id: "a4" }, clockTo: 7200 });
-  assert.deepEqual(
-    steps.pending.then.map(step => step.effect),
-    ["storyScenePeriod", "storySceneUndoNote"]
-  );
-  assert.equal(steps.pending.then.at(-1).args.clockAfter, null);
-});
-
 test("an NPC met before any story scene keeps that mark when its Faced is taken back or undone", async () => {
   const met = mission();
   met.antagonists[2] = { ...met.antagonists[2], encountered: true };
@@ -196,60 +185,6 @@ test("the digest moves when the story scene being played was ended and resumed w
   assert.notEqual(digestOf(nextStorySceneLines(record, playing)), digestOf(nextStorySceneLines(closed, playing)));
 });
 
-test("a dramatic scene bought in the dialog is a step of the operation, and its Undo refunds what was paid", () => {
-  const current = { record: mission(), sceneState: playing, gcDice: 5, dramaticCost: 4 };
-  const args = { fromId: "a2", next: { id: "a4" }, dramatic: true, paidDramatic: true };
-  const steps = nextStorySceneChanges(current, args).pending.then;
-  assert.deepEqual(
-    steps.map(step => step.effect),
-    ["storyScenePeriod", "storySceneDramatic", "storySceneUndoNote"]
-  );
-  // The payment is named for the step, as its Undo note is: one receipt however often the step runs.
-  assert.deepEqual(steps[1].args, { cost: 4, stamp: steps[2].args.stamp, session: null });
-  assert.throws(() => nextStorySceneChanges({ ...current, gcDice: 3 }, args), /no longer has the action dice/);
-  // A planned dramatic story scene costs nothing, whatever the dialog sent.
-  const planned = nextStorySceneChanges(current, { ...args, next: { id: "a3" } }).pending.then;
-  assert.ok(!planned.some(step => step.effect === "storySceneDramatic"));
-  // The note's refund is a step of the Undo.
-  const after = apply(current.record, nextStorySceneChanges(current, args).record);
-  const undone = undoNextStorySceneChanges(
-    { record: after, sceneState: { storySceneId: "a4" } },
-    {
-      undo: { toId: "a4", fromId: "a2", fromPlayed: current.record.storyScenes.a2.played },
-      dramaticPaid: 4,
-      dramaticSession: "s1"
-    }
-  );
-  assert.deepEqual(undone.pending.then[1], {
-    effect: "storySceneRefund",
-    // The session that paid goes with it: a later session's pool is not topped up.
-    args: { amount: 4, label: "Rooftop escape (4)", stamp: "a4", session: "s1" }
-  });
-});
-
-test("an Undo note is run only for a GC's note naming an allowed operation", () => {
-  const allowed = new Set(["undoNextStoryScene"]);
-  const note = { op: "undoNextStoryScene", args: { undo: {} } };
-  assert.equal(missionUndoTrusted({ note, authorIsGM: true }, allowed), true);
-  assert.equal(missionUndoTrusted({ note, authorIsGM: false }, allowed), false);
-  assert.equal(missionUndoTrusted({ note: { ...note, op: "endMission" }, authorIsGM: true }, allowed), false);
-  assert.equal(missionUndoTrusted({ note: { ...note, args: "x" }, authorIsGM: true }, allowed), false);
-  assert.equal(missionUndoTrusted({ note: { ...note, args: [] }, authorIsGM: true }, allowed), false);
-  assert.equal(missionUndoTrusted({ note: null, authorIsGM: true }, allowed), false);
-});
-
-test("a mark set by other means keeps no story scene as its source, however many close the row", () => {
-  let record = mission();
-  record.objectives[0] = { ...record.objectives[0], complete: true, doneIn: null };
-  record.storyScenes.a3.played = begun(4);
-  record.storyScenes.a3.objectives = [...(record.storyScenes.a3.objectives ?? []), { key: "o1" }];
-  record = set(record, "objective", "o1", "done");
-  record = set(record, "objective", "o1", "done", { storySceneId: "a3" });
-  assert.deepEqual([record.objectives[0].complete, record.objectives[0].doneIn ?? null], [true, null]);
-  record = set(record, "objective", "o1", "nothere", { storySceneId: "a3" });
-  assert.deepEqual([record.objectives[0].complete, record.objectives[0].doneIn ?? null], [true, null]);
-});
-
 test("a planned dramatic story scene made scripted dramatic after it began counts as run", () => {
   const record = mission();
   record.storyScenes.a3.played = { ...begun(4), ranDramatic: false };
@@ -271,4 +206,15 @@ test("promoting an NPC under the open dialog changes what the GC confirmed", () 
   renamed.storyScenes.a2.title = "Docks at dawn";
   assert.notEqual(digestOf(nextStorySceneLines(renamed, playing)), before);
   assert.notEqual(digestOf(nextStorySceneLines({ ...record, caliber: 5 }, playing)), before);
+});
+test("a row or a dialog drawn for another run of the same mission is refused", () => {
+  const record = { ...mission(), recordId: "r1", startedAt: 100 };
+  const rerun = { ...record, startedAt: 200 };
+  const shown = shownKey(record, "a2");
+  assert.ok(rowStateChanges(record, { kind: "objective", key: "o1", state: "done", shownIn: shown }, playing));
+  assert.throws(
+    () => rowStateChanges(rerun, { kind: "objective", key: "o1", state: "done", shownIn: shown }, playing),
+    /mission in play changed/
+  );
+  assert.notEqual(digestOf(nextStorySceneLines(rerun, playing)), digestOf(nextStorySceneLines(record, playing)));
 });

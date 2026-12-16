@@ -37,7 +37,7 @@ import { gcDiceStatus, reviewUndoGCDice, spendGCDiceOnce } from "../../../../ser
 import { GC_SPENDS } from "../../../../rules/gc/gc-spend.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
-import { getMission, getSceneState } from "../../state.mjs";
+import { getCampaign, getMission, getSceneState } from "../../state.mjs";
 import {
   facedChanges,
   ranDramaticChanges,
@@ -70,7 +70,9 @@ export const gcDiceNow = () => {
 const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
 
 /** The digest of the lines a Next story scene dialog shows, the same on every client. */
-export const nextStorySceneDigest = (record, sceneState) => digestOf(nextStorySceneLines(record, sceneState));
+// With the season's qualities, which the dramatic reward line reads from outside the record.
+export const nextStorySceneDigest = (record, sceneState) =>
+  digestOf([...nextStorySceneLines(record, sceneState), `season=${JSON.stringify(getCampaign().qualities ?? [])}`]);
 
 /** The scene usage period as an operation's arguments carry it. */
 export const scenePeriodNow = () => {
@@ -327,6 +329,7 @@ registerMissionEffect("storySceneDramatic", async ({ cost, stamp, session = null
       sourceUuid: `missionDramatic:${stamp}`,
       count: cost,
       session: session ?? now,
+      scene: pending.notes.periodAfter,
       reason: loc`Dramatic scene, declared for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}.`
     });
   } catch (error) {
@@ -334,8 +337,8 @@ registerMissionEffect("storySceneDramatic", async ({ cost, stamp, session = null
   }
   if (receipt) {
     if (ours()) await tools.world.setSetting("sceneState", { ...getSceneState(), dramatic: true, source: "spent" });
-    // Said once, by the run that paid.
-    if (receipt.fresh)
+    // Said once, by the run that paid, while its scene is still the one running.
+    if (receipt.fresh && ours())
       await ChatMessage.create({
         speaker: { alias: loc`Game Control` },
         content: `<b>${foundry.utils.escapeHTML(loc`Dramatic scene, declared for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}.`)}</b><br>${foundry.utils.escapeHTML(loc`GC action dice explode on 1 and their maximum; up to 3 dice may boost one DC; opponents' Initiative Counts double, to 50 at most (p.424).`)}`

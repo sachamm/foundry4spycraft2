@@ -20,7 +20,7 @@ import { getMission, getSceneState, teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionRecordOf } from "../../access.mjs";
 import { missionOp } from "../../ops.mjs";
-import { countHereState, storySceneInPlay, storySceneLong } from "../../plans/closing.mjs";
+import { countHereState, shownKey, storySceneInPlay, storySceneLong } from "../../plans/closing.mjs";
 import { mapOffer } from "../../plans/next-story-scene.mjs";
 import { noteScriptedDramatic } from "../../plans/next-story-scene-ops.mjs";
 import { missionState } from "../../record.mjs";
@@ -271,7 +271,9 @@ async function prepare(shell) {
     mapOffer: offer ? { ...offer, text: loc`This map is ${offer.label}` } : null,
     lastLine: panel.last ?? null,
     nextPrimary: shell.primary?.action === "nextStoryScene",
-    stakeHtml: panel.stake ? await stakeRowsHtml(panel.stake.rows, panel.readOnly, panel.sceneId) : "",
+    stakeHtml: panel.stake
+      ? await stakeRowsHtml(panel.stake.rows, panel.readOnly, shownKey(record, panel.sceneId))
+      : "",
     t: labels(),
     // A fight's own block is the shell's panel; between fights the Combat section sits here, as today.
     combatHtml: shell.fight ? "" : await combatSection(today),
@@ -464,7 +466,7 @@ registerConsoleView("play", {
           return stakeRowsHtml(
             now.record ? allAtStake(now.record, now.sceneId) : [],
             missionState(getMission()) !== "active",
-            now.sceneId
+            shownKey(now.record, now.sceneId)
           );
         },
         setRowState

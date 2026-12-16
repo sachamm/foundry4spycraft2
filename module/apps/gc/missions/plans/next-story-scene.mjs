@@ -173,6 +173,8 @@ export function nextStorySceneLines(record, sceneState) {
   const ending = endingId ? record.storyScenes?.[endingId]?.played : null;
   return [
     missionState(record ?? {}),
+    // The run of the mission: a copy or a later run keeps the same story-scene ids.
+    `${record?.recordId ?? ""}:${record?.startedAt ?? ""}`,
     endingId ?? "",
     // An End and Resume under the open dialog may have set another count for the story scene being played.
     ending ? `counted=${ending.counted !== false}:closed=${ending.closed === true}` : "",
