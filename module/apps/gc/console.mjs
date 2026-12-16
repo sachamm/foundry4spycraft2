@@ -24,9 +24,9 @@ import {
   getSceneState,
   qualitiesInForce,
   currentCampaignEffects,
-  fixThreatLevel,
-  updateMission
+  fixThreatLevel
 } from "./state.mjs";
+import { todayWrite } from "./missions/today-writes.mjs";
 import { teamTriumph } from "./mission-defaults.mjs";
 import * as mission from "./mission.mjs";
 import * as spend from "./spend.mjs";
@@ -1396,7 +1396,7 @@ export function registerGCConsoleTab() {
       if (!isLeadGM() || !message?.flags?.spycraft2?.triumphed) return;
       const mission = getMission();
       if (!mission.active || mission.triumphMessageId || !teamTriumph(message, mission)) return;
-      updateMission({ triumphMessageId: message.id }).catch(() => {});
+      todayWrite("setTriumph", { messageId: message.id }).catch(() => {});
     });
   Hooks.on("updateCombat", (fight, changed) => {
     if (changed?.round >= 1 && isLeadGM() && !readSetting("gcFirstCombatSeen", false))

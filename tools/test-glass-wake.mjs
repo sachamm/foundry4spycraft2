@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { buildPacks, ROOT } from "./lib/pack-docs.mjs";
 import { buildGlassWake } from "./lib/glass-wake.mjs";
-import { configureGlassWakeMission } from "./lib/glass-wake-setup.mjs";
+import { configureGlassWakeMission, openGlassWakeMission } from "./lib/glass-wake-setup.mjs";
+import { checkedMissionRecord, missionState } from "../module/apps/gc/missions/record.mjs";
 import { defaultMission } from "../module/rules/gc/mission.mjs";
 import { computeAgent } from "../module/rules/engine.mjs";
 import { computeNpcProfile } from "../module/rules/npcs.mjs";
@@ -23,8 +24,8 @@ test("Glass Wake has portable document links, private GM notes and fully linked 
   assert.equal(adventure._id, "76167ee4038d3ebd");
   assert.equal(adventure.actors.length, 9);
   assert.equal(adventure.scenes.length, 3);
-  assert.equal(adventure.journal.length, 2);
-  assert.equal(adventure.journal.flatMap(j => j.pages).length, 3);
+  assert.equal(adventure.journal.length, 3);
+  assert.equal(adventure.journal.flatMap(j => j.pages).length, 4);
   assert.deepEqual(
     adventure.scenes.map(s => s.tokens.length),
     [5, 5, 6]
@@ -169,8 +170,8 @@ test("Glass Wake rejects missing actor, scene and mission bindings during the bu
   }
 });
 
-function context({ current = defaultMission(), confirm = true, gm = true } = {}) {
-  const calls = { writes: [], warnings: [], dialogs: 0, opens: 0 };
+function context({ current = defaultMission(), confirm = true, gm = true, next = false, journals = [] } = {}) {
+  const calls = { writes: [], warnings: [], dialogs: 0, opens: 0, views: [] };
   let record = structuredClone(current);
   globalThis.game = {
     user: { isGM: gm },
@@ -179,6 +180,7 @@ function context({ current = defaultMission(), confirm = true, gm = true } = {})
     settings: {
       get: (scope, key) => {
         assert.equal(scope, "spycraft2");
+        if (key === "missionsNext") return next;
         assert.equal(key, "mission");
         return structuredClone(record);
       },
@@ -189,10 +191,12 @@ function context({ current = defaultMission(), confirm = true, gm = true } = {})
         calls.writes.push(value);
       }
     },
+    journal: Object.assign(journals, { get: id => journals.find(journal => journal.id === id) }),
     spycraft2: {
       gc: {
         open: async () => {
           calls.opens++;
+          return { showView: async (view, options) => calls.views.push({ view, ...options }) };
         }
       }
     }
@@ -290,5 +294,76 @@ test("setup rechecks the mission and imported actors after the confirmation dial
     assert.deepEqual(calls.writes, []);
     assert.equal(calls.opens, 0);
     assert.match(calls.warnings[0], /changed/);
+  }
+});
+
+test("the adventure brings the mission as a Planned mission journal, its story scenes on the three maps", () => {
+  const journal = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission"),
+    record = journal.flags.spycraft2.mission;
+  assert.equal(journal._id, data.missionJournal._id);
+  assert.deepEqual(checkedMissionRecord(record).problems, []);
+  assert.equal(missionState(record), "planned");
+  assert.equal(record.name, data.mission.name);
+  assert.deepEqual(record.team, data.mission.team);
+  assert.equal(record.mapsFolderId, adventure.folders.find(folder => folder.name === "Glass Wake — Encounters")._id);
+  assert.equal(record.keepFolder, true);
+  const scenes = Object.values(record.storyScenes).sort((a, b) => a.sort - b.sort);
+  assert.deepEqual(
+    scenes.map(scene => scene.kind),
+    ["intel", "standard", "standard", "dramatic"]
+  );
+  assert.deepEqual(
+    scenes.slice(1).map(scene => scene.maps),
+    adventure.scenes.map(scene => [scene._id])
+  );
+  assert.equal(scenes[0].notesPageId, journal.pages[0]._id);
+  // Every listed row is one of the mission's, priced as the build prices it.
+  const keys = new Set([...record.objectives, ...record.antagonists].map(row => row.id));
+  for (const scene of scenes)
+    for (const key of [...scene.objectives, ...scene.antagonists.map(listing => listing.key)]) assert.ok(keys.has(key));
+  assert.equal(record.antagonists.find(row => row.id === "BC45lnAmcy2bcaNA").xp, 49);
+  assert.equal(adventure.macros[0].name, "Open Glass Wake in Prep");
+});
+
+test("the macro opens Prep on the imported mission once the new console is on", async () => {
+  const execute = new (Object.getPrototypeOf(async function () {}).constructor)(adventure.macros[0].command);
+  // The journal as the adventure builds it, so the macro reads the record's real fields.
+  const built = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission");
+  const mission = { id: built._id, flags: structuredClone(built.flags) };
+  let calls = context({ next: true, journals: [mission] });
+  await execute();
+  assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
+  assert.deepEqual(calls.writes, []);
+  // Imported again after the first was played, the new copy has a new id; the Planned one is opened.
+  const filed = {
+      id: data.missionJournal._id,
+      flags: { spycraft2: { glassWake: "mission", mission: { state: "filed" } } }
+    },
+    planned = { id: "new", flags: { spycraft2: { glassWake: "mission", mission: { state: "planned" } } } };
+  calls = context({ next: true, journals: [filed, planned] });
+  await execute();
+  assert.deepEqual(calls.views, [{ view: "prep", missionId: "new" }]);
+  // With no Planned copy left, the adventure's own journal is opened.
+  calls = context({ next: true, journals: [filed] });
+  await execute();
+  assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
+  calls = context({ next: true });
+  await execute();
+  assert.equal(calls.opens, 0);
+  assert.match(calls.warnings[0], /Import/);
+  calls = context({ next: true, gm: false, journals: [mission] });
+  await openGlassWakeMission({ missionJournalId: mission.id }, () => assert.fail("no setup for a player"));
+  assert.equal(calls.opens, 0);
+});
+
+test("a Glass Wake story scene that lists an unknown row or map stops the build", () => {
+  for (const mutate of [
+    d => d.missionJournal.storyScenes[2].objectives.push("missing"),
+    d => d.missionJournal.storyScenes[2].objectives.push(d.mission.antagonists[0].id),
+    d => d.missionJournal.storyScenes[3].maps.push("missing")
+  ]) {
+    const changed = structuredClone(data);
+    mutate(changed);
+    assert.throws(() => buildGlassWake(changed, built.packs, { stats }), /Glass Wake/);
   }
 });

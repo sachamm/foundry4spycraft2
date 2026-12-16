@@ -10,7 +10,8 @@
  *   which the write path marks `deleted` wherever under Deleted missions they sit, have no place in it).
  *   Result `{ place, of }`.
  * - `deleteMission` `{ journalId, folderId }`: move a mission's journal into the Deleted missions folder
- *   (`folderId`, made by the caller). Refused for the mission the setting holds. Result `{ from }`, the folder it left.
+ *   (`folderId`, made by the caller). Refused for the mission the setting holds. Result `{ from, undo? }`: the folder
+ *   it left, and the Undo note's `restoreMission` back to it (none when it was already deleted).
  * - `restoreMission` `{ journalId, folderId }`: move it back out, to `folderId` (the Missions folder, or null).
  *
  * - `placeNewMission` `{ journalId }`: give a just-made mission a code and a planned place no other mission has.
@@ -61,7 +62,10 @@ export function deleteMission(current, { journalId, folderId } = {}) {
     );
   }
   if (journal.deleted === true || journal.folderId === folderId) return { result: { from: journal.folderId } };
-  return { journals: { [journalId]: { folderId } }, result: { from: journal.folderId ?? null } };
+  const from = journal.folderId ?? null;
+  // The Undo note puts it back where it was; an already-deleted mission gets none, so Undo never moves it into Deleted.
+  const undo = { label: loc`Deleted ${journal.name}`, op: "restoreMission", args: { journalId, folderId: from } };
+  return { journals: { [journalId]: { folderId } }, result: { from, undo } };
 }
 
 export function restoreMission(current, { journalId, folderId = null } = {}) {

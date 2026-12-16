@@ -1,6 +1,7 @@
 import { computeNpcProfile, defaultNpcProfile } from "../../module/rules/npcs.mjs";
 import { defaultMission } from "../../module/rules/gc/mission.mjs";
-import { configureGlassWakeMission } from "./glass-wake-setup.mjs";
+import { defaultMissionRecord, defaultStoryScene } from "../../module/apps/gc/missions/record.mjs";
+import { configureGlassWakeMission, openGlassWakeMission } from "./glass-wake-setup.mjs";
 
 /** Assemble original scenario content around the current sample actors and maps, never a saved world. */
 export function buildGlassWake(data, packs, { stats }) {
@@ -152,23 +153,30 @@ export function buildGlassWake(data, packs, { stats }) {
     emptyMission: defaultMission(),
     participants: data.actors.map((spec, index) => ({ id: spec._id, key: spec.key, type: actors[index].type }))
   };
-  const journals = data.journals.map(spec => ({
-    _id: spec._id,
-    name: spec.name,
-    folder: folder("Briefing and GM Notes"),
-    ownership: structuredClone(spec.ownership),
-    flags: { spycraft2: { glassWake: true } },
-    _stats: stats,
-    pages: spec.pages.map(page => ({
-      _id: page._id,
-      name: page.name,
-      type: "text",
-      sort: page.sort,
-      title: { show: true, level: 1 },
-      text: { format: 1, content: page.content },
-      ownership: { default: -1 }
-    }))
-  }));
+  const journals = [
+    ...data.journals.map(spec => ({
+      _id: spec._id,
+      name: spec.name,
+      folder: folder("Briefing and GM Notes"),
+      ownership: structuredClone(spec.ownership),
+      flags: { spycraft2: { glassWake: true } },
+      _stats: stats,
+      pages: spec.pages.map(page => ({
+        _id: page._id,
+        name: page.name,
+        type: "text",
+        sort: page.sort,
+        title: { show: true, level: 1 },
+        text: { format: 1, content: page.content },
+        ownership: { default: -1 }
+      }))
+    })),
+    missionJournal(data, mission, {
+      folder: folder("Briefing and GM Notes"),
+      mapsFolderId: folder("Encounters"),
+      stats
+    })
+  ];
   const adventure = {
     _id: data._id,
     name: data.name,
@@ -186,7 +194,7 @@ export function buildGlassWake(data, packs, { stats }) {
         img: "icons/svg/book.svg",
         folder: folder("Mission Setup"),
         ownership: { default: 0 },
-        command: `await (${configureGlassWakeMission.toString()})(${JSON.stringify(setup)});`,
+        command: `const legacy = ${configureGlassWakeMission.toString()};\nawait (${openGlassWakeMission.toString()})(${JSON.stringify({ ...setup, missionJournalId: data.missionJournal._id })}, legacy);`,
         _stats: stats
       }
     ],
@@ -202,4 +210,66 @@ export function buildGlassWake(data, packs, { stats }) {
     _stats: stats
   };
   return { label: "Operation Glass Wake", type: "Adventure", collection: "adventures", folders: [], docs: [adventure] };
+}
+
+/**
+ * The mission itself, as a Planned mission journal (docs/design/gc-console.md 4.7): the plan of `data.mission` in
+ * the record's shape, an Intel Phase whose notes are the Briefing page, and one story scene per map, each with its
+ * objectives and antagonists listed. The maps folder is the adventure's Encounters folder, which comes along with
+ * it (`keepFolder`). An import gives it a fresh `recordId` and resets it to Planned (copies.mjs).
+ */
+function missionJournal(data, mission, { folder, mapsFolderId, stats }) {
+  const spec = data.missionJournal,
+    objectives = new Set(mission.objectives.map(row => row.id)),
+    antagonists = new Set(mission.antagonists.map(row => row.id)),
+    maps = new Set(data.scenes.map(scene => scene._id));
+  const storyScenes = Object.fromEntries(
+    spec.storyScenes.map((scene, sort) => {
+      for (const key of scene.objectives)
+        if (!objectives.has(key)) throw new Error(`Glass Wake: story scene ${scene.id} lists unknown objective ${key}`);
+      for (const { key } of scene.antagonists)
+        if (!antagonists.has(key))
+          throw new Error(`Glass Wake: story scene ${scene.id} lists unknown antagonist ${key}`);
+      for (const map of scene.maps)
+        if (!maps.has(map)) throw new Error(`Glass Wake: story scene ${scene.id} lists unknown map ${map}`);
+      return [
+        scene.id,
+        {
+          ...defaultStoryScene(scene.kind),
+          sort,
+          title: scene.title,
+          maps: [...scene.maps],
+          objectives: [...scene.objectives],
+          antagonists: scene.antagonists.map(listing => ({ key: listing.key, place: listing.place, mayTurnUp: false })),
+          notesPageId: scene.kind === "intel" ? spec.briefingPageId : null
+        }
+      ];
+    })
+  );
+  const plan = Object.fromEntries(
+    ["name", "caliber", "threatAdjust", "threatOverride", "team", "objectives", "antagonists", "notes"].map(key => [
+      key,
+      structuredClone(mission[key])
+    ])
+  );
+  const record = { ...defaultMissionRecord(), ...plan, mapsFolderId, keepFolder: true, storyScenes };
+  return {
+    _id: spec._id,
+    name: mission.name,
+    folder,
+    ownership: { default: 0 },
+    flags: { spycraft2: { glassWake: "mission", mission: record } },
+    _stats: stats,
+    pages: [
+      {
+        _id: spec.briefingPageId,
+        name: "Briefing",
+        type: "text",
+        sort: 100000,
+        title: { show: true, level: 1 },
+        text: { format: 1, content: spec.briefing },
+        ownership: { default: -1 }
+      }
+    ]
+  };
 }

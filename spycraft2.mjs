@@ -50,6 +50,7 @@ import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mj
 import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import "./module/apps/gc/missions/console/wrapup/view.mjs";
+import "./module/apps/gc/missions/today-writes-ops.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
