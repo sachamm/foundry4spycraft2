@@ -460,11 +460,17 @@ function rowKeysOf(actors) {
 }
 /** Mark NPCs met in a fight; nothing is sent when no row would change. */
 /** How many NPCs are Faced as asked: all of them when nothing was left to change, 0 when the write failed. */
-async function markFaced(actors, { list = false, sceneId, run } = {}) {
+async function markFaced(actors, { list = false, sceneId, run, play } = {}) {
   const keys = rowKeysOf(actors);
   const record = getMission();
   // The run the caller saw: the queued write refuses in another one.
-  const args = { keys, list, run: run ?? missionRun(record), ...(sceneId !== undefined ? { sceneId } : {}) };
+  const args = {
+    keys,
+    list,
+    run: run ?? missionRun(record),
+    ...(sceneId !== undefined ? { sceneId } : {}),
+    ...(play !== undefined ? { play } : {})
+  };
   if (!keys.length) return 0;
   let change;
   try {
@@ -478,12 +484,12 @@ async function markFaced(actors, { list = false, sceneId, run } = {}) {
 }
 // A placing names the story scene it read before joining, so a late write cannot credit another one.
 // `sceneId` null (no story scene was being played) is kept as asked: the write never picks up a later one.
-fightHandoff.faced = (actors, sceneId, run) =>
-  markFaced(actors, { ...(sceneId !== undefined ? { sceneId } : {}), run });
+fightHandoff.faced = (actors, sceneId, run, play) =>
+  markFaced(actors, { ...(sceneId !== undefined ? { sceneId } : {}), run, play });
 // When the story scene the fight was in is no longer played, the NPCs are still marked met, but 0 is returned so
 // the caller tells the GC that no story scene took them.
-fightHandoff.added = async (actors, sceneId, run) => {
-  const count = await markFaced(actors, { list: true, sceneId, run });
+fightHandoff.added = async (actors, sceneId, run, play) => {
+  const count = await markFaced(actors, { list: true, sceneId, run, play });
   return sceneId && !getMission()?.storyScenes?.[sceneId]?.played ? 0 : count;
 };
 fightHandoff.scene = () => storySceneInPlay(getMission(), getSceneState());
