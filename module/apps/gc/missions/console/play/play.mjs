@@ -529,8 +529,13 @@ async function saveNoteDraft() {
     play: record.storyScenes?.[sceneId]?.played?.play ?? ""
   });
   // The draft is the GC's text (every keystroke and Enter keep it current): fields are never read here, so a second,
-  // untouched console showing the same line cannot replace it.
-  return saveNote(key);
+  // untouched console showing the same line cannot replace it. Text typed while a save ran is saved before going on.
+  for (let pass = 0; pass < 3; pass++) {
+    if (!(await saveNote(key))) return false;
+    if (!unsavedDraft(noteDrafts.get(key))) return true;
+  }
+  refuse(loc`What happened is still being saved. Try again in a moment.`);
+  return false;
 }
 
 /** Save one draft; resolves true when nothing is left unsaved for it. */
