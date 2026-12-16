@@ -56,17 +56,15 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
       });
       form.addEventListener("change", event => globalThis.__changes.push(`${event.target.name}=${event.target.value}`));
       wireConsoleDialog(dialog, { hint: "Press Ctrl+Enter to start." });
-      // `slow`: the write lands a while later and only then fills the hidden field the confirm reads: the field of the
-      // control it was given (a view drawn again meanwhile gets the saved figure from the value button itself).
+      // `slow`: a callback whose write lands a while later; it writes no markup (the control then shows the saved
+      // figure, and fills its hidden field, by itself).
       // `slow: "fail"`: the write is refused at once.
-      const later = (name, value, control) =>
+      const later = (name, value) =>
         slow === "fail" || (slow === "failOnce" && !globalThis.__failedOnce++)
           ? Promise.reject(new TypeError("broken"))
           : new Promise(resolve =>
               setTimeout(() => {
                 globalThis.__calls.push(value === null ? ["clear", name] : ["set", name, value]);
-                control.querySelector(`input[type="hidden"][name="${name}"]`).value =
-                  value === null ? "" : String(value);
                 resolve();
               }, 150)
             );
@@ -79,7 +77,7 @@ async function open(page, { callbacks = true, set = false, slow = false, two = f
       wireValueButtons(
         dialog,
         slow
-          ? { onSet: later, onClear: (name, control) => later(name, null, control) }
+          ? { onSet: later, onClear: name => later(name, null) }
           : callbacks
             ? {
                 onSet: (name, value) => globalThis.__calls.push(["set", name, value]),
@@ -488,4 +486,44 @@ test("a save that lands after the view changed the same control in place for ano
   await page.waitForTimeout(50);
   await expect(dialog.locator("button.gc-value")).toHaveText("3");
   await expect(dialog.locator(".gc-value-set")).toHaveCount(0);
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("");
+});
+
+test("a save that lands after a redraw changed the rule's figure still shows, and confirms, the GC's figure", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  await page.evaluate(async origin => {
+    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    document.querySelector(".gc-value-wrap").outerHTML = valueButtonHtml({
+      name: "gcDice",
+      value: 6,
+      rule: 6,
+      field: true
+    });
+  }, ORIGIN);
+  await dialog.locator('button[data-action="ok"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("12");
+  await expect(dialog.locator("button.gc-value")).toHaveText("12");
+  await expect(dialog.locator("button.gc-value")).toHaveAttribute("data-tooltip", "By the rules: 6");
+});
+
+test("a Clear queued behind a save keeps the figure busy until the Clear lands", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true, set: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("11");
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  // Between the two writes (each lands 150 ms after it starts), the figure shown is still busy.
+  await expect.poll(() => page.evaluate(() => globalThis.__calls.length), { intervals: [10] }).toBe(1);
+  expect(await page.evaluate(() => document.querySelector(".gc-value-wrap").getAttribute("aria-busy"))).toBe("true");
+  await expect.poll(() => page.evaluate(() => globalThis.__calls.length)).toBe(2);
+  await expect(dialog.locator(".gc-value-wrap")).not.toHaveAttribute("aria-busy", "true");
 });
