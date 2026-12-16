@@ -30,6 +30,22 @@ export function canTreatAsFiled(journal) {
   return game.journal?.get?.(journal.id) === journal;
 }
 
+/**
+ * After a refusal the entry is still plain: the pages settled above inherit again, each only while it still has
+ * the levels written here and the entry is still not a mission (a change made meanwhile is kept). The whole
+ * `ownership` object is written back (`recursive: false`) so a key that was absent is absent again.
+ */
+async function restoreInheritance(journal, before, settled) {
+  if (missionRecordOf(journal) || !settled.length) return;
+  const back = settled
+    .filter(({ _id, ownership }) => {
+      const page = journal.pages.get?.(_id) ?? [...journal.pages].find(entry => entry.id === _id);
+      return page && Object.entries(ownership).every(([key, value]) => page.ownership?.[key] === value);
+    })
+    .map(({ _id }) => ({ _id, ownership: before.get(_id) ?? {} }));
+  if (back.length) await journal.updateEmbeddedDocuments("JournalEntryPage", back, { recursive: false });
+}
+
 /** The menu entry's action: one question, then the operation, then the entry's pages and ownership as a mission's. */
 export async function treatAsFiled(journalId) {
   const journal = game.journal?.get(journalId);
@@ -51,9 +67,11 @@ export async function treatAsFiled(journalId) {
   if (!yes) return false;
   // Pages that inherit take the entry's levels before the record is written: once it is a mission the summary's own
   // repair (summary-page/hooks.mjs) may run first and would set an inheriting page to None (migration step 7).
-  await ensureOwnership(journal, { inherit: "entry" });
+  const before = new Map([...journal.pages].map(page => [page.id, { ...page.ownership }]));
+  const settled = await ensureOwnership(journal, { inherit: "entry" });
   const result = await missionOp("treatAsFiled", { journalId, recordId: foundry.utils.randomID() });
   if (!result.ok) {
+    await restoreInheritance(journal, before, settled?.pages ?? []);
     if (result.message) ui.notifications?.warn(result.message);
     return false;
   }

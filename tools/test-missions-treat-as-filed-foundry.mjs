@@ -161,9 +161,16 @@ const menu = () => {
   return entries;
 };
 
-test("the Journal menu offers the entry for a plain world journal only, and only with the switch on", () => {
+/** Each test starts from the same world: a plain note and Paper Moon played first, with the switch off. */
+function fixtures() {
+  journals.clear();
+  [settings.missionsNext, confirmAnswer, whileAsking] = [false, true, null];
   journalDoc("note", "Cold Lantern", null, 20);
   journalDoc("pm", "Paper Moon", { ...completeMissionRecord({ name: "Paper Moon" }), playedOrder: 1 });
+}
+
+test("the Journal menu offers the entry for a plain world journal only, and only with the switch on", () => {
+  fixtures();
   const others = [];
   hooks.getJournalEntryContextOptions.forEach(fn => fn({}, others));
   assert.deepEqual(others, [], "only the Journal directory gets the entry");
@@ -177,6 +184,8 @@ test("the Journal menu offers the entry for a plain world journal only, and only
 });
 
 test("treating an entry as filed asks once, then gives it a filed record placed in the played order", async () => {
+  fixtures();
+  settings.missionsNext = true;
   confirmAnswer = false;
   assert.equal(await filed.treatAsFiled("note"), false);
   assert.equal(recordOf("note"), null, "Cancel changes nothing");
@@ -209,6 +218,7 @@ test("pages players could read through the entry stay readable when the summary'
   (hooks.updateJournalEntry ??= []).push(spy);
   users.set("pia", { id: "pia", active: true, isGM: false, name: "Pia" });
   try {
+    fixtures();
     settings.missionsNext = true;
     const entry = journalDoc("brief", "Old briefing", null, 30);
     entry.ownership = { default: 2 };
@@ -222,4 +232,32 @@ test("pages players could read through the entry stay readable when the summary'
     hooks.updateJournalEntry.splice(hooks.updateJournalEntry.indexOf(spy), 1);
     users.delete("pia");
   }
+});
+
+test("a refused filing gives inheriting pages back their inheritance, unless they were changed meanwhile", async () => {
+  fixtures();
+  settings.missionsNext = true;
+  const entry = journalDoc("brief", "Old briefing", null, 30);
+  entry.ownership = { default: 2 };
+  entry.pages.push(
+    { id: "keep", type: "text", name: "Briefing", ownership: { default: -1 } },
+    { id: "changed", type: "text", name: "Map notes", ownership: { default: -1 } }
+  );
+  // A module refuses the record's write; the GC changes one page while it is under way.
+  const update = entry.update.bind(entry);
+  entry.update = async (change, options) => {
+    if (Object.keys(change).some(key => key.startsWith("flags."))) {
+      entry.pages.find(page => page.id === "changed").ownership = { default: 0 };
+      throw new Error("blocked by a module");
+    }
+    return update(change, options);
+  };
+  try {
+    assert.equal(await filed.treatAsFiled("brief"), false);
+  } finally {
+    entry.update = update;
+  }
+  assert.equal(recordOf("brief"), null);
+  assert.deepEqual(entry.pages.find(page => page.id === "keep").ownership, { default: -1 }, "inherits again");
+  assert.deepEqual(entry.pages.find(page => page.id === "changed").ownership, { default: 0 }, "the GC's change stays");
 });
