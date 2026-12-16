@@ -220,12 +220,16 @@ export function buildGlassWake(data, packs, { stats }) {
  */
 function missionJournal(data, mission, { folder, mapsFolderId, stats }) {
   const spec = data.missionJournal,
-    rows = new Set([...mission.objectives, ...mission.antagonists].map(row => row.id)),
+    objectives = new Set(mission.objectives.map(row => row.id)),
+    antagonists = new Set(mission.antagonists.map(row => row.id)),
     maps = new Set(data.scenes.map(scene => scene._id));
   const storyScenes = Object.fromEntries(
     spec.storyScenes.map((scene, sort) => {
-      for (const key of [...scene.objectives, ...scene.antagonists.map(listing => listing.key)])
-        if (!rows.has(key)) throw new Error(`Glass Wake: story scene ${scene.id} lists unknown row ${key}`);
+      for (const key of scene.objectives)
+        if (!objectives.has(key)) throw new Error(`Glass Wake: story scene ${scene.id} lists unknown objective ${key}`);
+      for (const { key } of scene.antagonists)
+        if (!antagonists.has(key))
+          throw new Error(`Glass Wake: story scene ${scene.id} lists unknown antagonist ${key}`);
       for (const map of scene.maps)
         if (!maps.has(map)) throw new Error(`Glass Wake: story scene ${scene.id} lists unknown map ${map}`);
       return [

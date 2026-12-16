@@ -327,10 +327,9 @@ test("the adventure brings the mission as a Planned mission journal, its story s
 
 test("the macro opens Prep on the imported mission once the new console is on", async () => {
   const execute = new (Object.getPrototypeOf(async function () {}).constructor)(adventure.macros[0].command);
-  const mission = {
-    id: data.missionJournal._id,
-    flags: { spycraft2: { glassWake: "mission", mission: { state: "planned" } } }
-  };
+  // The journal as the adventure builds it, so the macro reads the record's real fields.
+  const built = adventure.journal.find(entry => entry.flags.spycraft2.glassWake === "mission");
+  const mission = { id: built._id, flags: structuredClone(built.flags) };
   let calls = context({ next: true, journals: [mission] });
   await execute();
   assert.deepEqual(calls.views, [{ view: "prep", missionId: data.missionJournal._id }]);
@@ -360,6 +359,7 @@ test("the macro opens Prep on the imported mission once the new console is on", 
 test("a Glass Wake story scene that lists an unknown row or map stops the build", () => {
   for (const mutate of [
     d => d.missionJournal.storyScenes[2].objectives.push("missing"),
+    d => d.missionJournal.storyScenes[2].objectives.push(d.mission.antagonists[0].id),
     d => d.missionJournal.storyScenes[3].maps.push("missing")
   ]) {
     const changed = structuredClone(data);
