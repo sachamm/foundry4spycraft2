@@ -634,3 +634,13 @@ test("an injury's count set by hand before the rolls are stored is kept, not cou
   const tinker = server.messages.gcNote.agents.find(agent => agent.id === "tinker");
   assert.deepEqual(tinker.applied.care ?? {}, {});
 });
+
+test("a mission dated by year only still counts downtime from the first day the clock is set to", async () => {
+  const { server, start } = table();
+  server.journals.get("paper").record.date = d(1963);
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(server.clock, d(1963, 1, 1));
+  // Moved from 15 March 1962 to 1 January 1963: 1 for the mission and 9 full months.
+  assert.deepEqual(server.agents.tinker.care.i1, { healingTotal: 4, missions: 10, healed: true });
+  assert.deepEqual(server.agents.tinker.downtimeFrom, { year: 1963, month: 1, day: 1 });
+});

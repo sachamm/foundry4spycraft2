@@ -71,6 +71,10 @@ const SHOWN = 3;
 const listed = names =>
   names.length < 2 ? (names[0] ?? "") : loc`${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 const titled = (name, code) => (code ? loc`${name} (${code})` : name);
+const clockDayOf = date => {
+  const stored = storedDate(date);
+  return stored ? { ...stored, month: stored.month ?? 1, day: stored.day ?? 1 } : date;
+};
 const missions = count => `${count} ${countNoun(count, loc`mission`, loc`missions`)}`;
 const fullMonths = count => `${count} ${countNoun(count, loc`full month`, loc`full months`)}`;
 const tidyAverage = value => String(Math.round(value * 10) / 10);
@@ -264,7 +268,9 @@ export function startPlan(record, world = {}) {
     dates = startDateChanges(record, season, clock, { setClock: choices.setClock, behind: choices.behind }),
     flashback = startsAsFlashback(record, season),
     date = dates.record.date ?? storedDate(record.date) ?? (flashback ? null : startDate(record, season, clock)),
-    clockAfter = dates.clockTo ?? clock;
+    // The day the clock shows once Start has moved it: a year-only or month-only date is set on its first day
+    // (`setClock`), and downtime and anchors count from that day, not from "no day".
+    clockAfter = dates.clockTo ? clockDayOf(dates.clockTo) : clock;
 
   // The season in force.
   const seasonRow = seasonRowOf(record, seasons, campaign, choices.season),
@@ -367,7 +373,7 @@ export function startPlan(record, world = {}) {
             text:
               loc`GC dice ${gcDice.before}, sized for Caliber ${caliberLabel(gcDice.from)}; ${name} is ${caliberLabel(gcDice.caliber)}: ${gcDice.before} → ${gcDice.value} (p.397).` +
               (gcDice.caliberShortfall
-                ? ` ${loc`${gcDice.caliberShortfall} that could not be taken come off the next rise.`}`
+                ? ` ${gcDice.caliberShortfall === 1 ? loc`1 that could not be taken comes off the next rise.` : loc`${gcDice.caliberShortfall} that could not be taken come off the next rise.`}`
                 : "")
           }
         ]

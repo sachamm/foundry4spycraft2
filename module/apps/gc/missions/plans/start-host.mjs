@@ -9,7 +9,7 @@
  *    agents }]`) and what settles them.
  */
 import { esc } from "../../../../html.mjs";
-import { loc } from "../../../../i18n.mjs";
+import { countNoun, loc } from "../../../../i18n.mjs";
 import { injuryHealingDice, validateCriticalInjuryRecord } from "../../../../rules/critical-injuries.mjs";
 import { missionStanding, sessionDiceApplied } from "../../../../rules/gc/mission.mjs";
 import { standingStatus } from "../../../../rules/standing.mjs";
@@ -219,7 +219,7 @@ const POSTS = {
         loc`Mission ${name} begins.`,
         loc`Threat Level ${threat.value}${shift}, Caliber ${caliberLabel(caliber)}.`,
         loc`Base standing reward: Reputation ${standing.reputation} or Net Worth ${money(standing.netWorth)}.`,
-        loc`GC action dice: ${team.length + 2 * caliber} at each Begin session (${team.length} agents + 2 × Caliber, p.396).`,
+        loc`GC action dice: ${team.length + 2 * caliber} at each Begin session (${team.length} ${countNoun(team.length, loc`agent`, loc`agents`)} + 2 × Caliber, p.396).`,
         ...(clock ? [loc`Clock: ${clock.from ? dateLabel(clock.from) : loc`no date`} → ${dateLabel(clock.to)}`] : [])
       ])
     };

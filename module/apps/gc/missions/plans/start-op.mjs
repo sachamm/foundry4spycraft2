@@ -17,7 +17,7 @@
  *     agent(id)                { liquidationMissions, downtimeFrom, care: { [injuryId]: care } }, or null when gone
  *     writeAgent(id, change)   change = { liquidationMissions?, downtimeFrom?, care?: { [injuryId]: { healingTotal,
  *                              missions } } }; care is merged over what the agent holds now, healed worked out
- *                              from it; returns what it wrote ({ [path]: value }) or null when the agent is gone
+ *                              from it; returns what it wrote ([path, value] pairs) or null when the agent is gone
  *     post(key, kind, data, start)   one chat message per key and start, made only if not posted yet
  *     adjustSessionDice()      the session's starting-dice adjustment, with its own Undo note (converges)
  *     changeGCDice(change)     under the pool's lock, write what change(pool) returns (null: nothing)
@@ -215,6 +215,8 @@ export function startOperation(host) {
       async run(state, tools) {
         const plan = pendingOf(state).plan,
           agents = {};
+        // Nothing adopted (the step before was skipped): nothing to roll.
+        if (!plan) return;
         const entryFor = (id, name) =>
           (agents[id] ??= { name, before: host.agent(id), liquidation: null, care: {}, anchor: null, event: null });
         for (const row of plan.liquidation) {
@@ -280,6 +282,8 @@ export function startOperation(host) {
       id: "agents",
       async run(state, tools) {
         const plan = pendingOf(state).plan;
+        // No rolls stored (that step was skipped): no agent to write.
+        if (!plan || !effectsOf(tools)) return;
         const setAside = async (id, name) => {
           const now = effectsOf(tools);
           await post(state, `gone:${id}`, "agentSkipped", { name, mission: plan.name });
