@@ -42,6 +42,7 @@ import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/gu
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
 import { registerMissionMapsDirectory } from "./module/apps/gc/missions/maps-directory.mjs";
+import { registerTreatAsFiled } from "./module/apps/gc/missions/treat-as-filed.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
 import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
@@ -316,6 +317,7 @@ Hooks.once("init", () => {
   registerGCTableSetup();
   registerMissionMaps();
   registerMissionMapsDirectory();
+  registerTreatAsFiled();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
   installSampleAgentHooks();
   registerSampleSceneSetup();
