@@ -128,14 +128,17 @@ export function typedValue(text, { min = 0 } = {}) {
 // mousedown) writes only once that press's click is through, so a view or dialog that redraws on the write never
 // takes away the control the GC is clicking.
 const pressed = new WeakMap();
+const RELEASES = ["pointerup", "mouseup", "pointercancel"];
 function watchPresses(doc) {
   if (!doc || pressed.has(doc)) return;
   pressed.set(doc, false);
-  doc.addEventListener("pointerdown", () => pressed.set(doc, true), true);
-  // Released at pointerup: a write waiting for it runs a task later, after the click that press makes.
+  // A touch sends its compatibility mousedown (and the blur) after pointerup, so the mouse events count as a press too.
+  const press = () => pressed.set(doc, true);
+  doc.addEventListener("pointerdown", press, true);
+  doc.addEventListener("mousedown", press, true);
+  // Released at pointerup (or mouseup): a write waiting for it runs a task later, after the click that press makes.
   const release = () => pressed.set(doc, false);
-  doc.addEventListener("pointerup", release, true);
-  doc.addEventListener("pointercancel", release, true);
+  for (const type of RELEASES) doc.addEventListener(type, release, true);
 }
 
 // The writes waiting for a press's click, per document: each `go` starts one now.
@@ -155,14 +158,12 @@ function afterPress(doc) {
       if (started) return;
       started = true;
       waiting.delete(go);
-      doc.removeEventListener("pointerup", after, true);
-      doc.removeEventListener("pointercancel", after, true);
+      for (const type of RELEASES) doc.removeEventListener(type, after, true);
       resolve();
     };
     const after = () => setTimeout(go);
     waiting.add(go);
-    doc.addEventListener("pointerup", after, true);
-    doc.addEventListener("pointercancel", after, true);
+    for (const type of RELEASES) doc.addEventListener(type, after, true);
   });
 }
 
@@ -370,6 +371,8 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears) {
   };
   field.addEventListener("keydown", event => {
     if ((event.key !== "Enter" && event.key !== "Escape") || event.isComposing) return;
+    // An Enter held down to open the figure repeats: the repeats neither keep nor submit anything.
+    if (event.repeat) return event.preventDefault();
     // The field takes its Enter (no form submit, no dialog confirm) and its Esc (the window stays open).
     event.preventDefault();
     event.stopPropagation();

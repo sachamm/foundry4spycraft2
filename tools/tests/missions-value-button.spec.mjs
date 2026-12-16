@@ -953,3 +953,42 @@ test("a figure opening that waited for another's save is dropped once the GC typ
   await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
   expect(await dialog.locator("input.note").inputValue()).toBe("ok");
 });
+
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true });
+  test("a tap on a tick in a dialog that redraws on change still ticks it and keeps the figure", async ({ page }) => {
+    const dialog = await open(page, { callbacks: false });
+    await page.evaluate(() => {
+      const form = document.querySelector("form");
+      const label = document.createElement("label");
+      label.className = "tick";
+      label.innerHTML = '<input type="checkbox" name="tick"> Show the Briefing';
+      form.querySelector(".dialog-content").append(label);
+      form.addEventListener("change", event => {
+        if (event.target.type !== "hidden") return;
+        const old = form.querySelector("label.tick");
+        const fresh = old.cloneNode(true);
+        fresh.querySelector("input").checked = old.querySelector("input").checked;
+        old.replaceWith(fresh);
+      });
+    });
+    await dialog.locator("button.gc-value").tap();
+    await page.keyboard.type("12");
+    await dialog.locator('label.tick input[name="tick"]').tap();
+    await expect(dialog.locator('label.tick input[name="tick"]')).toBeChecked();
+    await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("12");
+  });
+});
+
+test("an Enter held down on a figure opens it and its repeats keep nothing", async ({ page }) => {
+  const dialog = await open(page);
+  await dialog.locator("button.gc-value").focus();
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+});
