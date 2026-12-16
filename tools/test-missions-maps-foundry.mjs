@@ -810,3 +810,42 @@ test("a merge stops when the extra folder loses its flag meanwhile", async () =>
   foundry.documents.Folder.implementation.updateDocuments = updateFolders;
   assert.deepEqual([folders.has(extra.id), scenes.get("unflagged").folderId], [true, extra.id]);
 });
+
+test("a merge stops when another GC becomes the active GM or the feature is switched off meanwhile", async () => {
+  for (const change of [() => (game.users.activeGM = { id: "bea" }), () => (settings.missionsNext = false)]) {
+    await paperMoon();
+    const root = flaggedFolder(MAPS_ROOT_FLAG);
+    const flagged = () => ({ spycraft2: { [FILED_MAPS_FLAG]: true } });
+    folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "a5");
+    const extra = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "z5");
+    folderDoc({ name: "Job", type: "Scene", folder: extra.id });
+    sceneDoc("held", "Held", extra.id);
+    const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+    foundry.documents.Folder.implementation.updateDocuments = async updates => {
+      await updateFolders(updates);
+      change();
+    };
+    try {
+      assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+    } finally {
+      foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+      game.users.activeGM = game.user;
+      settings.missionsNext = true;
+    }
+    assert.deepEqual([folders.has(extra.id), scenes.get("held").folderId], [true, extra.id]);
+  }
+});
+
+test("File's effect fails when a module redirects the folder's move into Filed", async () => {
+  await paperMoon();
+  journalDoc("rd", "Red Dune", planned("Red Dune", { code: "RD" }));
+  const rdFolder = await maps.makeMapsFolder("rd");
+  await journals.get("rd").update({ "flags.spycraft2.==mission": { ...recordOf("rd"), ...stateFields("filed") } });
+  const folder = folders.get(rdFolder);
+  const update = folder.update.bind(folder);
+  folder.update = async () => update({ folder: null });
+  await assert.rejects(maps.fileMaps({ journalId: "rd" }), /could not be moved into Filed/);
+  folder.update = update;
+  assert.equal(await maps.fileMaps({ journalId: "rd" }), true);
+  assert.equal(folders.get(rdFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
+});

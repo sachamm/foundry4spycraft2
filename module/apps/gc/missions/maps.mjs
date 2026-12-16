@@ -203,6 +203,7 @@ const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
 export const mergeDuplicateMapsFolders = () => oneAtATime(mergeDuplicatesNow);
 async function mergeDuplicatesNow() {
   let merged = 0;
+  if (!mergerHere()) return merged;
   for (const { flag, keepId, extraIds } of duplicateMapsFolders(mapsWorld()))
     for (const extraId of extraIds)
       try {
@@ -214,9 +215,11 @@ async function mergeDuplicatesNow() {
   return merged;
 }
 async function mergeOne(flag, keepId, extraId) {
-  // Checked again before every write: another GC may delete either folder or clear a flag during a wait. The kept
-  // folder must still be the one every client reads for this flag, and the extra one must still carry the flag.
+  // Checked again before every write: another GC may delete either folder or clear a flag during a wait, and another
+  // GC may have become the active GM or the feature been switched off. The kept folder must still be the one every
+  // client reads for this flag, and the extra one must still carry the flag.
   const still = () => {
+    if (!mergerHere()) return false;
     const world = mapsWorld();
     const extra = world.folders.find(folder => folder.id === extraId);
     return (
@@ -260,13 +263,11 @@ async function mergeOne(flag, keepId, extraId) {
     !after.missions.some(mission => mission.record?.mapsFolderId === extraId);
   return empty && loose() ? deleteFolder(extraId) : false;
 }
-const mergeHere = () =>
-  missionsNextEnabled() &&
-  game.user?.isGM &&
-  (game.users?.activeGM ?? null) === game.user &&
-  duplicateMapsFolders(mapsWorld()).length > 0;
+/** Only one client merges: the active GM's, while the feature is on. */
+const mergerHere = () =>
+  missionsNextEnabled() && Boolean(game.user?.isGM) && (game.users?.activeGM ?? null) === game.user;
 const mergeIfNeeded = () => {
-  if (mergeHere())
+  if (mergerHere() && duplicateMapsFolders(mapsWorld()).length > 0)
     mergeDuplicateMapsFolders().catch(error => console.error(loc`Field Agent's Handbook | Maps folder`, error));
 };
 
@@ -309,8 +310,10 @@ async function fileMapsNow({ journalId, folderId = null }) {
   if (!(plan = planNow())) return false;
   // A map that became shared during the waits goes with the next try, not into Filed.
   if (plan.shared.length) throw new RangeError(loc`${plan.shared[0].name} could not be moved to Shared maps.`);
-  const moved = await game.folders.get(plan.folderId)?.update({ folder: filedId });
-  if (!moved) throw new RangeError(loc`The maps folder could not be moved into Filed.`);
+  await game.folders.get(plan.folderId)?.update({ folder: filedId });
+  // A module's hook can stop or redirect the move without an error, so where the folder ended up is checked.
+  if (game.folders?.get(plan.folderId)?.folder?.id !== filedId)
+    throw new RangeError(loc`The maps folder could not be moved into Filed.`);
   return true;
 }
 registerMissionEffect(FILE_MAPS_EFFECT, fileMaps);
