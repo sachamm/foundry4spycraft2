@@ -417,7 +417,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
   const foughtIn = missionsNextEnabled() && fightHandoff.added ? (fightHandoff.scene?.() ?? null) : null;
   // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
   const rowAtFirst = input.join && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
-  const notFacedBefore = input.join && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
+  let notFacedBefore = input.join && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
   if (input.join && fight) {
     // A fight deleted meanwhile leaves the tokens placed; the notice says they did not join.
     combatants = game.combats?.get?.(fight.id) ? await joinFight(fight, tokens).catch(() => null) : null;
@@ -440,6 +440,8 @@ export async function addNpcToScene({ uuid = null } = {}) {
     );
   }
   // A type already on the list is faced once it walks into a fight; Undo takes that mark back with the tokens.
+  // A row recorded just now did not exist when the fight was joined: read it before the hand-off Faces it.
+  if (recorded && joined && foughtIn) notFacedBefore = fightHandoff.notFaced?.([actor], foughtIn) ?? [];
   const wasOpen = !recorded && joined && rowAtFirst && !rowAtFirst.encountered ? rowAtFirst : null;
   // What this placing newly Faces in the story scene, for its Undo: only the keys that turned Faced since.
   let newlyFaced = [];
