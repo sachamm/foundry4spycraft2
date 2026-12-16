@@ -188,6 +188,11 @@ test("a removed row leaves every story scene that listed it, and comes back wher
   const copy = { ...kray, ...dropped.record };
   copy.antagonists = [{ id: "k2", name: "Kray", uuid: "Actor.copy", typeKey: "Compendium.sc2.npcs.Actor.kray" }];
   assert.throws(() => apply("restoreRow", dropped.result, copy), /already among the mission's antagonists again/);
+  // Removed before its story scene was played, put back after: it was not there, so it counts nothing there.
+  const early = apply("removeRow", { list: "security", key: "s1" });
+  const played = { ...paperMoon(), ...early.record };
+  played.storyScenes = { ...played.storyScenes, a: { ...played.storyScenes.a, played: { order: 1, rows: {} } } };
+  assert.equal(after("restoreRow", early.result, played).storyScenes.a.played.rows.s1, "nothere");
   // The first of several listings goes back first, not last.
   const first = apply("removeRow", { list: "objectives", key: "o1" });
   assert.deepEqual(after("restoreRow", first.result, { ...paperMoon(), ...first.record }).storyScenes.a.objectives, [

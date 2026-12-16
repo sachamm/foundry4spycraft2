@@ -385,6 +385,9 @@ test("the Intel Phase drops Kind and the XP line and adds the Briefing and hando
   paged.storyScenes.i.handouts = [page];
   const pageModel = editorModel(paged, "i", world({ docs: { [page]: "Cable, page one" } }));
   assert.equal(pageModel.handouts[0].canShow, true);
+  const packed = "Compendium.sc2.notes.JournalEntry.h1.JournalEntryPage.q1";
+  paged.storyScenes.i.handouts = [packed];
+  assert.equal(editorModel(paged, "i", world({ docs: { [packed]: "Cable" } })).handouts[0].canShow, false);
   assert.equal([...html.matchAll(/data-action="editorUnlist" data-list="handouts"/g)].length, 2);
 });
 
@@ -597,6 +600,9 @@ test("who a page is shown to: every player, some by name, a player's own None, a
     "shown to players"
   );
   assert.equal(shownLine({ ownership: { default: 0 } }, players), "");
+  // No player accounts yet: shown when the page reads by default.
+  assert.equal(shownLine({ ownership: { default: 2 } }, [players[2]]), "shown to players");
+  assert.equal(shownLine({ ownership: { default: 0 } }, [players[2]]), "");
   // A journal: only the players who read every page of it.
   assert.equal(
     shownLine([{ ownership: { default: 2 } }, { ownership: { default: 0, u1: 2 } }], players),

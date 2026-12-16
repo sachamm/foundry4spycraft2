@@ -448,7 +448,18 @@ function restoreRow(current, { list, row, at = null, listings = {}, listingAt = 
       const before = scenes[id][inScene] ?? [],
         spot = Number(listingAt?.[id]),
         place = Number.isSafeInteger(spot) && spot >= 0 && spot <= before.length ? spot : before.length;
-      scenes[id] = { ...scenes[id], [inScene]: [...before.slice(0, place), listing, ...before.slice(place)] };
+      const next = { ...scenes[id], [inScene]: [...before.slice(0, place), listing, ...before.slice(place)] };
+      // A story scene played since the removal had the row absent: it is written down as not there, so the listing
+      // put back does not count it there after the fact (as listInStoryScene does for a played story scene).
+      const kind =
+        { objectives: "objective", antagonists: "antagonist", security: "complication" }[list] ??
+        (list === "otherComplications" ? "complication" : null);
+      if (kind && next.played && !Object.hasOwn(next.played.rows ?? {}, key))
+        next.played = {
+          ...next.played,
+          rows: { ...(next.played.rows ?? {}), [key]: kind === "antagonist" ? "notfaced" : "nothere" }
+        };
+      scenes[id] = next;
     }
     patch.storyScenes = scenes;
   }

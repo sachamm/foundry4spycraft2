@@ -265,7 +265,11 @@ export const SECTIONS = {
         row = rowOf(missionId, "antagonists", target.dataset.key);
       if (!row) throw new Refusal(loc`That NPC is no longer among the mission's antagonists.`);
       const input = await formDialog(loc`Edit ${row.name}`, antagonistEditForm(row), loc`Save antagonist`, values =>
-        String(values.name ?? "").trim() ? "" : loc`Name the antagonist.`
+        !String(values.name ?? "").trim()
+          ? loc`Name the antagonist.`
+          : values.full && values.type !== "special"
+            ? loc`A full NPC is a special one: set Type to Special first.`
+            : ""
       );
       if (!input) return;
       const drawn = {

@@ -303,6 +303,8 @@ export function shownLine(pages, users = [...(globalThis.game?.users ?? [])]) {
     readers = players.filter(user => all.every(page => canRead(page, user)));
   // Every player reads it (a player's own None override counts against): shown to players; else by name.
   if (players.length && readers.length === players.length) return loc`shown to players`;
+  // No player accounts yet (prep before the first session): shown when every page reads by default.
+  if (!players.length && all.every(page => levelOf(page, { id: "" }) >= 2)) return loc`shown to players`;
   return readers.length ? loc`shown to ${readers.map(user => user.name).join(", ")}` : "";
 }
 
