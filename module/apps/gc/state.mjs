@@ -1,7 +1,7 @@
 /** World state for the Game Control tools: the mission record, campaign qualities, scene state, organizations and Dramatic Conflicts. */
 import { Refusal } from "../../error-notices.mjs";
 import { renderOpenSheet } from "../../services/refresh.mjs";
-import { defaultMission, threatLevel, threatBonusActionDice, missionBaseXP } from "../../rules/gc/mission.mjs";
+import { defaultMission, missionBaseXP } from "../../rules/gc/mission.mjs";
 import { setMissionCountsSource } from "../../rules/gc/mission.mjs";
 import { engineCounts } from "./missions/counts.mjs";
 import { activeQualities, campaignEffects } from "../../rules/gc/campaign.mjs";
@@ -197,23 +197,6 @@ export function missionThreatLevel() {
   return null;
 }
 
-/** Recalculate and store the Threat Level from the current team (done at mission start, p.423). */
-export async function fixThreatLevel() {
-  const mission = getMission(),
-    levels = teamLevels(mission),
-    tl = threatLevel(mission, levels);
-  // The adjustment in the fixed level is kept beside it: the standing reward follows the level applied, not one
-  // typed into the record later and not yet applied.
-  await setMission({
-    ...mission,
-    threatLevel: tl.value,
-    threatBase: tl.base,
-    teamLevels: levels,
-    threatAdjustApplied: tl.override ? 0 : tl.adjust
-  });
-  return { ...tl, bonusDice: threatBonusActionDice(tl.value, levels) };
-}
-
 export const getCampaign = () => ({ qualities: [], ...read("campaign", {}) });
 export async function setCampaign(campaign) {
   requireGC();
@@ -279,12 +262,6 @@ export async function saveOrganization(id, organization) {
 }
 /** The organization the GC marked as the team's Agency, if any. */
 export const agencyOrganization = () => Object.values(getOrganizations()).find(org => org?.agency) ?? null;
-export const getMissionDrafts = () => ({ ...read("missionDrafts", {}) });
-export async function setMissionDrafts(drafts) {
-  requireGC();
-  await game.settings.set(SYSTEM, "missionDrafts", drafts);
-  return getMissionDrafts();
-}
 export const getConflicts = () => ({ ...read("conflicts", {}) });
 export async function saveConflict(id, conflict) {
   requireGC();

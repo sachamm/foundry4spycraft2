@@ -293,11 +293,30 @@ export async function seedBenchmarkWorld({
         await ChatCtor.createDocuments(chatDocs);
 
         // Initialize mission objectives & GC Action Dice for Scenario 4.
-        if (g.spycraft2?.gc?.mission?.addObjectiveLines) {
-          await g.spycraft2.gc.mission.addObjectiveLines(
-            "2 Recover diplomatic cipher\n1 Extract informant without alarm !"
-          );
-        }
+        // Written to the mission setting directly: the old console's objective dialogs are gone (#491).
+        const seeded = g.settings.get("spycraft2", "mission") ?? {};
+        await g.settings.set("spycraft2", "mission", {
+          ...seeded,
+          objectives: [
+            ...(seeded.objectives ?? []),
+            {
+              id: "benchObj1",
+              name: "Recover diplomatic cipher",
+              grade: 2,
+              critical: false,
+              complete: false,
+              scenes: 1
+            },
+            {
+              id: "benchObj2",
+              name: "Extract informant without alarm",
+              grade: 1,
+              critical: true,
+              complete: false,
+              scenes: 1
+            }
+          ]
+        });
         if (g.spycraft2?.gcDice?.initialize) {
           await g.spycraft2.gcDice.initialize({ playersPresent: 2, caliber: 5, replaceExisting: true });
         }
