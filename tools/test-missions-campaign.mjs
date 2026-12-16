@@ -241,6 +241,7 @@ test("a row's menu follows its state", () => {
   const ids = (row, options) => missionMenu(row, options).map(item => item.id);
   assert.deepEqual(ids({ state: "planned", hasMapsFolder: true }, { reorder: true }), [
     "open",
+    "details",
     "start",
     "duplicate",
     "journal",
@@ -250,6 +251,7 @@ test("a row's menu follows its state", () => {
   ]);
   assert.deepEqual(ids({ state: "planned" }, { reorder: true, first: true }), [
     "open",
+    "details",
     "start",
     "duplicate",
     "journal",
@@ -257,13 +259,14 @@ test("a row's menu follows its state", () => {
   ]);
   assert.deepEqual(ids({ state: "filed", isSetting: true }, { canUndoFile: true }), [
     "open",
+    "details",
     "duplicate",
     "journal",
     "undoFile",
     "delete"
   ]);
-  assert.deepEqual(ids({ state: "filed", isSetting: true }), ["open", "duplicate", "journal", "delete"]);
-  assert.deepEqual(ids({ state: "active", isSetting: true }), ["open", "duplicate", "journal", "delete"]);
+  assert.deepEqual(ids({ state: "filed", isSetting: true }), ["open", "details", "duplicate", "journal", "delete"]);
+  assert.deepEqual(ids({ state: "active", isSetting: true }), ["open", "details", "duplicate", "journal", "delete"]);
   assert.equal(deleteRefusal({ name: "Paper Moon", state: "planned" }), "");
   assert.match(deleteRefusal({ name: "Cold Lantern", state: "filed", isSetting: true }), /still holds its Undo file/);
   assert.match(deleteRefusal({ name: "Cold Lantern", state: "active", isSetting: true }), /is in play/);
@@ -1506,4 +1509,88 @@ test("rewards that could not be read keep a Filed mission filed; the reset refus
     () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: [], deleted: true }], agents: [] }),
     /journal is gone/
   );
+});
+
+test("Agents lists the next team first, with standing, a burned or targeted chip and missions played", async () => {
+  const { agentRows, nextTeam, standingLabel } =
+    await import("../module/apps/gc/missions/console/campaign/agents-view.mjs");
+  const agents = [
+    {
+      id: "k",
+      name: "Ruth Ambler",
+      codename: "Kestrel",
+      level: 5,
+      hasPlayer: true,
+      standing: { currency: "reputation", value: 12 }
+    },
+    {
+      id: "g",
+      name: "Leo Varga",
+      codename: "",
+      level: 4,
+      hasPlayer: true,
+      standing: { currency: "netWorth", value: -5000, burned: true }
+    },
+    {
+      id: "t",
+      name: "Sam Oduya",
+      codename: "Tinker",
+      level: 3,
+      hasPlayer: true,
+      standing: { currency: "reputation", value: -25, burned: true, liquidation: true }
+    },
+    { id: "s", name: "Spare", level: 2, hasPlayer: false, standing: null }
+  ];
+  const missions = [
+    mission("pm", "Paper Moon", { order: 1, team: ["t", "g"] }),
+    mission("cl", "Cold Lantern", { state: "filed", playedOrder: 1, team: ["k", "g"] }),
+    mission("gw", "Glass Wake", { state: "filed", playedOrder: 2, team: ["k"] }),
+    mission("old", "Dropped", { state: "filed", team: ["k"] }, { deleted: true })
+  ];
+  assert.deepEqual(nextTeam({ missions }), ["t", "g"]);
+  const list = agentRows({ agents, missions });
+  assert.deepEqual(
+    list.rows.map(row => [row.label, row.fullName, row.level, row.standing, row.chip, row.played, row.next]),
+    [
+      ["Leo Varga", "", "L4", "-$5,000", "burned", "1 mission", true],
+      ["Tinker", "Sam Oduya", "L3", "Rep -25", "targeted", "0 missions", true],
+      ["Kestrel", "Ruth Ambler", "L5", "Rep 12", "", "2 missions", false],
+      ["Spare", "", "L2", "", "", "0 missions", false]
+    ]
+  );
+  assert.deepEqual([list.total, list.nextCount], [4, 2]);
+  assert.equal(standingLabel(null), "");
+});
+
+test("Raise the Caliber: the mission in play raises with dice, another only changes, V is the top", async () => {
+  const { raisePlan, caliberRoseNow, playedCount } =
+    await import("../module/apps/gc/missions/console/campaign/caliber.mjs");
+  const active = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+  const plan = raisePlan(active, { settingId: "pm" });
+  assert.deepEqual([plan.to, plan.inPlay, plan.label], [3, true, "Raise to III"]);
+  assert.match(plan.lines[0], /GC gains 2 dice/);
+  assert.equal(plan.lines.length, 1);
+  const last = raisePlan(mission("pm", "Paper Moon", { state: "active", caliber: 2, storyScenes: scenes(2, 2) }), {
+    settingId: "pm"
+  });
+  assert.match(last.lines[1], /any story scene but the last/);
+  const planned = raisePlan(mission("sl", "Salt Line", { caliber: 1 }), { settingId: "pm" });
+  assert.deepEqual([planned.to, planned.inPlay], [2, false]);
+  assert.match(raisePlan(mission("x", "Top", { caliber: 5 })).refusal, /already at Caliber V/);
+  // The fact holds while the same story scene is being played, and is gone after the next one.
+  const world = { missions: [active], settingId: "pm" };
+  const memory = { missionId: "pm", played: playedCount(active.record), caliber: 3 };
+  assert.equal(caliberRoseNow(world, memory), "III");
+  const moved = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 3, storyScenes: scenes(3, 2) });
+  assert.equal(caliberRoseNow({ missions: [moved], settingId: "pm" }, memory), null);
+  assert.equal(caliberRoseNow(world, null), null);
+});
+
+test("Make it Planned again waits while an agent still owes for the mission", () => {
+  const filed = record({ name: "Cold Lantern", state: "filed" });
+  const owed = detailsNotes(filed, { owing: ["Gannet"] });
+  assert.equal(owed.stateOptions, null);
+  assert.equal(owed.stateLine, "Gannet has not settled Cold Lantern: settle or answer Won't settle first.");
+  assert.match(detailsNotes(filed, { owing: ["Gannet", "Tinker"] }).stateLine, /^Gannet, Tinker have not settled/);
+  assert.equal(detailsNotes(filed).stateOptions.length, 2);
 });

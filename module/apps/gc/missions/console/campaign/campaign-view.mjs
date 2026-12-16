@@ -50,9 +50,11 @@ export function campaignChoices(stored = {}) {
     allPlanned: stored?.allPlanned === true,
     filed: stored?.filed === true,
     deleted: stored?.deleted === true,
-    // The view's own sections: Missions starts open, Seasons closed.
+    // The view's own sections: Missions starts open, the others closed.
     missions: stored?.missions !== false,
     seasons: stored?.seasons === true,
+    agents: stored?.agents === true,
+    organizations: stored?.organizations === true,
     page: Math.max(0, Number.parseInt(stored?.page, 10) || 0)
   };
 }
@@ -139,7 +141,10 @@ function planDetail(record, state, notes) {
  */
 export function missionMenu(row, { reorder = false, first = false, canUndoFile = false } = {}) {
   if (row.deleted) return [{ id: "restore", label: loc`Restore` }];
-  const items = [{ id: "open", label: loc`Open in Prep` }];
+  const items = [
+    { id: "open", label: loc`Open in Prep` },
+    { id: "details", label: loc`Edit details…` }
+  ];
   if (row.state === "planned") items.push({ id: "start", label: loc`Start mission…` });
   items.push({ id: "duplicate", label: loc`Duplicate` }, { id: "journal", label: loc`Open journal` });
   if (row.hasMapsFolder) items.push({ id: "maps", label: loc`Open maps folder` });
