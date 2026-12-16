@@ -628,12 +628,13 @@ export async function recordCaliberIncrease(caliber) {
       // The Caliber first, only while it still reads what was asked about in this run of the mission (another GC
       // may have raised it, or started another mission, meanwhile): a refusal then changes nothing. The dice
       // follow; if they cannot be given, the Caliber goes back, so neither is left half done.
-      await todayWrite("setCaliber", { caliber, expect: was, period: missionEpoch() });
+      const period = missionEpoch();
+      await todayWrite("setCaliber", { caliber, expect: was, period });
       if (gained)
         try {
           await adjustGCDice(gained, `Mission Caliber increased to ${caliber}`);
         } catch (error) {
-          await todayWrite("setCaliber", { caliber: was, expect: caliber }).catch(back =>
+          await todayWrite("setCaliber", { caliber: was, expect: caliber, period }).catch(back =>
             console.error(loc`Field Agent's Handbook | The mission Caliber was not put back`, back)
           );
           throw error;

@@ -148,6 +148,10 @@ export const TODAY_OPS = Object.freeze({
   setDramatic: {
     writes: ["sceneState"],
     apply(current, { scene, dramatic = false, source = null } = {}) {
+      // `current.sceneEpoch` is the scene period where the write is made (today-writes-ops.mjs adds it on the lead):
+      // a request from a scene that has ended since changes nothing.
+      if (current.sceneEpoch !== undefined && String(scene ?? "initial") !== String(current.sceneEpoch))
+        throw new Refusal(loc`A new scene has begun since, so nothing was changed.`);
       const base = sceneFor(current.sceneState, String(scene ?? "initial"));
       return {
         sceneState: replacing(current.sceneState, {

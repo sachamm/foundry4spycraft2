@@ -278,3 +278,15 @@ test("restoreMissionRow puts rows back only into the record's row lists, and cha
   assert.equal(run("removeInfractions", { record }, { ids: ["none"] }).record, null);
   assert.equal(run("promoteAntagonist", { record }, { actor: npc }).record, null);
 });
+
+test("setDramatic from a scene that has ended where the write is made changes nothing", () => {
+  const now = { scene: "8", dramatic: true, source: "spent", dcBoostsByCheck: { lock: { count: 1 } } };
+  assert.throws(
+    () => run("setDramatic", { sceneState: now, sceneEpoch: "8" }, { scene: "7", dramatic: true, source: "spent" }),
+    /new scene/
+  );
+  assert.equal(
+    run("setDramatic", { sceneState: now, sceneEpoch: "8" }, { scene: "8", dramatic: false }).sceneState.dramatic,
+    false
+  );
+});

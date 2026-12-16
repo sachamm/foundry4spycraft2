@@ -17,7 +17,7 @@ import { loc } from "../../../i18n.mjs";
 import { Refusal } from "../../../error-notices.mjs";
 import { missionsNextEnabled } from "./gate.mjs";
 import { appliedToday } from "./today-writes-core.mjs";
-import { getMission, requireGC, setMission } from "../state.mjs";
+import { getMission, requireGC, sceneEpoch, setMission } from "../state.mjs";
 
 const SYSTEM = "spycraft2";
 
@@ -34,7 +34,11 @@ export async function todayWrite(name, args = {}) {
   const stored = game.settings.get(SYSTEM, "sceneState"),
     { record, sceneState, result } = appliedToday(
       name,
-      { record: getMission(), sceneState: stored && typeof stored === "object" ? stored : {} },
+      {
+        record: getMission(),
+        sceneState: stored && typeof stored === "object" ? stored : {},
+        sceneEpoch: sceneEpoch()
+      },
       args
     );
   if (record) await setMission(record);
