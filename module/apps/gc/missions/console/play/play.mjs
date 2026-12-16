@@ -255,7 +255,11 @@ async function prepare(shell) {
   });
   const running = (today.conflicts ?? []).filter(row => !row.winner).length;
   // A map made active that another story scene lists (4.6); nothing shows during a fight.
-  const offer = !shell.fight && offered ? mapOffer(record, sceneState, offered) : null;
+  // Only while the story scene it was offered under is still the one being played.
+  const offer =
+    !shell.fight && offered && offered.from === storySceneInPlay(record, sceneState)
+      ? mapOffer(record, sceneState, offered.mapId)
+      : null;
   return {
     ...panel,
     inFight: !!shell.fight,
@@ -451,7 +455,10 @@ export function registerPlayView() {
   Hooks.on("updateScene", (scene, changes) => {
     if (changes?.active !== true || !game.user?.isGM || !missionsNextEnabled()) return;
     const { record, sceneState } = playing();
-    offered = record && mapOffer(record, sceneState, scene.id) ? scene.id : null;
+    offered =
+      record && mapOffer(record, sceneState, scene.id)
+        ? { mapId: scene.id, from: storySceneInPlay(record, sceneState) }
+        : null;
     if (ui.gc?.rendered) ui.gc.render();
   });
   // On the map and Not placed read the map being viewed and its tokens: redraw when either changes.

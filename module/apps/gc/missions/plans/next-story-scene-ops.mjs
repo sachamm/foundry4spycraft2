@@ -186,13 +186,15 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
     await startUsagePeriod("scene");
     periodAfter = periods().scene ?? null;
   }
-  await tools.world.setSetting("sceneState", {
-    dramatic: false,
-    source: null,
-    ...sceneState,
-    dcBoosts: 0,
-    scene: String(periods().scene ?? "initial")
-  });
+  // A newer period someone else started keeps its own scene state (its dramatic scene, its DC boosts).
+  if (periodAfter !== null)
+    await tools.world.setSetting("sceneState", {
+      dramatic: false,
+      source: null,
+      ...sceneState,
+      dcBoosts: 0,
+      scene: String(periods().scene ?? "initial")
+    });
   await tools.patchPending({ notes: { ...(pending?.notes ?? {}), period: true, periodAfter } });
 });
 registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) => {
@@ -365,7 +367,8 @@ async function markFaced(actors, { list = false, sceneId } = {}) {
   const result = await missionOp("setFaced", args);
   return result.ok ? keys.length : 0;
 }
-fightHandoff.faced = actors => markFaced(actors);
+// A placing names the story scene it read before joining, so a late write cannot credit another one.
+fightHandoff.faced = (actors, sceneId) => markFaced(actors, sceneId ? { sceneId } : {});
 // When the story scene the fight was in is no longer played, the NPCs are still marked met, but 0 is returned so
 // the caller tells the GC that no story scene took them.
 fightHandoff.added = async (actors, sceneId) => {

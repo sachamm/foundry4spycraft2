@@ -169,9 +169,12 @@ export function nextStorySceneLines(record, sceneState) {
     // An End and Resume under the open dialog may have set another count for the story scene being played.
     ending ? `counted=${ending.counted !== false}:closed=${ending.closed === true}` : "",
     ...(endingId
-      ? atStake(record, endingId)
-          .here.filter(row => row.choices)
-          .map(row => `${row.id}=${row.state}:${row.name ?? ""}`)
+      ? // Everything the closing list shows of a row, so a change to its reward (a promotion, a mark) asks again.
+        atStake(record, endingId)
+          .here.map(
+            row =>
+              `${row.id}=${row.state}:${row.name ?? ""}:${row.full}:${row.counts}:${!!row.choices}:${row.muted ?? ""}`
+          )
           .sort()
       : []),
     ...numberedStoryScenes(record)
