@@ -330,7 +330,9 @@ export function campaignMissions({
         label: loc`Filed missions, in played order`,
         note: filedNote,
         open: chosen.filed,
-        rows: filedRows
+        rows: filedRows,
+        // Always offered: the old missions the migration filed are dated and ordered here (6.1, 11.3).
+        playedOrder: true
       },
       { ...deletedGroup, count: deleted.length }
     ]),
@@ -460,4 +462,15 @@ export function journalOpenPage(record, pages = []) {
   const notes = pages.find(page => page.flags?.spycraft2?.gcNotes === true)?.id,
     briefing = Object.values(record?.storyScenes ?? {}).find(scene => scene?.kind === "intel")?.notesPageId;
   return [notes, briefing, SUMMARY_PAGE_ID].find(has) ?? null;
+}
+
+/** The Actor a drag carries (Foundry's `{ type: "Actor", uuid }` drag data), or null for anything else. */
+export function droppedActorUuid(text) {
+  let data;
+  try {
+    data = JSON.parse(text || "null");
+  } catch {
+    return null;
+  }
+  return data?.type === "Actor" && typeof data.uuid === "string" && data.uuid ? data.uuid : null;
 }

@@ -27,6 +27,7 @@ import {
   campaignChoices,
   campaignMissions,
   deleteRefusal,
+  droppedActorUuid,
   journalOpenPage,
   seasonRows,
   shownStartRow
@@ -42,7 +43,9 @@ import { campaignWorld, journalUpdateRedraws, missionsRootFolder } from "./world
 import { agentRows } from "./agents-view.mjs";
 import { caliberRoseNow } from "./caliber.mjs";
 import { raiseCaliber } from "./caliber-dialog.mjs";
+import { unfileForCopy } from "./copy-maps.mjs";
 import * as organizationTools from "../../../organizations.mjs";
+import { openPlayedOrder } from "./played-order-dialog.mjs";
 
 export const CAMPAIGN_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/campaign.hbs";
 
@@ -129,12 +132,16 @@ function prepare(shell) {
       newSeason: loc`New season…`,
       newSeasonHint: loc`A run of linked missions that share season qualities`,
       editSeason: loc`edit`,
+      playedOrder: loc`Played order and dates…`,
+      playedOrderHint: loc`Order and date the missions filed before this console`,
       agents: loc`Agents (${agents.total})`,
       agentsGrid: loc`Agents`,
       nextTeam: agents.nextCount ? loc`next team first` : "",
       noAgents: loc`No agents yet. Players make their characters; each one shows here.`,
       openAgent: loc`open sheet`,
       noPlayer: loc`no player`,
+      injuriesHint: loc`Critical injuries not yet marked healed; the sheet lists them`,
+      dropNpcHint: loc`Drop an NPC from the Actors sidebar on an organization to link it`,
       organizations: loc`Organizations (${organizations.length})`,
       addOrganization: loc`Add organization…`,
       addOrganizationHint: loc`An agency, a rival or a criminal network, with its ratings`,
@@ -168,19 +175,21 @@ async function openJournal(id) {
   await journal.sheet.render(true, pageId ? { pageId } : {});
 }
 
+/** The maps workstream shows the folder, opened, in the Scenes directory. */
 async function openMapsFolder(id) {
-  const folder = game.folders?.get(missionRecordOf(journalOf(id))?.mapsFolderId);
-  if (!folder) throw new Refusal(loc`This mission's maps folder is gone. Pick another in Mission details.`);
-  for (let at = folder; at; at = at.folder) game.folders._expanded[at.uuid] = true;
-  ui.sidebar?.changeTab?.("scenes", "primary");
-  await ui.scenes?.render?.();
+  if (!(await (await import("../../maps.mjs")).openMapsFolder(id)))
+    throw new Refusal(loc`This mission's maps folder is gone. Pick another in Mission details.`);
 }
 
 /** Duplicate (plan 4.1): a Filed mission asks which copy first. */
 async function duplicate(id, app) {
   const { row } = rowOf(id);
-  let mode = "asIs";
+  let mode = "asIs",
+    unfile = null;
   if (row.state === "filed") {
+    const maps = await import("../../maps.mjs");
+    // The maps workstream offers to bring the filed mission's maps folder out of Filed for the copy.
+    const offer = maps.unfileMapsFor(id);
     const answer = await systemDialog.input({
       window: { title: loc`Duplicate ${row.name}` },
       rejectClose: false,
@@ -188,11 +197,16 @@ async function duplicate(id, app) {
         loc`Run it again now: the season in force, undated, no own year, the last mission's team`
       )}</label><label><input type="radio" name="mode" value="exact"> ${esc(
         loc`Exact copy: its plan as it was, with its planned date`
-      )}</label></div>`,
+      )}</label>${
+        offer.offered
+          ? `<label><input type="checkbox" name="unfileMaps"${offer.ticked ? " checked" : ""}> ${esc(offer.label)}</label>`
+          : ""
+      }</div>`,
       ok: { label: loc`Duplicate` }
     });
     if (!answer) return;
     mode = answer.mode === "exact" ? "exact" : "runAgain";
+    if (offer.offered && answer.unfileMaps === true) unfile = { maps, folderId: offer.folderId };
   }
   // Read after the question: the season in force or the last team may have changed while it was open.
   const world = campaignWorld(),
@@ -202,7 +216,13 @@ async function duplicate(id, app) {
     seasonId: world.campaign?.seasonId ?? null,
     lastTeam: lastTeam(world)
   });
-  if (copy) app.announce(loc`${copy.name} was made.`);
+  if (!copy) return;
+  if (unfile) {
+    // The copy owns the folder once it is out of Filed; the source keeps its map links.
+    const warning = await unfileForCopy(unfile.maps, missionOp, { sourceId: id, folderId: unfile.folderId, copy });
+    if (warning) ui.notifications?.warn(warning);
+  }
+  app.announce(loc`${copy.name} was made.`);
 }
 
 async function deleteMission(id, app) {
@@ -255,6 +275,31 @@ function onRender(element, context, app) {
       )
     );
   }
+  // An NPC dropped on an organization is linked to it: one drop, no dialog (plan 19.3).
+  for (const item of element.querySelectorAll("[data-organization]")) {
+    item.addEventListener("dragover", event => {
+      if (![...(event.dataTransfer?.types ?? [])].includes("text/plain")) return;
+      event.preventDefault();
+      item.classList.add("gc-drop-target");
+    });
+    item.addEventListener("dragleave", event => {
+      if (!item.contains(event.relatedTarget)) item.classList.remove("gc-drop-target");
+    });
+    item.addEventListener("drop", async event => {
+      item.classList.remove("gc-drop-target");
+      const uuid = droppedActorUuid(event.dataTransfer?.getData("text/plain"));
+      if (!uuid) return;
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        const actor = await fromUuid(uuid);
+        await organizationTools.linkOrganizationNpc(item.dataset.organization, actor);
+      } catch (error) {
+        ui.notifications?.warn(error.message);
+      }
+      app.render();
+    });
+  }
   for (const group of element.querySelectorAll("details[data-campaign-group]"))
     group.addEventListener("toggle", () => {
       const key = group.dataset.campaignGroup;
@@ -294,7 +339,11 @@ function watchMissionJournals() {
   // A journal that has left the world can no longer be asked what it was; the redraw is cheap.
   Hooks.on("deleteJournalEntry", journal => !journal?.pack && redrawCampaignSoon());
   // A Filed row counts who has still to settle, and Agents shows each agent's level and standing.
-  Hooks.on("updateActor", actor => actor?.type === "agent" && !actor.pack && redrawCampaignSoon());
+  // Agents redraw on any change; an NPC only when renamed (its label shows under Organizations).
+  Hooks.on(
+    "updateActor",
+    (actor, changed) => (actor?.type === "agent" || changed?.name !== undefined) && !actor?.pack && redrawCampaignSoon()
+  );
   for (const hook of ["createActor", "deleteActor"]) Hooks.on(hook, actor => !actor?.pack && redrawCampaignSoon());
   // Organizations live in a world setting.
   Hooks.on("updateSetting", setting => setting?.key === "spycraft2.organizations" && redrawCampaignSoon());
@@ -305,9 +354,6 @@ function watchMissionJournals() {
   for (const hook of ["createFolder", "updateFolder", "deleteFolder"])
     Hooks.on(hook, folder => folder?.type === "JournalEntry" && !folder.pack && redrawCampaignSoon());
 }
-
-/** Organizations' tools stay where today's console keeps them (world.mjs already loads that module for the rows). */
-const organizations = async () => organizationTools;
 
 /** Register the Campaign view and its operations. Called once in `init`. */
 export function registerCampaignView() {
@@ -413,6 +459,10 @@ export function registerCampaignView() {
         if (choice === "delete") return deleteSeason(id);
         return null;
       },
+      /** Played order and dates… (6.1): the old filed missions, ordered and dated in one dialog. */
+      async playedOrder(event, target, app) {
+        if (await openPlayedOrder(campaignWorld())) app.announce(loc`The played order was saved.`);
+      },
       /** An agent row: its sheet. */
       openAgent(event, target) {
         const actor = game.actors?.get(target.dataset.key);
@@ -420,19 +470,19 @@ export function registerCampaignView() {
         return actor.sheet.render(true);
       },
       async addOrganization() {
-        return (await organizations()).editOrganization();
+        return organizationTools.editOrganization();
       },
       async editOrganization(event, target) {
-        return (await organizations()).editOrganization(target.dataset.key);
+        return organizationTools.editOrganization(target.dataset.key);
       },
       async organizationCard(event, target) {
-        return (await organizations()).organizationCard(target.dataset.key);
+        return organizationTools.organizationCard(target.dataset.key);
       },
       async removeOrganization(event, target) {
-        return (await organizations()).removeOrganization(target.dataset.key);
+        return organizationTools.removeOrganization(target.dataset.key);
       },
       async unlinkOrganizationNpc(event, target) {
-        return (await organizations()).unlinkOrganizationNpc(target.dataset.key, target.dataset.uuid);
+        return organizationTools.unlinkOrganizationNpc(target.dataset.key, target.dataset.uuid);
       },
       async openOrganizationNpc(event, target) {
         const actor = await fromUuid(target.dataset.uuid);

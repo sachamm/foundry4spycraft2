@@ -1,0 +1,172 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * What the Play view shows between fights, as a pure function of plain data (docs/design/gc-console.md 6.6;
+ * workstream M, #487). No Foundry: `play.mjs` reads the world and hands it over, and the Node and layout tests use
+ * the same function.
+ */
+import { countNoun, loc } from "../../../../../i18n.mjs";
+import { missionState } from "../../record.mjs";
+import { atStake, stateWord, storySceneInPlay, storySceneLabel, storySceneLong } from "../../plans/closing.mjs";
+import { numberedStoryScenes } from "../shell-view.mjs";
+
+const ROMAN = ["I", "II", "III", "IV", "V"];
+export const roman = value => ROMAN[Number(value) - 1] ?? String(value ?? "");
+/** The flexible rows of the panel (6.6): Not placed, Events, the last-story-scene line and At stake share them. */
+export const FLEXIBLE_ROWS = 5;
+
+const list = words =>
+  words.length < 2 ? (words[0] ?? "") : loc`${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`;
+
+const kindWord = row =>
+  row.kind === "objective"
+    ? loc`objective`
+    : row.kind === "complication"
+      ? row.security
+        ? loc`security`
+        : loc`complication`
+      : row.full
+        ? loc`full NPC`
+        : loc`NPC type`;
+
+/** One At stake row as the template draws it: its state choice, or its muted line with Count here. */
+export function stakeRow(row) {
+  if (!row.choices)
+    return {
+      ...row,
+      text: `${row.name} · ${row.muted}`,
+      countLabel: row.countHere ? loc`Count ${row.name} here` : null
+    };
+  const others = row.choices.filter(choice => !choice.selected).map(choice => choice.label);
+  return {
+    ...row,
+    // "Alarm grid, security: Counted. Choose Overcome, Bypassed or Not here"
+    label: loc`${row.name}, ${kindWord(row)}: ${stateWord(row.state, row)}. Choose ${list(others)}`,
+    choices: row.choices.map(choice => ({
+      ...choice,
+      tooltip:
+        choice.value === "open" ? loc`Open: not done yet; this story scene adds to its XP if it is done by End` : null
+    }))
+  };
+}
+
+/** "3 agents; Dock guard ×4 (2 hidden)" */
+function onMapLine(onMap) {
+  if (!onMap) return null;
+  const parts = [];
+  if (onMap.agents) parts.push(`${onMap.agents} ${countNoun(onMap.agents, loc`agent`, loc`agents`)}`);
+  for (const group of onMap.groups ?? []) {
+    const count = group.count > 1 ? ` ×${group.count}` : "";
+    parts.push(`${group.name}${count}${group.hidden ? loc` (${group.hidden} hidden)` : ""}`);
+  }
+  return parts.length ? parts.join("; ") : loc`nobody yet`;
+}
+
+/**
+ * The Play view between fights.
+ * @param {object|null} record  the `mission` setting's record
+ * @param {object} [world]
+ * @param {{ storySceneId?: string }} [world.sceneState]
+ * @param {{ action: string }|null} [world.primary]  the shell's one filled button
+ * @param {{ id, name, viewing, active }|null} [world.map]  the story scene's map
+ * @param {{ agents: number, groups: Array<{ name, count, hidden }> }|null} [world.onMap]  tokens on the viewed map
+ * @param {string[]} [world.notPlaced]  listed NPCs with no token on the viewed map
+ * @param {Array<{ id, name, empty, shown }>} [world.handouts]  the briefing and handouts of the Intel Phase
+ * @param {boolean} [world.hasNotes]  the story scene has a notes page
+ */
+export function playPanel(record, world = {}) {
+  const state = record ? missionState(record) : "planned";
+  const primary = world.primary?.action ?? null;
+  const base = { mode: "none", primary, beginSessionMain: primary === "beginSession" };
+  if (state !== "active" && state !== "ended")
+    return { ...base, none: loc`No mission in play. Sessions, checks and fights still work.` };
+
+  const name = record.name || loc`The mission`;
+  const sceneId = storySceneInPlay(record, world.sceneState);
+  const scene = sceneId ? record.storyScenes[sceneId] : null;
+  const ended = state === "ended";
+  const intel = scene?.kind === "intel";
+  const unplayed = numberedStoryScenes(record).filter(entry => !entry.played);
+  const panel = {
+    ...base,
+    mode: ended ? "ended" : "active",
+    readOnly: ended,
+    sceneId: sceneId ?? null,
+    title: scene ? storySceneLong(record, sceneId) : loc`No story scene chosen`,
+    hasNotes: !!world.hasNotes,
+    storyMap: world.map
+      ? {
+          ...world.map,
+          text: world.map.viewing ? loc`Map: ${world.map.name} (viewing)` : loc`Map: ${world.map.name}`,
+          note: world.map.active ? loc`active for players` : null
+        }
+      : { text: loc`Map: none linked`, none: true },
+    onMap: onMapLine(world.onMap),
+    intel: null,
+    notPlaced: null,
+    events: null,
+    last: null,
+    stake: null,
+    ended: ended
+      ? {
+          line: loc`${name} has ended.`,
+          note: loc`Ended: set another count with a row's override in Wrap-up, or Resume to change story-scene states.`
+        }
+      : null,
+    next: {
+      label: unplayed.length
+        ? loc`Next story scene: ${storySceneLabel(record, unplayed[0].id)}…`
+        : loc`Next story scene…`,
+      tooltip: loc`Stopping for tonight? Nothing to press.`
+    },
+    endTooltip: loc`When the operation is over, not at the end of a session.`
+  };
+
+  if (intel) {
+    const handouts = world.handouts ?? [];
+    const shown = handouts.slice(0, 3);
+    panel.intel = {
+      handouts: shown.map(page => ({ ...page, text: page.empty ? loc`${page.name} (empty)` : page.name })),
+      more: handouts.length > shown.length ? loc`+${handouts.length - shown.length} more` : null,
+      gear: loc`Mission gear now: picks on agents' sheets, Caliber ${roman(record.caliber)}.`,
+      gearTooltip: loc`Each agent's picks left are on their sheet (p.423)`,
+      qualities: loc`Campaign qualities may be added now: Spend dice (p.398).`
+    };
+    return panel;
+  }
+
+  let flexible = FLEXIBLE_ROWS;
+  if (world.notPlaced?.length) {
+    panel.notPlaced = loc`Not placed: ${world.notPlaced.join(", ")}`;
+    flexible -= 1;
+  }
+  const events = (scene?.events ?? [])
+    .map(key => (record.scriptedEvents ?? []).find(entry => (entry.key ?? entry.id) === key)?.name)
+    .filter(Boolean);
+  if (events.length) {
+    panel.events = loc`Events held here: ${events.join(", ")}`;
+    flexible -= 1;
+  }
+  if (scene && !ended && !unplayed.length && numberedStoryScenes(record).length) {
+    panel.last = loc`Last planned story scene. When the operation is over:`;
+    flexible -= 1;
+  }
+  const stake = sceneId ? atStake(record, sceneId) : { here: [], all: [] };
+  const rows = stake.here.map(stakeRow);
+  const fits = rows.length <= flexible ? rows.length : Math.max(1, flexible - 1);
+  panel.stake = {
+    heading: loc`At stake here`,
+    help: loc`What this story scene counts toward the mission's XP. A row pays once for each played story scene in which it is counted.`,
+    all: loc`All at stake (${stake.all.length})`,
+    total: stake.all.length,
+    rows: rows.slice(0, fits),
+    more: rows.length > fits ? loc`+${rows.length - fits} more` : null,
+    empty: rows.length ? null : loc`Nothing listed here yet.`
+  };
+  return panel;
+}
+
+/** Every row of the mission for the All at stake dialog, each with its choice or Count here. */
+export const allAtStake = (record, sceneId) => atStake(record, sceneId).all.map(stakeRow);

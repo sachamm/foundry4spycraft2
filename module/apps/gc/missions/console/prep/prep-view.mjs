@@ -86,6 +86,26 @@ export function prepBanner({
   return null;
 }
 
+/**
+ * The mission in play reads its XP with the qualities in force; when its own season is another, Prep says so and
+ * offers the switch (4.8). Null for any other mission, or when the two seasons are the same.
+ */
+export function seasonLine({
+  record,
+  season = null,
+  state,
+  inSetting = false,
+  inForce = null,
+  canSwitch = false
+} = {}) {
+  if (!inSetting || state === "planned" || state === "filed") return null;
+  if (!inForce?.id || !record?.seasonId || !season || inForce.id === record.seasonId) return null;
+  return {
+    text: loc`XP uses the qualities in force (${inForce.name || loc`unnamed season`}), not those of ${season.name || loc`this mission's season`}.`,
+    button: canSwitch ? { action: "switchSeason", key: record.seasonId, label: loc`Switch…` } : null
+  };
+}
+
 /** The header's mission picker: every mission, grouped In play, Planned, Filed, the one shown selected. */
 export function missionPicker(missions = [], shown = null, shownMission = null) {
   const names = new Map();
@@ -213,18 +233,25 @@ export function fixButton(note, { missionId, hasIntel = true } = {}) {
  * @param {{ missionId: string, hasIntel?: boolean, held?: boolean, open?: boolean|null }} options
  *   `held`: the guide's next step is 2 to 5; `open`: the GC's own choice this session, when made
  */
-export function readinessBlock(readiness, { missionId, hasIntel = true, held = false, open = null } = {}) {
+export function readinessBlock(
+  readiness,
+  { missionId, hasIntel = true, held = false, open = null, narrated = false } = {}
+) {
   const notes = readiness?.notes ?? [],
     count = notes.length;
+  // A narrated mission (no numbered story scene, v18 19.2) is run from the table's talk: its notes are there for the
+  // GC who wants them, closed until opened, and never block anything.
   const summary = held
     ? loc`Readiness: ${count} more ${countNoun(count, loc`note`, loc`notes`)} after the guide`
     : count
-      ? loc`Readiness: ${counted(count, loc`note`, loc`notes`)}`
+      ? narrated
+        ? loc`Readiness: ${counted(count, loc`note`, loc`notes`)} (optional)`
+        : loc`Readiness: ${counted(count, loc`note`, loc`notes`)}`
       : loc`Readiness: nothing to note`;
   return {
     count,
     summary,
-    open: held ? false : (open ?? count > 0),
+    open: held ? false : (open ?? (count > 0 && !narrated)),
     notes: notes.map(note => ({
       id: note.id,
       text: note.text,
@@ -358,6 +385,14 @@ export function prepModel({
     missionId,
     mission,
     banner: prepBanner({ mission, ...world, inPlay: world.inPlay ?? null }),
+    seasonLine: seasonLine({
+      record,
+      season,
+      state,
+      inSetting: !!world.inSetting,
+      inForce: world.inForce ?? null,
+      canSwitch: !!world.canSwitchSeason
+    }),
     chip: stateChip(state),
     state,
     picker: missionPicker(missions, missionId, mission),
@@ -373,7 +408,8 @@ export function prepModel({
       missionId,
       hasIntel,
       held: !!guide?.holdsReadiness,
-      open: open.readiness ?? null
+      open: open.readiness ?? null,
+      narrated: !storyScenesOf(record).some(scene => scene.kind !== "intel" && !scene.extra)
     }),
     scenes: {
       summary: storyScenesSummary(record),

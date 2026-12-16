@@ -24,28 +24,33 @@
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
-import { missionOp, registerMissionOp } from "../../ops.mjs";
+import { registerMissionOp } from "../../ops.mjs";
 import { consoleDialog } from "../dialog.mjs";
 import { consoleFact, registerConsoleFact, registerConsoleView } from "../registry.mjs";
+import { openStoryScene, refreshStorySceneEditors } from "./editor.mjs";
 import { PLAN_OPS, plannedIds } from "./plan.mjs";
 import { prepMissionId, prepModel } from "./prep-view.mjs";
+import { ROW_OPS, quickRowArgs } from "./rows.mjs";
+import { runPlanOp } from "./run.mjs";
+import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
+import { missionState } from "../../record.mjs";
+import { consoleAction } from "../registry.mjs";
+import { prepSections, sectionLabels } from "./sections-view.mjs";
+import { SECTIONS, removedRow } from "./sections.mjs";
 import { missionXPRows, prepWorld } from "./world.mjs";
 
 const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/prep/prep.hbs";
 const QUICK_ADD = 'input[name="prepNewStoryScene"]';
+/** The quick-add line of Prep's Objectives, Antagonists or Complications section. */
+const QUICK_ROW = list => `input[name="prepQuickRow"][data-list="${CSS.escape(list)}"]`;
 
 /** What later slices and other workstreams plug in. */
-export const prepHooks = { editor: null };
+export const prepHooks = { editor: openStoryScene };
 
 const esc = text => foundry.utils.escapeHTML(String(text ?? ""));
 const newId = () => foundry.utils.randomID();
 
-/** Run a named operation; a refusal becomes the notice the shell shows. Returns the operation's own result. */
-export async function runPlanOp(name, args) {
-  const answer = await missionOp(name, args);
-  if (!answer?.ok) throw new Refusal(answer?.message || loc`That change could not be made.`);
-  return answer.result ?? null;
-}
+export { runPlanOp };
 
 /** What this window remembers between redraws: open sections, the open row menu, the last removal. */
 const memory = app => (app._prep ??= { open: {}, menu: null, removed: null });
@@ -64,6 +69,16 @@ const labels = () => ({
   newTitle: loc`New story scene title`,
   newTitlePlaceholder: loc`New story scene title…`,
   add: loc`Add`,
+  quickObjective: loc`New objective: grade, name, ! if critical`,
+  quickObjectivePlaceholder: loc`3 Steal the plans !`,
+  quickAntagonist: loc`New antagonist: name, then XP`,
+  quickXpPlaceholder: loc`Dock guard 120`,
+  quickComplication: loc`New complication: name, then XP`,
+  quickComplicationPlaceholder: loc`Alarm grid 50`,
+  // What each line's Add writes to the mission (style guide 7.7).
+  quickObjectiveTip: loc`Adds the objective typed to the mission's plan.`,
+  quickAntagonistTip: loc`Adds the antagonist typed to the mission's plan as a standard NPC. No actor is made and no token placed: Edit links one.`,
+  quickComplicationTip: loc`Adds the complication typed to the mission's plan, with the XP typed.`,
   noScenes: loc`No story scenes yet. A story scene is one stretch of the mission: a place, its objectives and its NPCs.`,
   open: loc`Open`,
   makeDramatic: loc`Make dramatic`,
@@ -102,14 +117,78 @@ function prepared(shell, missionId, found) {
   if (kept.missionId !== missionId) {
     kept.menu = null;
     kept.draft = "";
+    kept.rowDrafts = {};
   }
   kept.missionId = missionId;
   // The guide holds Readiness for the mission this console shows (the sidebar and the window each have their own).
   const guide = consoleFact("guide", null, { missionId });
-  const model = prepModel({ ...found, shell, guide, open: kept.open });
+  const model = prepModel({
+    ...found,
+    world: { ...found.world, canSwitchSeason: !!consoleAction("switchSeason") },
+    shell,
+    guide,
+    open: kept.open
+  });
   for (const row of model.scenes.rows) row.menuOpen = kept.menu === row.id;
+  const lower = prepSections({
+    record: found.record,
+    missionId,
+    xpRows: missionXPRows(found.record, found.xpSeason).rows,
+    lookup: missionCatalog,
+    open: kept.open,
+    guide,
+    has: name => !!consoleAction(name),
+    // "Against the mission in play": the setting's mission only while it is in play, not once filed.
+    world: {
+      inSetting: found.world.inSetting && !["planned", "filed"].includes(missionState(found.record)),
+      planned: missionState(found.record) === "planned"
+    }
+  });
+  const gone = removedRow(app)?.missionId === missionId ? removedRow(app) : null;
+  const section = (block, lists, add, edit, quick) => ({
+    ...block,
+    add,
+    quick,
+    rows: block.rows.map(row => ({ ...row, list: row.list ?? lists[0], edit: row.list && !row.canEdit ? "" : edit })),
+    removed: gone && lists.includes(gone.list) ? { text: loc`Removed ${gone.name}.` } : null
+  });
   return {
     ...model,
+    lower: [
+      section(
+        lower.objectives,
+        ["objectives"],
+        { action: "prepAddObjective", label: sectionLabels().addObjective },
+        "prepEditObjective",
+        {
+          list: "objectives",
+          label: t.quickObjective,
+          placeholder: t.quickObjectivePlaceholder,
+          tip: t.quickObjectiveTip
+        }
+      ),
+      section(
+        lower.antagonists,
+        ["antagonists"],
+        { action: "prepAddAntagonist", label: sectionLabels().addAntagonist },
+        "prepEditAntagonist",
+        { list: "antagonists", label: t.quickAntagonist, placeholder: t.quickXpPlaceholder, tip: t.quickAntagonistTip }
+      ),
+      section(
+        lower.complications,
+        ["qualities", "security", "gearRestrictions", "exposure", "bundle", "otherComplications", "scriptedEvents"],
+        { action: "prepAddComplication", label: sectionLabels().addComplication },
+        "prepEditComplication",
+        {
+          list: "complications",
+          label: t.quickComplication,
+          placeholder: t.quickComplicationPlaceholder,
+          tip: t.quickComplicationTip
+        }
+      )
+    ],
+    more: lower.more,
+    s: sectionLabels(),
     t,
     menu: { action: "missionMenu", from: "prep" },
     startAction: "startMission",
@@ -213,6 +292,52 @@ const VIEW = {
       if (field && field.value.trim() === title) field.value = "";
       app.announce(loc`Added ${title}.`);
     },
+    /**
+     * A quick-add line of Objectives, Antagonists or Complications (v18 19.2): Enter adds the row typed and the field
+     * keeps the keyboard; an empty line goes to the field. The same care as the story-scene line: a second Enter on
+     * the same text while the first is on its way adds nothing, and text typed meanwhile stays.
+     */
+    async prepQuickRow(event, target, app) {
+      const list = target.dataset.list,
+        kept = memory(app),
+        input = app.element.querySelector(QUICK_ROW(list)),
+        text = input?.value.trim() ?? "";
+      const quick = quickRowArgs(list, text, newId());
+      if (!quick) {
+        kept.open[list] = true;
+        await app.showView("prep", { focus: QUICK_ROW(list) });
+        return;
+      }
+      // Keyed by mission too: the GC may pick another mission and type the same line while this one is written.
+      const missionId = app.missionId,
+        pending = `${missionId}\n${list}\n${text}`;
+      if (kept.adding?.has(pending)) return;
+      (kept.adding ??= new Set()).add(pending);
+      // Kept open after the write: an empty section is drawn open, and once it has a row it would otherwise close.
+      kept.open[list] = true;
+      // Cleared now, so the next line typed right after Enter starts empty; given back if the write is refused.
+      kept.rowDrafts ??= {};
+      if ((kept.rowDrafts[list] ?? "").trim() === text) kept.rowDrafts[list] = "";
+      if (input && input.value.trim() === text) input.value = "";
+      try {
+        await runPlanOp(quick.op, { journalId: missionId, ...quick.args });
+      } catch (error) {
+        // Given back for the same mission: to the empty field, and to the remembered draft when nothing newer was typed
+        // (the view may not be drawn now). The refusal names the line, so a second refused one is not lost either.
+        if (app.missionId === missionId) {
+          const field = app.element?.querySelector(QUICK_ROW(list));
+          if (field && !field.value.trim()) field.value = text;
+          if (!(kept.rowDrafts[list] ?? "").trim() && (!field || field.value.trim() === text))
+            kept.rowDrafts[list] = text;
+        }
+        if (error instanceof Refusal) throw new Refusal(loc`“${text}” was not added: ${error.message}`);
+        throw error;
+      } finally {
+        kept.adding.delete(pending);
+      }
+      if (app.missionId === missionId)
+        app.announce(quick.noXp ? loc`Added ${quick.name}, 0 XP: Edit sets its XP.` : loc`Added ${quick.name}.`);
+    },
     async addIntelPhase(event, target, app) {
       await runPlanOp("addStoryScene", { journalId: target.dataset.key || app.missionId, id: newId(), kind: "intel" });
     },
@@ -243,7 +368,7 @@ const VIEW = {
     async prepXPBreakdown(event, target, app) {
       const found = prepWorld(target.dataset.key || app.missionId);
       if (!found) return;
-      const xp = missionXPRows(found.record, found.season),
+      const xp = missionXPRows(found.record, found.xpSeason),
         groups = [...new Set(xp.rows.map(row => row.group))];
       const body = groups
         .map(
@@ -289,6 +414,7 @@ const VIEW = {
   onRender,
   find
 };
+Object.assign(VIEW.actions, SECTIONS.actions);
 
 /** Wiring the template cannot say: the picker, Enter in quick-add, open sections, and dragging a row. */
 function onRender(element, context, app) {
@@ -310,6 +436,19 @@ function onRender(element, context, app) {
     // The field itself is the action's target, so the focus comes back to it after the redraw (9).
     app.runAction(VIEW.actions.addStoryScene, event, input);
   });
+  kept.rowDrafts ??= {};
+  for (const field of element.querySelectorAll('input[name="prepQuickRow"]')) {
+    const list = field.dataset.list;
+    if (kept.rowDrafts[list] && !field.value) field.value = kept.rowDrafts[list];
+    field.addEventListener("input", () => {
+      kept.rowDrafts[list] = field.value;
+    });
+    field.addEventListener("keydown", event => {
+      if (event.key !== "Enter" || event.isComposing) return;
+      event.preventDefault();
+      app.runAction(VIEW.actions.prepQuickRow, event, field);
+    });
+  }
   for (const section of element.querySelectorAll("details[data-section]"))
     section.addEventListener("toggle", () => {
       // A section Find opened is not the GC's own choice.
@@ -359,7 +498,20 @@ let registered = false;
 export function registerPrepView() {
   if (registered) return;
   registered = true;
-  for (const [name, definition] of Object.entries(PLAN_OPS)) registerMissionOp(name, definition);
+  for (const [name, definition] of Object.entries({ ...PLAN_OPS, ...ROW_OPS })) registerMissionOp(name, definition);
+  // A change to a mission, here or on another client, redraws its open story scene editors.
+  // Every open editor: the journal may be a mission or a handout one lists.
+  globalThis.Hooks?.on("updateJournalEntry", () => refreshStorySceneEditors());
+  // A handout (a journal or one of its pages) renamed or deleted: every open editor may list it.
+  for (const hook of ["updateJournalEntryPage", "deleteJournalEntryPage"])
+    globalThis.Hooks?.on(hook, () => refreshStorySceneEditors());
+  // A mission journal deleted shows its editors' "gone" state; an actor or a map deleted updates Place on map….
+  globalThis.Hooks?.on("deleteJournalEntry", () => refreshStorySceneEditors());
+  for (const hook of ["deleteActor", "deleteScene", "updateScene"])
+    globalThis.Hooks?.on(hook, () => refreshStorySceneEditors());
+  globalThis.Hooks?.on("updateSetting", setting => {
+    if (setting.key === "spycraft2.mission") refreshStorySceneEditors();
+  });
   registerConsoleView("prep", VIEW);
   // For the first mission guide's last step: how many Readiness notes a mission has.
   registerConsoleFact("readinessCount", () => missionId => prepWorld(missionId)?.readiness.notes.length ?? 0);

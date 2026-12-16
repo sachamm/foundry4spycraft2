@@ -24,6 +24,7 @@ import {
   prepMissionId,
   prepModel,
   readinessBlock,
+  seasonLine,
   startButton,
   storySceneRows,
   storyScenesSummary
@@ -81,6 +82,7 @@ test("every plan operation registers with the write path and leaves a record tha
   for (const [name, definition] of Object.entries(PLAN_OPS)) registerMissionOp(name, definition, { into });
   assert.deepEqual([...into.keys()].sort(), [
     "addStoryScene",
+    "claimNotesPage",
     "clearDate",
     "listInStoryScene",
     "moveStoryScene",
@@ -92,6 +94,7 @@ test("every plan operation registers with the write path and leaves a record tha
   const samples = [
     ["addStoryScene", { id: "e", title: "Safe house" }],
     ["updateStoryScene", { id: "a", changes: { title: "Gala", kind: "dramatic", style: "montage", ownYear: 1955 } }],
+    ["claimNotesPage", { id: "a", pageId: "p1" }],
     ["moveStoryScene", { id: "d", to: 0 }],
     ["removeStoryScene", { id: "c" }],
     ["listInStoryScene", { id: "d", list: "complications", key: "s1" }],
@@ -121,7 +124,18 @@ test("a new story scene goes to the end of the plan; an Intel Phase goes first a
   assert.equal(apply("addStoryScene", { id: "e" }).result.id, "e");
   assert.equal(after("addStoryScene", { id: "e", title: "x".repeat(200) }).storyScenes.e.title.length, TITLE_MAX);
   assert.throws(() => apply("addStoryScene", { id: "a", title: "Again" }), refused(/already in the plan/));
-  assert.throws(() => apply("addStoryScene", { id: "x", kind: "intel" }), refused(/already has an Intel Phase/));
+  // A second Intel Phase is the GC's to add: Readiness notes it, nothing refuses it (v18 19.1).
+  const second = after("addStoryScene", { id: "x", kind: "intel" });
+  assert.deepEqual([second.storyScenes.x.kind, second.storyScenes.x.sort], ["intel", 0]);
+  // Readiness says so, and an Intel Phase removed then put back beside another is not refused either.
+  assert.ok(missionReadiness(second).notes.some(note => /2 Intel Phases: a mission has one/.test(note.text)));
+  const gone = apply("removeStoryScene", { id: "x" }, current(second));
+  const twice = {
+    ...second,
+    ...gone.record,
+    storyScenes: { ...gone.record.storyScenes, y: { ...second.storyScenes.x } }
+  };
+  assert.equal(after("restoreStoryScene", gone.result, current(twice)).storyScenes.x.kind, "intel");
   assert.throws(() => apply("addStoryScene", { id: "Actor.x" }), TypeError);
   assert.throws(() => apply("addStoryScene", { id: "x", kind: "epilogue" }), RangeError);
 
@@ -229,6 +243,96 @@ test("a removed story scene comes back where it was, with the links that led to 
   assert.equal(
     after("restoreStoryScene", noIntel.result, current({ ...paperMoon(), ...noIntel.record })).storyScenes.i.sort,
     0
+  );
+});
+
+test("Undo of an antagonist taken off the story scene being played puts its faced state back too", () => {
+  const record = paperMoon({ state: "active" });
+  record.storyScenes.a.played = { order: 1, counted: true, rows: { n1: "faced" } };
+  const live = current(record, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live);
+  assert.equal(off.storyScenes.a.played.rows.n1, "notfaced");
+  const again = current(off, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const back = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced" }, again);
+  assert.equal(back.storyScenes.a.played.rows.n1, "faced");
+  assert.deepEqual(
+    back.storyScenes.a.antagonists.map(listing => listing.key),
+    ["n1"]
+  );
+  // Nothing recorded before: the Undo leaves nothing recorded.
+  const blank = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", state: null }, again);
+  assert.equal("n1" in blank.storyScenes.a.played.rows, false);
+});
+
+test("two GCs creating a story scene's notes page: the first one recorded is the one both use", () => {
+  const record = paperMoon();
+  const first = after("claimNotesPage", { id: "a", pageId: "p1" }, current(record));
+  assert.equal(first.storyScenes.a.notesPageId, "p1");
+  const second = PLAN_OPS.claimNotesPage.apply(current(first), { id: "a", pageId: "p2" });
+  assert.deepEqual(second.result, { pageId: "p1" });
+  // A recorded page the caller found deleted is replaced.
+  const again = PLAN_OPS.claimNotesPage.apply(current(first), { id: "a", pageId: "p3", gone: "p1" });
+  assert.equal(again.result.pageId, "p3");
+});
+
+test("Undo puts a played state back only if nobody changed the row since the removal", () => {
+  const record = paperMoon({ state: "active" });
+  record.storyScenes.a.played = { order: 1, counted: true, rows: { n1: "faced" } };
+  const live = extra => current(extra, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record));
+  const undo = { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced", after: "notfaced", undo: true };
+  // The removal itself answers with what the row had recorded before and after it.
+  assert.deepEqual(
+    apply("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record)).result,
+    { place: 1, mayTurnUp: false, state: "faced", after: "notfaced" }
+  );
+  // A removal of a row no longer listed answers nothing: there is nothing to put back.
+  assert.equal(
+    apply("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(off)).result,
+    undefined
+  );
+  // Untouched since: the result comes back.
+  assert.equal(after("listInStoryScene", undo, live(off)).storyScenes.a.played.rows.n1, "faced");
+  // Another client pressed a result since: Undo lists the row again and keeps that newer result.
+  const pressed = structuredClone(off);
+  pressed.storyScenes.a.played.rows.n1 = "overcome";
+  assert.equal(after("listInStoryScene", undo, live(pressed)).storyScenes.a.played.rows.n1, "overcome");
+  // Another client listed it again since: Undo changes nothing it recorded.
+  const relisted = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", place: 2 }, live(off));
+  const twice = after("listInStoryScene", undo, live(relisted));
+  assert.equal(twice.storyScenes.a.played.rows.n1, relisted.storyScenes.a.played.rows.n1);
+  // ...and keeps that listing's count and "may turn up" as the other client left them.
+  assert.deepEqual(twice.storyScenes.a.antagonists, relisted.storyScenes.a.antagonists);
+  assert.equal(twice.storyScenes.a.antagonists[0].place, 2);
+});
+
+test("Undo in a story scene not yet played keeps a listing another GC made meanwhile", () => {
+  const record = paperMoon();
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, current(record));
+  const relisted = after(
+    "listInStoryScene",
+    { id: "a", list: "antagonists", key: "n1", place: 3, mayTurnUp: true },
+    current(off)
+  );
+  const undone = after(
+    "listInStoryScene",
+    { id: "a", list: "antagonists", key: "n1", place: 1, mayTurnUp: false, undo: true },
+    current(relisted)
+  );
+  assert.deepEqual(undone.storyScenes.a.antagonists, relisted.storyScenes.a.antagonists);
+});
+
+test("a map put back by Undo goes back to its own place, so the main map stays the main map", () => {
+  const record = paperMoon();
+  record.storyScenes.a.maps = ["m1", "m4"];
+  const without = after("listInStoryScene", { id: "a", list: "maps", key: "m1", listed: false }, current(record));
+  assert.deepEqual(without.storyScenes.a.maps, ["m4"]);
+  const back = after("listInStoryScene", { id: "a", list: "maps", key: "m1", at: 0 }, current(without));
+  assert.deepEqual(back.storyScenes.a.maps, ["m1", "m4"]);
+  // With no place given, or one past the end, it goes last.
+  assert.deepEqual(
+    after("listInStoryScene", { id: "a", list: "maps", key: "m9", at: 99 }, current(record)).storyScenes.a.maps,
+    ["m1", "m4", "m9"]
   );
 });
 
@@ -592,6 +696,10 @@ test("Readiness is open while it has notes, and closed with the guide's line whi
   assert.equal(readinessBlock({ notes }, { missionId: "pm", open: false }).open, false);
   const held = readinessBlock({ notes: notes.slice(0, 2) }, { missionId: "pm", held: true, open: true });
   assert.deepEqual([held.summary, held.open], ["Readiness: 2 more notes after the guide", false]);
+  // A narrated mission (no numbered story scene): closed, and it says the notes are optional (v18 19.2).
+  const narrated = readinessBlock({ notes }, { missionId: "pm", narrated: true });
+  assert.deepEqual([narrated.summary, narrated.open], ["Readiness: 3 notes (optional)", false]);
+  assert.equal(readinessBlock({ notes }, { missionId: "pm", narrated: true, open: true }).open, true);
 });
 
 test("the story-scene list: Intel Phase, numbered story scenes with tags and facts, and each row's menu", () => {
@@ -771,4 +879,27 @@ test("Prep's other states: a banner, a held Readiness, an open row menu, a remov
     /data-action="shellView" data-view="campaign">Go to Campaign<\/button>\s*<button type="button" data-action="newMission">New mission…/
   );
   assert.doesNotMatch(none, /gc-prep-header/);
+});
+
+test("the mission in play says when its XP is read with another season's qualities, and offers the switch", () => {
+  const record = paperMoon({ seasonId: "vienna" }),
+    season = { id: "vienna", name: "Vienna 1962-63" },
+    inForce = { id: "s1", name: "Season 1" };
+  const line = seasonLine({ record, season, state: "active", inSetting: true, inForce, canSwitch: true });
+  assert.equal(line.text, "XP uses the qualities in force (Season 1), not those of Vienna 1962-63.");
+  assert.deepEqual(line.button, { action: "switchSeason", key: "vienna", label: "Switch…" });
+  // Until the season views are registered there is no button to press.
+  assert.equal(seasonLine({ record, season, state: "active", inSetting: true, inForce }).button, null);
+  // A Planned mission uses its own season's qualities; the same season needs no line.
+  assert.equal(seasonLine({ record, season, state: "planned", inSetting: false, inForce, canSwitch: true }), null);
+  assert.equal(
+    seasonLine({ record, season, state: "active", inSetting: true, inForce: season, canSwitch: true }),
+    null
+  );
+  assert.equal(seasonLine({ record, season, state: "active", inSetting: true, inForce: null }), null);
+  assert.equal(seasonLine({ record, season, state: "filed", inSetting: true, inForce }), null);
+  const html = render({ ...model(), seasonLine: line });
+  assert.match(html, /class="gc-note gc-prep-season gc-wide"><span>XP uses the qualities in force/);
+  assert.match(html, /data-action="switchSeason" data-key="vienna">Switch…<\/button>/);
+  assert.doesNotMatch(render(model()), /gc-prep-season/);
 });

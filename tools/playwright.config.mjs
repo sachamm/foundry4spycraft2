@@ -35,6 +35,7 @@ export default defineConfig({
     "missions-guide-prep.spec.mjs",
     "missions-shell.spec.mjs",
     "missions-start.spec.mjs",
+    "missions-play.spec.mjs",
     "missions-campaign.spec.mjs",
     "mission-summary.spec.mjs"
   ],

@@ -1136,6 +1136,13 @@ export const ActorActionDice = Base =>
       );
     }
 
+    /**
+     * Settle this agent's XP for a mission (p.440). `options.settlement` names the mission when it is not simply the
+     * one running: `{ periodKey, baseXP, threatLevel, read? }`, the mission usage period it was played in, the figures
+     * its record kept and, for the dialog, `read()` returning the record's figures now (checked again on confirm). The reward, its "already settled" guard and the award count are all read under that period,
+     * so a mission settled late and the mission running now never book against each other. Without it the
+     * `mission` setting's record says which period it settles under, else the period running.
+     */
     async settleMissionXP(options = {}) {
       if (this.flags?.spycraft2?.missionXPReview?.needsReview)
         throw new Refusal(loc`Review the interrupted mission XP settlement before settling again.`);
@@ -1143,14 +1150,22 @@ export const ActorActionDice = Base =>
         throw new Refusal(loc`Review the interrupted award before settling mission XP.`);
       if (!game.user?.isGM) throw new Refusal(loc`Only the GC can settle mission XP.`);
       if (this.type !== "agent" || !this.isOwner) return null;
-      const existingMissionKey = encodeURIComponent(String(this.usagePeriods.mission ?? "initial")).replaceAll(
-        ".",
-        "%2E"
-      );
-      if (this.system.missionXPRewards?.[existingMissionKey])
-        throw new Refusal(loc`This mission’s XP was already settled.`);
+      const { settlement = null, crossroadsReview = {}, ...settlementOptions } = options;
+      // Read again whenever the settlement is checked: a Start while the dialog is open moves the period.
+      const periodNow = () =>
+        String(
+          settlement?.periodKey ??
+            actorWorkflow("missionSettlementDefaults")?.periodKey ??
+            this.usagePeriods.mission ??
+            "initial"
+        );
+      const period = periodNow(),
+        existingMissionKey = encodeURIComponent(period).replaceAll(".", "%2E");
+      // A reward reopened by Resume settles again; the plan pays only the difference.
+      const existingReward = this.system.missionXPRewards?.[existingMissionKey];
+      if (existingReward && !existingReward.reopened) throw new Refusal(loc`This mission’s XP was already settled.`);
       const settlementContext = () => {
-          const mission = String(this.usagePeriods.mission ?? "initial"),
+          const mission = periodNow(),
             key = encodeURIComponent(mission).replaceAll(".", "%2E");
           return JSON.stringify({
             mission,
@@ -1164,21 +1179,52 @@ export const ActorActionDice = Base =>
             })
           });
         },
-        ensureEligibility = crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this));
-      if (ensureEligibility.needsReview) {
-        const reviewed = await actorWorkflow("reviewCrossroadsMissionXP", this, options.crossroadsReview ?? {});
+        // Eligibility, its review and the policy shown are all for the period being settled, not the one running.
+        periodPolicy = () =>
+          crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this), {
+            mission: period,
+            actorUuid: this.uuid
+          });
+      if (periodPolicy().needsReview) {
+        const reviewed = await actorWorkflow("reviewCrossroadsMissionXP", this, {
+          ...crossroadsReview,
+          mission: period
+        });
         if (!reviewed) return null;
+        // A Start while the review was open moves the period: the figures read so far belong to the old one.
+        if (periodNow() !== period)
+          throw new Refusal(loc`The mission changed while eligibility was being reviewed. Open the settlement again.`);
       }
       const expectedContext = settlementContext();
-      const { crossroadsReview: _review, ...settlementOptions } = options;
+      // A late settlement's own figures fill in what the caller left out, so they never fall back to 0 and TL 1.
+      // With no dialog the caller's figures are booked as given: it read them at the press.
       let input = settlementOptions;
+      if (Object.keys(input).length && settlement)
+        input = {
+          ...(Number.isSafeInteger(settlement.baseXP) ? { baseXP: settlement.baseXP } : {}),
+          // No Threat Level kept: the agent's level, as the dialog offers, so the multiplier is not cut to 1.
+          threatLevel: Number.isSafeInteger(settlement.threatLevel) ? settlement.threatLevel : this.system.level,
+          ...input
+        };
       if (!Object.keys(input).length) {
-        const xpPolicy = crossroadsMissionXPPolicy(actorWorkflow("crossroadsXPContext", this));
-        const offered = actorWorkflow("missionSettlementDefaults");
-        input = await actorPrompt("action-dice.settleMissionXP", this, { xpPolicy });
+        const xpPolicy = periodPolicy();
+        // A mission settled late keeps the figures its record holds; the one in the setting is read here.
+        // `settlement.read()`, when given, reads the mission record again, so an edit while the dialog is open refuses.
+        const figures = () => {
+          if (!settlement) return actorWorkflow("missionSettlementDefaults");
+          const source = typeof settlement.read === "function" ? settlement.read() : settlement;
+          if (!source) throw new Refusal(loc`That mission is gone. Open the settlement again.`);
+          return { baseXP: source.baseXP ?? 0, threatLevel: source.threatLevel ?? null };
+        };
+        const offered = figures();
+        input = await actorPrompt("action-dice.settleMissionXP", this, {
+          xpPolicy,
+          figures: offered,
+          awards: this.system.actionDieAwards?.[existingMissionKey]?.count ?? 0
+        });
         if (!input) return null;
         // The mission's figures are read again: a dialog left open while the record changed shows old ones.
-        const now = actorWorkflow("missionSettlementDefaults");
+        const now = figures();
         if (now.baseXP !== offered.baseXP || now.threatLevel !== offered.threatLevel)
           throw new Refusal(
             loc`The mission's figures changed while this dialog was open (base XP ${offered.baseXP} → ${now.baseXP}, Threat Level ${offered.threatLevel ?? "—"} → ${now.threatLevel ?? "—"}). Open the settlement again.`
@@ -1186,11 +1232,11 @@ export const ActorActionDice = Base =>
       }
       // Undo takes the XP and this mission's reward record back off, so a wrong settlement can be settled again.
       return undoHook.run([this], loc`Mission XP settled: ${characterName(this)}`, () =>
-        this.#settleMissionXP(input, settlementContext, expectedContext)
+        this.#settleMissionXP(input, settlementContext, expectedContext, period)
       );
     }
 
-    #settleMissionXP(input, settlementContext, expectedContext) {
+    #settleMissionXP(input, settlementContext, expectedContext, period) {
       return queueResources([this], async () => {
         if (!game.user?.isGM) throw new Refusal(loc`Only the GC can settle mission XP.`);
         if (this.flags?.spycraft2?.missionXPReview?.needsReview)
@@ -1201,7 +1247,7 @@ export const ActorActionDice = Base =>
           throw new Refusal(
             loc`Mission, level, XP or award counts changed while settlement was being prepared. Review the current mission.`
           );
-        const mission = this.usagePeriods.mission ?? "initial",
+        const mission = period ?? this.usagePeriods.mission ?? "initial",
           plan = missionXPPlan(actorWorkflow("crossroadsXPContext", this), {
             baseXP: Number(input.baseXP ?? 0),
             threatLevel: Number(input.threatLevel ?? 1),

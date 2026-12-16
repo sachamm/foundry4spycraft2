@@ -1,0 +1,13 @@
+{{!-- At stake rows (plan 4.3, 6.6): a state choice per row, or a muted line with Count here. Used by the Play panel
+     and the All at stake dialog. --}}
+{{#each rows}}
+<div class="gc-stake-row" data-row="{{id}}">
+  {{#if choices}}<span class="gc-stake-name" data-tooltip="{{name}}">{{name}}</span>
+  <div class="gc-choice" role="radiogroup" aria-label="{{label}}" data-key="{{id}}" data-kind="{{kind}}" data-row-key="{{key}}" data-shown-in="{{@root.shownIn}}"
+    data-choice="setRowState">{{#each choices}}<button type="button" role="radio" aria-checked="{{selected}}"
+    data-value="{{value}}"{{#if tooltip}} data-tooltip="{{tooltip}}"{{/if}}{{#if @root.readOnly}} disabled{{/if}}>{{label}}</button>{{/each}}</div>
+  {{else}}<span class="gc-stake-name gc-stake-muted" data-tooltip="{{text}}">{{text}}</span>{{#if countHere}}{{#unless @root.readOnly}}
+  <button type="button" class="sc2-action" data-action="countHere" data-kind="{{kind}}" data-key="{{key}}" data-shown-in="{{@root.shownIn}}"
+    aria-label="{{countLabel}}">{{@root.countHere}}</button>{{/unless}}{{/if}}{{/if}}
+</div>
+{{/each}}

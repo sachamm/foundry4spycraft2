@@ -276,7 +276,9 @@ export async function showToPlayers(page, users = null) {
  */
 export async function hideShownPages(entry, opts = {}) {
   if (!globalThis.game?.user?.isGM || !isWorldJournal(entry)) return 0;
-  const updates = hidePlan(plainJournal(entry));
+  // `opts.pageIds`: only the pages a confirmed dialog named; a page shown while it was open stays shown.
+  const only = Array.isArray(opts.pageIds) ? new Set(opts.pageIds) : null,
+    updates = hidePlan(plainJournal(entry)).filter(update => !only || only.has(update._id));
   if (updates.length) await entry.updateEmbeddedDocuments("JournalEntryPage", updates, ensureOptions());
   await ensureOwnership(entry, opts);
   return updates.length;

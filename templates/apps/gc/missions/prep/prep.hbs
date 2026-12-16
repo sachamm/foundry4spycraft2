@@ -28,6 +28,8 @@
   <button type="button" class="sc2-field" data-action="{{action}}" data-key="{{key}}"{{#if field}} data-field="{{field}}"{{/if}}
     data-fact="{{id}}" data-tooltip="{{tooltip}}"><span class="sc2-caption">{{label}}</span><span class="sc2-value">{{value}}</span></button>{{/each}}
 </div>
+{{#if seasonLine}}<p class="gc-note gc-prep-season gc-wide"><span>{{seasonLine.text}}</span>{{#if seasonLine.button}}
+  <button type="button" class="sc2-action" data-action="{{seasonLine.button.action}}" data-key="{{seasonLine.button.key}}">{{seasonLine.button.label}}</button>{{/if}}</p>{{/if}}
 <div class="gc-wide" data-guide-slot hidden></div>
 <details class="gc-section gc-prep-readiness" data-section="readiness"{{#if readiness.open}} open{{/if}}>
   <summary><span class="gc-section-title">{{readiness.summary}}</span></summary>
@@ -78,4 +80,30 @@
     <button type="button" data-action="addStoryScene" data-tooltip="{{t.addStorySceneHint}}">{{t.addStoryScene}}</button>
   </div>
 </div>
+{{#each lower}}
+<details class="gc-section gc-prep-rows" data-section="{{id}}"{{#if open}} open{{/if}}>
+  <summary><span class="gc-section-title">{{summary}}</span>{{#if xp}}<span class="gc-note">{{xp}}</span>{{/if}}</summary>
+  {{#if removed}}<p class="gc-note gc-prep-removed" role="status"><span>{{removed.text}}</span>
+    <button type="button" class="sc2-action" data-action="prepUndoRow">{{@root.s.undo}}</button></p>{{/if}}
+  <p class="gc-quick-add gc-prep-quick-row"><input type="text" name="prepQuickRow" data-list="{{quick.list}}" data-focus-key="quick-{{quick.list}}" maxlength="120"
+    aria-label="{{quick.label}}" placeholder="{{quick.placeholder}}" data-tooltip="{{quick.label}}" />
+    <button type="button" class="sc2-action" data-action="prepQuickRow" data-list="{{quick.list}}" data-tooltip="{{quick.tip}}">{{@root.t.add}}</button>
+    <button type="button" class="sc2-action" data-action="{{add.action}}">{{add.label}}</button></p>
+  {{#if none}}<p class="gc-note gc-prep-empty">{{empty}}</p>{{else}}
+  <ul class="gc-rows gc-prep-notes">{{#each rows}}
+    <li class="gc-row{{#if unlisted}} gc-prep-unlisted-row{{/if}}" data-key="{{key}}"><span class="gc-row-text">{{name}}
+        <span class="gc-note">{{#if kind}}{{kind}}{{#if detail}}, {{/if}}{{/if}}{{detail}}{{#each tags}}, {{this}}{{/each}}{{#if where}} · {{where}}{{/if}}</span></span>
+      <span class="gc-row-actions">{{#if edit}}<button type="button" class="sc2-action" data-action="{{edit}}" data-key="{{key}}"
+          aria-label="{{@root.s.edit}}: {{name}}">{{@root.s.edit}}</button>{{/if}}
+        <button type="button" class="sc2-action gc-danger" data-action="prepRemoveRow" data-list="{{list}}" data-key="{{key}}"
+          data-name="{{name}}" aria-label="{{@root.s.remove}}: {{name}}">{{@root.s.remove}}</button></span></li>{{/each}}
+  </ul>{{/if}}
+</details>
+{{/each}}
+<details class="gc-section gc-prep-more" data-section="more"{{#if more.open}} open{{/if}}>
+  <summary><span class="gc-section-title">{{s.more}}</span></summary>
+  <p class="controls gc-prep-tools"><button type="button" data-action="prepGcNotes" data-tooltip="{{s.gcNotesHint}}">{{s.gcNotes}}</button>
+    <button type="button" data-action="prepXPBreakdown" data-key="{{missionId}}" data-from="more">{{s.xpBreakdown}}</button>{{#each more.tools}}
+    <button type="button" data-action="{{action}}" data-key="{{key}}"{{#if hint}} data-tooltip="{{hint}}"{{/if}}>{{label}}</button>{{/each}}</p>
+</details>
 {{/if}}

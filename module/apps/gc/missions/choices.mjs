@@ -19,17 +19,23 @@ export function registerMissionChoices() {
 function readAll() {
   try {
     const all = globalThis.game?.settings?.get(SYSTEM, CHOICES_SETTING);
-    return all && typeof all === "object" ? all : {};
+    return all && typeof all === "object" && !Array.isArray(all) ? all : {};
   } catch {
     return {};
   }
 }
 
-const keepable = value => ["string", "number", "boolean"].includes(typeof value);
+const keepable = value => typeof value === "string" || typeof value === "boolean" || Number.isFinite(value);
+/** A dialog's own kept choices, never a stray value or an inherited key. */
+const dialogOf = (all, dialog) => {
+  const kept = Object.hasOwn(all, dialog) ? all[dialog] : null;
+  return kept && typeof kept === "object" && !Array.isArray(kept) ? kept : {};
+};
 
 /** The value this client kept for a dialog's key, or `fallback` when there is none of a plain type. */
 export function rememberedChoice(dialog, key, fallback) {
-  const value = readAll()[dialog]?.[key];
+  const kept = dialogOf(readAll(), dialog),
+    value = Object.hasOwn(kept, key) ? kept[key] : undefined;
   return keepable(value) ? value : fallback;
 }
 
@@ -37,9 +43,10 @@ export function rememberedChoice(dialog, key, fallback) {
 export async function rememberChoice(dialog, key, value) {
   if (!dialog || !key) return;
   const all = readAll(),
-    current = all[dialog]?.[key];
+    mine = dialogOf(all, dialog),
+    current = Object.hasOwn(mine, key) ? mine[key] : undefined;
   if (value === undefined ? current === undefined : !keepable(value) || current === value) return;
-  const kept = { ...(all[dialog] ?? {}) };
+  const kept = { ...mine };
   if (value === undefined) delete kept[key];
   else kept[key] = value;
   try {
