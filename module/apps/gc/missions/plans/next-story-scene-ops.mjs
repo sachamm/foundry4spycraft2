@@ -211,14 +211,20 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
     notes: { ...(tools.read().setting.pending?.notes ?? {}), period: true, periodAfter }
   });
 });
-registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) => {
+registerMissionEffect("storySceneRevert", async ({ period, sceneState, undone = null }, tools) => {
   // Done once: a repair after a later step failed must not write the old scene state over a GC's changes since.
   const pending = tools.read().setting.pending;
   if (pending?.notes?.reverted) return;
   const now = String(periods().scene ?? "initial");
   if (period?.after && now === String(period.after)) await revertScenePeriod(period);
   // A newer period someone else started keeps its own scene state.
-  else if (now !== String(period?.before?.scene ?? "initial")) return;
+  else if (now !== String(period?.before?.scene ?? "initial")) {
+    // A newer period keeps its own scene state, but not a pointer to the story scene this Undo took back.
+    const current = getSceneState();
+    if (undone && current.storySceneId === undone)
+      await tools.world.setSetting("sceneState", { ...current, storySceneId: sceneState?.storySceneId ?? null });
+    return;
+  }
   await tools.world.setSetting("sceneState", sceneState ?? {});
   await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), reverted: true } });
 });
@@ -258,17 +264,22 @@ registerMissionEffect("storySceneClock", async (args, tools) => {
   // Going forward, what this step itself moved is kept for the Undo note: time another GC advanced (the clock
   // already at or past the target) is not this step's to take back. Said before moving, and confirmed after, so a
   // repair never claims a move it cannot be sure was its own (`clockStepPlan`).
-  let step = clockStepPlan(tools.read().setting.pending?.notes ?? {}, now, args);
+  const step = clockStepPlan(tools.read().setting.pending?.notes ?? {}, now, args);
   if (step.before) {
     await tools.patchPending({ notes: step.before });
-    // Another GC may have moved the clock while the origin was being written: plan again from where it stands.
-    const after = game.time.worldTime;
-    if (after !== now) {
-      step = clockStepPlan(tools.read().setting.pending?.notes ?? {}, after, args);
-      if (step.before) await tools.patchPending({ notes: step.before });
+    // Another GC moved the clock while the origin was being written: whose time is whose is unclear, so the clock
+    // still goes to the target but no origin is claimed (Undo moves no clock).
+    if (game.time.worldTime !== now) {
+      const by = clockMove(game.time.worldTime, args);
+      if (by) await game.time.advance(by);
+      const notes = tools.read().setting.pending?.notes ?? {};
+      await tools.patchPending({ notes: { ...notes, clockFrom: null, clockMoved: true } });
+      return;
     }
   }
-  if (step.by) await game.time.advance(step.by);
+  // Worked out again just before moving, from where the clock stands.
+  const by = step.by ? clockMove(game.time.worldTime, args) : 0;
+  if (by) await game.time.advance(by);
   if (step.after)
     await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), ...step.after } });
 });
@@ -304,6 +315,7 @@ registerMissionEffect("storySceneDramatic", async ({ cost, stamp, session = null
     receipt = await spendGCDiceOnce({
       sourceUuid: `missionDramatic:${stamp}`,
       count: cost,
+      session: session ?? now,
       reason: loc`Dramatic scene, declared for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}.`
     });
   } catch (error) {

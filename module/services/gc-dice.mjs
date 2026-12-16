@@ -182,9 +182,10 @@ const rawPool = () => game.settings.get("spycraft2", "gcActionDice") ?? {};
 /**
  * A spend made by a step that may run again (a repaired mission operation): the debit and a receipt named for that
  * step go in one pool write, so a second run finds the receipt and charges nothing. Resolves to the receipt
- * (`{ sourceUuid, count, session }`), the earlier one when this step already paid.
+ * (`{ sourceUuid, count, session }`), the earlier one when this step already paid. `session`, when given, is the play
+ * session the spend belongs to: a pool of another session refuses it.
  */
-export function spendGCDiceOnce({ sourceUuid, count, reason }) {
+export function spendGCDiceOnce({ sourceUuid, count, reason, session = null }) {
   return guarded(async controller => {
     if (!String(sourceUuid ?? "").trim() || !Number.isSafeInteger(count) || count < 1 || !String(reason ?? "").trim())
       throw new Refusal(loc`Enter a whole-number adjustment and its rules reason.`);
@@ -195,6 +196,9 @@ export function spendGCDiceOnce({ sourceUuid, count, reason }) {
     if (!Array.isArray(receipts)) throw new Refusal(loc`Review the saved GC refund cards before changing this pool.`);
     const old = receipts.find(r => r.sourceUuid === sourceUuid);
     if (old) return { ...old, fresh: false };
+    // Checked inside the pool's queue: a session that began while this waited is never charged for it.
+    if (session !== null && String(before.session) !== String(session))
+      throw new Refusal(loc`A new session has begun; this spend belongs to the one before.`);
     if (before.value < count) throw new Refusal(loc`Not enough GC action dice remain.`);
     const receipt = { sourceUuid, count, session: before.session };
     const pool = withController(
