@@ -123,6 +123,9 @@ export function newMissionModel(world = {}, initial = null) {
   // A season the world no longer has (an import) stays chosen until the GC picks another.
   if (seasonId && !seasonRows.some(row => row.selected))
     seasonRows.unshift({ value: seasonId, label: loc`Unknown season`, selected: true, needsYear: false });
+  // A mission with no season keeps none until the GC picks one.
+  if (initial && !seasonId && seasonRows.length)
+    seasonRows.unshift({ value: "", label: loc`No season`, selected: true, needsYear: false });
   return {
     seasonId,
     name: text(initial?.name),
@@ -155,10 +158,14 @@ export function newMissionModel(world = {}, initial = null) {
       return { value: String(value), label: value > 0 ? `+${value}` : String(value), selected: value === adjust };
     }),
     adjusted: adjust !== 0,
-    threat: threatLine(
-      agentRows.filter(agent => agent.ticked).map(agent => agent.level),
-      adjust
-    )
+    // A Threat Level the GC fixed by hand shows as the change handler shows it.
+    threat:
+      whole(initial?.threatOverride, 1, 20) !== null
+        ? loc`${whole(initial.threatOverride, 1, 20)}, fixed.`
+        : threatLine(
+            agentRows.filter(agent => agent.ticked).map(agent => agent.level),
+            adjust
+          )
   };
 }
 

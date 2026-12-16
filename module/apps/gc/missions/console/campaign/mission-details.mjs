@@ -111,11 +111,17 @@ export function tidyDetailsForm(form = {}) {
   };
 }
 
-/** What a saved form changes against the mission's own values: only the keys that differ; {} when nothing does. */
-export function detailsChanges(record, name, form) {
+/**
+ * What a saved form changes against the mission's own values: only the keys that differ; {} when nothing does.
+ * `shownAgents` (ids the form had a box for) keeps team members it could not show.
+ */
+export function detailsChanges(record, name, form, { shownAgents = null } = {}) {
   const before = detailsValues(record, name),
     after = tidyDetailsForm(form),
     fixed = ["active", "ended"].includes(missionState(record ?? {}));
+  // Team members the form had no box for (an agent deleted or not in this world) stay on the team.
+  if (shownAgents)
+    after.team = [...after.team, ...before.team.filter(id => !shownAgents.has(id) && !after.team.includes(id))];
   const changes = {};
   for (const key of DETAIL_KEYS) {
     if (fixed ? key === "threatAdjust" || key === "threatOverride" : key === "threatLevel") continue;
@@ -145,7 +151,12 @@ export function updateMissionDetails(current, { journalId, changes = {} } = {}) 
     const others = (current.journals ?? []).filter(journal => journal.id !== id).map(journal => journal.record?.code);
     patch.code = uniqueCode(text(changes.code).slice(0, 6), others);
   }
-  if ("seasonId" in changes) patch.seasonId = text(changes.seasonId) || null;
+  if ("seasonId" in changes) {
+    patch.seasonId = text(changes.seasonId) || null;
+    // A season another GC deleted while the dialog was open is refused; an unchanged imported one never reaches here.
+    if (patch.seasonId && patch.seasonId !== record.seasonId && !current.seasons?.[patch.seasonId])
+      throw new Refusal(loc`That season was deleted while the dialog was open. Pick another.`);
+  }
   if ("date" in changes) patch.date = storedDate(changes.date);
   if ("ownYear" in changes) patch.ownYear = whole(changes.ownYear, 1, 9999);
   if ("caliber" in changes) {

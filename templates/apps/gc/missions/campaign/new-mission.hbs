@@ -9,6 +9,7 @@
     <select name="seasonId" aria-describedby="{{uid}}-season-hint"{{#if first.season}} data-sc2-first{{/if}}>{{#each seasons}}<option value="{{value}}"{{#if selected}} selected{{/if}}
       {{#if needsYear}} data-needs-year="true" data-year-warning="{{yearWarning}}"{{/if}}>{{label}}</option>{{/each}}</select></label>
   <p class="hint" id="{{uid}}-season-hint">{{t.seasonHint}}{{#if details.seasonLine}} {{details.seasonLine}}{{/if}}</p>
+  <p class="hint gc-mission-warn" role="status" hidden></p>
   <label><span class="gc-label-text">{{t.caliber}} <span class="gc-term" tabindex="0" role="note" aria-label="{{terms.caliber}}" data-tooltip="{{terms.caliber}}">?</span></span>
     <select name="caliber" aria-describedby="{{uid}}-caliber-hint"{{#if first.caliber}} data-sc2-first{{/if}}>{{#each calibers}}<option value="{{value}}"{{#if selected}}
       selected{{/if}}>{{label}}</option>{{/each}}</select></label>
@@ -44,7 +45,6 @@
     <label>{{t.month}} <select name="month">{{#each months}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
     <label>{{t.day}} <input type="number" name="day" value="{{day}}" min="1" max="31" step="1" inputmode="numeric"></label>
   </fieldset>
-  <p class="hint gc-mission-warn" role="status" hidden></p>
   {{#if details}}<label>{{t.ownYear}} <input type="number" name="ownYear" value="{{details.ownYear}}" min="1" max="9999" step="1" inputmode="numeric"
     aria-describedby="{{uid}}-own-hint"></label>
   <p class="hint" id="{{uid}}-own-hint">{{t.ownYearHint}}</p>

@@ -13,7 +13,14 @@ import { CAMPAIGN_QUALITIES } from "../../../../../rules/gc/campaign.mjs";
 import { systemDialog, formValues } from "../../../../dialog-theme.mjs";
 import { seasonOp } from "../../seasons-ops.mjs";
 import { seasonInForce, seasonSwitchPreview } from "../../seasons.mjs";
-import { seasonDeletion, seasonFormModel, seasonFormRefusal, seasonOfForm } from "./season-form.mjs";
+import {
+  seasonDeletion,
+  seasonEdits,
+  seasonFormModel,
+  seasonFormRefusal,
+  seasonFormValues,
+  seasonOfForm
+} from "./season-form.mjs";
 import { campaignWorld } from "./world.mjs";
 
 export const SEASON_TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/campaign/season.hbs";
@@ -99,8 +106,16 @@ export async function openSeasonDialog(id = null, { dialog = systemDialog.input 
   });
   if (!answer || !typed) return false;
   const next = seasonOfForm(typed);
+  // Qualities this build has no box for stay on the season.
+  if (season) {
+    const known = new Set(CAMPAIGN_QUALITIES.map(quality => quality.id));
+    next.qualities = [...next.qualities, ...(season.qualities ?? []).filter(id => !known.has(id))];
+  }
+  // An edit sends only what the GC changed in the form, so another GC's change to another field stands.
+  const changes = season ? seasonEdits(seasonOfForm(seasonFormValues(season)), next) : null;
+  if (season && !Object.keys(changes).length) return false;
   const done = season
-    ? await run("updateSeason", { id, changes: next })
+    ? await run("updateSeason", { id, changes })
     : await run("createSeason", { id: foundry.utils.randomID(), season: next });
   return !!done;
 }

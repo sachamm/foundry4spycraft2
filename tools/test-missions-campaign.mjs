@@ -60,6 +60,8 @@ import {
   seasonDeletion,
   seasonFormModel,
   seasonFormRefusal,
+  seasonEdits,
+  seasonFormValues,
   seasonMenu,
   seasonOfForm
 } from "../module/apps/gc/missions/console/campaign/season-form.mjs";
@@ -1314,4 +1316,51 @@ test("setStateByHand marks a mission filed or Planned again, never the mission i
     state: "planned",
     unchanged: true
   });
+});
+
+test("Mission details refuses a season deleted while open, keeps an imported one and team members it could not show", () => {
+  assert.throws(
+    () => updateMissionDetails(detailsCurrent(), { journalId: "pm", changes: { seasonId: "gone" } }),
+    /deleted while the dialog was open/
+  );
+  const imported = record({ ...PAPER_MOON, seasonId: "old" });
+  assert.equal(
+    updateMissionDetails(detailsCurrent(imported), { journalId: "pm", changes: { seasonId: "old" } }).record.seasonId,
+    "old"
+  );
+  // The form drew boxes only for k and g: x (deleted, or not in this world) stays on the team.
+  const form = { ...detailsValues(PAPER_MOON, "Paper Moon"), team: ["k", "g"], name: "Paper Moons" };
+  assert.deepEqual(detailsChanges(PAPER_MOON, "Paper Moon", form, { shownAgents: new Set(["k", "g"]) }), {
+    name: "Paper Moons"
+  });
+  assert.deepEqual(
+    detailsChanges(PAPER_MOON, "Paper Moon", { ...form, team: ["k"] }, { shownAgents: new Set(["k", "g"]) }).team,
+    ["k", "x"]
+  );
+});
+
+test("Mission details opens on a fixed Threat Level as fixed, and a mission with no season keeps none", () => {
+  const world = { missions: WORLD, seasons: SEASONS, campaign: { seasonId: "s1" }, agents: AGENTS };
+  const fixed = newMissionModel(world, { ...detailsValues(PAPER_MOON, "Paper Moon"), threatOverride: 7 });
+  assert.equal(fixed.threat, "7, fixed.");
+  const none = newMissionModel(world, { ...detailsValues(PAPER_MOON, "Paper Moon"), seasonId: null });
+  assert.deepEqual(
+    none.seasons.filter(row => row.selected).map(row => [row.value, row.label]),
+    [["", "No season"]]
+  );
+  assert.equal(newMissionModel(world).seasons[0].value !== "", true, "New mission offers no empty season");
+});
+
+test("an edited season sends only the fields the GC changed", () => {
+  const season = { name: "Vienna", notes: "old", qualities: ["bleak"], historicalYear: null, playedAsFlashback: false };
+  const before = seasonOfForm(seasonFormValues(season));
+  assert.deepEqual(seasonEdits(before, before), {});
+  assert.deepEqual(seasonEdits(before, { ...before, name: "Vienna 62" }), { name: "Vienna 62" });
+  assert.deepEqual(seasonEdits(before, { ...before, qualities: [...before.qualities] }), {});
+});
+
+test("the missing-year warning sits beside the season, outside the folded More details", () => {
+  const world = { missions: WORLD, seasons: SEASONS, campaign: { seasonId: "s1" }, agents: AGENTS };
+  const html = draw(DIALOG, newMissionContext(world, "u1"));
+  assert.ok(html.indexOf("gc-mission-warn") < html.indexOf('<details class="gc-mission-more"'));
 });

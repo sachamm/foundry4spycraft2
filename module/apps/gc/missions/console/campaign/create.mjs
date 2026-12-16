@@ -122,7 +122,14 @@ function withGcNotes(pages, html) {
       }
     ];
   return pages.map((page, index) =>
-    index === at ? { ...page, text: { ...page.text, content: html + String(page.text?.content ?? "") } } : page
+    index === at
+      ? {
+          ...page,
+          // Notes typed here are the GC's own, whatever the copied page allowed players.
+          ownership: { default: NONE() },
+          text: { ...page.text, content: html + String(page.text?.content ?? "") }
+        }
+      : page
   );
 }
 

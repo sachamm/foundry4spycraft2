@@ -81,6 +81,28 @@ export function seasonOfForm(values = {}) {
   };
 }
 
+/** A stored season as the form's flat values, so an edit can be told apart from what the form opened with. */
+export function seasonFormValues(season) {
+  const now = normalSeason(season ?? {}),
+    fixed = seasonFixedYear(now),
+    values = {
+      name: now.name ?? "",
+      notes: now.notes ?? "",
+      yearMode: fixed === null ? "dates" : "fixed",
+      fixedYear: fixed ?? "",
+      flashback: now.playedAsFlashback === true,
+      introMapId: now.introMapId ?? ""
+    };
+  for (const id of now.qualities ?? []) values[`quality.${id}`] = true;
+  return values;
+}
+
+/** The fields of `after` that differ from `before` (both from `seasonOfForm`); qualities compare as a set. */
+export function seasonEdits(before, after) {
+  const key = value => (Array.isArray(value) ? JSON.stringify([...value].sort()) : JSON.stringify(value ?? null));
+  return Object.fromEntries(Object.entries(after).filter(([name, value]) => key(value) !== key(before[name])));
+}
+
 /** Why a typed season cannot be saved, or "". The operation checks the rest (unknown and clashing qualities). */
 export function seasonFormRefusal(values = {}) {
   if (!text(values.name)) return loc`Give the season a name.`;

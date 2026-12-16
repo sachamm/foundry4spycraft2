@@ -80,7 +80,9 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
     render: (event, app) => wireNewMission(app?.element ?? event?.target)
   });
   if (!answer || !form) return false;
-  const changes = detailsChanges(mission.record, mission.name, form);
+  const changes = detailsChanges(mission.record, mission.name, form, {
+    shownAgents: new Set((world.agents ?? []).map(agent => agent.id))
+  });
   let saved = false;
   if (Object.keys(changes).length) {
     const result = await missionOp("updateMissionDetails", { journalId, changes });
