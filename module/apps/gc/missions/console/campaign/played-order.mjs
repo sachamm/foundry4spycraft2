@@ -7,9 +7,10 @@
  * the migration filed (`legacy: true`) in one list, in played order, each with its season, year, month and team, so
  * the GC can put them in the order they were played and date them. The dialog is played-order-dialog.mjs.
  *
- * Operation `setPlayedOrder` `{ rows: [{ journalId, seasonId, date, team }] }`: the rows in their new order. The old
- * missions get played numbers 1..N in that order, with the season, date and team given; every other mission with a
- * played number keeps its order after them (N+1, N+2, …). One operation, so the numbers never collide half-way.
+ * Operation `setPlayedOrder` `{ rows: [{ journalId, seasonId, date, team, shown?, was? }] }`: the rows in their new
+ * order. The old missions get played numbers 1..N in that order, with the season, date and team given (`shown`: the
+ * agents the row had a box for; `was`: the values it opened with, so untouched fields are not written); every other
+ * mission with a played number keeps its order after them (N+1, N+2, …). One operation, so numbers never collide.
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
@@ -48,16 +49,6 @@ export function orderByDates(rows = []) {
   return rows.map(row => (row.year !== null && row.year !== undefined ? sorted[next++] : row));
 }
 
-/** Move a row one place up (-1) or down (+1); the list as it was at either end. */
-export function moveRow(rows = [], id, step) {
-  const at = rows.findIndex(row => row.id === id),
-    to = at + step;
-  if (at < 0 || to < 0 || to >= rows.length) return rows;
-  const next = [...rows];
-  [next[at], next[to]] = [next[to], next[at]];
-  return next;
-}
-
 /** `setPlayedOrder`: see the header. */
 export function setPlayedOrder(current, { rows = [] } = {}) {
   const journals = current.journals ?? [],
@@ -90,8 +81,15 @@ export function setPlayedOrder(current, { rows = [] } = {}) {
       patch = {};
     number += 1;
     if (record.playedOrder !== number) patch.playedOrder = number;
+    // `row.was` holds the values the dialog opened with: a field the GC left as it was is not written, so another
+    // GC's edit made meanwhile stands; a field both changed is refused rather than overwritten.
+    const was = row.was ?? null,
+      name = byId.get(row.journalId).name ?? row.journalId;
+    const clash = () =>
+      new Refusal(loc`${name} was changed while the dialog was open. Open Played order and dates again.`);
     const seasonId = typeof row.seasonId === "string" && row.seasonId ? row.seasonId : null;
-    if ((record.seasonId ?? null) !== seasonId) {
+    if (!(was && (was.seasonId ?? null) === seasonId) && (record.seasonId ?? null) !== seasonId) {
+      if (was && (record.seasonId ?? null) !== (was.seasonId ?? null)) throw clash();
       // A season deleted while the dialog was open has had its missions moved: never write its id back.
       if (seasonId && !current.seasons?.[seasonId])
         throw new Refusal(
@@ -103,15 +101,29 @@ export function setPlayedOrder(current, { rows = [] } = {}) {
     const before = storedDate(record.date) ?? null,
       year = whole(row.date?.year, 1, 9999),
       month = whole(row.date?.month, 1, 12);
-    if ((before?.year ?? null) !== year || (before?.month ?? null) !== month)
+    const left = was && (was.date?.year ?? null) === year && (was.date?.month ?? null) === month;
+    if (!left && ((before?.year ?? null) !== year || (before?.month ?? null) !== month)) {
+      if (
+        was &&
+        ((before?.year ?? null) !== (was.date?.year ?? null) || (before?.month ?? null) !== (was.date?.month ?? null))
+      )
+        throw clash();
       patch.date = storedDate({ year, month }) ?? null;
+    }
     const stored = record.team ?? [],
-      shown = Array.isArray(row.shown) ? new Set(row.shown.map(String)) : null;
-    let team = [...new Set((row.team ?? []).map(String).filter(Boolean))];
+      shown = Array.isArray(row.shown) ? new Set(row.shown.map(String)) : null,
+      ticked = [...new Set((row.team ?? []).map(String).filter(Boolean))];
     // Members the row had no box for stay; the same members in another order are no change.
-    if (shown) team = [...team, ...stored.filter(id => !shown.has(id) && !team.includes(id))];
-    if (team.length === stored.length && team.every(id => stored.includes(id))) team = stored;
-    if (JSON.stringify(stored) !== JSON.stringify(team)) patch.team = team;
+    const withHidden = base =>
+      shown ? [...ticked, ...base.filter(id => !shown.has(id) && !ticked.includes(id))] : ticked;
+    const same = (a, b) => a.length === b.length && a.every(id => b.includes(id));
+    if (!(was && same(withHidden(was.team ?? []), was.team ?? []))) {
+      const team = withHidden(stored);
+      if (!same(team, stored)) {
+        if (was && !same(stored, was.team ?? [])) throw clash();
+        patch.team = team;
+      }
+    }
     if (Object.keys(patch).length) changes[row.journalId] = { record: patch };
   }
   for (const journal of [...missing, ...others]) {

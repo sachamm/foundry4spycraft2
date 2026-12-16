@@ -668,6 +668,15 @@ test("Played order and dates fits its dialog, moves rows with Alt+arrows and sor
   expect(await names()).toEqual(["Bravo", "Operation With A Rather Long Old Name From The Sixties", "Charlie"]);
   await expect(dialog.locator('[name="b.year"]')).toBeFocused();
   await expect(dialog.locator(".gc-played-place").first()).toHaveText("1");
+  // Up on the first row and Down on the last change nothing; Down then Up on a row puts it back.
+  const rowsAt = dialog.locator(".gc-played-list > li");
+  await rowsAt.first().locator('[data-played-move="-1"]').click();
+  await rowsAt.last().locator('[data-played-move="1"]').click();
+  expect(await names()).toEqual(["Bravo", "Operation With A Rather Long Old Name From The Sixties", "Charlie"]);
+  await rowsAt.first().locator('[data-played-move="1"]').click();
+  expect(await names()).toEqual(["Operation With A Rather Long Old Name From The Sixties", "Bravo", "Charlie"]);
+  await rowsAt.nth(1).locator('[data-played-move="-1"]').click();
+  expect(await names()).toEqual(["Bravo", "Operation With A Rather Long Old Name From The Sixties", "Charlie"]);
   await dialog.locator("[data-played-by-dates]").click();
   // Bravo is undated and keeps the first place; the dated two sort by year.
   expect(await names()).toEqual(["Bravo", "Charlie", "Operation With A Rather Long Old Name From The Sixties"]);

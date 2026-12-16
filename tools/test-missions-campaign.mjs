@@ -1712,7 +1712,7 @@ test("Raise the Caliber raises nothing when the mission in play changed while th
 });
 
 test("Played order and dates: old missions in played order, sorted by dates in place, saved 1..N before the rest", async () => {
-  const { legacyRows, orderByDates, moveRow, setPlayedOrder } =
+  const { legacyRows, orderByDates, setPlayedOrder } =
     await import("../module/apps/gc/missions/console/campaign/played-order.mjs");
   const old = (id, name, playedOrder, change = {}) =>
     mission(id, name, { state: "filed", legacy: true, playedOrder, ...change });
@@ -1739,11 +1739,6 @@ test("Played order and dates: old missions in played order, sorted by dates in p
     orderByDates(rows).map(row => row.id),
     ["c", "b", "a"]
   );
-  assert.deepEqual(
-    moveRow(rows, "b", -1).map(row => row.id),
-    ["b", "a", "c"]
-  );
-  assert.equal(moveRow(rows, "a", -1), rows);
   const journals = missions.map(entry => ({
     id: entry.id,
     name: entry.name,
@@ -1835,6 +1830,31 @@ test("Played order and dates: old missions in played order, sorted by dates in p
   assert.equal(kept.journals.a?.record?.date, undefined);
   const moved = setPlayedOrder({ journals: timed }, { rows: [{ journalId: "a", date: { year: 1962, month: 6 } }] });
   assert.deepEqual(moved.journals.a.record.date, { year: 1962, month: 6, day: null, hour: null });
+  // Another GC's edit made while the dialog was open stands when the GC left that field; both changing it is refused.
+  const opened = { seasonId: null, date: { year: 1962, month: null }, team: [] };
+  const edited = journals.map(entry =>
+    entry.id === "a" ? { ...entry, record: { ...entry.record, team: ["k"], seasonId: "s2" } } : entry
+  );
+  const reordered = setPlayedOrder(
+    { journals: edited, seasons },
+    { rows: [{ journalId: "a", seasonId: null, date: { year: 1962 }, team: [], shown: ["k"], was: opened }] }
+  );
+  assert.equal(reordered.journals.a, undefined);
+  const redated = setPlayedOrder(
+    { journals: edited, seasons },
+    { rows: [{ journalId: "a", seasonId: null, date: { year: 1963 }, team: [], shown: ["k"], was: opened }] }
+  );
+  assert.deepEqual(redated.journals.a.record, { date: { year: 1963, month: null, day: null, hour: null } });
+  assert.throws(
+    () =>
+      setPlayedOrder(
+        { journals: edited, seasons },
+        {
+          rows: [{ journalId: "a", seasonId: null, date: { year: 1962 }, team: ["j"], shown: ["k", "j"], was: opened }]
+        }
+      ),
+    /Alpha was changed while the dialog was open/
+  );
 });
 
 test("Played order and dates keeps a season it no longer lists as it is stored", async () => {

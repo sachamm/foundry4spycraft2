@@ -150,6 +150,12 @@ export async function openPlayedOrder(world, { dialog = systemDialog.input } = {
     render: (event, app) => wirePlayedOrder(app?.element ?? event?.target)
   });
   if (!answer || !rows) return false;
+  // What each row showed when the dialog opened, so only the fields the GC changed are written.
+  const opened = new Map(legacyRows(world.missions).map(row => [row.id, row]));
+  for (const row of rows) {
+    const was = opened.get(row.journalId);
+    if (was) row.was = { seasonId: was.seasonId, date: { year: was.year, month: was.month }, team: was.team };
+  }
   const result = await missionOp("setPlayedOrder", { rows });
   if (result?.cancelled) return false;
   if (!result?.ok) throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
