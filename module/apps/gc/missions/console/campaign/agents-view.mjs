@@ -7,7 +7,7 @@
  * agent with its call name, level, the standing its affiliation pays in, a burned or targeted chip (p.440) and how
  * many missions it has played; the next mission's team first. A row opens the agent's sheet.
  *
- * Agents come from `campaignWorld().agents`: `{ id, name, codename, level, hasPlayer, standing }`, where `standing` is
+ * Agents come from `campaignWorld().agents`: `{ id, name, codename, level, hasPlayer, standing, openInjuries }`, where `standing` is
  * `standingStatus(system)` (`{ currency, value, burned, liquidation }`) or null.
  */
 import { loc } from "../../../../../i18n.mjs";
@@ -32,6 +32,12 @@ const money = value => `${value < 0 ? "-" : ""}$${Math.abs(Math.round(value)).to
 export function standingLabel(standing) {
   if (!standing || !Number.isFinite(standing.value)) return "";
   return standing.currency === "netWorth" ? money(standing.value) : loc`Rep ${standing.value}`;
+}
+
+/** Open critical injuries as a short label: "1 injury", "2 injuries", or "" for none (or unknown). */
+export function injuriesLabel(count) {
+  if (!Number.isSafeInteger(count) || count <= 0) return "";
+  return count === 1 ? loc`1 injury` : loc`${count} injuries`;
 }
 
 /**
@@ -64,6 +70,7 @@ export function agentRows({ agents = [], missions = [], settingId = null } = {})
           ? loc`Burned: no mission gear or resources, only personal possessions (p.440)`
           : "",
       played: count === 1 ? loc`1 mission` : loc`${count} missions`,
+      injuries: injuriesLabel(agent.openInjuries),
       next: next.has(agent.id),
       noPlayer: agent.hasPlayer !== true
     };

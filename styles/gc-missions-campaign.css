@@ -292,6 +292,11 @@
 .gc-shell .gc-view[data-view="campaign"] .gc-org-list li {
   overflow-wrap: anywhere;
 }
+/* An NPC dragged over an organization: the row a drop links it to is outlined. */
+.gc-shell .gc-view[data-view="campaign"] .gc-org-list li.gc-drop-target {
+  outline: 2px dashed var(--sc2-action);
+  outline-offset: 2px;
+}
 .gc-shell .gc-view[data-view="campaign"] .gc-org-npc,
 .gc-shell .gc-view[data-view="campaign"] .gc-org-tools {
   display: inline-flex;
