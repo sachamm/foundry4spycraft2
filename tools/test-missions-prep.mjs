@@ -250,6 +250,24 @@ test("Undo of an antagonist taken off the story scene being played puts its face
   assert.equal("n1" in blank.storyScenes.a.played.rows, false);
 });
 
+test("Undo puts a played state back only if nobody changed the row since the removal", () => {
+  const record = paperMoon({ state: "active" });
+  record.storyScenes.a.played = { order: 1, counted: true, rows: { n1: "faced" } };
+  const live = extra => current(extra, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record));
+  const undo = { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced", after: "notfaced" };
+  // Untouched since: the result comes back.
+  assert.equal(after("listInStoryScene", undo, live(off)).storyScenes.a.played.rows.n1, "faced");
+  // Another client pressed a result since: Undo lists the row again and keeps that newer result.
+  const pressed = structuredClone(off);
+  pressed.storyScenes.a.played.rows.n1 = "overcome";
+  assert.equal(after("listInStoryScene", undo, live(pressed)).storyScenes.a.played.rows.n1, "overcome");
+  // Another client listed it again since: Undo changes nothing it recorded.
+  const relisted = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", place: 2 }, live(off));
+  const twice = after("listInStoryScene", undo, live(relisted));
+  assert.equal(twice.storyScenes.a.played.rows.n1, relisted.storyScenes.a.played.rows.n1);
+});
+
 test("a map put back by Undo goes back to its own place, so the main map stays the main map", () => {
   const record = paperMoon();
   record.storyScenes.a.maps = ["m1", "m4"];

@@ -1,6 +1,8 @@
 {{!-- The story scene editor (plan v17, 6.4): a live form. Strings come from the editor's own labels. --}}
+{{!-- One root element per part: Foundry's HandlebarsApplicationMixin refuses a part with siblings. --}}
+<div class="gc-editor-frame">
 {{#if gone}}
-<p class="gc-note">{{t.gone}}</p>
+<p class="gc-note gc-editor-gone">{{t.gone}}</p>
 <footer class="gc-editor-foot"><button type="button" data-action="editorClose">{{t.close}}</button></footer>
 {{else}}
 <div class="gc-editor" data-scene="{{id}}">
@@ -93,7 +95,7 @@
             data-name="{{name}}" aria-label="{{@root.t.remove}}: {{name}}">{{@root.t.remove}}</button>
           {{#unless missing}}
           <span class="gc-editor-place"><label>{{@root.t.toPlace}} <input type="number" name="place-{{key}}"
-                data-list="antagonists" data-key="{{key}}" value="{{place}}" min="0" max="99" step="1" /></label>
+                data-list="antagonists" data-key="{{key}}" value="{{place}}" data-was="{{place}}" min="0" max="99" step="1" /></label>
             <button type="button" data-action="editorPlace" data-key="{{key}}" aria-label="{{@root.t.place}} {{name}}"
               {{#unless canPlace}}disabled data-tooltip="{{placeHint}}"{{/unless}}>{{@root.t.place}}</button>
             {{#unless canPlace}}<span class="gc-note">{{placeHint}}</span>{{/unless}}</span>
@@ -192,3 +194,4 @@
 </div>
 <footer class="gc-editor-foot"><button type="button" data-action="editorClose">{{t.close}}</button></footer>
 {{/if}}
+</div>

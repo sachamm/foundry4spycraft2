@@ -20,6 +20,8 @@
  *   listInStoryScene   { id, list, key, listed?, place?, mayTurnUp?, keepCounting?, at? }
  *                      `at`: where a new entry of a plain list goes (an Undo puts a map back as the main one)
  *                      `state`: an Undo's played-row state to put back with the listing (null: none recorded)
+ *                      `after`: the state the removal left; `state` is put back only if the row still has it and
+ *                      is still off the list (another client may have relisted it or pressed a result since)
  *                      list: objectives | complications | antagonists | events | maps | handouts | leadsTo
  *   setOwnYear         { year }   and   clearDate {}   Readiness's two answers to "A flashback?"
  */
@@ -214,7 +216,7 @@ const rowsOf = (record, list) => LISTS[list].rows.flatMap(name => record[name] ?
 
 function listInStoryScene(
   current,
-  { id, list, key, listed = true, place, mayTurnUp, keepCounting = false, at = null, state } = {}
+  { id, list, key, listed = true, place, mayTurnUp, keepCounting = false, at = null, state, after } = {}
 ) {
   const record = recordOf(current),
     scene = sceneOf(record, id),
@@ -281,7 +283,8 @@ function listInStoryScene(
     next.played = { ...scene.played, rows };
   }
   // An Undo of a removal puts back the state the row had here, as well as the listing.
-  if (listed && scene.played && spec.kind && state !== undefined) {
+  const untouched = after === undefined || (scene.played?.rows?.[entry] ?? null) === after;
+  if (listed && !wasListed && untouched && scene.played && spec.kind && state !== undefined) {
     const restored = { ...(next.played?.rows ?? rows) };
     if (state === null) delete restored[entry];
     else restored[entry] = String(state);

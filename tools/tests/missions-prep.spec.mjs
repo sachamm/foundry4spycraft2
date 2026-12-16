@@ -800,6 +800,54 @@ test("by keyboard too: reaching Use it does not write the draft first; leaving i
   expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("Second draft");
 });
 
+test("a second change elsewhere while the keyboard is on Use it keeps the draft and offers the newest value", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]'),
+    useIt = editor(page).locator(".gc-editor-remote button");
+  const elsewhere = async value =>
+    page.evaluate(
+      async ({ origin, value }) => {
+        globalThis.__world.records.pm.storyScenes.a.title = value;
+        const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+        refreshStorySceneEditors("pm");
+      },
+      { origin: ORIGIN, value }
+    );
+  await title.fill("My draft");
+  await elsewhere("The cipher vault");
+  await useIt.focus();
+  await elsewhere("The strong room");
+  await expect(title).toHaveValue("My draft");
+  await expect(editor(page).locator(".gc-editor-remote span")).toHaveText("Changed elsewhere: The strong room");
+  await expect(useIt).toBeFocused();
+  expect(await ops(page)).toEqual([]);
+  // Leaving Use it another way writes the draft, not the value drawn in the field.
+  await editor(page).locator('input[name="kind"]').first().focus();
+  await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
+test("a count being typed survives a change made elsewhere, and is written when left", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const count = editor(page).locator('input[name="place-n1"]');
+  await count.fill("3");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.title = "The cipher vault";
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await expect(count).toHaveValue("3");
+  expect(await ops(page)).toEqual([]);
+  await editor(page).locator('input[name="title"]').focus();
+  await expect.poll(() => ops(page)).toEqual(["listInStoryScene"]);
+  const listing = await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.antagonists[0]);
+  expect(listing.place).toBe(3);
+});
+
 test("Close writes the field being typed in first; opening the same story scene again uses the one editor", async ({
   page
 }) => {

@@ -369,6 +369,33 @@ test("the editor's other states: the Intel Phase, being played, a question, a re
   assert.equal(count(gone, /<button/g), 1);
 });
 
+/** How many elements sit at the top of the markup: Foundry's Handlebars parts allow one. */
+const roots = html => {
+  const VOID = new Set(["input", "img", "br", "hr", "meta", "link"]);
+  let depth = 0,
+    total = 0;
+  for (const [, close, tag, selfClosing] of html.matchAll(/<(\/?)([a-z][a-z0-9-]*)[^>]*?(\/?)>/gi)) {
+    if (close) depth -= 1;
+    else {
+      if (depth === 0) total += 1;
+      if (!VOID.has(tag.toLowerCase()) && !selfClosing) depth += 1;
+    }
+  }
+  return total;
+};
+
+test("each state of the editor renders one root element, as Foundry's Handlebars parts require", () => {
+  const record = paperMoon();
+  record.storyScenes.a.played = { rows: {} };
+  for (const html of [
+    drawn("a"),
+    drawn("i"),
+    drawn("a", { asked: { text: "Still counts?" }, removed: { text: "Removed Blackout." } }, { nowId: "a" }, record),
+    render({ gone: true, t: editorLabels() })
+  ])
+    assert.equal(roots(html), 1, html.slice(0, 120));
+});
+
 test("Add objective: a name, a grade with its XP from Table 7.6, critical, secondary and Add another", () => {
   assert.deepEqual(gradeXP(), { 1: 25, 2: 50, 3: 75, 4: 100, 5: 125 });
   const form = objectiveForm({ another: true });

@@ -268,6 +268,15 @@
   padding: 0;
   overflow: hidden;
 }
+.spycraft2.gc-story-scene-editor .gc-editor-frame {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.spycraft2.gc-story-scene-editor .gc-editor-gone {
+  padding: var(--sc2-space-2) var(--sc2-space-3);
+}
 .spycraft2.gc-story-scene-editor .gc-editor {
   flex: 1 1 auto;
   min-height: 0;
