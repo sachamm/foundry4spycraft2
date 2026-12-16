@@ -44,7 +44,7 @@ import { digestOf } from "../ops-core.mjs";
 import { missionState } from "../record.mjs";
 import { sizeGCDice } from "./start-dice.mjs";
 import { agentWrite } from "./start-healing.mjs";
-import { startConfirmedLines, startDigestLines, startPlan, startRecord } from "./start.mjs";
+import { startConfirmedLines, startPlan, startRecord } from "./start.mjs";
 
 const inPlayStates = ["active", "ended"];
 const count = value => Math.max(0, Math.trunc(Number(value) || 0));
@@ -105,13 +105,21 @@ export function startOperation(host) {
   }
   /** An agent's Marked for Death event on the record, once: an earlier copy for the same agent is replaced. */
   async function writeEvent(tools, id, entry, write) {
-    // No event when the liquidation count was left as someone else set it: the roll was against a stale target.
-    if (!entry?.event || !("liquidationMissions" in (write ?? {}))) return;
+    if (!entry?.event) return;
     const events = tools.read().record?.scriptedEvents ?? [];
+    // No event when the liquidation count was left as someone else set it: the roll was against a stale target. An
+    // earlier pass that saved this start's event before it stopped is taken back (the same key).
+    if (!("liquidationMissions" in (write ?? {}))) {
+      if (events.some(event => event?.key === entry.event.key))
+        await tools.writeRecord({ scriptedEvents: events.filter(event => event?.key !== entry.event.key) });
+      return;
+    }
     await tools.writeRecord({
       scriptedEvents: [...events.filter(event => !(event?.source === "liquidation" && event.actor === id)), entry.event]
     });
   }
+  const startShownDigest = (current, choices = {}) =>
+    digestOf(startConfirmedLines(current.record, worldOf(current, choices ?? {})));
   const pendingOf = state => state.setting.pending ?? {};
   /** Whether the plan is still the one the GC confirmed (`pending.confirmed`, stored as Start began). */
   const stillConfirmed = state => {
@@ -432,7 +440,9 @@ export function startOperation(host) {
     writes: ["mission", "journal", "sceneState", "campaign"],
     adopts: true,
     steps,
-    digest: current => digestOf(startDigestLines(current.record, worldOf(current))),
+    // The lines the GC saw with the ticks they set: a change in the world that alters any of them, whatever the
+    // ticks, refuses with the fresh digest. The dialog redraws on every tick, so its digest follows its ticks.
+    digest: (current, args = {}) => startShownDigest(current, args.choices),
     changed: () => loc`Something the Start preview shows changed while it was open. Look again, then start.`,
     apply(current, args = {}) {
       if (!current.record || !current.journalId) throw new Refusal(loc`That mission's journal is gone.`);
@@ -457,5 +467,5 @@ export function startOperation(host) {
     startClock: ({ to }) => host.setClock(to),
     startMap: ({ sceneId }) => host.activateMap(sceneId)
   };
-  return { def, effects, worldOf };
+  return { def, effects, worldOf, startShownDigest };
 }

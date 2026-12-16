@@ -22,9 +22,9 @@ import { applySessionDiceAdjustments } from "../../mission.mjs";
 import { gmRecipients } from "../../ui.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { clockDate, dateLabel } from "../dates.mjs";
-import { digestOf, registerMissionEffect, registerMissionOp } from "../ops.mjs";
+import { registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { startOperation } from "./start-op.mjs";
-import { caliberLabel, startDigestLines, startPlan } from "./start.mjs";
+import { caliberLabel, startPlan } from "./start.mjs";
 
 const SYSTEM = "spycraft2";
 const FLAGS = `flags.${SYSTEM}`;
@@ -313,7 +313,9 @@ const host = {
     return {
       ...(flags?.liquidationMissions !== undefined ? { liquidationMissions: flags.liquidationMissions } : {}),
       downtimeFrom: flags?.downtimeFrom ?? null,
-      care: foundry.utils.deepClone(flags?.criticalInjuryCare ?? {})
+      care: foundry.utils.deepClone(flags?.criticalInjuryCare ?? {}),
+      // The injuries the agent still has: one removed while Start was stopped gets no healing (see `agentWrite`).
+      injuries: Object.keys(flags?.criticalInjuryRolls ?? {})
     };
   },
   /** Applies what `agentWrite` decided. Returns the pairs `[path, value]` it wrote, or null when the agent is gone. */
@@ -432,6 +434,6 @@ export function startPreview(journalId, choices = {}) {
   };
   return {
     plan: startPlan(record, operation.worldOf(current, choices)),
-    digest: digestOf(startDigestLines(record, operation.worldOf(current)))
+    digest: operation.startShownDigest(current, choices)
   };
 }

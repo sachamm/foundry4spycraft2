@@ -73,7 +73,9 @@ export function agentWrite(live = {}, change = {}, before = null) {
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null),
     out = { care: {} };
   if ("liquidationMissions" in change) {
-    // A liquidation count changed since `before` (an Undo note pressed, a correction) is left as it is too.
+    // A liquidation count changed since `before` (an Undo note pressed, a correction) is left as it is too. A
+    // correction to exactly the count Start writes cannot be told from Start's own landed write and is taken as it
+    // (accepted limit: the outcome is the count both wanted).
     const now = count(live?.liquidationMissions),
       changedSince = before && now !== count(before.liquidationMissions) && now !== count(change.liquidationMissions);
     if (!changedSince) out.liquidationMissions = change.liquidationMissions;
@@ -86,6 +88,8 @@ export function agentWrite(live = {}, change = {}, before = null) {
     out.downtimeFrom = change.downtimeFrom;
   }
   for (const [id, care] of Object.entries(change.care ?? {})) {
+    // An injury removed since the plan (`live.injuries` lists those the agent still has) is not healed.
+    if (Array.isArray(live?.injuries) && !live.injuries.includes(id)) continue;
     const now = live?.care?.[id] ?? {},
       total = Number.isSafeInteger(now.healingTotal) ? now.healingTotal : care.healingTotal,
       countedSince =

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { defaultMissionRecord, defaultStoryScene } from "../module/apps/gc/missions/record.mjs";
 import { startOperation } from "../module/apps/gc/missions/plans/start-op.mjs";
-import { startDigestLines } from "../module/apps/gc/missions/plans/start.mjs";
+import { startConfirmedLines } from "../module/apps/gc/missions/plans/start.mjs";
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
 
 class Refusal extends Error {
@@ -117,7 +117,12 @@ function table({
       const pending = server.settings.mission.pending;
       if (agent && server.beforeRolls && pending?.plan && !pending.effects) server.beforeRolls(id, agent);
       return agent
-        ? { liquidationMissions: agent.liquidationMissions, downtimeFrom: agent.downtimeFrom, care: clone(agent.care) }
+        ? {
+            liquidationMissions: agent.liquidationMissions,
+            downtimeFrom: agent.downtimeFrom,
+            care: clone(agent.care),
+            injuries: Object.keys(agent.injuries ?? {})
+          }
         : null;
     },
     async writeAgent(id, write) {
@@ -186,10 +191,11 @@ function table({
       campaign: server.settings.campaign,
       journals: [...server.journals.values()]
     };
-    return digestOf(startDigestLines(current.record, worldOf(current, choices)));
+    return digestOf(startConfirmedLines(current.record, worldOf(current, choices)));
   };
+  // The dialog sends the digest of what it showed with its ticks.
   const start = (choices = {}, opts = {}) =>
-    ana.ops.missionOp("start", { journalId: "paper", choices }, { digest: digest(), ...opts });
+    ana.ops.missionOp("start", { journalId: "paper", choices }, { digest: digest(choices), ...opts });
   return { server, ana, host, start, digest };
 }
 
@@ -555,4 +561,64 @@ test("a liquidation count corrected before the rolls are stored is kept, with no
     false
   );
   assert.equal(server.agents.kestrel.liquidationMissions, 0, "Kestrel's reset still went on");
+});
+
+test("an event saved before the step stopped is taken back when a correction then keeps the count", async () => {
+  const { server, ana, start } = table();
+  // Gannet's Marked for Death event is saved, then every checkpoint after it fails until the test lets them through.
+  let blocking = true,
+    fails = 0;
+  const write = server.write.bind(server);
+  server.write = (kind, detail) => {
+    const mission = server.settings.mission;
+    if (
+      blocking &&
+      kind === "setting" &&
+      mission?.scriptedEvents?.some(event => event.actor === "gannet") &&
+      !mission.pending?.effects?.done?.includes("gannet")
+    ) {
+      fails += 1;
+      throw new Error("write failed: checkpoint");
+    }
+    return write(kind, detail);
+  };
+  // Recording the failure fails too, so the call itself may throw; the repair below finishes it either way.
+  await start().catch(error => assert.match(error.message, /write failed/));
+  assert.ok(fails > 0, "the event was saved and the checkpoint after it failed");
+  blocking = false;
+  // Meanwhile someone corrects Gannet's count: the roll was against a target that no longer holds.
+  server.agents.gannet.liquidationMissions = 5;
+  await settle();
+  assert.equal((await ana.ops.reconcileMissions()).status, "done");
+  assert.equal(server.agents.gannet.liquidationMissions, 5);
+  assert.equal(
+    server.settings.mission.scriptedEvents.some(event => event.actor === "gannet"),
+    false,
+    "no Marked for Death event from a roll that did not count"
+  );
+  assert.equal("liquidation:gannet" in server.messages, false);
+});
+
+test("the digest is of the lines shown with the GC's ticks: a change to a ticked line refuses", async () => {
+  const { server, start, digest } = table();
+  const choices = { setClock: false };
+  assert.notEqual(digest(choices), digest(), "the ticks change what the GC saw");
+  // The default digest no longer stands for what a GC with these ticks saw.
+  assert.equal((await start(choices, { digest: digest() })).status, "changed");
+  assert.equal(server.writes.length, 0);
+  assert.equal((await start(choices)).ok, true);
+});
+
+test("an injury removed while Start was stopped gets no healing", async () => {
+  const { server, start } = table();
+  // Tinker's injury goes before Tinker is written.
+  server.beforeAgentWrite = id => {
+    if (id === "tinker") delete server.agents.tinker.injuries.i1;
+  };
+  assert.equal((await start()).ok, true);
+  assert.deepEqual(server.agents.tinker.care.i1, {}, "no care written for the removed injury");
+  assert.equal(
+    Object.keys(server.messages).some(key => key.startsWith("healingTime:tinker")),
+    false
+  );
 });
