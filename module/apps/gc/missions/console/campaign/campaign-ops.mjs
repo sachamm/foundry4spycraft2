@@ -14,14 +14,16 @@
  * - `restoreMission` `{ journalId, folderId }`: move it back out, to `folderId` (the Missions folder, or null).
  *
  * - `placeNewMission` `{ journalId }`: give a just-made mission a code and a planned place no other mission has.
+ * - `updateMissionDetails` `{ journalId, changes }`: see mission-details.mjs.
  *
- * Being in the Deleted missions folder is the deleted state, so neither changes the record.
+ * Being in the Deleted missions folder is the deleted state, so delete and restore do not change the record.
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
 import { lastOrder, uniqueCode } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
 import { plannedOrderAfterMove } from "./campaign-view.mjs";
+import { DETAILS_OPS } from "./mission-details.mjs";
 
 export function reorderMissions(current, { id, to } = {}) {
   const planned = (current.journals ?? [])
@@ -106,6 +108,7 @@ export function placeNewMission(current, { journalId } = {}) {
 }
 
 export const CAMPAIGN_OPS = Object.freeze({
+  ...DETAILS_OPS,
   reorderMissions: { writes: ["journal"], apply: reorderMissions },
   deleteMission: { writes: ["journal"], apply: deleteMission },
   restoreMission: { writes: ["journal"], apply: restoreMission },

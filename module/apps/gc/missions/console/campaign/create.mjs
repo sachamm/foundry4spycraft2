@@ -13,7 +13,7 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { DELETED_MISSIONS_FLAG, MISSION_FLAG, MISSIONS_ROOT_FLAG, missionRecordOf } from "../../access.mjs";
 import { duplicatePlan } from "../../copies.mjs";
 import { missionState } from "../../record.mjs";
-import { newMissionRecord, newMissionRefusal, tidyMissionForm } from "./new-mission.mjs";
+import { newMissionRecord, newMissionRefusal, notesHTML, tidyMissionForm } from "./new-mission.mjs";
 import { deletedMissionsFolder, mapsRootFolder, missionsRootFolder } from "./world.mjs";
 
 const SYSTEM = "spycraft2";
@@ -103,6 +103,37 @@ const briefingPage = id => ({
 });
 
 /**
+ * The pages with New mission's notes on the GC notes page (the Prep view's, `flags.spycraft2.gcNotes`): put before
+ * what a copied one already says, or on a new page shown to nobody.
+ */
+export function withGcNotes(pages, html) {
+  if (!html) return pages;
+  const at = pages.findIndex(page => page.flags?.[SYSTEM]?.gcNotes === true && page.type === "text");
+  if (at < 0)
+    return [
+      ...pages,
+      {
+        _id: newId(),
+        name: loc`GC notes`,
+        type: "text",
+        text: { content: html, format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML },
+        ownership: { default: NONE() },
+        flags: { [SYSTEM]: { gcNotes: true } }
+      }
+    ];
+  return pages.map((page, index) =>
+    index === at
+      ? {
+          ...page,
+          // Notes typed here are the GC's own, whatever the copied page allowed players.
+          ownership: { default: NONE() },
+          text: { ...page.text, content: html + String(page.text?.content ?? "") }
+        }
+      : page
+  );
+}
+
+/**
  * Make a Planned mission from the New mission form.
  * @param {object} form  the tidied form (new-mission.mjs)
  * @param {object} world  `campaignWorld()`
@@ -116,13 +147,14 @@ export async function createMission(given, world) {
   const Journal = foundry.documents.JournalEntry.implementation,
     rules = { missions: world.missions, seasons: world.seasons, newId },
     source = form.copyFrom ? game.journal.get(form.copyFrom) : null;
-  if (form.copyFrom && !source) throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
+  // Another GC may have deleted or cleared the source while the dialog was open; refuse before making any folder.
+  const from = source ? missionRecordOf(source) : null,
+    sourceDeleted = !!world.missions?.find(mission => mission.id === form.copyFrom)?.deleted;
+  if (form.copyFrom && (!from || sourceDeleted))
+    throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
   const folder = await ensureMissionsFolder();
   let data, options;
   if (source) {
-    const from = missionRecordOf(source);
-    // Another GC may have cleared the source while the dialog was open.
-    if (!from) throw new Refusal(loc`The mission to copy from is gone. Pick another.`);
     const plan = duplicatePlan(
         { id: source.id, entry: source.toObject(), record: from },
         { missions: world.missions, newId, seasonId: form.seasonId, lastTeam: form.team },
@@ -152,6 +184,7 @@ export async function createMission(given, world) {
     };
     options = { keepEmbeddedIds: true, [SYSTEM]: { keepRecord: true } };
   }
+  data.pages = withGcNotes(data.pages ?? [], notesHTML(form.notes));
   const record = data.flags[SYSTEM][MISSION_FLAG];
   let madeFolder = null;
   if (form.mapsFolder && !record.mapsFolderId) {

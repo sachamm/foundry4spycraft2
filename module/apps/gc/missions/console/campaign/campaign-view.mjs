@@ -50,6 +50,9 @@ export function campaignChoices(stored = {}) {
     allPlanned: stored?.allPlanned === true,
     filed: stored?.filed === true,
     deleted: stored?.deleted === true,
+    // The view's own sections: Missions starts open, Seasons closed.
+    missions: stored?.missions !== false,
+    seasons: stored?.seasons === true,
     page: Math.max(0, Number.parseInt(stored?.page, 10) || 0)
   };
 }
@@ -100,14 +103,19 @@ const rewardKey = period => encodeURIComponent(String(period)).replaceAll(".", "
  * @param {(actorId: string) => object|null} rewardsOf  the actor's `missionXPRewards`, or null when the actor is gone
  */
 export function teamToSettle(record, rewardsOf) {
-  if (!record || missionState(record) !== "filed" || !record.periodKey) return 0;
+  return teamOwing(record, rewardsOf).length;
+}
+
+/** The ids `teamToSettle` counts. */
+export function teamOwing(record, rewardsOf) {
+  if (!record || missionState(record) !== "filed" || !record.periodKey) return [];
   const key = rewardKey(record.periodKey);
   return [...new Set(Array.isArray(record.team) ? record.team : [])].filter(id => {
     const rewards = rewardsOf(id);
     if (rewards === null || rewards === undefined || record.settleWaived?.[id]) return false;
     const reward = rewards[key];
     return !reward || reward.reopened === true;
-  }).length;
+  });
 }
 
 /** A story-scene count as a row says it: "4 story scenes", "2 of 4 played". */
