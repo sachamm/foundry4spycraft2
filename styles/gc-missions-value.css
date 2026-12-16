@@ -1,0 +1,52 @@
+/* A figure the GC can set by hand (plan v18 19.1): a borderless button until hover or focus, a number field while typed. */
+.gc-value-wrap {
+  display: inline;
+}
+.spycraft2 button.gc-value,
+.gc-console-dialog button.gc-value {
+  /* Borderless, but still the compact 28px hit area (style guide 5.5). */
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  width: auto;
+  /* As wide as the field it turns into, so nothing beside it moves while a press is still down. */
+  min-width: 8ch;
+  min-height: var(--sc2-control-compact);
+  padding: 0 2px;
+  border: 1px solid transparent;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  line-height: inherit;
+}
+.spycraft2 button.gc-value:is(:hover, :focus-visible),
+.gc-console-dialog button.gc-value:is(:hover, :focus-visible) {
+  border-color: var(--sc2-rule-strong);
+}
+.gc-value-set {
+  color: var(--sc2-ink-muted);
+}
+.spycraft2 button.gc-value-clear,
+.gc-console-dialog button.gc-value-clear {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  width: auto;
+  min-height: var(--sc2-control-compact);
+  font-weight: 400;
+}
+.spycraft2 input.gc-value-field,
+.gc-console-dialog input.gc-value-field {
+  width: 8ch;
+  height: auto;
+  font: inherit;
+  font-weight: 700;
+}
+
+/* A figure still being saved takes no new edit until the write settles. */
+.gc-value-wrap[aria-busy="true"] .gc-value,
+.gc-value-wrap[aria-busy="true"] .gc-value-clear {
+  cursor: progress;
+}
