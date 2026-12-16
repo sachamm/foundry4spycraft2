@@ -2284,7 +2284,17 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     // marks it met itself when the scene is no longer played), so clearing Faced or an Undo takes it away again.
     const viaScene = !!foughtIn && !!fightHandoff.added;
     for (const actor of picked) if (await recordAntagonist(actor, { encountered: !viaScene })) count++;
-    if (count && missionsNextEnabled()) await fightHandoff.added?.(picked, foughtIn);
+    if (count && missionsNextEnabled()) {
+      const marked = await Promise.resolve(fightHandoff.added?.(picked, foughtIn)).catch(() => 0);
+      // The story scene could not take them (it ended, or the write failed): they are marked met as today, so no
+      // XP is lost, and the GC is told where to set Faced by hand.
+      if (viaScene && !marked) {
+        await markAntagonistsFaced(picked);
+        ui.notifications.warn(
+          loc`The added NPCs could not be marked Faced in the story scene; they count as met. Set Faced in All at stake if needed.`
+        );
+      }
+    }
     if (count) ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
   }
   return true;

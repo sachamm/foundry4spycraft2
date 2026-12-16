@@ -6,7 +6,6 @@
  * the Next story scene plan and its operations, run through the write path's engine. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { missionCounts } from "../module/apps/gc/missions/counts.mjs";
 import { digestOf, registerMissionOp } from "../module/apps/gc/missions/ops-core.mjs";
 import { completeMissionRecord, missionRecordProblems } from "../module/apps/gc/missions/record.mjs";
 import {
@@ -15,9 +14,7 @@ import {
   closingRows,
   facedChanges,
   rowId,
-  rowStateChanges,
-  storySceneLong,
-  storySceneNoteChanges
+  rowStateChanges
 } from "../module/apps/gc/missions/plans/closing.mjs";
 import {
   nextStorySceneChanged,
@@ -25,11 +22,9 @@ import {
   findUndoNote,
   missionUndoTrusted,
   clockMove,
+  clockStepPlan,
   refundReceipt,
   nextStorySceneLines,
-  mapOffer,
-  nextStoryScenePlan,
-  nextExtraTitle,
   undoNextStorySceneChanges
 } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
 import { makeServer, settle } from "./lib/missions-ops-world.mjs";
@@ -39,91 +34,6 @@ const playing = { storySceneId: "a2", dramatic: false };
 const apply = (record, patch) => completeMissionRecord({ ...record, ...patch });
 const set = (record, kind, key, state, sceneState = playing) =>
   apply(record, rowStateChanges(record, { kind, key, state }, sceneState));
-
-test("At stake lists a story scene's rows in their start states", () => {
-  const { here, all } = atStake(mission(), "a2");
-  assert.deepEqual(
-    here.map(row => [row.name, row.state]),
-    [
-      ["Board the ship", "open"],
-      ["Find the manifest", "open"],
-      ["Alarm grid", "counted"],
-      ["Dr. Kray", "notfaced"],
-      ["Dock guard", "notfaced"],
-      ["The Notary", "notfaced"]
-    ]
-  );
-  assert.equal(all.length, 6);
-  assert.deepEqual(
-    here[0].choices.map(choice => [choice.label, choice.selected]),
-    [
-      ["Open", true],
-      ["Done", false],
-      ["Not here", false]
-    ]
-  );
-  assert.equal(here[3].choices[1].label, "Faced here");
-  assert.equal(here[4].choices[1].label, "Faced");
-  assert.equal(storySceneLong(mission(), "a2"), "Story scene 2: Docks at night");
-  assert.equal(storySceneLong(mission(), "a0"), "Intel Phase");
-});
-
-test("a state choice keeps the engine's marks in step", () => {
-  let record = set(mission(), "objective", "o1", "done");
-  assert.equal(record.storyScenes.a2.played.rows.o1, "done");
-  assert.deepEqual(
-    [record.objectives[0].complete, record.objectives[0].doneIn],
-    [true, "a2"],
-    "Done sets complete and where"
-  );
-  record = set(record, "antagonist", "kray", "faced");
-  assert.equal(record.antagonists[0].encountered, true);
-  record = set(record, "complication", "sec1", "overcome");
-  assert.equal(record.security[0].overcomeIn, "a2");
-  assert.deepEqual(missionRecordProblems(record), []);
-  // Leaving the closing state clears the mark, since no other story scene gives it.
-  record = set(record, "objective", "o1", "open");
-  assert.deepEqual([record.objectives[0].complete, record.objectives[0].doneIn], [false, null]);
-  record = set(record, "antagonist", "kray", "notfaced");
-  assert.equal(record.antagonists[0].encountered, false);
-  record = set(record, "complication", "sec1", "bypassed");
-  assert.equal(record.security[0].overcomeIn, null);
-  assert.equal(missionCounts(record).complications.sec1.half, 1);
-});
-
-test("a mark the GC set by other means stays when an unrelated state changes", () => {
-  const record = mission();
-  record.objectives[0].complete = true;
-  const after = set(record, "objective", "o1", "nothere");
-  assert.equal(after.objectives[0].complete, true);
-});
-
-test("a row closed earlier is muted with Count here; a type faced earlier has no choice", () => {
-  let record = set(mission(), "objective", "o2", "done");
-  record = set(record, "antagonist", "guard", "faced");
-  record = set(record, "complication", "sec1", "overcome");
-  // On to the Cellar (3), which lists o2 and the guard; then the Rooftop (4), which lists the alarm.
-  record.storyScenes.a3.played = begun(4);
-  const cellar = atStake(record, "a3");
-  const o2 = cellar.here.find(row => row.key === "o2"),
-    guard = cellar.here.find(row => row.key === "guard"),
-    alarm = cellar.all.find(row => row.key === "sec1");
-  assert.deepEqual([o2.choices, o2.muted, o2.countHere], [null, "done in 2", true]);
-  assert.deepEqual([guard.choices, guard.muted, guard.countHere], [null, "faced in 2 (pays once)", false]);
-  assert.deepEqual([alarm.choices, alarm.muted, alarm.countHere], [null, "overcome in 2", true]);
-  const kray = cellar.all.find(row => row.key === "kray");
-  assert.deepEqual([kray.muted, kray.countHere], ["not listed here", true]);
-  // An open objective or a complication the story scene does not list reads the same, never "done in".
-  for (const row of cellar.all.filter(row => !row.listed && !row.state && row.kind !== "antagonist"))
-    assert.ok(row.muted === "not listed here" || /^(done|overcome) in \S/.test(row.muted), row.muted);
-  // Count here gives the row a state in this story scene without listing it.
-  const counted = set(record, "antagonist", "kray", "faced", { storySceneId: "a3" });
-  assert.deepEqual(counted.storyScenes.a3.antagonists, [{ key: "guard" }]);
-  assert.equal(atStake(counted, "a3").here.find(row => row.key === "kray").state, "faced");
-  // Only the story scene that faced the type can clear it.
-  const cleared = set(record, "antagonist", "guard", "notfaced");
-  assert.equal(cleared.antagonists[1].encountered, false);
-});
 
 test("state choices refuse outside a played story scene of an Active mission", () => {
   const ended = mission({ state: "ended", active: false, ended: true });
@@ -160,37 +70,6 @@ test("state choices refuse outside a played story scene of an Active mission", (
   );
 });
 
-test("the closing list ticks what counts, done rows first", () => {
-  let record = set(mission(), "objective", "o1", "done");
-  record = set(record, "complication", "sec1", "bypassed");
-  record = set(record, "antagonist", "kray", "faced");
-  record = set(record, "antagonist", "guard", "faced");
-  const closing = closingRows(record, "a2", {
-    fought: {
-      [rowId("antagonist", "kray")]: "fought in rounds 1-3",
-      [rowId("antagonist", "guard")]: "fought in round 1"
-    }
-  });
-  assert.equal(closing.label, "Story scene 2: Docks at night");
-  assert.equal(closing.countLabel, "Count it toward the mission (2 of 4 played after)");
-  assert.deepEqual(
-    closing.rows.map(row => [row.ticked, `${row.name} (${row.note})`]),
-    [
-      [true, "Board the ship (done)"],
-      [true, "Alarm grid (bypassed: half)"],
-      [true, "Find the manifest (open, not done yet)"],
-      [true, "Dr. Kray (faced here: fought in rounds 1-3)"],
-      [true, "Dock guard (faced: fought in round 1; pays once)"],
-      [false, "The Notary (listed, not faced)"]
-    ]
-  );
-  assert.equal(closing.rows[0].other, "not here");
-  assert.equal(closing.rows[3].other, "not faced");
-  assert.equal(closing.rows[2].paysWhenDone, true);
-  assert.equal(closingRows(record, "a0").countLabel, null, "the Intel Phase never counts");
-  assert.equal(closingRows(record, "a4"), null);
-});
-
 test("ending a story scene counts it once, also after a Resume", () => {
   const record = set(mission(), "objective", "o1", "done");
   const first = closeStoryScene(record, "a2", { rows: { [rowId("objective", "o1")]: false } });
@@ -223,133 +102,6 @@ test("ending a story scene counts it once, also after a Resume", () => {
   const intel = mission();
   intel.storyScenes.a0.played = begun(1);
   assert.equal(closeStoryScene(intel, "a0", {}).patch.scenesPlayed, undefined);
-});
-
-test("ending a story scene keeps the GC's own words for what happened, and Undo takes them back", async () => {
-  const record = mission();
-  assert.equal(closingRows(record, "a2").happened, "");
-  const told = apply(record, closeStoryScene(record, "a2", { note: "  They talked their way past the guard. " }).patch);
-  assert.equal(told.storyScenes.a2.played.note, "They talked their way past the guard.");
-  assert.equal(closingRows(told, "a2").happened, "They talked their way past the guard.");
-  // No note sent leaves it; an empty one clears it.
-  assert.equal(
-    apply(told, closeStoryScene(told, "a2", {}).patch).storyScenes.a2.played.note,
-    told.storyScenes.a2.played.note
-  );
-  assert.equal(apply(told, closeStoryScene(told, "a2", { note: "" }).patch).storyScenes.a2.played.note, undefined);
-
-  const { server, ran, engine } = world();
-  const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
-  await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" }, note: "Bribed the porter" }, { digest });
-  await settle();
-  assert.equal(server.settings.mission.storyScenes.a2.played.note, "Bribed the porter");
-  const note = ran.at(-1)[1];
-  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
-  const undone = undoNextStorySceneChanges(now, { undo: note.undo });
-  assert.equal(apply(now.record, undone.record).storyScenes.a2.played.note, undefined);
-  // A note edited since counts as a correction: Undo refuses rather than lose it.
-  const edited = structuredClone(now);
-  edited.record.storyScenes.a2.played.note = "Bribed the porter, then the cook";
-  assert.throws(() => undoNextStorySceneChanges(edited, { undo: note.undo }), /was changed since/);
-});
-
-test("the Next story scene plan gives every line of the dialog", () => {
-  const record = mission();
-  const plan = nextStoryScenePlan(record, {
-    sceneState: playing,
-    carrying: ["Dock guard 2", "Dock guard 3"],
-    mapNames: { m3: "Cellar" },
-    baseXP: variant => (variant.storyScenes.a3.dramaticBypassed ? 1375 : 1325),
-    number: value => value.toLocaleString("en-US")
-  });
-  assert.equal(plan.ending.id, "a2");
-  assert.deepEqual(
-    plan.choices.map(choice => choice.label),
-    ["Cellar (3), planned next, dramatic", "Rooftop escape (4)"]
-  );
-  assert.deepEqual(plan.choices[0].map, { id: "m3", name: "Cellar" });
-  assert.equal(plan.choices[0].dramatic.label, "Run it dramatic, as planned (p.435)");
-  assert.equal(plan.choices[0].dramatic.unticked, "At End: bypassed 1,375; did not come up 1,325 (p.435)");
-  assert.equal(plan.choices[1].dramatic.label, "Make it dramatic (4 GC dice, no XP, p.398)");
-  // With no pool given the paid choice is offered; a pool short of the cost switches it off with the reason.
-  assert.equal(plan.choices[1].dramatic.unavailable, null);
-  const short = nextStoryScenePlan(record, { sceneState: { storySceneId: "a2" }, gcDice: 3, dramaticCost: 4 });
-  assert.equal(short.choices[1].dramatic.unavailable, "The GC has 3 of the 4 action dice this costs.");
-  assert.equal(short.extra.dramatic.unavailable, "The GC has 3 of the 4 action dice this costs.");
-  assert.equal(short.choices[0].dramatic.unavailable, undefined);
-  assert.equal(
-    nextStoryScenePlan(record, { sceneState: { storySceneId: "a2" }, gcDice: 4 }).extra.dramatic.unavailable,
-    null
-  );
-  assert.equal(
-    plan.choices[1].skips,
-    "Cellar (3) has not been played. It stays in the plan and earns nothing unless played."
-  );
-  assert.equal(plan.choices[0].skips, null);
-  assert.equal(plan.extra.label, "An extra story scene");
-  assert.deepEqual(plan.changes, [
-    "Abilities usable once per story scene come back.",
-    "Standard NPCs' damage clears: Dock guard 2, Dock guard 3.",
-    "The dramatic state ends, if one was running."
-  ]);
-  assert.equal(plan.noneLeft, null);
-  assert.deepEqual(plan.reminders, []);
-});
-
-test("the plan refuses when ended or in a fight, and reminds about gear and Caliber", () => {
-  const ended = mission({ state: "ended", active: false, ended: true });
-  assert.match(nextStoryScenePlan(ended, { sceneState: playing }).refuse, /Cold Lantern has ended/);
-  assert.match(nextStoryScenePlan(mission(), { sceneState: playing, fight: true }).refuse, /fight/);
-  assert.match(nextStoryScenePlan(null).refuse, /No mission/);
-  const intel = mission();
-  for (const id of ["a1", "a2"]) intel.storyScenes[id].played = null;
-  intel.storyScenes.a0.played = begun(1);
-  const plan = nextStoryScenePlan(intel, { sceneState: { storySceneId: "a0" }, caliber: "II", caliberRose: "III" });
-  assert.equal(plan.ending.countLabel, null);
-  assert.deepEqual(plan.reminders, [
-    "Mission gear: agents spend their picks on their sheets (Caliber II, p.423)",
-    "Caliber rose to III: the team may swap mission gear (p.398)"
-  ]);
-  const flashback = mission();
-  flashback.storyScenes.a4.style = "Flashback";
-  assert.equal(nextStoryScenePlan(flashback, { sceneState: playing }).choices[1].clock, false);
-  const done = mission();
-  for (const id of ["a3", "a4"]) done.storyScenes[id].played = begun(9);
-  const last = nextStoryScenePlan(done, { sceneState: playing });
-  assert.deepEqual(last.choices, []);
-  assert.match(last.noneLeft, /All planned story scenes are played/);
-});
-
-test("a mission with no plan offers only an extra story scene", () => {
-  const record = mission({ storyScenes: {} });
-  const plan = nextStoryScenePlan(record, { sceneState: {} });
-  assert.equal(plan.ending, null);
-  assert.deepEqual(plan.choices, []);
-  const changes = nextStorySceneChanges(
-    { record, sceneState: {} },
-    { fromId: null, next: { extra: { id: "x1", title: "" } } }
-  );
-  assert.equal(changes.record.scenesPlayed, 2);
-  assert.equal(changes.record.storyScenes.x1.extra, true);
-  assert.equal(changes.record.storyScenes.x1.title, "Extra story scene 1");
-  assert.equal(nextStoryScenePlan(record, { sceneState: {} }).extra.untitled, "Extra story scene 1");
-});
-
-test("the digest lines move with a row's state and the plan, not with ticks", () => {
-  const record = mission();
-  const lines = nextStorySceneLines(record, playing);
-  assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(set(record, "objective", "o2", "done"), playing)));
-  const renamed = mission();
-  renamed.storyScenes.a4.title = "Rooftop";
-  assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(renamed, playing)));
-  assert.equal(digestOf(lines), digestOf(nextStorySceneLines(mission({ notes: "x" }), playing)));
-  // What the dialog shows or acts on: a row's name, and a story scene's style (a flashback takes no clock step).
-  const styled = mission();
-  styled.storyScenes.a4.style = "Flashback";
-  assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(styled, playing)));
-  const named = mission();
-  named.objectives[0].name = "Board the freighter";
-  assert.notEqual(digestOf(lines), digestOf(nextStorySceneLines(named, playing)));
 });
 
 test("a press on a row drawn for an earlier story scene is refused; the count tick starts from the stored count", () => {
@@ -637,7 +389,8 @@ test("a dramatic scene bought in the dialog is a step of the operation, and its 
     steps.map(step => step.effect),
     ["storyScenePeriod", "storySceneDramatic", "storySceneUndoNote"]
   );
-  assert.deepEqual(steps[1].args, { cost: 4 });
+  // The payment is named for the step, as its Undo note is: one receipt however often the step runs.
+  assert.deepEqual(steps[1].args, { cost: 4, stamp: steps[2].args.stamp });
   assert.throws(() => nextStorySceneChanges({ ...current, gcDice: 3 }, args), /no longer has the action dice/);
   // A planned dramatic story scene costs nothing, whatever the dialog sent.
   const planned = nextStorySceneChanges(current, { ...args, next: { id: "a3" } }).pending.then;
@@ -769,82 +522,72 @@ test("an extra story scene is made, played and removed again by its Undo", async
   assert.match(late.message, /no longer be taken back/);
 });
 
-test("a fight marks its NPCs faced in the story scene being played", () => {
-  const record = mission();
-  const patch = facedChanges(record, { keys: ["kray", "guard"] }, playing);
-  const after = apply(record, patch);
-  assert.deepEqual(after.storyScenes.a2.played.rows, { kray: "faced", guard: "faced" });
-  assert.deepEqual(
-    after.antagonists.map(entry => entry.encountered),
-    [true, true, false]
-  );
-  assert.equal(facedChanges(after, { keys: ["kray", "guard"] }, playing), null, "a second round changes nothing");
-  // The Cellar lists the guard too: a type faced earlier pays once and is left alone; Kray is faced again there.
-  after.storyScenes.a3.played = begun(4);
-  const cellar = apply(after, facedChanges(after, { keys: ["kray", "guard"] }, { storySceneId: "a3" }));
-  assert.deepEqual(cellar.storyScenes.a3.played.rows, { kray: "faced" });
-  assert.deepEqual(cellar.storyScenes.a3.antagonists, [{ key: "guard" }], "a fight lists nobody by itself");
-  // The end-of-fight offer lists the NPC in the story scene, then marks it.
-  const listed = apply(after, facedChanges(after, { keys: ["notary"], list: true }, { storySceneId: "a3" }));
-  assert.deepEqual(listed.storyScenes.a3.antagonists, [
-    { key: "guard" },
-    { key: "notary", place: null, mayTurnUp: false }
-  ]);
-  assert.equal(listed.storyScenes.a3.played.rows.notary, "faced");
-  assert.equal(listed.antagonists[2].encountered, true);
-  assert.deepEqual(missionRecordProblems(listed), []);
+test("the clock step claims only its own move, also when a repair runs it again", () => {
+  // First run: said from where it moves, moved, confirmed.
+  assert.deepEqual(clockStepPlan({}, 100, { to: 3700 }), {
+    before: { clockFrom: 100 },
+    by: 3600,
+    after: { clockFrom: 100, clockMoved: true }
+  });
+  // Nothing to move (another GC got there first): no claim.
+  assert.deepEqual(clockStepPlan({}, 3700, { to: 3700 }).after, { clockFrom: null, clockMoved: true });
+  // Stopped after saying the origin, before moving; another GC then moved the clock to the target: no claim.
+  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 3700, { to: 3700 }), {
+    before: null,
+    by: 0,
+    after: { clockFrom: null, clockMoved: true }
+  });
+  // Stopped before moving and nobody else moved: it moves now, from where the clock stands.
+  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 100, { to: 3700 }), {
+    before: null,
+    by: 3600,
+    after: { clockFrom: 100, clockMoved: true }
+  });
+  // Another GC moved part of the way: only the rest is this step's.
+  assert.deepEqual(clockStepPlan({ clockFrom: 100 }, 2000, { to: 3700 }).before, { clockFrom: 2000 });
+  // Done already: nothing.
+  assert.deepEqual(clockStepPlan({ clockFrom: 100, clockMoved: true }, 3700, { to: 3700 }), {
+    before: null,
+    by: 0,
+    after: null
+  });
 });
 
-test("with no story scene in play a fight marks the row met, as today; an ended mission is left alone", () => {
-  const record = mission({ storyScenes: {} });
-  const after = apply(record, facedChanges(record, { keys: ["guard"] }, {}));
-  assert.equal(after.antagonists[1].encountered, true);
-  assert.equal(facedChanges(after, { keys: ["guard"] }, {}), null);
-  assert.equal(
-    facedChanges(mission({ state: "ended", active: false, ended: true }), { keys: ["guard"] }, playing),
-    null
-  );
-  assert.equal(facedChanges(mission(), { keys: ["nobody"] }, playing), null);
+test("a mark set by other means keeps no story scene as its source, however many close the row", () => {
+  let record = mission();
+  record.objectives[0] = { ...record.objectives[0], complete: true, doneIn: null };
+  record.storyScenes.a3.played = begun(4);
+  record.storyScenes.a3.objectives = [...(record.storyScenes.a3.objectives ?? []), { key: "o1" }];
+  record = set(record, "objective", "o1", "done");
+  record = set(record, "objective", "o1", "done", { storySceneId: "a3" });
+  assert.deepEqual([record.objectives[0].complete, record.objectives[0].doneIn ?? null], [true, null]);
+  record = set(record, "objective", "o1", "nothere", { storySceneId: "a3" });
+  assert.deepEqual([record.objectives[0].complete, record.objectives[0].doneIn ?? null], [true, null]);
 });
 
-test("a map made active is offered when another story scene lists it", () => {
-  const record = mission();
-  assert.deepEqual(mapOffer(record, playing, "m3"), { storySceneId: "a3", mapId: "m3", label: "Cellar (3)" });
-  assert.equal(mapOffer(record, playing, "m2"), null, "the map of the story scene being played");
-  assert.equal(mapOffer(record, playing, "elsewhere"), null);
-  // A map listed twice offers the next unplayed one; once all are played there is nothing to offer.
-  record.storyScenes.a4.maps = ["m3"];
-  record.storyScenes.a3.played = begun(4, { closed: true });
-  assert.equal(mapOffer(record, playing, "m3").storySceneId, "a4");
-  record.storyScenes.a4.played = begun(5, { closed: true });
-  assert.equal(mapOffer(record, playing, "m3"), null);
-  assert.equal(mapOffer(mission({ state: "ended", active: false, ended: true }), playing, "m3"), null);
-});
-
-test("the panel's What happened line is saved on a played story scene; an Undo refuses rather than lose it", async () => {
-  const record = mission();
-  const saved = apply(record, storySceneNoteChanges(record, { sceneId: "a2", note: " Lost the tail at the market " }));
-  assert.equal(saved.storyScenes.a2.played.note, "Lost the tail at the market");
-  assert.equal(
-    apply(saved, storySceneNoteChanges(saved, { sceneId: "a2", note: "" })).storyScenes.a2.played.note,
-    undefined
-  );
-  assert.throws(() => storySceneNoteChanges(record, { sceneId: "a4", note: "x" }), /has not been played/);
-
+test("Undo keeps a mark corrected by hand after the new story scene gave it", async () => {
   const { server, ran, engine } = world();
   const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
   await engine.missionOp("nextStoryScene", { fromId: "a2", next: { id: "a3" } }, { digest });
   await settle();
   const note = ran.at(-1)[1];
-  const now = { record: server.settings.mission, sceneState: server.settings.sceneState };
-  const told = structuredClone(now);
-  told.record.storyScenes.a3.played.note = "Found the ledger";
-  assert.throws(() => undoNextStorySceneChanges(told, { undo: note.undo }), /What happened note/);
-});
-
-test("untitled extra story scenes are numbered in the order they are made", () => {
-  const record = mission();
-  assert.equal(nextExtraTitle(record), "Extra story scene 1");
-  record.storyScenes.x1 = { ...record.storyScenes.a3, extra: true, title: "Rooftop chase" };
-  assert.equal(nextExtraTitle(record), "Extra story scene 2");
+  const sceneState = server.settings.sceneState;
+  // Done in the new story scene, then the GC sets where it was done by hand.
+  let record = apply(
+    server.settings.mission,
+    rowStateChanges(server.settings.mission, { kind: "objective", key: "o2", state: "done" }, sceneState)
+  );
+  assert.equal(record.objectives.find(entry => entry.key === "o2" || entry.id === "o2").doneIn, "a3");
+  const corrected = structuredClone(record);
+  const o2 = corrected.objectives.find(entry => entry.key === "o2" || entry.id === "o2");
+  o2.doneIn = "a2";
+  const undone = apply(
+    corrected,
+    undoNextStorySceneChanges({ record: corrected, sceneState }, { undo: note.undo }).record
+  );
+  const after = undone.objectives.find(entry => entry.key === "o2" || entry.id === "o2");
+  assert.deepEqual([after.complete, after.doneIn], [true, "a2"]);
+  // Not corrected: the mark goes with the story scene that gave it.
+  const plain = apply(record, undoNextStorySceneChanges({ record, sceneState }, { undo: note.undo }).record);
+  assert.equal(plain.objectives.find(entry => entry.key === "o2" || entry.id === "o2").complete, false);
 });

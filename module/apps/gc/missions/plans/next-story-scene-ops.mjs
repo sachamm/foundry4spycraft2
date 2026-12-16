@@ -24,7 +24,7 @@
  * `postMissionUndo(label, op, args)` leaves a note whose Undo button runs the named operation with those arguments;
  * other workstreams may use it for their own notes.
  */
-import { loc } from "../../../../i18n.mjs";
+import { countNoun, loc } from "../../../../i18n.mjs";
 import { refuse } from "../../../../error-notices.mjs";
 import {
   getUsagePeriodReview,
@@ -32,13 +32,13 @@ import {
   scenePeriodRevert,
   startUsagePeriod
 } from "../../../../services/periods.mjs";
-import { gcDiceStatus, reviewUndoGCDice } from "../../../../services/gc-dice.mjs";
+import { gcDiceStatus, reviewUndoGCDice, spendGCDiceOnce } from "../../../../services/gc-dice.mjs";
 import { GC_SPENDS } from "../../../../rules/gc/gc-spend.mjs";
-import { spendGCDice } from "../../spend.mjs";
 import { missionsNextEnabled } from "../gate.mjs";
 import { digestOf, missionOp, registerMissionEffect, registerMissionOp } from "../ops.mjs";
 import { getMission, getSceneState } from "../../state.mjs";
 import { facedChanges, rowStateChanges, storySceneInPlay, storySceneNoteChanges } from "./closing.mjs";
+import { missionState } from "../record.mjs";
 import { fightHandoff } from "./fight-handoff.mjs";
 import {
   nextStorySceneChanged,
@@ -46,6 +46,7 @@ import {
   findUndoNote,
   missionUndoTrusted,
   clockMove,
+  clockStepPlan,
   refundReceipt,
   nextStorySceneLines,
   undoNextStorySceneChanges
@@ -200,32 +201,52 @@ registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }) => {
 });
 registerMissionEffect("storySceneClock", async (args, tools) => {
   const now = game.time.worldTime;
-  const by = clockMove(now, args);
+  if (args.back) {
+    const by = clockMove(now, args);
+    if (by) await game.time.advance(by);
+    return;
+  }
   // Going forward, what this step itself moved is kept for the Undo note: time another GC advanced (the clock
-  // already at or past the target) is not this step's to take back. Said before moving, so a run that stops
-  // between the two never leaves a move the note would not know.
-  const pending = tools.read().setting.pending;
-  if (!args.back && pending?.notes?.clockFrom === undefined)
-    await tools.patchPending({ notes: { ...(pending?.notes ?? {}), clockFrom: by ? now : null } });
-  if (by) await game.time.advance(by);
+  // already at or past the target) is not this step's to take back. Said before moving, and confirmed after, so a
+  // repair never claims a move it cannot be sure was its own (`clockStepPlan`).
+  const notes = tools.read().setting.pending?.notes ?? {};
+  const step = clockStepPlan(notes, now, args);
+  if (step.before) await tools.patchPending({ notes: step.before });
+  if (step.by) await game.time.advance(step.by);
+  if (step.after)
+    await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), ...step.after } });
 });
 /**
- * Pay for a dramatic scene bought in the dialog (p.398). What was paid is kept on the pending operation: a repair
- * never charges twice, and the Undo note refunds exactly that.
+ * Pay for a dramatic scene bought in the dialog (p.398). The debit and a receipt named for this step go in one pool
+ * write (`spendGCDiceOnce`), so a repair that runs this again never charges twice; what was paid is kept on the
+ * pending operation for the Undo note to refund exactly that.
  */
-registerMissionEffect("storySceneDramatic", async ({ cost }, tools) => {
+registerMissionEffect("storySceneDramatic", async ({ cost, stamp }, tools) => {
   const pending = tools.read().setting.pending;
   if (pending?.notes?.paid !== undefined) return;
-  const scene = getSceneState();
-  // Paid already, by a run that stopped before it could say so.
-  let paid = scene.dramatic === true && scene.source === "spent";
-  if (!paid) {
-    paid = !!(await spendGCDice({ id: "dramaticScene" }));
-    if (!paid)
-      ui.notifications.warn(loc`The story scene began, but it was not made dramatic: use Spend dice to try again.`);
+  let receipt = null;
+  try {
+    receipt = await spendGCDiceOnce({
+      sourceUuid: `missionDramatic:${stamp}`,
+      count: cost,
+      reason: loc`Dramatic scene, declared for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}.`
+    });
+  } catch (error) {
+    ui.notifications.warn(loc`The story scene began, but it was not made dramatic: use Spend dice to try again.`);
   }
-  const session = String(periods().session ?? "initial");
-  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), paid: paid ? cost : 0, paidSession: session } });
+  if (receipt) {
+    await tools.world.setSetting("sceneState", { ...getSceneState(), dramatic: true, source: "spent" });
+    // Said once, by the run that paid.
+    if (receipt.fresh)
+      await ChatMessage.create({
+        speaker: { alias: loc`Game Control` },
+        content: `<b>${foundry.utils.escapeHTML(loc`Dramatic scene, declared for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}.`)}</b><br>${foundry.utils.escapeHTML(loc`GC action dice explode on 1 and their maximum; up to 3 dice may boost one DC; opponents' Initiative Counts double, to 50 at most (p.424).`)}`
+      });
+  }
+  const session = String(receipt?.session ?? periods().session ?? "initial");
+  await tools.patchPending({
+    notes: { ...(pending?.notes ?? {}), paid: receipt ? receipt.count : 0, paidSession: session }
+  });
 });
 /** Undo's refund of that purchase, once. */
 registerMissionEffect("storySceneRefund", async ({ amount, label, stamp, session = null }, tools) => {
@@ -294,10 +315,13 @@ function rowKeysOf(actors) {
     .map(entry => entry.key ?? entry.id);
 }
 /** Mark NPCs met in a fight; nothing is sent when no row would change. */
+/** How many NPCs are Faced as asked: all of them when nothing was left to change, 0 when the write failed. */
 async function markFaced(actors, { list = false, sceneId } = {}) {
   const keys = rowKeysOf(actors);
   const args = { keys, list, ...(sceneId !== undefined ? { sceneId } : {}) };
-  if (!keys.length || !facedChanges(getMission(), args, getSceneState())) return 0;
+  if (!keys.length) return 0;
+  const record = getMission();
+  if (!facedChanges(record, args, getSceneState())) return missionState(record) === "active" ? keys.length : 0;
   const result = await missionOp("setFaced", args);
   return result.ok ? keys.length : 0;
 }

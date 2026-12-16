@@ -203,9 +203,11 @@ export function markOf(scenes, row) {
   const closing = CLOSING[row.kind];
   // An NPC's reward needs a story scene that counts: one closed uncounted, or the Intel Phase, faced it for nothing.
   const pays = scene => row.kind !== "antagonist" || (scene.played.counted !== false && scene.kind !== "intel");
+  // A story scene that found the mark already set by other means (`had`) never gave it: such a mark keeps no
+  // "done in", however many story scenes later close the row too.
   const where =
     Object.entries(scenes)
-      .filter(([, scene]) => scene?.played?.rows?.[row.key] === closing && pays(scene))
+      .filter(([, scene]) => scene?.played?.rows?.[row.key] === closing && !scene.played.had?.[row.key] && pays(scene))
       .sort(([, a], [, b]) => (a.played.order ?? 0) - (b.played.order ?? 0))[0]?.[0] ?? null;
   if (row.kind === "objective") return { complete: !!where, doneIn: where };
   if (row.kind === "complication") return { overcomeIn: where };

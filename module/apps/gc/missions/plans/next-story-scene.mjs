@@ -265,6 +265,9 @@ export function nextStorySceneChanges(current, args = {}) {
   const clockTo =
     Number.isFinite(args.clockTo) && !/flashback/i.test(String(scenes[toId].style ?? "")) ? args.clockTo : null;
   const label = storySceneLabel({ ...record, storyScenes: scenes }, toId);
+  // Names this step: one Undo note and one dramatic payment however often its effects run; the confirm's own token
+  // keeps a step taken again after an Undo apart from the first (its receipts are new ones).
+  const stamp = `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}:${args.confirm ?? ""}`;
   return {
     record: { ...patch, storyScenes: scenes },
     mirror: "now",
@@ -277,7 +280,7 @@ export function nextStorySceneChanges(current, args = {}) {
             sceneState: { storySceneId: toId, dramatic: ranDramatic, source: ranDramatic ? "scripted" : null }
           }
         },
-        ...(paidCost ? [{ effect: "storySceneDramatic", args: { cost: paidCost } }] : []),
+        ...(paidCost ? [{ effect: "storySceneDramatic", args: { cost: paidCost, stamp } }] : []),
         ...(mapId ? [{ effect: "storySceneMap", args: { sceneId: mapId } }] : []),
         ...(clockTo !== null ? [{ effect: "storySceneClock", args: { to: clockTo } }] : []),
         {
@@ -285,9 +288,7 @@ export function nextStorySceneChanges(current, args = {}) {
           args: {
             label,
             undo,
-            // One note for this step, however often its effect runs; the confirm's own token keeps a step taken
-            // again after an Undo apart from the first (its refund receipt is a new one).
-            stamp: `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}:${args.confirm ?? ""}`,
+            stamp,
             period: args.scenePeriod ?? null,
             sceneState: current.sceneState ?? null,
             // What the map step moved from, so the note can put it back, and what map and clock moved to: Undo puts
@@ -386,6 +387,11 @@ export function undoNextStorySceneChanges(current, args = {}) {
   if (undo.fromId && scenes[undo.fromId]) scenes[undo.fromId] = { ...scenes[undo.fromId], played: undo.fromPlayed };
   let patch = { storyScenes: scenes };
   for (const row of given) {
+    // A mark that no longer reads what the story scenes give it was corrected by hand since: it is kept.
+    const expected = markOf(record.storyScenes, row);
+    const reads = (mark, value) =>
+      typeof value === "boolean" ? !!row.entry[mark] === value : (row.entry[mark] ?? null) === (value ?? null);
+    if (!Object.entries(expected).every(([mark, value]) => reads(mark, value))) continue;
     const now = findRow({ ...record, ...patch }, row.kind, row.key);
     patch = { ...patch, ...withEntry({ ...record, ...patch }, now, markOf(scenes, row)) };
   }
@@ -445,6 +451,24 @@ export function findUndoNote(notes, op, stamp) {
 export function clockMove(now, { to, back = false, onlyFrom = null }) {
   if (Number.isFinite(onlyFrom) && now !== onlyFrom) return 0;
   return Number.isFinite(to) && (back ? now > to : now < to) ? to - now : 0;
+}
+
+/**
+ * The forward clock step of Next story scene, run or run again (a repair), as `{ before, by, after }`: the pending
+ * notes to write before moving (null: none), the seconds to move, and the notes to write after. `notes.clockFrom`
+ * is where this step's own move began (null: it moved nothing), `notes.clockMoved` that the step is done. A repair
+ * that finds the origin said but the move not confirmed, with the clock already at the target, cannot tell whose
+ * move that was: the Undo note then takes nothing back.
+ */
+export function clockStepPlan(notes = {}, now, args) {
+  if (notes.clockMoved) return { before: null, by: 0, after: null };
+  const by = clockMove(now, args);
+  if (notes.clockFrom !== undefined && !by)
+    return { before: null, by: 0, after: { ...notes, clockFrom: null, clockMoved: true } };
+  // From where the clock stands now: only this step's own move is taken back.
+  const from = by ? now : null;
+  const before = notes.clockFrom === from ? null : { ...notes, clockFrom: from };
+  return { before, by, after: { ...notes, clockFrom: from, clockMoved: true } };
 }
 
 /**
