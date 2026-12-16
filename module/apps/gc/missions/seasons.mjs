@@ -11,7 +11,8 @@
  * force is `campaign.seasonId`, with its qualities copied to `campaign.qualities`, which the rules already read.
  *
  * Everything above "Foundry layer" is pure and tested by tools/test-missions-seasons.mjs. The operations in
- * `SEASON_OPS` are `(current, args) => changes` for the mission write path (plan 11.2):
+ * `SEASON_OPS` are `(current, args) => changes`; `seasons-ops.mjs` registers them on the mission write path (plan
+ * 11.2) and is the only writer:
  *
  *   current: { seasons, campaign, missions: [{ id, seasonId }] }   (missions: every mission record, any state)
  *   changes: { seasons?, campaign?, missions?: { [id]: { seasonId } }, undo? }   (whole new values of each setting)
@@ -33,8 +34,10 @@ const text = (value, max) => (typeof value === "string" ? value.trim().slice(0, 
 /** The season stored under an id, or null: own keys only, so an id never matches a built-in property. */
 export const seasonById = (seasons, id) =>
   typeof id === "string" && id && seasons && typeof seasons === "object" && Object.hasOwn(seasons, id)
-    ? (seasons[id] ?? null)
+    ? asSeason(seasons[id])
     : null;
+const asSeason = value => (value && typeof value === "object" && !Array.isArray(value) ? value : null);
+const list = value => (Array.isArray(value) ? [...value] : []);
 const wholeYear = value => {
   const number = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
   return Number.isSafeInteger(number) && number >= 1 && number <= 9999 ? number : null;
@@ -177,7 +180,7 @@ const snapshot = season => ({
   ...(Array.isArray(season?.qualities) ? { qualities: [...season.qualities] } : {})
 });
 const nextSort = seasons => Math.max(0, ...Object.values(seasons ?? {}).map(season => Number(season?.sort) || 0)) + 1;
-const inForce = (campaign, season, id) => ({ ...campaign, seasonId: id, qualities: [...season.qualities] });
+const inForce = (campaign, season, id) => ({ ...campaign, seasonId: id, qualities: list(season.qualities) });
 
 /**
  * The first season of a world that has none: "Season 1" from the qualities in force, following each mission's date
@@ -221,7 +224,7 @@ export function updateSeason({ seasons = {}, campaign = {} } = {}, { id, changes
   return {
     ...result,
     campaign: inForce(campaign, season, id),
-    undo: { seasonId: id, qualities: [...(campaign?.qualities ?? [])], season: snapshot(before) }
+    undo: { seasonId: id, qualities: list(campaign?.qualities), season: snapshot(before) }
   };
 }
 
@@ -272,7 +275,7 @@ export function setSeason({ seasons = {}, campaign = {} } = {}, { id } = {}) {
     return {};
   return {
     campaign: inForce(campaign, season, id),
-    undo: { seasonId: campaign?.seasonId ?? null, qualities: [...(campaign?.qualities ?? [])] }
+    undo: { seasonId: campaign?.seasonId ?? null, qualities: list(campaign?.qualities) }
   };
 }
 
@@ -292,7 +295,7 @@ export function restoreSeasonInForce(
   { seasonId = null, qualities = [], season = null } = {}
 ) {
   if (seasonId === null) {
-    const restored = { ...campaign, qualities: [...qualities] };
+    const restored = { ...campaign, qualities: list(qualities) };
     delete restored.seasonId;
     return { campaign: restored };
   }
@@ -300,7 +303,7 @@ export function restoreSeasonInForce(
   if (!season) return { campaign: inForce(campaign, normalSeason(stored), seasonId) };
   return {
     seasons: { ...seasons, [seasonId]: snapshot(season) },
-    campaign: { ...campaign, seasonId, qualities: [...qualities] }
+    campaign: { ...campaign, seasonId, qualities: list(qualities) }
   };
 }
 
@@ -339,18 +342,3 @@ export const getSeasons = () => ({ ...(readSetting("seasons", {}) ?? {}) });
 
 /** The season in force in this world as `{ id, ...season }`, or null. */
 export const currentSeasonInForce = () => seasonInForce(getSeasons(), readSetting("campaign", {}) ?? {});
-
-/**
- * Give a world its first season when it has none, on the lead GC's client only and only while the new missions
- * code is switched on. Until the mission write path (ops.mjs) is on `main` this writes the two settings directly
- * (build contract, decision 5); it then becomes the `ensureFirstSeason` operation.
- * @returns {Promise<object|null>} the changes written, or null when nothing was missing or this client does not act
- */
-export async function ensureSeasons() {
-  if (!missionsNextEnabled() || !game.user?.isGM || game.users?.activeGM !== game.user) return null;
-  const campaign = { qualities: [], ...(readSetting("campaign", {}) ?? {}) };
-  const changes = ensureFirstSeason({ seasons: getSeasons(), campaign }, { id: foundry.utils.randomID() });
-  if (changes.seasons) await game.settings.set(SYSTEM, "seasons", changes.seasons);
-  if (changes.campaign) await game.settings.set(SYSTEM, "campaign", changes.campaign);
-  return changes.seasons || changes.campaign ? changes : null;
-}

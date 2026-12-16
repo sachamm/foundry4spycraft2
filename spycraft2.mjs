@@ -35,6 +35,8 @@ import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
 import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
 import "./module/apps/gc/missions/console/start/index.mjs";
+import { registerMissionOpDialogs } from "./module/apps/gc/missions/ops-dialogs.mjs";
+import { installSeasonOps } from "./module/apps/gc/missions/seasons-ops.mjs";
 import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/guide.mjs";
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
@@ -295,6 +297,8 @@ Hooks.once("init", () => {
   registerGCSettings();
   registerMissionsGate();
   registerMissionOps();
+  registerMissionOpDialogs();
+  installSeasonOps();
   registerMissionGuide();
   registerOwnershipHooks();
   registerStorySceneOps();
