@@ -82,6 +82,7 @@ export async function settleLate(journalId, actorId) {
 
 /** Won't settle: the agent stops owing for that mission, for good unless its Undo note is pressed. */
 export async function wontSettle(journalId, actorId) {
+  if (!journalId) return refuse(loc`A mission from before journals is settled from today's prompt only.`);
   const mission = missionOf(journalId),
     actor = game.actors?.get(actorId);
   if (!mission) return refuse(loc`That mission no longer exists.`);

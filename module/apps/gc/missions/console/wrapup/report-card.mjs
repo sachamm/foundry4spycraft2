@@ -68,6 +68,8 @@ export async function postXPReportCard() {
     // An ended mission reports the figures every agent settles on; an active one, what it reads now.
     baseXP = over && Number.isSafeInteger(figures.baseXP) ? figures.baseXP : xp.total,
     team = teamActors(mission);
+  const journalId = game.settings.get(SYSTEM, "mission")?.missionId ?? null,
+    periodKey = mission.periodKey ?? null;
   const content = xpReportContent({
     name: mission.name,
     threatLevel: tl,
@@ -80,10 +82,9 @@ export async function postXPReportCard() {
     characters: team.map(actor => characterLine(actor, baseXP, tl)),
     standing: missionStanding(mission),
     // Settling waits for End, as Wrap-up's own buttons do.
-    agents: over ? team.map(actor => ({ id: actor.id, name: characterName(actor) })) : []
+    // A mission from before journals has no id to settle by: its card carries no buttons.
+    agents: over && journalId ? team.map(actor => ({ id: actor.id, name: characterName(actor) })) : []
   });
-  const journalId = game.settings.get(SYSTEM, "mission")?.missionId ?? null,
-    periodKey = mission.periodKey ?? null;
   // Shown to the table: the players settle from it.
   await ChatMessage.create({
     speaker: { alias: loc`Game Control` },
@@ -122,11 +123,22 @@ export async function settleFromCard(actorId, report = {}) {
   return settleLate(report.journalId, actorId);
 }
 
-/** Whether an agent's settlement for the card's mission (the one in the setting) is booked and not reopened. */
+/** Whether an agent's settlement for the card's mission (read from its journal, filed or not) is booked and not reopened. */
 function settledFor(actor, journalId) {
-  if (!journalId || journalId !== game.settings.get(SYSTEM, "mission")?.missionId) return false;
-  const reward = actor?.system?.missionXPRewards?.[rewardKey(settlementPeriod(getMission(), runningPeriod()))];
+  const record = journalId ? missionRecordOf(game.journal?.get(journalId)) : null;
+  if (!record) return false;
+  const reward = actor?.system?.missionXPRewards?.[rewardKey(settlementPeriod(record, runningPeriod()))];
   return !!reward && !reward.reopened;
+}
+
+/** A button as the card stands now: out of date, settled, or ready to press. */
+function drawButton(button, actor, report) {
+  const current = cardCurrent(report),
+    settled = current && settledFor(actor, report.journalId);
+  button.disabled = !current || settled;
+  if (!current) button.textContent = OUT_OF_DATE();
+  else if (settled) button.textContent = loc`${characterName(actor)}: settled`;
+  return current && !settled;
 }
 
 /** The buttons on a rendered report card (the `renderChatMessageHTML` hook). */
@@ -140,16 +152,7 @@ function renderReportCard(message, html) {
       button.hidden = true;
       continue;
     }
-    if (!cardCurrent(report)) {
-      button.disabled = true;
-      button.textContent = OUT_OF_DATE();
-      continue;
-    }
-    if (settledFor(actor, report.journalId)) {
-      button.disabled = true;
-      button.textContent = loc`${characterName(actor)}: settled`;
-      continue;
-    }
+    if (!drawButton(button, actor, report)) continue;
     button.addEventListener("click", async () => {
       button.disabled = true;
       try {
@@ -162,8 +165,11 @@ function renderReportCard(message, html) {
           });
           await gcSay(esc(loc`Asked the GC to settle ${characterName(actor)}'s XP.`), { whisper: true });
         }
+      } catch (error) {
+        refuse(error?.message ?? String(error));
       } finally {
-        button.disabled = false;
+        // A chat card is not redrawn when the actor changes: it is brought up to date here.
+        drawButton(button, actor, report);
       }
     });
   }
@@ -176,7 +182,9 @@ registerRelay("missionSettle", {
     if (!actor?.testUserPermission?.(user, "OWNER")) throw new Refusal(loc`Only an owner of that agent can ask.`);
     // Checked here too, so a player is told at once; the GC's prompt checks them again (`settleFromCard`).
     if (!missionsNextEnabled() || !cardCurrent({ journalId, periodKey })) throw new Refusal(OUT_OF_DATE());
-    void settleFromCard(actorId, { journalId, periodKey });
+    const record = missionRecordOf(game.journal?.get(journalId));
+    if (!(record?.team ?? []).includes(actorId)) throw new Refusal(loc`That agent was not on this mission.`);
+    settleFromCard(actorId, { journalId, periodKey }).catch(error => refuse(error?.message ?? String(error)));
     return { opened: true };
   }
 });

@@ -100,6 +100,8 @@ export async function endMissionDialog(app = null) {
   if (!input) return null;
   const choices = endChoices(plan, input);
   // The digest is of the mission as the dialog read it, with the GC's choices: the lead refuses if it reads otherwise.
+  // End is a dialog op, so its digest goes in the op's options (third argument); File's optional digest is one of
+  // its args (plans/file.mjs), as both File call sites below send it.
   const result = await missionOp(
     "end",
     { ...world, at: Date.now(), choices },
@@ -217,7 +219,13 @@ export async function fileMissionDialog(app = null) {
       continue;
     }
     if (!input) return null;
-    const choices = { moveMaps: input.moveMaps !== false, hidePages: input.hidePages === true },
+    // A locked tick is disabled, so the form leaves it out: the plan's own answer stands.
+    const moveMaps = !plan.maps
+      ? true
+      : plan.maps.locked || !("moveMaps" in input)
+        ? plan.maps.ticked !== false
+        : input.moveMaps === true;
+    const choices = { moveMaps, hidePages: input.hidePages === true },
       result = await missionOp("file", {
         ...world,
         choices,

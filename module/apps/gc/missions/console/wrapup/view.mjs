@@ -49,7 +49,9 @@ async function withMirror(work) {
 function prepare(shell) {
   const record = shell.record;
   if (!record) return wrapupModel();
-  const kept = record.settlementFigures?.baseXP;
+  // While the mission is in play the figures kept at End are stale: it reads live, as the report card does.
+  const over = shell.setting !== "active",
+    kept = over ? record.settlementFigures?.baseXP : null;
   return wrapupModel({
     record,
     setting: shell.setting,
@@ -60,7 +62,7 @@ function prepare(shell) {
     })),
     running: runningPeriod(),
     baseXP: Number.isSafeInteger(kept) ? kept : missionXP().total,
-    rulesXP: rulesBaseXP(record, record.qualitiesAtEnd ?? getCampaign().qualities ?? []),
+    rulesXP: rulesBaseXP(record, (over ? record.qualitiesAtEnd : null) ?? getCampaign().qualities ?? []),
     afterAction: !!afterActionPage(settingJournal()),
     next: waitingStart(),
     primary: shell.primary
@@ -91,20 +93,21 @@ function editBaseXp(event, target) {
   input.className = "gc-value-input";
   input.setAttribute("aria-label", loc`Base XP`);
   let done = false;
-  const save = async write => {
+  const save = async (write, refocus) => {
     const text = input.value.trim();
     input.replaceWith(target);
-    target.focus();
+    // Enter or Esc gives the button the focus back; leaving the field leaves the focus where the GC put it.
+    if (refocus) target.focus();
     if (!write || text === "" || Number(text) === Number(target.dataset.value)) return null;
     const value = Number(text);
     if (!Number.isSafeInteger(value) || value < 0) return refuse(loc`Enter a whole number of base XP, 0 or more.`);
     return run("setBaseXp", { value });
   };
-  const finish = async write => {
+  const finish = async (write, refocus = true) => {
     if (done) return;
     done = true;
     try {
-      closed(await save(write));
+      closed(await save(write, refocus));
     } catch (error) {
       closed(null);
       throw error;
@@ -121,7 +124,7 @@ function editBaseXp(event, target) {
       finish(false);
     }
   });
-  input.addEventListener("blur", () => finish(true));
+  input.addEventListener("blur", () => finish(true, false));
   target.replaceWith(input);
   input.focus();
   input.select();

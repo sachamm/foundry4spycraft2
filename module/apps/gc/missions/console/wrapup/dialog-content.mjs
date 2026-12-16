@@ -107,7 +107,7 @@ export function endDialogContent(plan, { critical = "", reportPosted = false, fi
   parts.push(
     `<p class="gc-wrapup-value-row"><span>${esc(loc`Base XP:`)}</span> <button type="button" class="gc-value" data-value-for="baseXP" data-tooltip="${esc(
       loc`By the rules: ${plan.rulesXPLabel ?? plan.baseXPLabel}`
-    )}" aria-label="${esc(loc`Base XP ${shown}: set your own`)}">${esc(shown)}</button><input type="number" name="baseXP" min="0" max="1000000" step="1" placeholder="${esc(
+    )}" aria-label="${esc(loc`Base XP ${shown}: set your own`)}">${esc(shown)}</button><input type="number" class="gc-value-input" name="baseXP" min="0" max="1000000" step="1" placeholder="${esc(
       plan.baseXPLabel
     )}" aria-label="${esc(loc`Base XP`)}" hidden></p>`,
     tick("postReport", esc(loc`Post the XP report`), { on: !reportPosted }),

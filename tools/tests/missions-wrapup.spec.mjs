@@ -201,6 +201,28 @@ test("Wrap-up in the 300px sidebar tab wraps its rows instead of scrolling sidew
   await shot(page, "wrapup-narrow");
 });
 
+for (const width of [480, 300])
+  test(`Wrap-up at ${width}px: an agent settled at other figures wraps its long state and keeps both buttons`, async ({
+    page
+  }) => {
+    const model = wrapupModel({
+      record: ended({ settlementFigures: { baseXP: 1425, threatLevel: 3, triumph: false, at: 2, seen: {} } }),
+      setting: "ended",
+      team: [
+        { id: "kestrel", name: "Kestrel", rewards: { p7: { totalXP: 900, baseXP: 1325, threatLevel: 2, level: 4 } } },
+        ...team.slice(1)
+      ],
+      running: "p7",
+      baseXP: 1425
+    });
+    const view = await openView(page, model, { width });
+    await expect(view.locator(".gc-wrapup-state", { hasText: "the mission now reads" })).toHaveCount(1);
+    await expect(view.locator('[data-action="settleAgain"]')).toBeVisible();
+    await expect(view.locator('[data-action="leaveFigures"]')).toBeVisible();
+    expect(await overflow(view)).toEqual([]);
+    await shot(page, `wrapup-settled-other-${width}`);
+  });
+
 test("Wrap-up's sections open to each row's count, its override and the ignored ticks", async ({ page }) => {
   const record = ended();
   record.objectives[0].scenesOverride = 2;
