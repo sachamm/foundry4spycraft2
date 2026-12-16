@@ -16,7 +16,8 @@ import {
   ignoredPatch,
   missionWideRows,
   recordBaseXP,
-  resumePlan
+  resumePlan,
+  wholeOrNull
 } from "../module/apps/gc/missions/plans/end.mjs";
 import { FILE_OPS, filePlan, namedUuids, openSteps, undoFilePlan } from "../module/apps/gc/missions/plans/file.mjs";
 import { SETTLE_OPS, rewardKey, settledUnder, settlementStanding } from "../module/apps/gc/missions/plans/settle.mjs";
@@ -209,7 +210,7 @@ test("End moves only the team anchors that still read Start's day, forward, and 
   assert.equal(resume.record.qualitiesAtEnd, null);
   assert.deepEqual(resume.then, [
     { field: { uuid: "Actor.kestrel", path: DOWNTIME_PATH, value: day(1962, 3, 10), expect: day(1962, 3, 15) } },
-    { effect: "reopenSettlements", args: { periodKey: "p7", uuids: ["Actor.gannet"] } }
+    { effect: "reopenSettlements", args: { periodKey: "p7", uuids: ["Actor.gannet", "Actor.kestrel", "Actor.tinker"] } }
   ]);
   assert.ok(resumePlan(record).refuse);
 });
@@ -725,4 +726,25 @@ test("every Wrap-up write refreshes the figures, new figures drop Leave it, and 
       /gone/
     );
   }
+});
+
+test("blank or non-numeric fields are not 0, and End returns the ticks and count it was given", () => {
+  assert.deepEqual(
+    ["  ", false, [], "-0", " 12 ", null].map(value => wholeOrNull(value)),
+    [null, null, null, 0, 12, null]
+  );
+  assert.ok(Object.is(wholeOrNull(-0), 0));
+  assert.throws(() => END_OPS.setBaseXp.apply({ inPlay: true, record: ended() }, { value: " " }), /whole number/);
+  const record = coldLantern();
+  assert.equal("baseXpOverride" in endPlan(record, world(), { baseXP: "   " }).record, false);
+  const plan = endPlan(record, world(), { done: { "objectives:o2": true } });
+  assert.equal(plan.done.find(row => row.id === "objectives:o2").done, true);
+  const narrated = coldLantern({ storyScenes: {}, scenesPlayed: 1 });
+  assert.equal(endPlan(narrated, world({ storySceneId: null }), { scenesPlayed: 4 }).scenesPlayed, 4);
+  assert.notEqual(
+    endPlan(narrated, world({ storySceneId: null })).digest,
+    endPlan({ ...narrated, scenesPlayed: 2 }, world({ storySceneId: null })).digest,
+    "a count typed elsewhere moves the digest"
+  );
+  assert.throws(() => END_OPS.setDone.apply({ inPlay: true, record: ended() }, { list: "toString", key: "x" }), /gone/);
 });

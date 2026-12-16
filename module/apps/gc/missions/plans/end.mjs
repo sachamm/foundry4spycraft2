@@ -140,9 +140,11 @@ export function donePatch(record, done = {}) {
 
 /** A whole number from a form field, or null when it is blank or not one. */
 export function wholeOrNull(value, { min = 0, max = 1_000_000 } = {}) {
-  if (value === null || value === undefined || value === "") return null;
+  // Only a number or a non-blank string counts: "  ", false and [] are not 0. `|| 0` turns -0 into 0.
+  if (typeof value === "string") value = value.trim();
+  if ((typeof value !== "number" && typeof value !== "string") || value === "") return null;
   const number = Number(value);
-  return Number.isSafeInteger(number) && number >= min && number <= max ? number : null;
+  return Number.isSafeInteger(number) && number >= min && number <= max ? number || 0 : null;
 }
 
 /**
@@ -251,8 +253,9 @@ export function endPlan(record, world = {}, choices = {}) {
   if (closing) after = { ...after, ...closeStoryScene(record, sceneId, { counted, rows: choices.rows ?? {} }).patch };
 
   // "What happened" shows each row as the closing list leaves it; a tick the GC changed there wins.
-  const done = doneRows(after);
+  const storedDone = doneRows(after);
   after = { ...after, ...donePatch(after, choices.done) };
+  const done = doneRows(after);
   // Narrated: no story scene beyond the Intel Phase was planned or played, so the GC types the count.
   const narrated = !storyScenesOf(record).some(scene => scene.kind !== "intel"),
     scenesPlayed = narrated ? wholeOrNull(choices.scenesPlayed, { max: 1000 }) : null;
@@ -330,7 +333,7 @@ export function endPlan(record, world = {}, choices = {}) {
     openObjectives: (after.objectives ?? []).filter(objective => !objective.complete).length,
     done,
     narrated,
-    scenesPlayed: narrated ? (record.scenesPlayed ?? 0) : null,
+    scenesPlayed: narrated ? (after.scenesPlayed ?? 0) : null,
     closing,
     counted,
     dramatic,
@@ -355,7 +358,8 @@ export function endPlan(record, world = {}, choices = {}) {
       closing ? [closing.label, closing.countLabel, closing.rows.map(row => [row.id, row.name, row.state])] : null,
       // The stored done, faced and ignored marks and the settlement figures shown: another GC's edit while End is
       // open changes the XP, so it must change the digest too.
-      done.map(row => [row.id, row.name, row.done]),
+      storedDone.map(row => [row.id, row.name, row.done]),
+      narrated ? (record.scenesPlayed ?? 0) : null,
       dramatic.map(row => [row.id, row.name, row.xp.none, row.xp.bypassed]),
       counts,
       missionWide.map(row => [row.id, row.label]),
@@ -403,11 +407,12 @@ export function resumePlan(record, world = {}) {
   const then = Object.entries(record.endAnchors ?? {}).map(([id, { before, after }]) => ({
     field: { uuid: `Actor.${id}`, path: DOWNTIME_PATH, value: before, expect: after }
   }));
-  if (world.settled?.length)
-    then.push({
-      effect: "reopenSettlements",
-      args: { periodKey: record.periodKey ?? null, uuids: [...world.settled] }
-    });
+  // Every team agent too, not only those the caller saw settled: one who settles while Resume runs is reopened
+  // as well. The effect leaves an agent with no reward, or one already reopened, as it is.
+  const uuids = [
+    ...new Set([...(world.settled ?? []), ...(record.team ?? []).filter(Boolean).map(id => `Actor.${id}`)])
+  ];
+  if (uuids.length) then.push({ effect: "reopenSettlements", args: { periodKey: record.periodKey ?? null, uuids } });
   return {
     record: {
       ...stateFields("active"),
@@ -475,7 +480,8 @@ export const END_OPS = Object.freeze({
     writes: ["mission"],
     apply(current, { rows = [] } = {}) {
       const record = inSetting(current);
-      return { record: { infractions: [...(record.infractions ?? []), ...rows] } };
+      if (!Array.isArray(rows)) throw new Refusal(loc`There are no infractions to add.`);
+      return { record: withFigures(record, { infractions: [...(record.infractions ?? []), ...rows] }) };
     }
   },
   /**
@@ -520,7 +526,7 @@ export const END_OPS = Object.freeze({
     writes: ["mission"],
     apply(current, { list, key, done } = {}) {
       const record = inSetting(current);
-      if (!(list in DONE_FIELD) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
+      if (!Object.hasOwn(DONE_FIELD, list) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
         throw new Refusal(loc`That row is gone.`);
       return { record: withFigures(record, donePatch(record, { [`${list}:${key}`]: done === true })) };
     }
