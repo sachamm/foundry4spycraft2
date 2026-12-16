@@ -20,7 +20,7 @@
  *                              from it; returns what it wrote ({ [path]: value }) or null when the agent is gone
  *     post(key, kind, data, start)   one chat message per key and start, made only if not posted yet
  *     adjustSessionDice()      the session's starting-dice adjustment, with its own Undo note (converges)
- *     setGCDice(pool)          store { value, caliber, caliberShortfall } on the GC's pool
+ *     changeGCDice(change)     under the pool's lock, write what change(pool) returns (null: nothing)
  *     setClock(date)           move the game clock's date (never world time)
  *     activateMap(sceneId)
  *   }
@@ -237,6 +237,9 @@ export function startOperation(host) {
             };
         }
         for (const row of plan.healing) {
+          // A row the preview shows with nothing to write (a tick left clear, an anchor already counted) gets no entry:
+          // Start does not touch that agent, so no note may call them skipped or unfinished.
+          if (!row.anchorTo && !row.injuries.length) continue;
           const entry = entryFor(row.id, row.name);
           // The downtime day the plan counted from is the one "before": had someone moved it between the plan and
           // this step, the write sees a day changed since and leaves the agent's healing alone (see `agentWrite`).
@@ -247,10 +250,22 @@ export function startOperation(host) {
             const held = entry.before?.care?.[injury.id]?.healingTotal,
               known = injury.total ?? (Number.isSafeInteger(held) ? held : null),
               roll = known === null ? await host.roll(injury.formula) : null;
+            // The count the plan worked from is the one "before", as for liquidation: a count someone set between
+            // the plan and this step is then a count changed since, and the write leaves it (see `agentWrite`).
+            const from = Number.isSafeInteger(injury.missionsBefore)
+              ? injury.missionsBefore
+              : count(entry.before?.care?.[injury.id]?.missions);
+            if (entry.before) {
+              const care = entry.before.care ?? {};
+              entry.before = {
+                ...entry.before,
+                care: { ...care, [injury.id]: { ...(care[injury.id] ?? {}), missions: from } }
+              };
+            }
             entry.care[injury.id] = {
               name: injury.name,
               healingTotal: known ?? roll.total,
-              missions: count(entry.before?.care?.[injury.id]?.missions) + injury.steps,
+              missions: from + injury.steps,
               steps: injury.steps,
               roll
             };
@@ -413,23 +428,25 @@ export function startOperation(host) {
           );
         if (liquidation.length) await post(state, "undoLiquidation", "undoLiquidation", { agents: liquidation });
         if (healing.length) await post(state, "undoHealing", "undoHealing", { agents: healing });
-        await post(state, "gcNote", "gcNote", {
-          name: plan.name,
-          agents: Object.entries(effects.agents).map(([id, entry]) => ({
-            id,
-            ...entry,
-            skipped: effects.skipped.includes(id),
-            // "Skip the rest" passed over the agents step: an agent it never finished may be partly written (a write
-            // that landed before the step stopped), so the note asks the GC to look rather than guess.
-            unfinished: !(effects.done ?? []).includes(id),
-            // What went on the agent, which can be less than was planned.
-            applied: effects.applied?.[id] ?? null,
-            unposted: (effects.unposted ?? []).includes(id),
-            lostEvent: (effects.lostEvents ?? []).includes(id)
-          })),
-          undoLiquidation: liquidation.length > 0,
-          undoHealing: healing.length > 0
-        });
+        // Start touched no agent: the GC's note would hold its heading alone, so there is none.
+        if (Object.keys(effects.agents).length)
+          await post(state, "gcNote", "gcNote", {
+            name: plan.name,
+            agents: Object.entries(effects.agents).map(([id, entry]) => ({
+              id,
+              ...entry,
+              skipped: effects.skipped.includes(id),
+              // "Skip the rest" passed over the agents step: an agent it never finished may be partly written (a write
+              // that landed before the step stopped), so the note asks the GC to look rather than guess.
+              unfinished: !(effects.done ?? []).includes(id),
+              // What went on the agent, which can be less than was planned.
+              applied: effects.applied?.[id] ?? null,
+              unposted: (effects.unposted ?? []).includes(id),
+              lostEvent: (effects.lostEvents ?? []).includes(id)
+            })),
+            undoLiquidation: liquidation.length > 0,
+            undoHealing: healing.length > 0
+          });
       }
     }
   ];

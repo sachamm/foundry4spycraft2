@@ -37,8 +37,9 @@
  *    `sessionDice`, `gcDice`. `lines` holds every line shown, for the digest.
  *
  * `startChecks(plan)` gives the Check lines (warnings first, then notes); they inform and never refuse.
- * `startDigestLines(record, world)` are the lines of the plan with every tick at its default: the digest the dialog
- * sends and the lead GC compares, so a tick the GC changed never reads as a change in the world.
+ * `startConfirmedLines(record, world)` are the lines the dialog shows with the GC's ticks: their digest is what the
+ * dialog sends and the lead GC compares (`startShownDigest` in start-op.mjs). `startDigestLines` gives the same
+ * lines with every tick at its default.
  * `startRecord(plan, record, stamp)` is the whole record patch once the start's own moment is known.
  */
 import { countNoun, loc } from "../../../../i18n.mjs";
@@ -486,7 +487,7 @@ export function startChecks(plan) {
 export const byPlannedOrder = (a, b) =>
   (Number(a.order) || 0) - (Number(b.order) || 0) || String(a.id).localeCompare(String(b.id));
 
-/** The lines of the preview with every tick at its default: what the digest is made from. */
+/** The lines of the preview with every tick at its default (the digest is of `startConfirmedLines`). */
 export function startDigestLines(record, world = {}) {
   return confirmLines(record, { ...world, choices: {} });
 }

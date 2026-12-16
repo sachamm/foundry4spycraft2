@@ -622,3 +622,15 @@ test("an injury removed while Start was stopped gets no healing", async () => {
     false
   );
 });
+
+test("an injury's count set by hand before the rolls are stored is kept, not counted twice", async () => {
+  const { server, start } = table();
+  // After the plan was adopted, someone counts Tinker's healing by hand.
+  server.beforeRolls = (id, agent) => {
+    if (id === "tinker") agent.care.i1 = { ...agent.care.i1, missions: 2 };
+  };
+  assert.equal((await start()).ok, true);
+  assert.equal(server.agents.tinker.care.i1.missions, 2, "the hand count stands");
+  const tinker = server.messages.gcNote.agents.find(agent => agent.id === "tinker");
+  assert.deepEqual(tinker.applied.care ?? {}, {});
+});

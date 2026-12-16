@@ -87,9 +87,22 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
         const redraw = focus => {
           choices = startChoices(formValues(form));
           const fresh = startPreview(targetId, choices);
-          if (fresh.plan.status !== "ready") return dialog.close();
+          // No longer startable (another GC started a mission, …): close and go round again, which shows the hold
+          // dialog or the reason instead of closing without a word.
+          if (fresh.plan.status !== "ready") {
+            leave = { start: "again" };
+            return dialog.close();
+          }
           ({ plan, digest } = fresh);
-          const html = startDialogHtml(startDialogModel(plan, { confirmKey }), { settle: Boolean(handlers) });
+          const shown = startDialogModel(plan, { confirmKey }),
+            html = startDialogHtml(shown, { settle: Boolean(handlers) });
+          // The mission's name can change under the dialog (Edit details…): the title and the confirm follow it.
+          const title = root.querySelector(".window-title");
+          if (title) title.textContent = shown.title;
+          if (confirm) {
+            confirm.textContent = shown.footer.confirm;
+            confirm.setAttribute("data-tooltip", shown.footer.confirm);
+          }
           body.replaceChildren(document.createRange().createContextualFragment(html));
           (focus ? body.querySelector(focus) : null)?.focus();
         };
@@ -117,6 +130,8 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
           } catch (error) {
             if (!(error instanceof Refusal)) throw error;
             ui.notifications?.warn(error.message);
+          } finally {
+            button.disabled = false;
           }
           // After the last owed settlement is answered the focus goes to the identity region.
           const again =
@@ -130,6 +145,7 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
         });
       }
     });
+    if (leave?.start === "again") continue;
     if (leave?.start === "instead") {
       targetId = leave.key;
       choices = {};

@@ -11,7 +11,7 @@
  * instead" (`{ [agentId]: true }`). It returns one entry per agent that heals or whose anchor is worth showing:
  *
  *   { id, name, onTeam, anchor, anchorState, months, steps, anchorTo, injuries: [{ id, name, formula, total,
- *     leftBefore, leftAfter, healed, steps }] }
+ *     leftBefore, leftAfter, healed, steps, missionsBefore }] }
  *
  *  - `anchorState`: "counted" (months counted from the anchor), "none" (no anchor yet), "ahead" (the anchor is after
  *    the clock: nothing counted, shown with its tick), "fromClock" (ahead, and the tick is set) or "noClock".
@@ -135,7 +135,14 @@ export function healingPlan(agents = [], { team = [], clock = null, fromClock = 
       const total = Number.isSafeInteger(injury.care?.healingTotal)
         ? injury.care.healingTotal
         : (injury.dice?.fixed ?? null);
-      const base = { id: injury.id, name: injury.name, formula: total === null ? injury.dice.formula : null, steps };
+      const base = {
+        id: injury.id,
+        name: injury.name,
+        formula: total === null ? injury.dice.formula : null,
+        steps,
+        // The count this plan adds to; Start compares against it, so a count set by hand after the plan is kept.
+        missionsBefore: count(injury.care?.missions)
+      };
       if (total === null) return { ...base, total: null, leftBefore: null, leftAfter: null, healed: null };
       const after = healedCare(injury.care, total, steps);
       return {
