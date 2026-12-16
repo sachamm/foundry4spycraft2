@@ -460,8 +460,19 @@ export async function addNpcToScene({ uuid = null } = {}) {
         ).catch(() => 0)
       : 0;
     // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.
-    if (!viaScene && sameRun()) await markAntagonistsFaced([actor]).catch(() => 0);
-    else {
+    if (!viaScene && sameRun()) {
+      const failed = await Promise.resolve(markAntagonistsFaced([actor])).then(
+        () => false,
+        () => true
+      );
+      // Told, as the combat hooks do: Faced could not be set in the story scene, so it was marked met (or not at all).
+      if (foughtIn || failed)
+        ui.notifications.warn(
+          !failed
+            ? loc`${characterName(actor)} could not be marked Faced in the story scene; it counts as met. Set Faced in All at stake if needed.`
+            : loc`${characterName(actor)} could not be marked Faced or met. Set Faced in All at stake.`
+        );
+    } else {
       const stillOpen = fightHandoff.notFaced?.([actor], foughtIn) ?? notFacedBefore;
       newlyFaced = notFacedBefore.filter(key => !stillOpen.includes(key));
     }

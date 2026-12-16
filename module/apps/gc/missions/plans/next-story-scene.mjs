@@ -198,7 +198,11 @@ export function nextStorySceneLines(record, sceneState) {
       .filter(scene => !scene.played)
       .map(
         scene => `${scene.id}:${scene.kind}:${scene.style ?? ""}:${scene.title ?? ""}:${(scene.maps ?? []).join("+")}`
-      )
+      ),
+    // The played story scenes' counts and dramatic runs: the dialog's "N of M" and reward lines read them.
+    ...numberedStoryScenes(record)
+      .filter(scene => scene.played)
+      .map(scene => `played=${scene.id}:${scene.played.counted !== false}:${scene.played.ranDramatic === true}`)
   ];
 }
 

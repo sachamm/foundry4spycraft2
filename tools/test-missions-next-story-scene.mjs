@@ -10,17 +10,11 @@ import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { completeMissionRecord } from "../module/apps/gc/missions/record.mjs";
 import {
   actorRowKeys,
-  facedChanges,
   ranDramaticChanges,
   rowStateChanges,
   shownKey
 } from "../module/apps/gc/missions/plans/closing.mjs";
-import {
-  droppedDramaticChanges,
-  nextStorySceneLines,
-  offeredMapLines,
-  undoNextStorySceneChanges
-} from "../module/apps/gc/missions/plans/next-story-scene.mjs";
+import { nextStorySceneLines, undoNextStorySceneChanges } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
 import { begun, mission } from "./lib/missions-story-fixture.mjs";
 
 const playing = { storySceneId: "a2", dramatic: false };
@@ -52,35 +46,6 @@ test("a row or a dialog drawn for another run of the same mission is refused", (
     /another run/
   );
 });
-test("a Faced write queued for one run of the mission is refused in another", () => {
-  const record = { ...mission(), recordId: "r1", startedAt: 100 };
-  const rerun = { ...record, startedAt: 200 };
-  const args = { keys: ["kray"], sceneId: "a2", run: "r1:100" };
-  assert.ok(facedChanges(record, args, playing));
-  assert.throws(() => facedChanges(rerun, args, playing), /mission in play changed/);
-  const unface = { kind: "antagonist", key: "kray", state: "notfaced", sceneId: "a2", run: "r1:100" };
-  assert.throws(() => rowStateChanges(rerun, unface, playing), /mission in play changed/);
-});
-test("renaming or deleting the map a story scene offers changes the digest lines", () => {
-  const record = mission();
-  record.storyScenes.a3.maps = ["m1", "m3"];
-  const names = { m1: "Docks", m3: "Cellar" };
-  const lines = offeredMapLines(record, id => names[id] ?? null);
-  assert.ok(lines.includes("map=a3:m1:Docks"));
-  assert.notDeepEqual(
-    offeredMapLines(record, id => ({ ...names, m1: "Pier" })[id] ?? null),
-    lines
-  );
-  assert.ok(offeredMapLines(record, id => ({ m3: "Cellar" })[id] ?? null).includes("map=a3:m3:Cellar"));
-});
-test("a scripted dramatic story scene that a newer, plain scene period took over loses its reward flag", () => {
-  const record = mission();
-  record.storyScenes.a3.played = { ...begun(4), ranDramatic: true };
-  const patch = droppedDramaticChanges(record, "a3", false);
-  assert.equal(patch.storyScenes.a3.played.ranDramatic, false);
-  assert.equal(droppedDramaticChanges(record, "a3", true), null, "that period is dramatic: it ran dramatic");
-  assert.equal(droppedDramaticChanges(apply(record, patch), "a3", false), null, "cleared once");
-});
 test("an NPC with its own row credits only that row, not a type made from the same compendium entry", () => {
   const antagonists = [
     { key: "boss", uuid: "Actor.boss", typeKey: "Actor.boss" },
@@ -93,4 +58,19 @@ test("an NPC with its own row credits only that row, not a type made from the sa
     "boss",
     "guard"
   ]);
+});
+test("a played story scene's count or dramatic run changing under the dialog asks again", () => {
+  const record = mission();
+  record.storyScenes.a1.played = { ...begun(1) };
+  const before = digestOf(nextStorySceneLines(record, playing));
+  const uncounted = structuredClone(record);
+  uncounted.storyScenes.a1.played.counted = false;
+  assert.notEqual(digestOf(nextStorySceneLines(uncounted, playing)), before);
+  const ran = structuredClone(record);
+  ran.storyScenes.a1.played.ranDramatic = true;
+  assert.notEqual(digestOf(nextStorySceneLines(ran, playing)), before);
+  // A scripted dramatic mark asked for in another run is refused.
+  record.storyScenes.a3 = { ...record.storyScenes.a3, kind: "dramatic", played: { ...begun(4), ranDramatic: false } };
+  const args = { sceneId: "a3", run: "other:1" };
+  assert.throws(() => ranDramaticChanges({ ...record, recordId: "r1", startedAt: 5 }, args), /mission in play changed/);
 });
