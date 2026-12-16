@@ -41,8 +41,12 @@ function sections(record) {
         key,
         name: entry.name || String(entry.id ?? key),
         count: countText(row, entry),
-        mark: done(entry),
-        canSet: counts.fromPlan && row?.source !== "once",
+        mark: done(entry).text,
+        // Every row's mark and count are the GC's to change, on the rules or off them (Sacha, 2026-12-16).
+        done: done(entry).on,
+        toggle: done(entry).toggle,
+        toggleLabel: loc`${done(entry).toggle}: ${entry.name || String(entry.id ?? key)}`,
+        canSet: row?.source !== "once",
         overridden: row?.source === "override"
       };
     });
@@ -65,8 +69,13 @@ function sections(record) {
     toggle: row.ignored ? loc`Count in full` : loc`Ignore (half)`,
     label: row.ignored ? loc`Count ${row.label} in full` : loc`Ignore ${row.label} (half, p.435)`
   }));
-  const objectives = rows("objectives", counts.objectives, entry => (entry.complete ? loc`done` : loc`not done`)),
-    antagonists = rows("antagonists", counts.antagonists, entry => (entry.encountered ? loc`faced` : loc`not faced`));
+  const mark = (on, yes, no, setYes, setNo) => ({ on, text: on ? yes : no, toggle: on ? setNo : setYes });
+  const objectives = rows("objectives", counts.objectives, entry =>
+      mark(entry.complete === true, loc`done`, loc`not done`, loc`Mark done`, loc`Mark not done`)
+    ),
+    antagonists = rows("antagonists", counts.antagonists, entry =>
+      mark(entry.encountered === true, loc`faced`, loc`not faced`, loc`Mark faced`, loc`Mark not faced`)
+    );
   const timeLimit = wide.find(row => row.id === "timeLimit");
   return [
     { id: "objectives", title: loc`Objectives (${objectives.length})`, rows: objectives, wide: [], placed: [] },
@@ -119,6 +128,7 @@ export function wrapupModel({
       : loc`Objectives: ${done} of ${objectives.length} done`
   ];
 
+  const figures = active ? null : (record.settlementFigures ?? null);
   const standing = settlementStanding(record, team, running),
     paid = team.filter(agent => record.standingPaid?.[agent.id]).length,
     infractions = (record.infractions ?? []).length;
@@ -154,7 +164,26 @@ export function wrapupModel({
     {
       id: "report",
       buttons: [button("postXPReport", loc`Post XP report`)],
-      state: record.reportPosted ? loc`${number(baseXP)} base XP earned; posted` : loc`${number(baseXP)} base XP earned`
+      state: [
+        figures?.baseXPSet ? loc`${number(baseXP)} base XP (set by GC)` : loc`${number(baseXP)} base XP earned`,
+        ...(figures && Number.isSafeInteger(figures.threatLevel)
+          ? [
+              figures.threatLevelSet
+                ? loc`Threat Level ${figures.threatLevel} (set by GC)`
+                : loc`Threat Level ${figures.threatLevel}`
+            ]
+          : []),
+        ...(record.reportPosted ? [loc`posted`] : [])
+      ].join("; "),
+      // Once End has fixed the figures, the GC may set their own; settling uses them.
+      after: figures
+        ? [
+            button("setFigures", loc`Set…`, { label2: loc`Set the base XP and Threat Level` }),
+            ...(figures.baseXPSet || figures.threatLevelSet
+              ? [button("clearFigures", loc`Clear`, { label2: loc`Use the rules' base XP and Threat Level` })]
+              : [])
+          ]
+        : []
     },
     { id: "settle", label: loc`Settle XP (Settle… here, or the player's own sheet)`, buttons: [], agents },
     {

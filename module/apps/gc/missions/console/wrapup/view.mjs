@@ -60,13 +60,69 @@ function prepare(shell) {
   });
 }
 
+/** The team's agents holding a reward for the mission in the setting that is not reopened yet. */
+function settledAgents(record = getMission()) {
+  const key = rewardKey(settlementPeriod(record, runningPeriod()));
+  return teamActors(record).filter(actor => {
+    const reward = actor.system?.missionXPRewards?.[key];
+    return reward && !reward.reopened;
+  });
+}
+
+/**
+ * Run a Wrap-up change that can move an ended mission's settlement figures. Agents who settled already are reopened
+ * by the operation when they move, and the GC is told: settling again adds only the difference.
+ */
+async function runFigures(name, args = {}) {
+  const record = getMission(),
+    before = record.settlementFigures,
+    settled = before ? settledAgents(record) : [];
+  const result = await run(name, { ...args, settled: settled.map(actor => actor.uuid) });
+  if (!result || !before || !settled.length) return result;
+  const after = getMission().settlementFigures;
+  if (after?.baseXP !== before.baseXP || after?.threatLevel !== before.threatLevel)
+    await gcSay(
+      esc(
+        loc`Figures changed to ${Number(after?.baseXP ?? 0).toLocaleString("en-US")} base XP, Threat Level ${after?.threatLevel ?? "—"}. XP reopened for ${settled.map(characterName).join(", ")}: settling again adds only the difference.`
+      ),
+      { whisper: true }
+    );
+  return result;
+}
+
+/** Set… on step 2: the GC's own base XP and Threat Level for every settlement of this mission. */
+async function setFigures() {
+  const figures = getMission().settlementFigures;
+  if (!figures) return refuse(loc`End the mission first: its figures are fixed when it ends.`);
+  const input = await formDialog({
+    title: loc`Settlement figures: ${getMission().name || ""}`,
+    intro: loc`Every agent settles on these, whatever the rules work out. Clear goes back to the rules' figures.`,
+    fields: [
+      { number: "baseXP", label: loc`Base XP`, min: 0, value: figures.baseXP ?? 0, required: true },
+      {
+        number: "threatLevel",
+        label: loc`Threat Level`,
+        min: 1,
+        max: 20,
+        value: figures.threatLevel ?? 1,
+        required: true
+      }
+    ],
+    ok: loc`Set the figures`
+  });
+  if (!input) return null;
+  const baseXP = Number(input.baseXP),
+    threatLevel = Number(input.threatLevel);
+  // A figure left as it was keeps its source: only what the GC changed becomes their own.
+  return runFigures("setFigures", {
+    ...(baseXP !== figures.baseXP ? { baseXP } : {}),
+    ...(threatLevel !== figures.threatLevel ? { threatLevel } : {})
+  });
+}
+
 async function resumeMission() {
   const record = getMission(),
-    key = rewardKey(settlementPeriod(record, runningPeriod())),
-    settled = teamActors(record).filter(actor => {
-      const reward = actor.system?.missionXPRewards?.[key];
-      return reward && !reward.reopened;
-    });
+    settled = settledAgents(record);
   const result = await run("resume", { settled: settled.map(actor => actor.uuid) });
   if (!result) return null;
   forgetWaitingStart();
@@ -87,11 +143,19 @@ async function setScenesOverride(event, target) {
   const input = await formDialog({
     title: loc`Story scenes counted: ${entry.name || ""}`,
     intro: loc`Your own count replaces the one worked out from the story scenes, until you clear it.`,
-    fields: [{ number: "value", label: loc`Story scenes`, min: 0, value: entry.scenesOverride ?? 1, required: true }],
+    fields: [
+      {
+        number: "value",
+        label: loc`Story scenes`,
+        min: 0,
+        value: entry.scenesOverride ?? entry.scenes ?? 1,
+        required: true
+      }
+    ],
     ok: loc`Set the count`
   });
   if (!input) return null;
-  return run("setScenesOverride", { list, key, value: Number(input.value) });
+  return runFigures("setScenesOverride", { list, key, value: Number(input.value) });
 }
 
 /** "journalId:actorId" on a late line's button (Prep's banner, Campaign's row). */
@@ -127,9 +191,21 @@ registerConsoleView("wrapup", {
   template: TEMPLATE,
   prepare,
   actions: {
-    endMission: () => endMissionDialog(),
+    endMission: (event, target, app) => endMissionDialog(app),
     resumeMission,
-    postXPReport: () => withMirror(() => today.missionReport()),
+    postXPReport: async () => {
+      const result = await withMirror(() => today.missionReport()),
+        figures = getMission().settlementFigures;
+      // The report works the figures out by the rules; the GC's own are what agents settle on.
+      if (figures?.baseXPSet || figures?.threatLevelSet)
+        await gcSay(
+          esc(
+            loc`Agents settle on the figures you set: ${Number(figures.baseXP).toLocaleString("en-US")} base XP, Threat Level ${figures.threatLevel ?? "—"}.`
+          ),
+          { whisper: true }
+        );
+      return result;
+    },
     recordExposure: () => withMirror(() => today.recordInfraction()),
     awardStanding: () => withMirror(() => today.awardStanding()),
     fileMission: (event, target, app) => fileMissionDialog(app),
@@ -152,9 +228,17 @@ registerConsoleView("wrapup", {
     forgetNextStart: () => forgetWaitingStart(),
     setScenesOverride,
     clearScenesOverride: (event, target) =>
-      run("setScenesOverride", { list: target.dataset.list, key: target.dataset.key, value: null }),
+      runFigures("setScenesOverride", { list: target.dataset.list, key: target.dataset.key, value: null }),
     toggleIgnored: (event, target) =>
-      run("setIgnored", { rowId: target.dataset.key, ignored: target.getAttribute("aria-pressed") !== "true" })
+      runFigures("setIgnored", { rowId: target.dataset.key, ignored: target.getAttribute("aria-pressed") !== "true" }),
+    toggleDone: (event, target) =>
+      runFigures("setDone", {
+        list: target.dataset.list,
+        key: target.dataset.key,
+        done: target.getAttribute("aria-pressed") !== "true"
+      }),
+    setFigures,
+    clearFigures: () => runFigures("setFigures", { baseXP: null, threatLevel: null })
   }
 });
 registerConsoleFact("canUndoFile", () => missionState(getMission()) === "filed" && !!settingJournalId());

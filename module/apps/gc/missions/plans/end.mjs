@@ -14,9 +14,13 @@
  *   triumph       whether the team has a Triumph this mission (settlement default)
  *   at            the moment of the press, kept with the settlement figures
  *
- * `choices`: `{ counted, rows, dramatic, ignored }`: "Count it toward the mission"; the closing list's changed
- * ticks as closing.mjs takes them; `{ [storySceneId]: "bypassed" | "none" }` for scripted dramatic story scenes
- * that did not run; `{ [rowId]: boolean }` for the mission-wide complications' "ignored (half)" ticks.
+ * `choices`: `{ counted, rows, dramatic, ignored, done, scenesPlayed, baseXP }`: "Count it toward the mission";
+ * the closing list's changed ticks as closing.mjs takes them; `{ [storySceneId]: "bypassed" | "none" }` for
+ * scripted dramatic story scenes that did not run; `{ [rowId]: boolean }` for the mission-wide complications'
+ * "ignored (half)" ticks; `{ ["objectives:" | "antagonists:" + key]: boolean }`, the "What happened" ticks the GC
+ * changed (done, faced); the number of story scenes played of a narrated mission (one whose counts do not come
+ * from story scenes); and the GC's own base XP, which the settlements then use whatever the rules say (Sacha,
+ * 2026-12-16: every figure is the GC's to change).
  *
  * End fixes the figures settlements use (`settlementFigures`, `qualitiesAtEnd`), writes `endDate` (left out for a
  * mission with its own year or in a season played as a flashback) and moves each team anchor that still reads the
@@ -28,7 +32,7 @@ import { Refusal } from "../../../../error-notices.mjs";
 import { GC_DATA } from "../../../../rules/gc-tables.mjs";
 import { exposurePenalty, missionBaseXP } from "../../../../rules/gc/mission.mjs";
 import { missionCatalog } from "../../../../rules/gc/mission-catalog.mjs";
-import { missionCounts, rowKey, storyScenesOf, withMissionCounts } from "../counts.mjs";
+import { countsFromPlan, missionCounts, rowKey, storyScenesOf, withMissionCounts } from "../counts.mjs";
 import { calendarDate, compareDates, dateLabel, startsAsFlashback } from "../dates.mjs";
 import { digestOf } from "../ops-core.mjs";
 import { missionState, stateFields } from "../record.mjs";
@@ -103,6 +107,92 @@ export function ignoredPatch(record, ignored = {}) {
   return patch;
 }
 
+/** The field a "What happened" tick sets on a row of each list. */
+export const DONE_FIELD = Object.freeze({ objectives: "complete", antagonists: "encountered" });
+
+/** Objectives and antagonists with their done or faced mark, as End's "What happened" list and Wrap-up show them. */
+export function doneRows(record) {
+  return Object.entries(DONE_FIELD).flatMap(([list, field]) =>
+    (record?.[list] ?? []).map(entry => ({
+      id: `${list}:${rowKey(entry)}`,
+      list,
+      key: rowKey(entry),
+      name: entry?.name || String(entry?.id ?? rowKey(entry)),
+      done: entry?.[field] === true
+    }))
+  );
+}
+
+/** A record patch that sets the done and faced marks named in `done` (`{ [rowId]: boolean }`), whatever the rules say. */
+export function donePatch(record, done = {}) {
+  const patch = {};
+  for (const [list, field] of Object.entries(DONE_FIELD)) {
+    const entries = record?.[list] ?? [];
+    if (!entries.some(entry => typeof done[`${list}:${rowKey(entry)}`] === "boolean")) continue;
+    const next = entries.map(entry => {
+      const want = done[`${list}:${rowKey(entry)}`];
+      return typeof want === "boolean" && want !== (entry?.[field] === true) ? { ...entry, [field]: want } : entry;
+    });
+    if (next.some((entry, index) => entry !== entries[index])) patch[list] = next;
+  }
+  return patch;
+}
+
+/** A whole number from a form field, or null when it is blank or not one. */
+export function wholeOrNull(value, { min = 0, max = 1_000_000 } = {}) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= min && number <= max ? number : null;
+}
+
+/**
+ * An ended or filed mission's settlement figures after a change made in Wrap-up: the base XP follows the record
+ * again unless the GC set their own. `settled`: uuids of agents holding a reward for it, who are reopened when the
+ * figures move (settling again then adds only the difference). Returns `{ record, then }` to merge into the change.
+ */
+export function withFigures(record, patch, settled = []) {
+  const figures = record?.settlementFigures;
+  if (!figures) return { record: patch, then: [] };
+  const after = { ...record, ...patch },
+    baseXP = figures.baseXPSet ? figures.baseXP : recordBaseXP(after, record.qualitiesAtEnd ?? []);
+  if (baseXP === figures.baseXP) return { record: patch, then: [] };
+  return {
+    record: { ...patch, settlementFigures: { ...figures, baseXP } },
+    then: reopenThen(record, settled)
+  };
+}
+const reopenThen = (record, settled) =>
+  settled?.length
+    ? [{ effect: "reopenSettlements", args: { periodKey: record.periodKey ?? null, uuids: [...settled] } }]
+    : [];
+
+/**
+ * The GC's own settlement figures for an ended or filed mission: `baseXP` and `threatLevel`, each a whole number,
+ * or null to go back to the rules' figure (the record's base XP, the mission's Threat Level).
+ */
+export function figuresPlan(record, { baseXP, threatLevel } = {}, settled = []) {
+  const figures = record?.settlementFigures;
+  if (!figures) return { refuse: loc`End the mission first: its figures are fixed when it ends.` };
+  const next = { ...figures };
+  if (baseXP !== undefined) {
+    if (baseXP === null) {
+      next.baseXP = recordBaseXP(record, record.qualitiesAtEnd ?? []);
+      delete next.baseXPSet;
+    } else if (wholeOrNull(baseXP) === null) return { refuse: loc`Enter a whole number of base XP, 0 or more.` };
+    else Object.assign(next, { baseXP, baseXPSet: true });
+  }
+  if (threatLevel !== undefined) {
+    if (threatLevel === null) {
+      next.threatLevel = Number.isSafeInteger(record.threatLevel) ? record.threatLevel : null;
+      delete next.threatLevelSet;
+    } else if (wholeOrNull(threatLevel, { min: 1, max: 20 }) === null)
+      return { refuse: loc`Enter a Threat Level from 1 to 20.` };
+    else Object.assign(next, { threatLevel, threatLevelSet: true });
+  }
+  const moved = next.baseXP !== figures.baseXP || next.threatLevel !== figures.threatLevel;
+  return { record: { settlementFigures: next }, then: moved ? reopenThen(record, settled) : [], moved };
+}
+
 /** Scripted dramatic story scenes that did not run dramatic, with the choice End records for each. */
 function dramaticRows(record, choices) {
   return storyScenesOf(record)
@@ -169,6 +259,14 @@ export function endPlan(record, world = {}, choices = {}) {
   let after = record;
   if (closing) after = { ...after, ...closeStoryScene(record, sceneId, { counted, rows: choices.rows ?? {} }).patch };
 
+  // "What happened" shows each row as the closing list leaves it; a tick the GC changed there wins.
+  const done = doneRows(after);
+  after = { ...after, ...donePatch(after, choices.done) };
+  // Narrated: no story scene beyond the Intel Phase was planned or played, so the GC types the count.
+  const narrated = !storyScenesOf(record).some(scene => scene.kind !== "intel"),
+    scenesPlayed = narrated ? wholeOrNull(choices.scenesPlayed, { max: 1000 }) : null;
+  if (scenesPlayed !== null) after = { ...after, scenesPlayed };
+
   const dramatic = dramaticRows(after, choices.dramatic),
     marks = Object.fromEntries(dramatic.map(row => [row.id, row.choice]));
   after = withBypassed(after, marks);
@@ -194,7 +292,9 @@ export function endPlan(record, world = {}, choices = {}) {
         anchors[agent.id] = { before, after: clockDay };
     }
 
-  const baseXP = recordBaseXP(after, qualities),
+  const rulesXP = recordBaseXP(after, qualities),
+    ownXP = wholeOrNull(choices.baseXP),
+    baseXP = ownXP ?? rulesXP,
     patch = {
       ...stateFields("ended"),
       ...(after.storyScenes !== record.storyScenes ? { storyScenes: after.storyScenes } : {}),
@@ -219,6 +319,7 @@ export function endPlan(record, world = {}, choices = {}) {
       // The settlement's figures stay with the ended mission, so a season quality changed later does not move them.
       settlementFigures: {
         baseXP,
+        ...(ownXP === null ? {} : { baseXPSet: true }),
         threatLevel: Number.isSafeInteger(record.threatLevel) ? record.threatLevel : null,
         triumph: world.triumph === true,
         at: Number.isFinite(world.at) ? world.at : 0
@@ -234,6 +335,9 @@ export function endPlan(record, world = {}, choices = {}) {
   return {
     name: record.name ?? "",
     openObjectives: (after.objectives ?? []).filter(objective => !objective.complete).length,
+    done,
+    narrated,
+    scenesPlayed: narrated ? (record.scenesPlayed ?? 0) : null,
     closing,
     counted,
     dramatic,
@@ -242,7 +346,9 @@ export function endPlan(record, world = {}, choices = {}) {
     endDate,
     endDateLabel,
     baseXP,
+    rulesXP,
     baseXPLabel: number(baseXP),
+    rulesXPLabel: number(rulesXP),
     record: patch,
     anchors,
     then,
@@ -253,6 +359,7 @@ export function endPlan(record, world = {}, choices = {}) {
     lines: [
       record.name ?? "",
       closing ? [closing.label, closing.countLabel, closing.rows.map(row => [row.id, row.name, row.state])] : null,
+      done.map(row => [row.id, row.name]),
       dramatic.map(row => [row.id, row.name, row.xp.none, row.xp.bypassed]),
       counts,
       missionWide.map(row => [row.id, row.label]),
@@ -376,30 +483,57 @@ export const END_OPS = Object.freeze({
   /** `{ rowId, ignored }`: a mission-wide complication's "ignored (half)" tick, in Wrap-up. */
   setIgnored: {
     writes: ["mission"],
-    apply(current, { rowId, ignored } = {}) {
+    apply(current, { rowId, ignored, settled } = {}) {
       const record = inSetting(current);
       if (!missionWideRows(record).some(row => row.id === rowId)) throw new Refusal(loc`That complication is gone.`);
-      return { record: ignoredPatch(record, { [rowId]: ignored === true }) };
+      return withPending(withFigures(record, ignoredPatch(record, { [rowId]: ignored === true }), settled));
     }
   },
-  /** `{ list: "objectives" | "antagonists", key, value }`: the GC's own story-scene count for a row; null clears it. */
+  /**
+   * `{ list: "objectives" | "antagonists", key, value }`: the GC's own story-scene count for a row; null clears it.
+   * A narrated mission (counts not from story scenes) keeps the count typed on the row, so `value` replaces that.
+   */
   setScenesOverride: {
     writes: ["mission"],
-    apply(current, { list, key, value = null } = {}) {
+    apply(current, { list, key, value = null, settled } = {}) {
       const record = inSetting(current);
       if (!["objectives", "antagonists"].includes(list) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
         throw new Refusal(loc`That row is gone.`);
       if (value !== null && !(Number.isSafeInteger(value) && value >= 0 && value <= 1000))
         throw new Refusal(loc`Enter a whole number of story scenes, 0 or more.`);
-      return {
-        record: {
-          [list]: record[list].map(entry => {
-            if (rowKey(entry) !== key) return entry;
-            const { scenesOverride: _old, ...rest } = entry;
-            return value === null ? rest : { ...rest, scenesOverride: value };
-          })
-        }
+      const typed = !countsFromPlan(record);
+      const patch = {
+        [list]: record[list].map(entry => {
+          if (rowKey(entry) !== key) return entry;
+          if (typed) return value === null ? entry : { ...entry, scenes: value };
+          const { scenesOverride: _old, ...rest } = entry;
+          return value === null ? rest : { ...rest, scenesOverride: value };
+        })
       };
+      return withPending(withFigures(record, patch, settled));
+    }
+  },
+  /** `{ list: "objectives" | "antagonists", key, done }`: mark a row done (faced) or not, in any state, off the rules too. */
+  setDone: {
+    writes: ["mission"],
+    apply(current, { list, key, done, settled } = {}) {
+      const record = inSetting(current);
+      if (!(list in DONE_FIELD) || !(record[list] ?? []).some(entry => rowKey(entry) === key))
+        throw new Refusal(loc`That row is gone.`);
+      return withPending(withFigures(record, donePatch(record, { [`${list}:${key}`]: done === true }), settled));
+    }
+  },
+  /** `{ baseXP?, threatLevel?, settled }`: the GC's own settlement figures (null: back to the rules' figure). */
+  setFigures: {
+    writes: ["mission"],
+    apply(current, { baseXP, threatLevel, settled } = {}) {
+      const plan = planOrRefuse(figuresPlan(inSetting(current), { baseXP, threatLevel }, settled));
+      return { ...withPending(plan), result: { changed: plan.moved, reopened: plan.then.length > 0 } };
     }
   }
 });
+
+/** An operation's answer from a `{ record, then }` change: `then` goes in `pending` only when there is one. */
+function withPending({ record, then = [] }) {
+  return then.length ? { record, pending: { then } } : { record };
+}

@@ -10,7 +10,7 @@
   <li class="gc-wrapup-step" data-step="{{id}}">
     <div class="gc-wrapup-row"><span class="gc-wrapup-n" aria-hidden="true">{{number}}.</span>{{#if label}}<span class="gc-wrapup-label">{{label}}</span>{{/if}}{{#each buttons}}<button
       type="button" class="{{cls}}" data-action="{{action}}">{{label}}</button>{{/each}}{{#if state}}<span class="gc-note gc-wrapup-state">{{state}}</span>{{/if}}{{#each after}}<button
-      type="button" class="{{cls}}" data-action="{{action}}">{{label}}</button>{{/each}}</div>
+      type="button" class="{{cls}}" data-action="{{action}}"{{#if label2}} aria-label="{{label2}}"{{/if}}>{{label}}</button>{{/each}}</div>
     {{#if agents.length}}
     <ul class="gc-wrapup-agents">
       {{#each agents}}
@@ -28,7 +28,8 @@
   {{#if none}}<p class="gc-note">{{@root.labels.none}}</p>{{/if}}
   <ul class="gc-wrapup-list">
     {{#each rows}}
-    <li class="gc-wrapup-row"><span class="gc-wrapup-agent-name">{{name}}</span><span class="gc-note">{{mark}} · {{count}}</span>{{#if canSet}}<button type="button"
+    <li class="gc-wrapup-row"><span class="gc-wrapup-agent-name">{{name}}</span><span class="gc-note">{{mark}} · {{count}}</span><button type="button" data-action="toggleDone"
+      data-list="{{list}}" data-key="{{key}}" aria-pressed="{{done}}" aria-label="{{toggleLabel}}">{{toggle}}</button>{{#if canSet}}<button type="button"
       data-action="setScenesOverride" data-list="{{list}}" data-key="{{key}}" aria-label="{{@root.labels.set}} {{name}}">{{@root.labels.set}}</button>{{/if}}{{#if overridden}}<button
       type="button" data-action="clearScenesOverride" data-list="{{list}}" data-key="{{key}}" aria-label="{{@root.labels.clear}} {{name}}">{{@root.labels.clear}}</button>{{/if}}</li>
     {{/each}}

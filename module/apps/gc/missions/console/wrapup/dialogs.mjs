@@ -77,21 +77,24 @@ async function chargeCriticalExposure() {
 }
 
 /** End mission… (the shell action `endMission`). */
-export async function endMissionDialog() {
+export async function endMissionDialog(app = null) {
   const record = getMission(),
     world = endWorldNow(record),
     plan = endPlan(record, world);
   if (plan.refuse) return refuse(plan.refuse);
   const exposure = criticalExposure(record),
     pending = teamActors(record).some(actor => exposure.dueFor(actor.id).length);
+  // Shown whenever a critical objective exists: "What happened" can untick one that was done.
   const critical = pending
     ? loc`Record exposure for each agent for the critical objectives not completed: ${exposure.failed
         .map(({ objective, penalty }) => `${objective.name} (${penalty.reputation} / −${money(-penalty.netWorth)})`)
         .join("; ")}`
-    : "";
+    : (record.objectives ?? []).some(objective => objective.critical)
+      ? loc`Record exposure for each agent for any critical objective left not done above (pp.435–436)`
+      : "";
   const input = await consoleDialog("input", {
     window: { title: loc`End mission: ${plan.name}` },
-    content: endDialogContent(plan, { critical }),
+    content: endDialogContent(plan, { critical, reportPosted: record.reportPosted === true }),
     ok: { label: loc`End mission` },
     rejectClose: false,
     render: (event, dialog) => wireEndDialog(dialog?.element ?? event?.target)
@@ -105,11 +108,21 @@ export async function endMissionDialog() {
     { digest: endPlan(record, world, choices).digest }
   );
   if (!result.ok) return refuse(result.message ?? loc`The mission could not be ended.`);
-  if (input.recordCritical === true && pending) await chargeCriticalExposure();
+  // A critical objective ticked done in "What happened" is no longer charged.
+  const after = criticalExposure(getMission());
+  if (input.recordCritical === true && teamActors(getMission()).some(actor => after.dueFor(actor.id).length))
+    await chargeCriticalExposure();
+  const own = Number.isSafeInteger(choices.baseXP);
   await gcSay(
-    `<b>${esc(loc`Mission ${plan.name} ended.`)}</b> ${esc(loc`Its details stay for the XP report, each agent's XP and standing. Resume mission reopens it.`)}`,
+    `<b>${esc(loc`Mission ${plan.name} ended.`)}</b> ${esc(
+      own
+        ? loc`Base XP ${choices.baseXP.toLocaleString("en-US")}, set by you. Resume mission reopens it.`
+        : loc`Its details stay for the XP report, each agent's XP and standing. Resume mission reopens it.`
+    )}`,
     { whisper: true }
   );
+  // One press fewer: the XP report goes out with End unless the GC unticked it.
+  if (input.postReport === true) await consoleAction("postXPReport")?.call(app, null, null, app);
   return result;
 }
 

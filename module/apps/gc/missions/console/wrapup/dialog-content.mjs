@@ -12,16 +12,38 @@ const tick = (name, label, { on = false, locked = false, first = false, attrs = 
 
 /* ------------------------------------------------------------------------------------------------ End mission */
 
-/** The End mission dialog's body. `critical`: the exposure line for critical objectives not completed, or "". */
-export function endDialogContent(plan, { critical = "" } = {}) {
-  const open = plan.openObjectives;
+const field = (name, label, { value = "", placeholder = "", note = "", min = 0, max = 1000000 } = {}) =>
+  `<label class="gc-wrapup-field"><span>${esc(label)}</span><input type="number" name="${name}" min="${min}" max="${max}" step="1"${
+    value === "" || value === null ? "" : ` value="${esc(String(value))}"`
+  }${placeholder ? ` placeholder="${esc(placeholder)}"` : ""}></label>${note ? `<p class="gc-note gc-wrapup-sub">${esc(note)}</p>` : ""}`;
+
+/**
+ * The End mission dialog's body. `critical`: the exposure line for critical objectives not completed, or "".
+ * `reportPosted`: whether the XP report is already in the chat (the "Post the XP report" tick then starts off).
+ * The quick path (Sacha, 2026-12-16): "What happened", a narrated mission's story-scene count and the GC's own base
+ * XP sit in this one dialog, so a mission played without story scenes ends, with its XP, in one press.
+ */
+export function endDialogContent(plan, { critical = "", reportPosted = false } = {}) {
   const today = [
     loc`The mission stops being active: NPCs that follow the mission's Threat Level go back to their own.`,
     loc`Its details are kept, so the XP report, each agent's XP and the standing payout still work.`,
-    ...(open ? [open === 1 ? loc`1 objective is not marked done.` : loc`${open} objectives are not marked done.`] : []),
     loc`Resume mission reopens it with nothing changed.`
   ];
   const parts = [`<ol>${today.map(line => `<li>${esc(line)}</li>`).join("")}</ol>`];
+  const done = plan.done ?? [];
+  if (done.length)
+    parts.push(
+      `<fieldset class="gc-wrapup-group"><legend>${esc(loc`What happened`)}</legend>${done
+        .map((row, index) =>
+          tick(`done-${index}`, esc(row.list === "objectives" ? loc`${row.name}: done` : loc`${row.name}: faced`), {
+            on: row.done,
+            first: index === 0
+          })
+        )
+        .join("")}</fieldset>`
+    );
+  if (plan.narrated)
+    parts.push(field("scenesPlayed", loc`Story scenes played`, { value: plan.scenesPlayed ?? 0, max: 1000 }));
   if (critical) parts.push(tick("recordCritical", esc(critical), { on: true }));
   const { closing } = plan;
   if (closing) {
@@ -79,6 +101,13 @@ export function endDialogContent(plan, { critical = "" } = {}) {
         .join("")}</fieldset>`
     );
   if (plan.endDateLabel) parts.push(`<p>${esc(loc`End date: ${plan.endDateLabel}`)}</p>`);
+  parts.push(
+    field("baseXP", loc`Base XP`, {
+      placeholder: plan.rulesXPLabel ?? plan.baseXPLabel ?? "",
+      note: loc`Blank: the rules' figure (${plan.rulesXPLabel ?? plan.baseXPLabel ?? "0"} as this opened). A number of your own is what every agent settles on; Wrap-up can change it later.`
+    }),
+    tick("postReport", esc(loc`Post the XP report to the chat`), { on: !reportPosted })
+  );
   return `<div class="gc-wrapup-dialog">${parts.join("")}</div>`;
 }
 
@@ -95,9 +124,20 @@ export function endChoices(plan, input = {}) {
     dramatic: Object.fromEntries(
       plan.dramatic.map((row, index) => [row.id, input[`dram-${index}`] === "bypassed" ? "bypassed" : "none"])
     ),
-    ignored: Object.fromEntries(plan.missionWide.map((row, index) => [row.id, input[`ign-${index}`] === true]))
+    ignored: Object.fromEntries(plan.missionWide.map((row, index) => [row.id, input[`ign-${index}`] === true])),
+    done: Object.fromEntries(
+      (plan.done ?? [])
+        .filter((row, index) => `done-${index}` in input)
+        .map(row => [row.id, input[`done-${plan.done.indexOf(row)}`] === true, row.done])
+        .filter(([, ticked, was]) => ticked !== was)
+        .map(([id, ticked]) => [id, ticked])
+    ),
+    ...(plan.narrated && blankless(input.scenesPlayed) !== null ? { scenesPlayed: blankless(input.scenesPlayed) } : {}),
+    ...(blankless(input.baseXP) !== null ? { baseXP: blankless(input.baseXP) } : {})
   };
 }
+/** A form's number, or null for a blank field ("" or null, as Foundry's form data gives them). */
+const blankless = value => (value === "" || value === null || value === undefined ? null : Number(value));
 
 /** Local ticks (6.7): an unticked row reads "(not here)", and unticking "Count it" hides the list. */
 export function wireEndDialog(root) {

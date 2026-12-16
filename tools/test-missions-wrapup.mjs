@@ -133,7 +133,7 @@ test("Ended: Resume, the steps' states, Settle and Won't settle, and File", () =
   });
   assert.deepEqual(buttons(stepOf(model, "end")), ["resumeMission"]);
   assert.equal(stepOf(model, "end").state, "done");
-  assert.equal(stepOf(model, "report").state, "1,325 base XP earned; posted");
+  assert.equal(stepOf(model, "report").state, "1,325 base XP earned; Threat Level 3; posted");
   assert.equal(stepOf(model, "exposure").state, "1 infraction so far");
   assert.equal(stepOf(model, "standing").state, "paid to 1 of 3");
   assert.equal(stepOf(model, "standing").buttons[0].cls, "gc-primary");
@@ -157,7 +157,7 @@ test("Filed, still in the setting: the header says so, open steps keep their but
   const model = wrapupModel({ record, setting: "filed", team, running: "p7", afterAction: true });
   assert.equal(model.header, "Cold Lantern, filed");
   assert.deepEqual(buttons(stepOf(model, "end")), []);
-  assert.deepEqual(buttons(stepOf(model, "report")), ["postXPReport"]);
+  assert.deepEqual(buttons(stepOf(model, "report")), ["postXPReport", "setFigures"]);
   assert.deepEqual(buttons(stepOf(model, "file")), ["undoFile", "afterActionNotes"]);
   assert.equal(stepOf(model, "file").label, "Filed");
   assert.deepEqual(buttons(stepOf(wrapupModel({ record, setting: "filed", team }), "file")), ["undoFile"]);
@@ -203,9 +203,11 @@ test("the override and ignored operations change one row and refuse a row that i
     /whole number/
   );
   assert.throws(() => END_OPS.setScenesOverride.apply(current, { list: "security", key: "sec1", value: 1 }), /gone/);
-  assert.deepEqual(END_OPS.setIgnored.apply(current, { rowId: "timeLimit", ignored: true }).record, {
-    timeLimit: { ignored: true }
-  });
+  // An ended mission's base XP follows the change (the time limit's XP halves), unless the GC set their own.
+  const ignored = END_OPS.setIgnored.apply(current, { rowId: "timeLimit", ignored: true });
+  assert.deepEqual(ignored.record.timeLimit, { ignored: true });
+  assert.equal(ignored.record.settlementFigures.baseXP, 375);
+  assert.equal(ignored.pending, undefined);
   assert.throws(() => END_OPS.setIgnored.apply(current, { rowId: "exposure:4", ignored: true }), /gone/);
   assert.throws(() => END_OPS.setIgnored.apply({ inPlay: false, record: null }, { rowId: "timeLimit" }), /in play/);
   const added = END_OPS.addInfractions.apply(current, { rows: [{ id: "x" }] });
@@ -260,7 +262,8 @@ test("the End dialog lays out the plan in the design's order, and its answers co
     counted: true,
     rows: {},
     dramatic: { c: "none" },
-    ignored: { timeLimit: false }
+    ignored: { timeLimit: false },
+    done: {}
   });
   const first = plan.closing.rows[0];
   const changed = endChoices(plan, {
@@ -274,7 +277,8 @@ test("the End dialog lays out the plan in the design's order, and its answers co
     counted: false,
     rows: { [first.id]: !first.ticked },
     dramatic: { c: "bypassed" },
-    ignored: { timeLimit: true }
+    ignored: { timeLimit: true },
+    done: {}
   });
   // An own-year mission has no end date line; the Intel Phase has no Count it line.
   assert.equal(endDialogContent(endPlan({ ...record, ownYear: 1955 }, world)).includes("End date"), false);
@@ -331,4 +335,63 @@ test("End starts the count tick from the stored count of the story scene being p
   assert.equal(endPlan(uncounted, world, { counted: true }).counted, true);
   assert.equal(endPlan(coldLantern(), world).counted, true);
   assert.equal(endPlan(coldLantern(), world, { counted: false }).counted, false);
+});
+
+test("the End dialog's quick path: what happened, a narrated count, the GC's own base XP and the report tick", () => {
+  const record = coldLantern(),
+    plan = endPlan(record, world),
+    html = endDialogContent(plan);
+  // Every objective and antagonist has a tick, as the closing list leaves it.
+  assert.deepEqual(
+    plan.done.map(row => [row.id, row.done]),
+    [
+      ["objectives:o1", true],
+      ["objectives:o2", false],
+      ["antagonists:kray", true]
+    ]
+  );
+  assert.ok(
+    html.includes("What happened") && html.includes("Find the manifest: done") && html.includes("Dr. Kray: faced")
+  );
+  assert.ok(html.includes('name="baseXP"') && html.includes('name="postReport" checked'));
+  // A played mission counts its story scenes from the plan: no typed count.
+  assert.equal(html.includes('name="scenesPlayed"'), false);
+  assert.equal(endDialogContent(plan, { reportPosted: true }).includes('name="postReport" checked'), false);
+  // Only a changed tick is sent; a blank base XP is the rules' figure.
+  const ticks = Object.fromEntries(plan.done.map((row, index) => [`done-${index}`, row.done]));
+  const choices = endChoices(plan, { ...ticks, "done-1": true, baseXP: null });
+  assert.deepEqual(choices.done, { "objectives:o2": true });
+  assert.equal("baseXP" in choices, false);
+  assert.equal(endChoices(plan, { baseXP: 900 }).baseXP, 900);
+
+  // Narrated: no story scenes beyond the Intel Phase, so the GC types the count.
+  const narrated = { ...coldLantern(), storyScenes: {}, scenesPlayed: 2 },
+    quick = endPlan(narrated, { ...world, storySceneId: null });
+  assert.equal(quick.narrated, true);
+  assert.ok(endDialogContent(quick).includes('name="scenesPlayed" min="0" max="1000" step="1" value="2"'));
+  assert.equal(endChoices(quick, { scenesPlayed: 4 }).scenesPlayed, 4);
+  assert.equal("scenesPlayed" in endChoices(quick, { scenesPlayed: "" }), false);
+});
+
+test("Wrap-up rows toggle done and faced, any row takes a count, and step 2 sets the GC's own figures", () => {
+  const record = endedRecord();
+  const model = wrapupModel({ record, setting: "ended", team, baseXP: record.settlementFigures.baseXP });
+  const [objectives, antagonists] = model.sections;
+  assert.deepEqual(
+    objectives.rows.map(row => [row.mark, row.done, row.toggle, row.canSet]),
+    [
+      ["done", true, "Mark not done", true],
+      ["not done", false, "Mark done", true]
+    ]
+  );
+  assert.equal(antagonists.rows[0].toggle, "Mark not faced");
+  assert.deepEqual(buttons(stepOf(model, "report")), ["postXPReport", "setFigures"]);
+  const own = { ...record, settlementFigures: { ...record.settlementFigures, baseXP: 2000, baseXPSet: true } };
+  const set = wrapupModel({ record: own, setting: "ended", team, baseXP: 2000 });
+  assert.equal(stepOf(set, "report").state, "2,000 base XP (set by GC); Threat Level 3");
+  assert.deepEqual(buttons(stepOf(set, "report")), ["postXPReport", "setFigures", "clearFigures"]);
+  // Before End there are no figures to set.
+  assert.deepEqual(buttons(stepOf(wrapupModel({ record: coldLantern(), setting: "active", team }), "report")), [
+    "postXPReport"
+  ]);
 });
