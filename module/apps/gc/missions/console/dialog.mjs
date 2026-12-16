@@ -144,13 +144,19 @@ export function wireConsoleDialog(element, deliberate = null) {
       keepKeyboard();
       return say(loc`A figure was not saved. Check it, then confirm again.`);
     }
+    // Never on a dialog that is closing: Escape, or Foundry's close, may run while the writes settle. Foundry
+    // (ApplicationV2) keeps each open window in `foundry.applications.instances` by its element's id, with its render
+    // state; one no longer RENDERED is closing or closed.
+    const app = globalThis.foundry?.applications?.instances?.get?.(element.id),
+      states = app?.constructor?.RENDER_STATES;
+    if (app && states && app.state !== states.RENDERED) return;
     if (element.isConnected) press();
   };
   element.addEventListener(
     "click",
     event => {
       const button = confirm();
-      // Any other footer button (Cancel) or the window's close drops a confirm that is waiting.
+      // Any other footer button (Cancel) or the window's close drops a confirm that is waiting (as does Escape, below).
       if (!button?.contains(event.target) && event.target?.closest?.(".form-footer button, [data-action='close']")) {
         asked++;
         return;
@@ -170,6 +176,7 @@ export function wireConsoleDialog(element, deliberate = null) {
   element.addEventListener(
     "keydown",
     event => {
+      if (event.key === "Escape" && !event.isComposing && !event.target?.closest?.("[data-sc2-enter-own]")) asked++;
       if (event.key !== "Enter" || event.isComposing) return;
       // An Enter held since before the dialog opened only repeats: it is not this dialog's press.
       if (event.repeat) return event.preventDefault();

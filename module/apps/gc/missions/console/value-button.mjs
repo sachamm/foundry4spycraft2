@@ -118,12 +118,42 @@ export function typedValue(text, { min = 0 } = {}) {
   return Number.isSafeInteger(value) && value >= min ? value + 0 : undefined;
 }
 
-/** The hidden field of a control drawn with `field: true`, set and announced (the default when no callback). */
-function setField(wrap, value) {
+// Whether a pointer is pressed in each document (kept by `watchPresses`): a field left by a press keeps its figure on
+// blur, before that press's click arrives.
+const pressed = new WeakMap();
+function watchPresses(doc) {
+  if (!doc || pressed.has(doc)) return;
+  pressed.set(doc, false);
+  doc.addEventListener("pointerdown", () => pressed.set(doc, true), true);
+  // Released at pointerup: a change waiting for it is sent a task later, after the click that press makes.
+  const release = () => pressed.set(doc, false);
+  doc.addEventListener("pointerup", release, true);
+  doc.addEventListener("pointercancel", release, true);
+}
+
+/**
+ * The hidden field of a control drawn with `field: true`, set and announced (the default when no callback). The value
+ * is set at once (a confirm reads it); its `change` waits while a pointer is pressed, until after that press's click,
+ * so a dialog that redraws on change does not take away the control the GC is clicking.
+ */
+function setField(wrap, value, now = () => wrap) {
   const hidden = wrap?.querySelector('input[type="hidden"]');
   if (!hidden) return;
   hidden.value = value === null ? "" : String(value);
-  hidden.dispatchEvent(new Event("change", { bubbles: true }));
+  // Announced from the field of the control in place by then (`now`): the control may have been drawn again.
+  const doc = hidden.ownerDocument,
+    announce = () =>
+      (hidden.isConnected ? hidden : now()?.querySelector('input[type="hidden"]'))?.dispatchEvent(
+        new Event("change", { bubbles: true })
+      );
+  if (!pressed.get(doc)) return announce();
+  const after = () => {
+    doc.removeEventListener("pointerup", after, true);
+    doc.removeEventListener("pointercancel", after, true);
+    setTimeout(announce);
+  };
+  doc.addEventListener("pointerup", after, true);
+  doc.addEventListener("pointercancel", after, true);
 }
 
 /**
@@ -131,8 +161,8 @@ function setField(wrap, value) {
  * the figure) so a console dialog waits for it. Only a real write is announced (not Esc, a typo or the same figure).
  * The figure is busy until the write settles: it is held in `busy` (by scope and name, to its write), kept for the
  * element `wireValueButtons` was given, which outlives a redraw of the view, so a control drawn again meanwhile opens
- * no field and two writes of one figure never overlap, while another mission's figure of the same name stays free; `aria-busy` shows it on the control. A write that fails is reported as the
- * system reports any: a refusal as a warning, a fault rethrown to the error notice (`error-notices.mjs`).
+ * no field and two writes of one figure never overlap, while another mission's figure of the same name stays free;
+ * `aria-busy` shows it on the control. A write that fails is reported as the system reports any: a refusal as a warning, a fault rethrown to the error notice (`error-notices.mjs`).
  */
 function track(busy, name, scope, wrap, from, run, root) {
   const key = busyKey(scope, name);
@@ -160,13 +190,20 @@ function track(busy, name, scope, wrap, from, run, root) {
   return write;
 }
 
-/** Whether a control may take the focus back after its save: the focus is on it, or on nothing. */
+/**
+ * Whether a control may take the focus back after its save: the focus is on it, or on nothing. The element it started
+ * on counts only while it is still the same figure as `shown` (a view may have reused it for another mission, where
+ * the GC may now be typing).
+ */
 function focusFree(wrap, shown) {
   const doc = (shown ?? wrap)?.ownerDocument,
-    active = doc?.activeElement;
-  return (
-    !active || active === doc.body || Boolean(wrap?.contains(active)) || Boolean(shown?.parentElement?.contains(active))
-  );
+    active = doc?.activeElement,
+    mine = shown?.closest?.(".gc-value-wrap"),
+    same =
+      Boolean(wrap && mine) &&
+      wrap.dataset.valueFor === mine.dataset.valueFor &&
+      (wrap.dataset.valueScope ?? "") === (mine.dataset.valueScope ?? "");
+  return !active || active === doc.body || (same && wrap.contains(active)) || Boolean(mine?.contains(active));
 }
 
 /** Draw a control again for the figure now saved (`null`: the rule's figure), and return its new button. */
@@ -277,8 +314,9 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears) {
     if (field.isConnected) field.replaceWith(button);
     if (refocus) button.focus();
     try {
-      if (value === null) await (onClear ? onClear(name, wrap, scope) : setField(wrap, null));
-      else await (onSet ? onSet(name, value, wrap, scope) : setField(wrap, value));
+      const now = () => controlNow(root, wrap, name, scope);
+      if (value === null) await (onClear ? onClear(name, wrap, scope) : setField(wrap, null, now));
+      else await (onSet ? onSet(name, value, wrap, scope) : setField(wrap, value, now));
     } catch (error) {
       // A refused write leaves the focus on the figure rather than on the page (after Enter, or after a Ctrl+Enter that
       // closed the field), so the GC can retry at once; focus the GC moved elsewhere stays there. A control drawn again
@@ -331,6 +369,7 @@ const wired = new WeakMap();
  */
 export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 } = {}) {
   if (!root?.addEventListener) return;
+  watchPresses(root.ownerDocument);
   const first = !wired.has(root);
   wired.set(root, { onSet, onClear, min });
   if (!first) return;
@@ -386,7 +425,9 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
         }
         // The callback gets the scope of the click, and no control if none of this scope is drawn any more.
         try {
-          await (onClear ? onClear(name, target, scope) : setField(target, null));
+          await (onClear
+            ? onClear(name, target, scope)
+            : setField(target, null, () => controlNow(root, target, name, scope)));
         } catch (error) {
           // A refused Clear leaves the focus on its figure (or the one drawn in its place) if it is on nothing.
           const figure = controlNow(root, target, name, scope)?.querySelector("[data-value-button]");

@@ -162,7 +162,8 @@ test("without callbacks the hidden field carries the figure and announces it; Cl
   await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("3");
   await dialog.locator("button.gc-value-clear").click();
   await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
-  expect(await page.evaluate(() => globalThis.__changes)).toEqual(["gcDice=3", "gcDice="]);
+  // A change from a press is sent once that press's click is through.
+  await expect.poll(() => page.evaluate(() => globalThis.__changes)).toEqual(["gcDice=3", "gcDice="]);
   expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
 });
 
@@ -736,4 +737,81 @@ test("a Clear pressed while a blank field is clearing the figure adds nothing", 
   await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
   await page.waitForTimeout(500);
   expect(await page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
+});
+
+test("a save landing after its control was reused for another mission leaves the GC typing there", async ({ page }) => {
+  const dialog = await open(page, { slow: true, scope: "m1" });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  // The view reuses the control for mission m2, and the GC starts typing m2's figure.
+  await page.evaluate(() => {
+    const wrap = document.querySelector(".gc-value-wrap");
+    wrap.dataset.valueScope = "m2";
+    wrap.removeAttribute("aria-busy");
+  });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("3");
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12, "m1"]]);
+  await page.waitForTimeout(50);
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+  await expect(dialog.locator("input.gc-value-field")).toHaveValue("3");
+});
+
+test("a confirm waiting for a write is dropped by Escape, and by the dialog closing", async ({ page }) => {
+  let dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Control+Enter");
+  await page.evaluate(() =>
+    document.querySelector(".application").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+  );
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+
+  // Foundry's close (its window no longer RENDERED) while the write is pending.
+  dialog = await open(page, { callbacks: false, slow: true });
+  await page.evaluate(() => {
+    class Window {
+      static RENDER_STATES = { RENDERED: 2 };
+      state = 2;
+    }
+    const app = new Window();
+    document.querySelector(".application").id = "start-dialog";
+    globalThis.foundry.applications.instances = new Map([["start-dialog", app]]);
+    globalThis.__app = app;
+  });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Control+Enter");
+  await page.evaluate(() => (globalThis.__app.state = -2));
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+});
+
+test("a dialog that redraws on change still gets the click that closed the field", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false });
+  await page.evaluate(() => {
+    const form = document.querySelector("form");
+    const label = document.createElement("label");
+    label.className = "tick";
+    label.innerHTML = '<input type="checkbox" name="tick"> Show the Briefing';
+    form.querySelector(".dialog-content").append(label);
+    // Redraw on a figure's change, as Start's dialog does: the tick line is drawn again from the form's state.
+    form.addEventListener("change", event => {
+      if (event.target.type !== "hidden") return;
+      const old = form.querySelector("label.tick");
+      const fresh = old.cloneNode(true);
+      fresh.querySelector("input").checked = old.querySelector("input").checked;
+      old.replaceWith(fresh);
+    });
+  });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await dialog.locator('label.tick input[name="tick"]').click();
+  await expect(dialog.locator('label.tick input[name="tick"]')).toBeChecked();
+  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("12");
+  await expect.poll(() => page.evaluate(() => globalThis.__changes)).toContain("gcDice=12");
 });
