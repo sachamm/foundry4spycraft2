@@ -1,0 +1,55 @@
+{{!-- Wrap-up (GC Console plan 6.10). Every string comes from wrapup/model.mjs. --}}
+{{#if empty}}
+<p class="gc-note gc-wrapup-empty">{{text}} <button type="button" data-action="shellView" data-view="campaign">{{campaign}}</button></p>
+{{else}}
+<p class="gc-wrapup-head"><b class="gc-wrapup-name">{{header}}</b>{{#if next}}<span class="gc-wrapup-next">· {{next.text}}</span>
+  <button type="button" data-action="forgetNextStart">{{next.forget}}</button>{{/if}}</p>
+{{#if played.length}}<details class="gc-wrapup-played" data-section="wrapup-played"><summary
+  class="gc-note gc-wrapup-fact">{{firstFact}}</summary><ul class="gc-wrapup-list">{{#each played}}<li class="gc-wrapup-row"><button
+  type="button" data-action="openPlayed" data-story-scene-id="{{id}}" aria-label="{{label}}">{{name}}</button></li>{{/each}}</ul></details>{{else}}<p
+  class="gc-note gc-wrapup-fact">{{firstFact}}</p>{{/if}}
+{{#each restFacts}}<p class="gc-note gc-wrapup-fact">{{this}}</p>{{/each}}
+<ol class="gc-wrapup-steps">
+  {{#each steps}}
+  <li class="gc-wrapup-step" data-step="{{id}}">
+    <div class="gc-wrapup-row"><span class="gc-wrapup-n" aria-hidden="true">{{number}}.</span>{{#if label}}<span
+      class="gc-wrapup-label">{{label}}</span>{{/if}}{{#if value}}<button type="button" class="gc-value"
+      data-action="{{value.action}}" data-value="{{value.value}}" data-tooltip="{{value.title}}"
+      aria-label="{{value.label}}">{{value.text}}</button><span class="gc-note gc-wrapup-state">{{state}}</span>{{/if}}{{#each
+      buttons}}<button type="button" class="{{cls}}" data-action="{{action}}">{{label}}</button>{{/each}}{{#unless value}}{{#if
+      state}}<span class="gc-note gc-wrapup-state">{{state}}</span>{{/if}}{{/unless}}{{#each after}}<button
+      type="button" class="{{cls}}" data-action="{{action}}"{{#if label2}} aria-label="{{label2}}"{{/if}}>{{label}}</button>{{/each}}</div>
+    {{#if agents.length}}
+    <ul class="gc-wrapup-agents">
+      {{#each agents}}
+      <li class="gc-wrapup-row gc-wrapup-agent"><span class="gc-wrapup-agent-name">{{name}}</span><span class="gc-wrapup-state{{#if owed}} gc-tag-warn{{/if}}">{{state}}</span>{{#each buttons}}<button
+        type="button" data-action="{{action}}" data-key="{{../id}}"{{#if expect}} data-expect="{{expect}}"{{/if}}
+        aria-label="{{label2}}">{{label}}</button>{{/each}}</li>
+      {{/each}}
+    </ul>
+    {{/if}}
+  </li>
+  {{/each}}
+</ol>
+{{#each sections}}
+<details class="gc-section gc-wrapup-section" data-section="wrapup-{{id}}">
+  <summary><span class="gc-section-title">{{title}}</span>{{#if fact}}<span class="gc-note gc-wrapup-section-fact">{{fact}}</span>{{/if}}</summary>
+  {{#if none}}<p class="gc-note">{{@root.labels.none}}</p>{{/if}}
+  <ul class="gc-wrapup-list">
+    {{#each rows}}
+    <li class="gc-wrapup-row"><span class="gc-wrapup-agent-name">{{name}}</span><span class="gc-note">{{mark}} · {{count}}</span><button type="button" data-action="toggleDone"
+      data-list="{{list}}" data-key="{{key}}" aria-pressed="{{done}}" aria-label="{{toggleLabel}}">{{toggle}}</button>{{#if canSet}}<button type="button"
+      data-action="setScenesOverride" data-list="{{list}}" data-key="{{key}}" aria-label="{{@root.labels.set}} {{name}}">{{@root.labels.set}}</button>{{/if}}{{#if overridden}}<button
+      type="button" data-action="clearScenesOverride" data-list="{{list}}" data-key="{{key}}" aria-label="{{@root.labels.clear}} {{name}}">{{@root.labels.clear}}</button>{{/if}}</li>
+    {{/each}}
+    {{#each placed}}
+    <li class="gc-wrapup-row"><span class="gc-wrapup-agent-name">{{name}}</span><span class="gc-note">{{count}}</span></li>
+    {{/each}}
+    {{#each wide}}
+    <li class="gc-wrapup-row"><span class="gc-wrapup-agent-name">{{name}}</span><span class="gc-note">{{state}}</span><button type="button" data-action="toggleIgnored"
+      data-key="{{id}}" data-label="{{rowLabel}}" aria-pressed="{{ignored}}" aria-label="{{label}}">{{toggle}}</button></li>
+    {{/each}}
+  </ul>
+</details>
+{{/each}}
+{{/if}}

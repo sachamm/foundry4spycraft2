@@ -1,0 +1,171 @@
+/**
+ * The XP report card of the new console (GC Console plan v18, 19.2 "Players settle"): today's earned report, with a
+ * [Settle Kestrel's XP] button per team agent in place of "open each agent's sheet in Edit…". A button is live for
+ * that agent's owners and the GCs; a player's press asks the GC's client (gc-relay.mjs), which opens today's settle
+ * prompt for the GC to confirm, so a player settles in two clicks and only a GC ever writes XP.
+ *
+ *   xpReportContent(parts)   the card's HTML, pure (report-content.mjs; tests load it alone)
+ *   postXPReportCard()       post it for the mission in the setting; marks the report posted once it has ended
+ *   settleFromCard(actorId, { journalId })   what a press does on a GC's client
+ *
+ * The card's flag `flags.spycraft2.missionReport = { journalId, periodKey, agents: [{ id }] }` names the mission,
+ * the period it was posted under and who it can settle.
+ */
+import { loc } from "../../../../../i18n.mjs";
+import { esc } from "../../../../../html.mjs";
+import { Refusal, refuse } from "../../../../../error-notices.mjs";
+import { characterName } from "../../../../../rules/token-numbers.mjs";
+import { characterMissionXP, missionStanding, threatLevel } from "../../../../../rules/gc/mission.mjs";
+import { crossroadsMissionXPPolicy } from "../../../../../rules/crossroads-xp.mjs";
+import { askGC, registerRelay } from "../../../../gc-relay.mjs";
+import { crossroadsXPContext, missionSettlementDefaults } from "../../../mission-defaults.mjs";
+import { getMission, missionXP, teamActors } from "../../../state.mjs";
+import { missionRecordOf } from "../../access.mjs";
+import { gcSay } from "../../../ui.mjs";
+import { missionsNextEnabled } from "../../gate.mjs";
+import { missionOp } from "../../ops.mjs";
+import { rewardKey, settlementPeriod } from "../../plans/settle.mjs";
+import { runningPeriod } from "./ops.mjs";
+import { settleLate } from "./settle.mjs";
+import { xpReportContent } from "./report-content.mjs";
+
+export { xpReportContent };
+
+const SYSTEM = "spycraft2";
+const number = value => Number(value).toLocaleString("en-US");
+
+/** One agent's line, as today's report words it. */
+function characterLine(actor, baseXP, tl) {
+  try {
+    const policy = crossroadsMissionXPPolicy(crossroadsXPContext(actor));
+    const result = characterMissionXP({
+      baseXP,
+      awards: actor.system.actionDieAwardSummary?.count ?? 0,
+      level: actor.system.level,
+      threatLevel: tl,
+      crossroadsPolicy: policy.needsReview ? null : policy
+    });
+    const bonus = policy.needsReview
+      ? loc`Crossroads XP eligibility needs GC review before settlement.`
+      : result.crossroadsXP
+        ? loc`Crossroads +${result.crossroadsXP} XP (${policy.percent}%, rounded up).`
+        : "";
+    return `${esc(characterName(actor))}: (${number(baseXP)} + ${result.awardXP}) × ${result.multiplier}${result.crossroadsXP ? ` + ${result.crossroadsXP}` : ""} = <b>${number(result.total)}</b>${bonus ? `<br>${esc(bonus)}` : ""}`;
+  } catch (error) {
+    return esc(loc`${characterName(actor)}: review this character before settlement (${error.message})`);
+  }
+}
+
+/** Post XP report (Wrap-up step 2, and End's tick): the card for the mission in the setting. */
+export async function postXPReportCard() {
+  const mission = getMission(),
+    xp = missionXP(),
+    figures = missionSettlementDefaults(),
+    over = !mission.active,
+    tl = (over ? figures.threatLevel : null) ?? mission.threatLevel ?? threatLevel(mission, []).value,
+    // An ended mission reports the figures every agent settles on; an active one, what it reads now.
+    baseXP = over && Number.isSafeInteger(figures.baseXP) ? figures.baseXP : xp.total,
+    team = teamActors(mission);
+  const content = xpReportContent({
+    name: mission.name,
+    threatLevel: tl,
+    caliber: mission.caliber,
+    rows: xp.rows,
+    total: baseXP,
+    setByGC: xp.setByGC === true,
+    rulesTotal: xp.rulesTotal ?? xp.total,
+    warnings: xp.warnings,
+    characters: team.map(actor => characterLine(actor, baseXP, tl)),
+    standing: missionStanding(mission),
+    // Settling waits for End, as Wrap-up's own buttons do.
+    agents: over ? team.map(actor => ({ id: actor.id, name: characterName(actor) })) : []
+  });
+  const journalId = game.settings.get(SYSTEM, "mission")?.missionId ?? null,
+    periodKey = mission.periodKey ?? null;
+  // Shown to the table: the players settle from it.
+  await ChatMessage.create({
+    speaker: { alias: loc`Game Control` },
+    content,
+    flags: { [SYSTEM]: { missionReport: { journalId, periodKey, agents: team.map(actor => ({ id: actor.id })) } } }
+  });
+  if (over && !mission.reportPosted) await missionOp("markReportPosted");
+  return xp;
+}
+
+/**
+ * Whether a card still speaks for its mission: the journal holds the same period it was posted under. After the
+ * mission was made Planned again and started anew, the card is out of date (plan v18, 19.2).
+ */
+function cardCurrent({ journalId = null, periodKey = null } = {}) {
+  if (!journalId) return true;
+  const journal = game.journal?.get(journalId),
+    record = journal ? missionRecordOf(journal) : null;
+  return !!record && String(record.periodKey ?? "") === String(periodKey ?? "");
+}
+const OUT_OF_DATE = () => loc`This report is out of date; settle from Wrap-up.`;
+
+/** A press on a GC's client: today's settle prompt, under the mission's own period. */
+export async function settleFromCard(actorId, report = {}) {
+  const actor = game.actors?.get(actorId);
+  if (!actor) return refuse(loc`That agent no longer exists.`);
+  if (!cardCurrent(report)) return refuse(OUT_OF_DATE());
+  return report.journalId ? settleLate(report.journalId, actorId) : actor.settleMissionXP();
+}
+
+/** Whether an agent's settlement for the card's mission (the one in the setting) is booked and not reopened. */
+function settledFor(actor, journalId) {
+  if (!journalId || journalId !== game.settings.get(SYSTEM, "mission")?.missionId) return false;
+  const reward = actor?.system?.missionXPRewards?.[rewardKey(settlementPeriod(getMission(), runningPeriod()))];
+  return !!reward && !reward.reopened;
+}
+
+/** The buttons on a rendered report card (the `renderChatMessageHTML` hook). */
+function renderReportCard(message, html) {
+  const report = message.flags?.[SYSTEM]?.missionReport;
+  if (!report || !missionsNextEnabled()) return;
+  for (const button of html.querySelectorAll?.("[data-sc2-settle]") ?? []) {
+    const actor = game.actors?.get(button.dataset.sc2Settle);
+    // Only the agent's owners and the GCs see its button.
+    if (!actor || !(game.user?.isGM || actor.isOwner)) {
+      button.hidden = true;
+      continue;
+    }
+    if (!cardCurrent(report)) {
+      button.disabled = true;
+      button.textContent = OUT_OF_DATE();
+      continue;
+    }
+    if (settledFor(actor, report.journalId)) {
+      button.disabled = true;
+      button.textContent = loc`${characterName(actor)}: settled`;
+      continue;
+    }
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        if (game.user.isGM) await settleFromCard(actor.id, report);
+        else {
+          await askGC("missionSettle", {
+            actorId: actor.id,
+            journalId: report.journalId ?? null,
+            periodKey: report.periodKey ?? null
+          });
+          await gcSay(esc(loc`Asked the GC to settle ${characterName(actor)}'s XP.`), { whisper: true });
+        }
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+}
+
+// The GC's settle prompt is the question: the relay opens it without an Allow card, and does not wait for it.
+registerRelay("missionSettle", {
+  run: async ({ actorId, journalId, periodKey } = {}, user) => {
+    const actor = game.actors?.get(actorId);
+    if (!actor?.testUserPermission?.(user, "OWNER")) throw new Refusal(loc`Only an owner of that agent can ask.`);
+    void settleFromCard(actorId, { journalId, periodKey });
+    return { opened: true };
+  }
+});
+Hooks.on("renderChatMessageHTML", renderReportCard);

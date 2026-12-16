@@ -1,0 +1,271 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/**
+ * The new console's Wrap-up view and its End mission and File mission dialogs in a browser
+ * (docs/design/gc-console.md, 6.9 and 6.10): the real template, view model, dialog markup and stylesheets, inside
+ * stand-ins for the console window (480 x 752 and the 300px sidebar tab) and a 560px dialog. With `SHOT_DIR` set,
+ * each case is also written there as a PNG.
+ */
+import { test, expect } from "@playwright/test";
+import { join } from "node:path";
+import { createEnvironment } from "../lib/hbs-harness.mjs";
+import { systemCss } from "../lib/system-css.mjs";
+import { defaultMissionRecord, defaultStoryScene } from "../../module/apps/gc/missions/record.mjs";
+import { endPlan } from "../../module/apps/gc/missions/plans/end.mjs";
+import { filePlan } from "../../module/apps/gc/missions/plans/file.mjs";
+import { wrapupModel } from "../../module/apps/gc/missions/console/wrapup/model.mjs";
+import { endDialogContent, fileDialogContent } from "../../module/apps/gc/missions/console/wrapup/dialog-content.mjs";
+
+const TEMPLATE = "systems/spycraft2/templates/apps/gc/missions/wrapup/wrapup.hbs";
+const hbs = createEnvironment();
+const scene = (kind, sort, title, more = {}) => ({ ...defaultStoryScene(kind), sort, title, ...more });
+const played = (order, more = {}) => ({
+  session: 1,
+  at: order,
+  order,
+  counted: true,
+  ranDramatic: false,
+  rows: {},
+  ...more
+});
+
+/** The worst case the plan names for End: three scripted dramatic story scenes not run, six count lines. */
+function coldLantern(change = {}) {
+  const listed = [
+    { key: "kray", place: "", mayTurnUp: false },
+    { key: "notary", place: "", mayTurnUp: false }
+  ];
+  return {
+    ...defaultMissionRecord(),
+    name: "Cold Lantern",
+    state: "active",
+    active: true,
+    threatLevel: 3,
+    periodKey: "p7",
+    team: ["kestrel", "gannet", "tinker"],
+    objectives: [
+      { id: "o1", name: "Exfiltrate the courier", grade: 2, critical: true, complete: true },
+      { id: "o2", name: "Find the manifest before the harbor master does", grade: 3, critical: true, complete: false },
+      { id: "o3", name: "Leave no trace", grade: 1, critical: false, complete: false },
+      { id: "o4", name: "Photograph the ledger", grade: 1, critical: false, complete: true }
+    ],
+    antagonists: [
+      { id: "kray", name: "Dr. Kray", full: true, encountered: true },
+      { id: "notary", name: "The Notary", full: true, encountered: false },
+      { id: "guard", name: "Dock guard", encountered: true }
+    ],
+    security: [{ id: "alarm", key: "sec1", name: "Alarm grid", xp: 50 }],
+    gearRestrictions: [{ id: "no-weapons", name: "No weapons" }],
+    timeLimit: true,
+    scenesPlayed: 3,
+    storyScenes: {
+      a: scene("intel", 0, "", { played: played(1, { closed: true }) }),
+      b: scene("dramatic", 1, "Docks at night", {
+        objectives: ["o2", "o3"],
+        complications: ["sec1"],
+        antagonists: listed,
+        played: played(2, { closed: true, rows: { kray: "faced", sec1: "bypassed" } })
+      }),
+      c: scene("dramatic", 2, "Cellar", {
+        objectives: ["o3"],
+        antagonists: listed,
+        played: played(3, { closed: true, rows: { o3: "nothere" } })
+      }),
+      d: scene("standard", 3, "Rooftop escape", {
+        objectives: ["o1", "o2", "o3"],
+        complications: ["sec1"],
+        antagonists: [...listed, { key: "guard", place: "", mayTurnUp: false }],
+        played: played(4, { rows: { o1: "done", o2: "nothere", sec1: "nothere", guard: "faced" } })
+      }),
+      e: scene("dramatic", 4, "Tram depot", { objectives: ["o4"] }),
+      x: scene("standard", 9, "Back alley", { extra: true, played: played(5, { closed: true }) })
+    },
+    ...change
+  };
+}
+const world = {
+  storySceneId: "d",
+  seasons: {},
+  campaign: { qualities: [] },
+  clock: { year: 1962, month: 3, day: 15 },
+  team: []
+};
+const ended = (change = {}) => {
+  const record = coldLantern();
+  return { ...record, ...endPlan(record, world).record, ...change };
+};
+const team = [
+  { id: "kestrel", name: "Kestrel", rewards: { p7: { totalXP: 900 } } },
+  { id: "gannet", name: "Gannet", rewards: {} },
+  { id: "tinker", name: "Tinker", rewards: {} }
+];
+
+const shot = async (page, name) => {
+  if (process.env.SHOT_DIR) await page.screenshot({ path: join(process.env.SHOT_DIR, `${name}.png`) });
+};
+
+/** The view inside the console's frame: the strip and tabs take 90px, as in the shell. */
+async function openView(page, model, { width = 480, height = 752 } = {}) {
+  const html = hbs.render(TEMPLATE, JSON.parse(JSON.stringify(model)));
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.setContent(
+    `<style>*{box-sizing:border-box}body{margin:0}
+      .application{position:absolute;top:8px;left:100px;width:${width}px;height:${height}px;display:flex;flex-direction:column;overflow:hidden}
+      .window-header{flex:0 0 36px}.window-content{flex:1;min-height:0;overflow-y:auto}
+      ${systemCss()}
+      #host .application{border:0;padding:0;box-shadow:none}</style>
+    <div id="host"><div class="application sidebar-tab spycraft2 gc-missions${width > 300 ? " sidebar-popout" : ""}">
+      <header class="window-header">GC Console</header>
+      <div class="window-content"><section class="spycraft2 gc-console-body gc-shell${width > 300 ? "" : " gc-narrow"}" data-view="wrapup">
+        <div class="gc-strip"></div><div class="gc-tabs-row" style="height:36px"></div>
+        <div class="gc-view" role="tabpanel" data-view="wrapup">${html}</div></section></div></div></div>`
+  );
+  return page.locator(".gc-view");
+}
+
+/** A 560px dialog as Foundry frames it: the body scrolls, the buttons stay at the foot. */
+async function openDialog(page, content, ok) {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.setContent(
+    `<style>*{box-sizing:border-box}body{margin:0}
+      .application{position:absolute;top:8px;left:100px;width:560px;max-height:752px;display:flex;flex-direction:column;overflow:hidden}
+      .window-header{flex:0 0 36px}.window-content{flex:1;min-height:0;display:flex;flex-direction:column;padding:16px}
+      .dialog-form{display:flex;flex-direction:column;min-height:0;flex:1}.dialog-content{flex:1;min-height:0;overflow-y:auto}
+      ${systemCss()}</style>
+    <div class="application dialog spycraft2 sc2-dialog themed theme-dark"><header class="window-header">Dialog</header>
+      <div class="window-content"><form class="dialog-form"><div class="dialog-content">${content}</div>
+        <footer class="form-footer"><button type="button" data-action="cancel">Cancel</button><button type="submit" data-action="ok">${ok}</button></footer>
+      </form></div></div>`
+  );
+  return page.locator(".application");
+}
+
+/** Nothing inside `root` is wider than it or sticks out to the right. */
+const overflow = root =>
+  root.evaluate(element => {
+    const edge = element.getBoundingClientRect().right + 0.5;
+    return [...element.querySelectorAll("*")]
+      .filter(node => node.getClientRects().length && node.getBoundingClientRect().right > edge)
+      .map(node => `${node.tagName}.${node.className}`);
+  });
+
+for (const [name, setting, record, primary] of [
+  ["active", "active", coldLantern(), "endMission"],
+  ["ended", "ended", ended({ reportPosted: true }), "awardStanding"],
+  ["filed", "filed", ended({ state: "filed", ended: false, reportPosted: true }), null]
+])
+  test(`Wrap-up, ${name}: fits the 480 x 752 window with one filled button at most`, async ({ page }) => {
+    const model = wrapupModel({
+      record,
+      setting,
+      team,
+      running: "p7",
+      baseXP: 1325,
+      afterAction: true,
+      primary: primary ? { action: primary } : null
+    });
+    const view = await openView(page, model);
+    await expect(view.locator(".gc-wrapup-step")).toHaveCount(6);
+    await expect(view.locator("button.gc-primary")).toHaveCount(primary ? 1 : 0);
+    if (primary) await expect(view.locator("button.gc-primary")).toHaveAttribute("data-action", primary);
+    expect(await overflow(view)).toEqual([]);
+    // The plan's budget (6.10): strip, tabs, twelve rows and three closed sections fit without scrolling.
+    const scrolls = await page
+      .locator(".window-content")
+      .evaluate(element => element.scrollHeight - element.clientHeight);
+    expect(scrolls).toBeLessThanOrEqual(0);
+    for (const row of await view.locator(".gc-wrapup-step > .gc-wrapup-row").all())
+      expect((await row.boundingBox()).height).toBeGreaterThanOrEqual(36);
+    // Every button has a name, and an agent's buttons say whose they are.
+    for (const button of await view.locator("button").all())
+      expect(((await button.getAttribute("aria-label")) ?? (await button.innerText())).trim()).not.toBe("");
+    await shot(page, `wrapup-${name}`);
+  });
+
+test("Wrap-up in the 300px sidebar tab wraps its rows instead of scrolling sideways", async ({ page }) => {
+  const model = wrapupModel({
+    record: ended(),
+    setting: "ended",
+    team,
+    running: "p7",
+    baseXP: 1325,
+    next: { id: "pm", name: "Paper Moon and the long way round" },
+    primary: { action: "postXPReport" }
+  });
+  const view = await openView(page, model, { width: 300 });
+  expect(await overflow(view)).toEqual([]);
+  await expect(view.locator('[data-action="forgetNextStart"]')).toBeVisible();
+  await expect(view.locator('[data-action="fileMission"]')).toContainText("File and start Paper Moon");
+  await shot(page, "wrapup-narrow");
+});
+
+test("Wrap-up's sections open to each row's count, its override and the ignored ticks", async ({ page }) => {
+  const record = ended();
+  record.objectives[0].scenesOverride = 2;
+  const view = await openView(page, wrapupModel({ record, setting: "ended", team, running: "p7" }));
+  for (const section of await view.locator("details.gc-section").all()) await section.locator("summary").click();
+  expect(await overflow(view)).toEqual([]);
+  await expect(view.locator('[data-action="clearScenesOverride"]')).toHaveCount(1);
+  await expect(view.locator('[data-action="toggleIgnored"][data-key="timeLimit"]')).toHaveAttribute(
+    "aria-pressed",
+    "false"
+  );
+  await expect(view.locator('[data-section="wrapup-complications"] summary')).toContainText("Time limit: counted");
+  await shot(page, "wrapup-sections");
+});
+
+test("Wrap-up with nothing in the setting offers Campaign", async ({ page }) => {
+  const view = await openView(page, wrapupModel());
+  await expect(view).toContainText("Nothing to wrap up.");
+  await expect(view.locator('button[data-action="shellView"][data-view="campaign"]')).toHaveText("Go to Campaign");
+});
+
+test("End mission at its worst case: three dramatic rows and six count lines fit 560px, the body scrolls", async ({
+  page
+}) => {
+  const plan = endPlan(coldLantern(), world);
+  expect(plan.dramatic).toHaveLength(3);
+  expect(plan.counts.length).toBeGreaterThanOrEqual(6);
+  const critical =
+    "Record exposure for each agent for the critical objectives not completed: Find the manifest before the harbor master does (−3 / −$150,000)";
+  const dialog = await openDialog(page, endDialogContent(plan, { critical }), "End mission");
+  expect(await overflow(dialog)).toEqual([]);
+  // The buttons stay in view whatever the list's length.
+  const box = await dialog.boundingBox(),
+    foot = await dialog.locator(".form-footer").boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual(768);
+  expect(foot.y + foot.height).toBeLessThanOrEqual(box.y + box.height + 0.5);
+  // Each choice is a full row to aim at, and each radio group is named by its story scene.
+  for (const label of await dialog.locator(".gc-wrapup-dialog label").all())
+    expect((await label.boundingBox()).height).toBeGreaterThanOrEqual(24);
+  await expect(dialog.locator("fieldset legend", { hasText: "did not run dramatic" })).toHaveCount(3);
+  await expect(dialog.locator('input[type="radio"]:checked')).toHaveCount(3);
+  await shot(page, "end-dialog");
+});
+
+test("File mission: open steps in warning colour with their buttons, the maps row and the hide tick", async ({
+  page
+}) => {
+  const plan = filePlan(ended(), {
+    journalId: "cold",
+    team: [
+      { id: "kestrel", name: "Kestrel", settled: true },
+      { id: "gannet", name: "Gannet", settled: false },
+      { id: "tinker", name: "Tinker", settled: false }
+    ],
+    maps: { offered: true, ticked: true, lines: ["Control's office moves to Shared maps: Paper Moon uses it."] },
+    shown: [
+      { id: "p1", name: "Briefing" },
+      { id: "p2", name: "Harbor photograph" }
+    ]
+  });
+  const dialog = await openDialog(page, fileDialogContent(plan), plan.ok);
+  expect(await overflow(dialog)).toEqual([]);
+  await expect(dialog.locator(".gc-wrapup-open")).toHaveCount(3);
+  await expect(dialog.locator("[data-file-step]")).toHaveCount(2);
+  await expect(dialog.locator('input[name="moveMaps"]')).toBeChecked();
+  await expect(dialog.locator('input[name="hidePages"]')).not.toBeChecked();
+  await shot(page, "file-dialog");
+});
