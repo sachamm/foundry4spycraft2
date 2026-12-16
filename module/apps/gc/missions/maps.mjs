@@ -110,6 +110,11 @@ registerMissionOp("setMapsFolder", {
   apply(current, { folderId = null, ifNone = false }) {
     const record = targetRecord(current);
     const has = record.mapsFolderId;
+    // A folder made for a request that waited (New mission, the picker's "Create a map…") is not linked to a mission
+    // filed meanwhile. A folder the GC picks by hand is linked in any state (owner's principle 1: the GC can change
+    // everything).
+    if (ifNone && missionState(record) === "filed")
+      throw new Refusal(loc`${current.name} has been filed since this folder was asked for.`);
     if (ifNone && has && has !== folderId && (!globalThis.game?.folders || game.folders.get(has)))
       return { result: { folderId: has } };
     // The lead checks the folder is still a Scene folder: it may have been deleted since the picker opened.
@@ -183,17 +188,21 @@ async function mergeDuplicatesNow() {
   let merged = 0;
   for (const { keepId, extraIds } of duplicateMapsFolders(mapsWorld()))
     for (const extraId of extraIds) {
-      const world = mapsWorld();
       const into = folder => ({ _id: folder.id, folder: keepId });
-      const childFolders = world.folders.filter(folder => folder.parentId === extraId && folder.id !== keepId);
-      const childMaps = world.scenes.filter(scene => scene.folderId === extraId);
+      // Each list is read just before its move: another GC may move a map or folder during a wait.
+      const childFolders = mapsWorld().folders.filter(folder => folder.parentId === extraId && folder.id !== keepId);
       if (childFolders.length) await foundry.documents.Folder.implementation.updateDocuments(childFolders.map(into));
+      const childMaps = mapsWorld().scenes.filter(scene => scene.folderId === extraId);
       if (childMaps.length) await foundry.documents.Scene.implementation.updateDocuments(childMaps.map(into));
+      // A mission whose maps folder is the extra folder itself is linked to the kept one first.
+      for (const mission of mapsWorld().missions.filter(entry => entry.record?.mapsFolderId === extraId))
+        await missionOp("setMapsFolder", { journalId: mission.id, folderId: keepId });
       // Taken away only once empty: a move a module stopped leaves it, to be tried again next time.
       const after = mapsWorld();
       const empty =
         !after.folders.some(folder => folder.parentId === extraId) &&
-        !after.scenes.some(scene => scene.folderId === extraId);
+        !after.scenes.some(scene => scene.folderId === extraId) &&
+        !after.missions.some(mission => mission.record?.mapsFolderId === extraId);
       if (empty && game.folders?.get(extraId)) {
         await game.folders.get(extraId).delete();
         merged += 1;

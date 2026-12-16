@@ -229,6 +229,11 @@ test("a maps folder is made inside Missions, made first, and linked to the missi
   const late = await missionOp("setMapsFolder", { journalId: "twin", folderId: "mine", ifNone: true });
   assert.equal(late.ok, true);
   assert.equal(recordOf("twin").mapsFolderId, theirs.id);
+  // A folder made for a request that waited is not linked to a mission filed meanwhile; a hand pick still is.
+  await journals.get("twin").update({ "flags.spycraft2.==mission": { ...recordOf("twin"), ...stateFields("filed") } });
+  const filedLate = await missionOp("setMapsFolder", { journalId: "twin", folderId: first, ifNone: true });
+  assert.deepEqual([filedLate.ok, filedLate.message], [false, "Twin has been filed since this folder was asked for."]);
+  assert.equal((await missionOp("setMapsFolder", { journalId: "twin", folderId: first })).ok, true);
   journals.delete("twin");
   folders.delete(first);
   folders.delete(theirs.id);
@@ -484,6 +489,12 @@ test("Go to … here… goes to the story scene the menu named, or says it no lo
   settings.mission = { ...settings.mission, missionId: "twin" };
   await click();
   assert.deepEqual(went, []);
+  // A map deleted while the question was open is not gone to.
+  settings.mission = { ...settings.mission, missionId: "pm" };
+  assert.equal(entries[2].condition(target), true);
+  scenes.delete("docks");
+  await click();
+  assert.deepEqual(went, []);
   directory.setGoToStoryScene(null);
 });
 
@@ -586,6 +597,9 @@ test("a Missions or Filed folder made twice is merged into the one every client 
   );
   const old = folderDoc({ name: "Old job", type: "Scene", folder: extra.id });
   sceneDoc("loose", "Loose map", extra.id);
+  sceneDoc("moved", "Moved meanwhile", extra.id);
+  // A mission linked straight to the extra folder is linked to the kept one before it goes.
+  await missionOp("setMapsFolder", { journalId: "pm", folderId: extra.id });
   // Only the active GM merges.
   game.users.activeGM = { id: "bea" };
   assert.equal(hooks.createFolder.length > 0, true);
@@ -593,7 +607,16 @@ test("a Missions or Filed folder made twice is merged into the one every client 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(folders.has(extra.id), true, "another GM's client leaves it");
   game.users.activeGM = game.user;
+  // Another GC moves a map out while the folders are being moved: that move stands.
+  const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+  foundry.documents.Folder.implementation.updateDocuments = async updates => {
+    scenes.get("moved").folderId = null;
+    return updateFolders(updates);
+  };
   assert.equal(await maps.mergeDuplicateMapsFolders(), 1);
+  foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+  assert.equal(scenes.get("moved").folderId, null);
+  assert.equal(recordOf("pm").mapsFolderId, kept.id);
   assert.equal(folders.has(extra.id), false);
   assert.equal(old.parentId, kept.id);
   assert.equal(scenes.get("loose").folderId, kept.id);

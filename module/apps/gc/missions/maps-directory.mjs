@@ -190,7 +190,7 @@ async function goTo(sceneId, shown = null, { always = false } = {}) {
   if (!entry || fightRunning()) return;
   // Both ids are checked: another mission may be in play now, with a story scene of the same id listing this map.
   const still = now => now.missionId === entry.missionId && now.storySceneId === entry.storySceneId;
-  if (!sceneMenu(mapsWorld(), sceneId).goTo.some(still))
+  if (!game.scenes?.get(sceneId) || !sceneMenu(mapsWorld(), sceneId).goTo.some(still))
     return void ui.notifications?.warn(loc`That story scene can no longer be gone to from this map.`);
   await goToStoryScene?.({ missionId: entry.missionId, storySceneId: entry.storySceneId, sceneId });
 }
