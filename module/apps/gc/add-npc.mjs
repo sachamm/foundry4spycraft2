@@ -473,7 +473,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
             ? loc`${characterName(actor)} could not be marked Faced in the story scene; it counts as met. Set Faced in All at stake if needed.`
             : loc`${characterName(actor)} could not be marked Faced or met. Set Faced in All at stake.`
         );
-    } else {
+    } else if (viaScene && sameRun()) {
       const stillOpen = fightHandoff.notFaced?.([actor], foughtIn) ?? notFacedBefore;
       newlyFaced = notFacedBefore.filter(key => !stillOpen.includes(key));
     }

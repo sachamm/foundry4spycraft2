@@ -234,8 +234,8 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
       await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), periodStarting: false } });
   } else if (
     pending?.notes?.periodStarting &&
-    Number.isSafeInteger(before?.sceneSequence) &&
-    now.sceneSequence === before.sceneSequence + 1
+    // A fresh world has no sequence yet: its first period is 1.
+    now.sceneSequence === (Number.isSafeInteger(before?.sceneSequence) ? before.sceneSequence : 0) + 1
   )
     periodAfter = now.scene ?? null;
   // A newer period someone else started keeps its own scene state (its dramatic scene, its DC boosts); it only
@@ -399,6 +399,7 @@ registerMissionEffect("storySceneRefund", async ({ amount, label, stamp, session
   const now = String(periods().session ?? "initial");
   if (session !== null && now !== String(session)) {
     ui.notifications.info(loc`The dramatic scene's dice were spent in an earlier session, so none are refunded.`);
+    await tools.patchPending({ notes: { ...(pending?.notes ?? {}), refunded: true } });
     return;
   }
   // Credited with a receipt named for this step, in the same pool write: a repair finds the receipt, whatever
@@ -448,7 +449,7 @@ function rowKeysOf(actors) {
     getMission().antagonists,
     [...(actors ?? [])].filter(Boolean).map(actor => ({
       own: [actor.uuid, actor.isToken ? (actor.token?.baseActor?.uuid ?? actor.uuid) : actor.uuid],
-      source: actor._stats?.compendiumSource ?? actor.baseActor?._stats?.compendiumSource ?? null
+      source: actor._stats?.compendiumSource ?? actor.token?.baseActor?._stats?.compendiumSource ?? null
     }))
   );
 }
