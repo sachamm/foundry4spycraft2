@@ -190,13 +190,21 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
   const pending = tools.read().setting.pending;
   if (pending?.notes?.period) return;
   // Only while the period the dialog saw is still running: a repair after the start must not start another.
-  // The Undo note may revert only a period this step started itself (`periodAfter`); a repair that finds a newer
-  // period already running cannot tell whose it is, and claims none.
+  // The Undo note may revert only a period this step started itself (`periodAfter`). Said before starting
+  // (`periodStarting`): a repair that finds the very next period (sequence + 1) running takes it as this step's
+  // (the start refuses if the counters moved after they were read); any other newer period is not claimed.
   let periodAfter = null;
-  if ((periods().scene ?? null) === (before?.scene ?? null)) {
+  const now = periods();
+  if ((now.scene ?? null) === (before?.scene ?? null)) {
+    await tools.patchPending({ notes: { ...(pending?.notes ?? {}), periodStarting: true } });
     await startUsagePeriod("scene");
     periodAfter = periods().scene ?? null;
-  }
+  } else if (
+    pending?.notes?.periodStarting &&
+    Number.isSafeInteger(before?.sceneSequence) &&
+    now.sceneSequence === before.sceneSequence + 1
+  )
+    periodAfter = now.scene ?? null;
   // A newer period someone else started keeps its own scene state (its dramatic scene, its DC boosts).
   if (periodAfter !== null)
     await tools.world.setSetting("sceneState", {
@@ -206,7 +214,9 @@ registerMissionEffect("storyScenePeriod", async ({ before, sceneState }, tools) 
       dcBoosts: 0,
       scene: String(periods().scene ?? "initial")
     });
-  await tools.patchPending({ notes: { ...(pending?.notes ?? {}), period: true, periodAfter } });
+  await tools.patchPending({
+    notes: { ...(tools.read().setting.pending?.notes ?? {}), period: true, periodAfter }
+  });
 });
 registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) => {
   const now = String(periods().scene ?? "initial");
