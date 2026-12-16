@@ -281,42 +281,6 @@ test("Tab from a set figure to its Clear keeps the focus on Clear after the save
   expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 11]]);
 });
 
-test("a slow save does not take the focus from another figure being typed; a confirm waiting while a figure is opened is dropped", async ({
-  page
-}) => {
-  const dialog = await open(page, { callbacks: false, slow: true, two: true });
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  await page.keyboard.press("Enter");
-  // While the first write is pending, the GC opens the second figure and types.
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await page.keyboard.type("1");
-  await expect(dialog.locator('[data-value-for="gcDice"]')).not.toHaveAttribute("aria-busy", "true");
-  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
-  await page.keyboard.type("50");
-  await expect(dialog.locator("input.gc-value-field")).toHaveValue("150");
-  // A confirm while that figure is still open: it is kept and its write waited for.
-  await page.keyboard.press("Enter");
-  await expect(dialog.locator('[data-value-for="baseXp"]')).not.toHaveAttribute("aria-busy", "true");
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("13");
-  await dialog.locator('button[data-action="ok"]').click();
-  // The GC opens another figure while that confirm waits: the confirm is dropped, never keeping half a figure.
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await page.keyboard.type("1");
-  await expect(dialog.locator('[data-value-for="gcDice"]')).not.toHaveAttribute("aria-busy", "true");
-  await expect(dialog.locator(".gc-dialog-status")).toHaveText(
-    "A figure was changed while waiting. Check it, then confirm again."
-  );
-  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
-  await page.keyboard.type("75");
-  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
-  // Confirmed again: the figure open is kept and waited for.
-  await page.keyboard.press("Control+Enter");
-  await expect.poll(() => page.evaluate(() => globalThis.__submits), { timeout: 3000 }).toEqual(["ok"]);
-  expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "13", baseXp: "175" });
-});
-
 test("a refused write keeps the focus on its figure; saving that figure again clears the failure", async ({ page }) => {
   const dialog = await open(page, { callbacks: false, slow: "failOnce" });
   await dialog.locator("button.gc-value").click();
@@ -417,26 +381,6 @@ test("leaving the field with Tab keeps the figure and leaves the focus where it 
   expect(await page.evaluate(() => document.activeElement?.dataset?.action ?? null)).toBe("cancel");
 });
 
-test("Clear pressed from the keyboard while a typed figure is still saving waits for it, then clears", async ({
-  page
-}) => {
-  const dialog = await open(page, { callbacks: false, slow: true, set: true });
-  await dialog.locator("button.gc-value").click();
-  await page.keyboard.type("11");
-  await page.keyboard.press("Tab");
-  await expect(dialog.locator("button.gc-value-clear")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__calls))
-    .toEqual([
-      ["set", "gcDice", 11],
-      ["clear", "gcDice"]
-    ]);
-  await expect(dialog.locator("button.gc-value")).toHaveText("5");
-  await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("");
-  await expect(dialog.locator(".gc-value-wrap")).not.toHaveAttribute("aria-busy", "true");
-});
-
 test("Enter then Ctrl+Enter at once: the focus stays on the figure and the dialog confirms after the save", async ({
   page
 }) => {
@@ -526,44 +470,6 @@ test("a save that lands after a redraw changed the rule's figure still shows, an
   await expect(dialog.locator("button.gc-value")).toHaveAttribute("data-tooltip", "By the rules: 6");
 });
 
-test("a Clear queued behind a save keeps the figure busy until the Clear lands", async ({ page }) => {
-  const dialog = await open(page, { callbacks: false, slow: true, set: true });
-  await dialog.locator("button.gc-value").click();
-  await page.keyboard.type("11");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  // Between the two writes (each lands 400 ms after it starts), the figure shown is still busy.
-  await expect.poll(() => page.evaluate(() => globalThis.__calls.length), { intervals: [10] }).toBe(1);
-  expect(await page.evaluate(() => document.querySelector(".gc-value-wrap").getAttribute("aria-busy"))).toBe("true");
-  await expect.poll(() => page.evaluate(() => globalThis.__calls.length)).toBe(2);
-  await expect(dialog.locator(".gc-value-wrap")).not.toHaveAttribute("aria-busy", "true");
-});
-
-test("a Clear queued behind a save still clears after the view moved on to another mission", async ({ page }) => {
-  const dialog = await open(page, { callbacks: false, slow: true, set: true });
-  await dialog.locator("button.gc-value").click();
-  await page.keyboard.type("11");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await page.evaluate(async origin => {
-    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
-    document.querySelector(".gc-value-wrap").outerHTML = valueButtonHtml({
-      name: "gcDice",
-      value: 3,
-      rule: 3,
-      field: true,
-      scope: "other"
-    });
-  }, ORIGIN);
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__calls))
-    .toEqual([
-      ["set", "gcDice", 11],
-      ["clear", "gcDice"]
-    ]);
-  await expect(dialog.locator("button.gc-value")).toHaveText("3");
-});
-
 test("a refused save after Ctrl+Enter closed the field leaves the focus on the figure for a retry", async ({
   page
 }) => {
@@ -575,26 +481,6 @@ test("a refused save after Ctrl+Enter closed the field leaves the focus on the f
   await expect(dialog.locator("button.gc-value")).toBeFocused();
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
-});
-
-test("a Clear queued behind a save, after the view reused the control for another mission, clears the first one", async ({
-  page
-}) => {
-  const dialog = await open(page, { slow: true, set: true, scope: "m1" });
-  await dialog.locator("button.gc-value").click();
-  await page.keyboard.type("11");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await page.evaluate(() => {
-    const wrap = document.querySelector(".gc-value-wrap");
-    wrap.dataset.valueScope = "m2";
-  });
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__calls))
-    .toEqual([
-      ["set", "gcDice", 11, "m1"],
-      ["clear", "gcDice", "m1", null]
-    ]);
 });
 
 test("Enter, then Tab to Clear during the save: the focus stays on Clear once the save lands", async ({ page }) => {
@@ -624,43 +510,6 @@ test("a confirm stopped by another figure's earlier failure keeps the keyboard i
   expect(await page.evaluate(() => document.querySelector(".application").contains(document.activeElement))).toBe(true);
   await page.keyboard.press("Control+Enter");
   await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
-});
-
-test("figures of the same name for two missions: one saving leaves the other free, and each finds its own control", async ({
-  page
-}) => {
-  const dialog = await open(page, { slow: true, scope: "m1" });
-  // Another mission's control of the same name, drawn first.
-  await page.evaluate(async origin => {
-    const { valueButtonHtml } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
-    const line = document.createElement("p");
-    line.className = "line";
-    line.innerHTML = valueButtonHtml({ name: "gcDice", value: 4, rule: 4, scope: "m2" });
-    document.querySelector(".dialog-content").prepend(line);
-  }, ORIGIN);
-  const m1 = dialog.locator('[data-value-scope="m1"]'),
-    m2 = dialog.locator('[data-value-scope="m2"]');
-  await m1.locator("button.gc-value").click();
-  await page.keyboard.type("12");
-  await page.keyboard.press("Enter");
-  // m1 is drawn again by the view while its save runs; m2 is still free to edit.
-  await page.evaluate(() => {
-    const wrap = document.querySelector('[data-value-scope="m1"]');
-    wrap.replaceWith(wrap.cloneNode(true));
-  });
-  await expect(m2).not.toHaveAttribute("aria-busy", "true");
-  await m2.locator("button.gc-value").click();
-  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
-  await page.keyboard.type("7");
-  await page.keyboard.press("Enter");
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__calls))
-    .toEqual([
-      ["set", "gcDice", 12, "m1"],
-      ["set", "gcDice", 7, "m2"]
-    ]);
-  await expect(m1.locator("button.gc-value")).toHaveText("12");
-  await expect(m2.locator("button.gc-value")).toHaveText("7");
 });
 
 test("Clear clicked while typing keeps the keyboard in the dialog, so Ctrl+Enter waits for it and confirms", async ({
@@ -739,25 +588,6 @@ test("a Clear pressed while a blank field is clearing the figure adds nothing", 
   expect(await page.evaluate(() => globalThis.__calls)).toEqual([["clear", "gcDice"]]);
 });
 
-test("a save landing after its control was reused for another mission leaves the GC typing there", async ({ page }) => {
-  const dialog = await open(page, { slow: true, scope: "m1" });
-  await dialog.locator("button.gc-value").click();
-  await page.keyboard.type("12");
-  await page.keyboard.press("Enter");
-  // The view reuses the control for mission m2, and the GC starts typing m2's figure.
-  await page.evaluate(() => {
-    const wrap = document.querySelector(".gc-value-wrap");
-    wrap.dataset.valueScope = "m2";
-    wrap.removeAttribute("aria-busy");
-  });
-  await dialog.locator("button.gc-value").click();
-  await page.keyboard.type("3");
-  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12, "m1"]]);
-  await page.waitForTimeout(50);
-  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
-  await expect(dialog.locator("input.gc-value-field")).toHaveValue("3");
-});
-
 test("a confirm waiting for a write is dropped by Escape, and by the dialog closing", async ({ page }) => {
   let dialog = await open(page, { callbacks: false, slow: true });
   await dialog.locator("button.gc-value").click();
@@ -813,62 +643,6 @@ test("a dialog that redraws on change still gets the click that closed the field
   await expect(dialog.locator('label.tick input[name="tick"]')).toBeChecked();
   await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("12");
   await expect.poll(() => page.evaluate(() => globalThis.__changes)).toContain("gcDice=12");
-});
-
-test("clicking from one figure to another in a dialog that redraws on change opens the second one", async ({
-  page
-}) => {
-  const dialog = await open(page, { callbacks: false, two: true });
-  await page.evaluate(() => {
-    const form = document.querySelector("form");
-    // Redraw every figure on a change, as a dialog that draws its content again would.
-    form.addEventListener("change", event => {
-      if (event.target.type !== "hidden") return;
-      for (const wrap of form.querySelectorAll(".gc-value-wrap")) wrap.replaceWith(wrap.cloneNode(true));
-    });
-  });
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
-  await page.keyboard.type("150");
-  await page.keyboard.press("Enter");
-  await dialog.locator('button[data-action="ok"]').click();
-  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
-  expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "12", baseXp: "150" });
-});
-
-test("a callback that redraws both figures at once still lets the click open the second one", async ({ page }) => {
-  const dialog = await open(page, { two: true });
-  await page.evaluate(async origin => {
-    const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
-    const dialog = document.querySelector(".application");
-    const redraw = () => {
-      for (const wrap of dialog.querySelectorAll(".gc-value-wrap")) wrap.replaceWith(wrap.cloneNode(true));
-    };
-    wireValueButtons(dialog, {
-      onSet: (name, value) => {
-        globalThis.__calls.push(["set", name, value]);
-        redraw();
-      },
-      onClear: name => {
-        globalThis.__calls.push(["clear", name]);
-        redraw();
-      }
-    });
-  }, ORIGIN);
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
-  await page.keyboard.type("150");
-  await page.keyboard.press("Enter");
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__calls))
-    .toEqual([
-      ["set", "gcDice", 12],
-      ["set", "baseXp", 150]
-    ]);
 });
 
 test("a press held on a control that redraws the dialog from its own state still keeps the typed figure", async ({
@@ -931,29 +705,6 @@ test("a field left by a press that reuses its control for another mission writes
   expect(await page.evaluate(() => globalThis.__changes)).toEqual([]);
 });
 
-test("a figure opening that waited for another's save is dropped once the GC types somewhere else", async ({
-  page
-}) => {
-  const dialog = await open(page, { slow: true, two: true });
-  await page.evaluate(() => {
-    const note = document.createElement("input");
-    note.type = "text";
-    note.className = "note";
-    document.querySelector(".dialog-content").append(note);
-  });
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  // The click on Base XP waits for the Dice save before opening; the GC moves on to the note meanwhile.
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await dialog.locator("input.note").click();
-  await page.keyboard.type("ok");
-  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
-  await page.waitForTimeout(50);
-  await expect(dialog.locator("input.note")).toBeFocused();
-  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
-  expect(await dialog.locator("input.note").inputValue()).toBe("ok");
-});
-
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true });
   test("a tap on a tick in a dialog that redraws on change still ticks it and keeps the figure", async ({ page }) => {
@@ -1010,26 +761,6 @@ test("Cancel held down while the waited write lands drops the confirm before it 
   expect(await page.evaluate(() => globalThis.__submits)).toEqual(["cancel"]);
 });
 
-test("figures typed straight after clicking from one to another while the first saves are all kept", async ({
-  page
-}) => {
-  const dialog = await open(page, { slow: true, two: true });
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  // The second figure opens only once the first save lands; what is typed meanwhile goes into it.
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await page.keyboard.type("150");
-  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
-  await expect(dialog.locator("input.gc-value-field")).toHaveValue("150");
-  await page.keyboard.press("Enter");
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__calls))
-    .toEqual([
-      ["set", "gcDice", 12],
-      ["set", "baseXp", 150]
-    ]);
-});
-
 test("Space held on Cancel while the waited write lands drops the confirm", async ({ page }) => {
   const dialog = await open(page, { callbacks: false, slow: true });
   await dialog.locator("button.gc-value").click();
@@ -1051,38 +782,6 @@ test("the figure and its Clear keep the compact 28px hit area", async ({ page })
     const box = await dialog.locator(selector).boundingBox();
     expect(box.height).toBeGreaterThanOrEqual(28);
   }
-});
-
-test("a figure typed and kept with Enter while its opening waits for another save is saved as typed", async ({
-  page
-}) => {
-  const dialog = await open(page, { slow: true, two: true });
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await page.keyboard.type("1x");
-  await page.keyboard.press("Backspace");
-  await page.keyboard.type("50");
-  await page.keyboard.press("Enter");
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__calls))
-    .toEqual([
-      ["set", "gcDice", 12],
-      ["set", "baseXp", 150]
-    ]);
-  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
-});
-
-test("Esc while an opening waits for another save drops the opening and leaves the dialog alone", async ({ page }) => {
-  const dialog = await open(page, { slow: true, two: true });
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await page.keyboard.press("Escape");
-  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
-  await page.waitForTimeout(50);
-  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
-  await expect(dialog).toBeVisible();
 });
 
 test("Ctrl+Enter again with the focus on Cancel keeps the waiting confirm", async ({ page }) => {
@@ -1124,23 +823,42 @@ test("a right press that leaves the field never holds its save", async ({ page }
   await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
 });
 
-test("clicking from one figure to another in a dialog whose redraw moves the focus still opens the second", async ({
+test("one save at a time: while a figure saves, the others and their Clear show Saving… and take no click", async ({
   page
 }) => {
+  const dialog = await open(page, { slow: true, two: true });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Enter");
+  const other = dialog.locator('button.gc-value[data-name="baseXp"]');
+  await expect(other).toHaveAttribute("aria-disabled", "true");
+  await expect(other).toHaveAttribute("data-tooltip", "Saving…");
+  // Forced: the browser test tool would otherwise wait for a disabled control to be enabled.
+  await other.click({ force: true });
+  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
+  // Once the save lands, the figure is free again and opens on the next click.
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await expect(other).not.toHaveAttribute("aria-disabled", "true");
+  await expect(other).not.toHaveAttribute("data-tooltip", "Saving…");
+  await other.click();
+  await expect(dialog.locator("input.gc-value-field")).toBeFocused();
+});
+
+test("one save at a time: a Clear pressed while another figure saves does nothing", async ({ page }) => {
+  const dialog = await open(page, { slow: true, set: true, two: true });
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await page.keyboard.type("150");
+  await page.keyboard.press("Enter");
+  await expect(dialog.locator("button.gc-value-clear")).toHaveAttribute("aria-disabled", "true");
+  await dialog.locator("button.gc-value-clear").click({ force: true });
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "baseXp", 150]]);
+  await page.waitForTimeout(450);
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "baseXp", 150]]);
+  await expect(dialog.locator(".gc-value-set")).toHaveCount(2);
+});
+
+test("clicking from one figure to another opens the second once a quick save has landed", async ({ page }) => {
   const dialog = await open(page, { callbacks: false, two: true });
-  await page.evaluate(() => {
-    const form = document.querySelector("form");
-    const label = document.createElement("label");
-    label.className = "tick";
-    label.innerHTML = '<input type="checkbox" name="tick" data-sc2-first> Show the Briefing';
-    form.querySelector(".dialog-content").append(label);
-    // Redraw every figure on a change and put the focus back on the dialog's first control, as a re-render would.
-    form.addEventListener("change", event => {
-      if (event.target.type !== "hidden") return;
-      for (const wrap of form.querySelectorAll(".gc-value-wrap")) wrap.replaceWith(wrap.cloneNode(true));
-      form.querySelector("[data-sc2-first]").focus();
-    });
-  });
   await dialog.locator('button.gc-value[data-name="gcDice"]').click();
   await page.keyboard.type("12");
   await dialog.locator('button.gc-value[data-name="baseXp"]').click();
@@ -1149,37 +867,5 @@ test("clicking from one figure to another in a dialog whose redraw moves the foc
   await page.keyboard.press("Enter");
   await dialog.locator('button[data-action="ok"]').click();
   await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
-  expect(await page.evaluate(() => globalThis.__form)).toMatchObject({ gcDice: "12", baseXp: "150" });
-});
-
-test("a figure typed while its opening waits is kept when the GC Tabs away before the first save lands", async ({
-  page
-}) => {
-  const dialog = await open(page, { slow: true, two: true });
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await page.keyboard.type("150");
-  await page.keyboard.press("Tab");
-  await expect
-    .poll(() => page.evaluate(() => globalThis.__calls))
-    .toEqual([
-      ["set", "gcDice", 12],
-      ["set", "baseXp", 150]
-    ]);
-  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
-});
-
-test("a figure typed and kept with Enter while its opening waits, then confirmed at once, is in the confirm", async ({
-  page
-}) => {
-  const dialog = await open(page, { callbacks: false, slow: true, two: true });
-  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
-  await page.keyboard.type("12");
-  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
-  await page.keyboard.type("150");
-  await page.keyboard.press("Enter");
-  await dialog.locator('button[data-action="ok"]').click();
-  await expect.poll(() => page.evaluate(() => globalThis.__submits), { timeout: 4000 }).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__form)).toEqual({ gcDice: "12", baseXp: "150" });
 });

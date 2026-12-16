@@ -30,17 +30,20 @@
  * `onSet(name, value, control, scope)` and `onClear(name, control, scope)` write the override (one named operation)
  * and normally redraw the view. They write the figure where it is kept, for `scope` (the control's when the GC acted),
  * never into the control they are given: by the time a slow write lands the view may have drawn it again or reused it
- * for another mission, and a Clear queued behind a save gets `null` once no control of that scope is drawn. Once the
- * write lands, the control of that figure and scope shows the saved figure by itself. Without callbacks, a control
+ * for another mission, and gets `null` once no control of that scope is drawn. Once the write lands, the control of that figure and scope shows the saved figure by itself. Without callbacks, a control
  * with a field sets its hidden input and sends a bubbling `change` from it, so a dialog that redraws on change picks
  * the figure up. A field typed in a deliberate console dialog keeps its own Enter (`data-sc2-enter-own`, see
  * `dialog.mjs`).
  *
- * The data write is the authority; this control is a convenience over it. Races are handled so that no typed figure is
- * lost, no figure is written to another mission and no dialog confirms unasked. By design, focus placement and
- * `aria-busy` after a race (a save landing while the view redraws or the GC moves on) are best effort: the figure
- * takes the focus back only if the focus is on it or on nothing, and a control the view draws itself carries no
- * `aria-busy` (the busy map still refuses an edit).
+ * One save at a time (accepted behaviour, the smallest rule): while any figure in a wired root is saving, every other
+ * figure and Clear there is disabled ("Saving…") until the save settles; a click on one does nothing, and nothing is
+ * queued, opened later or typed ahead. Ctrl+Enter in a deliberate dialog first waits for the open field's save, then
+ * confirms (`dialog.mjs`).
+ *
+ * The data write is the authority; this control is a convenience over it: no figure is written to another mission
+ * and no dialog confirms unasked. By design, focus placement and `aria-busy` after a save (landing while the view
+ * redraws or the GC moves on) are best effort: the figure takes the focus back only if the focus is on it or on
+ * nothing, and a control the view draws itself during a save is not marked (the busy map still refuses its click).
  */
 import { refuseOrThrow } from "../../../../error-notices.mjs";
 import { loc } from "../../../../i18n.mjs";
@@ -134,8 +137,11 @@ function watchPresses(doc) {
   pressed.set(doc, false);
   // A touch sends its compatibility mousedown (and the blur) after pointerup, so the mouse events count as a press too.
   // Only a primary press makes a click; a right press (its release may go to a context menu) never holds a write.
+  // A press on a figure or a Clear holds nothing: that click is refused while a save runs (see `wireValueButtons`),
+  // so the write runs at once and has usually landed by the click.
   const press = event => {
-    if (!event.button) pressed.set(doc, true);
+    if (event.button) return;
+    pressed.set(doc, !event.target?.closest?.("[data-value-button], [data-value-clear]"));
   };
   doc.addEventListener("pointerdown", press, true);
   doc.addEventListener("mousedown", press, true);
@@ -201,9 +207,8 @@ function setField(wrap, value) {
  * Run one write of a figure: announced from `from` as `sc2-commit` (bubbling, `detail.write` its promise, `detail.name`
  * the figure) so a console dialog waits for it. Only a real write is announced (not Esc, a typo or the same figure).
  * The figure is busy until the write settles: it is held in `busy` (by scope and name, to its write), kept for the
- * element `wireValueButtons` was given, which outlives a redraw of the view, so a control drawn again meanwhile opens
- * no field and two writes of one figure never overlap, while another mission's figure of the same name stays free;
- * `aria-busy` shows it on the control. A write that fails is reported as the system reports any: a refusal as a warning, a fault rethrown to the error notice (`error-notices.mjs`).
+ * element `wireValueButtons` was given, which outlives a redraw of the view, so no control in that root takes a click
+ * meanwhile; `aria-busy` shows it on the control, "Saving…" on the others. A write that fails is reported as the system reports any: a refusal as a warning, a fault rethrown to the error notice (`error-notices.mjs`).
  */
 function track(busy, name, scope, wrap, from, run, root) {
   const key = busyKey(scope, name);
@@ -213,9 +218,9 @@ function track(busy, name, scope, wrap, from, run, root) {
   const write = new Promise((resolve, reject) => (release = { resolve, reject }));
   from.dispatchEvent(new CustomEvent("sc2-commit", { bubbles: true, detail: { write, name, scope } }));
   busy.set(key, write);
+  showSaving(root, busy);
   run().then(release.resolve, release.reject);
-  // Only the last write of a figure (a Clear may queue behind a save) ends its busy state, on whatever control shows
-  // it then.
+  // The write ends its busy state on whatever control shows the figure then.
   const idle = () => {
     if (busy.get(key) !== write) return;
     busy.delete(key);
@@ -223,12 +228,33 @@ function track(busy, name, scope, wrap, from, run, root) {
     if (!busy.has(busyKey(wrap?.dataset?.valueScope ?? "", wrap?.dataset?.valueFor)))
       wrap?.removeAttribute("aria-busy");
     for (const control of controlsOf(root, name, scope)) control.removeAttribute("aria-busy");
+    showSaving(root, busy);
   };
   write.then(idle, error => {
     idle();
     refuseOrThrow(error);
   });
   return write;
+}
+
+/**
+ * While a figure in `root` is saving, every other figure and Clear there shows as disabled ("Saving…"); they take no
+ * click until it settles (the click handler checks the busy map, so a control drawn meanwhile is refused too).
+ */
+function showSaving(root, busy) {
+  const saving = busy.size > 0;
+  for (const control of root?.querySelectorAll?.("[data-value-button], [data-value-clear]") ?? []) {
+    if (saving && !control.closest('[aria-busy="true"]')) {
+      if (control.dataset.sc2Tooltip === undefined) control.dataset.sc2Tooltip = control.dataset.tooltip ?? "";
+      control.setAttribute("aria-disabled", "true");
+      control.dataset.tooltip = loc`Saving…`;
+    } else if (control.dataset.sc2Tooltip !== undefined) {
+      control.removeAttribute("aria-disabled");
+      if (control.dataset.sc2Tooltip) control.dataset.tooltip = control.dataset.sc2Tooltip;
+      else delete control.dataset.tooltip;
+      delete control.dataset.sc2Tooltip;
+    }
+  }
 }
 
 /**
@@ -311,14 +337,7 @@ function showSaved(root, wrap, name, scope, value, busy) {
 }
 
 /** Turn one value button into its number field. */
-function typeOver(
-  button,
-  { onSet, onClear, min },
-  busy,
-  root,
-  clears,
-  { typed = "", edited = false, quiet = false } = {}
-) {
+function typeOver(button, { onSet, onClear, min }, busy, root) {
   const name = button.dataset.name,
     wrap = button.closest(".gc-value-wrap"),
     field = button.ownerDocument.createElement("input"),
@@ -347,16 +366,7 @@ function typeOver(
       if (refocus) button.focus();
       return;
     }
-    // A blank field clears: a Clear pressed meanwhile adds nothing, as for a second Clear.
-    const key = busyKey(scope, name);
-    if (value === null) clears.add(key);
-    const write = track(busy, name, scope, wrap, field, () => commit(value, refocus), root);
-    if (value === null)
-      write.then(
-        () => clears.delete(key),
-        () => clears.delete(key)
-      );
-    return write;
+    track(busy, name, scope, wrap, field, () => commit(value, refocus), root);
   };
   const commit = async (value, refocus) => {
     // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
@@ -383,15 +393,21 @@ function typeOver(
       if (figure && focusFree(wrap, figure)) figure.focus();
       throw error;
     }
-    // Left by Tab or a click: the focus lands on its new place only after the blur, so wait for it first.
-    if (!refocus) await new Promise(resolve => setTimeout(resolve));
     // The control shows what was saved, whether it is still this one (a callback that does not draw the view again) or
-    // the one a redraw of the view put in its place meanwhile.
-    const shown = showSaved(root, wrap, name, scope, value, busy);
-    // The focus comes back only if it is still here (or nowhere): a GC already typing another figure keeps it.
-    // Focus already on the new control (Tab to its Clear during the save) stays where it is.
-    const active = shown?.ownerDocument.activeElement;
-    if (refocus && !shown?.parentElement?.contains(active) && focusFree(wrap, shown)) shown?.focus();
+    // the one a redraw of the view put in its place meanwhile. The focus comes back only if it is still here (or
+    // nowhere); focus already on the new control (Tab to its Clear) stays where it is.
+    const show = () => {
+      const shown = showSaved(root, wrap, name, scope, value, busy);
+      const active = shown?.ownerDocument.activeElement;
+      if (refocus && !shown?.parentElement?.contains(active) && focusFree(wrap, shown)) shown?.focus();
+    };
+    // Left by Tab or a click, the focus lands on its new place only after the blur: the control is drawn a task
+    // later, after the save has ended, so the click that left the field already finds the root free. Its hidden field
+    // carries the saved figure at once, for a dialog confirmed meanwhile.
+    if (refocus) return show();
+    const hidden = controlNow(root, wrap, name, scope)?.querySelector('input[type="hidden"]');
+    if (hidden) hidden.value = value === null ? "" : String(value);
+    setTimeout(show);
   };
   field.addEventListener("keydown", event => {
     if ((event.key !== "Enter" && event.key !== "Escape") || event.isComposing) return;
@@ -412,41 +428,13 @@ function typeOver(
   };
   wrap?.addEventListener("mousedown", clearing, true);
   field.sc2Drop = () => finish(false, false);
-  // Keep what is typed now (the write's promise, or nothing if there is nothing to write).
-  field.sc2Keep = refocus => finish(true, refocus);
   field.addEventListener("blur", () => finish(true, false));
   button.replaceWith(field);
-  // `quiet`: the GC has already moved on, so the field takes no focus (it is kept at once by the caller).
-  if (!quiet) field.focus();
-  // Keys typed while the opening waited for another figure's save replace the figure, as if typed into the field.
-  if (edited || typed) field.value = typed;
-  else if (!quiet) field.select();
-  return field;
+  field.focus();
+  field.select();
 }
 
 const wired = new WeakMap();
-
-// Input types that take no typing (a tick, a button): focus on one is not typing somewhere else.
-const UNTYPED = new Set([
-  "checkbox",
-  "radio",
-  "button",
-  "submit",
-  "reset",
-  "hidden",
-  "image",
-  "file",
-  "range",
-  "color"
-]);
-
-/** Whether the focus is in a field the GC types into (a deferred opening must not take it). */
-function editing(doc) {
-  const active = doc?.activeElement;
-  if (!active) return false;
-  if (active.isContentEditable || /^(TEXTAREA|SELECT)$/.test(active.tagName ?? "")) return true;
-  return active.tagName === "INPUT" && !UNTYPED.has(active.type);
-}
 
 /**
  * Wire every value button inside `root`. Safe to call again after a redraw: the listener goes on `root` once, and a
@@ -458,105 +446,28 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
   const first = !wired.has(root);
   wired.set(root, { onSet, onClear, min });
   if (!first) return;
-  // The figures being saved, by name (to the write): kept here on the root, which outlives the view's redraws.
-  const busy = new Map(),
-    clears = new Set();
-  // Counts the figure clicks, so an opening that waited for a save knows whether a later click came first.
-  let asks = 0;
+  // The figures being saved, by scope and name (to the write): kept here on the root, which outlives the view's redraws.
+  const busy = new Map();
   root.addEventListener("click", event => {
     const { onSet, onClear, min } = wired.get(root);
     const button = event.target?.closest?.("[data-value-button], [data-value-clear]");
     if (!button || !root.contains(button)) return;
     event.preventDefault();
     event.stopPropagation();
+    // The rule (accepted behaviour): while any figure in this root is saving, no figure and no Clear in it takes a
+    // click; they show as disabled, "Saving…", until the save settles. Nothing is queued or opened later.
+    if (busy.size) return;
     const wrap = button.closest(".gc-value-wrap"),
       name = button.dataset.name,
       scope = wrap?.dataset?.valueScope ?? "";
-    // A figure still being saved takes no new edit until that write settles, even if drawn again. A Clear pressed
-    // meanwhile waits for it, then clears (announced at once, so a confirm waits for both).
-    const before = busy.get(busyKey(scope, name));
-    if (button.hasAttribute("data-value-button")) {
-      if (before) return;
-      // A write still waiting for this click (another figure closed by the same press) goes first, and is waited for:
-      // a view or dialog that redraws on it then draws this figure again, and the field opens on the figure as drawn.
-      // The opening is dropped if the GC clicked another figure meanwhile, or is typing somewhere else.
-      const doc = button.ownerDocument;
-      const ask = ++asks;
-      if (waitingWrites.get(doc)?.size) {
-        const others = [...busy.values()];
-        // Keys typed meanwhile are the field's (the focus may sit on this figure, or wherever a redraw put it, but not
-        // in a field): what is typed (Backspace and Delete included), and Enter to keep it once the field opens.
-        // Untouched, the opening is dropped by Esc, Tab, a press anywhere but this figure, a click on another figure
-        // or typing elsewhere. Once typed into, leaving it the same ways (Esc aside, which drops what was typed) keeps
-        // the figure, as leaving an open field does. The opening is announced like a write, so a confirm waits for it.
-        const early = { typed: "", edited: false, enter: false };
-        let dropped = false;
-        const grab = event => {
-          if (early.enter || dropped || ask !== asks || editing(doc)) return;
-          if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
-          const key = event.key;
-          if (key === "Tab") {
-            dropped = true;
-            return;
-          }
-          if (key === "Escape") {
-            Object.assign(early, { typed: "", edited: false });
-            dropped = true;
-          } else if (key === "Enter") early.enter = true;
-          else if (key === "Backspace") early.typed = early.typed.slice(0, -1);
-          else if (key === "Delete") early.typed = "";
-          else if (key === " ") {
-            // Space would press the figure again; elsewhere it is not this figure's key.
-            if (!doc.activeElement?.matches?.("[data-value-button]")) return;
-          } else if (key?.length === 1) early.typed += key;
-          else return;
-          if (key === "Backspace" || key === "Delete" || (key.length === 1 && key !== " ")) early.edited = true;
-          event.preventDefault();
-          event.stopPropagation();
-        };
-        const away = event => {
-          if (!controlNow(root, wrap, name, scope)?.contains(event.target) && !button.contains(event.target))
-            dropped = true;
-        };
-        let settle;
-        const opening = new Promise(resolve => (settle = resolve));
-        button.dispatchEvent(
-          new CustomEvent("sc2-commit", {
-            bubbles: true,
-            detail: { write: opening, name, scope: wrap?.dataset?.valueScope ?? "" }
-          })
-        );
-        doc.addEventListener("keydown", grab, true);
-        doc.addEventListener("pointerdown", away, true);
-        flushWrites(doc);
-        Promise.allSettled(others).then(() => {
-          doc.removeEventListener("keydown", grab, true);
-          doc.removeEventListener("pointerdown", away, true);
-          const kept = early.edited || early.enter,
-            left = dropped || ask !== asks || editing(doc);
-          const now = controlNow(root, wrap, name, scope)?.querySelector("[data-value-button]");
-          if ((left && !kept) || !now || busy.get(busyKey(scope, name))) return settle();
-          const field = typeOver(now, { onSet, onClear, min }, busy, root, clears, { ...early, quiet: left });
-          // Kept at once after Enter (the focus back on the figure) or when the GC has moved on (the focus left alone).
-          settle(left || early.enter ? field.sc2Keep(!left) : undefined);
-        });
-        return;
-      }
-      typeOver(button, { onSet, onClear, min }, busy, root, clears);
-      return;
-    }
-    // A second Clear of the same figure while one is pending or queued adds nothing.
-    const key = busyKey(scope, name);
-    if (clears.has(key)) return;
+    if (button.hasAttribute("data-value-button")) return void typeOver(button, { onSet, onClear, min }, busy, root);
     // Clear pressed while the figure is being typed over: what was typed goes, the figure clears. The field had the
-    // focus (its mousedown was held back): the Clear takes it, as a click on it would, so Ctrl+Enter still reaches a
-    // dialog during the write.
+    // focus (its mousedown was held back): the Clear takes it, so Ctrl+Enter still reaches a dialog during the write.
     const open = wrap?.querySelector(".gc-value-field");
     if (open) {
       open.sc2Drop?.();
       if (button.isConnected && focusFree(wrap, button)) button.focus();
     }
-    clears.add(key);
     // As after a typed figure: a callback that does not draw the view again leaves this control to show the rule's.
     track(
       busy,
@@ -565,33 +476,18 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
       wrap,
       button,
       async () => {
-        let target = wrap;
-        if (before) {
-          await before.catch(() => {});
-          // The save waited for drew its control again: the one now in place is cleared, if it is still this figure
-          // (same scope); one showing the rule's figure already needs nothing. With the view moved on to another
-          // mission the Clear still goes through its callback, which writes the figure it was pressed for (the
-          // callbacks of the click, not of a later wiring); a figure kept only in a dialog's field has nowhere to go.
-          target = controlNow(root, wrap, name, scope);
-          if (target && !target.querySelector(".gc-value-set")) return;
-          if (!target && !onClear) return;
-        }
-        // The callback gets the scope of the click, and no control if none of this scope is drawn any more.
         try {
-          await (onClear ? onClear(name, target, scope) : setField(target, null));
+          await (onClear ? onClear(name, wrap, scope) : setField(wrap, null));
         } catch (error) {
           // A refused Clear leaves the focus on its figure (or the one drawn in its place) if it is on nothing.
-          const figure = controlNow(root, target, name, scope)?.querySelector("[data-value-button]");
-          if (figure && focusFree(target, figure)) figure.focus();
+          const figure = controlNow(root, wrap, name, scope)?.querySelector("[data-value-button]");
+          if (figure && focusFree(wrap, figure)) figure.focus();
           throw error;
         }
-        const shown = showSaved(root, target, name, scope, null, busy);
-        if (focusFree(target, shown)) shown?.focus();
+        const shown = showSaved(root, wrap, name, scope, null, busy);
+        if (focusFree(wrap, shown)) shown?.focus();
       },
       root
-    ).then(
-      () => clears.delete(key),
-      () => clears.delete(key)
     );
   });
 }
