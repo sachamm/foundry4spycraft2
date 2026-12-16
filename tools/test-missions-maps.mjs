@@ -452,3 +452,17 @@ test("a second flagged folder inside a maps folder keeps it out of File, and a m
   assert.deepEqual(missionsUsingMap(seasonless, null), []);
   assert.deepEqual(missionsUsingActor(world, null), []);
 });
+
+test("File keeps the folder out of Filed while Shared maps itself sits in Filed", () => {
+  const world = sampleWorld();
+  world.folders.push(
+    folder("filed", "Filed", "root", flag(FILED_MAPS_FLAG)),
+    folder("shared", "Shared maps", "filed", flag(SHARED_MAPS_FLAG))
+  );
+  const plan = filingMoves(world, "cl");
+  if (plan.shared.length) {
+    assert.equal(plan.ticked, false);
+    assert.match(plan.reason, /Shared maps sits inside Filed/);
+  }
+  assert.ok(plan.shared.length > 0, "Cold Lantern has a map another mission uses");
+});

@@ -187,14 +187,9 @@ async function flaggedFolderId(flag, name, parentId) {
   // A module's hook can stop the folder being made without an error.
   if (!folder) throw new RangeError(loc`The ${name} folder could not be made in the Scenes directory.`);
   // Another GC may have made one in the same moment. Every client reads the same one of the two, so that one is
-  // used and ours, still empty, is taken away again.
-  const chosen = mapsFolders(mapsWorld())[key];
-  if (chosen && chosen.id !== folder.id) {
-    // Left for the merge if it cannot be taken away now: the chosen folder is the one to use either way.
-    await deleteFolder(folder.id).catch(error => console.error(loc`Field Agent's Handbook | Maps folder`, error));
-    return chosen.id;
-  }
-  return folder.id;
+  // used. Ours is not deleted here: the active GM's merge (mergeDuplicateMapsFolders, run when a Scene folder is
+  // made) takes it away with its checks, so only one place removes a flagged folder.
+  return mapsFolders(mapsWorld())[key]?.id ?? folder.id;
 }
 const rootFolderId = () => flaggedFolderId(MAPS_ROOT_FLAG, loc`Missions`, null);
 
@@ -231,6 +226,9 @@ async function mergeOne(flag, keepId, extraId) {
     );
   };
   if (!still()) return false;
+  // Before each move and the delete: no mission has been linked to the extra folder meanwhile (it then keeps what
+  // is still in it).
+  const loose = () => still() && !mapsWorld().missions.some(mission => mission.record?.mapsFolderId === extraId);
   // A mission whose maps folder the GC set to the extra folder itself keeps it, with its maps: the folder only loses
   // its flag and becomes an ordinary folder. No mission link is changed, so no operation is needed here.
   if (mapsWorld().missions.some(mission => mission.record?.mapsFolderId === extraId)) {
@@ -249,8 +247,9 @@ async function mergeOne(flag, keepId, extraId) {
       !foldersUnder(world, folder.id).has(keepId) &&
       folderDepth(world, keepId) + folderHeight(world, folder.id) <= world.maxDepth
   );
+  if (!loose()) return false;
   if (childFolders.length) await foundry.documents.Folder.implementation.updateDocuments(childFolders.map(into));
-  if (!still()) return false;
+  if (!loose()) return false;
   const childMaps = mapsWorld().scenes.filter(scene => scene.folderId === extraId);
   if (childMaps.length) await foundry.documents.Scene.implementation.updateDocuments(childMaps.map(into));
   // Taken away only once empty and no mission links it (one may have been linked to it meanwhile): a move a module stopped leaves it, to be tried again next time.
@@ -259,7 +258,7 @@ async function mergeOne(flag, keepId, extraId) {
     !after.folders.some(folder => folder.parentId === extraId) &&
     !after.scenes.some(scene => scene.folderId === extraId) &&
     !after.missions.some(mission => mission.record?.mapsFolderId === extraId);
-  return empty && still() ? deleteFolder(extraId) : false;
+  return empty && loose() ? deleteFolder(extraId) : false;
 }
 const mergeHere = () =>
   missionsNextEnabled() &&

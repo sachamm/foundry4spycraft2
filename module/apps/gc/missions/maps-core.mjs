@@ -381,7 +381,7 @@ const otherOwners = (world, folderIds, journalId) =>
 export function filingMoves(world, journalId, uses = mapUses(world)) {
   const mission = (world.missions ?? []).find(entry => entry.id === journalId);
   const folder = folderOf(world, mission?.record?.mapsFolderId);
-  const { root, filed } = mapsFolders(world);
+  const { root, shared, filed } = mapsFolders(world);
   const none = { offered: false, ticked: false, reason: null, folderId: folder?.id ?? null, shared: [], lines: [] };
   if (!folder || inFiledMaps(world, folder.id)) return none;
   // Missions, Shared maps and Filed themselves, and any folder that holds one of them, are never filed.
@@ -408,6 +408,10 @@ export function filingMoves(world, journalId, uses = mapUses(world)) {
       ticked: false,
       reason: loc`Foundry nests folders ${world.maxDepth} deep at most, and this folder would sit deeper than that inside Filed.`
     };
+  // Shared maps must not sit in Filed (nor Missions, where a new Shared maps would be made): maps still in use would
+  // be filed with the mission. The GC moves that folder out of Filed first.
+  const sharedHome = shared ?? root;
+  const sharedFiled = Boolean(sharedHome) && inFiledMaps(world, sharedHome.id);
   for (const scene of mapsIn(world, folder.id)) {
     const use = (uses[scene.id] ?? []).find(entry => entry.missionId !== journalId && live(entry.state));
     const season = Object.values(world.seasons ?? {}).find(entry => entry?.introMapId === scene.id);
@@ -418,7 +422,15 @@ export function filingMoves(world, journalId, uses = mapUses(world)) {
         : null;
     if (line) plan.shared.push({ sceneId: scene.id, name: scene.name, line });
   }
-  return { ...plan, lines: plan.shared.map(entry => entry.line) };
+  const lines = plan.shared.map(entry => entry.line);
+  if (plan.shared.length && sharedFiled)
+    return {
+      ...plan,
+      lines,
+      ticked: false,
+      reason: loc`${sharedHome.name} sits inside Filed, so the maps other missions use would be filed too. Move it out of Filed first.`
+    };
+  return { ...plan, lines };
 }
 
 /** True for a folder anywhere inside Filed (any folder flagged Filed, until a second one is merged away). */

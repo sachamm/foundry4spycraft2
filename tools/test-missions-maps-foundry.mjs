@@ -436,7 +436,7 @@ test("File's effect moves only what is still to move after a wait, and a folder 
   assert.match(gone.message, /no longer in the Scenes directory/);
 });
 
-test("a flagged folder another GC made in the same moment is the one used, and ours is taken away", async () => {
+test("a flagged folder another GC made in the same moment is the one used, and the merge takes ours away", async () => {
   await paperMoon();
   journalDoc("tw", "Twin", planned("Twin", { code: "TW" }));
   const twFolder = await maps.makeMapsFolder("tw");
@@ -456,6 +456,8 @@ test("a flagged folder another GC made in the same moment is the one used, and o
   };
   assert.equal(await maps.fileMaps({ journalId: "tw" }), true);
   assert.equal(scenes.get("attic").folderId, theirs.id);
+  assert.equal([...folders.values()].filter(folder => flagOf(folder, SHARED_MAPS_FLAG)).length, 2, "ours waits");
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 1);
   assert.equal([...folders.values()].filter(folder => flagOf(folder, SHARED_MAPS_FLAG)).length, 1);
 });
 
@@ -764,4 +766,22 @@ test("a merge stops when the kept folder is deleted or the extra one loses its f
   // With one Filed left there is nothing to merge.
   assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
   assert.equal(folders.has(extra.id), true);
+});
+
+test("a mission linked to the extra folder during a merge keeps what is still in it", async () => {
+  await paperMoon();
+  const root = flaggedFolder(MAPS_ROOT_FLAG);
+  const flagged = () => ({ spycraft2: { [FILED_MAPS_FLAG]: true } });
+  folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "a3");
+  const extra = folderDoc({ name: "Filed", type: "Scene", folder: root.id, flags: flagged() }, "z3");
+  folderDoc({ name: "Job", type: "Scene", folder: extra.id });
+  sceneDoc("stay", "Stays", extra.id);
+  const updateFolders = foundry.documents.Folder.implementation.updateDocuments;
+  foundry.documents.Folder.implementation.updateDocuments = async updates => {
+    await updateFolders(updates);
+    await missionOp("setMapsFolder", { journalId: "pm", folderId: extra.id });
+  };
+  assert.equal(await maps.mergeDuplicateMapsFolders(), 0);
+  foundry.documents.Folder.implementation.updateDocuments = updateFolders;
+  assert.deepEqual([folders.has(extra.id), scenes.get("stay").folderId], [true, extra.id]);
 });
