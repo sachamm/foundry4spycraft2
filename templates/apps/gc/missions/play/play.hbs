@@ -54,7 +54,8 @@
 <p class="controls gc-play-main">{{#if beginSessionMain}}
   <button type="button" class="gc-primary" data-action="beginSession">{{t.beginSession}}</button>{{/if}}
   <button type="button"{{#if nextPrimary}} class="gc-primary"{{/if}} data-action="nextStoryScene" data-tooltip="{{next.tooltip}}"
-    data-run="{{next.run}}" data-from="{{next.from}}" aria-keyshortcuts="Alt+Shift+N">{{next.label}}</button>
+    data-run="{{next.run}}" data-from="{{next.from}}" data-from-play="{{next.fromPlay}}" data-to="{{next.to}}"
+    aria-keyshortcuts="Alt+Shift+N">{{next.label}}</button>
   <button type="button" data-action="chooseNextStoryScene" data-tooltip="{{t.chooseHint}}">{{t.chooseNext}}</button></p>
 {{/if}}
 {{/if}}

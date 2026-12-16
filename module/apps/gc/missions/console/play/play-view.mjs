@@ -131,7 +131,9 @@ export function playPanel(record, world = {}) {
       tooltip: loc`Goes on at once with what the panel shows; Undo is in chat. Stopping for tonight? Nothing to press.`,
       // What the button was drawn for: a click that waits behind other writes goes on only from this story scene.
       run: missionRun(record),
-      from: sceneId ?? ""
+      from: sceneId ?? "",
+      fromPlay: scene?.played?.play ?? "",
+      to: unplayed[0]?.id ?? ""
     },
     endTooltip: loc`When the operation is over, not at the end of a session.`
   };

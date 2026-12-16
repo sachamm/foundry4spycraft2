@@ -451,7 +451,12 @@ async function goOnToNextStoryScene(target) {
   const record = getMission();
   const drawn = target?.dataset?.run !== undefined;
   const expect = drawn
-    ? { run: target.dataset.run, fromId: target.dataset.from || null }
+    ? {
+        run: target.dataset.run,
+        fromId: target.dataset.from || null,
+        fromPlay: target.dataset.fromPlay ?? "",
+        toId: target.dataset.to || null
+      }
     : { run: missionRun(record), fromId: record ? storySceneInPlay(record, getSceneState()) : null };
   if (!(await saveNoteDraft())) return null;
   await flushWrites();
@@ -481,8 +486,12 @@ function acceptConflict(input) {
 
 /** Save the panel's What happened line before the story scene moves on, typed or put back after a redraw. */
 async function saveNoteDraft() {
-  for (const input of document.querySelectorAll('input[name="storySceneNote"]'))
+  for (const input of document.querySelectorAll('input[name="storySceneNote"]')) {
     if (!(await saveStorySceneNote(input))) return false;
+    // A save already running answered this call: text typed on since is saved before going on.
+    if (input.isConnected && input.value.trim() !== input.defaultValue && !(await saveStorySceneNote(input)))
+      return false;
+  }
   return true;
 }
 

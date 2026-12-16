@@ -301,7 +301,14 @@ export async function quickNextStoryScene({ expect = null } = {}) {
   if (plan.refuse) return refuse(plan.refuse);
   const first = plan.choices[0] ?? null;
   // `expect`: the run and story scene the click was made on; moved on since, the dialog shows what stands now.
-  if (expect && (expect.run !== missionRun(record) || expect.fromId !== (plan.ending?.id ?? null)))
+  const endingPlay = plan.ending ? (record.storyScenes?.[plan.ending.id]?.played?.play ?? "") : "";
+  if (
+    expect &&
+    (expect.run !== missionRun(record) ||
+      expect.fromId !== (plan.ending?.id ?? null) ||
+      (expect.fromPlay !== undefined && expect.fromPlay !== endingPlay) ||
+      (expect.toId !== undefined && expect.toId !== (first?.id ?? null)))
+  )
     return openNextStoryScene({ storySceneId: first?.id ?? null });
   const choices = {
     next: first ? { id: first.id } : { extra: { id: foundry.utils.randomID(8), title: "" } },
