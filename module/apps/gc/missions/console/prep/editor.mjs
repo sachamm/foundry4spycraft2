@@ -153,6 +153,8 @@ function editorClass() {
           this.deferred = null;
           const remote = this.remote,
             input = remote ? this.field(remote.name) : null;
+          // A redraw under way does not put the draft taken over back.
+          if (remote) this.typing = this.typing?.filter(typing => typing.name !== remote.name) ?? null;
           if (input) {
             // The other value is what is stored: taking it writes nothing.
             input.value = remote.value;
@@ -282,14 +284,16 @@ function editorClass() {
       };
     }
 
-    /** The field being typed in is remembered before a redraw, so a change made elsewhere does not take it over. */
+    /**
+     * Every field holding a draft (text not yet written, or a write refused) is remembered before a redraw, so a
+     * change made elsewhere does not take it over. Read from the fields, not the keyboard: one left while the redraw
+     * was being prepared still holds its draft, and its own blur writes it after.
+     */
     async _preRender(context, options) {
       await super._preRender?.(context, options);
-      const input = this.element?.querySelector("input[data-was]:focus");
-      this.typing =
-        input && input.value !== input.dataset.was
-          ? { name: input.name, value: input.value, was: input.dataset.was }
-          : null;
+      this.typing = [...(this.element?.querySelectorAll("input[data-was]") ?? [])]
+        .filter(input => typedField(input) && input.value.trim() !== input.dataset.was)
+        .map(input => ({ name: input.name, value: input.value, was: input.dataset.was }));
       // A control with the keyboard keeps it through a redraw this editor did not ask for (a write's own hook, say).
       const active = this.element?.ownerDocument?.activeElement;
       this.refocus = active && this.element.contains(active) ? selectorOf(active) : null;
@@ -304,16 +308,19 @@ function editorClass() {
       if (!root) return;
       const heading = root.querySelector(".window-title");
       if (heading && this.model) heading.textContent = this.model.name;
-      const typing = this.typing,
-        input = typing ? this.field(typing.name) : null;
-      this.typing = null;
-      if (input) {
+      for (const typing of this.typing ?? []) {
+        // A draft held back while the keyboard is on Use it is put back below.
+        const input = this.deferred?.name === typing.name ? null : this.field(typing.name);
+        if (!input) continue;
         const drawn = input.value;
-        if (drawn !== typing.was && drawn !== typing.value) this.remote = { name: typing.name, value: drawn };
+        if (drawn !== typing.was && drawn !== typing.value.trim()) this.remote = { name: typing.name, value: drawn };
         // The other client saved what is being typed: an older offer is no longer a choice.
-        else if (drawn === typing.value && this.remote?.name === typing.name) this.remote = null;
-        input.value = typing.value;
+        else if (drawn === typing.value.trim() && this.remote?.name === typing.name) this.remote = null;
+        // A draft still differing from what is stored keeps what it says, and is still unwritten.
+        // (Its data-was is drawn from what is stored, so leaving the field writes it.)
+        if (drawn !== typing.value.trim()) input.value = typing.value;
       }
+      this.typing = null;
       // A draft held back while the keyboard is on "Use it" keeps its text through a redraw, and the newest other
       // value is offered; the keyboard goes back to the redrawn Use it, so leaving it still writes the draft.
       const held = this.deferred,
@@ -412,6 +419,8 @@ function editorClass() {
      * Then the draft waits: pressing Use it drops it, leaving Use it any other way writes it (the mouse path never blurs the field).
      */
     textChanged(input) {
+      // The GC is typing again: a Close refused earlier is not a reason to close at once next time.
+      this.keptOpen = false;
       if (this.remote?.name !== input.name) return this.commitText(input);
       // The choice waits in the queue, so a press that follows (Remove, Close, Place on map…) waits for it too.
       return this.run(async () => {
@@ -456,16 +465,30 @@ function editorClass() {
         }
         return null;
       }
-      input.dataset.was = value;
       if (this.remote?.name === input.name) this.remote = null;
       const changes = TEXT_CHANGES[input.name],
         { list, key } = input.dataset;
       // No control is named: the keyboard stays where the GC took it (Tab, a click), not back on the field. The
       // browser moves the keyboard after "change", so the write waits a turn for it to land before the redraw.
+      const was = input.dataset.was,
+        name = input.name;
+      input.dataset.was = value;
       return async () => {
         await new Promise(resolve => setTimeout(resolve, 0));
-        if (changes) await this.op("updateStoryScene", { changes: changes(value) });
-        else await this.op("listInStoryScene", { list, key, place: Number(value) });
+        try {
+          if (changes) await this.op("updateStoryScene", { changes: changes(value) });
+          else await this.op("listInStoryScene", { list, key, place: Number(value) });
+        } catch (error) {
+          // Refused: the field keeps the draft, still unwritten, to correct or try again (the redraw keeps it).
+          const field = input.isConnected ? input : this.field(name);
+          if (field) {
+            if (field.dataset.was === value) field.dataset.was = was;
+            // A redraw while the write waited drew what is stored: the draft goes back, unless typed over since.
+            if (field.value.trim() === field.dataset.was) field.value = value;
+          }
+          this.refused = true;
+          throw error;
+        }
       };
     }
 
@@ -519,25 +542,18 @@ function editorClass() {
         this.focusNext = '[data-action="editorAsk"]';
         return;
       }
-      const listing = list === "antagonists" ? (scene.antagonists ?? []).find(entry => entry?.key === key) : null,
-        // Undo puts a plain entry back in its place: the first map is the main one.
-        at = list === "antagonists" ? -1 : (scene[list] ?? []).indexOf(key);
-      // The removal itself says what the row had recorded before and after it (null result: not played).
-      const recorded = await this.op("listInStoryScene", { list, key, listed: false, keepCounting: !!keepCounting });
-      if (undo && !["objectives", "complications"].includes(list)) {
+      // The removal itself says what it took off (count, "may turn up" or place in the list) and what the row had
+      // recorded before and after it, read inside the serialized write (null result: it was not listed).
+      const removed = await this.op("listInStoryScene", { list, key, listed: false, keepCounting: !!keepCounting });
+      if (removed && undo && !["objectives", "complications"].includes(list)) {
         this.removed = {
           list,
           key,
           name: name || loc`the row`,
           // After Undo the keyboard goes to the row put back (its Remove), where there is one.
           focus: `[data-action="editorUnlist"][data-list="${CSS.escape(list)}"][data-key="${CSS.escape(key)}"]`,
-          listing: {
-            // An Undo: a row listed again meanwhile keeps that listing as the other client left it.
-            undo: true,
-            ...(listing ? { place: listing.place, mayTurnUp: listing.mayTurnUp } : at >= 0 ? { at } : {}),
-            // What the row had recorded here, so Undo puts its result back too (null: nothing recorded).
-            ...(recorded ? { state: recorded.state, after: recorded.after } : {})
-          }
+          // An Undo: a row listed again meanwhile keeps that listing as the other client left it.
+          listing: { undo: true, ...removed }
         };
         this.focusNext = '[data-action="editorUndo"]';
       }
@@ -639,14 +655,25 @@ function editorClass() {
       await journal.sheet.render(true, { pageId: page.id });
     }
 
-    /** Close and Esc write the field being typed in first (6.4). */
+    /**
+     * Close and Esc write the field being typed in first (6.4). A write refused then keeps the editor open with the
+     * draft in its field, to correct or try again; a second Close straight after closes without it.
+     */
     async close(options) {
-      // Any field being typed in, a text or a count, is written before the window goes.
-      // Only a field holding something other than what was drawn writes: ticks and choices wrote when changed.
-      const input = this.element?.querySelector("input[data-was]:focus");
-      if (typedField(input) && input.value.trim() !== input.dataset.was) this.commitText(input);
+      const again = this.keptOpen;
+      this.keptOpen = false;
+      this.refused = false;
+      // Any field holding a draft, a text or a count, is written before the window goes (one whose earlier write
+      // was refused too). Only a field holding something other than what is stored writes: ticks and choices wrote
+      // when changed.
+      for (const input of this.element?.querySelectorAll("input[data-was]") ?? [])
+        if (typedField(input) && input.value.trim() !== input.dataset.was) this.commitText(input);
       this.writeDeferred();
       await this.queue;
+      if (this.refused && !again && this.rendered) {
+        this.keptOpen = true;
+        return this;
+      }
       editors.delete(editorKey(this.missionId, this.sceneId));
       return super.close(options);
     }

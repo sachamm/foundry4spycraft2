@@ -528,6 +528,19 @@ test("Add antagonist: the NPC list by source, the kinds line, and what the row i
   // A world copy imported from a compendium carries that compendium NPC as its type.
   const worldCopy = { ...actor, uuid: "Actor.copy", _stats: { compendiumSource: "Compendium.sc2.npcs.Actor.kray" } };
   assert.equal(antagonistArgs({}, worldCopy, "Actor.copy").typeKey, "Compendium.sc2.npcs.Actor.kray");
+  // An unlinked token of that world copy counts as the same type (XP once), and keeps its own uuid to be placed.
+  const copyToken = {
+    uuid: "Scene.s.Token.t.Actor.copy",
+    name: "Kray",
+    isToken: true,
+    token: { name: "Kray", baseActor: worldCopy },
+    system: {}
+  };
+  const tokenArgs = antagonistArgs({}, copyToken);
+  assert.deepEqual(
+    [tokenArgs.uuid, tokenArgs.typeKey],
+    ["Scene.s.Token.t.Actor.copy", antagonistArgs({}, worldCopy, "Actor.copy").typeKey]
+  );
   // An NPC whose build is unfinished has no reward: the XP typed is kept.
   const unfinished = { ...actor, system: { npcType: "standard", npcBuild: { xp: null } } };
   assert.equal(antagonistArgs({ xp: "60" }, unfinished).xp, 60);

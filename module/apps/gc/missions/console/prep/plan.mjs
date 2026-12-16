@@ -309,12 +309,18 @@ function listInStoryScene(
     else restored[entry] = String(state);
     next.played = { ...scene.played, ...next.played, rows: restored };
   }
-  // A removal answers with what the row had recorded here before and after it, read inside this serialized write,
-  // so the editor's Undo compares against exactly what this removal did.
-  const recorded = { before: scene.played?.rows?.[entry] ?? null, after: next.played?.rows?.[entry] ?? null };
+  // A removal answers with what it took off, read inside this serialized write, so the editor's Undo puts back
+  // exactly that: the antagonist listing's count and "may turn up", or a plain entry's place in its list, and what
+  // the row had recorded here before and after it (a played story scene only).
+  if (listed || !wasListed) return { record: { storyScenes: { ...record.storyScenes, [id]: next } } };
+  const taken = list === "antagonists" ? (scene.antagonists ?? []).find(listing => listing?.key === entry) : null,
+    spot = list === "antagonists" ? -1 : (scene[list] ?? []).indexOf(entry);
   return {
     record: { storyScenes: { ...record.storyScenes, [id]: next } },
-    ...(!listed && scene.played ? { result: { state: recorded.before, after: recorded.after } } : {})
+    result: {
+      ...(taken ? { place: taken.place, mayTurnUp: !!taken.mayTurnUp } : spot >= 0 ? { at: spot } : {}),
+      ...(scene.played ? { state: scene.played?.rows?.[entry] ?? null, after: next.played?.rows?.[entry] ?? null } : {})
+    }
   };
 }
 

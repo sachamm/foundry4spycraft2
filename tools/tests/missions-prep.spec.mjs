@@ -55,6 +55,8 @@ export async function missionOp(name, args) {
   const w = globalThis.__world, record = w.records[args.journalId];
   // A test can hold the write, as a slow lead GC would.
   if (w.hold) await w.hold;
+  // A test can have the lead GC refuse a write.
+  if (w.refuse) return { ok: false, status: "refused", message: w.refuse };
   try {
     const changes = ops.get(name).apply({ journalId: args.journalId, inPlay: w.inPlay === args.journalId, record,
       sceneState: { storySceneId: w.storySceneId ?? null } }, args);
@@ -948,6 +950,67 @@ test("Close right after typing over a value changed elsewhere still writes the d
     const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
     refreshStorySceneEditors("pm");
   }, ORIGIN);
+  await editor(page).locator('[data-action="editorClose"]').click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
+test("a field left while a redraw is being prepared keeps its draft over a value changed elsewhere, and writes it", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  await title.fill("My draft");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.title = "The cipher vault";
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await expect(editor(page).locator(".gc-editor-remote")).toBeVisible();
+  // A second redraw is slow to prepare; the GC leaves the field before it is drawn, and it is drawn before the
+  // field's own blur is acted on (an earlier write is still settling).
+  await page.evaluate(async origin => {
+    const { openEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    const app = openEditors()[0],
+      prepare = app._prepareContext.bind(app);
+    let release, settle;
+    const held = new Promise(resolve => (release = resolve)),
+      busy = new Promise(resolve => (settle = resolve));
+    app.run(() => busy);
+    app._prepareContext = async options => {
+      await held;
+      return prepare(options);
+    };
+    const drawn = app.render();
+    app.element.querySelector('input[name="kind"]').focus();
+    release();
+    await drawn;
+    app._prepareContext = prepare;
+    settle();
+  }, ORIGIN);
+  await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
+test("a refused write keeps the draft in its field; Close stays open once, then writes it when allowed", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  await page.evaluate(() => (globalThis.__world.refuse = "Not now."));
+  await title.fill("My draft");
+  await editor(page).locator('input[name="kind"]').first().focus();
+  await expect.poll(() => page.evaluate(() => globalThis.__notices)).toEqual(["Not now."]);
+  await expect(title).toHaveValue("My draft");
+  // Close tries again, is refused again, and keeps the editor open with the draft.
+  await editor(page).locator('[data-action="editorClose"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__notices.length)).toBe(2);
+  await expect(editor(page)).toHaveCount(1);
+  await expect(title).toHaveValue("My draft");
+  // Allowed now: Close writes the draft and closes.
+  await page.evaluate(() => (globalThis.__world.refuse = null));
   await editor(page).locator('[data-action="editorClose"]').click();
   await expect(editor(page)).toHaveCount(0);
   expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");

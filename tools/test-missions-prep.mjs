@@ -272,7 +272,12 @@ test("Undo puts a played state back only if nobody changed the row since the rem
   // The removal itself answers with what the row had recorded before and after it.
   assert.deepEqual(
     apply("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record)).result,
-    { state: "faced", after: "notfaced" }
+    { place: 1, mayTurnUp: false, state: "faced", after: "notfaced" }
+  );
+  // A removal of a row no longer listed answers nothing: there is nothing to put back.
+  assert.equal(
+    apply("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(off)).result,
+    undefined
   );
   // Untouched since: the result comes back.
   assert.equal(after("listInStoryScene", undo, live(off)).storyScenes.a.played.rows.n1, "faced");
