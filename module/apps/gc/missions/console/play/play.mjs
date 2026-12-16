@@ -627,6 +627,8 @@ async function addHappenedHere(target) {
   if (!input || !select) return null;
   const text = input.value.trim();
   if (!text) {
+    // A second Enter right after the first: the field was cleared for the line on its way, so nothing is said.
+    if (addingHappened.size) return null;
     input.focus();
     return refuse(loc`Type what happened first.`);
   }
@@ -646,9 +648,13 @@ async function addHappenedHere(target) {
       play
     });
     if (!result.ok) {
-      // Given back when nothing newer was typed; the refusal says why.
-      if (input.isConnected && !input.value.trim()) input.value = text;
-      return refuse(result.message ?? loc`That row could not be added.`);
+      // Given back to the line as drawn now (a redraw replaces the field) when it is still for the same story scene
+      // play and empty; the refusal always quotes the line, so it is never lost.
+      const same = field =>
+        field.dataset.sceneId === sceneId && field.dataset.run === run && field.dataset.play === play;
+      const now = [...document.querySelectorAll('input[name="addHappened"]')].find(same);
+      if (now && !now.value.trim()) now.value = text;
+      return refuse(loc`${result.message ?? loc`That row could not be added.`} The line was: "${text}"`);
     }
     const added = result.result ?? {};
     ui.notifications.info(
