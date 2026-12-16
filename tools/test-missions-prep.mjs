@@ -127,6 +127,15 @@ test("a new story scene goes to the end of the plan; an Intel Phase goes first a
   // A second Intel Phase is the GC's to add: Readiness notes it, nothing refuses it (v18 19.1).
   const second = after("addStoryScene", { id: "x", kind: "intel" });
   assert.deepEqual([second.storyScenes.x.kind, second.storyScenes.x.sort], ["intel", 0]);
+  // Readiness says so, and an Intel Phase removed then put back beside another is not refused either.
+  assert.ok(missionReadiness(second).notes.some(note => /2 Intel Phases: a mission has one/.test(note.text)));
+  const gone = apply("removeStoryScene", { id: "x" }, current(second));
+  const twice = {
+    ...second,
+    ...gone.record,
+    storyScenes: { ...gone.record.storyScenes, y: { ...second.storyScenes.x } }
+  };
+  assert.equal(after("restoreStoryScene", gone.result, current(twice)).storyScenes.x.kind, "intel");
   assert.throws(() => apply("addStoryScene", { id: "Actor.x" }), TypeError);
   assert.throws(() => apply("addStoryScene", { id: "x", kind: "epilogue" }), RangeError);
 
