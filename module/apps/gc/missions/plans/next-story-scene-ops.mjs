@@ -270,9 +270,12 @@ registerMissionEffect("storySceneRevert", async ({ period, sceneState, undone = 
 registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tools) => {
   const map = game.scenes?.get(sceneId);
   const activeId = () => [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null;
-  // Taking a step back: only while the map that step activated is still the active one.
+  // Taking a step back: only while the map that step activated is still the active one, and once (`mapBack`), so a
+  // repair after a later step failed never undoes a GC's own switch back to that map.
   if (onlyFrom) {
+    if (tools.read().setting.pending?.notes?.mapBack) return;
     if (activeId() === onlyFrom && map && !map.active) await map.activate();
+    await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), mapBack: true } });
     return;
   }
   // Going forward, the Undo note may put back only an activation this step made itself: said before activating
@@ -296,8 +299,11 @@ registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tool
 registerMissionEffect("storySceneClock", async (args, tools) => {
   const now = game.time.worldTime;
   if (args.back) {
+    // Once (`clockBack`): a repair never moves the clock back a second time.
+    if (tools.read().setting.pending?.notes?.clockBack) return;
     const by = clockMove(now, args);
     if (by) await game.time.advance(by);
+    await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), clockBack: true } });
     return;
   }
   // Going forward, what this step itself moved is kept for the Undo note: time another GC advanced (the clock

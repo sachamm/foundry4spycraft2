@@ -2259,7 +2259,7 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
   // The story scene the fight was in, read before the offer below: another GC may begin the next one meanwhile.
   const foughtIn = missionsNextEnabled() ? (fightHandoff.scene?.() ?? null) : null,
     foughtInRun = missionEpoch(),
-    foughtRun = foughtIn ? (fightHandoff.run?.() ?? undefined) : undefined;
+    foughtRun = fightHandoff.run?.() ?? undefined;
   await fight.delete();
   ui.notifications.info(
     rounds > 0
@@ -2302,23 +2302,27 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     // again after the next fight.
     if (Array.isArray(chosen) && !stale)
       for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
-    let count = 0;
     // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the
     // switch-over. With a story scene kept, "met" comes from that scene's Faced state (the hand-off marks it, and
     // marks it met itself when the scene is no longer played), so clearing Faced or an Undo takes it away again.
     const viaScene = !!foughtIn && !!fightHandoff.added;
     // Checked before every write: a mission started while one was being recorded gets none of the rest.
     const sameFight = () => missionEpoch() === foughtInRun && (!foughtRun || fightHandoff.run?.() === foughtRun);
+    // Those recorded are handed off even when a later one fails, so none of them loses its Faced mark.
+    const recorded = [];
     for (const actor of picked) {
       if (!sameFight()) break;
-      if (await recordAntagonist(actor, { encountered: !viaScene })) count++;
+      const entry = await Promise.resolve(recordAntagonist(actor, { encountered: !viaScene })).catch(() => null);
+      if (entry) recorded.push(actor);
     }
-    if (count && missionsNextEnabled()) {
-      const marked = await Promise.resolve(fightHandoff.added?.(picked, foughtIn, foughtRun)).catch(() => 0);
+    const count = recorded.length;
+    // Without a story scene they were recorded as met already: no hand-off, which could reach another mission.
+    if (count && viaScene && missionsNextEnabled() && sameFight()) {
+      const marked = await Promise.resolve(fightHandoff.added?.(recorded, foughtIn, foughtRun)).catch(() => 0);
       // The story scene could not take them (it ended, or the write failed): they are marked met as today, so no
       // XP is lost, and the GC is told where to set Faced by hand.
-      if (viaScene && !marked && sameFight()) {
-        await markAntagonistsFaced(picked);
+      if (!marked && sameFight()) {
+        await markAntagonistsFaced(recorded);
         ui.notifications.warn(
           loc`The added NPCs could not be marked Faced in the story scene; they count as met. Set Faced in All at stake if needed.`
         );
