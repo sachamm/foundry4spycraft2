@@ -1576,7 +1576,7 @@ test("Raise the Caliber: the mission in play raises with dice, another only chan
   const active = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
   const plan = raisePlan(active, { settingId: "pm" });
   assert.deepEqual([plan.to, plan.inPlay, plan.label], [3, true, "Raise to III"]);
-  assert.match(plan.lines[0], /GC gains 2 dice/);
+  assert.match(plan.lines[0], /While GC dice are in play the GC gains 2/);
   assert.equal(plan.lines.length, 1);
   const last = raisePlan(mission("pm", "Paper Moon", { state: "active", caliber: 2, storyScenes: scenes(2, 2) }), {
     settingId: "pm"
@@ -1585,10 +1585,13 @@ test("Raise the Caliber: the mission in play raises with dice, another only chan
   const planned = raisePlan(mission("sl", "Salt Line", { caliber: 1 }), { settingId: "pm" });
   assert.deepEqual([planned.to, planned.inPlay], [2, false]);
   assert.match(raisePlan(mission("x", "Top", { caliber: 5 })).refusal, /already at Caliber V/);
-  // The fact holds while the same story scene is being played, and is gone after the next one.
-  const world = { missions: [active], settingId: "pm" };
+  // The fact holds while the same story scene is being played at the raised Caliber, and is gone after the next
+  // one or once an Undo puts the Caliber back.
+  const raised = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 3, storyScenes: scenes(3, 1) });
+  const world = { missions: [raised], settingId: "pm" };
   const memory = { missionId: "pm", played: playedCount(active.record), caliber: 3 };
   assert.equal(caliberRoseNow(world, memory), "III");
+  assert.equal(caliberRoseNow({ missions: [active], settingId: "pm" }, memory), null, "undone: back at II");
   const moved = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 3, storyScenes: scenes(3, 2) });
   assert.equal(caliberRoseNow({ missions: [moved], settingId: "pm" }, memory), null);
   assert.equal(caliberRoseNow(world, null), null);
@@ -1623,4 +1626,44 @@ test("a Threat Level typed for a mission in play is saved; an emptied one keeps 
     updateMissionDetails(detailsCurrent(playing), { journalId: "pm", changes: { threatLevel: 9 } }).record.threatLevel,
     9
   );
+});
+
+test("Raise the Caliber raises nothing when the mission in play changed while the GC answered", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { raiseCaliber } = await import("../module/apps/gc/missions/console/campaign/caliber-dialog.mjs");
+    const pm = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+    const sl = mission("sl", "Salt Line", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+    let raised = 0;
+    const options = world => ({
+      confirm: async () => true,
+      reread: () => world,
+      raise: async () => (raised++, [{}]),
+      run: async () => assert.fail("nothing is set")
+    });
+    await assert.rejects(
+      () =>
+        raiseCaliber("pm", { missions: [pm, sl], settingId: "pm" }, options({ missions: [pm, sl], settingId: "sl" })),
+      /changed while you were answering/
+    );
+    const higher = mission("pm", "Paper Moon", {
+      state: "active",
+      active: true,
+      caliber: 3,
+      storyScenes: scenes(3, 1)
+    });
+    await assert.rejects(
+      () => raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [higher], settingId: "pm" })),
+      /changed while you were answering/
+    );
+    assert.equal(raised, 0);
+    assert.equal(
+      await raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [pm], settingId: "pm" })),
+      true
+    );
+    assert.equal(raised, 1);
+  } finally {
+    globalThis.foundry = saved;
+  }
 });

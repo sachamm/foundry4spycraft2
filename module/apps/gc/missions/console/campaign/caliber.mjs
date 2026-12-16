@@ -42,7 +42,7 @@ export function raisePlan(mission, { settingId = null } = {}) {
     last = numbered.length > 0 && numbered.every(scene => scene.played);
   const lines = inPlay
     ? [
-        loc`The GC gains 2 dice, and the team may swap mission gear for picks at Caliber ${ROMAN[to - 1]} at the end of this story scene (p.398).`,
+        loc`While GC dice are in play the GC gains 2; the team may swap mission gear for picks at Caliber ${ROMAN[to - 1]} at the end of this story scene (p.398).`,
         ...(last ? [loc`p.398: a Caliber rise is for any story scene but the last.`] : [])
       ]
     : [loc`${mission.name} is not being played: only its Caliber changes.`];
@@ -61,5 +61,7 @@ export function caliberRoseNow(world, memory = rose) {
   const mission = world.missions?.find(entry => entry.id === memory.missionId);
   if (!mission || mission.id !== world.settingId || missionState(mission.record) !== "active") return null;
   if (playedCount(mission.record) !== memory.played) return null;
+  // An Undo (or a GC's own edit) that put the Caliber back drops the reminder.
+  if (Number(mission.record?.caliber) !== memory.caliber) return null;
   return ROMAN[memory.caliber - 1] ?? null;
 }
