@@ -425,7 +425,8 @@ registerConsoleActions("playedStoryScene", {
 
 /** Open Next story scene (Choose…, the map menu, the map line). `mapId`: the map the GC chose it from. */
 export async function goToNextStoryScene({ storySceneId = null, mapId = null } = {}) {
-  await saveNoteDraft();
+  // An unsaved What happened line stops here: the panel keeps it for the GC to save or clear.
+  if (!(await saveNoteDraft())) return null;
   await flushWrites();
   return openNextStoryScene({ storySceneId, mapId });
 }
@@ -445,7 +446,7 @@ export function goToStorySceneFromMap({ missionId = null, storySceneId = null, s
 
 /** Go on to the next story scene at once, as the dialog would by default (the filled button, Alt+Shift+N). */
 async function goOnToNextStoryScene() {
-  await saveNoteDraft();
+  if (!(await saveNoteDraft())) return null;
   await flushWrites();
   return quickNextStoryScene();
 }
@@ -460,7 +461,9 @@ const noteDraftKey = input =>
 
 /** Save the panel's What happened line before the story scene moves on, typed or put back after a redraw. */
 async function saveNoteDraft() {
-  for (const input of document.querySelectorAll('input[name="storySceneNote"]')) await saveStorySceneNote(input);
+  for (const input of document.querySelectorAll('input[name="storySceneNote"]'))
+    if (!(await saveStorySceneNote(input))) return false;
+  return true;
 }
 
 /** The panel's "What happened" line: saved when the GC leaves the field, by the write path, one save at a time. */
@@ -474,13 +477,19 @@ async function writeStorySceneNote(input) {
   const sceneId = input.dataset.sceneId;
   const note = input.value;
   const key = noteDraftKey(input);
-  if (!sceneId || note === input.defaultValue) return noteDrafts.delete(key);
+  if (!sceneId || note === input.defaultValue) {
+    noteDrafts.delete(key);
+    return true;
+  }
   const { run, play } = input.dataset;
-  const result = await missionOp("setStorySceneNote", { sceneId, note, run, play });
-  if (result.ok) {
-    input.defaultValue = note;
-    if (noteDrafts.get(key) === note) noteDrafts.delete(key);
-  } else refuse(result.message ?? loc`That note could not be saved.`);
+  const result = await missionOp("setStorySceneNote", { sceneId, note, run, play, was: input.defaultValue });
+  if (!result.ok) {
+    refuse(result.message ?? loc`That note could not be saved.`);
+    return false;
+  }
+  input.defaultValue = note;
+  if (noteDrafts.get(key) === note) noteDrafts.delete(key);
+  return true;
 }
 
 registerConsoleView("play", {

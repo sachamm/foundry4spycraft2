@@ -525,7 +525,7 @@ export function facedChanges(record, { keys = [], list = false, sceneId: foughtI
  * Free text, as typed (trimmed, at most `NOTE_LIMIT` characters); an empty note clears it. Not while the mission is
  * ended (Resume first, as for states).
  */
-export function storySceneNoteChanges(record, { sceneId, note, run, play } = {}) {
+export function storySceneNoteChanges(record, { sceneId, note, run, play, was } = {}) {
   const state = record ? missionState(record) : "planned";
   if (state === "ended")
     throw new Refusal(loc`${endedLine(record.name)} Resume the mission to change what a story scene's note says.`);
@@ -535,6 +535,9 @@ export function storySceneNoteChanges(record, { sceneId, note, run, play } = {})
   // A note typed for one play of the story scene: refused once the mission or that play changed under it.
   if ((run !== undefined && run !== missionRun(record)) || (play !== undefined && play !== (scene.played.play ?? "")))
     throw new Refusal(loc`That story scene was taken back or played again since, so the note was not saved.`);
+  // The note the GC saw: another GC's newer note is never overwritten without being shown first.
+  if (was !== undefined && was !== (typeof scene.played.note === "string" ? scene.played.note : ""))
+    throw new Refusal(loc`Another GC changed What happened meanwhile. Look at it again, then save.`);
   const text = String(note ?? "")
     .trim()
     .slice(0, NOTE_LIMIT);

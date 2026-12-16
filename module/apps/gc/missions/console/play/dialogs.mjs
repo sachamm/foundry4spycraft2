@@ -220,9 +220,14 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null } =
           sceneId: plan.ending.id,
           note: endNote,
           run: missionRun(record),
-          play: record.storyScenes?.[plan.ending.id]?.played?.play ?? ""
+          play: record.storyScenes?.[plan.ending.id]?.played?.play ?? "",
+          was: plan.ending.happened ?? ""
         });
-        if (!saved.ok) return refuse(saved.message ?? loc`That note could not be saved.`);
+        // A note changed meanwhile: the dialog opens again on the fresh one, with the refusal above it.
+        if (!saved.ok) {
+          message = saved.message ?? loc`That note could not be saved.`;
+          continue;
+        }
       }
       const end = consoleAction("endMission");
       return end ? end(null, null, ui.gc) : refuse(loc`End mission is not available in this console yet.`);

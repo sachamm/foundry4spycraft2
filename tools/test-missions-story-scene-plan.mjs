@@ -411,6 +411,8 @@ test("the panel's What happened line is saved on a played story scene; an Undo r
   assert.ok(storySceneNoteChanges(record, { sceneId: "a2", note: "x", run, play }));
   assert.throws(() => storySceneNoteChanges(record, { sceneId: "a2", note: "x", run, play: "other" }), /played again/);
   assert.throws(() => storySceneNoteChanges(record, { sceneId: "a2", note: "x", run: "r:0", play }), /played again/);
+  assert.ok(storySceneNoteChanges(saved, { sceneId: "a2", note: "y", was: "Lost the tail at the market" }));
+  assert.throws(() => storySceneNoteChanges(saved, { sceneId: "a2", note: "y", was: "" }), /changed What happened/);
 
   const { server, ran, engine } = world();
   const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
