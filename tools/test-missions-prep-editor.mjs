@@ -444,6 +444,9 @@ test("Add antagonist: the NPC list by source, the kinds line, and what the row i
     [placed.typeKey, placed.actorName, placed.xp, placed.type, placed.place],
     ["Actor.g", "Guard 2", 40, "standard", 0]
   );
+  // An NPC whose build is unfinished has no reward: the XP typed is kept.
+  const unfinished = { ...actor, system: { npcType: "standard", npcBuild: { xp: null } } };
+  assert.equal(antagonistArgs({ xp: "60" }, unfinished).xp, 60);
   assert.deepEqual(antagonistArgs({ name: "The buyer", xp: "x" }), {
     name: "The buyer",
     uuid: null,

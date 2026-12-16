@@ -172,7 +172,9 @@ async function worldActor(uuid) {
 
 /** What `addAntagonist` (rows.mjs) is told for the dialog's answers and the actor chosen, if any. */
 export function antagonistArgs(input, actor = null) {
-  const built = Number(actor?.system?.npcBuild?.xp),
+  // An unfinished build has no reward (`xp: null`): the XP typed in the dialog is used then.
+  const reward = actor?.system?.npcBuild?.xp,
+    built = typeof reward === "number" || (typeof reward === "string" && reward.trim()) ? Number(reward) : NaN,
     base = actor?.isToken ? (actor.token?.baseActor ?? actor) : actor;
   return {
     name: String(input.name ?? "").trim() || actor?.name || "",
