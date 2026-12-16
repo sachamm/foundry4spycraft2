@@ -45,6 +45,8 @@ import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mj
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import "./module/apps/gc/missions/console/start/index.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
+import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
+import { registerMissionMapsDirectory } from "./module/apps/gc/missions/maps-directory.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
 import { registerMapSettings } from "./module/apps/map.mjs";
@@ -306,6 +308,8 @@ Hooks.once("init", () => {
   registerMissionSummaryPage();
   registerGCConsoleTab();
   registerGCTableSetup();
+  registerMissionMaps();
+  registerMissionMapsDirectory();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
   installSampleAgentHooks();
   registerSampleSceneSetup();
