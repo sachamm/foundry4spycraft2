@@ -52,7 +52,6 @@ export function drawMapBadges(root, badges) {
     holder.className = BADGES_CLASS;
     holder.setAttribute("role", "note");
     holder.setAttribute("aria-label", mine.lines.join("; "));
-    holder.dataset.tooltip = mine.lines.join(" · ");
     holder.dataset.tooltipHtml = mine.lines.map(line => esc(line)).join("<br>");
     for (const badge of mine.badges) {
       const node = root.ownerDocument.createElement("span");
@@ -64,6 +63,12 @@ export function drawMapBadges(root, badges) {
   }
 }
 
+/** Redraw the Scenes directory, and its popped-out window when there is one. */
+const renderScenes = () => {
+  ui.scenes.render();
+  if (ui.scenes.popout?.rendered) ui.scenes.popout.render();
+};
+
 let drawn = "";
 let waiting = null;
 /** Redraw the Scenes directory when what the badges say has changed (GC clients). */
@@ -72,7 +77,7 @@ function refreshBadges() {
   waiting = setTimeout(() => {
     waiting = null;
     if (!active() || !ui.scenes?.rendered) return;
-    if (JSON.stringify(mapBadges(mapsWorld())) !== drawn) ui.scenes.render();
+    if (JSON.stringify(mapBadges(mapsWorld())) !== drawn) renderScenes();
   }, 50);
 }
 
@@ -116,9 +121,13 @@ async function linkDialog(sceneId) {
   if (journalId && storySceneId) report(await missionOp("linkMap", { journalId, storySceneId, sceneId }));
 }
 
-/** One entry of several, chosen in a small dialog; a single entry needs no question. */
-async function chooseOne(entries, { title, label, ok }) {
-  if (entries.length < 2) return entries[0] ?? null;
+/**
+ * One entry of several, chosen in a small dialog; a single entry needs no question, unless `always` says the menu
+ * promised one.
+ */
+async function chooseOne(entries, { title, label, ok, always = false }) {
+  if (!entries.length) return null;
+  if (entries.length < 2 && !always) return entries[0];
   const input = await systemDialog.input({
     window: { title },
     rejectClose: false,
@@ -134,25 +143,51 @@ async function chooseOne(entries, { title, label, ok }) {
   return input ? (entries[Number(input.index)] ?? null) : null;
 }
 
-async function unlinkFrom(sceneId) {
+async function unlinkFrom(sceneId, shown = null, { always = false } = {}) {
   const world = mapsWorld();
   const uses = (mapUses(world)[sceneId] ?? []).filter(use => use.state !== "filed");
+  // The entry that named one link removes that link and no other, even if the links changed while the menu was open.
+  if (shown)
+    return void report(
+      await missionOp("unlinkMap", { journalId: shown.missionId, storySceneId: shown.storySceneId, sceneId })
+    );
   const use = await chooseOne(
     uses.map(entry => ({ ...entry, long: loc`${entry.name}: ${entry.long}` })),
-    { title: loc`Unlink ${game.scenes?.get(sceneId)?.name ?? ""}`, label: loc`Story scene`, ok: loc`Unlink map` }
+    {
+      title: loc`Unlink ${game.scenes?.get(sceneId)?.name ?? ""}`,
+      label: loc`Story scene`,
+      ok: loc`Unlink map`,
+      always
+    }
   );
   if (use) report(await missionOp("unlinkMap", { journalId: use.missionId, storySceneId: use.storySceneId, sceneId }));
 }
 
-async function goTo(sceneId) {
-  if (game.combat?.started)
-    return void ui.notifications?.warn(loc`A fight is running. Finish it before changing story scene.`);
-  const entry = await chooseOne(sceneMenu(mapsWorld(), sceneId).goTo, {
-    title: loc`Go to a story scene`,
-    label: loc`Story scene`,
-    ok: loc`Go there…`
-  });
-  if (entry) await goToStoryScene?.({ storySceneId: entry.storySceneId, sceneId });
+const fightRunning = () => {
+  if (!game.combat?.started) return false;
+  ui.notifications?.warn(loc`A fight is running. Finish it before changing story scene.`);
+  return true;
+};
+
+/**
+ * "Go to … here…". An entry that named one story scene goes to that one and no other; an entry that offered a
+ * choice asks. Either way the destination is checked again at the end: the story scene in play may have changed
+ * while the menu or the question was open.
+ */
+async function goTo(sceneId, shown = null, { always = false } = {}) {
+  if (fightRunning()) return;
+  const entry =
+    shown ??
+    (await chooseOne(sceneMenu(mapsWorld(), sceneId).goTo, {
+      title: loc`Go to a story scene`,
+      label: loc`Story scene`,
+      ok: loc`Go there…`,
+      always
+    }));
+  if (!entry || fightRunning()) return;
+  if (!sceneMenu(mapsWorld(), sceneId).goTo.some(now => now.storySceneId === entry.storySceneId))
+    return void ui.notifications?.warn(loc`That story scene can no longer be gone to from this map.`);
+  await goToStoryScene?.({ storySceneId: entry.storySceneId, sceneId });
 }
 
 /** A plain list in a dialog: who uses this map or NPC. */
@@ -166,7 +201,7 @@ function usingDialog(title, lines, none) {
 /** The map menu's entries (4.5). Each works from the entry the menu hands it. */
 export function sceneMenuEntries() {
   let asked = null;
-  const menuFor = target => (asked = sceneMenu(mapsWorld(), entryId(target)));
+  const menuFor = target => (asked = { ...sceneMenu(mapsWorld(), entryId(target)), sceneId: entryId(target) });
   const run = fn => target => {
     const id = entryId(target);
     if (id) Promise.resolve(fn(id)).catch(error => console.error(loc`Field Agent's Handbook | Maps`, error));
@@ -184,7 +219,11 @@ export function sceneMenuEntries() {
       },
       icon: '<i class="fa-solid fa-link-slash"></i>',
       condition: target => active() && menuFor(target).unlinks.length > 0,
-      callback: run(unlinkFrom)
+      // An entry that offered a choice asks, even if another GC has since removed all the links but one.
+      callback: run(id => {
+        const mine = asked?.sceneId === id ? asked.unlinks : [];
+        return unlinkFrom(id, mine.length === 1 ? mine[0] : null, { always: mine.length > 1 });
+      })
     },
     {
       get name() {
@@ -192,7 +231,10 @@ export function sceneMenuEntries() {
       },
       icon: '<i class="fa-solid fa-forward-step"></i>',
       condition: target => active() && Boolean(goToStoryScene) && menuFor(target).goTo.length > 0,
-      callback: run(goTo)
+      callback: run(id => {
+        const mine = asked?.sceneId === id ? asked.goTo : [];
+        return goTo(id, mine.length === 1 ? mine[0] : null, { always: mine.length > 1 });
+      })
     },
     {
       name: loc`Missions using this map…`,
@@ -230,10 +272,14 @@ export function actorMenuEntry() {
 
 /** The drag data of a mission row in the Campaign view: `{ type, id: journalId, name }`. */
 export const MISSION_DRAG = "spycraft2.mission";
-/** The macro a mission row makes on the hotbar: it opens the console's Prep view on that mission. */
+/**
+ * The macro a mission row makes on the hotbar: it opens the console's Prep view on that mission, in the window
+ * `open()` answers with (the popout when the console is windowed; the mission shown is per window).
+ */
 export const prepMacroCommand = journalId =>
-  `await game.spycraft2.gc.open();\nui.gc?.showView?.("prep", { missionId: ${JSON.stringify(journalId)} });`;
+  `const app = await game.spycraft2.gc.open();\nawait app?.showView?.("prep", { missionId: ${JSON.stringify(journalId)} });`;
 
+const making = new Map();
 /** `hotbarDrop`: a mission row makes (or finds) its macro. Returns false when it took the drop. */
 export function onMissionHotbarDrop(_bar, data, slot) {
   if (!active() || data?.type !== MISSION_DRAG || !/^[A-Za-z0-9]+$/.test(data.id ?? "")) return true;
@@ -241,15 +287,26 @@ export function onMissionHotbarDrop(_bar, data, slot) {
   if (!journal) return true;
   const command = prepMacroCommand(journal.id);
   (async () => {
+    // Two drops before the first macro exists share its making.
     let macro = game.macros.find(entry => entry.command === command && entry.isOwner);
-    macro ??= await Macro.create({
-      name: loc`Open ${journal.name} in Prep`,
-      type: "script",
-      img: "icons/svg/book.svg",
-      command,
-      flags: { [SYSTEM]: { missionPrep: journal.id } }
-    });
-    return game.user.assignHotbarMacro(macro, slot);
+    if (!macro && making.has(command)) macro = await making.get(command);
+    if (!macro) {
+      const made = Macro.create({
+        name: loc`Open ${journal.name} in Prep`,
+        type: "script",
+        img: "icons/svg/book.svg",
+        command,
+        flags: { [SYSTEM]: { missionPrep: journal.id } }
+      });
+      making.set(command, made);
+      try {
+        macro = await made;
+      } finally {
+        making.delete(command);
+      }
+    }
+    // A module's hook can stop the macro being made; the slot then keeps what it had.
+    if (macro) await game.user.assignHotbarMacro(macro, slot);
   })().catch(error => console.error(loc`Field Agent's Handbook | Maps`, error));
   return false;
 }
@@ -275,7 +332,9 @@ export function registerMissionMapsDirectory() {
   });
   Hooks.on("hotbarDrop", onMissionHotbarDrop);
   const settingChanged = setting => {
-    if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`, `${SYSTEM}.missionsNext`].includes(setting?.key)) refreshBadges();
+    if ([`${SYSTEM}.mission`, `${SYSTEM}.sceneState`].includes(setting?.key)) refreshBadges();
+    // Switching the new missions on or off draws or clears every badge.
+    else if (setting?.key === `${SYSTEM}.missionsNext` && game.user?.isGM && ui.scenes?.rendered) renderScenes();
   };
   Hooks.on("createSetting", settingChanged);
   Hooks.on("updateSetting", settingChanged);

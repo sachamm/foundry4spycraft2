@@ -32,7 +32,11 @@ export const FILED_MAPS_FLAG = "filedMaps";
 /** How many badges a map shows before the rest collapse into "+N" (4.5). */
 export const BADGE_LIMIT = 2;
 
-const flagged = (world, flag) => (world.folders ?? []).find(folder => folder.flags?.[SYSTEM]?.[flag]) ?? null;
+// Two GCs can each make a flagged folder at the same moment; every client then takes the same one, by id (compared
+// by code unit, so a browser's language does not change the order).
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const flagged = (world, flag) =>
+  (world.folders ?? []).filter(folder => folder.flags?.[SYSTEM]?.[flag]).sort(byId)[0] ?? null;
 const folderOf = (world, id) => (id ? ((world.folders ?? []).find(folder => folder.id === id) ?? null) : null);
 const live = state => state !== "filed";
 const bySort = scenes =>
@@ -147,9 +151,8 @@ export function unlistedMapsOf(world, journalId) {
     .map(({ id, name }) => ({ id, name }));
 }
 
-const filedLine = (count, alone) => {
+const filedLine = count => {
   if (!count) return null;
-  if (alone) return count === 1 ? loc`1 filed mission` : loc`${count} filed missions`;
   return count === 1 ? loc`and 1 filed mission` : loc`and ${count} filed missions`;
 };
 
@@ -162,10 +165,13 @@ const filedLine = (count, alone) => {
  */
 export function mapBadges(world, uses = mapUses(world)) {
   const result = {};
-  const entry = id => (result[id] ??= { badges: [], lines: [], filed: new Set() });
-  const add = (id, text, kind) => {
-    const badges = entry(id).badges;
-    if (text && !badges.some(badge => badge.text === text)) badges.push({ text, kind });
+  const entry = id => (result[id] ??= { badges: [], lines: [], filed: new Set(), seen: new Set() });
+  // "now" and "Intel" show once per map; any other badge once per mission, so two missions' "1" are two badges.
+  const add = (id, text, kind, owner = "") => {
+    const { badges, seen } = entry(id);
+    if (!text || seen.has(`${owner}|${text}`)) return;
+    seen.add(`${owner}|${text}`);
+    badges.push({ text, kind });
   };
   for (const [sceneId, list] of Object.entries(uses)) {
     if (list.some(use => use.now && use.main)) add(sceneId, loc`now`, "now");
@@ -174,14 +180,15 @@ export function mapBadges(world, uses = mapUses(world)) {
         entry(sceneId).filed.add(use.missionId);
         continue;
       }
-      add(sceneId, use.kind === "intel" ? use.short : [use.code, use.short].filter(Boolean).join(" "), "use");
+      if (use.kind === "intel") add(sceneId, use.short, "use");
+      else add(sceneId, [use.code, use.short].filter(Boolean).join(" "), "use", use.missionId);
       entry(sceneId).lines.push(use.dramatic ? loc`${use.name}: ${use.long}, dramatic` : loc`${use.name}: ${use.long}`);
     }
   }
   for (const mission of [...(world.missions ?? [])].sort(byOrder)) {
     if (!live(missionState(mission.record))) continue;
     for (const scene of unlistedMapsOf(world, mission.id)) {
-      add(scene.id, mission.record.code ?? "", "folder");
+      add(scene.id, mission.record.code ?? "", "folder", mission.id);
       entry(scene.id).lines.push(loc`In ${mission.name}'s maps folder, not in a story scene`);
     }
   }
@@ -192,7 +199,7 @@ export function mapBadges(world, uses = mapUses(world)) {
     }
     const extra = badges.length - BADGE_LIMIT;
     const shown = extra > 0 ? [...badges.slice(0, BADGE_LIMIT), { text: `+${extra}`, kind: "more" }] : badges;
-    const last = filedLine(filed.size, false);
+    const last = filedLine(filed.size);
     result[sceneId] = { badges: shown, lines: last ? [...lines, last] : lines };
   }
   return result;
@@ -229,14 +236,15 @@ function usingLine({ name, state }, places) {
 
 /**
  * Who lists an NPC as an antagonist, for "Missions using this NPC": `[{ missionId, name, state, line }]`. A row
- * names its actor by `uuid`; the story scenes that place the row are named after the mission.
+ * names its actor by `uuid`, and one recorded from an unlinked token also names the world NPC in `typeKey`; the
+ * story scenes that place the row are named after the mission.
  */
 export function missionsUsingActor(world, actorUuid) {
   const lines = [];
   for (const { id, name, record } of [...(world.missions ?? [])].sort(byOrder)) {
-    const rows = (record?.antagonists ?? []).filter(row => row.uuid === actorUuid);
+    const rows = (record?.antagonists ?? []).filter(row => row.uuid === actorUuid || row.typeKey === actorUuid);
     if (!rows.length) continue;
-    const keys = new Set(rows.map(row => row.key ?? row.id));
+    const keys = new Set(rows.map(row => row.key ?? row.id).filter(Boolean));
     const labels = storySceneLabels(record);
     const places = bySort(record.storyScenes)
       .filter(scene => (scene.antagonists ?? []).some(listed => keys.has(listed.key)))
@@ -320,32 +328,55 @@ export function mapsFolderPlace(world) {
   };
 }
 
+/**
+ * Where a maps folder goes when it comes out of Filed: Missions, or the top level (null) when the world has no
+ * Missions folder, Missions is itself inside Filed or inside this folder, or the folder would then sit too deep.
+ */
+export function unfiledParent(world, folderId) {
+  const { root } = mapsFolders(world);
+  if (!root || root.id === folderId || inFiledMaps(world, root.id) || foldersUnder(world, folderId).has(root.id))
+    return null;
+  return folderDepth(world, root.id) + folderHeight(world, folderId) > world.maxDepth ? null : root.id;
+}
+
 /** The other missions, in play or Planned, whose maps folder is this one. */
-const otherOwners = (world, folderId, journalId) =>
+const otherOwners = (world, folderIds, journalId) =>
   (world.missions ?? []).filter(
     mission =>
-      mission.id !== journalId && mission.record?.mapsFolderId === folderId && live(missionState(mission.record))
+      mission.id !== journalId && folderIds.has(mission.record?.mapsFolderId) && live(missionState(mission.record))
   );
 
 /**
  * What File's "Move its maps folder into Missions › Filed" does for one mission (4.4):
- *   - `offered`: false when the mission has no maps folder, or it already sits in Filed
+ *   - `offered`: false when the mission has no maps folder, it already sits in Filed, or it is (or holds)
+ *     Missions, Shared maps or Filed
  *   - `ticked` and `reason`: unticked, with the reason, when another mission in play or Planned keeps its maps in
- *     the same folder, or the move would nest folders deeper than Foundry allows
+ *     the same folder or in one inside it, or the move would nest folders deeper than Foundry allows
  *   - `shared`: maps in it that a Planned or in-play mission, or a season's Intel Phase, uses; they move to
  *     Missions › Shared maps first: `[{ sceneId, name, line }]`, and `lines` holds each one's line for the dialog
  */
 export function filingMoves(world, journalId, uses = mapUses(world)) {
   const mission = (world.missions ?? []).find(entry => entry.id === journalId);
   const folder = folderOf(world, mission?.record?.mapsFolderId);
-  const { root, filed } = mapsFolders(world);
+  const { root, shared, filed } = mapsFolders(world);
   const none = { offered: false, ticked: false, reason: null, folderId: folder?.id ?? null, shared: [], lines: [] };
-  if (!folder || folder.id === root?.id || folder.id === filed?.id || isUnder(world, folder.id, filed)) return none;
+  if (!folder || isUnder(world, folder.id, filed)) return none;
+  // Missions, Shared maps and Filed themselves, and any folder that holds one of them, are never filed.
+  const inside = foldersUnder(world, folder.id);
+  if ([root, shared, filed].some(reserved => reserved && inside.has(reserved.id))) return none;
   const plan = { ...none, offered: true, ticked: true };
-  const owner = otherOwners(world, folder.id, journalId)[0];
+  const owner = otherOwners(world, inside, journalId)[0];
   const rootDepth = root ? folderDepth(world, root.id) : 1;
   const filedDepth = filed ? folderDepth(world, filed.id) : rootDepth + 1;
-  if (owner) return { ...plan, ticked: false, reason: loc`${owner.name} keeps its maps in this folder too.` };
+  if (owner)
+    return {
+      ...plan,
+      ticked: false,
+      reason:
+        owner.record.mapsFolderId === folder.id
+          ? loc`${owner.name} keeps its maps in this folder too.`
+          : loc`${owner.name} keeps its maps in a folder inside this one.`
+    };
   if (filedDepth + folderHeight(world, folder.id) > world.maxDepth)
     return {
       ...plan,
@@ -365,6 +396,9 @@ export function filingMoves(world, journalId, uses = mapUses(world)) {
   return { ...plan, lines: plan.shared.map(entry => entry.line) };
 }
 
+/** True for a folder anywhere inside Filed. */
+export const inFiledMaps = (world, folderId) => isUnder(world, folderId, mapsFolders(world).filed);
+
 /**
  * What Duplicate offers for a filed mission's maps folder (4.4, "Move Cold Lantern's maps folder out of Filed for
  * the copy"): `offered` when the folder sits in Filed, `ticked` when no mission in play or Planned owns it.
@@ -377,7 +411,7 @@ export function unfileMapsPlan(world, journalId) {
     return { offered: false, ticked: false, folderId: null, label: null };
   return {
     offered: true,
-    ticked: otherOwners(world, folder.id, journalId).length === 0,
+    ticked: otherOwners(world, new Set([folder.id]), journalId).length === 0,
     folderId: folder.id,
     label: loc`Move ${mission.name}'s maps folder out of Filed for the copy (${mission.name} keeps its map links)`
   };

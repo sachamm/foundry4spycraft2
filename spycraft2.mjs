@@ -306,11 +306,11 @@ Hooks.once("init", () => {
   registerStorySceneOps();
   registerPlayView();
   registerConsoleKeybindings();
-  registerMissionMaps();
-  registerMissionMapsDirectory();
   registerMissionSummaryPage();
   registerGCConsoleTab();
   registerGCTableSetup();
+  registerMissionMaps();
+  registerMissionMapsDirectory();
   CONFIG.RollTable.documentClass = inputRollTableClass(CONFIG.RollTable.documentClass);
   installSampleAgentHooks();
   registerSampleSceneSetup();

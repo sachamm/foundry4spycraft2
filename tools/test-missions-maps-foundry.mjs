@@ -16,6 +16,11 @@ const users = new Map([["ana", { id: "ana", active: true, isGM: true, name: "Ana
 let ids = 0;
 const confirms = [];
 let confirmAnswer = true;
+let whileAsking = null;
+let whileCreating = null;
+let inputs = 0;
+const blockedScenes = new Set();
+const blockedFolders = new Set();
 
 function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1)}`) {
   const doc = {
@@ -28,9 +33,14 @@ function folderDoc({ name, type, folder = null, flags = {} }, id = `f${(ids += 1
     get folder() {
       return folders.get(doc.parentId) ?? null;
     },
+    async delete() {
+      folders.delete(id);
+    },
     async update(change) {
+      if (blockedFolders.has(id)) return undefined;
       if ("folder" in change) doc.parentId = change.folder;
       if ("name" in change) doc.name = change.name;
+      return doc;
     }
   };
   folders.set(id, doc);
@@ -74,23 +84,27 @@ class ActorDirectory {}
 globalThis.HTMLElement = class {};
 globalThis.CONST = { FOLDER_MAX_DEPTH: 4 };
 globalThis.foundry = {
-  utils: { deepClone: clone, randomID: () => `r${(ids += 1)}`, escapeHTML: text => text },
+  utils: {
+    deepClone: clone,
+    randomID: () => `r${(ids += 1)}`,
+    escapeHTML: text => text.replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  },
   applications: {
     sidebar: { tabs: { SceneDirectory, ActorDirectory } },
     api: {
       DialogV2: {
-        confirm: async options => (confirms.push(options.content), confirmAnswer),
+        confirm: async options => (confirms.push(options.content), await whileAsking?.(), confirmAnswer),
         prompt: async () => true,
-        input: async () => null
+        input: async () => ((inputs += 1), null)
       }
     }
   },
   documents: {
-    Folder: { implementation: { create: async data => folderDoc(data) } },
+    Folder: { implementation: { create: async data => (await whileCreating?.(data), folderDoc(data)) } },
     Scene: {
       implementation: {
         async updateDocuments(updates) {
-          for (const { _id, folder } of updates) scenes.get(_id).folderId = folder;
+          for (const { _id, folder } of updates) if (!blockedScenes.has(_id)) scenes.get(_id).folderId = folder;
         },
         createDialog: async data => ({ created: data })
       }
@@ -167,6 +181,21 @@ test("a maps folder is made inside Missions, made first, and linked to the missi
   assert.equal(await maps.makeMapsFolder("pm"), id, "a mission that has a folder keeps it");
   assert.equal(folders.size, 2);
   assert.equal(await maps.makeMapsFolder("nobody"), null);
+  // Two requests at once make one Missions folder and one maps folder.
+  journalDoc("twin", "Twin", planned("Twin"));
+  const [first, second] = await Promise.all([maps.makeMapsFolder("twin"), maps.makeMapsFolder("twin")]);
+  assert.equal(first, second);
+  assert.equal(folders.size, 3);
+  // Another GC linked a folder while this client was making its own: theirs stays, ours is taken away again.
+  const theirs = folderDoc({ name: "Twin (theirs)", type: "Scene" });
+  const kept = await missionOp("setMapsFolder", { journalId: "twin", folderId: theirs.id });
+  assert.equal(kept.ok, true);
+  const late = await missionOp("setMapsFolder", { journalId: "twin", folderId: "mine", ifNone: true });
+  assert.equal(late.ok, true);
+  assert.equal(recordOf("twin").mapsFolderId, theirs.id);
+  journals.delete("twin");
+  folders.delete(first);
+  folders.delete(theirs.id);
   assert.deepEqual(await maps.createMapInMapsFolder("pm"), { created: { folder: id } });
 });
 
@@ -184,6 +213,17 @@ test("linking and unlinking a map are operations that edit one story scene's map
   assert.equal((await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" })).ok, true);
   assert.deepEqual(recordOf("pm").storyScenes.a.maps, ["docks"]);
   assert.deepEqual(maps.unlistedMaps("pm"), [{ id: "spare", name: "Old mill" }]);
+  const deleted = await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "deleted" });
+  assert.deepEqual([deleted.ok, deleted.message], [false, "That map is no longer in the world."]);
+  // A mission filed while the menu was open keeps its links.
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  const before = recordOf("pm");
+  await journals.get("pm").update({ "flags.spycraft2.==mission": { ...before, ...stateFields("filed") } });
+  for (const name of ["linkMap", "unlinkMap"]) {
+    const refused = await missionOp(name, { journalId: "pm", storySceneId: "a", sceneId: "docks" });
+    assert.deepEqual([refused.ok, refused.message], [false, "Paper Moon has been filed since this menu opened."]);
+  }
+  await journals.get("pm").update({ "flags.spycraft2.==mission": before });
   const gone = await missionOp("linkMap", { journalId: "pm", storySceneId: "zz", sceneId: "docks" });
   assert.deepEqual([gone.ok, gone.message], [false, "That story scene is no longer in the plan."]);
   assert.equal((await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" })).ok, true);
@@ -202,11 +242,33 @@ test("the directory menu names the one link it would remove, and works from the 
     "Missions using this map…"
   ]);
   assert.deepEqual(shown("spare"), ["Link this map to a story scene…"]);
+  // The link the entry named is the one removed, even when another GC changed the links meanwhile.
   entries[1].condition(target("docks"));
+  await journals.get("pm").update({
+    "flags.spycraft2.==mission": {
+      ...recordOf("pm"),
+      storyScenes: {
+        ...recordOf("pm").storyScenes,
+        b: { ...defaultStoryScene(), sort: 2, title: "Quay", maps: ["docks"] }
+      }
+    }
+  });
   entries[1].callback(target("docks"));
   await new Promise(resolve => setImmediate(resolve));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(recordOf("pm").storyScenes.a.maps, [], "the single link is removed without a question");
+  assert.deepEqual(recordOf("pm").storyScenes.b.maps, ["docks"], "the link made meanwhile is left alone");
+  // An entry that offered a choice between two links still asks when only one is left at the click.
+  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" });
+  assert.equal(shown("docks")[1], "Unlink from a story scene…");
+  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "docks" });
+  inputs = 0;
+  entries[1].callback(target("docks"));
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(inputs, 1, "the question is asked");
+  assert.deepEqual(recordOf("pm").storyScenes.b.maps, ["docks"], "and nothing is removed without an answer");
+  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "b", sceneId: "docks" });
 });
 
 test("renaming the mission offers to rename a folder that still has its old name", async () => {
@@ -216,6 +278,15 @@ test("renaming the mission offers to rename a folder that still has its old name
   assert.equal(confirms.length, 1);
   assert.match(confirms[0], /Rename the folder to "Paper Sun" too\?/);
   assert.equal(folder.name, "Paper Sun");
+  // A folder renamed by hand while the question is open keeps the hand's name, whatever the answer.
+  whileAsking = () => folder.update({ name: "Renamed meanwhile" });
+  await journals.get("pm").update({ name: "Paper Star" });
+  await new Promise(resolve => setImmediate(resolve));
+  whileAsking = null;
+  assert.equal(confirms.length, 2);
+  assert.equal(folder.name, "Renamed meanwhile");
+  await journals.get("pm").update({ name: "Paper Sun" });
+  confirms.length = 1;
   confirmAnswer = false;
   await folder.update({ name: "My maps" });
   await journals.get("pm").update({ name: "Paper Moon" });
@@ -242,7 +313,17 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   assert.deepEqual([preview.offered, preview.ticked], [true, true]);
   assert.deepEqual(preview.lines, ["Cellar moves to Shared maps: Paper Moon uses it."]);
 
-  assert.equal(await maps.fileMaps({ journalId: "cl" }), true);
+  assert.equal(await maps.fileMaps({ journalId: "cl" }), false, "nothing moves before the mission is filed");
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  await journals.get("cl").update({ "flags.spycraft2.==mission": { ...recordOf("cl"), ...stateFields("filed") } });
+  assert.equal(await maps.fileMaps({ journalId: "cl", folderId: "another" }), false, "not the folder File showed");
+  // A map another module will not let go keeps the folder out of Filed; the step fails and can run again.
+  blockedScenes.add("cellar");
+  await assert.rejects(maps.fileMaps({ journalId: "cl" }), /Cellar could not be moved to Shared maps/);
+  assert.equal(flaggedFolder(FILED_MAPS_FLAG), null);
+  blockedScenes.clear();
+
+  assert.equal(await maps.fileMaps({ journalId: "cl", folderId: clFolder }), true);
   const root = flaggedFolder(MAPS_ROOT_FLAG),
     shared = flaggedFolder(SHARED_MAPS_FLAG),
     filed = flaggedFolder(FILED_MAPS_FLAG);
@@ -265,6 +346,113 @@ test("File's effect moves shared maps to Shared maps, then the folder into Filed
   assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), true);
   assert.equal(folders.get(clFolder).parentId, root.id);
   assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), false);
+  // A move another module stops is answered false.
+  await folders.get(clFolder).update({ folder: filed.id });
+  blockedFolders.add(clFolder);
+  assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), false);
+  blockedFolders.clear();
+  // A folder the GC sorted deeper inside Filed comes out too.
+  const season = folderDoc({ name: "Season 1", type: "Scene", folder: filed.id });
+  await folders.get(clFolder).update({ folder: season.id });
+  assert.equal(maps.unfileMapsFor("cl").offered, true);
+  assert.equal(await maps.moveMapsFolderOutOfFiled(clFolder), true);
+  assert.equal(folders.get(clFolder).parentId, root.id);
+});
+
+test("File's effect moves only what is still to move after a wait, and a folder link must name a Scene folder", async () => {
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  journalDoc("gn", "Gannet", planned("Gannet", { code: "GN" }));
+  const gnFolder = await maps.makeMapsFolder("gn");
+  sceneDoc("vault", "Vault", gnFolder);
+  await journals.get("gn").update({
+    "flags.spycraft2.==mission": {
+      ...recordOf("gn"),
+      ...stateFields("filed"),
+      storyScenes: { a: { ...defaultStoryScene(), sort: 1, title: "Vault", maps: ["vault"] } }
+    }
+  });
+  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "vault" });
+  assert.equal(maps.filingMovesFor("gn").shared.length, 1);
+  // Another GC moves the shared map elsewhere while a folder is being made: that move is left alone.
+  const shared = flaggedFolder(SHARED_MAPS_FLAG);
+  folders.delete(shared.id);
+  whileCreating = () => ((scenes.get("vault").folderId = null), (whileCreating = null));
+  assert.equal(await maps.fileMaps({ journalId: "gn" }), true);
+  assert.equal(scenes.get("vault").folderId, null);
+  assert.equal(folders.get(gnFolder).parentId, flaggedFolder(FILED_MAPS_FLAG).id);
+  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "vault" });
+
+  const gone = await missionOp("setMapsFolder", { journalId: "pm", folderId: "nowhere" });
+  assert.equal(gone.ok, false);
+  assert.match(gone.message, /no longer in the Scenes directory/);
+});
+
+test("a flagged folder another GC made in the same moment is the one used, and ours is taken away", async () => {
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  journalDoc("tw", "Twin", planned("Twin", { code: "TW" }));
+  const twFolder = await maps.makeMapsFolder("tw");
+  sceneDoc("attic", "Attic", twFolder);
+  await journals.get("tw").update({
+    "flags.spycraft2.==mission": {
+      ...recordOf("tw"),
+      ...stateFields("filed"),
+      storyScenes: { a: { ...defaultStoryScene(), sort: 1, title: "Attic", maps: ["attic"] } }
+    }
+  });
+  await missionOp("linkMap", { journalId: "pm", storySceneId: "a", sceneId: "attic" });
+  folders.delete(flaggedFolder(SHARED_MAPS_FLAG).id);
+  let theirs = null;
+  whileCreating = data => {
+    whileCreating = null;
+    theirs = folderDoc({ ...data, name: "Shared maps (theirs)" });
+  };
+  assert.equal(await maps.fileMaps({ journalId: "tw" }), true);
+  assert.equal(scenes.get("attic").folderId, theirs.id);
+  assert.equal([...folders.values()].filter(folder => flagOf(folder, SHARED_MAPS_FLAG)).length, 1);
+  await missionOp("unlinkMap", { journalId: "pm", storySceneId: "a", sceneId: "attic" });
+});
+
+test("Go to … here… goes to the story scene the menu named, or says it no longer can", async () => {
+  const { stateFields } = await import("../module/apps/gc/missions/record.mjs");
+  const before = [clone(settings.mission), clone(settings.sceneState)];
+  const scene = (sort, title) => ({ ...defaultStoryScene(), sort, title, maps: ["docks"] });
+  settings.mission = {
+    ...recordOf("pm"),
+    ...stateFields("active"),
+    missionId: "pm",
+    storyScenes: { a: scene(1, "Pier"), b: scene(2, "Quay"), c: scene(3, "Yard") }
+  };
+  settings.sceneState = { storySceneId: "c" };
+  const went = [];
+  directory.setGoToStoryScene(async to => went.push(to));
+  const entries = [];
+  hooks.getSceneContextOptions.forEach(fn => fn(new SceneDirectory(), entries));
+  const target = Object.assign(new HTMLElement(), { closest: () => ({ dataset: { entryId: "docks" } }) });
+  const click = async () => {
+    entries[2].callback(target);
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  // The menu offered two story scenes; another GC unlinks one meanwhile: the question is still asked.
+  assert.equal(entries[2].condition(target), true);
+  assert.equal(entries[2].name, "Go to a story scene here…");
+  settings.mission.storyScenes.b.maps = [];
+  inputs = 0;
+  await click();
+  assert.deepEqual([inputs, went], [1, []]);
+  // The menu named Pier; play moves to Pier meanwhile: nothing is opened.
+  assert.equal(entries[2].condition(target), true);
+  assert.equal(entries[2].name, "Go to Pier (1) here…");
+  settings.sceneState = { storySceneId: "a" };
+  await click();
+  assert.deepEqual(went, []);
+  // Unchanged, the named story scene is the one opened.
+  settings.sceneState = { storySceneId: "c" };
+  assert.equal(entries[2].condition(target), true);
+  await click();
+  assert.deepEqual(went, [{ storySceneId: "a", sceneId: "docks" }]);
+  directory.setGoToStoryScene(null);
+  [settings.mission, settings.sceneState] = before;
 });
 
 test("a mission row dropped on the hotbar makes one macro that opens Prep on it", async () => {
@@ -276,16 +464,29 @@ test("a mission row dropped on the hotbar makes one macro that opens Prep on it"
   const drop = data => hooks.hotbarDrop.map(fn => fn(null, data, 3));
   assert.deepEqual(drop({ type: "Item", uuid: "x" }), [true]);
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "nobody" }), [true]);
+  // Two drops at once, then a third later: one macro.
+  assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(drop({ type: "spycraft2.mission", id: "pm" }), [false]);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(macros.length, 1);
-  assert.match(macros[0].command, /showView\?\.\("prep", \{ missionId: "pm" \}\)/);
+  assert.match(
+    macros[0].command,
+    /const app = await game\.spycraft2\.gc\.open\(\);\nawait app\?\.showView\?\.\("prep", \{ missionId: "pm" \}\)/
+  );
   assert.deepEqual(assigned, [
+    ["Open Paper Moon in Prep", 3],
     ["Open Paper Moon in Prep", 3],
     ["Open Paper Moon in Prep", 3]
   ]);
+  // A macro a module would not let be made leaves the slot alone.
+  macros.length = 0;
+  assigned.length = 0;
+  globalThis.Macro = { create: async () => undefined };
+  drop({ type: "spycraft2.mission", id: "pm" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(assigned, []);
 });
 
 test("badges are drawn once per map and a redraw replaces them", () => {
@@ -333,5 +534,6 @@ test("badges are drawn once per map and a redraw replaces them", () => {
     ]
   );
   assert.equal(holder.attributes["aria-label"], "Cold Lantern: Cellar (3); a <b>");
-  assert.equal(holder.dataset.tooltip, "Cold Lantern: Cellar (3) · a <b>");
+  assert.equal(holder.dataset.tooltip, undefined);
+  assert.equal(holder.dataset.tooltipHtml, "Cold Lantern: Cellar (3)<br>a &lt;b&gt;");
 });

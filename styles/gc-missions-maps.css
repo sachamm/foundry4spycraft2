@@ -1,13 +1,13 @@
-/* Mission badges on maps in the Scenes directory (GC only). The sidebar is Foundry's, so these use its fixed light
-   and dark colours: light text on a dark pill reads over any map thumbnail in both themes. */
+/* Mission badges on maps in the Scenes directory (GC only). The holder is a system root in tokens.css, and the
+   badges use the always-dark bar roles: light text on a dark chip reads over any map thumbnail in both themes. */
 .sc2-map-badges {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: var(--sc2-space-hair);
+  right: var(--sc2-space-hair);
   z-index: 1;
   display: flex;
-  gap: 2px;
-  max-width: calc(100% - 4px);
+  gap: var(--sc2-space-hair);
+  max-width: calc(100% - var(--sc2-space-1));
   pointer-events: auto;
 }
 .directory-item:has(> .sc2-map-badges) {
@@ -16,24 +16,24 @@
 .sc2-map-badge {
   flex: 0 1 auto;
   min-width: 0;
-  padding: 0 5px;
+  padding: 0 var(--sc2-space-1);
   overflow: hidden;
-  border: 1px solid var(--color-light-1);
-  border-radius: 9px;
-  background: var(--color-dark-1);
-  color: var(--color-light-1);
-  font-size: 13px;
+  border: 1px solid var(--sc2-on-bar-muted);
+  border-radius: var(--sc2-radius);
+  background: var(--sc2-bar);
+  color: var(--sc2-on-bar);
+  font-size: var(--sc2-text-s);
   font-weight: 600;
-  line-height: 18px;
+  line-height: 1.4;
   text-overflow: ellipsis;
   text-shadow: none;
   white-space: nowrap;
 }
 .sc2-map-badge-now {
   flex: 0 0 auto;
-  border-color: var(--color-dark-1);
-  background: var(--color-light-1);
-  color: var(--color-dark-1);
+  border-color: var(--sc2-bar);
+  background: var(--sc2-on-bar);
+  color: var(--sc2-bar);
 }
 .sc2-map-badge-folder {
   border-style: dashed;

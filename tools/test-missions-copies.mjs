@@ -603,6 +603,12 @@ test("an Adventure import never replaces a mission record", () => {
   );
   assert.deepEqual(own.toUpdate.Folder[0].flags.spycraft2, { missionsRoot: true });
   assert.deepEqual(own.toCreate.Folder[0].flags.spycraft2, {});
+  // The Filed maps folder is kept the same way: an imported one does not rival the world's.
+  const filed = adventureImportPlan(
+    { toCreate: { Folder: [{ _id: id("rival"), type: "Scene", flags: { spycraft2: { filedMaps: true } } }] } },
+    { newId, folderFlags: { filedMaps: id("filed") } }
+  );
+  assert.deepEqual(filed.toCreate.Folder[0].flags.spycraft2, {});
 
   // Nothing about missions in the import: lists come back equal.
   const none = adventureImportPlan({ toCreate: { Actor: [{ _id: "x" }] }, toUpdate: {} }, { newId });
