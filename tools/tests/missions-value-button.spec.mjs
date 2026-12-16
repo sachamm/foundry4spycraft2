@@ -12,7 +12,7 @@ import { valueButtonHtml } from "../../module/apps/gc/missions/console/value-but
 const ORIGIN = "http://sc2.test";
 
 /** One dialog: a line with a figure the GC can type over, set either through callbacks or through its field. */
-async function open(page, { callbacks = true, set = false } = {}) {
+async function open(page, { callbacks = true, set = false, slow = false } = {}) {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.route(`${ORIGIN}/**`, route => {
     const path = new URL(route.request().url()).pathname.slice(1);
@@ -51,17 +51,28 @@ async function open(page, { callbacks = true, set = false } = {}) {
       });
       form.addEventListener("change", event => globalThis.__changes.push(`${event.target.name}=${event.target.value}`));
       wireConsoleDialog(dialog, { hint: "Press Ctrl+Enter to start." });
+      // `slow`: the write lands a while later and only then fills the hidden field the confirm reads.
+      const later = (name, value) =>
+        new Promise(resolve =>
+          setTimeout(() => {
+            globalThis.__calls.push(["set", name, value]);
+            dialog.querySelector('input[type="hidden"]').value = String(value);
+            resolve();
+          }, 150)
+        );
       wireValueButtons(
         dialog,
-        callbacks
-          ? {
-              onSet: (name, value) => globalThis.__calls.push(["set", name, value]),
-              onClear: name => globalThis.__calls.push(["clear", name])
-            }
-          : {}
+        slow
+          ? { onSet: later }
+          : callbacks
+            ? {
+                onSet: (name, value) => globalThis.__calls.push(["set", name, value]),
+                onClear: name => globalThis.__calls.push(["clear", name])
+              }
+            : {}
       );
     },
-    { origin: ORIGIN, callbacks }
+    { origin: ORIGIN, callbacks, slow }
   );
   return page.locator(".application");
 }
@@ -131,6 +142,36 @@ test("Ctrl+Enter while a figure is typed keeps the figure before the dialog conf
   await page.keyboard.press("Control+Enter");
   expect(await page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
   expect(await page.evaluate(() => globalThis.__submitted)).toBe("11");
+});
+
+test("Ctrl+Enter waits for a write that lands later before the dialog confirms", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Control+Enter");
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await expect.poll(() => page.evaluate(() => globalThis.__submits)).toEqual(["ok"]);
+  expect(await page.evaluate(() => globalThis.__submitted)).toBe("12");
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+});
+
+test("wiring the same root again uses the new callbacks and minimum, with one listener", async ({ page }) => {
+  const dialog = await open(page);
+  await page.evaluate(async origin => {
+    const { wireValueButtons } = await import(`${origin}/module/apps/gc/missions/console/value-button.mjs`);
+    wireValueButtons(document.querySelector(".application"), {
+      onSet: (name, value) => globalThis.__calls.push(["again", name, value]),
+      min: 10
+    });
+  }, ORIGIN);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("4");
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([]);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("14");
+  await page.keyboard.press("Enter");
+  expect(await page.evaluate(() => globalThis.__calls)).toEqual([["again", "gcDice", 14]]);
 });
 
 test("leaving the field with Tab keeps the figure and leaves the focus where it went", async ({ page }) => {

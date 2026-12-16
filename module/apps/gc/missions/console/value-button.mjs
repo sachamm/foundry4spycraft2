@@ -92,14 +92,14 @@ export function valueButtonHtml(input) {
 
 /**
  * What a typed figure means: a whole number at least `min`, `null` for a blank field (the rule's figure back), or
- * `undefined` for anything else (the old figure stays). Thousands separators are allowed.
+ * `undefined` for anything else (the old figure stays). Thousands separators are allowed only where they belong
+ * ("1,200"); "2,5", a lone ",", "0x10" or "1e3" are not figures.
  */
 export function typedValue(text, { min = 0 } = {}) {
-  const plain = String(text ?? "")
-    .trim()
-    .replaceAll(",", "");
-  if (plain === "") return null;
-  const value = Number(plain);
+  const typed = String(text ?? "").trim();
+  if (typed === "") return null;
+  if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(typed)) return undefined;
+  const value = Number(typed.replaceAll(",", ""));
   return Number.isSafeInteger(value) && value >= min ? value : undefined;
 }
 
@@ -120,11 +120,11 @@ function typeOver(button, { onSet, onClear, min }) {
   field.className = "gc-value-field";
   field.dataset.sc2EnterOwn = "true";
   field.setAttribute("aria-label", button.getAttribute("aria-label") ?? "");
-  let done = false;
   // `refocus`: Enter and Esc put the focus back on the figure; leaving the field (Tab, a click) keeps it where it went.
-  const finish = async (keep, refocus) => {
-    if (done) return;
-    done = true;
+  // The first Enter, Esc or blur settles the field; its promise stays on the field as `sc2Commit`, so a dialog's
+  // Ctrl+Enter (dialog.mjs) waits for an asynchronous write before it confirms.
+  const finish = (keep, refocus) => (field.sc2Commit ??= commit(keep, refocus));
+  const commit = async (keep, refocus) => {
     const value = keep ? typedValue(field.value, { min }) : undefined,
       before = button.dataset.value === "" ? null : Number(button.dataset.value);
     // Put the button back first: a callback that redraws replaces it anyway, and one that does not leaves it whole.
@@ -149,11 +149,19 @@ function typeOver(button, { onSet, onClear, min }) {
   field.select();
 }
 
-/** Wire every value button inside `root` (safe to call again after a redraw: the listener goes on `root` once). */
+const wired = new WeakMap();
+
+/**
+ * Wire every value button inside `root`. Safe to call again after a redraw: the listener goes on `root` once, and a
+ * later call's callbacks and minimum replace the earlier ones.
+ */
 export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 } = {}) {
-  if (!root?.addEventListener || root.dataset?.sc2ValueButtons) return;
-  root.dataset.sc2ValueButtons = "true";
+  if (!root?.addEventListener) return;
+  const first = !wired.has(root);
+  wired.set(root, { onSet, onClear, min });
+  if (!first) return;
   root.addEventListener("click", event => {
+    const { onSet, onClear, min } = wired.get(root);
     const button = event.target?.closest?.("[data-value-button], [data-value-clear]");
     if (!button || !root.contains(button)) return;
     event.preventDefault();

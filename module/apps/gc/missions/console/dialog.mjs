@@ -72,14 +72,23 @@ export function wireConsoleDialog(element, deliberate = null) {
       if (event.ctrlKey || event.metaKey) {
         event.preventDefault();
         event.stopPropagation();
-        // A figure being typed in place is kept first (its blur commits it), so the confirm reads it.
-        event.target?.closest?.("[data-sc2-enter-own]")?.blur?.();
-        confirmed = true;
-        try {
-          confirm()?.click();
-        } finally {
-          confirmed = false;
-        }
+        const press = () => {
+          confirmed = true;
+          try {
+            confirm()?.click();
+          } finally {
+            confirmed = false;
+          }
+        };
+        // A figure being typed in place is kept first (its blur commits it), and the confirm waits for that write
+        // (`sc2Commit`, value-button.mjs), so it reads the new figure. A write that fails does not confirm.
+        const own = event.target?.closest?.("[data-sc2-enter-own]");
+        own?.blur?.();
+        if (!own?.sc2Commit) return press();
+        own.sc2Commit.then(
+          () => element.isConnected && press(),
+          () => undefined
+        );
         return;
       }
       // A field that takes its own Enter (a figure typed in place, plan v18 19.1) is left to it.

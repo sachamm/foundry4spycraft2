@@ -64,6 +64,17 @@ test("a typed figure: a whole number kept, a blank gives the rule's back, anythi
   assert.equal(typedValue("-1", { min: -5 }), -1);
   assert.equal(typedValue("2.5"), undefined);
   assert.equal(typedValue("ten"), undefined);
+  // Separators only where they belong; no hexadecimal or exponent notation.
+  assert.equal(typedValue("12,345,678"), 12345678);
+  assert.equal(typedValue("2,5"), undefined);
+  assert.equal(typedValue(","), undefined);
+  assert.equal(typedValue("1,20"), undefined);
+  assert.equal(typedValue(",120"), undefined);
+  assert.equal(typedValue("1200,"), undefined);
+  assert.equal(typedValue("1,2000"), undefined);
+  assert.equal(typedValue("0x10"), undefined);
+  assert.equal(typedValue("1e3"), undefined);
+  assert.equal(typedValue("+5"), undefined);
 });
 
 test("a partial that fails to load is tried again on the next draw", async () => {
