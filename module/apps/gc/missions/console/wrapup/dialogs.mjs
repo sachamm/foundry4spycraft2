@@ -26,8 +26,6 @@ import { endChoices, endDialogContent, fileDialogContent, wireEndDialog } from "
 
 export { endChoices, endDialogContent, fileDialogContent, wireEndDialog };
 
-const money = value => `$${Math.abs(value).toLocaleString("en-US")}`;
-
 function endWorldNow(record) {
   return {
     storySceneId: getSceneState().storySceneId ?? null,
@@ -83,16 +81,11 @@ export async function endMissionDialog(app = null) {
     world = endWorldNow(record),
     plan = endPlan(record, world);
   if (plan.refuse) return refuse(plan.refuse);
-  const exposure = criticalExposure(record),
-    pending = teamActors(record).some(actor => exposure.dueFor(actor.id).length);
-  // Shown whenever a critical objective exists: "What happened" can untick one that was done.
-  const critical = pending
-    ? loc`Record exposure for each agent for the critical objectives not completed: ${exposure.failed
-        .map(({ objective, penalty }) => `${objective.name} (${penalty.reputation} / −${money(-penalty.netWorth)})`)
-        .join("; ")}`
-    : (record.objectives ?? []).some(objective => objective.critical)
-      ? loc`Record exposure for each agent for any critical objective left not done above (pp.435–436)`
-      : "";
+  // Shown whenever a critical objective exists. The wording names no objective: "What happened" can change which
+  // ones are done, and the charge follows the ticks as confirmed.
+  const critical = (record.objectives ?? []).some(objective => objective.critical)
+    ? loc`Record exposure for each agent for any critical objective left not done above (pp.435–436)`
+    : "";
   const input = await consoleDialog("input", {
     window: { title: loc`End mission: ${plan.name}` },
     content: endDialogContent(plan, {

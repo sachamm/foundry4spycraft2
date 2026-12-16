@@ -21,6 +21,7 @@ import { askGC, registerRelay } from "../../../../gc-relay.mjs";
 import { crossroadsXPContext, missionSettlementDefaults } from "../../../mission-defaults.mjs";
 import { getMission, missionXP, teamActors } from "../../../state.mjs";
 import { missionRecordOf } from "../../access.mjs";
+import { missionState } from "../../record.mjs";
 import { gcSay } from "../../../ui.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
@@ -93,14 +94,19 @@ export async function postXPReportCard() {
 }
 
 /**
- * Whether a card still speaks for its mission: the journal holds the same period it was posted under. After the
- * mission was made Planned again and started anew, the card is out of date (plan v18, 19.2).
+ * Whether a card still speaks for its mission: the journal holds the same period it was posted under and the
+ * mission is ended or filed. After a Resume, or once made Planned again and started anew, the card is out of date
+ * (plan v18, 19.2). A card that names no mission cannot be matched, so it never settles.
  */
 function cardCurrent({ journalId = null, periodKey = null } = {}) {
-  if (!journalId) return true;
+  if (!journalId) return false;
   const journal = game.journal?.get(journalId),
     record = journal ? missionRecordOf(journal) : null;
-  return !!record && String(record.periodKey ?? "") === String(periodKey ?? "");
+  return (
+    !!record &&
+    ["ended", "filed"].includes(missionState(record)) &&
+    String(record.periodKey ?? "") === String(periodKey ?? "")
+  );
 }
 const OUT_OF_DATE = () => loc`This report is out of date; settle from Wrap-up.`;
 
@@ -108,8 +114,11 @@ const OUT_OF_DATE = () => loc`This report is out of date; settle from Wrap-up.`;
 export async function settleFromCard(actorId, report = {}) {
   const actor = game.actors?.get(actorId);
   if (!actor) return refuse(loc`That agent no longer exists.`);
-  if (!cardCurrent(report)) return refuse(OUT_OF_DATE());
-  return report.journalId ? settleLate(report.journalId, actorId) : actor.settleMissionXP();
+  if (!missionsNextEnabled() || !cardCurrent(report)) return refuse(OUT_OF_DATE());
+  // Only an agent on that mission's team.
+  const record = missionRecordOf(game.journal?.get(report.journalId));
+  if (!(record?.team ?? []).includes(actorId)) return refuse(loc`That agent was not on this mission.`);
+  return settleLate(report.journalId, actorId);
 }
 
 /** Whether an agent's settlement for the card's mission (the one in the setting) is booked and not reopened. */
@@ -164,6 +173,8 @@ registerRelay("missionSettle", {
   run: async ({ actorId, journalId, periodKey } = {}, user) => {
     const actor = game.actors?.get(actorId);
     if (!actor?.testUserPermission?.(user, "OWNER")) throw new Refusal(loc`Only an owner of that agent can ask.`);
+    // Checked here too, so a player is told at once; the GC's prompt checks them again (`settleFromCard`).
+    if (!missionsNextEnabled() || !cardCurrent({ journalId, periodKey })) throw new Refusal(OUT_OF_DATE());
     void settleFromCard(actorId, { journalId, periodKey });
     return { opened: true };
   }
