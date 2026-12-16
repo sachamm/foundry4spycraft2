@@ -70,7 +70,6 @@ test("state choices refuse outside a played story scene of an Active mission", (
   );
 });
 
-
 /** The operations on the write path's engine, with stand-in effects that record what they were asked. */
 function world(record = mission()) {
   const server = makeServer({
@@ -349,7 +348,6 @@ test("a dramatic scene bought in the dialog is a step of the operation, and its 
     args: { amount: 4, label: "Rooftop escape (4)", stamp: "a4", session: "s1" }
   });
 });
-
 
 test("a step that runs again reuses its Undo note and does not refund twice", () => {
   const notes = [
