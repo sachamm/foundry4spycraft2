@@ -99,8 +99,12 @@ export function setPlayedOrder(current, { rows = [] } = {}) {
         );
       patch.seasonId = seasonId;
     }
-    const date = storedDate({ year: whole(row.date?.year, 1, 9999), month: whole(row.date?.month, 1, 12) });
-    if (JSON.stringify(storedDate(record.date) ?? null) !== JSON.stringify(date ?? null)) patch.date = date;
+    // The dialog edits year and month only: a stored day and hour stay unless the year or month changed.
+    const before = storedDate(record.date) ?? null,
+      year = whole(row.date?.year, 1, 9999),
+      month = whole(row.date?.month, 1, 12);
+    if ((before?.year ?? null) !== year || (before?.month ?? null) !== month)
+      patch.date = storedDate({ year, month }) ?? null;
     const stored = record.team ?? [],
       shown = Array.isArray(row.shown) ? new Set(row.shown.map(String)) : null;
     let team = [...new Set((row.team ?? []).map(String).filter(Boolean))];

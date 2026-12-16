@@ -1722,7 +1722,7 @@ test("Played order and dates: old missions in played order, sorted by dates in p
     old("c", "Charlie", 3, { date: { year: 1958, month: 4 } }),
     mission("n", "New one", { state: "filed", playedOrder: 4 }),
     mission("p", "Planned", { order: 1 }),
-    old("d", "Deleted", 5, {}, { deleted: true })
+    old("d", "Deleted", 5)
   ];
   missions[5] = { ...missions[5], deleted: true };
   const rows = legacyRows(missions);
@@ -1825,4 +1825,27 @@ test("Played order and dates: old missions in played order, sorted by dates in p
     { rows: [{ journalId: "a", date: { year: 1962 }, team: ["k", "j"], shown: ["k", "j"] }] }
   );
   assert.equal(same.journals.a, undefined);
+  // The dialog edits year and month only: a stored day and hour survive a save that leaves them.
+  const timed = journals.map(entry =>
+    entry.id === "a"
+      ? { ...entry, record: { ...entry.record, date: { year: 1962, month: 5, day: 9, hour: 14 } } }
+      : entry
+  );
+  const kept = setPlayedOrder({ journals: timed }, { rows: [{ journalId: "a", date: { year: 1962, month: 5 } }] });
+  assert.equal(kept.journals.a?.record?.date, undefined);
+  const moved = setPlayedOrder({ journals: timed }, { rows: [{ journalId: "a", date: { year: 1962, month: 6 } }] });
+  assert.deepEqual(moved.journals.a.record.date, { year: 1962, month: 6, day: null, hour: null });
+});
+
+test("Played order and dates keeps a season it no longer lists as it is stored", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { playedOrderContext } = await import("../module/apps/gc/missions/console/campaign/played-order-dialog.mjs");
+    const lost = mission("a", "Alpha", { state: "filed", legacy: true, playedOrder: 1, seasonId: "gone" });
+    const context = playedOrderContext({ missions: [lost], seasons: SEASONS, agents: [] });
+    assert.equal(context.rows[0].seasons.find(option => option.selected).value, "gone");
+  } finally {
+    globalThis.foundry = saved;
+  }
 });

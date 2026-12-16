@@ -31,6 +31,10 @@ export function playedOrderContext(world) {
       year: row.year ?? "",
       seasons: [
         { value: "", label: loc`No season`, selected: !row.seasonId },
+        // A season no longer in the list stays as stored unless the GC picks another.
+        ...(row.seasonId && !seasons.some(season => season.id === row.seasonId)
+          ? [{ value: row.seasonId, label: loc`Unknown season`, selected: true }]
+          : []),
         ...seasons.map(season => ({ value: season.id, label: season.name, selected: season.id === row.seasonId }))
       ],
       months: [
@@ -58,6 +62,12 @@ export function playedOrderContext(world) {
   };
 }
 
+/** A whole year from 1 to 9999, or null: the same test saving applies, so sorting and saving agree. */
+const yearValue = value => {
+  const year = typeof value === "string" && value.trim() === "" ? NaN : Number(value);
+  return Number.isSafeInteger(year) && year >= 1 && year <= 9999 ? year : null;
+};
+
 /** The rows as the form holds them now, in the order they are drawn. */
 export function playedOrderForm(form) {
   const values = formValues(form);
@@ -67,7 +77,7 @@ export function playedOrderForm(form) {
     return {
       journalId: id,
       seasonId: read("seasonId") || null,
-      date: { year: Number(read("year")) || null, month: Number(read("month")) || null },
+      date: { year: yearValue(read("year")), month: Number(read("month")) || null },
       team: Object.keys(values)
         .filter(key => key.startsWith(`${id}.team.`) && values[key] === true)
         .map(key => key.slice(`${id}.team.`.length)),

@@ -55,7 +55,7 @@ export function raisePlan(mission, { settingId = null } = {}) {
   };
 }
 
-/** What a raise was asked about: the setting's mission, and this one's state, Caliber and story scenes played. */
+/** What a raise was asked about: whether this mission is the one in play, and its state, Caliber and story scenes played. */
 export const raiseFingerprint = (mission, { settingId = null } = {}) =>
   JSON.stringify([
     // Whether this mission is the one in play; another mission starting or ending does not matter here.
