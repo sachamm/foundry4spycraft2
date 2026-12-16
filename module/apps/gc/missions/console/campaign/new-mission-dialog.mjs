@@ -45,6 +45,7 @@ export function newMissionContext(world, uid = "new-mission", initial = null) {
       adjust: loc`Adjust…`,
       adjustLabel: loc`Threat Level adjustment`,
       mapsFolder: loc`Make a maps folder`,
+      mapsFolderPick: loc`Maps folder`,
       more: loc`More details`,
       threatLevel: loc`Threat Level in play`,
       state: loc`State`,
@@ -127,15 +128,28 @@ export function wireNewMission(root) {
  * @param {object} world  see new-mission.mjs
  * @returns {Promise<object|null>}  the tidied form, or null when cancelled
  */
-export async function askNewMission(world, { dialog = systemDialog.input } = {}) {
+/** Where a maps folder would go (the maps workstream): a sentence when Foundry's folder depth puts it at the top level. */
+async function mapsPlaceNote() {
+  try {
+    return (await import("../../maps.mjs")).mapsFolderPlaceNow().note ?? null;
+  } catch (error) {
+    // The note is a hint only: New mission opens without it.
+    console.error(loc`Field Agent's Handbook | Maps folder`, error);
+    return null;
+  }
+}
+
+export async function askNewMission(world, { dialog = systemDialog.input, mapsNote = undefined } = {}) {
   const render = foundry.applications.handlebars.renderTemplate;
+  if (mapsNote === undefined) mapsNote = await mapsPlaceNote();
   let answer = null;
   const result = await dialog({
     window: { title: loc`New mission` },
     rejectClose: false,
     content: await render(NEW_MISSION_TEMPLATE, {
       ...newMissionContext(world, foundry.utils.randomID()),
-      moreOpen: rememberedChoice("newMission", "moreOpen", false)
+      moreOpen: rememberedChoice("newMission", "moreOpen", false),
+      mapsNote
     }),
     ok: {
       label: loc`Create`,

@@ -241,6 +241,7 @@ test("a row's menu follows its state", () => {
   const ids = (row, options) => missionMenu(row, options).map(item => item.id);
   assert.deepEqual(ids({ state: "planned", hasMapsFolder: true }, { reorder: true }), [
     "open",
+    "details",
     "start",
     "duplicate",
     "journal",
@@ -250,6 +251,7 @@ test("a row's menu follows its state", () => {
   ]);
   assert.deepEqual(ids({ state: "planned" }, { reorder: true, first: true }), [
     "open",
+    "details",
     "start",
     "duplicate",
     "journal",
@@ -257,13 +259,14 @@ test("a row's menu follows its state", () => {
   ]);
   assert.deepEqual(ids({ state: "filed", isSetting: true }, { canUndoFile: true }), [
     "open",
+    "details",
     "duplicate",
     "journal",
     "undoFile",
     "delete"
   ]);
-  assert.deepEqual(ids({ state: "filed", isSetting: true }), ["open", "duplicate", "journal", "delete"]);
-  assert.deepEqual(ids({ state: "active", isSetting: true }), ["open", "duplicate", "journal", "delete"]);
+  assert.deepEqual(ids({ state: "filed", isSetting: true }), ["open", "details", "duplicate", "journal", "delete"]);
+  assert.deepEqual(ids({ state: "active", isSetting: true }), ["open", "details", "duplicate", "journal", "delete"]);
   assert.equal(deleteRefusal({ name: "Paper Moon", state: "planned" }), "");
   assert.match(deleteRefusal({ name: "Cold Lantern", state: "filed", isSetting: true }), /still holds its Undo file/);
   assert.match(deleteRefusal({ name: "Cold Lantern", state: "active", isSetting: true }), /is in play/);
@@ -1055,7 +1058,7 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
   const { createMission } = await import("../module/apps/gc/missions/console/campaign/create.mjs");
   let n = 0;
   const made = { folders: [], journals: [] };
-  const saved = { foundry: globalThis.foundry, game: globalThis.game, CONST: globalThis.CONST };
+  const saved = { foundry: globalThis.foundry, game: globalThis.game, CONST: globalThis.CONST, ui: globalThis.ui };
   globalThis.CONST = { DOCUMENT_OWNERSHIP_LEVELS: { NONE: 0 }, JOURNAL_ENTRY_PAGE_FORMATS: { HTML: 1 } };
   globalThis.game = { folders: made.folders, journal: { get: () => null } };
   globalThis.foundry = {
@@ -1086,10 +1089,16 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
   try {
     const world = { missions: WORLD, seasons: SEASONS, campaign: { seasonId: "s1" }, agents: AGENTS };
     // Cancel: no answer, nothing made.
-    const cancelled = await askNewMission(world, { dialog: async () => null });
+    const cancelled = await askNewMission(world, { mapsNote: null, dialog: async () => null });
     assert.equal(cancelled, null);
+    // The maps workstream's note on where the folder goes is printed under the tick.
+    await askNewMission(world, {
+      mapsNote: "Made at the top level.",
+      dialog: async options => (assert.match(options.content, /<p class="hint">Made at the top level\.<\/p>/), null)
+    });
     // Submit: the dialog's OK callback reads the form as the browser hands it over.
     const form = await askNewMission(world, {
+      mapsNote: null,
       dialog: async options => {
         assert.match(options.content, /name="name"[^>]*data-sc2-first/);
         const values = { name: " Paper Moon ", code: "", copyFrom: "", seasonId: "s1", caliber: "2", "team.k": true };
@@ -1108,6 +1117,7 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     assert.equal(journal.folder, made.folders[0].id, "made in the Missions folder, made on first use");
     assert.equal(made.folders[0].flags.spycraft2.missionsRoot, true);
     assert.deepEqual(journal.options, { keepEmbeddedIds: true, spycraft2: { keepRecord: true } });
+    assert.equal(made.folders.length, 1, "no maps folder: the tick was off");
     const mission = journal.flags.spycraft2.mission,
       [intelId, intel] = Object.entries(mission.storyScenes).find(([, scene]) => scene.kind === "intel");
     assert.ok(intelId);
@@ -1117,9 +1127,30 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
     );
     assert.deepEqual([mission.code, mission.caliber, mission.team, mission.state], ["PM2", 2, ["k"], "planned"]);
     assert.equal(mission.mapsFolderId ?? null, null);
+    // With the tick on, the maps workstream makes the folder once the journal exists; a failure only warns.
+    const asked = [],
+      warned = [];
+    globalThis.ui = { notifications: { warn: text => warned.push(text) } };
+    const withMaps = await createMission({ ...form, name: "Glass Road", mapsFolder: true }, world, {
+      maps: { makeMapsFolder: async (journalId, options) => (asked.push([journalId, options.name]), "f9") }
+    });
+    assert.deepEqual(asked, [[withMaps.id, "Glass Road"]]);
+    assert.equal(warned.length, 0);
+    const consoleError = console.error;
+    console.error = () => {};
+    try {
+      const noFolder = await createMission({ ...form, name: "Cold Iron", mapsFolder: true }, world, {
+        maps: { makeMapsFolder: async () => null }
+      });
+      assert.equal(noFolder.name, "Cold Iron");
+      assert.match(warned[0], /Cold Iron was made, but its maps folder was not/);
+    } finally {
+      console.error = consoleError;
+    }
     // A form the rules refuse never reaches Foundry.
+    const journalsBefore = made.journals.length;
     await assert.rejects(() => createMission({ name: "" }, world), /needs a name/);
-    assert.equal(made.journals.length, 1);
+    assert.equal(made.journals.length, journalsBefore);
     // Notes typed under More details go to a GC notes page nobody else sees; the Briefing stays empty.
     const noted = await createMission({ ...form, name: "Salt Run", notes: "Safe house <b>&</b>" }, world);
     const gcPage = noted.pages.find(page => page.flags?.spycraft2?.gcNotes);
@@ -1137,6 +1168,140 @@ test("New mission end to end: the dialog's answer, cancel, the journal made, its
   } finally {
     Object.assign(globalThis, saved);
   }
+});
+
+test("Mission details lists the Scene folders by path, keeps an unknown one, and reads the pick", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { mapsFolderOptions, detailsFormOf } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    const folders = [
+      { id: "m", name: "Missions", parentId: null },
+      { id: "pm", name: "Paper Moon", parentId: "m" },
+      { id: "x", name: "Atlas", parentId: null }
+    ];
+    assert.deepEqual(
+      mapsFolderOptions(folders, "pm").map(option => [option.value, option.label, option.selected]),
+      [
+        ["", "No maps folder", false],
+        ["x", "Atlas", false],
+        ["m", "Missions", false],
+        ["pm", "Missions › Paper Moon", true]
+      ]
+    );
+    const lost = mapsFolderOptions(folders, "gone");
+    assert.deepEqual(
+      lost.find(option => option.selected),
+      { value: "gone", label: "Unknown folder", selected: true }
+    );
+    assert.equal(mapsFolderOptions(folders, null)[0].selected, true);
+    assert.equal(detailsFormOf({ name: "A", mapsFolderId: "" }).mapsFolderId, "");
+    assert.equal(detailsFormOf({ name: "A" }).mapsFolderId, null);
+  } finally {
+    globalThis.foundry = saved;
+  }
+});
+
+test("Duplicate brings a filed mission's maps folder along only while the offer stands", async () => {
+  const { unfileForCopy } = await import("../module/apps/gc/missions/console/campaign/copy-maps.mjs");
+  const copy = { id: "c", name: "Paper Moon 2" };
+  const calls = [];
+  const maps = (offer, moved = true) => ({
+    unfileMapsFor: () => offer,
+    moveMapsFolderOutOfFiled: async folderId => (calls.push(["move", folderId]), moved)
+  });
+  const run = async (name, args) => (calls.push([name, args.journalId, args.folderId]), { ok: true });
+  const offered = { offered: true, ticked: true, folderId: "f1" };
+  assert.equal(await unfileForCopy(maps(offered), run, { sourceId: "pm", folderId: "f1", copy }), null);
+  assert.deepEqual(calls, [
+    ["move", "f1"],
+    ["setMapsFolder", "c", "f1"]
+  ]);
+  // Another GC changed the source's folder while the dialog was open: nothing moves.
+  calls.length = 0;
+  const changed = await unfileForCopy(maps({ ...offered, folderId: "f2" }), run, {
+    sourceId: "pm",
+    folderId: "f1",
+    copy
+  });
+  assert.match(changed, /changed meanwhile/);
+  assert.deepEqual(calls, []);
+  assert.match(await unfileForCopy(maps({ offered: false }), run, { sourceId: "pm", folderId: "f1", copy }), /changed/);
+  // The move did not happen: no link, a warning.
+  assert.match(
+    await unfileForCopy(maps(offered, false), run, { sourceId: "pm", folderId: "f1", copy }),
+    /stayed in Filed/
+  );
+  assert.deepEqual(calls, [["move", "f1"]]);
+  // The folder moved but the link was called off: the GC is told to check it.
+  const cancelled = async () => ({ cancelled: true });
+  assert.match(
+    await unfileForCopy(maps(offered), cancelled, { sourceId: "pm", folderId: "f1", copy }),
+    /left Filed, but Paper Moon 2 may not link it yet/
+  );
+  const refused = async () => ({ ok: false, message: "Refused." });
+  assert.equal(await unfileForCopy(maps(offered), refused, { sourceId: "pm", folderId: "f1", copy }), "Refused.");
+});
+
+test("Mission details sends a maps folder only when the GC changed it, never over another GC's change", async () => {
+  const { sendMapsFolder } = await import("../module/apps/gc/missions/console/campaign/copy-maps.mjs");
+  const sent = [];
+  const run = async (name, args) => (sent.push([name, args.folderId]), { ok: true });
+  const base = { journalId: "pm", name: "Paper Moon", before: "f1" };
+  assert.equal(await sendMapsFolder(run, () => "f1", { ...base, picked: null }), "unchanged");
+  assert.equal(await sendMapsFolder(run, () => "f1", { ...base, picked: "f1" }), "unchanged");
+  assert.equal(await sendMapsFolder(run, () => "f1", { ...base, picked: "f2" }), "saved");
+  assert.equal(await sendMapsFolder(run, () => "f1", { ...base, picked: "" }), "saved");
+  assert.deepEqual(sent, [
+    ["setMapsFolder", "f2"],
+    ["setMapsFolder", null]
+  ]);
+  const stale = await sendMapsFolder(run, () => "f9", { ...base, picked: "f2" });
+  assert.match(stale.refused, /Paper Moon's maps folder was changed while the dialog was open/);
+  assert.equal(sent.length, 2);
+  assert.equal(
+    await sendMapsFolder(
+      async () => ({ cancelled: true }),
+      () => "f1",
+      { ...base, picked: "f2" }
+    ),
+    "cancelled"
+  );
+  assert.deepEqual(
+    await sendMapsFolder(
+      async () => ({ ok: false, message: "No." }),
+      () => "f1",
+      { ...base, picked: "f2" }
+    ),
+    {
+      refused: "No."
+    }
+  );
+});
+
+test("Agents show open critical injuries; an NPC dragged onto an organization is read from Foundry's drag data", async () => {
+  const { agentRows, injuriesLabel } = await import("../module/apps/gc/missions/console/campaign/agents-view.mjs");
+  const { droppedActorUuid } = await import("../module/apps/gc/missions/console/campaign/campaign-view.mjs");
+  assert.deepEqual([0, 1, 2, null, -1, 1.5].map(injuriesLabel), ["", "1 injury", "2 injuries", "", "", ""]);
+  const { rows } = agentRows({
+    agents: [
+      { id: "k", name: "Kestrel", openInjuries: 2 },
+      { id: "g", name: "Gannet", openInjuries: 0 }
+    ]
+  });
+  assert.deepEqual(
+    rows.map(row => [row.id, row.injuries]),
+    [
+      ["g", ""],
+      ["k", "2 injuries"]
+    ]
+  );
+  assert.equal(droppedActorUuid(JSON.stringify({ type: "Actor", uuid: "Actor.abc" })), "Actor.abc");
+  assert.equal(droppedActorUuid(JSON.stringify({ type: "Item", uuid: "Item.x" })), null);
+  assert.equal(droppedActorUuid(JSON.stringify({ type: "spycraft2.mission", id: "pm" })), null);
+  assert.equal(droppedActorUuid("not json"), null);
+  assert.equal(droppedActorUuid(""), null);
 });
 
 test("Campaign redraws when a journal's mission flag is cleared, not for other journals", async () => {
@@ -1446,32 +1611,36 @@ test("notes on a copy go first on its GC notes page, which is made private whate
 
 test("Planned again is refused when an agent comes to owe while the GC is answering the confirm", async () => {
   // The dialog's module loads the write path, which reads Foundry's id maker at load.
-  globalThis.foundry ??= {};
-  globalThis.foundry.utils ??= { randomID: () => "id" };
-  const { setStateByHandAsked } =
-    await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
-  let owing = [],
-    sent = 0;
-  const world = () => ({
-    missions: [{ id: "cl", name: "Cold Lantern", owing }],
-    agents: [{ id: "g", name: "Gannet" }]
-  });
-  const confirm = async () => {
-    owing = ["g"];
-    return true;
-  };
-  const run = async () => (sent++, { ok: true });
-  await assert.rejects(
-    () => setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm, run }),
-    /Gannet has not settled Cold Lantern/
-  );
-  assert.equal(sent, 0);
-  owing = [];
-  assert.equal(
-    await setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm: async () => true, run }),
-    true
-  );
-  assert.equal(sent, 1);
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { setStateByHandAsked } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    let owing = [],
+      sent = 0;
+    const world = () => ({
+      missions: [{ id: "cl", name: "Cold Lantern", owing }],
+      agents: [{ id: "g", name: "Gannet" }]
+    });
+    const confirm = async () => {
+      owing = ["g"];
+      return true;
+    };
+    const run = async () => (sent++, { ok: true });
+    await assert.rejects(
+      () => setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm, run }),
+      /Gannet has not settled Cold Lantern/
+    );
+    assert.equal(sent, 0);
+    owing = [];
+    assert.equal(
+      await setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", { world, confirm: async () => true, run }),
+      true
+    );
+    assert.equal(sent, 1);
+  } finally {
+    globalThis.foundry = saved;
+  }
 });
 
 test("Planned again goes before the edited fields; Mark as filed after them", () => {
@@ -1487,23 +1656,430 @@ test("rewards that could not be read keep a Filed mission filed; the reset refus
   const notes = detailsNotes(filed, { owing: null });
   assert.equal(notes.stateOptions, null);
   assert.match(notes.stateLine, /could not be read/);
-  globalThis.foundry ??= {};
-  globalThis.foundry.utils ??= { randomID: () => "id" };
-  const { setStateByHandAsked } =
-    await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
-  const go = world =>
-    setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", {
-      world: () => world,
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { setStateByHandAsked } =
+      await import("../module/apps/gc/missions/console/campaign/mission-details-dialog.mjs");
+    const go = world =>
+      setStateByHandAsked("cl", { name: "Cold Lantern" }, "planned", {
+        world: () => world,
+        confirm: async () => true,
+        run: async () => assert.fail("nothing is sent")
+      });
+    await assert.rejects(() => go({ missions: [], agents: [] }), /journal is gone/);
+    await assert.rejects(
+      () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: null }], agents: [] }),
+      /could not be read/
+    );
+    await assert.rejects(
+      () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: [], deleted: true }], agents: [] }),
+      /journal is gone/
+    );
+  } finally {
+    globalThis.foundry = saved;
+  }
+});
+
+test("Agents lists the next team first, with standing, a burned or targeted chip and missions played", async () => {
+  const { agentRows, nextTeam, standingLabel } =
+    await import("../module/apps/gc/missions/console/campaign/agents-view.mjs");
+  const agents = [
+    {
+      id: "k",
+      name: "Ruth Ambler",
+      codename: "Kestrel",
+      level: 5,
+      hasPlayer: true,
+      standing: { currency: "reputation", value: 12 }
+    },
+    {
+      id: "g",
+      name: "Leo Varga",
+      codename: "",
+      level: 4,
+      hasPlayer: true,
+      standing: { currency: "netWorth", value: -5000, burned: true }
+    },
+    {
+      id: "t",
+      name: "Sam Oduya",
+      codename: "Tinker",
+      level: 3,
+      hasPlayer: true,
+      standing: { currency: "reputation", value: -25, burned: true, liquidation: true }
+    },
+    { id: "s", name: "Spare", level: 2, hasPlayer: false, standing: null }
+  ];
+  const missions = [
+    mission("pm", "Paper Moon", { order: 1, team: ["t", "g"] }),
+    mission("cl", "Cold Lantern", { state: "filed", playedOrder: 1, team: ["k", "g"] }),
+    mission("gw", "Glass Wake", { state: "filed", playedOrder: 2, team: ["k"] }),
+    mission("old", "Dropped", { state: "filed", team: ["k"] }, { deleted: true })
+  ];
+  assert.deepEqual(nextTeam({ missions }), ["t", "g"]);
+  const list = agentRows({ agents, missions });
+  assert.deepEqual(
+    list.rows.map(row => [row.label, row.fullName, row.level, row.standing, row.chip, row.played, row.next]),
+    [
+      ["Leo Varga", "", "L4", "-$5,000", "burned", "1 mission", true],
+      ["Tinker", "Sam Oduya", "L3", "Rep -25", "targeted", "0 missions", true],
+      ["Kestrel", "Ruth Ambler", "L5", "Rep 12", "", "2 missions", false],
+      ["Spare", "", "L2", "", "", "0 missions", false]
+    ]
+  );
+  assert.deepEqual([list.total, list.nextCount], [4, 2]);
+  assert.equal(standingLabel(null), "");
+});
+
+test("Raise the Caliber: the mission in play raises with dice, another only changes, V is the top", async () => {
+  const { raisePlan, caliberRoseNow, playedCount } =
+    await import("../module/apps/gc/missions/console/campaign/caliber.mjs");
+  const active = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+  const plan = raisePlan(active, { settingId: "pm" });
+  assert.deepEqual([plan.to, plan.inPlay, plan.label], [3, true, "Raise to III"]);
+  assert.match(plan.lines[0], /While GC dice are in play the GC gains 2/);
+  assert.equal(plan.lines.length, 1);
+  const last = raisePlan(mission("pm", "Paper Moon", { state: "active", caliber: 2, storyScenes: scenes(2, 2) }), {
+    settingId: "pm"
+  });
+  assert.match(last.lines[1], /any story scene but the last/);
+  const planned = raisePlan(mission("sl", "Salt Line", { caliber: 1 }), { settingId: "pm" });
+  assert.deepEqual([planned.to, planned.inPlay], [2, false]);
+  assert.match(raisePlan(mission("x", "Top", { caliber: 5 })).refusal, /already at Caliber V/);
+  // The fact holds while the same story scene is being played at the raised Caliber, and is gone after the next
+  // one or once an Undo puts the Caliber back.
+  const raised = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 3, storyScenes: scenes(3, 1) });
+  const world = { missions: [raised], settingId: "pm" };
+  const memory = { missionId: "pm", played: playedCount(active.record), caliber: 3 };
+  assert.equal(caliberRoseNow(world, memory), "III");
+  assert.equal(caliberRoseNow({ missions: [active], settingId: "pm" }, memory), null, "undone: back at II");
+  const moved = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 3, storyScenes: scenes(3, 2) });
+  assert.equal(caliberRoseNow({ missions: [moved], settingId: "pm" }, memory), null);
+  assert.equal(caliberRoseNow(world, null), null);
+});
+
+test("Make it Planned again waits while an agent still owes for the mission", () => {
+  const filed = record({ name: "Cold Lantern", state: "filed" });
+  const owed = detailsNotes(filed, { owing: ["Gannet"] });
+  assert.equal(owed.stateOptions, null);
+  assert.equal(owed.stateLine, "Gannet has not settled Cold Lantern: settle or answer Won't settle first.");
+  assert.match(detailsNotes(filed, { owing: ["Gannet", "Tinker"] }).stateLine, /^Gannet, Tinker have not settled/);
+  assert.equal(detailsNotes(filed).stateOptions.length, 2);
+});
+
+test("a fixed Threat Level opens the adjust fold, once; the owing line names the mission as renamed", () => {
+  const world = { missions: WORLD, seasons: SEASONS, campaign: { seasonId: "s1" }, agents: AGENTS };
+  const html = draw(
+    DIALOG,
+    newMissionContext(world, "u1", { ...detailsValues(PAPER_MOON, "Paper Moon"), threatAdjust: 1, threatOverride: 7 })
+  );
+  assert.equal((html.match(/<details open><summary>/g) ?? []).length, 1);
+  const fixedOnly = draw(
+    DIALOG,
+    newMissionContext(world, "u1", { ...detailsValues(PAPER_MOON, "Paper Moon"), threatAdjust: 0, threatOverride: 7 })
+  );
+  assert.equal((fixedOnly.match(/<details open><summary>/g) ?? []).length, 1);
+  const filed = record({ ...PAPER_MOON, state: "filed", periodKey: "p1", name: "Old name" });
+  assert.match(detailsNotes(filed, { owing: ["Gannet"], name: "New name" }).stateLine, /not settled New name/);
+});
+
+test("a Threat Level typed for a mission in play is saved; an emptied one keeps Start's", () => {
+  const playing = record({ ...PAPER_MOON, state: "active", threatLevel: 5 });
+  const form = detailsValues(playing, "Paper Moon");
+  assert.deepEqual(detailsChanges(playing, "Paper Moon", { ...form, threatLevel: "9" }), { threatLevel: 9 });
+  assert.deepEqual(detailsChanges(playing, "Paper Moon", { ...form, threatLevel: "" }), {});
+  assert.equal(
+    updateMissionDetails(detailsCurrent(playing), { journalId: "pm", changes: { threatLevel: 9 } }).record.threatLevel,
+    9
+  );
+});
+
+test("Raise the Caliber raises nothing when the mission in play changed while the GC answered", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { raiseCaliber } = await import("../module/apps/gc/missions/console/campaign/caliber-dialog.mjs");
+    const pm = mission("pm", "Paper Moon", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+    const sl = mission("sl", "Salt Line", { state: "active", active: true, caliber: 2, storyScenes: scenes(3, 1) });
+    let raised = 0;
+    const options = world => ({
       confirm: async () => true,
-      run: async () => assert.fail("nothing is sent")
+      reread: () => world,
+      raise: async () => (raised++, [{}]),
+      run: async () => assert.fail("nothing is set")
     });
-  await assert.rejects(() => go({ missions: [], agents: [] }), /journal is gone/);
-  await assert.rejects(
-    () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: null }], agents: [] }),
-    /could not be read/
+    await assert.rejects(
+      () =>
+        raiseCaliber("pm", { missions: [pm, sl], settingId: "pm" }, options({ missions: [pm, sl], settingId: "sl" })),
+      /changed while you were answering/
+    );
+    const higher = mission("pm", "Paper Moon", {
+      state: "active",
+      active: true,
+      caliber: 3,
+      storyScenes: scenes(3, 1)
+    });
+    await assert.rejects(
+      () => raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [higher], settingId: "pm" })),
+      /changed while you were answering/
+    );
+    // A scene moved on, a Planned one filed, a mission deleted: each stops the raise.
+    const onward = mission("pm", "Paper Moon", {
+      state: "active",
+      active: true,
+      caliber: 2,
+      storyScenes: scenes(3, 2)
+    });
+    await assert.rejects(
+      () => raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [onward], settingId: "pm" })),
+      /changed while you were answering/
+    );
+    const planned = mission("sl", "Salt Line", { caliber: 1 }),
+      filed = mission("sl", "Salt Line", { state: "filed", caliber: 1 });
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [planned] }, options({ missions: [filed] })),
+      /changed while you were answering/
+    );
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [planned] }, options({ missions: [{ ...planned, deleted: true }] })),
+      /journal is gone/
+    );
+    await assert.rejects(
+      () => raiseCaliber("sl", { missions: [{ ...planned, deleted: true }] }, options({ missions: [] })),
+      /journal is gone/
+    );
+    assert.equal(raised, 0);
+    assert.equal(
+      await raiseCaliber("pm", { missions: [pm], settingId: "pm" }, options({ missions: [pm], settingId: "pm" })),
+      true
+    );
+    assert.equal(raised, 1);
+    // Another mission starting while a Planned mission's raise is asked does not stop it.
+    const set = [];
+    const planning = {
+      ...options({ missions: [planned, pm], settingId: "pm" }),
+      run: async (name, args) => (set.push([name, args.changes.caliber]), { ok: true })
+    };
+    assert.equal(await raiseCaliber("sl", { missions: [planned, pm] }, planning), true);
+    assert.deepEqual(set, [["updateMissionDetails", 2]]);
+    // A writer that raised nothing (an empty step list) reports nothing raised.
+    const none = { ...options({ missions: [pm], settingId: "pm" }), raise: async () => [] };
+    assert.equal(await raiseCaliber("pm", { missions: [pm], settingId: "pm" }, none), false);
+  } finally {
+    const { rememberRise } = await import("../module/apps/gc/missions/console/campaign/caliber.mjs");
+    rememberRise(null);
+    globalThis.foundry = saved;
+  }
+});
+
+test("Played order and dates: old missions in played order, sorted by dates in place, saved 1..N before the rest", async () => {
+  const { legacyRows, orderByDates, setPlayedOrder } =
+    await import("../module/apps/gc/missions/console/campaign/played-order.mjs");
+  const old = (id, name, playedOrder, change = {}) =>
+    mission(id, name, { state: "filed", legacy: true, playedOrder, ...change });
+  const missions = [
+    old("a", "Alpha", 1, { date: { year: 1962 } }),
+    old("b", "Bravo", 2),
+    old("c", "Charlie", 3, { date: { year: 1958, month: 4 } }),
+    mission("n", "New one", { state: "filed", playedOrder: 4 }),
+    mission("p", "Planned", { order: 1 }),
+    old("d", "Deleted", 5)
+  ];
+  missions[5] = { ...missions[5], deleted: true };
+  const rows = legacyRows(missions);
+  assert.deepEqual(
+    rows.map(row => [row.id, row.year, row.month]),
+    [
+      ["a", 1962, null],
+      ["b", null, null],
+      ["c", 1958, 4]
+    ]
   );
-  await assert.rejects(
-    () => go({ missions: [{ id: "cl", name: "Cold Lantern", owing: [], deleted: true }], agents: [] }),
-    /journal is gone/
+  // Dated rows sort among the places dated rows held; Bravo (undated) stays second.
+  assert.deepEqual(
+    orderByDates(rows).map(row => row.id),
+    ["c", "b", "a"]
   );
+  const journals = missions.map(entry => ({
+    id: entry.id,
+    name: entry.name,
+    record: entry.record,
+    deleted: entry.deleted
+  }));
+  const seasons = { s2: { name: "Second" } };
+  const saved = setPlayedOrder(
+    { journals, seasons },
+    {
+      rows: [
+        { journalId: "c", seasonId: "s2", date: { year: 1958, month: 4 }, team: ["k"] },
+        { journalId: "b", seasonId: null, date: { year: 1960 }, team: [] },
+        { journalId: "a", seasonId: null, date: { year: 1962 }, team: [] }
+      ]
+    }
+  );
+  assert.deepEqual(saved.journals, {
+    c: { record: { playedOrder: 1, seasonId: "s2", team: ["k"] } },
+    b: { record: { date: { year: 1960, month: null, day: null, hour: null } } },
+    a: { record: { playedOrder: 3 } }
+  });
+  assert.throws(() => setPlayedOrder({ journals }, { rows: [{ journalId: "n" }] }), /changed meanwhile/);
+  assert.throws(() => setPlayedOrder({ journals }, { rows: [{ journalId: "a" }, { journalId: "a" }] }), TypeError);
+  // An old mission missing from the list (filed by another GC meanwhile) keeps its place after it, before the rest.
+  const partial = setPlayedOrder(
+    { journals },
+    { rows: [{ journalId: "c", seasonId: null, date: { year: 1958, month: 4 } }] }
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(partial.journals).map(([id, change]) => [id, change.record.playedOrder])),
+    { c: 1, a: 2, b: 3 }
+  );
+  // A season deleted while the dialog was open is never written back.
+  assert.throws(
+    () => setPlayedOrder({ journals, seasons: {} }, { rows: [{ journalId: "c", seasonId: "s2" }] }),
+    /season in the list was deleted/
+  );
+  // Deleted missions keep their played order among the rest, so restoring one never shares a number.
+  const renumbered = setPlayedOrder(
+    {
+      journals: journals.map(entry =>
+        entry.id === "n" ? { ...entry, record: { ...entry.record, playedOrder: 9 } } : entry
+      )
+    },
+    {
+      rows: ["a", "b", "c"].map(journalId => ({ journalId, date: missions.find(m => m.id === journalId).record.date }))
+    }
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(renumbered.journals).map(([id, change]) => [id, change.record.playedOrder])),
+    { d: 4, n: 5 }
+  );
+  const withDeletedSecond = journals.map(entry => (entry.id === "b" ? { ...entry, deleted: true } : entry));
+  const compacted = setPlayedOrder(
+    { journals: withDeletedSecond },
+    { rows: ["a", "c"].map(journalId => ({ journalId, date: missions.find(m => m.id === journalId).record.date })) }
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(compacted.journals).map(([id, change]) => [id, change.record.playedOrder])),
+    { c: 2, b: 3 }
+  );
+  // A stored member the row had no box for (a deleted agent, a companion) stays; reordering members is no change.
+  const team = setPlayedOrder(
+    {
+      journals: journals.map(entry =>
+        entry.id === "a" ? { ...entry, record: { ...entry.record, team: ["gone", "k"] } } : entry
+      )
+    },
+    { rows: [{ journalId: "a", date: { year: 1962 }, team: ["k", "j"], shown: ["k", "j"] }] }
+  );
+  assert.deepEqual(team.journals.a.record.team, ["k", "j", "gone"]);
+  const same = setPlayedOrder(
+    {
+      journals: journals.map(entry =>
+        entry.id === "a" ? { ...entry, record: { ...entry.record, team: ["j", "k"] } } : entry
+      )
+    },
+    { rows: [{ journalId: "a", date: { year: 1962 }, team: ["k", "j"], shown: ["k", "j"] }] }
+  );
+  assert.equal(same.journals.a, undefined);
+  // The dialog edits year and month only: a stored day and hour survive a save that leaves them.
+  const timed = journals.map(entry =>
+    entry.id === "a"
+      ? { ...entry, record: { ...entry.record, date: { year: 1962, month: 5, day: 9, hour: 14 } } }
+      : entry
+  );
+  const kept = setPlayedOrder({ journals: timed }, { rows: [{ journalId: "a", date: { year: 1962, month: 5 } }] });
+  assert.equal(kept.journals.a?.record?.date, undefined);
+  const moved = setPlayedOrder({ journals: timed }, { rows: [{ journalId: "a", date: { year: 1962, month: 6 } }] });
+  assert.deepEqual(moved.journals.a.record.date, { year: 1962, month: 6, day: null, hour: null });
+  // Another GC's edit made while the dialog was open stands when the GC left that field; both changing it is refused.
+  const opened = { seasonId: null, date: { year: 1962, month: null }, team: [] };
+  const edited = journals.map(entry =>
+    entry.id === "a" ? { ...entry, record: { ...entry.record, team: ["k"], seasonId: "s2" } } : entry
+  );
+  const reordered = setPlayedOrder(
+    { journals: edited, seasons },
+    { rows: [{ journalId: "a", seasonId: null, date: { year: 1962 }, team: [], shown: ["k"], was: opened }] }
+  );
+  assert.equal(reordered.journals.a, undefined);
+  const redated = setPlayedOrder(
+    { journals: edited, seasons },
+    { rows: [{ journalId: "a", seasonId: null, date: { year: 1963 }, team: [], shown: ["k"], was: opened }] }
+  );
+  assert.deepEqual(redated.journals.a.record, { date: { year: 1963, month: null, day: null, hour: null } });
+  assert.throws(
+    () =>
+      setPlayedOrder(
+        { journals: edited, seasons },
+        {
+          rows: [{ journalId: "a", seasonId: null, date: { year: 1962 }, team: ["j"], shown: ["k", "j"], was: opened }]
+        }
+      ),
+    /Alpha was changed while the dialog was open/
+  );
+  // Another GC reordered meanwhile: kept when this GC only dated a row, refused when both reordered.
+  const swapped = journals.map(entry =>
+    entry.id === "a"
+      ? { ...entry, record: { ...entry.record, playedOrder: 2 } }
+      : entry.id === "b"
+        ? { ...entry, record: { ...entry.record, playedOrder: 1 } }
+        : entry
+  );
+  const row = (journalId, year) => ({ journalId, date: { year } });
+  const kept2 = setPlayedOrder(
+    { journals: swapped },
+    { rows: [row("a", 1961), row("b", null), row("c", 1958)], opened: ["a", "b", "c"] }
+  );
+  assert.equal(kept2.journals.a.record.playedOrder, undefined);
+  assert.equal(kept2.journals.a.record.date.year, 1961);
+  assert.equal(kept2.journals.b, undefined);
+  assert.throws(
+    () =>
+      setPlayedOrder(
+        { journals: swapped },
+        { rows: [row("c", 1958), row("a", 1962), row("b", null)], opened: ["a", "b", "c"] }
+      ),
+    /changed the played order while the dialog was open/
+  );
+  // An old mission restored or filed meanwhile keeps the place it was given when this GC only dated a row.
+  const inserted = swapped.map(entry =>
+    entry.id === "c" ? { ...entry, record: { ...entry.record, playedOrder: 2 } } : entry
+  );
+  const placed = setPlayedOrder(
+    {
+      journals: inserted.map(entry =>
+        entry.id === "a" ? { ...entry, record: { ...entry.record, playedOrder: 3 } } : entry
+      )
+    },
+    { rows: [row("b", null), row("a", 1961)], opened: ["b", "a"] }
+  );
+  assert.equal(placed.journals.c, undefined);
+  assert.deepEqual(placed.journals.a.record, { date: { year: 1961, month: null, day: null, hour: null } });
+  assert.throws(
+    () => setPlayedOrder({ journals: inserted }, { rows: [row("a", 1962), row("b", null)], opened: ["b", "a"] }),
+    /changed the played order/
+  );
+  // Another GC's day or hour, changed meanwhile, is not cleared by this GC's month change.
+  const opening = { seasonId: null, date: { year: 1962, month: 5 }, team: [] };
+  const dayed = journals.map(entry =>
+    entry.id === "a" ? { ...entry, record: { ...entry.record, date: { year: 1962, month: 5, day: 3 } } } : entry
+  );
+  assert.throws(
+    () =>
+      setPlayedOrder({ journals: dayed }, { rows: [{ journalId: "a", date: { year: 1962, month: 6 }, was: opening }] }),
+    /Alpha was changed while the dialog was open/
+  );
+});
+
+test("Played order and dates keeps a season it no longer lists as it is stored", async () => {
+  const saved = globalThis.foundry;
+  globalThis.foundry = { ...(saved ?? {}), utils: saved?.utils ?? { randomID: () => "id" } };
+  try {
+    const { playedOrderContext } = await import("../module/apps/gc/missions/console/campaign/played-order-dialog.mjs");
+    const lost = mission("a", "Alpha", { state: "filed", legacy: true, playedOrder: 1, seasonId: "gone" });
+    const context = playedOrderContext({ missions: [lost], seasons: SEASONS, agents: [] });
+    assert.equal(context.rows[0].seasons.find(option => option.selected).value, "gone");
+  } finally {
+    globalThis.foundry = saved;
+  }
 });

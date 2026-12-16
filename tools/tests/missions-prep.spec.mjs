@@ -55,6 +55,8 @@ export async function missionOp(name, args) {
   const w = globalThis.__world, record = w.records[args.journalId];
   // A test can hold the write, as a slow lead GC would.
   if (w.hold) await w.hold;
+  // A test can have the lead GC refuse a write.
+  if (w.refuse) return { ok: false, status: "refused", message: w.refuse };
   try {
     const changes = ops.get(name).apply({ journalId: args.journalId, inPlay: w.inPlay === args.journalId, record,
       sceneState: { storySceneId: w.storySceneId ?? null } }, args);
@@ -113,10 +115,51 @@ class FakeTab {
     return this;
   }
 }
+/** Foundry's part of a window: it draws its one part, keeps the keyboard where it was and routes \`data-action\`. */
+class FakeApp {
+  constructor(options = {}) {
+    this.id = options.id;
+    this.options = { actions: this.constructor.DEFAULT_OPTIONS.actions };
+    this.rendered = false;
+  }
+  async _prepareContext() { return {}; }
+  async _preRender() {}
+  _onRender() {}
+  bringToFront() {}
+  async minimize() { this.minimized = true; }
+  async maximize() { this.minimized = false; }
+  async render() {
+    const context = await this._prepareContext({});
+    if (!this.element) {
+      this.element = document.createElement("div");
+      this.element.id = this.id;
+      this.element.className = "application " + this.constructor.DEFAULT_OPTIONS.classes.join(" ");
+      this.element.innerHTML = '<header class="window-header"><h1 class="window-title"></h1></header><div class="window-content"></div>';
+      document.getElementById("host").append(this.element);
+      this.element.addEventListener("click", event => {
+        const target = event.target.closest("[data-action]");
+        if (target) this.options.actions[target.dataset.action]?.call(this, event, target);
+      });
+    }
+    await this._preRender(context, {});
+    const focus = this.element.querySelector(":focus"),
+      again = focus?.id ? "#" + CSS.escape(focus.id) : focus?.name ? '[name="' + CSS.escape(focus.name) + '"]' : null;
+    this.element.querySelector(".window-content").innerHTML = await renderHbs(this.constructor.PARTS.body.template, JSON.parse(JSON.stringify(context)));
+    if (again) this.element.querySelector(again)?.focus();
+    this.rendered = true;
+    this._onRender(context, {});
+    return this;
+  }
+  async close() {
+    this.element?.remove();
+    this.element = null;
+    this.rendered = false;
+  }
+}
 globalThis.foundry = {
   utils: { randomID: () => "id" + Math.random().toString(36).slice(2, 10), escapeHTML: text => text },
   applications: {
-    api: { HandlebarsApplicationMixin: Base => Base },
+    api: { HandlebarsApplicationMixin: Base => Base, ApplicationV2: FakeApp },
     sidebar: { AbstractSidebarTab: FakeTab },
     handlebars: {
       renderTemplate: (path, { shell, ...data }) => renderHbs(path, JSON.parse(JSON.stringify(data)))
@@ -194,12 +237,24 @@ async function openPrep(
       .application{position:absolute;top:8px;left:100px;width:${width}px;height:${height}px;display:flex;flex-direction:column;overflow:hidden}
       .window-header{flex:0 0 36px}.window-content{flex:1;min-height:0;padding:16px}
       ${systemCss()}
-      #host .application{border:0;padding:0;box-shadow:none}</style><div id="host"></div>`
+      #host .application{border:0;padding:0;box-shadow:none}
+      #host .gc-story-scene-editor{left:620px;width:560px;height:auto}
+      #host .gc-story-scene-editor .window-content{flex:0 1 auto}
+      .window-title{margin:0;font-size:16px}</style><div id="host"></div>`
   );
   await page.evaluate(
     async ({ setup, world, popout, origin, guide }) => {
       globalThis.__world = world;
       new Function(setup)();
+      // The maps of the world and the mission journals' pages, for the story scene editor.
+      const maps = (world.maps ?? [["m1", "Embassy basement"]]).map(([id, name]) => ({
+        id,
+        name,
+        view: async () => globalThis.__pressed.push(["viewMap", { key: id }])
+      }));
+      maps.get = id => maps.find(map => map.id === id);
+      game.scenes = maps;
+      game.journal = { get: id => (world.records[id] ? { id, pages: [] } : null) };
       const registry = await import(`${origin}/module/apps/gc/missions/console/registry.mjs`);
       const note = name => (event, target) => globalThis.__pressed.push([name, { ...target.dataset }]);
       // The actions other workstreams own, standing in for their views.
@@ -333,9 +388,10 @@ test("past 720px the header and facts span both columns", async ({ page }) => {
   await openPrep(page, { records: { pm: paperMoon() } }, { width: 760 });
   const header = await box(view(page).locator(".gc-prep-header")),
     readiness = await box(view(page).locator(".gc-prep-readiness")),
-    scenes = await box(view(page).locator(".gc-prep-frame"));
+    second = await box(view(page).locator(".gc-section").last());
   expect(header.width).toBeGreaterThan(700);
-  expect(scenes.left).toBeGreaterThan(readiness.right);
+  // The shell balances the sections over two columns: the last one sits in the second.
+  expect(second.left).toBeGreaterThan(readiness.right);
 });
 
 test("quick-add: Enter adds a story scene at the end and the field keeps the keyboard", async ({ page }) => {
@@ -578,4 +634,633 @@ test("a section the GC closed stays closed over a redraw; with no mission Prep o
   });
   await expect(view(page)).toContainText("No mission chosen.");
   await expect(view(page).locator("button")).toHaveText(["Go to Campaign", "New mission…"]);
+});
+
+/* ------------------------------ The story scene editor (6.4) ------------------------------ */
+
+const editor = page => page.locator("#host .gc-story-scene-editor");
+const openEditor = async (page, key) => {
+  await rows(page)
+    .filter({ has: page.locator(`[data-action="openStoryScene"][data-key="${key}"]`) })
+    .locator(".gc-prep-open")
+    .click();
+  await expect(editor(page)).toBeVisible();
+};
+const longName =
+  "Photograph every page of the cipher ledger kept in the second sub-basement strongroom without leaving a trace";
+
+test("the story scene editor is 560px wide, opens on Title, and nothing in it is cut or under 36px", async ({
+  page
+}) => {
+  const record = paperMoon();
+  record.objectives[0].name = longName;
+  record.scriptedEvents = [{ key: "e1", name: "Phone line cut", dice: 2 }];
+  record.storyScenes.a.events = ["e1"];
+  record.storyScenes.a.leadsTo = ["c"];
+  await openPrep(page, { records: { pm: record } });
+  await openEditor(page, "a");
+  const frame = await box(editor(page));
+  expect(frame.width).toBe(560);
+  expect(frame.bottom).toBeLessThanOrEqual(768);
+  await expect(editor(page).locator(".window-title")).toHaveText("Story scene 1: Embassy reception");
+  await expect(editor(page).locator('input[name="title"]')).toBeFocused();
+  expect(await fits(editor(page).locator(".gc-editor"))).toBe(true);
+  for (const control of await editor(page)
+    .locator("button:visible, input[type=text], input[type=number], select")
+    .all()) {
+    const size = await box(control);
+    expect(size.height, await control.evaluate(el => el.outerHTML.slice(0, 90))).toBeGreaterThanOrEqual(36);
+    expect(size.right).toBeLessThanOrEqual(frame.right);
+  }
+  // A long objective wraps inside its row; its tick stays with it.
+  const long = editor(page).locator("li", { hasText: longName });
+  expect((await box(long)).height).toBeGreaterThan(36);
+  expect(await fits(long)).toBe(true);
+  // An NPC row with no actor, or no map to place it on, says why Place on map… is off.
+  await expect(editor(page).locator('[data-action="editorPlace"]')).toBeDisabled();
+  await expect(editor(page).locator(".gc-editor-place .gc-note")).toHaveText(
+    "Link an NPC first: Edit in Prep's Antagonists"
+  );
+  // Close sits at the foot, right-aligned.
+  const close = await box(editor(page).locator('[data-action="editorClose"]'));
+  expect(frame.bottom - close.bottom).toBeLessThanOrEqual(12);
+  expect(frame.right - close.right).toBeLessThanOrEqual(16);
+  await shot(page, "editor");
+  await editor(page).locator('[data-action="editorClose"]').click();
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test("a long plan scrolls inside the editor; the title bar and Close stay in view", async ({ page }) => {
+  const record = paperMoon();
+  record.objectives = Array.from({ length: 30 }, (unused, index) => ({
+    id: `o${index}`,
+    name: `Objective ${index}`,
+    grade: 1
+  }));
+  await openPrep(page, { records: { pm: record } });
+  await openEditor(page, "a");
+  const frame = await box(editor(page));
+  expect(frame.bottom).toBeLessThanOrEqual(768);
+  expect(
+    await editor(page)
+      .locator(".gc-editor")
+      .evaluate(el => el.scrollHeight > el.clientHeight)
+  ).toBe(true);
+  expect((await box(editor(page).locator('[data-action="editorClose"]'))).bottom).toBeLessThanOrEqual(frame.bottom);
+});
+
+test("the editor is a live form: a title on blur, a tick, a typed objective and a removal each write at once", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  await title.fill("The long gallery");
+  await title.press("Tab");
+  await expect(editor(page).locator(".window-title")).toHaveText("Story scene 1: The long gallery");
+  await editor(page).locator('input[data-list="objectives"][data-key="o2"]').uncheck();
+  await expect.poll(() => page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.objectives)).toEqual(["o1"]);
+  // A typed line adds an objective to the mission and ticks it here; the field keeps the keyboard.
+  const line = editor(page).locator('input[name="objectiveLine"]');
+  await line.fill("3 Steal the plans !");
+  await line.press("Enter");
+  await expect(editor(page).locator('input[data-list="objectives"]')).toHaveCount(3);
+  await expect(line).toBeFocused();
+  await expect(line).toHaveValue("");
+  const added = await page.evaluate(() => globalThis.__world.records.pm.objectives.at(-1));
+  expect([added.name, added.grade, added.critical]).toEqual(["Steal the plans", 3, true]);
+  // A removal a tick cannot put back leaves a line with Undo, which takes the keyboard.
+  await editor(page).locator('[data-action="editorUnlist"][data-list="maps"]').click();
+  await expect(editor(page).locator(".gc-editor-removed span")).toHaveText("Removed Embassy basement.");
+  await expect(editor(page).locator('[data-action="editorUndo"]')).toBeFocused();
+  // A redraw the editor did not ask for (the write's own journal hook) leaves the keyboard on Undo.
+  await page.evaluate(async origin => {
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await expect(editor(page).locator('[data-action="editorUndo"]')).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(editor(page).locator(".gc-editor-removed")).toHaveCount(0);
+  // Undo gives the keyboard to the row put back.
+  await expect(editor(page).locator('[data-action="editorUnlist"][data-list="maps"][data-key="m1"]')).toBeFocused();
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.maps)).toEqual(["m1"]);
+  expect(await ops(page)).toEqual([
+    "updateStoryScene",
+    "listInStoryScene",
+    "addObjective",
+    "listInStoryScene",
+    "listInStoryScene"
+  ]);
+  // Kind and Style are one press each.
+  await editor(page).locator('input[name="kind"][value="dramatic"]').check();
+  await editor(page).locator('select[name="style"]').selectOption("flashback");
+  await expect(editor(page).locator('input[name="ownYear"]')).toBeVisible();
+  const scene = await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a);
+  expect([scene.kind, scene.style]).toEqual(["dramatic", "flashback"]);
+});
+
+test("a change made elsewhere does not overwrite the field being typed in: the other value is offered", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  await title.fill("My draft");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.title = "The cipher vault";
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  const line = editor(page).locator(".gc-editor-remote");
+  await expect(line).toBeVisible();
+  await expect(line.locator("span")).toHaveText("Changed elsewhere: The cipher vault");
+  await expect(title).toHaveValue("My draft");
+  await expect(title).toBeFocused();
+  await line.locator("button").click();
+  await expect(title).toHaveValue("The cipher vault");
+  await expect(line).toBeHidden();
+  expect(await ops(page)).toEqual([]);
+});
+
+test("by keyboard too: reaching Use it does not write the draft first; leaving it another way does", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]'),
+    useIt = editor(page).locator(".gc-editor-remote button");
+  const elsewhere = async value =>
+    page.evaluate(
+      async ({ origin, value }) => {
+        globalThis.__world.records.pm.storyScenes.a.title = value;
+        const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+        refreshStorySceneEditors("pm");
+      },
+      { origin: ORIGIN, value }
+    );
+  await title.fill("My draft");
+  await elsewhere("The cipher vault");
+  await useIt.focus();
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveValue("The cipher vault");
+  expect(await ops(page)).toEqual([]);
+  // Typed again, the other value offered again, the keyboard on Use it and then gone elsewhere: the draft is written.
+  await title.fill("Second draft");
+  await elsewhere("The strong room");
+  await useIt.focus();
+  await editor(page).locator('input[name="kind"]').first().focus();
+  await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("Second draft");
+});
+
+test("a second change elsewhere while the keyboard is on Use it keeps the draft and offers the newest value", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]'),
+    useIt = editor(page).locator(".gc-editor-remote button");
+  const elsewhere = async value =>
+    page.evaluate(
+      async ({ origin, value }) => {
+        globalThis.__world.records.pm.storyScenes.a.title = value;
+        const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+        refreshStorySceneEditors("pm");
+      },
+      { origin: ORIGIN, value }
+    );
+  await title.fill("My draft");
+  await elsewhere("The cipher vault");
+  await useIt.focus();
+  await elsewhere("The strong room");
+  await expect(title).toHaveValue("My draft");
+  await expect(editor(page).locator(".gc-editor-remote span")).toHaveText("Changed elsewhere: The strong room");
+  await expect(useIt).toBeFocused();
+  expect(await ops(page)).toEqual([]);
+  // Leaving Use it another way writes the draft, not the value drawn in the field.
+  await editor(page).locator('input[name="kind"]').first().focus();
+  await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
+test("a new objective typed but not added is left alone when the GC moves on or closes", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const line = editor(page).locator('input[name="objectiveLine"]');
+  await line.fill("Steal the plans");
+  await editor(page).locator('input[name="title"]').focus();
+  await expect(line).toHaveValue("Steal the plans");
+  await line.focus();
+  await page.evaluate(async origin => {
+    const { openEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    await openEditors()[0].close();
+  }, ORIGIN);
+  expect(await ops(page)).toEqual([]);
+  expect(await page.evaluate(() => globalThis.__notices ?? [])).toEqual([]);
+});
+
+test("Use it sits right after its field: Tab from the field reaches it before anything else", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const count = editor(page).locator('input[name="place-n1"]');
+  await count.fill("3");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.antagonists[0].place = 5;
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await expect(editor(page).locator(".gc-editor-remote span")).toHaveText("Changed elsewhere: 5");
+  await count.focus();
+  await page.keyboard.press("Tab");
+  await expect(editor(page).locator(".gc-editor-remote button")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(count).toHaveValue("5");
+  expect(await ops(page)).toEqual([]);
+});
+
+test("Tab from a count just typed moves on: the write does not pull the keyboard back", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const count = editor(page).locator('input[name="place-n1"]');
+  await count.fill("3");
+  await page.keyboard.press("Tab");
+  await expect.poll(() => ops(page)).toEqual(["listInStoryScene"]);
+  await expect(count).not.toBeFocused();
+  await expect(editor(page).locator('[data-action="editorAddAntagonist"]')).toBeFocused();
+});
+
+test("Add objective… beside a typed line adds that line, as Enter does", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const line = editor(page).locator('input[name="objectiveLine"]');
+  await line.fill("3 Steal the plans");
+  await editor(page).locator('[data-action="editorAddObjective"]').click();
+  await expect.poll(() => ops(page)).toEqual(["addObjective"]);
+  await expect(line).toHaveValue("");
+});
+
+test("an older offer goes when another change elsewhere saves what is being typed", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  const elsewhere = async value =>
+    page.evaluate(
+      async ({ origin, value }) => {
+        globalThis.__world.records.pm.storyScenes.a.title = value;
+        const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+        refreshStorySceneEditors("pm");
+      },
+      { origin: ORIGIN, value }
+    );
+  await title.fill("My draft");
+  await elsewhere("The cipher vault");
+  await expect(editor(page).locator(".gc-editor-remote")).toBeVisible();
+  await elsewhere("My draft");
+  await expect(editor(page).locator(".gc-editor-remote")).toBeHidden();
+  await expect(title).toHaveValue("My draft");
+});
+
+test("listing the last event left in the choice gives the keyboard to that event's Remove", async ({ page }) => {
+  const record = paperMoon();
+  record.scriptedEvents = [{ key: "e1", name: "Phone line cut", dice: 2 }];
+  await openPrep(page, { records: { pm: record } });
+  await openEditor(page, "a");
+  const last = "e1";
+  await editor(page).locator('select[name="addEvent"]').selectOption(last);
+  await expect(editor(page).locator('select[name="addEvent"]')).toHaveCount(0);
+  await expect(
+    editor(page).locator(`[data-action="editorUnlist"][data-list="events"][data-key="${last}"]`)
+  ).toBeFocused();
+});
+
+test("a new objective typed but not added survives a redraw from a tick elsewhere", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const line = editor(page).locator('input[name="objectiveLine"]');
+  await line.fill("Steal the plans");
+  await editor(page).locator('input[name="kind"]').last().check();
+  await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
+  await expect(line).toHaveValue("Steal the plans");
+});
+
+test("Close right after typing over a value changed elsewhere still writes the draft first", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  await title.fill("My draft");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.title = "The cipher vault";
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await editor(page).locator('[data-action="editorClose"]').click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
+test("a field left while a redraw is being prepared keeps its draft over a value changed elsewhere, and writes it", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  await title.fill("My draft");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.title = "The cipher vault";
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await expect(editor(page).locator(".gc-editor-remote")).toBeVisible();
+  // A second redraw is slow to prepare; the GC leaves the field before it is drawn, and it is drawn before the
+  // field's own blur is acted on (an earlier write is still settling).
+  await page.evaluate(async origin => {
+    const { openEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    const app = openEditors()[0],
+      prepare = app._prepareContext.bind(app);
+    let release, settle;
+    const held = new Promise(resolve => (release = resolve)),
+      busy = new Promise(resolve => (settle = resolve));
+    app.run(() => busy);
+    app._prepareContext = async options => {
+      await held;
+      return prepare(options);
+    };
+    const drawn = app.render();
+    app.element.querySelector('input[name="kind"]').focus();
+    release();
+    await drawn;
+    app._prepareContext = prepare;
+    settle();
+  }, ORIGIN);
+  await expect.poll(() => ops(page)).toEqual(["updateStoryScene"]);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
+test("a refused write keeps the draft in its field; Close stays open once, then writes it when allowed", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const title = editor(page).locator('input[name="title"]');
+  await page.evaluate(() => (globalThis.__world.refuse = "Not now."));
+  await title.fill("My draft");
+  await editor(page).locator('input[name="kind"]').first().focus();
+  await expect.poll(() => page.evaluate(() => globalThis.__notices)).toEqual(["Not now."]);
+  await expect(title).toHaveValue("My draft");
+  // Close tries again, is refused again, and keeps the editor open with the draft.
+  await editor(page).locator('[data-action="editorClose"]').click();
+  await expect.poll(() => page.evaluate(() => globalThis.__notices.length)).toBe(2);
+  await expect(editor(page)).toHaveCount(1);
+  await expect(title).toHaveValue("My draft");
+  // Allowed now: Close writes the draft and closes.
+  await page.evaluate(() => (globalThis.__world.refuse = null));
+  await editor(page).locator('[data-action="editorClose"]').click();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.title)).toBe("My draft");
+});
+
+test("a count being typed survives a change made elsewhere, and is written when left", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "a");
+  const count = editor(page).locator('input[name="place-n1"]');
+  await count.fill("3");
+  await page.evaluate(async origin => {
+    globalThis.__world.records.pm.storyScenes.a.title = "The cipher vault";
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("pm");
+  }, ORIGIN);
+  await expect(count).toHaveValue("3");
+  expect(await ops(page)).toEqual([]);
+  await editor(page).locator('input[name="title"]').focus();
+  await expect.poll(() => ops(page)).toEqual(["listInStoryScene"]);
+  const listing = await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.antagonists[0]);
+  expect(listing.place).toBe(3);
+});
+
+test("Close writes the field being typed in first; opening the same story scene again uses the one editor", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "b");
+  await openEditor(page, "b");
+  await expect(editor(page)).toHaveCount(1);
+  await editor(page).locator('input[name="title"]').fill("The vault");
+  await page.evaluate(async origin => {
+    const { openEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    await openEditors()[0].close();
+  }, ORIGIN);
+  await expect(editor(page)).toHaveCount(0);
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.b.title)).toBe("The vault");
+});
+
+test("in the story scene being played, unticking a row that still counts asks before it writes", async ({ page }) => {
+  const record = coldLantern();
+  record.storyScenes.a.played = { rows: { o1: "done" } };
+  await openPrep(page, { records: { cl: record }, inPlay: "cl", storySceneId: "a" });
+  await openEditor(page, "a");
+  await expect(editor(page).locator(".gc-editor-live")).toHaveText("Being played: changes here also change At stake.");
+  await editor(page).locator('input[data-list="objectives"][data-key="o1"]').uncheck();
+  const ask = editor(page).locator(".gc-editor-ask");
+  await expect(ask.locator("span")).toHaveText(
+    "Photograph the ledger still counts in this story scene. Also stop counting it here?"
+  );
+  await expect(ask.locator("button").first()).toBeFocused();
+  // A redraw from elsewhere leaves the keyboard on the same answer.
+  await ask.locator('button[data-answer="keep"]').focus();
+  await page.evaluate(async origin => {
+    const { refreshStorySceneEditors } = await import(`${origin}/module/apps/gc/missions/console/prep/editor.mjs`);
+    refreshStorySceneEditors("cl");
+  }, ORIGIN);
+  await expect(ask.locator('button[data-answer="keep"]')).toBeFocused();
+  // Nothing is written until the answer; the tick is back meanwhile.
+  expect(await ops(page)).toEqual([]);
+  await expect(editor(page).locator('input[data-list="objectives"][data-key="o1"]')).toBeChecked();
+  await ask.locator('button[data-answer="keep"]').click();
+  await expect(ask).toHaveCount(0);
+  const scene = await page.evaluate(() => globalThis.__world.records.cl.storyScenes.a);
+  expect(scene.objectives).toEqual(["o2"]);
+  expect(scene.played.rows.o1).toBe("done");
+});
+
+test("the Intel Phase's editor has no Kind or Objectives and lists the handouts", async ({ page }) => {
+  await openPrep(page, { records: { pm: paperMoon() } });
+  await openEditor(page, "i");
+  await expect(editor(page).locator(".window-title")).toHaveText("Intel Phase: Control's office");
+  await expect(editor(page).locator('input[name="kind"], input[name="objectiveLine"]')).toHaveCount(0);
+  await expect(editor(page).locator('[data-action="editorUnlist"][data-list="handouts"]')).toHaveCount(2);
+  await expect(editor(page).locator('[data-action="editorOpenNotes"]')).toHaveText("Open Briefing page");
+  expect(await fits(editor(page).locator(".gc-editor"))).toBe(true);
+});
+
+/* ------------------------------ Objectives, Antagonists, Complications, More (6.3) ------------------------------ */
+
+const section = (page, id) => view(page).locator(`details[data-section="${id}"]`);
+const rich = () => {
+  const record = paperMoon();
+  record.objectives[0].name = longName;
+  record.objectives[0].critical = true;
+  record.objectives.push({ id: "o3", name: "Plant the bug", grade: 1, secondary: true });
+  record.security = [{ key: "s1", id: "alarm", name: "Alarm grid (PR 3)", pr: 3, xp: 50, count: 2 }];
+  record.otherComplications = [{ key: "c1", name: "The buyer is early", xp: 25 }];
+  record.storyScenes.b.complications = ["s1"];
+  return record;
+};
+
+test("the lower sections are closed 44px summaries with a count; open, each row is at least 36px and wraps", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: rich() } });
+  for (const [id, text] of [
+    ["objectives", "Objectives (3)"],
+    ["antagonists", "Antagonists (1)"],
+    ["complications", "Complications (2)"],
+    ["more", "Notes and More mission tools"]
+  ]) {
+    await expect(section(page, id).locator(".gc-section-title")).toHaveText(text);
+    expect((await box(section(page, id).locator("summary"))).height).toBe(44);
+    await expect(section(page, id)).not.toHaveAttribute("open", "");
+  }
+  await section(page, "objectives").locator("summary").click();
+  await section(page, "complications").locator("summary").click();
+  const frame = await box(view(page));
+  for (const row of await view(page).locator(".gc-prep-rows li").all()) {
+    const size = await box(row);
+    expect(size.height).toBeGreaterThanOrEqual(36);
+    expect(size.right).toBeLessThanOrEqual(frame.right);
+    expect(await fits(row)).toBe(true);
+  }
+  const long = section(page, "objectives").locator("li").first();
+  expect((await box(long)).height).toBeGreaterThan(36);
+  await expect(long.locator(".gc-note")).toHaveText("grade 3, critical · In: 1, 2");
+  await expect(section(page, "objectives").locator("li").nth(2).locator(".gc-note")).toHaveText(
+    "grade 1, secondary · In no story scene"
+  );
+  await expect(section(page, "complications").locator("li").first().locator(".gc-row-text")).toContainText(
+    "Alarm grid (PR 3) × 2"
+  );
+  for (const button of await view(page).locator(".gc-prep-rows button").all())
+    expect((await box(button)).height).toBeGreaterThanOrEqual(28);
+  await shot(page, "sections");
+});
+
+test("removing a row leaves an Undo line in its section; Undo puts it back where it was listed", async ({ page }) => {
+  await openPrep(page, { records: { pm: rich() } });
+  await section(page, "objectives").locator("summary").click();
+  await section(page, "objectives").locator('[data-action="prepRemoveRow"][data-key="o2"]').click();
+  await expect(section(page, "objectives").locator(".gc-section-title")).toHaveText("Objectives (2)");
+  await expect(section(page, "objectives").locator(".gc-prep-removed span")).toHaveText("Removed Leave unseen.");
+  expect(await page.evaluate(() => globalThis.__world.records.pm.storyScenes.a.objectives)).toEqual(["o1"]);
+  await section(page, "objectives").locator('[data-action="prepUndoRow"]').click();
+  await expect(section(page, "objectives").locator(".gc-prep-removed")).toHaveCount(0);
+  const record = await page.evaluate(() => globalThis.__world.records.pm);
+  expect(record.objectives.map(row => row.id)).toEqual(["o1", "o2", "o3"]);
+  expect(record.storyScenes.a.objectives).toEqual(["o1", "o2"]);
+  expect(record.storyScenes.c.objectives).toEqual(["o2"]);
+  expect(await ops(page)).toEqual(["removeRow", "restoreRow"]);
+});
+
+test("quick-add lines: a typed objective, antagonist and complication each take one Enter, and the field keeps the keyboard", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: rich() } });
+  const line = list => section(page, list).locator('input[name="prepQuickRow"]');
+  await section(page, "objectives").locator("summary").click();
+  await line("objectives").fill("4 Steal the plans !");
+  await line("objectives").press("Enter");
+  await expect(section(page, "objectives").locator(".gc-section-title")).toHaveText("Objectives (4)");
+  await expect(line("objectives")).toBeFocused();
+  await expect(line("objectives")).toHaveValue("");
+  await section(page, "antagonists").locator("summary").click();
+  await line("antagonists").fill("Dock guard 120");
+  await line("antagonists").press("Enter");
+  await expect(line("antagonists")).toBeFocused();
+  await expect(page.locator(".gc-live")).toHaveText("Added Dock guard.");
+  await section(page, "complications").locator("summary").click();
+  await line("complications").fill("Rain all night");
+  await line("complications").press("Enter");
+  await expect(page.locator(".gc-live")).toHaveText("Added Rain all night, 0 XP: Edit sets its XP.");
+  const record = await page.evaluate(() => globalThis.__world.records.pm);
+  expect(record.objectives.at(-1)).toMatchObject({ name: "Steal the plans", grade: 4, critical: true });
+  expect(record.antagonists.at(-1)).toMatchObject({ name: "Dock guard", xp: 120, type: "standard", uuid: null });
+  expect(record.otherComplications.at(-1)).toMatchObject({ name: "Rain all night", xp: 0 });
+  expect(await ops(page)).toEqual(["addObjective", "addAntagonist", "addComplication"]);
+  // An empty line adds nothing.
+  await line("antagonists").press("Enter");
+  expect((await ops(page)).length).toBe(3);
+});
+
+test("a quick-add line clears on Enter, so the next line typed during a slow write starts empty; a refused one comes back", async ({
+  page
+}) => {
+  await openPrep(page, { records: { pm: rich() } });
+  const line = section(page, "antagonists").locator('input[name="prepQuickRow"]');
+  await section(page, "antagonists").locator("summary").click();
+  await page.evaluate(() => {
+    globalThis.__world.hold = new Promise(resolve => (globalThis.__release = resolve));
+  });
+  await line.fill("Dock guard 120");
+  await line.press("Enter");
+  await expect(line).toHaveValue("");
+  await line.pressSequentially("Scout 50");
+  await page.evaluate(() => {
+    delete globalThis.__world.hold;
+    globalThis.__release();
+  });
+  await expect(page.locator(".gc-live")).toHaveText("Added Dock guard.");
+  await expect(line).toHaveValue("Scout 50");
+  // Refused: the line typed is given back to the empty field.
+  await page.evaluate(() => (globalThis.__world.refuse = "Not now."));
+  await line.press("Enter");
+  await expect(line).toHaveValue("Scout 50");
+  await page.evaluate(() => (globalThis.__world.refuse = null));
+  const record = await page.evaluate(() => globalThis.__world.records.pm);
+  expect(record.antagonists.filter(row => row.name === "Scout")).toHaveLength(0);
+});
+
+test("an empty section takes two quick-add lines in a row without a click: it stays open and keeps the keyboard", async ({
+  page
+}) => {
+  const record = paperMoon();
+  record.antagonists = [];
+  for (const scene of Object.values(record.storyScenes)) scene.antagonists = [];
+  await openPrep(page, { records: { pm: record } });
+  const line = section(page, "antagonists").locator('input[name="prepQuickRow"]');
+  await expect(line).toBeVisible();
+  await line.fill("Dock guard 120");
+  await line.press("Enter");
+  await expect(page.locator(".gc-live")).toHaveText("Added Dock guard.");
+  await expect(line).toBeVisible();
+  await expect(line).toBeFocused();
+  await line.fill("Lookout 80");
+  await line.press("Enter");
+  await expect(page.locator(".gc-live")).toHaveText("Added Lookout.");
+  await expect(line).toBeFocused();
+  const names = await page.evaluate(() => globalThis.__world.records.pm.antagonists.map(row => row.name));
+  expect(names).toEqual(["Dock guard", "Lookout"]);
+});
+
+test("a grade above the rules' 5 is kept and its row says so", async ({ page }) => {
+  const record = rich();
+  record.objectives[0].grade = 7;
+  await openPrep(page, { records: { pm: record } });
+  await section(page, "objectives").locator("summary").click();
+  await expect(section(page, "objectives").locator("li").first().locator(".gc-note")).toContainText(
+    "grade 7, above the rules' 5"
+  );
+});
+
+test("the sidebar tab at 300px: the lower sections fit, and their rows wrap under the name", async ({ page }) => {
+  await openPrep(page, { records: { pm: rich() } }, { popout: false, width: 300 });
+  for (const id of ["objectives", "antagonists", "complications", "more"])
+    await section(page, id).locator("summary").click();
+  const frame = await box(view(page));
+  // The quick-add field keeps a usable width; Add and the dialog's button go under it.
+  for (const id of ["objectives", "antagonists", "complications"])
+    expect((await box(section(page, id).locator('input[name="prepQuickRow"]'))).width).toBeGreaterThan(150);
+  for (const part of await view(page)
+    .locator(".gc-prep-rows li, .gc-prep-rows summary, .gc-prep-quick-row > *, .gc-prep-tools button")
+    .all())
+    expect((await box(part)).right).toBeLessThanOrEqual(frame.right + 0.5);
+  expect(await fits(view(page))).toBe(true);
+  await shot(page, "sections-narrow");
 });

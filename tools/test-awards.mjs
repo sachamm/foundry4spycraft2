@@ -229,6 +229,55 @@ test("a mission XP settlement leaves an Undo note that takes the XP and the sett
   await actor.settleMissionXP({ ...options, baseXP: 200 });
   assert.equal(actor.system.xp, 610);
 });
+test("a mission settled late books under its own period, and the mission running now still settles (GC Console 11.1)", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  // Two awards were recorded during the earlier mission, one in the mission running now.
+  actor.system.actionDieAwards.old = { mission: "old", count: 2, events: [] };
+  await actor.awardActionDice({ count: 1, reason: "This mission" });
+  const late = { settlement: { periodKey: "old", baseXP: 300, threatLevel: 3 } };
+  // The late figures fill in what the caller leaves out: never 0 base XP at Threat Level 1.
+  await actor.settleMissionXP({ ...late, missionCompleteConfirmed: true });
+  assert.deepEqual([actor.system.missionXPRewards.old.baseXP, actor.system.missionXPRewards.old.threatLevel], [300, 3]);
+  assert.equal(actor.system.missionXPRewards.old.mission, "old");
+  assert.equal(actor.system.missionXPRewards.old.awardedDice, 2);
+  assert.equal(Object.hasOwn(actor.system.missionXPRewards, "m"), false);
+  const afterLate = actor.system.xp;
+  // The running mission is not judged settled by the late one, and takes awards and its own settlement.
+  await actor.awardActionDice({ count: 1, reason: "Still this mission" });
+  await actor.settleMissionXP({ baseXP: 100, threatLevel: 3, missionCompleteConfirmed: true });
+  assert.equal(actor.system.missionXPRewards.m.awardedDice, 2);
+  assert.ok(actor.system.xp > afterLate);
+  // Each is settled once.
+  await assert.rejects(
+    actor.settleMissionXP({ ...late, baseXP: 300, threatLevel: 3, missionCompleteConfirmed: true }),
+    /already settled/
+  );
+  await assert.rejects(
+    actor.settleMissionXP({ baseXP: 100, threatLevel: 3, missionCompleteConfirmed: true }),
+    /already settled/
+  );
+  // Settle again names the one settlement it replaces: it is not reopened first, and pays only the difference.
+  const kept = actor.system.missionXPRewards.old,
+    beforeAgain = actor.system.xp;
+  await assert.rejects(
+    actor.settleMissionXP({
+      settlement: { ...late.settlement, resettle: "another" },
+      baseXP: 400,
+      missionCompleteConfirmed: true
+    }),
+    /already settled/
+  );
+  assert.equal(kept.reopened ?? false, false);
+  await actor.settleMissionXP({
+    settlement: { ...late.settlement, baseXP: 400, resettle: kept.settlementId },
+    missionCompleteConfirmed: true
+  });
+  const again = actor.system.missionXPRewards.old;
+  assert.equal(again.baseXP, 400);
+  assert.notEqual(again.settlementId, kept.settlementId);
+  assert.equal(actor.system.xp - beforeAgain, again.totalXP - kept.totalXP);
+});
 test("settlement applies the p.440 total once, records its components and excludes later awards until a new mission", async () => {
   reset();
   const actor = new SpycraftActor();
@@ -708,4 +757,69 @@ test("a committed atomic XP-review write returns the reconciliation once without
   assert.equal(r.needsReview, false);
   assert.equal(a.system.xp, 310);
   assert.equal(a.system.missionXPRewards.m.totalXP, 300);
+});
+test("a reward reopened by Resume settles again and pays only the difference", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  const options = { baseXP: 100, threatLevel: 3, missionCompleteConfirmed: true };
+  await actor.settleMissionXP(options);
+  assert.equal(actor.system.xp, 310);
+  await assert.rejects(actor.settleMissionXP({ ...options, baseXP: 200 }), /already settled/);
+  actor.system.missionXPRewards.m = { ...actor.system.missionXPRewards.m, reopened: true };
+  await actor.settleMissionXP({ ...options, baseXP: 200 });
+  assert.equal(actor.system.xp, 610);
+  assert.equal(actor.system.missionXPRewards.m.reopened, undefined);
+  await assert.rejects(actor.settleMissionXP(options), /already settled/);
+});
+test("a late settlement with no Threat Level kept uses the agent's level, as the dialog does", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  await actor.settleMissionXP({
+    settlement: { periodKey: "old", baseXP: 100, threatLevel: null },
+    missionCompleteConfirmed: true
+  });
+  assert.equal(actor.system.missionXPRewards.old.threatLevel, actor.system.level);
+});
+test("the late settlement dialog reads the record again on confirm, and refuses figures edited meanwhile", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  let figures = { baseXP: 100, threatLevel: 2 };
+  const settlement = { periodKey: "old", ...figures, read: () => figures };
+  // The prompt answers after another GC changes the base XP.
+  const answer = { missionCompleteConfirmed: true, baseXP: 100, threatLevel: 2 };
+  const { registerActorPrompts, registeredActorPrompt } = await import("../module/documents/actor/prompts.mjs");
+  const original = registeredActorPrompt("action-dice.settleMissionXP");
+  registerActorPrompts({
+    "action-dice.settleMissionXP": async () => {
+      figures = { baseXP: 300, threatLevel: 2 };
+      return answer;
+    }
+  });
+  try {
+    await assert.rejects(actor.settleMissionXP({ settlement }), /figures changed/);
+  } finally {
+    registerActorPrompts({ "action-dice.settleMissionXP": original });
+  }
+  assert.equal(Object.hasOwn(actor.system.missionXPRewards, "old"), false);
+});
+test("a late settlement whose mission record is gone refuses on confirm", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  const { registerActorPrompts, registeredActorPrompt } = await import("../module/documents/actor/prompts.mjs");
+  const original = registeredActorPrompt("action-dice.settleMissionXP");
+  let record = { baseXP: 100, threatLevel: 2 };
+  registerActorPrompts({
+    "action-dice.settleMissionXP": async () => {
+      record = null;
+      return { missionCompleteConfirmed: true, baseXP: 100, threatLevel: 2 };
+    }
+  });
+  try {
+    await assert.rejects(
+      actor.settleMissionXP({ settlement: { periodKey: "old", read: () => record } }),
+      /mission is gone/
+    );
+  } finally {
+    registerActorPrompts({ "action-dice.settleMissionXP": original });
+  }
 });

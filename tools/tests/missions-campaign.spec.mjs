@@ -19,6 +19,7 @@ const ORIGIN = "http://sc2.test";
 const SHELL = "systems/spycraft2/templates/apps/gc/missions/shell.hbs";
 const DIALOG = "systems/spycraft2/templates/apps/gc/missions/campaign/new-mission.hbs";
 const SEASON = "systems/spycraft2/templates/apps/gc/missions/campaign/season.hbs";
+const PLAYED = "systems/spycraft2/templates/apps/gc/missions/campaign/played-order.hbs";
 const hbs = createEnvironment({
   sources: { "fixture/prep.hbs": `<p class="gc-note" id="prep-of">Prep of {{shell.missionId}}</p>` }
 });
@@ -38,7 +39,6 @@ export function shellContext({ stored = null, missionId = null } = {}) {
   "console/campaign/world.mjs": `
 export const campaignWorld = ({ prepMissionId = null } = {}) => ({ ...globalThis.__world, prepMissionId });
 export const deletedMissionsFolder = () => ({ id: "bin" });
-export const mapsRootFolder = () => null;
 export const missionsRootFolder = () => ({ id: "root" });
 export const journalUpdateRedraws = () => false;`,
   "missions/copies-world.mjs": `
@@ -296,6 +296,7 @@ test("a row's menu opens under its button, takes the arrow keys, and Esc gives t
   await expect(menu).toBeVisible();
   await expect(menu.locator('[role="menuitem"]')).toHaveText([
     "Open in Prep",
+    "Edit details…",
     "Start mission…",
     "Duplicate",
     "Open journal",
@@ -402,6 +403,69 @@ test("in the 300px sidebar tab a season with many qualities is cut short, not sc
   await expect(detail).toHaveAttribute("data-tooltip", /Bleak/);
   expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await view.locator(".gc-season-grid").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("in the 300px sidebar tab Agents puts the next team first and Organizations fit without sideways scroll", async ({
+  page
+}) => {
+  const base = campaign();
+  const world = {
+    ...base,
+    missions: base.missions.map(entry =>
+      entry.id === "pm" ? { ...entry, record: { ...entry.record, team: ["t"] } } : entry
+    ),
+    agents: [
+      ...AGENTS.map(agent => ({ ...agent, standing: { currency: "reputation", value: 12 } })),
+      {
+        id: "x",
+        name: "Alexandria Montgomery-Featherstonehaugh",
+        codename: "",
+        level: 9,
+        hasPlayer: false,
+        standing: { currency: "netWorth", value: -2500000, burned: true, liquidation: true },
+        openInjuries: 2
+      }
+    ],
+    organizations: [
+      {
+        id: "o1",
+        name: "The Directorate of Long Names and Longer Titles",
+        agency: true,
+        total: 42,
+        status: "complete",
+        bad: false,
+        npcs: [{ uuid: "Actor.n1", name: "Dock guard" }]
+      },
+      { id: "o2", name: "Red Lantern", agency: false, total: 12, status: "2 problems", bad: true, npcs: [] }
+    ]
+  };
+  await openCampaign(page, world, { popout: false, width: 300 });
+  const view = page.locator('.gc-view[data-view="campaign"]');
+  await view.locator(".gc-campaign-agents > summary").click();
+  const rows = view.locator('[data-grid="agents"] .gc-mission-row');
+  await expect(rows).toHaveCount(4);
+  await expect(rows.first()).toContainText("Tinker");
+  await expect(view.locator(".gc-campaign-agents > summary")).toContainText("next team first");
+  await expect(rows.last().locator(".gc-agent-chip")).toHaveText("targeted");
+  await expect(rows.last().locator(".gc-agent-injuries")).toHaveText("2 injuries");
+  await view.locator(".gc-campaign-organizations > summary").click();
+  await expect(view.locator(".gc-org-list li")).toHaveCount(2);
+  // Something dragged over an organization outlines the row a drop would link to. (Opening the group redraws the
+  // view once more, so the drag is sent again until it lands on the row as drawn now.)
+  const target = view.locator(".gc-org-list li").nth(1);
+  const drag = type =>
+    target.evaluate((li, type) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", JSON.stringify({ type: "Actor", uuid: "Actor.n2" }));
+      li.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
+      return li.classList.contains("gc-drop-target");
+    }, type);
+  await expect(async () => expect(await drag("dragover")).toBe(true)).toPass();
+  expect(await drag("dragleave")).toBe(false);
+  expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const grid of await view.locator('[data-grid="agents"], .gc-org-list').all())
+    expect(await grid.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await shot(page, "campaign-agents-sidebar");
 });
 
 test("the New mission dialog fits 560px, starts in Name, follows the name with a code and the ticks with the Threat Level", async ({
@@ -583,4 +647,62 @@ test("the Seasons section lists each season with the one in force marked, and it
   await shot(page, "campaign-seasons");
   await page.keyboard.press("Escape");
   expect(await page.locator(".gc-console-body").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("Played order and dates fits its dialog, moves rows with Alt+arrows and sorts by the dates given", async ({
+  page
+}) => {
+  const old = (id, name, playedOrder, change = {}) =>
+    mission(id, name, { state: "filed", legacy: true, playedOrder, ...change });
+  const world = {
+    ...campaign(),
+    missions: [
+      old("a", "Operation With A Rather Long Old Name From The Sixties", 1, { date: { year: 1962 } }),
+      old("b", "Bravo", 2),
+      old("c", "Charlie", 3, { date: { year: 1958, month: 4 }, team: ["k"] })
+    ]
+  };
+  await openCampaign(page, world);
+  const context = await page.evaluate(
+    async ({ origin, world }) => {
+      globalThis.__played = await import(`${origin}/module/apps/gc/missions/console/campaign/played-order-dialog.mjs`);
+      return globalThis.__played.playedOrderContext(world);
+    },
+    { origin: ORIGIN, world }
+  );
+  const dialog = await showDialog(page, hbs.render(PLAYED, context), "Played order and dates");
+  await page.evaluate(() => globalThis.__played.wirePlayedOrder(document.getElementById("dialog")));
+  expect(await dialog.locator(".window-content").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const names = () => dialog.locator(".gc-played-name").allTextContents();
+  expect(await names()).toEqual(["Operation With A Rather Long Old Name From The Sixties", "Bravo", "Charlie"]);
+  await expect(dialog.locator('[name="c.team.k"]')).toBeChecked();
+  await dialog.locator('[name="b.year"]').focus();
+  await page.keyboard.press("Alt+ArrowUp");
+  expect(await names()).toEqual(["Bravo", "Operation With A Rather Long Old Name From The Sixties", "Charlie"]);
+  await expect(dialog.locator('[name="b.year"]')).toBeFocused();
+  await expect(dialog.locator(".gc-played-place").first()).toHaveText("1");
+  // Up on the first row and Down on the last change nothing; Down then Up on a row puts it back.
+  const rowsAt = dialog.locator(".gc-played-list > li");
+  await rowsAt.first().locator('[data-played-move="-1"]').click();
+  await rowsAt.last().locator('[data-played-move="1"]').click();
+  expect(await names()).toEqual(["Bravo", "Operation With A Rather Long Old Name From The Sixties", "Charlie"]);
+  await rowsAt.first().locator('[data-played-move="1"]').click();
+  expect(await names()).toEqual(["Operation With A Rather Long Old Name From The Sixties", "Bravo", "Charlie"]);
+  await rowsAt.nth(1).locator('[data-played-move="-1"]').click();
+  expect(await names()).toEqual(["Bravo", "Operation With A Rather Long Old Name From The Sixties", "Charlie"]);
+  await dialog.locator("[data-played-by-dates]").click();
+  // Bravo is undated and keeps the first place; the dated two sort by year.
+  expect(await names()).toEqual(["Bravo", "Charlie", "Operation With A Rather Long Old Name From The Sixties"]);
+  for (const button of await dialog.locator("[data-played-move]").all())
+    expect((await box(button)).height).toBeGreaterThanOrEqual(36);
+  const rows = await page.evaluate(() => globalThis.__played.playedOrderForm(document.querySelector("#dialog form")));
+  expect(rows.map(row => row.journalId)).toEqual(["b", "c", "a"]);
+  expect(rows[1]).toEqual({
+    journalId: "c",
+    seasonId: "s1",
+    date: { year: 1958, month: 4 },
+    team: ["k"],
+    shown: ["k", "g", "t"]
+  });
+  await shot(page, "played-order");
 });

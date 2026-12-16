@@ -25,7 +25,7 @@
       <span class="gc-mission-threat-line" role="status">{{threat}}</span></p>
     {{#if details.threatFixed}}<label>{{t.threatLevel}} <input type="number" name="threatLevel" value="{{details.threatLevel}}" min="1" max="20" step="1"
       inputmode="numeric"{{#if first.threat}} data-sc2-first{{/if}} aria-describedby="{{uid}}-fixed-hint"></label>
-    <p class="hint" id="{{uid}}-fixed-hint">{{details.threatFixed}}</p>{{else}}<details{{#if adjusted}} open{{/if}}{{#if first.threat}} open{{/if}}><summary>{{t.adjust}}</summary>
+    <p class="hint" id="{{uid}}-fixed-hint">{{details.threatFixed}}</p>{{else}}<details{{#if adjustOpen}} open{{/if}}><summary>{{t.adjust}}</summary>
       <label>{{t.adjustLabel}} <select name="threatAdjust"{{#if first.threat}} data-sc2-first{{/if}}>{{#each adjusts}}<option value="{{value}}"{{#if selected}}
       selected{{/if}}>{{label}}</option>{{/each}}</select></label>
       {{#if details}}<label>{{t.override}} <input type="number" name="threatOverride" value="{{details.threatOverride}}" min="1" max="20" step="1"
@@ -52,9 +52,12 @@
     value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
   <p class="hint" id="{{uid}}-state-hint">{{t.stateHint}}</p>{{else}}{{#if details.stateLine}}<p class="hint">{{details.stateLine}}</p>{{/if}}{{/if}}
   <label><input type="checkbox" name="published"{{#if details.published}} checked{{/if}}> {{t.published}}</label>
-  <p class="hint">{{t.publishedHint}}</p>{{else}}<label class="gc-mission-notes">{{t.notes}} <textarea name="notes" rows="3" maxlength="4000"
+  <p class="hint">{{t.publishedHint}}</p>
+  <label>{{t.mapsFolderPick}} <select name="mapsFolderId">{{#each details.mapsFolders}}<option value="{{value}}"{{#if selected}}
+    selected{{/if}}>{{label}}</option>{{/each}}</select></label>{{else}}<label class="gc-mission-notes">{{t.notes}} <textarea name="notes" rows="3" maxlength="4000"
     aria-describedby="{{uid}}-notes-hint"></textarea></label>
   <p class="hint" id="{{uid}}-notes-hint">{{t.notesHint}}</p>
-  <label><input type="checkbox" name="mapsFolder" checked> {{t.mapsFolder}}</label>{{/if}}
+  <label><input type="checkbox" name="mapsFolder" checked> {{t.mapsFolder}}</label>{{#if mapsNote}}
+  <p class="hint">{{mapsNote}}</p>{{/if}}{{/if}}
   {{#unless details}}</details>{{/unless}}
 </div>

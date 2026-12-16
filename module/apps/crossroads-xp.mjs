@@ -34,7 +34,15 @@ export const reviewCrossroadsSession = (actor, options = {}) => reviewCrossroads
 async function reviewCrossroads(actor, options, sessionMode) {
   if (actor?.type !== "agent" || !actor.isOwner || !game.user?.isGM)
     throw new Refusal(loc`The owning GC reviews Crossroads eligibility.`);
-  const context = crossroadsXPContext(actor),
+  // `options.mission`: a mission settled after the next Start reviews the period it was played in.
+  const forMission = sessionMode ? null : (options.mission ?? null),
+    contextOf = () => {
+      const context = crossroadsXPContext(actor);
+      return forMission === null
+        ? context
+        : { ...context, usagePeriods: { ...context.usagePeriods, mission: String(forMission) } };
+    },
+    context = contextOf(),
     period = sessionMode ? "session" : "mission",
     reviewsField = sessionMode ? "crossroadsSessionReviews" : "crossroadsMissionReviews",
     historyField = sessionMode ? "crossroadsSessionReviewHistory" : "crossroadsMissionReviewHistory",
@@ -48,9 +56,10 @@ async function reviewCrossroads(actor, options, sessionMode) {
     policy = { eligibleTitle: null };
   }
   const fingerprint = () => {
-    const current = crossroadsXPContext(actor);
+    const current = contextOf();
     return structuredClone({
       mission: current.usagePeriods?.[period] ?? "initial",
+      running: crossroadsXPContext(actor).usagePeriods?.[period] ?? "initial",
       owned: current.crossroadsTitle,
       level: current.level,
       classLevels: current.classLevels,
@@ -89,7 +98,7 @@ async function reviewCrossroads(actor, options, sessionMode) {
     if (!actor.isOwner || !game.user?.isGM || !sameValues(before, fingerprint()))
       throw new Refusal(loc`The mission, held title or eligibility history changed during review.`);
     const id = foundry.utils.randomID(),
-      record = (sessionMode ? crossroadsSessionReviewPlan : crossroadsMissionXPReviewPlan)(crossroadsXPContext(actor), {
+      record = (sessionMode ? crossroadsSessionReviewPlan : crossroadsMissionXPReviewPlan)(contextOf(), {
         ...input,
         eligibleTitle: input.eligibleTitle === "none" ? "" : input.eligibleTitle,
         id,

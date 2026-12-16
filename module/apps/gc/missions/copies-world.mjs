@@ -173,7 +173,11 @@ function onPreImportAdventure(adventure, formData, toCreate, toUpdate) {
     { toCreate, toUpdate },
     {
       newId,
-      folderFlags: { missionsRoot: flagged("missionsRoot"), sharedMaps: flagged("sharedMaps") },
+      folderFlags: {
+        missionsRoot: flagged("missionsRoot"),
+        sharedMaps: flagged("sharedMaps"),
+        filedMaps: flagged("filedMaps")
+      },
       inPlay: inPlayLinks()
     }
   );

@@ -53,6 +53,8 @@ test("a remembered choice falls back without Foundry, and keeps plain values per
     assert.equal(rememberedChoice("play", "kind", "npc"), "objective");
     assert.equal(rememberedChoice("end", "other", "x"), "x");
     await rememberChoice("end", "bad", { not: "plain" });
+    await rememberChoice("end", "bad", Number.NaN);
+    assert.equal(rememberedChoice("end", "toString", "own"), "own");
     assert.equal(rememberedChoice("end", "bad", 1), 1);
     await rememberChoice("end", "fileNow", undefined);
     assert.equal(rememberedChoice("end", "fileNow", false), false);

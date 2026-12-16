@@ -353,6 +353,7 @@ test("showToPlayers sets the level, lets the journal follow, then opens the page
   assert.equal(await showToPlayers(entry.pages[0]), false);
   assert.equal(w.notes.at(-1)[0], "warn");
   assert.equal(w.shows.length, 3);
+  assert.equal(await hideShownPages(entry, { pageIds: ["Dossier"] }), 0, "a page the dialog did not name stays shown");
   assert.equal(await hideShownPages(entry), 1);
   assert.deepEqual(entry.ownership, { default: NONE, mara: OBSERVER });
 });

@@ -10,14 +10,16 @@ import { getCampaign, getMission } from "../../../state.mjs";
 import {
   isWorldMissionJournal,
   DELETED_MISSIONS_FLAG,
-  MISSIONS_ROOT_FLAG,
   missionJournals,
   missionRecordOf,
   missionsRootFolder
 } from "../../access.mjs";
 import { AFTER_ACTION_FLAG, SUMMARY_PAGE_ID } from "../../copies.mjs";
 import { getSeasons } from "../../seasons.mjs";
+import { criticalInjuryRows } from "../../../../critical-injuries.mjs";
 import { teamOwing } from "./campaign-view.mjs";
+import { standingStatus } from "../../../../../rules/standing.mjs";
+import { organizationRows } from "../../../organizations.mjs";
 
 const SYSTEM = "spycraft2";
 const safe = (read, fallback) => {
@@ -53,7 +55,10 @@ function agents() {
       name: actor.name,
       codename: actor.system?.codename ?? "",
       level: actor.system?.level ?? 0,
-      hasPlayer: actor.hasPlayerOwner === true
+      hasPlayer: actor.hasPlayerOwner === true,
+      standing: safe(() => standingStatus(actor.system), null),
+      // Critical injuries not yet marked healed (the sheet's Injuries list); null when they cannot be read.
+      openInjuries: safe(() => criticalInjuryRows(actor).filter(row => !row.healed).length, null)
     }))
     .sort((a, b) => Number(b.hasPlayer) - Number(a.hasPlayer) || a.name.localeCompare(b.name));
 }
@@ -92,7 +97,8 @@ export function campaignWorld({ prepMissionId = null } = {}) {
     campaign: safe(() => getCampaign(), {}),
     settingId: safe(() => getMission().missionId, null),
     prepMissionId,
-    agents: safe(agents, [])
+    agents: safe(agents, []),
+    organizations: safe(organizationRows, [])
   };
 }
 
@@ -111,7 +117,4 @@ const folders = () => [...(globalThis.game?.folders ?? [])];
 /** The journal folder deleted missions sit in, or null before the first Delete. */
 export const deletedMissionsFolder = () =>
   folders().find(folder => folder.type === "JournalEntry" && flagged(folder, DELETED_MISSIONS_FLAG)) ?? null;
-/** The Scene folder that holds the missions' maps folders, or null before the first is made. */
-export const mapsRootFolder = () =>
-  folders().find(folder => folder.type === "Scene" && flagged(folder, MISSIONS_ROOT_FLAG)) ?? null;
 export { missionsRootFolder };

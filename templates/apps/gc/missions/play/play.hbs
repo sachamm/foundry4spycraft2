@@ -1,0 +1,109 @@
+{{!-- Play, between fights (plan 6.6): the story scene panel, the main buttons, then today's Play tools. Every string
+     is prepared in play.mjs; the shell gives the tab panel and decides the one filled button. --}}
+{{#if inFight}}{{else if none}}
+<p class="gc-play-line gc-play-none"><span>{{none}}</span>
+  <button type="button" data-action="shellView" data-view="campaign">{{t.goToCampaign}}</button></p>
+{{else}}
+<section class="gc-play-panel" aria-label="{{t.panel}}"{{#if readOnly}} data-read-only="true"{{/if}}>
+  <p class="gc-play-line gc-play-title"><b class="gc-play-text" data-tooltip="{{title}}">{{title}}</b>{{#if hasNotes}}
+    <button type="button" class="sc2-action" data-action="storySceneNotes">{{t.notes}}</button>{{/if}}</p>
+  {{#if mapOffer}}<p class="gc-play-line gc-play-map" data-find-block role="status"><span class="gc-play-text" data-tooltip="{{mapOffer.text}}">{{mapOffer.text}}</span>
+    <button type="button" class="sc2-action" data-action="goToMapStoryScene" data-id="{{mapOffer.storySceneId}}">{{t.goThere}}</button>
+    <button type="button" class="sc2-action" data-action="dismissMapOffer">{{t.notNow}}</button></p>{{else}}
+  <p class="gc-play-line gc-play-map" data-find-block><span class="gc-play-text" data-tooltip="{{storyMap.text}}">{{storyMap.text}}{{#if storyMap.note}}
+    <span class="gc-note">{{storyMap.note}}</span>{{/if}}</span>{{#unless storyMap.none}}{{#unless storyMap.viewing}}
+    <button type="button" class="sc2-action" data-action="viewStoryMap" data-id="{{storyMap.id}}">{{t.viewMap}}</button>{{/unless}}{{#unless storyMap.active}}
+    <button type="button" class="sc2-action" data-action="activateStoryMap" data-id="{{storyMap.id}}"
+      data-tooltip="{{t.activateHint}}">{{t.activate}}</button>{{/unless}}{{/unless}}</p>{{/if}}
+  {{#if happened}}<p class="gc-play-line gc-play-happened"><label class="gc-play-text"><span class="sc2-caption">{{t.happened}}</span>
+    <input type="text" name="storySceneNote" data-sc2-enter-own data-scene-id="{{happened.sceneId}}" value="{{happened.value}}"
+      data-run="{{happened.run}}" data-play="{{happened.play}}" maxlength="2000" placeholder="{{t.happenedHint}}"{{#if readOnly}} disabled{{/if}}></label></p>{{/if}}
+  {{#if onMap}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{t.onMap}} {{onMap}}"><span class="sc2-caption">{{t.onMap}}</span> {{onMap}}</span></p>{{/if}}
+  {{#if intel}}
+  {{#each intel.handouts}}<p class="gc-play-line"><span class="gc-play-text">{{text}}{{#if shown}} <span class="gc-note">{{shown}}</span>{{/if}}</span>
+    {{#if empty}}<button type="button" class="sc2-action" data-action="openHandout" data-id="{{id}}">{{@root.t.open}}</button>{{else}}
+    <button type="button" class="sc2-action" data-action="showHandout" data-id="{{id}}">{{@root.t.show}}</button>{{/if}}</p>{{/each}}
+  {{#if intel.more}}<p class="gc-play-line"><span class="gc-play-text gc-note">{{intel.more}}</span>
+    <button type="button" class="sc2-action" data-action="openMissionJournal">{{t.openJournal}}</button></p>{{/if}}
+  <p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{intel.gearTooltip}}">{{intel.gear}}</span></p>
+  <p class="gc-play-line"><span class="gc-play-text">{{intel.qualities}}</span></p>
+  {{else}}
+  {{#if notPlaced}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{notPlaced}}">{{notPlaced}}</span>
+    <button type="button" class="sc2-action" data-action="addNpcToScene">{{t.place}}</button></p>{{/if}}
+  <p class="gc-play-line gc-stake-head"><span class="gc-play-text"><span class="sc2-caption">{{stake.heading}}</span>
+    <span class="gc-help" tabindex="0" role="note" aria-label="{{stake.help}}" data-tooltip="{{stake.help}}">?</span></span>{{#if stake.total}}
+    <button type="button" class="sc2-action" data-action="allAtStake">{{stake.all}}</button>{{/if}}</p>
+  {{#if stake.empty}}<p class="gc-play-line gc-note"><span class="gc-play-text">{{stake.empty}}</span>{{#unless readOnly}}{{#if stake.total}}
+    <button type="button" class="sc2-action" data-action="allAtStake">{{t.choose}}</button>{{/if}}{{/unless}}</p>{{/if}}
+  {{{stakeHtml}}}
+  {{#if stake.more}}<p class="gc-play-line gc-note"><button type="button" class="sc2-action" data-action="allAtStake"
+    data-focus-key="stake-more">{{stake.more}}</button></p>{{/if}}
+  {{#if addHappened}}<p class="gc-play-line gc-quick-add gc-play-add-happened">
+    <select name="addHappenedKind" aria-label="{{t.addHappenedKind}}">{{#each addHappened.kinds}}
+      <option value="{{value}}"{{#if chosen}} selected{{/if}}>{{label}}</option>{{/each}}</select>
+    <input type="text" name="addHappened" data-sc2-enter-own data-scene-id="{{addHappened.sceneId}}"
+      data-run="{{addHappened.run}}" data-play="{{addHappened.play}}" maxlength="120" data-focus-key="add-happened"
+      aria-label="{{t.addHappened}}" placeholder="{{addHappened.placeholder}}">
+    <button type="button" class="sc2-action" data-action="addHappenedHere"
+      data-tooltip="{{t.addHappened}}">{{t.add}}</button></p>{{/if}}
+  {{#if events}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{events}}">{{events}}</span>
+    <button type="button" class="sc2-action" data-action="spendDice" data-focus-key="event-spend">{{t.spend}}</button></p>{{/if}}
+  {{#if lastLine}}<p class="gc-play-line"><span class="gc-play-text">{{lastLine}}</span>
+    <button type="button" class="sc2-action" data-action="endMissionFromPlay" data-focus-key="last-end"
+      data-tooltip="{{endTooltip}}">{{t.endMission}}</button></p>{{/if}}
+  {{/if}}
+  {{#if ended}}<p class="gc-play-line gc-note"><span>{{ended.note}}</span></p>{{/if}}
+</section>
+{{#if ended}}
+<p class="controls gc-play-main"><span class="gc-play-ended">{{ended.line}}</span>
+  <button type="button" class="gc-primary" data-action="goToWrapup">{{t.goToWrapup}}</button>
+  <button type="button" data-action="resumeMission">{{t.resume}}</button></p>
+{{else}}
+<p class="controls gc-play-main">{{#if beginSessionMain}}
+  <button type="button" class="gc-primary" data-action="beginSession">{{t.beginSession}}</button>{{/if}}
+  <button type="button"{{#if nextPrimary}} class="gc-primary"{{/if}} data-action="nextStoryScene" data-tooltip="{{next.tooltip}}"
+    data-run="{{next.run}}" data-from="{{next.from}}" data-from-play="{{next.fromPlay}}" data-to="{{next.to}}"
+    aria-keyshortcuts="Alt+Shift+N">{{next.label}}</button>
+  <button type="button" data-action="chooseNextStoryScene" data-tooltip="{{t.chooseHint}}">{{t.chooseNext}}</button></p>
+{{/if}}
+{{/if}}
+{{#unless inFight}}{{#if none}}{{#if beginSessionMain}}
+<p class="controls gc-play-main"><button type="button" class="gc-primary" data-action="beginSession">{{t.beginSession}}</button></p>{{/if}}{{/if}}{{/unless}}
+<p class="controls gc-play-checks">
+  <button type="button" data-action="requestCheck" data-tooltip="{{t.askHint}}">{{t.ask}}</button>
+  <button type="button" data-action="directedCheck">{{t.directed}}</button>
+  <button type="button" data-action="addNpcToScene">{{t.addNpc}}</button></p>
+{{{combatHtml}}}
+<details class="gc-section" data-section="dice"{{#if open.dice}} open{{/if}}>
+  <summary><span class="gc-section-title">{{t.dice}}</span><span class="gc-note">{{diceNote}}</span></summary>
+  <p class="controls">
+    <button type="button" data-action="spendDice"{{#if spendKeys}} aria-keyshortcuts="{{spendKeys}}"{{/if}}>{{t.spendDice}}</button>
+    <button type="button" data-action="gcDice">{{t.adjustPool}}</button>{{#unless inFight}}{{#unless beginSessionMain}}
+    <button type="button" data-action="beginSession">{{t.beginSession}}</button>{{/unless}}{{/unless}}{{#if dramatic}}
+    <button type="button" data-action="dramaticOff">{{t.dramaticOff}}</button>
+    <button type="button" data-action="doubleInitiative">{{t.doubleInitiative}}</button>{{else}}
+    <button type="button" data-action="dramaticOn">{{t.dramaticOn}}</button>{{/if}}</p>
+</details>
+<details class="gc-section" data-section="conflicts"{{#if open.conflicts}} open{{/if}}>
+  <summary><span class="gc-section-title">{{t.conflicts}}</span><span class="gc-note">{{conflictsNote}}</span></summary>
+  <p class="controls"><button type="button" data-action="startConflict">{{t.startConflict}}</button></p>
+  {{#if conflicts.length}}<ul class="gc-rows">{{#each conflicts}}<li class="gc-row"><span class="gc-row-text">{{line}}</span>{{#if canAdvance}}
+    <button type="button" class="sc2-action" data-action="advanceConflict" data-id="{{id}}" aria-label="{{advanceLabel}}">{{@root.t.nextStep}}</button>{{/if}}
+    <button type="button" class="sc2-action" data-action="manageConflict" data-id="{{id}}" aria-label="{{manageLabel}}">{{@root.t.manage}}</button></li>{{/each}}</ul>{{/if}}
+</details>
+<details class="gc-section" data-section="clock"{{#if open.clock}} open{{/if}}>
+  <summary><span class="gc-section-title">{{clockTitle}}</span><span class="gc-note">{{clock.now}}</span></summary>{{#if quickstart}}
+  <p class="gc-play-line"><span class="gc-play-text">{{quickstart.line}}</span>
+    <a class="button" href="{{quickstart.href}}" target="_blank" rel="noopener">{{quickstart.button}}</a></p>{{/if}}
+  <p class="controls gc-clock-steps">{{#each clock.steps}}<button type="button" data-action="clockStep" data-seconds="{{seconds}}">{{label}}</button>{{/each}}
+    <button type="button" data-action="clockAdvance">{{clock.advance}}</button><button type="button" data-action="clockDate">{{clock.setDate}}</button>
+    <button type="button" data-action="clockOpen">{{clock.open}}</button></p>
+  <p class="controls">
+    <button type="button" data-action="securityDevice">{{t.securityDevice}}</button>
+    <button type="button" data-action="hazards">{{t.hazards}}</button>
+    <button type="button" data-action="events">{{t.eventsRef}}</button>
+    <button type="button" data-action="possessions">{{t.possessions}}</button>
+    <button type="button" data-action="npcKnowledge">{{t.npcKnowledge}}</button>
+    <button type="button" data-action="combatReference">{{t.combatReference}}</button>
+    <button type="button" data-action="openGlossary">{{t.glossary}}</button></p>
+</details>
