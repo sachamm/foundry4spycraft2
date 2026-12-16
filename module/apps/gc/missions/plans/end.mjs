@@ -185,7 +185,8 @@ export function figuresDiffer(record, actorId, reward) {
   if (then.baseXP === now.baseXP && (now.threatLevel === null || then.threatLevel === now.threatLevel)) return null;
   const seen = figures.seen?.[actorId];
   if (seen && seen.baseXP === now.baseXP && seen.threatLevel === (figures.threatLevel ?? null)) return null;
-  return { then, now };
+  // `shown` is what Leave it must send back as `expect`: the record's own figures, without the level stand-in.
+  return { then, now, shown: { baseXP: figures.baseXP, threatLevel: figures.threatLevel ?? null } };
 }
 
 /** Scripted dramatic story scenes that did not run dramatic, with the choice End records for each. */
@@ -408,7 +409,7 @@ export const dramaticXPLine = row =>
 /**
  * Resume: Active again in the same usage period, End's fixed figures and bypassed marks cleared, End's anchors put
  * back where they still read its value, and settled agents reopened (the effect `reopenSettlements`).
- * `world.settled`: uuids of the team's agents holding a reward for this mission.
+ * `world.settled`: the team's agents holding a reward for this mission, as `{ uuid, settlementId }` (or a bare uuid).
  */
 export function resumePlan(record, world = {}) {
   if (!record || missionState(record) !== "ended") return { refuse: loc`Only an ended mission can be resumed.` };
@@ -417,15 +418,20 @@ export function resumePlan(record, world = {}) {
   const then = Object.entries(record.endAnchors ?? {}).map(([id, { before, after }]) => ({
     field: { uuid: `Actor.${id}`, path: DOWNTIME_PATH, value: before, expect: after }
   }));
-  // Every team agent too, not only those the caller saw settled: one who settles while Resume runs is reopened
-  // as well. The effect leaves an agent with no reward, or one already reopened, as it is.
-  const uuids = [
-    ...new Set([...(world.settled ?? []), ...(record.team ?? []).filter(Boolean).map(id => `Actor.${id}`)])
-  ];
+  // Each settled agent's reward is named by its settlementId, so a replay never reopens a newer settlement and no
+  // clock is compared. Accepted limit: an agent who settles while Resume runs is not in the list; Wrap-up shows them
+  // settled and Settle again reopens them.
+  const entries = (world.settled ?? [])
+      .map(entry => (typeof entry === "string" ? { uuid: entry } : entry))
+      .filter(entry => typeof entry?.uuid === "string" && entry.uuid),
+    uuids = [...new Set(entries.map(entry => entry.uuid))],
+    ids = Object.fromEntries(
+      entries.filter(entry => typeof entry.settlementId === "string").map(entry => [entry.uuid, entry.settlementId])
+    );
   if (uuids.length)
     then.push({
       effect: "reopenSettlements",
-      args: { periodKey: record.periodKey ?? null, uuids, ...(Number.isFinite(world.at) ? { before: world.at } : {}) }
+      args: { periodKey: record.periodKey ?? null, uuids, ...(Object.keys(ids).length ? { ids } : {}) }
     });
   return {
     record: {
@@ -485,8 +491,7 @@ export const END_OPS = Object.freeze({
   resume: {
     writes: ["mission"],
     apply(current, args = {}) {
-      // `at` is fixed here and kept in the pending effect, so a replay reopens only rewards settled before Resume.
-      const plan = planOrRefuse(resumePlan(inSetting(current), { settled: args.settled, at: args.at ?? Date.now() }));
+      const plan = planOrRefuse(resumePlan(inSetting(current), { settled: args.settled }));
       return { record: plan.record, pending: { then: plan.then } };
     }
   },

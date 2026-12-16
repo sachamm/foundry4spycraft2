@@ -1138,8 +1138,8 @@ export const ActorActionDice = Base =>
 
     /**
      * Settle this agent's XP for a mission (p.440). `options.settlement` names the mission when it is not simply the
-     * one running: `{ periodKey, baseXP, threatLevel }`, the mission usage period it was played in and the figures
-     * its record kept. The reward, its "already settled" guard and the award count are all read under that period,
+     * one running: `{ periodKey, baseXP, threatLevel, read? }`, the mission usage period it was played in, the figures
+     * its record kept and, for the dialog, `read()` returning the record's figures now (checked again on confirm). The reward, its "already settled" guard and the award count are all read under that period,
      * so a mission settled late and the mission running now never book against each other. Without it the
      * `mission` setting's record says which period it settles under, else the period running.
      */
@@ -1197,8 +1197,7 @@ export const ActorActionDice = Base =>
       }
       const expectedContext = settlementContext();
       // A late settlement's own figures fill in what the caller left out, so they never fall back to 0 and TL 1.
-      // Accepted limit: `settlement` is the caller's read of the record (Wrap-up reads it at the press); it is not
-      // re-read from the record here.
+      // With no dialog the caller's figures are booked as given: it read them at the press.
       let input = settlementOptions;
       if (Object.keys(input).length && settlement)
         input = {
@@ -1210,10 +1209,12 @@ export const ActorActionDice = Base =>
       if (!Object.keys(input).length) {
         const xpPolicy = periodPolicy();
         // A mission settled late keeps the figures its record holds; the one in the setting is read here.
-        const figures = () =>
-          settlement
-            ? { baseXP: settlement.baseXP ?? 0, threatLevel: settlement.threatLevel ?? null }
-            : actorWorkflow("missionSettlementDefaults");
+        // `settlement.read()`, when given, reads the mission record again, so an edit while the dialog is open refuses.
+        const figures = () => {
+          if (!settlement) return actorWorkflow("missionSettlementDefaults");
+          const source = typeof settlement.read === "function" ? (settlement.read() ?? {}) : settlement;
+          return { baseXP: source.baseXP ?? 0, threatLevel: source.threatLevel ?? null };
+        };
         const offered = figures();
         input = await actorPrompt("action-dice.settleMissionXP", this, {
           xpPolicy,

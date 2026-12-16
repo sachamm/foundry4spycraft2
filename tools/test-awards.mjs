@@ -760,3 +760,25 @@ test("a late settlement with no Threat Level kept uses the agent's level, as the
   });
   assert.equal(actor.system.missionXPRewards.old.threatLevel, actor.system.level);
 });
+test("the late settlement dialog reads the record again on confirm, and refuses figures edited meanwhile", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  let figures = { baseXP: 100, threatLevel: 2 };
+  const settlement = { periodKey: "old", ...figures, read: () => figures };
+  // The prompt answers after another GC changes the base XP.
+  const answer = { missionCompleteConfirmed: true, baseXP: 100, threatLevel: 2 };
+  const { registerActorPrompts, registeredActorPrompt } = await import("../module/documents/actor/prompts.mjs");
+  const original = registeredActorPrompt("action-dice.settleMissionXP");
+  registerActorPrompts({
+    "action-dice.settleMissionXP": async () => {
+      figures = { baseXP: 300, threatLevel: 2 };
+      return answer;
+    }
+  });
+  try {
+    await assert.rejects(actor.settleMissionXP({ settlement }), /figures changed/);
+  } finally {
+    registerActorPrompts({ "action-dice.settleMissionXP": original });
+  }
+  assert.equal(Object.hasOwn(actor.system.missionXPRewards, "old"), false);
+});

@@ -210,7 +210,7 @@ test("End moves only the team anchors that still read Start's day, forward, and 
   assert.equal(resume.record.qualitiesAtEnd, null);
   assert.deepEqual(resume.then, [
     { field: { uuid: "Actor.kestrel", path: DOWNTIME_PATH, value: day(1962, 3, 10), expect: day(1962, 3, 15) } },
-    { effect: "reopenSettlements", args: { periodKey: "p7", uuids: ["Actor.gannet", "Actor.kestrel", "Actor.tinker"] } }
+    { effect: "reopenSettlements", args: { periodKey: "p7", uuids: ["Actor.gannet"] } }
   ]);
   assert.ok(resumePlan(record).refuse);
 });
@@ -548,7 +548,7 @@ test("a failure after each write of End, Resume and File, then reconciliation, e
       start: () => coldLantern(),
       run: ana => ana.ops.missionOp("end", endArgs(), { digest: endDigest(coldLantern()) })
     },
-    resume: { start: () => ended(), run: ana => ana.ops.missionOp("resume", { settled: ["Actor.gannet"], at: 1000 }) },
+    resume: { start: () => ended(), run: ana => ana.ops.missionOp("resume", { settled: ["Actor.gannet"] }) },
     file: {
       start: () => ended(),
       run: ana =>
@@ -789,16 +789,29 @@ test("File reads waivers from the record and its digest moves with the roster; R
     false
   );
   assert.notEqual(filePlan(record, fileWorld()).digest, filePlan({ ...record, team: ["kestrel"] }, fileWorld()).digest);
-  const resumed = END_OPS.resume.apply({ inPlay: true, record }, { settled: [], at: 1234 });
-  assert.equal(resumed.pending.then.find(entry => entry.effect === "reopenSettlements").args.before, 1234);
+  // Resume names each reward it saw, so a replay never reopens a newer one.
+  const resumed = END_OPS.resume.apply(
+    { inPlay: true, record },
+    { settled: [{ uuid: "Actor.gannet", settlementId: "s1" }] }
+  );
+  assert.deepEqual(resumed.pending.then.find(entry => entry.effect === "reopenSettlements").args, {
+    periodKey: record.periodKey ?? null,
+    uuids: ["Actor.gannet"],
+    ids: { "Actor.gannet": "s1" }
+  });
 });
 
 test("a cleared Threat Level compares with the agent's level, and End refuses a typed figure that is not a number", () => {
   const record = ended(),
     figures = { ...record.settlementFigures, threatLevel: null },
-    cleared = { ...record, settlementFigures: figures },
+    cleared = { ...record, threatLevel: null, settlementFigures: figures },
     reward = { baseXP: figures.baseXP, threatLevel: 2, level: 5 };
-  assert.deepEqual(figuresDiffer(cleared, "a1", reward)?.now.threatLevel, 5);
+  const differ = figuresDiffer(cleared, "a1", reward);
+  assert.equal(differ.now.threatLevel, 5);
+  // Leave it takes back what was shown, the record's own figures, and does not refuse.
+  assert.ok(
+    END_OPS.leaveFigures.apply({ inPlay: true, record: cleared }, { actorId: "a1", expect: differ.shown }).record
+  );
   assert.equal(figuresDiffer(cleared, "a1", { ...reward, threatLevel: 5 }), null);
   assert.match(endPlan(coldLantern(), world(), { baseXP: "lots" }).refuse, /whole number of base XP/);
 });
