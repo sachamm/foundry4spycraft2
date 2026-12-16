@@ -70,6 +70,10 @@ export function playedOrderForm(form) {
       date: { year: Number(read("year")) || null, month: Number(read("month")) || null },
       team: Object.keys(values)
         .filter(key => key.startsWith(`${id}.team.`) && values[key] === true)
+        .map(key => key.slice(`${id}.team.`.length)),
+      // The agents the row had a box for; a stored member without one (a deleted agent, a companion) is kept.
+      shown: Object.keys(values)
+        .filter(key => key.startsWith(`${id}.team.`))
         .map(key => key.slice(`${id}.team.`.length))
     };
   });

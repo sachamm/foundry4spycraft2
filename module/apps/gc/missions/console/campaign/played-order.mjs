@@ -72,12 +72,14 @@ export function setPlayedOrder(current, { rows = [] } = {}) {
       throw new Refusal(loc`An old mission in the list changed meanwhile. Open Played order and dates again.`);
   // Another GC may have filed or migrated an old mission since the dialog opened: it keeps its place after the list.
   const missing = legacy.filter(journal => !ids.includes(journal.id)).sort(byPlayed);
+  // Everyone else with a played number keeps their order after them, deleted missions too, so one restored later
+  // never shares a played number with another.
   const others = journals
     .filter(
       journal =>
-        !journal.deleted &&
         journal.record &&
-        !(journal.record.legacy === true && missionState(journal.record) === "filed") &&
+        !ids.includes(journal.id) &&
+        !missing.includes(journal) &&
         Number(journal.record.playedOrder) > 0
     )
     .sort(byPlayed);
@@ -89,11 +91,23 @@ export function setPlayedOrder(current, { rows = [] } = {}) {
     number += 1;
     if (record.playedOrder !== number) patch.playedOrder = number;
     const seasonId = typeof row.seasonId === "string" && row.seasonId ? row.seasonId : null;
-    if ((record.seasonId ?? null) !== seasonId) patch.seasonId = seasonId;
+    if ((record.seasonId ?? null) !== seasonId) {
+      // A season deleted while the dialog was open has had its missions moved: never write its id back.
+      if (seasonId && !current.seasons?.[seasonId])
+        throw new Refusal(
+          loc`A season in the list was deleted while the dialog was open. Open Played order and dates again.`
+        );
+      patch.seasonId = seasonId;
+    }
     const date = storedDate({ year: whole(row.date?.year, 1, 9999), month: whole(row.date?.month, 1, 12) });
     if (JSON.stringify(storedDate(record.date) ?? null) !== JSON.stringify(date ?? null)) patch.date = date;
-    const team = [...new Set((row.team ?? []).map(String).filter(Boolean))];
-    if (JSON.stringify(record.team ?? []) !== JSON.stringify(team)) patch.team = team;
+    const stored = record.team ?? [],
+      shown = Array.isArray(row.shown) ? new Set(row.shown.map(String)) : null;
+    let team = [...new Set((row.team ?? []).map(String).filter(Boolean))];
+    // Members the row had no box for stay; the same members in another order are no change.
+    if (shown) team = [...team, ...stored.filter(id => !shown.has(id) && !team.includes(id))];
+    if (team.length === stored.length && team.every(id => stored.includes(id))) team = stored;
+    if (JSON.stringify(stored) !== JSON.stringify(team)) patch.team = team;
     if (Object.keys(patch).length) changes[row.journalId] = { record: patch };
   }
   for (const journal of [...missing, ...others]) {

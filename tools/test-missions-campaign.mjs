@@ -1750,8 +1750,9 @@ test("Played order and dates: old missions in played order, sorted by dates in p
     record: entry.record,
     deleted: entry.deleted
   }));
+  const seasons = { s2: { name: "Second" } };
   const saved = setPlayedOrder(
-    { journals },
+    { journals, seasons },
     {
       rows: [
         { journalId: "c", seasonId: "s2", date: { year: 1958, month: 4 }, team: ["k"] },
@@ -1776,4 +1777,52 @@ test("Played order and dates: old missions in played order, sorted by dates in p
     Object.fromEntries(Object.entries(partial.journals).map(([id, change]) => [id, change.record.playedOrder])),
     { c: 1, a: 2, b: 3 }
   );
+  // A season deleted while the dialog was open is never written back.
+  assert.throws(
+    () => setPlayedOrder({ journals, seasons: {} }, { rows: [{ journalId: "c", seasonId: "s2" }] }),
+    /season in the list was deleted/
+  );
+  // Deleted missions keep their played order among the rest, so restoring one never shares a number.
+  const renumbered = setPlayedOrder(
+    {
+      journals: journals.map(entry =>
+        entry.id === "n" ? { ...entry, record: { ...entry.record, playedOrder: 9 } } : entry
+      )
+    },
+    {
+      rows: ["a", "b", "c"].map(journalId => ({ journalId, date: missions.find(m => m.id === journalId).record.date }))
+    }
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(renumbered.journals).map(([id, change]) => [id, change.record.playedOrder])),
+    { d: 4, n: 5 }
+  );
+  const withDeletedSecond = journals.map(entry => (entry.id === "b" ? { ...entry, deleted: true } : entry));
+  const compacted = setPlayedOrder(
+    { journals: withDeletedSecond },
+    { rows: ["a", "c"].map(journalId => ({ journalId, date: missions.find(m => m.id === journalId).record.date })) }
+  );
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(compacted.journals).map(([id, change]) => [id, change.record.playedOrder])),
+    { c: 2, b: 3 }
+  );
+  // A stored member the row had no box for (a deleted agent, a companion) stays; reordering members is no change.
+  const team = setPlayedOrder(
+    {
+      journals: journals.map(entry =>
+        entry.id === "a" ? { ...entry, record: { ...entry.record, team: ["gone", "k"] } } : entry
+      )
+    },
+    { rows: [{ journalId: "a", date: { year: 1962 }, team: ["k", "j"], shown: ["k", "j"] }] }
+  );
+  assert.deepEqual(team.journals.a.record.team, ["k", "j", "gone"]);
+  const same = setPlayedOrder(
+    {
+      journals: journals.map(entry =>
+        entry.id === "a" ? { ...entry, record: { ...entry.record, team: ["j", "k"] } } : entry
+      )
+    },
+    { rows: [{ journalId: "a", date: { year: 1962 }, team: ["k", "j"], shown: ["k", "j"] }] }
+  );
+  assert.equal(same.journals.a, undefined);
 });
