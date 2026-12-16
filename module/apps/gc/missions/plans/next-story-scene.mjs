@@ -280,7 +280,9 @@ export function nextStorySceneChanges(current, args = {}) {
             sceneState: { storySceneId: toId, dramatic: ranDramatic, source: ranDramatic ? "scripted" : null }
           }
         },
-        ...(paidCost ? [{ effect: "storySceneDramatic", args: { cost: paidCost, stamp } }] : []),
+        ...(paidCost
+          ? [{ effect: "storySceneDramatic", args: { cost: paidCost, stamp, session: args.session ?? null } }]
+          : []),
         ...(mapId ? [{ effect: "storySceneMap", args: { sceneId: mapId } }] : []),
         ...(clockTo !== null ? [{ effect: "storySceneClock", args: { to: clockTo } }] : []),
         {

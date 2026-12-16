@@ -204,11 +204,26 @@ registerMissionEffect("storySceneRevert", async ({ period, sceneState }, tools) 
   if (period?.after && String(periods().scene ?? "initial") === String(period.after)) await revertScenePeriod(period);
   await tools.world.setSetting("sceneState", sceneState ?? {});
 });
-registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }) => {
+registerMissionEffect("storySceneMap", async ({ sceneId, onlyFrom = null }, tools) => {
   const map = game.scenes?.get(sceneId);
+  const activeId = () => [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null;
   // Taking a step back: only while the map that step activated is still the active one.
-  if (onlyFrom && [...(game.scenes ?? [])].find(scene => scene.active)?.id !== onlyFrom) return;
-  if (map && !map.active) await map.activate();
+  if (onlyFrom) {
+    if (activeId() === onlyFrom && map && !map.active) await map.activate();
+    return;
+  }
+  // Going forward, the Undo note may put back only an activation this step made itself: said before activating
+  // (`mapFrom`), confirmed after (`mapMoved`). A repair that finds the map already active without that
+  // confirmation cannot tell whose activation it was, and claims none.
+  const notes = tools.read().setting.pending?.notes ?? {};
+  if (notes.mapMoved) return;
+  if (!map || map.active) {
+    await tools.patchPending({ notes: { ...notes, mapFrom: null, mapMoved: true } });
+    return;
+  }
+  if (notes.mapFrom === undefined) await tools.patchPending({ notes: { ...notes, mapFrom: activeId() } });
+  await map.activate();
+  await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), mapMoved: true } });
 });
 registerMissionEffect("storySceneClock", async (args, tools) => {
   const now = game.time.worldTime;
@@ -220,9 +235,16 @@ registerMissionEffect("storySceneClock", async (args, tools) => {
   // Going forward, what this step itself moved is kept for the Undo note: time another GC advanced (the clock
   // already at or past the target) is not this step's to take back. Said before moving, and confirmed after, so a
   // repair never claims a move it cannot be sure was its own (`clockStepPlan`).
-  const notes = tools.read().setting.pending?.notes ?? {};
-  const step = clockStepPlan(notes, now, args);
-  if (step.before) await tools.patchPending({ notes: step.before });
+  let step = clockStepPlan(tools.read().setting.pending?.notes ?? {}, now, args);
+  if (step.before) {
+    await tools.patchPending({ notes: step.before });
+    // Another GC may have moved the clock while the origin was being written: plan again from where it stands.
+    const after = game.time.worldTime;
+    if (after !== now) {
+      step = clockStepPlan(tools.read().setting.pending?.notes ?? {}, after, args);
+      if (step.before) await tools.patchPending({ notes: step.before });
+    }
+  }
   if (step.by) await game.time.advance(step.by);
   if (step.after)
     await tools.patchPending({ notes: { ...(tools.read().setting.pending?.notes ?? {}), ...step.after } });
@@ -232,10 +254,17 @@ registerMissionEffect("storySceneClock", async (args, tools) => {
  * write (`spendGCDiceOnce`), so a repair that runs this again never charges twice; what was paid is kept on the
  * pending operation for the Undo note to refund exactly that.
  */
-registerMissionEffect("storySceneDramatic", async ({ cost, stamp }, tools) => {
+registerMissionEffect("storySceneDramatic", async ({ cost, stamp, session = null }, tools) => {
   const pending = tools.read().setting.pending;
   if (pending?.notes?.paid !== undefined) return;
   let receipt = null;
+  // A repair in a later play session never charges that session's pool for this one's purchase.
+  const now = String(periods().session ?? "initial");
+  if (session !== null && String(session) !== now) {
+    ui.notifications.warn(loc`The story scene began in an earlier session; its dramatic scene was not paid for now.`);
+    await tools.patchPending({ notes: { ...(pending?.notes ?? {}), paid: 0, paidSession: now } });
+    return;
+  }
   try {
     receipt = await spendGCDiceOnce({
       sourceUuid: `missionDramatic:${stamp}`,
@@ -254,9 +283,9 @@ registerMissionEffect("storySceneDramatic", async ({ cost, stamp }, tools) => {
         content: `<b>${foundry.utils.escapeHTML(loc`Dramatic scene, declared for ${cost} ${countNoun(cost, loc`GC action die`, loc`GC action dice`)}.`)}</b><br>${foundry.utils.escapeHTML(loc`GC action dice explode on 1 and their maximum; up to 3 dice may boost one DC; opponents' Initiative Counts double, to 50 at most (p.424).`)}`
       });
   }
-  const session = String(receipt?.session ?? periods().session ?? "initial");
+  const paidSession = String(receipt?.session ?? periods().session ?? "initial");
   await tools.patchPending({
-    notes: { ...(pending?.notes ?? {}), paid: receipt ? receipt.count : 0, paidSession: session }
+    notes: { ...(pending?.notes ?? {}), paid: receipt ? receipt.count : 0, paidSession }
   });
 });
 /** Undo's refund of that purchase, once. */
@@ -297,8 +326,9 @@ registerMissionEffect(
       label,
       period: { before: period ?? {}, after: periods().scene ?? null },
       sceneState,
-      mapId,
-      mapAfter,
+      // Only a map this step activated itself, put back to the one it moved from.
+      mapId: pending?.notes?.mapMoved && pending.notes.mapFrom ? pending.notes.mapFrom : null,
+      mapAfter: pending?.notes?.mapMoved && pending.notes.mapFrom ? mapAfter : null,
       // Only the time this step moved itself.
       clockTo: Number.isFinite(pending?.notes?.clockFrom) ? pending.notes.clockFrom : null,
       clockAfter,
@@ -337,7 +367,12 @@ async function markFaced(actors, { list = false, sceneId } = {}) {
   return result.ok ? keys.length : 0;
 }
 fightHandoff.faced = actors => markFaced(actors);
-fightHandoff.added = (actors, sceneId) => markFaced(actors, { list: true, sceneId });
+// When the story scene the fight was in is no longer played, the NPCs are still marked met, but 0 is returned so
+// the caller tells the GC that no story scene took them.
+fightHandoff.added = async (actors, sceneId) => {
+  const count = await markFaced(actors, { list: true, sceneId });
+  return sceneId && !getMission()?.storyScenes?.[sceneId]?.played ? 0 : count;
+};
 fightHandoff.scene = () => storySceneInPlay(getMission(), getSceneState());
 /** The keys of these NPCs' rows not yet Faced in that story scene: what a placing would newly Face there. */
 fightHandoff.notFaced = (actors, sceneId) => {
