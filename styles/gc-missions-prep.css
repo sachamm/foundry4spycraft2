@@ -230,9 +230,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
   margin: 0;
-  padding: 4px 6px;
+  padding: var(--sc2-space-1) var(--sc2-space-2);
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-quick-row > input {
   flex: 1 1 12em;
@@ -254,7 +254,7 @@
 .gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-header {
   flex-wrap: wrap;
   height: auto;
-  gap: 4px 6px;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
 }
 .gc-console-body.gc-shell.gc-narrow .gc-view[data-view="prep"] .gc-prep-start {
   flex: 1 0 100%;
@@ -452,7 +452,7 @@
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-empty {
   margin: 0;
-  padding: 4px 6px;
+  padding: var(--sc2-space-1) var(--sc2-space-2);
 }
 .gc-shell .gc-view[data-view="prep"] .gc-prep-rows .gc-row-text {
   padding: 4px 0;
@@ -463,7 +463,7 @@
   flex-wrap: wrap;
   gap: 4px;
   margin: 0;
-  padding: 4px 6px;
+  padding: var(--sc2-space-1) var(--sc2-space-2);
 }
 .gc-console-body.gc-shell .gc-view[data-view="prep"] :is(.gc-prep-tools, .gc-prep-section-add) > button {
   flex: none;
@@ -485,7 +485,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
+  gap: var(--sc2-space-1) var(--sc2-space-2);
   min-height: var(--sc2-control);
   margin: 0 0 4px;
   padding: 0 6px;
