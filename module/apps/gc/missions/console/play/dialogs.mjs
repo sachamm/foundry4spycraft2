@@ -162,10 +162,10 @@ function readChoices(form, plan) {
  * Open Next story scene. `storySceneId` chooses that story scene instead of the planned next one (the map menu and
  * the map line). Resolves to the operation's result, or null when the GC cancels or the dialog may not open.
  */
-export async function openNextStoryScene({ storySceneId = null, mapId = null } = {}) {
+export async function openNextStoryScene({ storySceneId = null, mapId = null, message: why = null } = {}) {
   const blocked = scenePeriodBlock();
   if (blocked) return refuse(blocked);
-  let message = null,
+  let message = why,
     kept = null;
   for (;;) {
     const record = getMission(),
@@ -207,7 +207,7 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null } =
           noteField.value = kept.value;
         // "What happened" keeps its own Enter: it ends the line and goes on to the confirm button.
         root.querySelector('[name="note"]')?.addEventListener("keydown", key => {
-          if (key.key !== "Enter") return;
+          if (key.key !== "Enter" || key.isComposing) return;
           key.preventDefault();
           key.stopPropagation();
           root.querySelector('.form-footer button[data-action="ok"]')?.focus();
@@ -260,7 +260,7 @@ export async function openNextStoryScene({ storySceneId = null, mapId = null } =
   }
 }
 
-/** Run Next story scene with the choices made (in the dialog, or the planned defaults of a Shift-click). */
+/** Run Next story scene with the choices made (in the dialog, or the planned defaults of the one-click button). */
 function beginNext(plan, digest, choices) {
   const now = game.time.worldTime;
   return missionOp(
@@ -317,8 +317,8 @@ export async function quickNextStoryScene({ expect = null } = {}) {
     ui.notifications.info(loc`${result.result?.label ?? loc`The next story scene`} begun: scene abilities are back.`);
     return result;
   }
-  // Something changed under the click: the dialog shows what stands now.
-  return openNextStoryScene({ storySceneId: first?.id ?? null });
+  // Something changed under the click: the dialog shows what stands now, under the reason.
+  return openNextStoryScene({ storySceneId: first?.id ?? null, message: result.message ?? null });
 }
 
 /**

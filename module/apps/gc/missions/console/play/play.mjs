@@ -160,7 +160,7 @@ function notPlaced(record, scene) {
         entry =>
           entry?.uuid &&
           !placed.has(entry.uuid) &&
-          (String(entry.uuid).startsWith("Scene.") || !placed.has(String(entry.uuid).split(".").pop()))
+          (!String(entry.uuid).startsWith("Actor.") || !placed.has(String(entry.uuid).split(".").pop()))
       )
       .map(entry => entry.name || loc`Antagonist`)
   );
@@ -375,7 +375,7 @@ const splitRowId = id => {
 function recordFor(journalId) {
   const inPlay = game.settings.get("spycraft2", "mission")?.missionId ?? null;
   const id = journalId || inPlay;
-  if (id && id === inPlay) return { record: getMission(), journalId: id };
+  if (id === inPlay) return { record: getMission(), journalId: inPlay };
   const journal = id ? game.journal?.get(id) : null;
   return { record: journal ? missionRecordOf(journal) : null, journalId: id };
 }
@@ -459,13 +459,25 @@ async function goOnToNextStoryScene(target) {
 }
 
 /**
- * What this GC has typed on the "What happened" line and not saved yet, by mission and story scene, with the saved
- * note it was typed over (`was`): another GC's write redraws the console, and the new line keeps the text, while a
- * note that other GC saved meanwhile is still caught when this one saves.
+ * What this GC has typed on the "What happened" line and not saved yet, by mission and story scene play:
+ * `{ value, was }`, `was` being the saved note it was typed over. Another GC's write redraws the console; the new
+ * line keeps the text, and a note that GC saved meanwhile is still caught (`was`) when this one saves. After such a
+ * refusal (`conflict` holds their note) only the GC's own next edit or Enter saves over it, never a blur or a click.
  */
 const noteDrafts = new Map();
 const noteDraftKey = input =>
   `${game.settings.get("spycraft2", "mission")?.missionId ?? ""}:${input.dataset.sceneId ?? ""}@${input.dataset.run ?? ""}@${input.dataset.play ?? ""}`;
+const savedNote = sceneId => {
+  const note = getMission()?.storyScenes?.[sceneId]?.played?.note;
+  return typeof note === "string" ? note : "";
+};
+/** The GC acted again after being shown the other GC's note: their next save may replace it. */
+function acceptConflict(input) {
+  const draft = noteDrafts.get(noteDraftKey(input));
+  if (draft?.conflict === undefined) return;
+  draft.was = draft.conflict;
+  delete draft.conflict;
+}
 
 /** Save the panel's What happened line before the story scene moves on, typed or put back after a redraw. */
 async function saveNoteDraft() {
@@ -474,12 +486,14 @@ async function saveNoteDraft() {
   return true;
 }
 
-/** The panel's "What happened" line: saved when the GC leaves the field, by the write path, one save at a time. */
+/** The panel's "What happened" line: saved by the write path, one save per field at a time. */
 const noteSaves = new WeakMap();
 function saveStorySceneNote(input) {
-  // Leaving the field fires both change and blur: one save answers both, so a refusal is never retried unasked.
+  // Leaving the field fires both change and blur, and a click on Next story scene saves too: one save answers all.
   if (noteSaves.has(input)) return noteSaves.get(input);
-  const saving = writeStorySceneNote(input).finally(() => noteSaves.delete(input));
+  const saving = writeStorySceneNote(input)
+    .catch(() => false)
+    .finally(() => noteSaves.delete(input));
   noteSaves.set(input, saving);
   return saving;
 }
@@ -487,23 +501,36 @@ async function writeStorySceneNote(input) {
   const sceneId = input.dataset.sceneId;
   const note = input.value;
   const key = noteDraftKey(input);
-  if (!sceneId || note === input.defaultValue) {
-    noteDrafts.delete(key);
-    return true;
-  }
-  const { run, play } = input.dataset;
   const draft = noteDrafts.get(key);
+  if (!sceneId || (!draft && note === input.defaultValue)) return true;
+  const { run, play } = input.dataset;
+  if (draft?.conflict !== undefined) return conflictRefused(draft.conflict);
   const was = draft?.was ?? input.defaultValue;
   const result = await missionOp("setStorySceneNote", { sceneId, note, run, play, was });
   if (!result.ok) {
+    const theirs = savedNote(sceneId);
+    if (draft && theirs !== was) {
+      draft.conflict = theirs;
+      return conflictRefused(theirs);
+    }
     refuse(result.message ?? loc`That note could not be saved.`);
-    // Refused over another GC's note: the line keeps this text, and saving it again (now told) replaces theirs.
-    if (draft) draft.was = input.defaultValue;
     return false;
   }
-  input.defaultValue = note;
-  if (noteDrafts.get(key)?.value === note) noteDrafts.delete(key);
+  // Stored trimmed: the field and any text typed on since start from what was saved.
+  const saved = savedNote(sceneId);
+  input.defaultValue = saved;
+  const now = noteDrafts.get(key);
+  if (now && now.value.trim() === saved) noteDrafts.delete(key);
+  else if (now) now.was = saved;
   return true;
+}
+function conflictRefused(theirs) {
+  refuse(
+    theirs
+      ? loc`Another GC wrote What happened meanwhile: "${theirs}". Edit the line or press Enter to save yours over it.`
+      : loc`Another GC cleared What happened meanwhile. Edit the line or press Enter to save yours.`
+  );
+  return false;
 }
 
 registerConsoleView("play", {
@@ -592,17 +619,24 @@ registerConsoleView("play", {
     const input = element.querySelector?.('input[name="storySceneNote"]');
     if (input && noteDrafts.has(noteDraftKey(input))) input.value = noteDrafts.get(noteDraftKey(input)).value;
     input?.addEventListener("input", () => {
+      acceptConflict(input);
       const key = noteDraftKey(input);
-      noteDrafts.set(key, { value: input.value, was: noteDrafts.get(key)?.was ?? input.defaultValue });
+      noteDrafts.set(key, {
+        ...noteDrafts.get(key),
+        value: input.value,
+        was: noteDrafts.get(key)?.was ?? input.defaultValue
+      });
     });
     input?.addEventListener("change", () => saveStorySceneNote(input));
     // A draft put back after a redraw is not a change the field sees: leaving it saves it too.
     input?.addEventListener("blur", () => saveStorySceneNote(input));
     // The line keeps its own Enter: it saves, and nothing else on the console runs.
     input?.addEventListener("keydown", event => {
-      if (event.key !== "Enter") return;
+      if (event.key !== "Enter" || event.isComposing) return;
       event.preventDefault();
       event.stopPropagation();
+      // Enter is the GC's own word: it saves over another GC's note they were just shown.
+      acceptConflict(input);
       saveStorySceneNote(input);
     });
   },
