@@ -136,10 +136,18 @@ function tokensOnMap(record) {
 /** Listed NPCs with an actor and no token on the map being viewed. */
 function notPlaced(record, scene) {
   if (!canvas?.scene) return [];
-  // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too.
+  // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too, and
+  // so does the compendium entry a placed copy came from.
   const placed = new Set(
     [...(canvas.scene.tokens ?? [])].flatMap(token =>
-      [token.actor?.uuid, token.actorId, token.actorId ? `Actor.${token.actorId}` : null].filter(Boolean)
+      [
+        token.actor?.uuid,
+        token.actorId,
+        token.actorId ? `Actor.${token.actorId}` : null,
+        // A compendium NPC placed by Add NPC is a world copy that keeps the compendium entry as its source.
+        token.actor?._stats?.compendiumSource,
+        token.baseActor?._stats?.compendiumSource
+      ].filter(Boolean)
     )
   );
   return (scene?.antagonists ?? [])
