@@ -190,7 +190,8 @@ export function atStake(record, sceneId) {
       choices: ROW_STATES[row.kind].map(value => ({ value, label: stateWord(value, row), selected: value === state }))
     };
   });
-  return { here: rows.filter(row => row.listed || row.choices), all: rows };
+  // An unlisted row stays here only while it counts (Count here); set back, it is in All at stake alone.
+  return { here: rows.filter(row => row.listed || (row.choices && row.counts)), all: rows };
 }
 
 /** The record's row lists with one row's entry replaced. */
@@ -258,10 +259,18 @@ function withRowStates(record, sceneId, states) {
 
 export const endedLine = name => loc`${name || loc`The mission`} has ended.`;
 
+/** Which run of the mission something was drawn for: a copy or a later run keeps the same scene ids and row keys. */
+export const missionRun = record => `${record?.recordId ?? ""}:${record?.startedAt ?? ""}`;
+/** What a drawn row sends as `shownIn`: the story scene it was drawn for, in that run. */
+// With the play of that story scene: a row drawn before an Undo and replay of it is refused.
+export const shownKey = (record, sceneId) =>
+  sceneId ? `${sceneId}@${missionRun(record)}@${record?.storyScenes?.[sceneId]?.played?.play ?? ""}` : "";
+
 /**
  * The `setRowState` operation (4.3): one row's state in a played story scene, by default the one being played.
  * @param {object} record  the mission in play
- * `shownIn` is the story scene the pressed row was drawn for: when another has begun since, the press is refused.
+ * `shownIn` is the story scene the pressed row was drawn for (`shownKey`, with the mission run): when another has
+ * begun since, or another run is in play, the press is refused.
  * @param {{ sceneId?: string, shownIn?: string, kind?: string, key: string, state: string }} args
  * @param {{ storySceneId?: string }} [sceneState]
  * @returns {object} a top-level record patch
@@ -273,11 +282,24 @@ export function rowStateChanges(record, args = {}, sceneState = {}) {
       loc`${endedLine(record.name)} Set another count with a row's override in Wrap-up, or Resume to change story-scene states.`
     );
   if (state !== "active") throw new Refusal(loc`No mission is in play.`);
-  if (args.shownIn && args.shownIn !== storySceneInPlay(record, sceneState))
-    throw new Refusal(loc`Another story scene has begun since that row was shown. Look again, then choose.`);
+  if (args.run && args.run !== missionRun(record))
+    throw new Refusal(loc`The mission in play changed before that could be saved.`);
+  if (args.shownIn) {
+    const [shownScene, run, play] = String(args.shownIn).split("@");
+    if (run !== undefined && run !== missionRun(record))
+      throw new Refusal(loc`The mission in play changed since that row was shown. Look again, then choose.`);
+    if (
+      shownScene !== storySceneInPlay(record, sceneState) ||
+      (play !== undefined && play !== (record.storyScenes?.[shownScene]?.played?.play ?? ""))
+    )
+      throw new Refusal(loc`Another story scene has begun since that row was shown. Look again, then choose.`);
+  }
   const sceneId = args.sceneId ?? sceneState?.storySceneId ?? null;
   if (!sceneId || !record.storyScenes?.[sceneId]?.played)
     throw new Refusal(loc`That story scene has not been played, so nothing can be counted in it.`);
+  // Asked for one play of the story scene (a placing's Undo): refused once it was taken back and played again.
+  if (args.play !== undefined && (record.storyScenes[sceneId].played.play ?? "") !== args.play)
+    throw new Refusal(loc`That story scene was played again since, so its Faced state is left as it is.`);
   const row = findRow(record, args.kind, args.key);
   if (!row) throw new Refusal(loc`That row is no longer in the mission.`);
   if (!ROW_STATES[row.kind].includes(args.state)) throw new RangeError(`Unknown ${row.kind} state: ${args.state}`);
@@ -432,8 +454,11 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
  * @param {{ keys: string[], list?: boolean, sceneId?: string|null }} args
  * @returns {object|null} a top-level record patch, or null when nothing changes
  */
-export function facedChanges(record, { keys = [], list = false, sceneId: foughtIn } = {}, sceneState = {}) {
+export function facedChanges(record, { keys = [], list = false, sceneId: foughtIn, run, play } = {}, sceneState = {}) {
   if (!record || missionState(record) !== "active") return null;
+  // Asked for in another run of the mission (a copy or a later run keeps the same keys): refused.
+  if (run && run !== missionRun(record))
+    throw new Refusal(loc`The mission in play changed before that could be saved.`);
   const wanted = missionRows(record).filter(row => row.kind === "antagonist" && keys.includes(row.key));
   if (!wanted.length) return null;
   // `sceneId` is the story scene the fight was in, when the caller kept it (null: none was being played).
@@ -454,6 +479,9 @@ export function facedChanges(record, { keys = [], list = false, sceneId: foughtI
       : null;
   }
   const scene = record.storyScenes[sceneId];
+  // Asked for one play of that story scene: after an Undo and replay, the replay is not credited.
+  if (play !== undefined && (scene.played.play ?? "") !== play)
+    throw new Refusal(loc`That story scene was played again since, so its Faced state is left as it is.`);
   const states = wanted
     .filter(row => scene.played.rows?.[row.key] !== "faced")
     .filter(row => row.full || !closedElsewhere(record, row, sceneId))
@@ -476,4 +504,41 @@ export function facedChanges(record, { keys = [], list = false, sceneId: foughtI
       }
     : record;
   return withRowStates(listed, sceneId, states);
+}
+
+/**
+ * The antagonist rows a fight's actors stand for, one actor at a time: the rows of the actor itself (its own or its
+ * base actor's uuid) first; the compendium source only for an actor that has none, so an NPC with its own row
+ * never also credits an ordinary type made from the same compendium entry. `actors`: `[{ own: [uuid], source }]`.
+ */
+export function actorRowKeys(antagonists, actors) {
+  const keys = new Set();
+  const rowsOf = id => (antagonists ?? []).filter(entry => id && (entry.typeKey === id || entry.uuid === id));
+  // The most specific match wins: the actor's own uuid (an unlinked token's synthetic one), then its base actor's,
+  // then the compendium source.
+  for (const { own = [], source = null } of actors ?? [])
+    for (const id of [...own, source]) {
+      const rows = rowsOf(id);
+      if (!rows.length) continue;
+      for (const entry of rows) keys.add(entry.key ?? entry.id);
+      break;
+    }
+  return [...keys];
+}
+
+/**
+ * The `ranDramatic` operation: a planned dramatic story scene begun without its dramatic state, made scripted dramatic
+ * later from the GC dice tools, did run dramatic (p.435): its `played.ranDramatic` is set. Null when nothing changes
+ * (not a planned dramatic story scene, not played, or already so).
+ */
+export function ranDramaticChanges(record, { sceneId, run } = {}) {
+  if (!record || missionState(record) !== "active") return null;
+  // Asked for in another run of the mission: refused, as for Faced.
+  if (run && run !== missionRun(record))
+    throw new Refusal(loc`The mission in play changed before that could be saved.`);
+  const scene = record.storyScenes?.[sceneId];
+  if (scene?.kind !== "dramatic" || !scene.played || scene.played.ranDramatic) return null;
+  return {
+    storyScenes: { ...record.storyScenes, [sceneId]: { ...scene, played: { ...scene.played, ranDramatic: true } } }
+  };
 }

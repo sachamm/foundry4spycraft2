@@ -81,6 +81,7 @@ test("every plan operation registers with the write path and leaves a record tha
   for (const [name, definition] of Object.entries(PLAN_OPS)) registerMissionOp(name, definition, { into });
   assert.deepEqual([...into.keys()].sort(), [
     "addStoryScene",
+    "claimNotesPage",
     "clearDate",
     "listInStoryScene",
     "moveStoryScene",
@@ -92,6 +93,7 @@ test("every plan operation registers with the write path and leaves a record tha
   const samples = [
     ["addStoryScene", { id: "e", title: "Safe house" }],
     ["updateStoryScene", { id: "a", changes: { title: "Gala", kind: "dramatic", style: "montage", ownYear: 1955 } }],
+    ["claimNotesPage", { id: "a", pageId: "p1" }],
     ["moveStoryScene", { id: "d", to: 0 }],
     ["removeStoryScene", { id: "c" }],
     ["listInStoryScene", { id: "d", list: "complications", key: "s1" }],
@@ -229,6 +231,96 @@ test("a removed story scene comes back where it was, with the links that led to 
   assert.equal(
     after("restoreStoryScene", noIntel.result, current({ ...paperMoon(), ...noIntel.record })).storyScenes.i.sort,
     0
+  );
+});
+
+test("Undo of an antagonist taken off the story scene being played puts its faced state back too", () => {
+  const record = paperMoon({ state: "active" });
+  record.storyScenes.a.played = { order: 1, counted: true, rows: { n1: "faced" } };
+  const live = current(record, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live);
+  assert.equal(off.storyScenes.a.played.rows.n1, "notfaced");
+  const again = current(off, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const back = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced" }, again);
+  assert.equal(back.storyScenes.a.played.rows.n1, "faced");
+  assert.deepEqual(
+    back.storyScenes.a.antagonists.map(listing => listing.key),
+    ["n1"]
+  );
+  // Nothing recorded before: the Undo leaves nothing recorded.
+  const blank = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", state: null }, again);
+  assert.equal("n1" in blank.storyScenes.a.played.rows, false);
+});
+
+test("two GCs creating a story scene's notes page: the first one recorded is the one both use", () => {
+  const record = paperMoon();
+  const first = after("claimNotesPage", { id: "a", pageId: "p1" }, current(record));
+  assert.equal(first.storyScenes.a.notesPageId, "p1");
+  const second = PLAN_OPS.claimNotesPage.apply(current(first), { id: "a", pageId: "p2" });
+  assert.deepEqual(second.result, { pageId: "p1" });
+  // A recorded page the caller found deleted is replaced.
+  const again = PLAN_OPS.claimNotesPage.apply(current(first), { id: "a", pageId: "p3", gone: "p1" });
+  assert.equal(again.result.pageId, "p3");
+});
+
+test("Undo puts a played state back only if nobody changed the row since the removal", () => {
+  const record = paperMoon({ state: "active" });
+  record.storyScenes.a.played = { order: 1, counted: true, rows: { n1: "faced" } };
+  const live = extra => current(extra, { inPlay: true, sceneState: { storySceneId: "a" } });
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record));
+  const undo = { id: "a", list: "antagonists", key: "n1", place: 1, state: "faced", after: "notfaced", undo: true };
+  // The removal itself answers with what the row had recorded before and after it.
+  assert.deepEqual(
+    apply("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(record)).result,
+    { place: 1, mayTurnUp: false, state: "faced", after: "notfaced" }
+  );
+  // A removal of a row no longer listed answers nothing: there is nothing to put back.
+  assert.equal(
+    apply("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, live(off)).result,
+    undefined
+  );
+  // Untouched since: the result comes back.
+  assert.equal(after("listInStoryScene", undo, live(off)).storyScenes.a.played.rows.n1, "faced");
+  // Another client pressed a result since: Undo lists the row again and keeps that newer result.
+  const pressed = structuredClone(off);
+  pressed.storyScenes.a.played.rows.n1 = "overcome";
+  assert.equal(after("listInStoryScene", undo, live(pressed)).storyScenes.a.played.rows.n1, "overcome");
+  // Another client listed it again since: Undo changes nothing it recorded.
+  const relisted = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", place: 2 }, live(off));
+  const twice = after("listInStoryScene", undo, live(relisted));
+  assert.equal(twice.storyScenes.a.played.rows.n1, relisted.storyScenes.a.played.rows.n1);
+  // ...and keeps that listing's count and "may turn up" as the other client left them.
+  assert.deepEqual(twice.storyScenes.a.antagonists, relisted.storyScenes.a.antagonists);
+  assert.equal(twice.storyScenes.a.antagonists[0].place, 2);
+});
+
+test("Undo in a story scene not yet played keeps a listing another GC made meanwhile", () => {
+  const record = paperMoon();
+  const off = after("listInStoryScene", { id: "a", list: "antagonists", key: "n1", listed: false }, current(record));
+  const relisted = after(
+    "listInStoryScene",
+    { id: "a", list: "antagonists", key: "n1", place: 3, mayTurnUp: true },
+    current(off)
+  );
+  const undone = after(
+    "listInStoryScene",
+    { id: "a", list: "antagonists", key: "n1", place: 1, mayTurnUp: false, undo: true },
+    current(relisted)
+  );
+  assert.deepEqual(undone.storyScenes.a.antagonists, relisted.storyScenes.a.antagonists);
+});
+
+test("a map put back by Undo goes back to its own place, so the main map stays the main map", () => {
+  const record = paperMoon();
+  record.storyScenes.a.maps = ["m1", "m4"];
+  const without = after("listInStoryScene", { id: "a", list: "maps", key: "m1", listed: false }, current(record));
+  assert.deepEqual(without.storyScenes.a.maps, ["m4"]);
+  const back = after("listInStoryScene", { id: "a", list: "maps", key: "m1", at: 0 }, current(without));
+  assert.deepEqual(back.storyScenes.a.maps, ["m1", "m4"]);
+  // With no place given, or one past the end, it goes last.
+  assert.deepEqual(
+    after("listInStoryScene", { id: "a", list: "maps", key: "m9", at: 99 }, current(record)).storyScenes.a.maps,
+    ["m1", "m4", "m9"]
   );
 });
 

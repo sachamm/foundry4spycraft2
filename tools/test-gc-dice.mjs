@@ -552,6 +552,17 @@ test("a spend named for a step is charged once, however often the step runs", as
     spendGCDiceOnce({ sourceUuid: "missionDramatic:a5:6", count: 5, reason: "Dramatic scene" }),
     /Not enough/
   );
+  // A spend that belongs to an earlier session is refused by a pool of the next one, inside the pool's queue.
+  await assert.rejects(
+    spendGCDiceOnce({ sourceUuid: "missionDramatic:a6:7", count: 1, reason: "Dramatic scene", session: "session0" }),
+    /new session/
+  );
+  // So is one whose scene period has ended.
+  settings.usagePeriods = { ...settings.usagePeriods, scene: "s2" };
+  await assert.rejects(
+    spendGCDiceOnce({ sourceUuid: "missionDramatic:a6:8", count: 1, reason: "Dramatic scene", scene: "s1" }),
+    /Another scene/
+  );
   // The receipts stay with the session's pool when it is set up again.
   await initializeGCDice({ playersPresent: 4, caliber: 4, replaceExisting: true });
   assert.equal(

@@ -55,10 +55,11 @@ export function raisePlan(mission, { settingId = null } = {}) {
   };
 }
 
-/** What a raise was asked about: the setting's mission, and this one's state, Caliber and story scenes played. */
+/** What a raise was asked about: whether this mission is the one in play, and its state, Caliber and story scenes played. */
 export const raiseFingerprint = (mission, { settingId = null } = {}) =>
   JSON.stringify([
-    settingId,
+    // Whether this mission is the one in play; another mission starting or ending does not matter here.
+    !!mission?.id && mission.id === settingId,
     mission?.id ?? null,
     !!mission?.deleted,
     missionState(mission?.record ?? {}),
@@ -70,7 +71,8 @@ export const raiseFingerprint = (mission, { settingId = null } = {}) =>
 export function caliberRoseNow(world, memory = rose) {
   if (!memory) return null;
   const mission = world.missions?.find(entry => entry.id === memory.missionId);
-  if (!mission || mission.id !== world.settingId || missionState(mission.record) !== "active") return null;
+  if (!mission || mission.deleted || mission.id !== world.settingId || missionState(mission.record) !== "active")
+    return null;
   if (playedCount(mission.record) !== memory.played) return null;
   // An Undo (or a GC's own edit) that put the Caliber back drops the reminder.
   if (Number(mission.record?.caliber) !== memory.caliber) return null;

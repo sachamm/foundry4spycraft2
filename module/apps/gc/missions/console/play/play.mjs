@@ -19,8 +19,9 @@ import { hoverCombatant, openCombatant } from "../../../console-turn.mjs";
 import { getMission, getSceneState, teamActors } from "../../../state.mjs";
 import { missionsNextEnabled } from "../../gate.mjs";
 import { missionOp } from "../../ops.mjs";
-import { countHereState, storySceneInPlay } from "../../plans/closing.mjs";
+import { countHereState, shownKey, storySceneInPlay } from "../../plans/closing.mjs";
 import { mapOffer } from "../../plans/next-story-scene.mjs";
+import { noteScriptedDramatic } from "../../plans/next-story-scene-ops.mjs";
 import { missionState } from "../../record.mjs";
 import { playerIds, plainJournal, showToPlayers, shownPages } from "../../ownership.mjs";
 import { consoleFact, registerConsolePanel, registerConsoleView } from "../registry.mjs";
@@ -135,10 +136,18 @@ function tokensOnMap(record) {
 /** Listed NPCs with an actor and no token on the map being viewed. */
 function notPlaced(record, scene) {
   if (!canvas?.scene) return [];
-  // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too.
+  // An unlinked token's own actor is not the world actor a row names, so the base actor counts as placed too, and
+  // so does the compendium entry a placed copy came from.
   const placed = new Set(
     [...(canvas.scene.tokens ?? [])].flatMap(token =>
-      [token.actor?.uuid, token.actorId, token.actorId ? `Actor.${token.actorId}` : null].filter(Boolean)
+      [
+        token.actor?.uuid,
+        token.actorId,
+        token.actorId ? `Actor.${token.actorId}` : null,
+        // A compendium NPC placed by Add NPC is a world copy that keeps the compendium entry as its source.
+        token.actor?._stats?.compendiumSource,
+        token.baseActor?._stats?.compendiumSource
+      ].filter(Boolean)
     )
   );
   return (scene?.antagonists ?? [])
@@ -254,14 +263,20 @@ async function prepare(shell) {
   });
   const running = (today.conflicts ?? []).filter(row => !row.winner).length;
   // A map made active that another story scene lists (4.6); nothing shows during a fight.
-  const offer = !shell.fight && offered ? mapOffer(record, sceneState, offered) : null;
+  // Only while the story scene it was offered under is still the one being played.
+  const offer =
+    !shell.fight && offered && offered.from === storySceneInPlay(record, sceneState)
+      ? mapOffer(record, sceneState, offered.mapId)
+      : null;
   return {
     ...panel,
     inFight: !!shell.fight,
     mapOffer: offer ? { ...offer, text: loc`This map is ${offer.label}` } : null,
     lastLine: panel.last ?? null,
     nextPrimary: shell.primary?.action === "nextStoryScene",
-    stakeHtml: panel.stake ? await stakeRowsHtml(panel.stake.rows, panel.readOnly, panel.sceneId) : "",
+    stakeHtml: panel.stake
+      ? await stakeRowsHtml(panel.stake.rows, panel.readOnly, shownKey(record, panel.sceneId))
+      : "",
     t: labels(),
     // A fight's own block is the shell's panel; between fights the Combat section sits here, as today.
     combatHtml: shell.fight ? "" : await combatSection(today),
@@ -350,6 +365,12 @@ registerConsoleView("play", {
   prepare,
   actions: {
     ...todaysActions(),
+    // Today's "Scripted dramatic scene", then the planned dramatic story scene being played is marked as run.
+    dramaticOn: async (event, target, app) => {
+      const known = GCConsole.DEFAULT_OPTIONS.actions?.dramaticOn;
+      await known?.call(app, event, target);
+      return noteScriptedDramatic();
+    },
     nextStoryScene: () => goToNextStoryScene(),
     goToWrapup: (event, target, app) => app.showView("wrapup"),
     /** A state choice (the shell calls it with the row's group once the choice has settled). */
@@ -368,7 +389,7 @@ registerConsoleView("play", {
           return stakeRowsHtml(
             record ? allAtStake(record, sceneId) : [],
             missionState(getMission()) !== "active",
-            sceneId
+            shownKey(record, sceneId)
           );
         },
         setRowState
@@ -411,7 +432,11 @@ registerConsoleView("play", {
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
   },
   onRender(element) {
-    if (element) watchSections(element);
+    if (!element) return;
+    watchSections(element);
+    // Today's buttons between fights get the same tips and explanations as in the fight panel.
+    applyConsoleButtonTips(element);
+    explainUnavailableControls(element);
   },
   find: () => [
     { label: loc`Next story scene`, words: loc`next story scene change scene`, action: "nextStoryScene" },
@@ -444,7 +469,10 @@ export function registerPlayView() {
   Hooks.on("updateScene", (scene, changes) => {
     if (changes?.active !== true || !game.user?.isGM || !missionsNextEnabled()) return;
     const { record, sceneState } = playing();
-    offered = record && mapOffer(record, sceneState, scene.id) ? scene.id : null;
+    offered =
+      record && mapOffer(record, sceneState, scene.id)
+        ? { mapId: scene.id, from: storySceneInPlay(record, sceneState) }
+        : null;
     if (ui.gc?.rendered) ui.gc.render();
   });
   // On the map and Not placed read the map being viewed and its tokens: redraw when either changes.
