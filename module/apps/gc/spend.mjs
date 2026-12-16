@@ -625,15 +625,19 @@ export async function recordCaliberIncrease(caliber) {
     team,
     loc`Mission Caliber raised to ${roman}`,
     async () => {
-      if (gained) await adjustGCDice(gained, `Mission Caliber increased to ${caliber}`);
-      // Only while the Caliber still reads what was asked about: another GC may have raised it meanwhile. Refused,
-      // the dice just given go back, so nothing is left changed.
-      try {
-        await todayWrite("setCaliber", { caliber, expect: was });
-      } catch (error) {
-        if (gained) await adjustGCDice(-gained, `Mission Caliber not raised to ${caliber}`).catch(() => null);
-        throw error;
-      }
+      // The Caliber first, only while it still reads what was asked about in this run of the mission (another GC
+      // may have raised it, or started another mission, meanwhile): a refusal then changes nothing. The dice
+      // follow; if they cannot be given, the Caliber goes back, so neither is left half done.
+      await todayWrite("setCaliber", { caliber, expect: was, period: missionEpoch() });
+      if (gained)
+        try {
+          await adjustGCDice(gained, `Mission Caliber increased to ${caliber}`);
+        } catch (error) {
+          await todayWrite("setCaliber", { caliber: was, expect: caliber }).catch(back =>
+            console.error(loc`Field Agent's Handbook | The mission Caliber was not put back`, back)
+          );
+          throw error;
+        }
       await Promise.all(team.map(actor => actor.update(reserveCaliberIncrease(actor.system, caliber))));
     },
     () => ({ missionCaliber: { was, now: caliber, gained, period: missionEpoch() } })

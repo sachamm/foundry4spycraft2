@@ -265,3 +265,16 @@ test("an Undo is refused where it is written when another mission run has begun 
     assert.ok(run(name, { record }, { ...args, period: "4" }).record, name);
   }
 });
+
+test("restoreMissionRow puts rows back only into the record's row lists, and changeless operations write nothing", () => {
+  const record = active({ name: "Cold Lantern", objectives: [{ id: "o1" }], infractions: [{ id: "i1" }] });
+  for (const list of ["name", "state", "pending", undefined])
+    assert.throws(() => run("restoreMissionRow", { record }, { list, key: "x", entry: { id: "x" } }), TypeError);
+  assert.deepEqual(
+    run("restoreMissionRow", { record }, { list: "objectives", key: "o0", index: -3, entry: { id: "o0" } }).record
+      .objectives,
+    [{ id: "o0" }, { id: "o1" }]
+  );
+  assert.equal(run("removeInfractions", { record }, { ids: ["none"] }).record, null);
+  assert.equal(run("promoteAntagonist", { record }, { actor: npc }).record, null);
+});

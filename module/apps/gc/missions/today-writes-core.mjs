@@ -77,6 +77,20 @@ function replacing(now, next) {
   return patch;
 }
 
+/** The record's row lists an Undo may put a removed row back into. */
+const ROW_LISTS = [
+  "objectives",
+  "antagonists",
+  "security",
+  "otherComplications",
+  "scriptedEvents",
+  "infractions",
+  "exposure",
+  "gearRestrictions",
+  "bundle",
+  "qualities"
+];
+
 export const TODAY_OPS = Object.freeze({
   /** Add an NPC's antagonist row unless its type is listed already; `result` is the row added, or null. */
   recordAntagonist: {
@@ -112,6 +126,7 @@ export const TODAY_OPS = Object.freeze({
         mine = rowFor(actor),
         listed = record.antagonists ?? [],
         list = listed.some(mine) || !row ? listed : [...listed, row];
+      if (!list.some(mine)) return { result: null };
       const antagonists = list.map(entry =>
         mine(entry)
           ? { ...entry, promoted: true, encountered: true, scenes: Math.max(1, Number(entry.scenes) || 1) }
@@ -202,8 +217,9 @@ export const TODAY_OPS = Object.freeze({
     apply(current, { ids = [], period } = {}) {
       const record = needRecord(current.record);
       sameRun(record, period);
-      const rows = record.infractions ?? [];
-      return { record: { infractions: rows.filter(entry => !ids.includes(entry?.id)) } };
+      const rows = record.infractions ?? [],
+        kept = rows.filter(entry => !ids.includes(entry?.id));
+      return kept.length === rows.length ? { result: false } : { record: { infractions: kept }, result: true };
     }
   },
   /** Undo: a row taken off one of the record's lists goes back at its place, unless it is there again. */
@@ -212,10 +228,11 @@ export const TODAY_OPS = Object.freeze({
     apply(current, { list, key, index = 0, entry, period } = {}) {
       const record = needRecord(current.record);
       sameRun(record, period);
-      if (!list || !entry) throw new TypeError("restoreMissionRow: a list and a row are needed.");
-      const rows = [...(record[list] ?? [])];
+      if (!ROW_LISTS.includes(list) || !entry)
+        throw new TypeError("restoreMissionRow: a row list and a row are needed.");
+      const rows = Array.isArray(record[list]) ? [...record[list]] : [];
       if (rows.some(row => (row?.key ?? row?.id) === key)) return { result: false };
-      rows.splice(Math.min(Number(index) || 0, rows.length), 0, entry);
+      rows.splice(Math.max(0, Math.min(Number(index) || 0, rows.length)), 0, entry);
       return { record: { [list]: rows }, result: true };
     }
   },
