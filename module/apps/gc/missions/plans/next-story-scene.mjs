@@ -504,7 +504,8 @@ export function undoNextStorySceneChanges(current, args = {}) {
 export function findUndoNote(notes, op, stamp) {
   if (!stamp) return null;
   for (const { id, note, authorIsGM } of notes ?? [])
-    if (authorIsGM === true && note && !note.done && note.op === op && note.args?.stamp === stamp) return id ?? true;
+    // A note already taken back is still this step's note: a repair never posts a second one.
+    if (authorIsGM === true && note && note.op === op && note.args?.stamp === stamp) return id ?? true;
   return null;
 }
 

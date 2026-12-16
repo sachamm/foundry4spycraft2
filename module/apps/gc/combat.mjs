@@ -1461,7 +1461,8 @@ export function installFluidInitiativeHooks() {
     return Promise.resolve(fightHandoff.faced(ownActors, sceneId, run, play))
       .catch(() => 0)
       .then(async count => {
-        if (count || missionEpoch() !== epoch || fightHandoff.run?.() !== run) return count;
+        // No mission in play (run null): nothing to fall back to, and nothing to tell.
+        if (count || !run || missionEpoch() !== epoch || fightHandoff.run?.() !== run) return count;
         // The same actors as the hand-off (an unlinked token's own row is found by its own uuid).
         const met = await Promise.resolve(markAntagonistsFaced(ownActors)).catch(() => 0);
         const unmet = ownActors.filter(

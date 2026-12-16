@@ -699,7 +699,8 @@ test("a step that runs again reuses its Undo note and does not refund twice", ()
     { id: "m2", authorIsGM: true, note: { op: "undoNextStoryScene", done: false, args: { stamp: "a3:4" } } },
     { id: "m3", note: null }
   ];
-  assert.equal(findUndoNote(notes, "undoNextStoryScene", "a3:4"), "m2");
+  // A note already taken back is still that step's note (each confirm has its own stamp): no second one is posted.
+  assert.equal(findUndoNote(notes, "undoNextStoryScene", "a3:4"), "m1");
   assert.equal(findUndoNote(notes, "undoNextStoryScene", "a4:5"), null);
   assert.equal(findUndoNote(notes, "undoNextStoryScene", null), null);
   // The refund's pool receipt is named for the step, so a repair finds it whatever changed the pool since.

@@ -26,7 +26,7 @@
  * other workstreams may use it for their own notes.
  */
 import { countNoun, loc } from "../../../../i18n.mjs";
-import { refuse } from "../../../../error-notices.mjs";
+import { Refusal, refuse } from "../../../../error-notices.mjs";
 import {
   getUsagePeriodReview,
   revertScenePeriod,
@@ -209,8 +209,15 @@ registerMissionOp("nextStoryScene", {
   digest: current => nextStorySceneDigest(current.record, current.sceneState),
   changed: nextStorySceneChanged,
   // A fight is read where the operation is applied, not only when the dialog opened.
-  apply: (current, args) =>
-    nextStorySceneChanges({ ...current, fight: !!game.combat, gcDice: gcDiceNow(), dramaticCost: dramaticCost() }, args)
+  // An interrupted period start is refused here too, before anything is written (the dialog asked before opening).
+  apply: (current, args) => {
+    const blocked = scenePeriodBlock();
+    if (blocked) throw new Refusal(blocked);
+    return nextStorySceneChanges(
+      { ...current, fight: !!game.combat, gcDice: gcDiceNow(), dramaticCost: dramaticCost() },
+      args
+    );
+  }
 });
 registerMissionOp("undoNextStoryScene", {
   writes: ["mission", "sceneState"],
@@ -493,9 +500,11 @@ fightHandoff.added = async (actors, sceneId, run, play) => {
   const count = await markFaced(actors, { list: true, sceneId, run, play });
   return sceneId && !getMission()?.storyScenes?.[sceneId]?.played ? 0 : count;
 };
-fightHandoff.scene = () => storySceneInPlay(getMission(), getSceneState());
+// Only while the mission is in play: an ended mission still shows its last story scene, but a fight there credits none.
+fightHandoff.scene = () =>
+  missionState(getMission()) === "active" ? storySceneInPlay(getMission(), getSceneState()) : null;
 // The mission run in play (record and start): a Faced write queued for one run is refused in another.
-fightHandoff.run = () => missionRun(getMission());
+fightHandoff.run = () => (missionState(getMission()) === "active" ? missionRun(getMission()) : null);
 /** The keys of these NPCs' rows not yet Faced in that story scene: what a placing would newly Face there. */
 fightHandoff.notFaced = (actors, sceneId) => {
   const rows = getMission()?.storyScenes?.[sceneId]?.played?.rows ?? {};

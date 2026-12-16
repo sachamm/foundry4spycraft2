@@ -518,8 +518,12 @@ registerConsoleView("play", {
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
   },
   onRender(element) {
-    if (element) watchSections(element);
-    const input = element?.querySelector?.('input[name="storySceneNote"]');
+    if (!element) return;
+    watchSections(element);
+    // Today's buttons between fights get the same tips and explanations as in the fight panel.
+    applyConsoleButtonTips(element);
+    explainUnavailableControls(element);
+    const input = element.querySelector?.('input[name="storySceneNote"]');
     input?.addEventListener("change", () => saveStorySceneNote(input));
     // The line keeps its own Enter: it saves, and nothing else on the console runs.
     input?.addEventListener("keydown", event => {
