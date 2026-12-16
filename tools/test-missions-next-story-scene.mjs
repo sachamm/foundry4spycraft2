@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { completeMissionRecord } from "../module/apps/gc/missions/record.mjs";
 import {
+  actorRowKeys,
   facedChanges,
   ranDramaticChanges,
   rowStateChanges,
@@ -79,4 +80,17 @@ test("a scripted dramatic story scene that a newer, plain scene period took over
   assert.equal(patch.storyScenes.a3.played.ranDramatic, false);
   assert.equal(droppedDramaticChanges(record, "a3", true), null, "that period is dramatic: it ran dramatic");
   assert.equal(droppedDramaticChanges(apply(record, patch), "a3", false), null, "cleared once");
+});
+test("an NPC with its own row credits only that row, not a type made from the same compendium entry", () => {
+  const antagonists = [
+    { key: "boss", uuid: "Actor.boss", typeKey: "Actor.boss" },
+    { key: "guard", typeKey: "Compendium.npcs.guard" }
+  ];
+  const boss = { own: ["Actor.boss"], source: "Compendium.npcs.guard" };
+  assert.deepEqual(actorRowKeys(antagonists, [boss]), ["boss"]);
+  assert.deepEqual(actorRowKeys(antagonists, [{ own: ["Actor.g2"], source: "Compendium.npcs.guard" }]), ["guard"]);
+  assert.deepEqual(actorRowKeys(antagonists, [boss, { own: ["Actor.g2"], source: "Compendium.npcs.guard" }]), [
+    "boss",
+    "guard"
+  ]);
 });
