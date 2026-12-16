@@ -548,7 +548,7 @@ test("a failure after each write of End, Resume and File, then reconciliation, e
       start: () => coldLantern(),
       run: ana => ana.ops.missionOp("end", endArgs(), { digest: endDigest(coldLantern()) })
     },
-    resume: { start: () => ended(), run: ana => ana.ops.missionOp("resume", { settled: ["Actor.gannet"] }) },
+    resume: { start: () => ended(), run: ana => ana.ops.missionOp("resume", { settled: ["Actor.gannet"], at: 1000 }) },
     file: {
       start: () => ended(),
       run: ana =>
@@ -773,4 +773,22 @@ test("End reads the record's roster: an agent removed while End was open keeps i
   const filed = ended({ threatLevel: 8, state: "filed" });
   const undone = undoFilePlan(filed);
   assert.equal(undone.record.settlementFigures.threatLevel, 8);
+});
+
+test("File reads waivers from the record and its digest moves with the roster; Resume dates its reopening", () => {
+  const record = ended(),
+    waived = { ...record, settleWaived: { gannet: true } },
+    staleWorld = fileWorld({ team: fileWorld().team.map(agent => ({ ...agent, waived: agent.id === "gannet" })) });
+  // The caller's snapshot says waived; the record no longer does, so Gannet still owes.
+  const owes = filePlan(record, staleWorld).open.find(step => step.id === "settle");
+  assert.ok(owes?.agents.includes("gannet"));
+  assert.equal(
+    filePlan(waived, fileWorld())
+      .open.find(step => step.id === "settle")
+      ?.agents.includes("gannet") ?? false,
+    false
+  );
+  assert.notEqual(filePlan(record, fileWorld()).digest, filePlan({ ...record, team: ["kestrel"] }, fileWorld()).digest);
+  const resumed = END_OPS.resume.apply({ inPlay: true, record }, { settled: [], at: 1234 });
+  assert.equal(resumed.pending.then.find(entry => entry.effect === "reopenSettlements").args.before, 1234);
 });

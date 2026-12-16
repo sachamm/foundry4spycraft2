@@ -7,7 +7,7 @@
  * Effects (each safe to run twice):
  *   afterActionPage { journalId }        one empty, GC-only text page, last, found by its page flag (4.9)
  *   hideShownPages  { journalId, pageIds } File's hide tick, the pages it named (ownership.mjs)
- *   reopenSettlements { periodKey, uuids }   Resume: a settled agent takes awards again and settles the difference
+ *   reopenSettlements { periodKey, uuids, before? }   Resume: a settled agent takes awards again and settles the difference
  * `fileMaps` is registered by maps.mjs.
  */
 import { loc } from "../../../../../i18n.mjs";
@@ -57,11 +57,13 @@ registerMissionEffect("hideShownPages", async ({ journalId, pageIds }) => {
   if (journal) await hideShownPages(journal, { pageIds });
 });
 
-registerMissionEffect("reopenSettlements", async ({ periodKey, uuids }) => {
+registerMissionEffect("reopenSettlements", async ({ periodKey, uuids, before = null }) => {
   const key = rewardKey(settlementPeriod({ periodKey }, runningPeriod()));
   for (const uuid of uuids ?? []) {
     const actor = await fromUuid(uuid);
     const reward = actor?.system?.missionXPRewards?.[key];
-    if (reward && !reward.reopened) await actor.update({ [`system.missionXPRewards.${key}.reopened`]: true });
+    // A reward settled after Resume (a replay after a new settlement) is a new one and stays as it is.
+    const newer = Number.isFinite(before) && Number.isFinite(reward?.at) && reward.at > before;
+    if (reward && !reward.reopened && !newer) await actor.update({ [`system.missionXPRewards.${key}.reopened`]: true });
   }
 });

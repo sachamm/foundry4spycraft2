@@ -63,7 +63,8 @@ export function openSteps(record, world = {}) {
       text: loc`Standing paid to ${paid} of ${team.length}.`,
       action: "awardStanding"
     });
-  const owing = team.filter(agent => !agent.settled && !agent.waived && !record.settleWaived?.[agent.id]);
+  // Waivers are read from the record, never the caller's snapshot: one undone while File is open shows again.
+  const owing = team.filter(agent => !agent.settled && !record.settleWaived?.[agent.id]);
   if (owing.length)
     steps.push({
       id: "settle",
@@ -97,7 +98,14 @@ export function filePlan(record, world = {}, choices = {}) {
     then.push({ effect: "fileMaps", args: maps.folderId ? { journalId, folderId: maps.folderId } : { journalId } });
   if (hidePages) then.push({ effect: "hideShownPages", args: { journalId, pageIds: shown.map(page => page.id) } });
   const name = record.name ?? "",
-    lines = [name, open.map(step => step.text), maps?.lines ?? [], maps?.reason ?? "", shown.map(page => page.name)];
+    lines = [
+      name,
+      [...(record.team ?? [])],
+      open.map(step => step.text),
+      maps?.lines ?? [],
+      maps?.reason ?? "",
+      shown.map(page => page.name)
+    ];
   return {
     name,
     intro: loc`Filing keeps the record, shown on its Mission summary, and adds an empty After-action notes page for your own account.`,

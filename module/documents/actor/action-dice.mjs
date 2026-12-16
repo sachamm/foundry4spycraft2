@@ -1201,7 +1201,8 @@ export const ActorActionDice = Base =>
       if (Object.keys(input).length && settlement)
         input = {
           ...(Number.isSafeInteger(settlement.baseXP) ? { baseXP: settlement.baseXP } : {}),
-          ...(Number.isSafeInteger(settlement.threatLevel) ? { threatLevel: settlement.threatLevel } : {}),
+          // No Threat Level kept: the agent's level, as the dialog offers, so the multiplier is not cut to 1.
+          threatLevel: Number.isSafeInteger(settlement.threatLevel) ? settlement.threatLevel : this.system.level,
           ...input
         };
       if (!Object.keys(input).length) {

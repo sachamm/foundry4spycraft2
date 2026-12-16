@@ -414,7 +414,11 @@ export function resumePlan(record, world = {}) {
   const uuids = [
     ...new Set([...(world.settled ?? []), ...(record.team ?? []).filter(Boolean).map(id => `Actor.${id}`)])
   ];
-  if (uuids.length) then.push({ effect: "reopenSettlements", args: { periodKey: record.periodKey ?? null, uuids } });
+  if (uuids.length)
+    then.push({
+      effect: "reopenSettlements",
+      args: { periodKey: record.periodKey ?? null, uuids, ...(Number.isFinite(world.at) ? { before: world.at } : {}) }
+    });
   return {
     record: {
       ...stateFields("active"),
@@ -473,7 +477,8 @@ export const END_OPS = Object.freeze({
   resume: {
     writes: ["mission"],
     apply(current, args = {}) {
-      const plan = planOrRefuse(resumePlan(inSetting(current), { settled: args.settled }));
+      // `at` is fixed here and kept in the pending effect, so a replay reopens only rewards settled before Resume.
+      const plan = planOrRefuse(resumePlan(inSetting(current), { settled: args.settled, at: args.at ?? Date.now() }));
       return { record: plan.record, pending: { then: plan.then } };
     }
   },

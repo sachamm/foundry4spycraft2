@@ -751,3 +751,12 @@ test("a reward reopened by Resume settles again and pays only the difference", a
   assert.equal(actor.system.missionXPRewards.m.reopened, undefined);
   await assert.rejects(actor.settleMissionXP(options), /already settled/);
 });
+test("a late settlement with no Threat Level kept uses the agent's level, as the dialog does", async () => {
+  reset();
+  const actor = new SpycraftActor();
+  await actor.settleMissionXP({
+    settlement: { periodKey: "old", baseXP: 100, threatLevel: null },
+    missionCompleteConfirmed: true
+  });
+  assert.equal(actor.system.missionXPRewards.old.threatLevel, actor.system.level);
+});
