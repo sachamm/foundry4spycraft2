@@ -51,6 +51,7 @@ import { registerPrepView } from "./module/apps/gc/missions/console/prep/prep.mj
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import "./module/apps/gc/missions/console/wrapup/view.mjs";
 import "./module/apps/gc/missions/today-writes-ops.mjs";
+import { migrateMissions, registerMissionsMigration } from "./module/apps/gc/missions/migrate-world.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
 import { primaryWriterFor } from "./module/writers.mjs";
 import { registerGmLocks } from "./module/rules/gm-locks.mjs";
@@ -302,6 +303,7 @@ Hooks.once("init", () => {
   registerGCSettings();
   registerMissionsGate();
   registerMissionChoices();
+  registerMissionsMigration();
   registerMissionOps();
   registerMissionOpDialogs();
   registerCampaignView();
@@ -531,7 +533,7 @@ Hooks.once("ready", async () => {
     console.error(loc`Field Agent's Handbook | Could not record the owner approvals default`, error);
   }
   try {
-    await runWorldMigrations();
+    await runWorldMigrations({ missions: migrateMissions });
   } catch (error) {
     console.error(loc`Field Agent's Handbook | World data migration failed`, error);
     ui.notifications?.error(

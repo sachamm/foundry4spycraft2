@@ -50,7 +50,7 @@ const world = ({ mission, journals = [], folders = [] } = {}) => {
   return installed;
 };
 
-test("the switch is off until the hidden setting is true", () => {
+test("the switch reads the hidden setting, which is on unless a world stored it off (switch-over, #491)", () => {
   assert.equal(missionsNextEnabled(), false, "no game at all");
   const installed = installFoundry();
   try {
@@ -58,11 +58,11 @@ test("the switch is off until the hidden setting is true", () => {
     registerMissionsGate();
     assert.deepEqual(
       { ...installed.registered.missionsNext },
-      { scope: "world", config: false, type: Boolean, default: false }
+      { scope: "world", config: false, type: Boolean, default: true }
     );
-    assert.equal(missionsNextEnabled(), false);
-    installed.settings.missionsNext = true;
     assert.equal(missionsNextEnabled(), true);
+    installed.settings.missionsNext = false;
+    assert.equal(missionsNextEnabled(), false);
   } finally {
     installed.restore();
   }

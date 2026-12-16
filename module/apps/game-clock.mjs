@@ -41,7 +41,7 @@ import {
 } from "../rules/timers.mjs";
 import { systemDialog } from "./dialog-theme.mjs";
 import { loc, locKey } from "../i18n.mjs";
-import { periodMoneyModifier, setCampaignYearSource } from "../rules/period-money.mjs";
+import { setCampaignYearSource } from "../rules/period-money.mjs";
 
 const pad = n => String(n).padStart(2, "0");
 const now = () => Math.max(0, Math.floor(Number(game.time?.worldTime) || 0));
@@ -761,27 +761,8 @@ function mountClockBadge(app, html) {
   root.prepend(badge);
 }
 
-let lastMoneyModifier = null;
-/** Agents' spending cash follows the clock's year under Historical (Table 7.4): recompute them when that changes. */
-function refreshMoneyForYear() {
-  let modifier;
-  try {
-    modifier = periodMoneyModifier();
-  } catch {
-    return;
-  }
-  const changed = lastMoneyModifier !== null && modifier !== lastMoneyModifier;
-  lastMoneyModifier = modifier;
-  if (!changed) return;
-  for (const actor of game.actors ?? [])
-    if (actor.type === "agent") {
-      actor.reset();
-      if (actor.sheet?.rendered) actor.sheet.render(false);
-    }
-}
-
 function refreshClock() {
-  refreshMoneyForYear();
+  // Agents' spending cash follows the year in force; missions/dates.mjs `refreshForYear` refreshes them.
   for (const span of document.querySelectorAll(".sc2-clock-badge span")) span.textContent = badgeText();
   if (clockWindow?.rendered) clockWindow.render();
   game.spycraft2?.gc?.console?.render?.(false);

@@ -55,10 +55,10 @@ test("a world from every published release is brought forward by each later migr
   const { version } = JSON.parse(readFileSync(new URL("../system.json", import.meta.url), "utf8"));
   assert.equal(RELEASE_SCHEMAS["0.10.0"], 8);
   if (version === "0.10.0") {
-    assert.equal(SCHEMA_VERSION, 9);
+    assert.equal(SCHEMA_VERSION, 10);
     assert.deepEqual(
       pendingMigrations(8).map(m => m.version),
-      [9]
+      [9, 10]
     );
   } else assert.equal(RELEASE_SCHEMAS[version], SCHEMA_VERSION, `add ${version} to RELEASE_SCHEMAS`);
   for (const [release, schema] of Object.entries(RELEASE_SCHEMAS)) {

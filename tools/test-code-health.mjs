@@ -46,6 +46,7 @@ const SETTINGS = {
   mission: "module/apps/gc/state.mjs",
   missionChoices: "module/apps/gc/missions/choices.mjs",
   missionsNext: "module/apps/gc/missions/gate.mjs",
+  missionsMigration: "module/apps/gc/missions/migrate-world.mjs",
   missionDrafts: "module/apps/gc/state.mjs",
   organizations: "module/apps/gc/state.mjs",
   ownershipReviewDismissed: "module/apps/character-ownership.mjs",

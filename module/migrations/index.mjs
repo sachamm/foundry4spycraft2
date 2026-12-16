@@ -26,12 +26,12 @@ import { rescueTokenCharacters } from "../apps/token-links.mjs";
  * safe to run on data that already has the new shape, because a failed run is retried on the next start.
  *
  * Schema version each release writes, so a world from any of them is brought forward by the migrations above it:
- * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 through 0.10.0 → 8. Development → 9. Add the new release here when SCHEMA_VERSION changes
+ * 0.4.0 → 1, 0.5.x → 2, 0.6.0 → 3, 0.7.0 → 5, 0.8.0 → 7, 0.8.7 → 7, 0.8.8 through 0.10.0 → 8. Development → 10. Add the new release here when SCHEMA_VERSION changes
  * (tools/test-migrations.mjs checks the list).
  */
 
 /** The data schema version this build of the system writes. */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** The schema version each published release wrote (see above). */
 export const RELEASE_SCHEMAS = Object.freeze({
@@ -247,7 +247,10 @@ export const MIGRATIONS = [
     world: world => rescueTokenCharacters(world)
   },
   { version: 8, label: loc`weapon years from the weapon tables`, item: weaponYearUpdate },
-  { version: 9, label: loc`action-die spend records`, actor: migrateRollReceipts, world: clearOldRollLocks }
+  { version: 9, label: loc`action-die spend records`, actor: migrateRollReceipts, world: clearOldRollLocks },
+  // GC Console switch-over (#491): missions move into mission journals (module/apps/gc/missions/migrate-world.mjs,
+  // passed in as `world.missions` so this file does not load the console's code).
+  { version: 10, label: loc`missions moved into the Journal`, world: world => world.missions?.() }
 ];
 
 /** Migrations still to run for a world at version `from`, oldest first. */
@@ -469,8 +472,11 @@ export function registerMigrationSettings() {
   game.settings.register("spycraft2", "schemaVersion", { scope: "world", config: false, type: Number, default: 0 });
 }
 
-/** Run pending migrations. Call during `ready`; only the active GM's client does the work. */
-export async function runWorldMigrations() {
+/**
+ * Run pending migrations. Call during `ready`; only the active GM's client does the work.
+ * @param {{missions?: Function}} [steps]  world steps that live elsewhere: `missions` carries out version 10
+ */
+export async function runWorldMigrations({ missions = null } = {}) {
   if (!game.users?.activeGM?.isSelf) return null;
   const stored = game.settings.get("spycraft2", "schemaVersion");
   if (stored >= SCHEMA_VERSION) return null;
@@ -487,6 +493,7 @@ export async function runWorldMigrations() {
     worldActors: game.actors,
     createActor: (data, options) => Actor.implementation.create(data, options),
     settings: game.settings,
+    missions,
     worldItems: game.items,
     createItems: async entries => {
       const data = [];

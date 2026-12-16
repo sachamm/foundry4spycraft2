@@ -1,0 +1,196 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { journalIndex, migrateMissions } from "../module/apps/gc/missions/migrate-world.mjs";
+
+// The missions migration carried out on the lead GC (docs/design/gc-console.md 11.3; switch-over #491).
+
+const merge = (target, patch) => {
+  for (const [key, value] of Object.entries(patch)) {
+    if (value && typeof value === "object" && !Array.isArray(value) && target[key] && typeof target[key] === "object")
+      merge(target[key], value);
+    else target[key] = structuredClone(value);
+  }
+  return target;
+};
+
+/** A stand-in world: settings, journal folders and entries, the document classes the migration calls. */
+function installWorld({ settings = {}, folders = [], entries = [], lead = true, failCreate = false } = {}) {
+  const stored = { missionsMigration: "", ...structuredClone(settings) },
+    calls = { creates: [], updates: [], folders: [], sets: [], notices: [] };
+  const collection = list =>
+    Object.assign(list, { get: id => list.find(item => item.id === id), find: list.find.bind(list) });
+  const folderDocs = collection(
+    folders.map(folder => ({ ...folder, toObject: () => structuredClone({ flags: folder.flags ?? {} }) }))
+  );
+  const entryDoc = data => {
+    const doc = {
+      id: data._id ?? data.id,
+      name: data.name,
+      flags: structuredClone(data.flags ?? {}),
+      ownership: structuredClone(data.ownership ?? { default: 0 }),
+      createdTime: data.createdTime ?? 0,
+      pages: (data.pages ?? []).map(page => ({ ...page, toObject: () => ({ ownership: page.ownership }) })),
+      get folder() {
+        return folderDocs.get(data.folder ?? null) ?? null;
+      },
+      toObject() {
+        return structuredClone({
+          flags: doc.flags,
+          ownership: doc.ownership,
+          _stats: { createdTime: doc.createdTime }
+        });
+      },
+      async update(change) {
+        merge(doc, change);
+      },
+      async updateEmbeddedDocuments() {}
+    };
+    return doc;
+  };
+  const journal = collection(entries.map(entryDoc));
+  globalThis.game = {
+    user: { isGM: true },
+    users: Object.assign(
+      [
+        { id: "gm", isGM: true },
+        { id: "pl", isGM: false }
+      ],
+      { activeGM: { isSelf: lead } }
+    ),
+    folders: folderDocs,
+    journal,
+    settings: {
+      get: (scope, key) => structuredClone(stored[key]),
+      set: async (scope, key, value) => {
+        calls.sets.push([key, value]);
+        stored[key] = structuredClone(value);
+      }
+    },
+    time: { worldTime: 0 }
+  };
+  const Folder = {
+    implementation: {
+      createDocuments: async (data, options) => {
+        calls.folders.push({ data, options });
+        for (const folder of data)
+          folderDocs.push({
+            ...folder,
+            id: folder._id,
+            folder: null,
+            toObject: () => ({ flags: folder.flags })
+          });
+      }
+    }
+  };
+  const JournalEntry = {
+    implementation: {
+      createDocuments: async (data, options) => {
+        if (failCreate) throw new Error("the server refused");
+        calls.creates.push({ data, options });
+        for (const entry of data) journal.push(entryDoc(entry));
+      },
+      updateDocuments: async data => {
+        calls.updates.push(data);
+        for (const { _id, ...change } of data) merge(journal.get(_id), change);
+      }
+    }
+  };
+  globalThis.foundry = {
+    utils: { randomID: () => `id${(calls.serial = (calls.serial ?? 0) + 1)}` },
+    documents: { Folder, JournalEntry }
+  };
+  globalThis.ui = {
+    notifications: {
+      info: text => calls.notices.push(["info", text]),
+      warn: text => calls.notices.push(["warn", text]),
+      error: text => calls.notices.push(["error", text])
+    }
+  };
+  return { stored, calls, journal };
+}
+
+const recordsFolder = { id: "rec", name: "Mission records", type: "JournalEntry", folder: null };
+
+test("the journal index reads folders and entries in the shape the plan takes", () => {
+  installWorld({
+    folders: [recordsFolder, { id: "act", name: "Agents", type: "Actor" }],
+    entries: [
+      {
+        _id: "old",
+        name: "Night Ferry",
+        folder: "rec",
+        createdTime: 5,
+        pages: [{ id: "p1", name: "Notes", type: "text", ownership: { default: -1 } }]
+      }
+    ]
+  });
+  const index = journalIndex();
+  assert.deepEqual(index.folders, [
+    { id: "rec", name: "Mission records", type: "JournalEntry", folder: null, flags: {} }
+  ]);
+  assert.deepEqual(index.entries, [
+    {
+      id: "old",
+      name: "Night Ferry",
+      folder: "rec",
+      flags: {},
+      createdTime: 5,
+      ownership: { default: 0 },
+      pages: [{ id: "p1", name: "Notes", type: "text", ownership: { default: -1 } }]
+    }
+  ]);
+});
+
+test("the lead moves the mission in play, a draft and an old filed record, then finds nothing left to do", async () => {
+  const { stored, calls, journal } = installWorld({
+    settings: {
+      mission: { name: "Cold Lantern", active: true, recordId: "run1", caliber: 2, objectives: [] },
+      missionDrafts: { d1: { name: "Paper Moon", savedAt: 1, plan: { caliber: 3 } } },
+      campaign: { qualities: [] },
+      seasons: {},
+      sceneState: {}
+    },
+    folders: [recordsFolder],
+    entries: [{ _id: "old", name: "Night Ferry", folder: "rec", createdTime: 5 }]
+  });
+  const counts = await migrateMissions();
+  assert.deepEqual(counts, { inPlay: 1, planned: 0, drafts: 1, filed: 1 });
+  // The Missions folder first, then the journals made with their ids and records kept, then the old record.
+  assert.equal(calls.folders[0].data[0].flags.spycraft2.missionsRoot, true);
+  assert.deepEqual(calls.folders[0].options, { keepId: true });
+  assert.deepEqual(calls.creates[0].options, { keepId: true, spycraft2: { keepRecord: true } });
+  assert.deepEqual(
+    calls.creates[0].data.map(entry => entry.name),
+    ["Cold Lantern", "Paper Moon"]
+  );
+  assert.equal(journal.get("old").flags.spycraft2.mission.state, "filed");
+  assert.equal(stored.mission.missionId, calls.creates[0].data[0]._id);
+  assert.equal(stored.mission.recordId, "run1");
+  assert.equal(stored.campaign.seasonId, "s1");
+  assert.deepEqual(stored.missionsMigration, "done");
+  assert.deepEqual(
+    calls.sets.filter(([key]) => key === "missionsMigration").map(([, value]) => value),
+    ["running", "done"]
+  );
+  assert.match(calls.notices.at(-1)[1], /Campaign view/);
+  // A second run (the next load, or another lead) makes nothing.
+  const made = calls.creates.length;
+  assert.equal(await migrateMissions(), null);
+  assert.equal(calls.creates.length, made);
+});
+
+test("a failed write marks the migration failed and throws, so it runs again at the next load", async () => {
+  const { stored, calls } = installWorld({
+    settings: { mission: { name: "Cold Lantern", active: true }, campaign: { qualities: [] }, seasons: {} },
+    failCreate: true
+  });
+  await assert.rejects(migrateMissions(), /refused/);
+  assert.equal(stored.missionsMigration, "failed");
+  assert.equal(calls.notices.at(-1)[0], "error");
+});
+
+test("only the lead GC migrates", async () => {
+  const { calls } = installWorld({ settings: { mission: { name: "Cold Lantern", active: true } }, lead: false });
+  assert.equal(await migrateMissions(), null);
+  assert.deepEqual(calls.sets, []);
+});

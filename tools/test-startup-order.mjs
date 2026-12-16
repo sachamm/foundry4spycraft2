@@ -9,7 +9,7 @@ test("first-load importers run after the world migration, in one ordered ready h
   for (const setup of ["setupSampleScenes", "setupActorFolders", "setupGCTables", "setupSoundtrack"]) {
     assert.doesNotMatch(entry, new RegExp(`Hooks\\.once\\("ready", ${setup}\\)`), `${setup} has its own ready hook`);
   }
-  const migrate = entry.indexOf("await runWorldMigrations()"),
+  const migrate = entry.indexOf("await runWorldMigrations("),
     setups = entry.indexOf("[setupSampleScenes, setupActorFolders, setupGCTables, setupSoundtrack]"),
     ready = entry.indexOf('Hooks.callAll("spycraft2.ready")');
   assert.ok(migrate > 0 && migrate < setups && setups < ready, "migrate, then import, then announce");
