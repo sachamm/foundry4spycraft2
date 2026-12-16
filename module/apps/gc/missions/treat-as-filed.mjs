@@ -34,6 +34,16 @@ export function canTreatAsFiled(journal) {
 const NEVER_RAN = new Set(["refused", "changed", "busy", "off", "pending", "moved"]);
 const neverRan = result => NEVER_RAN.has(result.status) || (result.status === "noAnswer" && result.uncertain === false);
 
+/** True while the write path holds an unfinished operation for this journal (`mission` setting `pending`). */
+function pendingFor(journalId) {
+  try {
+    const pending = game.settings.get("spycraft2", "mission")?.pending;
+    return Boolean(pending) && (pending.journalId ?? null) === journalId;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * After a refusal the entry is still plain: the pages settled above inherit again, each only while it still has
  * the levels written here and the entry is still not a mission (a change made meanwhile is kept). The whole
@@ -83,7 +93,9 @@ export async function treatAsFiled(journalId) {
   try {
     result = await missionOp("treatAsFiled", { journalId, recordId: foundry.utils.randomID() });
   } catch (error) {
-    // Not known to have run or not: the settled pages keep the levels they had through the entry.
+    // A write that threw outside a transition leaves nothing for the repair to finish: with no pending operation for
+    // this entry and still no record, the settled pages inherit again. Otherwise they keep their settled levels.
+    if (!pendingFor(journalId)) await restoreInheritance(journal, before, settled);
     ui.notifications?.warn(error?.message || loc`${journal.name} could not be made a filed mission.`);
     return false;
   }

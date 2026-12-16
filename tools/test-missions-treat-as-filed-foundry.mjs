@@ -323,3 +323,24 @@ test("a switch turned off while the question is open writes nothing", async () =
   assert.deepEqual(entry.pages[0].ownership, { default: -1 });
   assert.equal(recordOf("late"), null);
 });
+
+test("a lone record write that throws leaves nothing pending, so the pages inherit again", async () => {
+  fixtures();
+  journals.delete("pm");
+  settings.missionsNext = true;
+  const entry = journalDoc("solo", "Solo note", null, 30);
+  entry.ownership = { default: 2 };
+  entry.pages.push({ id: "p", type: "text", name: "Page", ownership: { default: -1 } });
+  const update = entry.update.bind(entry);
+  entry.update = async (change, options) => {
+    if (Object.keys(change).some(key => key.startsWith("flags."))) throw new Error("blocked by a module");
+    return update(change, options);
+  };
+  try {
+    assert.equal(await filed.treatAsFiled("solo"), false);
+  } finally {
+    entry.update = update;
+  }
+  assert.equal(recordOf("solo"), null);
+  assert.deepEqual(entry.pages[0].ownership, { default: -1 });
+});
