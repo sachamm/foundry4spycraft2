@@ -157,12 +157,23 @@ export function wireConsoleDialog(element, deliberate = null) {
     if (app && states && app.state !== states.RENDERED) return;
     if (element.isConnected) press();
   };
+  // Any other footer button (Cancel) or the window's close drops a confirm that is waiting (as does Escape, below),
+  // from the moment it is pressed: a write settling while it is held down never confirms first.
+  const dropping = target =>
+    !confirm()?.contains(target) && !!target?.closest?.(".form-footer button, [data-action='close']");
+  for (const type of ["pointerdown", "mousedown"])
+    element.addEventListener(
+      type,
+      event => {
+        if (dropping(event.target)) asked++;
+      },
+      true
+    );
   element.addEventListener(
     "click",
     event => {
       const button = confirm();
-      // Any other footer button (Cancel) or the window's close drops a confirm that is waiting (as does Escape, below).
-      if (!button?.contains(event.target) && event.target?.closest?.(".form-footer button, [data-action='close']")) {
+      if (dropping(event.target)) {
         asked++;
         return;
       }

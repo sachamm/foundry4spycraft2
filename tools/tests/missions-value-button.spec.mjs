@@ -992,3 +992,20 @@ test("an Enter held down on a figure opens it and its repeats keep nothing", asy
   await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
   expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
 });
+
+test("Cancel held down while the waited write lands drops the confirm before it is released", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Control+Enter");
+  const box = await dialog.locator('button[data-action="cancel"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  // The write lands while Cancel is held: the confirm that waited for it must not go through.
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual([]);
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => globalThis.__submits)).toEqual(["cancel"]);
+});
