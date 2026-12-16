@@ -178,7 +178,9 @@
       {{#if handouts.length}}
       <ul class="gc-editor-list" aria-labelledby="{{uid}}-handouts">
         {{#each handouts}}
-        <li><span class="gc-editor-name">{{name}}</span>
+        <li><span class="gc-editor-name">{{name}}{{#if shown}} <span class="gc-note">({{shown}})</span>{{/if}}</span>
+          {{#if canShow}}<button type="button" data-action="editorShow" data-key="{{uuid}}"
+            data-tooltip="{{@root.t.showHint}}" aria-label="{{@root.t.show}}: {{name}}">{{@root.t.show}}</button>{{/if}}
           <button type="button" data-action="editorUnlist" data-list="handouts" data-key="{{uuid}}"
             data-name="{{name}}" aria-label="{{@root.t.remove}}: {{name}}">{{@root.t.remove}}</button></li>
         {{/each}}
@@ -191,7 +193,10 @@
 
   <div class="gc-editor-row">
     <span class="gc-editor-label">{{t.notes}}</span>
-    <div><button type="button" data-action="editorOpenNotes">{{t.openNotes}}</button></div>
+    <div class="gc-editor-inline"><button type="button" data-action="editorOpenNotes">{{t.openNotes}}</button>
+      {{#if notes.canShow}}<button type="button" data-action="editorShow" data-page="{{notes.pageId}}"
+        data-tooltip="{{t.showHint}}" aria-label="{{t.show}}: {{t.notes}}">{{t.show}}</button>{{/if}}
+      {{#if notes.shown}}<span class="gc-note">({{notes.shown}})</span>{{/if}}</div>
   </div>
 
   {{#if xpLine}}<p class="gc-note gc-editor-xp{{#if overXP}} gc-editor-over{{/if}}">{{xpLine}}</p>{{/if}}

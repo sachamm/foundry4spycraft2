@@ -10,11 +10,22 @@
  *   addObjective   { id, name, grade?, critical?, secondary?, sceneId? }
  *   addAntagonist  { id, name, uuid?, typeKey?, actorName?, xp?, type?, full?, sceneId?, place? }
  *                  An NPC already among the antagonists (the same `uuid`) is not added twice: its row is listed.
+ *
+ * And the rows as Prep's own sections change them (6.3):
+ *
+ *   updateObjective    { id, changes }   name, grade, critical, secondary
+ *   updateAntagonist   { id, changes }   name, xp, type (standard or special), full
+ *   addComplication    { kind, key, ... }  quality { quality }, security { id, name, pr, xp, count }, gear { id,
+ *                      names? }, exposure { id }, bundle { name, caliber, count }, other { name, xp }
+ *   updateComplication { key, changes }  name, xp of an "other" complication
+ *   removeRow          { list, key }     refused once the row has a result; result { list, key, row, at, listings }
+ *   restoreRow         { list, row, at, listings }   the Undo of a removal
  */
 import { loc } from "../../../../../i18n.mjs";
 import { Refusal } from "../../../../../error-notices.mjs";
+import { ROW_RESULT_KEYS } from "../../copies.mjs";
+import { rowKey, rowState } from "../../counts.mjs";
 import { PLAN_OPS } from "./plan.mjs";
-import { rowKey } from "../../counts.mjs";
 
 const WRITES = ["mission", "journal"];
 export const NAME_MAX = 120;
@@ -33,9 +44,10 @@ const nameOf = value =>
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, NAME_MAX);
+/** An objective's grade: a whole number from 1. One above the rules' 5 is the GC's to set: it warns, never refuses (19.1). */
 const gradeOf = value => {
   const grade = Math.trunc(Number(value));
-  return grade >= 1 && grade <= 5 ? grade : 1;
+  return Number.isSafeInteger(grade) && grade >= 1 ? grade : 1;
 };
 
 /**
@@ -163,11 +175,313 @@ function addAntagonist(
   };
 }
 
+const wholeIn = (value, low, high, fallback) => {
+  const number = Math.trunc(Number(value));
+  // Above the highest is the highest (99 typed as 100 stays 99); anything else unreadable is the fallback.
+  if (Number.isFinite(number) && number > high) return high;
+  return number >= low && number <= high ? number : fallback;
+};
+
+const OBJECTIVE_FIELDS = {
+  name: value => {
+    const label = nameOf(value);
+    if (!label) throw new Refusal(loc`Name the objective.`);
+    return label;
+  },
+  grade: gradeOf,
+  critical: value => !!value,
+  secondary: value => !!value
+};
+const ANTAGONIST_FIELDS = {
+  name: value => {
+    const label = nameOf(value);
+    if (!label) throw new Refusal(loc`Name the antagonist.`);
+    return label;
+  },
+  xp: value => Math.max(0, finite(value)),
+  type: value => (value === "special" ? "special" : "standard"),
+  full: value => !!value
+};
+
+/** A whole number, 0 for anything else (an empty field, text, or a number too large to be finite). */
+const finite = value => {
+  const number = Math.trunc(Number(value));
+  return Number.isFinite(number) ? number : 0;
+};
+
+/** Change the named fields of one row of a list; any other field is a programming error. */
+function changed(record, list, key, changes, fields, gone) {
+  const rows = record[list] ?? [];
+  if (!rows.some(entry => rowKey(entry) === key)) throw new Refusal(gone);
+  const patch = {};
+  for (const [field, value] of Object.entries(changes ?? {})) {
+    if (!Object.hasOwn(fields, field)) throw new RangeError(`A row of ${list} has no field "${field}" to change here.`);
+    patch[field] = fields[field](value);
+  }
+  return {
+    record: {
+      [list]: rows.map(entry => {
+        if (rowKey(entry) !== key) return entry;
+        const next = { ...entry, ...patch };
+        // A standard NPC is never a full special one. Made standard, it stops being full; asked to be full while it
+        // is standard (another GC may have changed its type meanwhile), it is refused so the GC sees why.
+        if (list === "antagonists" && next.type !== "special" && next.full) {
+          if (patch.full === true) throw new Refusal(loc`A full NPC is a special one: ${next.name} is standard now.`);
+          next.full = false;
+        }
+        return next;
+      })
+    }
+  };
+}
+
+const updateObjective = (current, { id, changes } = {}) =>
+  changed(
+    recordOf(current),
+    "objectives",
+    String(id ?? ""),
+    changes,
+    OBJECTIVE_FIELDS,
+    loc`That objective is no longer in the mission.`
+  );
+
+const updateAntagonist = (current, { id, changes } = {}) =>
+  changed(
+    recordOf(current),
+    "antagonists",
+    String(id ?? ""),
+    changes,
+    ANTAGONIST_FIELDS,
+    loc`That NPC is no longer among the mission's antagonists.`
+  );
+
+const updateComplication = (current, { key, changes } = {}) =>
+  changed(
+    recordOf(current),
+    "otherComplications",
+    String(key ?? ""),
+    changes,
+    {
+      name: value => {
+        const label = nameOf(value);
+        if (!label) throw new Refusal(loc`Name the complication.`);
+        return label;
+      },
+      xp: value => finite(value)
+    },
+    loc`That complication is no longer in the mission.`
+  );
+
+/**
+ * A complication as the dialog resolved it (the rules lookups are the dialog's: a device's XP at its Power Rating,
+ * whether a campaign quality may be scripted).
+ */
+function addComplication(current, { kind, key, ...row } = {}) {
+  const record = recordOf(current),
+    id = idOf(key),
+    count = wholeIn(row.count, 1, 99, 1),
+    list = name => record[name] ?? [];
+  switch (kind) {
+    case "quality": {
+      const quality = String(row.quality ?? "");
+      if (!quality) throw new TypeError("A scripted campaign quality needs its id.");
+      if (list("qualities").some(entry => entry.id === quality))
+        throw new Refusal(loc`That campaign quality is already scripted into this mission.`);
+      return {
+        record: { qualities: [...list("qualities"), { id: quality, scripted: true }] },
+        result: { key: quality }
+      };
+    }
+    case "security": {
+      const xp = Number(row.xp);
+      if (!row.id || !Number.isFinite(xp)) throw new TypeError("A security device needs its id and XP.");
+      const device = {
+        key: id,
+        id: String(row.id),
+        name: nameOf(row.name) || String(row.id),
+        xp: Math.trunc(xp),
+        count
+      };
+      if (Number.isFinite(Number(row.pr))) device.pr = Math.trunc(Number(row.pr));
+      return { record: { security: [...list("security"), device] }, result: { key: id } };
+    }
+    case "gear": {
+      if (!row.id) throw new TypeError("A gear restriction needs its id.");
+      const entry = { key: id, id: String(row.id), count: 1 };
+      if (Array.isArray(row.names)) entry.names = row.names.map(nameOf).filter(Boolean).slice(0, 12);
+      return { record: { gearRestrictions: [...list("gearRestrictions"), entry] }, result: { key: id } };
+    }
+    case "exposure": {
+      if (!row.id) throw new TypeError("An exposure objective needs its id.");
+      const exposure = String(row.id);
+      // One of each: adding it again replaces it, unless the one there already has a result in play (kept, as a
+      // removal keeps it).
+      const there = list("exposure").find(entry => entry.id === exposure);
+      if (there && hasResult(record, "exposure", rowKey(there), there))
+        throw new Refusal(loc`That exposure objective already has a result in play: it stays as it is.`);
+      return {
+        record: { exposure: [...list("exposure").filter(entry => entry.id !== exposure), { key: id, id: exposure }] },
+        result: { key: id }
+      };
+    }
+    case "bundle":
+      return {
+        record: {
+          bundle: [
+            ...list("bundle"),
+            { key: id, name: nameOf(row.name) || loc`Gear pick`, caliber: wholeIn(row.caliber, 1, 5, 1), count }
+          ]
+        },
+        result: { key: id }
+      };
+    case "other": {
+      const label = nameOf(row.name);
+      if (!label) throw new Refusal(loc`Name the complication.`);
+      return {
+        record: {
+          otherComplications: [...list("otherComplications"), { key: id, name: label, xp: finite(row.xp) }]
+        },
+        result: { key: id }
+      };
+    }
+    default:
+      throw new RangeError(`Unknown kind of complication: ${kind}`);
+  }
+}
+
+/** The lists Prep's sections remove from, and the story-scene list that names their rows. */
+const REMOVABLE = {
+  objectives: "objectives",
+  antagonists: "antagonists",
+  security: "complications",
+  otherComplications: "complications",
+  scriptedEvents: "events",
+  qualities: null,
+  gearRestrictions: null,
+  exposure: null,
+  bundle: null
+};
+
+/** Whether a row already has a result that XP is worked out from: it then stays in the mission. */
+function hasResult(record, list, key, row) {
+  // Any result play left on the row itself (the same keys a copy strips, copies.mjs), "ignored" included: an ignored
+  // complication still earns half its XP (missionBaseXP), so it stays whether listed anywhere or mission-wide.
+  if (row.counted || ROW_RESULT_KEYS.some(field => row[field])) return true;
+  if (!REMOVABLE[list] || list === "scriptedEvents") return false;
+  // A state pressed in a played story scene, or one a played story scene counts from its listing alone (a listed
+  // complication counts there with nothing pressed, counts.mjs `rowState`, which reads a pressed state first).
+  const kind = { objectives: "objective", antagonists: "antagonist" }[list] ?? "complication";
+  return Object.entries(record.storyScenes ?? {}).some(([id, scene]) => {
+    if (!scene?.played) return false;
+    // What was pressed there, else what its listing counts there; "not here" and "not faced" count nothing.
+    const state = rowState(record, { ...scene, id }, kind, key);
+    return !!state && !NO_RESULT.includes(state);
+  });
+}
+
+/** The start states that count nothing: a row listed but not there, or an NPC not faced. */
+const NO_RESULT = ["nothere", "notfaced"];
+
+function removeRow(current, { list, key } = {}) {
+  const record = recordOf(current);
+  if (!Object.hasOwn(REMOVABLE, list)) throw new RangeError(`Rows are not removed from "${list}" here.`);
+  const rows = record[list] ?? [],
+    entry = String(key ?? ""),
+    at = rows.findIndex(candidate => rowKey(candidate) === entry);
+  if (at < 0) throw new Refusal(loc`That row is no longer in the mission.`);
+  const row = rows[at];
+  if (hasResult(record, list, entry, row))
+    throw new Refusal(
+      loc`${row.name || loc`This row`} already has a result in play: it stays, so the XP it counts toward is kept.`
+    );
+  const inScene = REMOVABLE[list],
+    listings = {},
+    // Where each listing stood in its story scene's list, so Undo puts it back in its place.
+    listingAt = {},
+    patch = { [list]: rows.filter((candidate, index) => index !== at) };
+  if (inScene) {
+    const scenes = {};
+    for (const [id, scene] of Object.entries(record.storyScenes ?? {})) {
+      const before = scene[inScene] ?? [],
+        listing = before.find(other => (inScene === "antagonists" ? other?.key : other) === entry);
+      if (listing === undefined) {
+        scenes[id] = scene;
+        continue;
+      }
+      listings[id] = listing;
+      listingAt[id] = before.indexOf(listing);
+      scenes[id] = { ...scene, [inScene]: before.filter(other => other !== listing) };
+    }
+    if (Object.keys(listings).length) patch.storyScenes = scenes;
+  }
+  return { record: patch, result: { list, key: entry, row, at, listings, listingAt } };
+}
+
+function restoreRow(current, { list, row, at = null, listings = {}, listingAt = {} } = {}) {
+  const record = recordOf(current);
+  if (!Object.hasOwn(REMOVABLE, list)) throw new RangeError(`Rows are not put back into "${list}" here.`);
+  if (!row || typeof row !== "object") throw new TypeError("restoreRow needs the removed row.");
+  const rows = [...(record[list] ?? [])],
+    key = rowKey(row);
+  if (rows.some(candidate => rowKey(candidate) === key))
+    throw new Refusal(loc`That row is already back in the mission.`);
+  // One exposure objective of each kind: one added again since the removal stands, and Undo changes nothing.
+  if (list === "exposure" && rows.some(candidate => candidate?.id === row.id))
+    throw new Refusal(loc`That exposure objective is already in the mission again.`);
+  // An NPC added again since the removal is one row per actor: that row stands.
+  // The same identity as addAntagonist: the same actor, or the same NPC type (a compendium NPC and its world copy
+  // share a typeKey; a token's own actor stays its own row).
+  const tokenRow = entry => String(entry?.uuid ?? "").includes(".Token."),
+    typeOf = entry => entry?.typeKey || entry?.uuid || null;
+  if (
+    list === "antagonists" &&
+    rows.some(
+      candidate =>
+        (row.uuid && candidate?.uuid === row.uuid) ||
+        (!tokenRow(row) && !tokenRow(candidate) && typeOf(row) && typeOf(candidate) === typeOf(row))
+    )
+  )
+    throw new Refusal(loc`That NPC is already among the mission's antagonists again.`);
+  rows.splice(Number.isSafeInteger(at) && at >= 0 && at <= rows.length ? at : rows.length, 0, row);
+  const patch = { [list]: rows },
+    inScene = REMOVABLE[list];
+  if (inScene && Object.keys(listings ?? {}).length) {
+    const scenes = { ...(record.storyScenes ?? {}) };
+    // A story scene removed since then no longer lists it.
+    for (const [id, listing] of Object.entries(listings)) {
+      if (!scenes[id]) continue;
+      const before = scenes[id][inScene] ?? [],
+        spot = Number(listingAt?.[id]),
+        place = Number.isSafeInteger(spot) && spot >= 0 && spot <= before.length ? spot : before.length;
+      const next = { ...scenes[id], [inScene]: [...before.slice(0, place), listing, ...before.slice(place)] };
+      // A story scene played since the removal had the row absent: it is written down as not there, so the listing
+      // put back does not count it there after the fact (as listInStoryScene does for a played story scene).
+      const kind =
+        { objectives: "objective", antagonists: "antagonist", security: "complication" }[list] ??
+        (list === "otherComplications" ? "complication" : null);
+      if (kind && next.played && !Object.hasOwn(next.played.rows ?? {}, key))
+        next.played = {
+          ...next.played,
+          rows: { ...(next.played.rows ?? {}), [key]: kind === "antagonist" ? "notfaced" : "nothere" }
+        };
+      scenes[id] = next;
+    }
+    patch.storyScenes = scenes;
+  }
+  return { record: patch, result: { list, key } };
+}
+
 export const ROW_OPS = Object.freeze(
   Object.fromEntries(
-    Object.entries({ addObjective, addAntagonist }).map(([name, apply]) => [
-      name,
-      Object.freeze({ writes: WRITES, apply })
-    ])
+    Object.entries({
+      addObjective,
+      addAntagonist,
+      updateObjective,
+      updateAntagonist,
+      addComplication,
+      updateComplication,
+      removeRow,
+      restoreRow
+    }).map(([name, apply]) => [name, Object.freeze({ writes: WRITES, apply })])
   )
 );

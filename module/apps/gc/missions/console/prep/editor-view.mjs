@@ -46,7 +46,7 @@ const kindOf = npc =>
  * @param {object} record  the mission record (plan 11.1)
  * @param {string} sceneId
  * @param {object} [world]  `maps` `{ id: name }` of the maps that exist; `docs` `{ uuid: name }` of the handouts that
- *   resolve; `pages` `{ id: name }` of the mission journal's pages; `nowId` the story scene being played; `xp`
+ *   resolve; `pages` `{ id: name }` of the mission journal's pages; `shown` `{ uuid or page id: "shown to …" }`; `nowId` the story scene being played; `xp`
  *   `[{ id, xp }]` from `storySceneXP`; `published`
  * @param {{ list: string, key: string }|null} [ask]  a row just unticked here that still counts (4.3)
  */
@@ -62,6 +62,7 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
     pages = world.pages ?? {},
     // The NPC actors that can no longer be found (null: not checked, all taken as there).
     goneActors = new Set(world.goneActors ?? []),
+    shown = world.shown ?? {},
     live = world.nowId === sceneId,
     style = foldStyle(scene.style);
 
@@ -88,7 +89,9 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
   const rows = new Map((record.antagonists ?? []).map(entry => [rowKey(entry), entry]));
   const mainMap = (scene.maps ?? []).find(id => id in maps) ?? null;
   const antagonists = (scene.antagonists ?? []).map(listing => {
-    const npc = rows.get(listing?.key);
+    const npc = rows.get(listing?.key),
+      // One count for the field, Place on map… and its hint, whatever the stored value holds.
+      place = Number.isSafeInteger(listing?.place) ? listing.place : 1;
     return {
       key: listing?.key,
       name: npc?.name || loc`NPC deleted`,
@@ -96,21 +99,21 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
       kind: npc ? kindOf(npc) : "",
       uuid: npc?.uuid ?? "",
       typeKey: npc?.typeKey ?? "",
-      place: Number.isSafeInteger(listing?.place) ? listing.place : 1,
+      place,
       // "May turn up" is offered for full and promoted NPCs only (4.3).
       perScene: !!(npc?.full || npc?.promoted),
       mayTurnUp: !!listing?.mayTurnUp,
-      canPlace: !!mainMap && !!npc?.uuid && !goneActors.has(npc.uuid) && Number(listing?.place ?? 1) > 0,
+      canPlace: !!mainMap && !!npc?.uuid && !goneActors.has(npc.uuid) && place > 0,
       placeHint: !mainMap
         ? loc`Link a map first`
         : !npc?.uuid
           ? loc`This row has no NPC actor to place`
           : goneActors.has(npc.uuid)
             ? loc`Its NPC actor was deleted`
-            : Number(listing?.place ?? 1) <= 0
+            : place <= 0
               ? loc`None to place: set how many first`
               : // Add NPC to scene places up to 20 at a time.
-                Number(listing?.place) > 20
+                place > 20
                 ? loc`Places up to 20 at a time: type how many more in the next one`
                 : ""
     };
@@ -204,12 +207,22 @@ export function editorModel(record, sceneId, world = {}, ask = null) {
     moreAntagonists,
     leadsTo,
     leadChoices,
+    // "shown to players", "shown to Mara": who can read each handout now (4.1); the world says, the model shows.
     handouts: (scene.handouts ?? []).map(uuid => ({
       uuid,
       name: docs[uuid] ?? loc`handout deleted`,
-      missing: !(uuid in docs)
+      missing: !(uuid in docs),
+      // Shown to players one page at a time: a whole journal may hold pages that are the GC's alone.
+      canShow: uuid in docs && uuid.includes(".JournalEntryPage.") && !uuid.startsWith("Compendium."),
+      shown: shown[uuid] ?? ""
     })),
-    notes: { pageId: scene.notesPageId ?? "", exists: !!scene.notesPageId && scene.notesPageId in pages },
+    notes: {
+      pageId: scene.notesPageId ?? "",
+      exists: !!scene.notesPageId && scene.notesPageId in pages,
+      // Only the Briefing is shown to players from here; a story scene's notes are the GC's.
+      canShow: intel && !!scene.notesPageId && scene.notesPageId in pages,
+      shown: intel ? (shown[scene.notesPageId] ?? "") : ""
+    },
     xpLine:
       intel || scene.extra || !Number.isFinite(own) || world.published
         ? ""
@@ -262,6 +275,8 @@ export const editorLabels = (model = {}) => ({
   noHandouts: loc`Drop a journal entry or page here to list it as a handout.`,
   notes: model.intel ? loc`Briefing` : loc`Notes`,
   openNotes: model.intel ? loc`Open Briefing page` : loc`Open notes page`,
+  show: loc`Show to players`,
+  showHint: loc`Players can read it from now on, and it opens on their screens`,
   useIt: loc`Use it`,
   undo: loc`Undo`,
   stop: loc`Stop counting`,
@@ -276,3 +291,47 @@ export function countsHere(record, sceneId, list, key) {
   if (!scene?.played || !kind) return false;
   return ["open", "done", "counted", "overcome", "bypassed", "faced"].includes(rowState(record, scene, kind, key));
 }
+
+/**
+ * The per-player levels a page takes over from its journal when it stops inheriting (Show to players sets its own
+ * default): every explicit level the journal gives a player, higher or lower than the new default, so an owner stays
+ * owner and a player set to None stays hidden. Levels the page already sets for a player are its own and stay.
+ * @param {{ownership?: object, parent?: {ownership?: object}}} page
+ * @param {number} newDefault  the default the page is given
+ * @returns {Record<string, number>}  update keys, `ownership.<userId>`
+ */
+export function keptLevels(page, newDefault) {
+  const kept = {};
+  for (const [id, value] of Object.entries(page?.parent?.ownership ?? {})) {
+    const level = Number(value);
+    if (id === "default" || !Number.isInteger(level) || level < 0 || level === newDefault) continue;
+    if (!Object.hasOwn(page.ownership ?? {}, id)) kept[`ownership.${id}`] = level;
+  }
+  return kept;
+}
+
+/**
+ * "shown to players" or "shown to Mara, Lev" for a page, or every page of a journal, that players can read now,
+ * else "". A journal's line names only the players who can read all of its pages.
+ */
+export function shownLine(pages, users = [...(globalThis.game?.users ?? [])]) {
+  const all = (Array.isArray(pages) ? pages : [pages]).filter(page => page?.ownership);
+  if (!all.length) return "";
+  const players = users.filter(user => !user.isGM),
+    readers = players.filter(user => all.every(page => canRead(page, user)));
+  // Every player reads it (a player's own None override counts against): shown to players; else by name.
+  if (players.length && readers.length === players.length) return loc`shown to players`;
+  // No player accounts yet (prep before the first session): shown when every page reads by default.
+  if (!players.length && all.every(page => levelOf(page, { id: "" }) >= 2)) return loc`shown to players`;
+  return readers.length ? loc`shown to ${readers.map(user => user.name).join(", ")}` : "";
+}
+
+/** A user's own level on a document: their override, else its default; "inherit" (-1) reads its parent's. */
+function levelOf(doc, user) {
+  const own = doc?.ownership?.[user.id] ?? doc?.ownership?.default;
+  return Number(own) === -1 && doc.parent ? levelOf(doc.parent, user) : Number(own) || 0;
+}
+
+/** Whether a player can read a page: Foundry's own permission test where there is one (overrides, inheritance). */
+const canRead = (page, user) =>
+  typeof page.testUserPermission === "function" ? page.testUserPermission(user, "OBSERVER") : levelOf(page, user) >= 2;
