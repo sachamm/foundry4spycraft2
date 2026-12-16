@@ -322,11 +322,15 @@ const VIEW = {
       try {
         await runPlanOp(quick.op, { journalId: missionId, ...quick.args });
       } catch (error) {
-        const field = app.missionId === missionId ? app.element?.querySelector(QUICK_ROW(list)) : null;
-        if (field && !field.value.trim()) {
-          field.value = text;
-          kept.rowDrafts[list] = text;
+        // Given back for the same mission: to the empty field, and to the remembered draft when nothing newer was typed
+        // (the view may not be drawn now). The refusal names the line, so a second refused one is not lost either.
+        if (app.missionId === missionId) {
+          const field = app.element?.querySelector(QUICK_ROW(list));
+          if (field && !field.value.trim()) field.value = text;
+          if (!(kept.rowDrafts[list] ?? "").trim() && (!field || field.value.trim() === text))
+            kept.rowDrafts[list] = text;
         }
+        if (error instanceof Refusal) throw new Refusal(loc`“${text}” was not added: ${error.message}`);
         throw error;
       } finally {
         kept.adding.delete(pending);

@@ -71,16 +71,17 @@ export function parseObjectiveLine(text) {
 
 /**
  * An antagonist or a complication typed as one line (v18 19.2): the name, then its XP as the last word, as in
- * "Dock guard 120" or "Alarm grid -25"; "XP" after the number is allowed. No number: `xp` is null. Empty: null.
+ * "Dock guard 120", "Alarm grid -25" or "Vault 1,000"; "XP" after the number is allowed. No number: `xp` is null. Empty: null.
  */
 export function parseNamedXpLine(text) {
   const line = String(text ?? "")
     .trim()
     .replace(/^[-*•]\s*/, "");
-  const priced = /^(.*?)\s+([+\-−]?\d{1,6})\s*(?:xp)?$/i.exec(line);
+  // "1,000" as the console writes XP, or plain digits.
+  const priced = /^(.*?)\s+([+\-−]?(?:\d{1,3}(?:,\d{3}){1,2}|\d{1,6}))\s*(?:xp)?$/i.exec(line);
   const name = nameOf(priced ? priced[1] : line);
   if (!name) return null;
-  return { name, xp: priced ? Number(priced[2].replace("−", "-")) : null };
+  return { name, xp: priced ? Number(priced[2].replace("−", "-").replaceAll(",", "")) : null };
 }
 
 /**
