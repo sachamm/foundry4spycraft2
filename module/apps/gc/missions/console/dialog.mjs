@@ -127,18 +127,20 @@ export function wireConsoleDialog(element, deliberate = null) {
   };
   const held = () => waiting || failed.size > 0 || pending.size > 0;
   // Each wait has its number; Cancel or a close while it waits moves the number on, so that wait never confirms.
-  let asked = 0;
+  // A confirm asked again while a dropped one still waits takes its place: the wait confirms for the newest request.
+  let asked = 0,
+    wanted = -1;
   const confirmAfterWrites = async () => {
+    wanted = ++asked;
+    reopened = false;
     if (waiting) return;
     waiting = true;
-    reopened = false;
-    const mine = ++asked;
     try {
       while (pending.size) await Promise.allSettled([...pending]);
     } finally {
       waiting = false;
     }
-    if (mine !== asked) return;
+    if (wanted !== asked) return;
     if (reopened) {
       reopened = false;
       keepKeyboard();
@@ -194,7 +196,8 @@ export function wireConsoleDialog(element, deliberate = null) {
     event => {
       if (event.key === "Escape" && !event.isComposing && !event.target?.closest?.("[data-sc2-enter-own]")) asked++;
       // Space or Enter on Cancel or the close button is a press of it (Space clicks only on release).
-      if ((event.key === " " || event.key === "Enter") && dropping(event.target)) asked++;
+      const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing;
+      if (plain && (event.key === " " || event.key === "Enter") && dropping(event.target)) asked++;
       if (event.key !== "Enter" || event.isComposing) return;
       // An Enter held since before the dialog opened only repeats: it is not this dialog's press.
       if (event.repeat) return event.preventDefault();

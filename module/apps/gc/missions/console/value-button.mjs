@@ -128,17 +128,25 @@ export function typedValue(text, { min = 0 } = {}) {
 // mousedown) writes only once that press's click is through, so a view or dialog that redraws on the write never
 // takes away the control the GC is clicking.
 const pressed = new WeakMap();
-const RELEASES = ["pointerup", "mouseup", "pointercancel"];
+const RELEASES = ["pointerup", "mouseup", "pointercancel", "contextmenu"];
 function watchPresses(doc) {
   if (!doc || pressed.has(doc)) return;
   pressed.set(doc, false);
   // A touch sends its compatibility mousedown (and the blur) after pointerup, so the mouse events count as a press too.
-  const press = () => pressed.set(doc, true);
+  // Only a primary press makes a click; a right press (its release may go to a context menu) never holds a write.
+  const press = event => {
+    if (!event.button) pressed.set(doc, true);
+  };
   doc.addEventListener("pointerdown", press, true);
   doc.addEventListener("mousedown", press, true);
   // Released at pointerup (or mouseup): a write waiting for it runs a task later, after the click that press makes.
   const release = () => pressed.set(doc, false);
   for (const type of RELEASES) doc.addEventListener(type, release, true);
+  // A press whose release never reaches the page (the window lost the focus) holds nothing either.
+  doc.defaultView?.addEventListener?.("blur", () => {
+    release();
+    flushWrites(doc);
+  });
 }
 
 // The writes waiting for a press's click, per document: each `go` starts one now.
@@ -264,7 +272,7 @@ const busyKey = (scope, name) => JSON.stringify([scope ?? "", name ?? null]);
 
 /** Every control of figure `name` and `scope` in `root`. */
 function controlsOf(root, name, scope) {
-  const key = globalThis.CSS?.escape ? CSS.escape(name) : String(name).replaceAll('"', '\\"');
+  const key = globalThis.CSS?.escape ? CSS.escape(name) : String(name).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
   return [...(root?.querySelectorAll?.(`.gc-value-wrap[data-value-for="${key}"]`) ?? [])].filter(
     control => (control.dataset.valueScope ?? "") === scope
   );
@@ -293,7 +301,7 @@ function showSaved(root, wrap, name, scope, value, busy) {
 }
 
 /** Turn one value button into its number field. */
-function typeOver(button, { onSet, onClear, min }, busy, root, clears, typed = "") {
+function typeOver(button, { onSet, onClear, min }, busy, root, clears, { typed = "", edited = false } = {}) {
   const name = button.dataset.name,
     wrap = button.closest(".gc-value-wrap"),
     field = button.ownerDocument.createElement("input"),
@@ -391,8 +399,9 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears, typed = "
   button.replaceWith(field);
   field.focus();
   // Keys typed while the opening waited for another figure's save replace the figure, as if typed into the field.
-  if (typed) field.value = typed;
+  if (edited || typed) field.value = typed;
   else field.select();
+  return field;
 }
 
 const wired = new WeakMap();
@@ -439,21 +448,43 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
       const ask = ++asks;
       if (waitingWrites.get(doc)?.size) {
         const others = [...busy.values()];
-        // Keys typed meanwhile (not into another field, and before another click) are kept for the field.
-        let typed = "";
+        // Keys typed meanwhile, with the focus still on this figure (or on nothing), are the field's: what is typed
+        // (Backspace included), Enter to keep it once the field opens, Esc to drop the opening. A press or the focus
+        // anywhere else drops the opening too, as does a click on another figure.
+        const early = { typed: "", edited: false, enter: false };
+        let dropped = false;
+        const mine = () => {
+          const active = doc.activeElement;
+          return !dropped && ask === asks && (!active || active === doc.body || active === button);
+        };
         const grab = event => {
-          if (ask !== asks || editing(doc) || event.ctrlKey || event.metaKey || event.altKey) return;
-          if (event.key?.length !== 1 && event.key !== "Backspace") return;
+          if (!mine() || early.enter || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+          const key = event.key;
+          if (key === "Escape") dropped = true;
+          else if (key === "Enter") early.enter = !event.repeat;
+          else if (key === "Backspace") early.typed = early.typed.slice(0, -1);
+          else if (key?.length === 1 && key !== " ") early.typed += key;
+          else return;
+          if (key === "Backspace" || key.length === 1) early.edited = true;
           event.preventDefault();
-          typed = event.key === "Backspace" ? typed.slice(0, -1) : typed + event.key;
+          event.stopPropagation();
+        };
+        const away = event => {
+          if (!button.contains(event.target)) dropped = true;
         };
         doc.addEventListener("keydown", grab, true);
+        doc.addEventListener("pointerdown", away, true);
+        doc.addEventListener("focusin", away, true);
         flushWrites(doc);
         return Promise.allSettled(others).then(() => {
           doc.removeEventListener("keydown", grab, true);
-          if (ask !== asks || editing(doc)) return;
+          doc.removeEventListener("pointerdown", away, true);
+          doc.removeEventListener("focusin", away, true);
+          if (dropped || ask !== asks || editing(doc)) return;
           const now = controlNow(root, wrap, name, scope)?.querySelector("[data-value-button]");
-          if (now && !busy.get(busyKey(scope, name))) typeOver(now, { onSet, onClear, min }, busy, root, clears, typed);
+          if (!now || busy.get(busyKey(scope, name))) return;
+          const field = typeOver(now, { onSet, onClear, min }, busy, root, clears, early);
+          if (early.enter) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
         });
       }
       typeOver(button, { onSet, onClear, min }, busy, root, clears);

@@ -1052,3 +1052,74 @@ test("the figure and its Clear keep the compact 28px hit area", async ({ page })
     expect(box.height).toBeGreaterThanOrEqual(28);
   }
 });
+
+test("a figure typed and kept with Enter while its opening waits for another save is saved as typed", async ({
+  page
+}) => {
+  const dialog = await open(page, { slow: true, two: true });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await page.keyboard.type("1x");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("50");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => page.evaluate(() => globalThis.__calls))
+    .toEqual([
+      ["set", "gcDice", 12],
+      ["set", "baseXp", 150]
+    ]);
+  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
+});
+
+test("Esc while an opening waits for another save drops the opening and leaves the dialog alone", async ({ page }) => {
+  const dialog = await open(page, { slow: true, two: true });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(50);
+  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+});
+
+test("Ctrl+Enter again with the focus on Cancel keeps the waiting confirm", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Control+Enter");
+  await dialog.locator('button[data-action="cancel"]').focus();
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__submits), { timeout: 3000 }).toEqual(["ok"]);
+});
+
+test("a confirm asked again after a press on Cancel was dragged off still goes through", async ({ page }) => {
+  const dialog = await open(page, { callbacks: false, slow: true });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.keyboard.press("Control+Enter");
+  const box = await dialog.locator('button[data-action="cancel"]').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y - 200);
+  await page.mouse.up();
+  await page.keyboard.press("Control+Enter");
+  await expect.poll(() => page.evaluate(() => globalThis.__submits), { timeout: 3000 }).toEqual(["ok"]);
+});
+
+test("a right press that leaves the field never holds its save", async ({ page }) => {
+  const dialog = await open(page);
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await page.evaluate(() => {
+    document.addEventListener("contextmenu", event => event.stopImmediatePropagation(), true);
+    const doc = document;
+    const at = { bubbles: true, cancelable: true, button: 2 };
+    doc.body.dispatchEvent(new PointerEvent("pointerdown", at));
+    doc.body.dispatchEvent(new MouseEvent("mousedown", at));
+    doc.activeElement.blur();
+  });
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+});
