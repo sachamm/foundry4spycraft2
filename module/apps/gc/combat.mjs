@@ -1450,10 +1450,13 @@ export function installFluidInitiativeHooks() {
       return Promise.resolve(markAntagonistsFaced(actors)).catch(() => 0);
     // 0 from the hand-off: nothing recorded, no mission in play, or a refused write. Marked met as before (a no-op
     // in the first two cases), and the GC is told, so no XP is lost.
-    return Promise.resolve(fightHandoff.faced(actors))
+    // The mission run the fight was in: when another starts meanwhile, nothing falls back onto it.
+    const run = fightHandoff.run?.(),
+      epoch = missionEpoch();
+    return Promise.resolve(fightHandoff.faced(actors, undefined, run))
       .catch(() => 0)
       .then(async count => {
-        if (count) return count;
+        if (count || missionEpoch() !== epoch || fightHandoff.run?.() !== run) return count;
         const met = await Promise.resolve(markAntagonistsFaced(actors)).catch(() => 0);
         if (met)
           ui.notifications.warn(
@@ -2304,12 +2307,17 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     // switch-over. With a story scene kept, "met" comes from that scene's Faced state (the hand-off marks it, and
     // marks it met itself when the scene is no longer played), so clearing Faced or an Undo takes it away again.
     const viaScene = !!foughtIn && !!fightHandoff.added;
-    for (const actor of picked) if (await recordAntagonist(actor, { encountered: !viaScene })) count++;
+    // Checked before every write: a mission started while one was being recorded gets none of the rest.
+    const sameFight = () => missionEpoch() === foughtInRun && (!foughtRun || fightHandoff.run?.() === foughtRun);
+    for (const actor of picked) {
+      if (!sameFight()) break;
+      if (await recordAntagonist(actor, { encountered: !viaScene })) count++;
+    }
     if (count && missionsNextEnabled()) {
       const marked = await Promise.resolve(fightHandoff.added?.(picked, foughtIn, foughtRun)).catch(() => 0);
       // The story scene could not take them (it ended, or the write failed): they are marked met as today, so no
       // XP is lost, and the GC is told where to set Faced by hand.
-      if (viaScene && !marked) {
+      if (viaScene && !marked && sameFight()) {
         await markAntagonistsFaced(picked);
         ui.notifications.warn(
           loc`The added NPCs could not be marked Faced in the story scene; they count as met. Set Faced in All at stake if needed.`

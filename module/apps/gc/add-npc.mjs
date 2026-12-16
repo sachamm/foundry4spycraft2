@@ -419,7 +419,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
   // or marked in it, and Undo names this run.
   const placedInRun = missionEpoch(),
     placedRun = foughtIn ? (fightHandoff.run?.() ?? undefined) : undefined,
-    sameRun = () => missionEpoch() === placedInRun;
+    sameRun = () => missionEpoch() === placedInRun && (!placedRun || fightHandoff.run?.() === placedRun);
   // Read before joining: a combatant joining a running fight is marked by the combat hook at once.
   const rowAtFirst = input.join && fight ? structuredClone(antagonistRowFor(actor) ?? null) : null;
   let notFacedBefore = input.join && fight && foughtIn ? (fightHandoff.notFaced?.([actor], foughtIn) ?? []) : [];
@@ -460,7 +460,7 @@ export async function addNpcToScene({ uuid = null } = {}) {
         ).catch(() => 0)
       : 0;
     // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.
-    if (!viaScene) await markAntagonistsFaced([actor]).catch(() => 0);
+    if (!viaScene && sameRun()) await markAntagonistsFaced([actor]).catch(() => 0);
     else {
       const stillOpen = fightHandoff.notFaced?.([actor], foughtIn) ?? notFacedBefore;
       newlyFaced = notFacedBefore.filter(key => !stillOpen.includes(key));
