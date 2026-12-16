@@ -81,3 +81,21 @@ test("the question says where the entry lands", () => {
     "Cold Lantern becomes a filed mission, the first one played. You can date it and move it in the played order later."
   );
 });
+
+test("the mission in the setting is placed by the setting's record when its journal's copy lags", () => {
+  const journals = [
+    journal("old1", "Harbour job", 1, { legacy: true, createdTime: 10 }),
+    journal("pm", "Paper Moon", 1, { createdTime: 50 })
+  ];
+  const changes = treatAsFiledChanges(
+    {
+      ...current({ id: "note", name: "Cold Lantern", createdTime: 5 }, journals),
+      setting: { missionId: "pm" },
+      inPlayRecord: { playedOrder: 2, legacy: false }
+    },
+    { recordId: "rec1" }
+  );
+  assert.equal(changes.journals.note.record.playedOrder, 1);
+  assert.deepEqual(changes.journals.old1, { record: { playedOrder: 2 } });
+  assert.deepEqual(changes.journals.pm, { record: { playedOrder: 3 } }, "from the setting's 2, not the lagging 1");
+});

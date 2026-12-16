@@ -194,3 +194,32 @@ test("treating an entry as filed asks once, then gives it a filed record placed 
   );
   assert.equal(await filed.treatAsFiled("note"), false, "a mission is not offered again");
 });
+
+test("pages players could read through the entry stay readable when the summary's repair runs first", async () => {
+  const { summaryPageHooks } = await import("../module/apps/gc/missions/summary-page/hooks.mjs");
+  const repair = summaryPageHooks({
+    enabled: () => true,
+    isLead: () => true,
+    isWorld: () => true,
+    needsRepair: journal => !journal.pages.some(page => page.type === "mission")
+  }).updateJournalEntry;
+  // Foundry hands the hook the change expanded, so a flag write arrives under `flags`.
+  const spy = (journal, change, options) =>
+    repair(journal, Object.keys(change).some(key => key.startsWith("flags.")) ? { flags: {} } : change, options);
+  (hooks.updateJournalEntry ??= []).push(spy);
+  users.set("pia", { id: "pia", active: true, isGM: false, name: "Pia" });
+  try {
+    settings.missionsNext = true;
+    const entry = journalDoc("brief", "Old briefing", null, 30);
+    entry.ownership = { default: 2 };
+    entry.pages.push({ id: "text1", type: "text", name: "Briefing", ownership: { default: -1 } });
+    assert.equal(await filed.treatAsFiled("brief"), true);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const text = entry.pages.find(page => page.id === "text1");
+    assert.equal(text.ownership.default, 2, "the page keeps what players could read");
+    assert.equal(entry.pages.find(page => page.type === "mission").ownership.default ?? 0, 0, "the summary is GC only");
+  } finally {
+    hooks.updateJournalEntry.splice(hooks.updateJournalEntry.indexOf(spy), 1);
+    users.delete("pia");
+  }
+});

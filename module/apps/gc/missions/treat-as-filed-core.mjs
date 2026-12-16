@@ -9,15 +9,19 @@ import { newMissionSeasonId } from "./seasons.mjs";
 
 const whole = value => Number.isInteger(value) && value > 0;
 
-/** The played missions as `legacyInsertPlan` reads them, deleted ones too (their numbers stay unique if restored). */
-const playedRecords = journals =>
+/**
+ * The played missions as `legacyInsertPlan` reads them, deleted ones too (their numbers stay unique if restored).
+ * `authority(journal)` gives each one's record: on the lead, the setting's for the journal it names (its flag can lag).
+ */
+const playedRecords = (journals, authority = journal => journal.record) =>
   (journals ?? [])
-    .filter(journal => whole(journal.record?.playedOrder))
-    .map(journal => ({
+    .map(journal => ({ journal, record: authority(journal) }))
+    .filter(({ record }) => whole(record?.playedOrder))
+    .map(({ journal, record }) => ({
       id: journal.id,
-      playedOrder: journal.record.playedOrder,
-      legacy: Boolean(journal.record.legacy),
-      date: journal.record.date ?? null,
+      playedOrder: record.playedOrder,
+      legacy: Boolean(record.legacy),
+      date: record.date ?? null,
       createdTime: journal.createdTime ?? 0
     }));
 
@@ -31,7 +35,10 @@ export function treatAsFiledChanges(current, { recordId, date = null }) {
   const target = current.target;
   // Refusals that protect data only: the entry is gone, or something made it a mission meanwhile.
   if (!target) throw new Refusal(loc`That journal is gone, or it already holds a mission.`);
-  const { playedOrder, shifts } = legacyInsertPlan(playedRecords(current.journals), {
+  // The mission in the setting is read from the setting, as the write path commits its change there.
+  const authority = journal =>
+    journal.id === current.setting?.missionId && current.inPlayRecord ? current.inPlayRecord : journal.record;
+  const { playedOrder, shifts } = legacyInsertPlan(playedRecords(current.journals, authority), {
     date,
     createdTime: target.createdTime ?? 0
   });
