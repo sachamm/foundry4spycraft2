@@ -41,7 +41,7 @@
   {{#if events}}<p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{events}}">{{events}}</span>
     <button type="button" class="sc2-action" data-action="spendDice" data-focus-key="event-spend">{{t.spend}}</button></p>{{/if}}
   {{#if lastLine}}<p class="gc-play-line"><span class="gc-play-text">{{lastLine}}</span>
-    <button type="button" class="sc2-action" data-action="endMission" data-focus-key="last-end"
+    <button type="button" class="sc2-action" data-action="endMissionFromPlay" data-focus-key="last-end"
       data-tooltip="{{endTooltip}}">{{t.endMission}}</button></p>{{/if}}
   {{/if}}
   {{#if ended}}<p class="gc-play-line gc-note"><span>{{ended.note}}</span></p>{{/if}}

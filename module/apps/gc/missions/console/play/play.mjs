@@ -26,7 +26,14 @@ import { noteScriptedDramatic } from "../../plans/next-story-scene-ops.mjs";
 import { missionState } from "../../record.mjs";
 import { setGoToStoryScene } from "../../maps-directory.mjs";
 import { playerIds, plainJournal, showToPlayers, shownPages } from "../../ownership.mjs";
-import { consoleFact, registerConsoleActions, registerConsolePanel, registerConsoleView } from "../registry.mjs";
+import {
+  consoleAction,
+  consoleFact,
+  registerConsoleActions,
+  registerConsolePanel,
+  registerConsoleView
+} from "../registry.mjs";
+import { numberedStoryScenes } from "../shell-view.mjs";
 import { flushWrites } from "../writes.mjs";
 import { allAtStake, playPanel } from "./play-view.mjs";
 import { openAllAtStake, openNextStoryScene, quickNextStoryScene } from "./dialogs.mjs";
@@ -473,7 +480,9 @@ async function goOnToNextStoryScene(target) {
         return {
           run: record ? missionRun(record) : ":",
           fromId,
-          fromPlay: fromId ? (record.storyScenes?.[fromId]?.played?.play ?? "") : ""
+          fromPlay: fromId ? (record.storyScenes?.[fromId]?.played?.play ?? "") : "",
+          // As the button does: the planned next story scene, so a change while writes wait opens the dialog.
+          toId: (record ? numberedStoryScenes(record).find(entry => !entry.played)?.id : null) ?? null
         };
       })();
   if (!(await saveNoteDraft())) return null;
@@ -611,6 +620,14 @@ registerConsoleView("play", {
     // The filled button acts at once with the dialog's defaults; the Undo note it leaves is the way back.
     nextStoryScene: (event, target) => goOnToNextStoryScene(target),
     chooseNextStoryScene: () => goToNextStoryScene(),
+    // The last line's End mission: What happened is saved first (a refused save stops it, the text kept on the line),
+    // then the End mission action, which the Wrap-up view owns.
+    endMissionFromPlay: async (event, target, app) => {
+      if (!(await saveNoteDraft())) return null;
+      await flushWrites();
+      const end = consoleAction("endMission");
+      return end ? end(event, target, app) : refuse(loc`End mission is not available in this console yet.`);
+    },
     goToWrapup: (event, target, app) => app.showView("wrapup"),
     /** A state choice (the shell calls it with the row's group once the choice has settled). */
     setRowState: (event, group, app, choice = {}) =>
@@ -681,7 +698,9 @@ registerConsoleView("play", {
     applyConsoleButtonTips(element);
     explainUnavailableControls(element);
     const input = element.querySelector?.('input[name="storySceneNote"]');
-    if (input && noteDrafts.has(fieldKey(input))) input.value = noteDrafts.get(fieldKey(input)).value;
+    // A read-only line (the mission ended) shows the saved note, never a draft that was not saved.
+    if (input && !input.disabled && noteDrafts.has(fieldKey(input)))
+      input.value = noteDrafts.get(fieldKey(input)).value;
     input?.addEventListener("input", () => draftFrom(input, { accept: true }));
     // Leaving the field (change, or blur for a draft put back after a redraw) saves; never over another GC's note.
     const leave = () => (noteDrafts.has(fieldKey(input)) ? saveNote(fieldKey(input)) : null);

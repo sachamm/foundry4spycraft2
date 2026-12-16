@@ -147,7 +147,7 @@ test("fewer rows than the budget are all shown; events and the last story scene 
   );
   assert.equal(panel.stake.more, null);
   const html = draw(panel);
-  assert.match(html, /data-action="endMission"/);
+  assert.match(html, /data-action="endMissionFromPlay"/);
   assert.match(html, /data-action="spendDice" data-focus-key="event-spend"/);
 });
 
