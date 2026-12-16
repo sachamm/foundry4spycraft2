@@ -42,6 +42,7 @@ import { campaignWorld, journalUpdateRedraws, missionsRootFolder } from "./world
 import { agentRows } from "./agents-view.mjs";
 import { caliberRoseNow } from "./caliber.mjs";
 import { raiseCaliber } from "./caliber-dialog.mjs";
+import { unfileForCopy } from "./copy-maps.mjs";
 import * as organizationTools from "../../../organizations.mjs";
 import { openPlayedOrder } from "./played-order-dialog.mjs";
 
@@ -215,12 +216,8 @@ async function duplicate(id, app) {
   if (!copy) return;
   if (unfile) {
     // The copy owns the folder once it is out of Filed; the source keeps its map links.
-    const moved = await unfile.maps.moveMapsFolderOutOfFiled(unfile.folderId);
-    const result = moved
-      ? await missionOp("setMapsFolder", { journalId: copy.id, folderId: unfile.folderId })
-      : { ok: false, message: loc`The maps folder stayed in Filed; pick one for ${copy.name} in Mission details.` };
-    if (!result?.ok && !result?.cancelled)
-      ui.notifications?.warn(result?.message || loc`${copy.name} was made without its maps folder.`);
+    const warning = await unfileForCopy(unfile.maps, missionOp, { sourceId: id, folderId: unfile.folderId, copy });
+    if (warning) ui.notifications?.warn(warning);
   }
   app.announce(loc`${copy.name} was made.`);
 }

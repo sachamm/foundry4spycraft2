@@ -13,6 +13,7 @@ import { Refusal } from "../../../../../error-notices.mjs";
 import { systemDialog, formValues } from "../../../../dialog-theme.mjs";
 import { esc } from "../../../../../html.mjs";
 import { missionOp } from "../../ops.mjs";
+import { sendMapsFolder } from "./copy-maps.mjs";
 import { missionState } from "../../record.mjs";
 import { seasonInForce } from "../../seasons.mjs";
 import {
@@ -146,19 +147,13 @@ export async function openMissionDetails(journalId, { field = "name", dialog = s
     saved = true;
   }
   // The maps folder is the maps workstream's operation; only a folder the GC changed is sent.
-  const folderBefore = mission.record?.mapsFolderId ?? null,
-    folderNow = form.mapsFolderId === null ? folderBefore : form.mapsFolderId || null;
-  if (folderNow !== folderBefore) {
-    // Another GC's folder change made while the dialog was open stands: this one is not sent over it.
-    const fresh = campaignWorld().missions.find(entry => entry.id === journalId);
-    if ((fresh?.record?.mapsFolderId ?? null) !== folderBefore)
-      throw new Refusal(loc`${mission.name}'s maps folder was changed while the dialog was open. Open it again.`);
-    const result = await missionOp("setMapsFolder", { journalId, folderId: folderNow });
-    if (result?.cancelled) return saved;
-    if (!result?.ok)
-      throw new Refusal(result?.message || loc`The change could not be made (${result?.status ?? "?"}).`);
-    saved = true;
-  }
+  const folder = await sendMapsFolder(
+    missionOp,
+    () => campaignWorld().missions.find(entry => entry.id === journalId)?.record?.mapsFolderId,
+    { journalId, name: mission.name, before: mission.record?.mapsFolderId ?? null, picked: form.mapsFolderId }
+  );
+  if (folder?.refused) throw new Refusal(folder.refused);
+  if (folder === "saved") saved = true;
   return saved;
 }
 

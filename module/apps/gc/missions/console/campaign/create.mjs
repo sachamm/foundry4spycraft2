@@ -125,7 +125,7 @@ export function withGcNotes(pages, html) {
  * @param {object} world  `campaignWorld()`
  * @returns {Promise<JournalEntry>}
  */
-export async function createMission(given, world) {
+export async function createMission(given, world, { maps = null } = {}) {
   const refusal = newMissionRefusal(given, world);
   if (refusal) throw new Refusal(refusal);
   // The tidied form names the journal and the record alike.
@@ -176,12 +176,14 @@ export async function createMission(given, world) {
   // The maps folder is made once the journal exists, by the maps workstream, which links it through an operation.
   // A folder that could not be made leaves the mission without one; Mission details can pick one later.
   if (journal && form.mapsFolder && !record.mapsFolderId) {
+    let folderId = null;
     try {
-      await (await import("../../maps.mjs")).makeMapsFolder(journal.id, { name: form.name });
+      folderId = await (maps ?? (await import("../../maps.mjs"))).makeMapsFolder(journal.id, { name: form.name });
     } catch (error) {
       console.error(loc`Field Agent's Handbook | Maps folder`, error);
-      ui.notifications?.warn(loc`${form.name} was made, but its maps folder was not. Pick one in Mission details.`);
     }
+    if (!folderId)
+      ui.notifications?.warn(loc`${form.name} was made, but its maps folder was not. Pick one in Mission details.`);
   }
   return journal;
 }
