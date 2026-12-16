@@ -248,7 +248,6 @@ function beginNext(plan, digest, choices) {
       // Paid by a step of the operation, where its Undo can refund it; never part of the scripted count (p.398).
       paidDramatic: choices.paidDramatic,
       activateMap: choices.activateMap,
-      mapBefore: [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null,
       ...(choices.clock ? { clockTo: now + choices.clock } : {}),
       session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
       at: now,

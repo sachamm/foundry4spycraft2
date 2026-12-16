@@ -583,7 +583,7 @@ test("an Undo puts the map and clock back only from where its step left them", a
   const digest = digestOf(nextStorySceneLines(server.settings.mission, playing));
   await engine.missionOp(
     "nextStoryScene",
-    { fromId: "a2", next: { id: "a3" }, activateMap: "m3", mapBefore: "m2", clockTo: 7200 },
+    { fromId: "a2", next: { id: "a3" }, activateMap: "m3", clockTo: 7200 },
     { digest }
   );
   await settle();
@@ -591,7 +591,7 @@ test("an Undo puts the map and clock back only from where its step left them", a
   assert.deepEqual([note.mapAfter, note.clockAfter], ["m3", 7200]);
   const undone = undoNextStorySceneChanges(
     { record: server.settings.mission, sceneState: server.settings.sceneState },
-    { undo: note.undo, mapId: note.mapId, mapAfter: note.mapAfter, clockTo: 3600, clockAfter: note.clockAfter }
+    { undo: note.undo, mapId: "m2", mapAfter: note.mapAfter, clockTo: 3600, clockAfter: note.clockAfter }
   );
   assert.deepEqual(undone.pending.then.slice(1), [
     { effect: "storySceneMap", args: { sceneId: "m2", onlyFrom: "m3" } },
