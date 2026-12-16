@@ -189,6 +189,7 @@ const labels = () => ({
   onMap: loc`On the map:`,
   open: loc`Open`,
   show: loc`Show to players`,
+  openJournal: loc`Open journal`,
   place: loc`Place on map…`,
   countHere: loc`Count here`,
   choose: loc`Choose what is at stake…`,
@@ -283,8 +284,41 @@ async function prepare(shell) {
     clockTitle: consoleFact("guide", null)?.quickstart
       ? loc`Game clock, Reference and quickstart`
       : loc`Game clock and Reference`,
-    open: {}
+    open: openSections()
   };
+}
+
+/**
+ * Which of Play's own sections (GC dice, conflicts, clock) the GC left open: kept per client in today's console
+ * sections setting under "play:<section>", so a redraw after any action keeps them as the GC left them.
+ */
+const SECTIONS_SETTING = "gcConsoleSections";
+const PLAY_SECTIONS = ["dice", "conflicts", "clock"];
+function storedSections() {
+  try {
+    return game.settings.get("spycraft2", SECTIONS_SETTING) ?? {};
+  } catch {
+    return {};
+  }
+}
+function openSections() {
+  const stored = storedSections();
+  return Object.fromEntries(PLAY_SECTIONS.map(key => [key, stored[`play:${key}`]?.open === true]));
+}
+function watchSections(element) {
+  for (const details of element.querySelectorAll?.("details.gc-section[data-section]") ?? []) {
+    const key = details.dataset.section;
+    if (!PLAY_SECTIONS.includes(key)) continue;
+    // Drawing an open section fires a toggle too: only a change from what was drawn is the GC's choice.
+    const drawn = details.open;
+    details.addEventListener("toggle", () => {
+      if (details.open === drawn && openSections()[key] === drawn) return;
+      game.settings.set("spycraft2", SECTIONS_SETTING, {
+        ...storedSections(),
+        [`play:${key}`]: { open: details.open }
+      });
+    });
+  }
 }
 
 /** The map most lately made active for the players, until the GC answers its line or another story scene begins. */
@@ -345,6 +379,11 @@ registerConsoleView("play", {
       const page = scene?.notesPageId ? journal?.pages?.get(scene.notesPageId) : null;
       return page ? journal.sheet.render(true, { pageId: page.id }) : refuse(loc`That notes page is gone.`);
     },
+    /** The handouts past the three the panel has room for are in the mission's journal. */
+    openMissionJournal: () => {
+      const journal = game.journal?.get(game.settings.get("spycraft2", "mission")?.missionId);
+      return journal ? journal.sheet.render(true) : refuse(loc`The mission's journal is gone.`);
+    },
     openHandout: async (event, target) => {
       const page = await fromUuid(target.dataset.id);
       return page ? page.parent.sheet.render(true, { pageId: page.id }) : refuse(loc`That page is gone.`);
@@ -356,16 +395,23 @@ registerConsoleView("play", {
       // The row's "shown to" note is read from the page's ownership, which no mission write announces.
       return app?.render?.();
     },
-    goToMapStoryScene: (event, target) => {
+    goToMapStoryScene: async (event, target) => {
       const storySceneId = target.dataset.id;
-      offered = null;
-      return goToNextStoryScene({ storySceneId });
+      const result = await goToNextStoryScene({ storySceneId });
+      // The offer goes once the story scene has begun; a cancelled dialog leaves it on the Map row.
+      if (result?.ok) offered = null;
+      return result;
     },
-    dismissMapOffer: () => {
+    dismissMapOffer: (event, target, app) => {
       offered = null;
+      // No mission write follows, so nothing else redraws the panel.
+      return app?.render?.();
     },
     viewStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.view(),
     activateStoryMap: (event, target) => game.scenes?.get(target.dataset.id)?.activate()
+  },
+  onRender(element) {
+    if (element) watchSections(element);
   },
   find: () => [
     { label: loc`Next story scene`, words: loc`next story scene change scene`, action: "nextStoryScene" },
@@ -400,6 +446,14 @@ export function registerPlayView() {
     const { record, sceneState } = playing();
     offered = record && mapOffer(record, sceneState, scene.id) ? scene.id : null;
     if (ui.gc?.rendered) ui.gc.render();
+  });
+  // On the map and Not placed read the map being viewed and its tokens: redraw when either changes.
+  const mapChanged = foundry.utils.debounce(() => {
+    if (game.user?.isGM && missionsNextEnabled() && ui.gc?.rendered) ui.gc.render();
+  }, 100);
+  for (const hook of ["canvasReady", "createToken", "deleteToken"]) Hooks.on(hook, mapChanged);
+  Hooks.on("updateToken", (token, changes) => {
+    if ("hidden" in (changes ?? {}) || "actorId" in (changes ?? {})) mapChanged();
   });
   Hooks.once("setup", () => {
     if (!missionsNextEnabled()) return;

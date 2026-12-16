@@ -12,4 +12,4 @@
  *
  * Each returns a promise of how many rows changed.
  */
-export const fightHandoff = { faced: null, added: null };
+export const fightHandoff = { faced: null, added: null, scene: null };

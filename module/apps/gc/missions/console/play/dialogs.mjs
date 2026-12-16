@@ -10,16 +10,22 @@
 import { loc } from "../../../../../i18n.mjs";
 import { refuse } from "../../../../../error-notices.mjs";
 import { consoleDialog } from "../dialog.mjs";
+import { consoleAction, consoleFact } from "../registry.mjs";
+import { roveTabStops } from "../keys.mjs";
 import { clockSteps } from "../../../../game-clock.mjs";
 import { missionCatalog } from "../../../../../rules/gc/mission-catalog.mjs";
 import { missionBaseXP } from "../../../../../rules/gc/mission.mjs";
-import { GC_SPENDS } from "../../../../../rules/gc/gc-spend.mjs";
 import { damageSaveState, npcIsSpecial } from "../../../npc-play.mjs";
-import { gcDiceStatus } from "../../../../../services/gc-dice.mjs";
 import { getCampaign, getMission, getSceneState } from "../../../state.mjs";
 import { missionOp } from "../../ops.mjs";
 import { nextStoryScenePlan } from "../../plans/next-story-scene.mjs";
-import { nextStorySceneDigest, scenePeriodBlock, scenePeriodNow } from "../../plans/next-story-scene-ops.mjs";
+import {
+  dramaticCost,
+  gcDiceNow,
+  nextStorySceneDigest,
+  scenePeriodBlock,
+  scenePeriodNow
+} from "../../plans/next-story-scene-ops.mjs";
 import { roman } from "./play-view.mjs";
 
 const TEMPLATES = "systems/spycraft2/templates/apps/gc/missions/play";
@@ -29,15 +35,13 @@ const renderTemplate = (path, data) =>
 
 /** Names of the standard NPCs, in the sidebar or on any map, whose accumulated damage a new story scene clears. */
 function carryingDamage() {
-  const actors = [...(game.actors ?? [])].flatMap(actor => [
-    actor,
+  // World actors, then every unlinked token's own actor (one pass each).
+  const actors = [
+    ...(game.actors ?? []),
     ...[...(game.scenes ?? [])].flatMap(scene =>
-      [...(scene.tokens ?? [])]
-        .filter(token => !token.actorLink && token.actorId === actor.id)
-        .map(token => token.actor)
-        .filter(Boolean)
+      [...(scene.tokens ?? [])].filter(token => !token.actorLink).map(token => token.actor)
     )
-  ]);
+  ];
   return actors
     .filter(
       actor => actor?.type === "npc" && !npcIsSpecial(actor) && (damageSaveState(actor).track.accumulated ?? 0) > 0
@@ -52,12 +56,6 @@ function baseXP(record) {
 }
 
 /** What the world adds to the plan's lines. */
-/** Dice in the GC's pool, or 0 before a session's pool is set up. */
-const gcDiceNow = () => {
-  const status = gcDiceStatus();
-  return status?.current === false ? 0 : Number(status?.value) || 0;
-};
-const dramaticCost = () => GC_SPENDS.find(spend => spend.id === "dramaticScene")?.cost ?? 4;
 
 function planWorld() {
   const record = getMission();
@@ -68,6 +66,9 @@ function planWorld() {
     carrying: carryingDamage(),
     mapNames,
     caliber: roman(record?.caliber),
+    // Whoever raises the Caliber (Campaign's "Raise the Caliber…") registers this fact: the new Caliber as a Roman
+    // numeral while it rose in the story scene being played, else nothing.
+    caliberRose: consoleFact("caliberRose", null),
     dramaticCost: dramaticCost(),
     gcDice: gcDiceNow(),
     baseXP,
@@ -200,7 +201,11 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
         setTimeout(() => root.querySelector('.form-footer button[data-action="ok"]')?.focus(), 0);
       }
     });
-    if (endMission) return ui.gc?.element?.querySelector?.('[data-action="endMission"]')?.click() ?? null;
+    // End mission is its own view's action (it need not have a button on screen, as with no planned story scene).
+    if (endMission) {
+      const end = consoleAction("endMission");
+      return end ? end(null, null, ui.gc) : refuse(loc`End mission is not available in this console yet.`);
+    }
     if (!choices || choices === "cancel") return null;
     // The pool may have been spent while the dialog was open: nothing begins that could not then be paid for.
     if (choices.paidDramatic && gcDiceNow() < dramaticCost()) {
@@ -220,9 +225,11 @@ export async function openNextStoryScene({ storySceneId = null } = {}) {
         paidDramatic: choices.paidDramatic,
         activateMap: choices.activateMap,
         mapBefore: [...(game.scenes ?? [])].find(scene => scene.active)?.id ?? null,
-        ...(choices.clock ? { clockTo: now + choices.clock, clockFrom: now } : {}),
+        ...(choices.clock ? { clockTo: now + choices.clock } : {}),
         session: String(game.settings.get("spycraft2", "usagePeriods")?.session ?? "initial"),
         at: now,
+        // Names this confirm: a repair of it shares the Undo note; the same step taken again after an Undo does not.
+        confirm: foundry.utils.randomID(8),
         scenePeriod: scenePeriodNow()
       },
       { digest }
@@ -278,12 +285,24 @@ export async function openAllAtStake({ rowsHtml, setRowState }) {
         const body = root.querySelector(".gc-all-stake");
         if (!body) return;
         body.outerHTML = await draw();
-        root
-          .querySelector(
-            `[data-row="${CSS.escape(focus ?? "")}"] [aria-checked="true"], [data-row="${CSS.escape(focus ?? "")}"] button`
-          )
-          ?.focus();
+        roveTabStops(root);
+        // Back to the row pressed: its chosen state, else its first button (Count here).
+        const row = root.querySelector(`[data-row="${CSS.escape(focus ?? "")}"]`);
+        (row?.querySelector('[role="radio"][aria-checked="true"]') ?? row?.querySelector("button"))?.focus();
       });
+      // A state choice is one Tab stop; the arrow keys move along it and choose, as in the console (style guide).
+      root.addEventListener("keydown", key => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[key.key];
+        const group = key.target.closest?.('[role="radiogroup"]');
+        if (!step || !group || key.altKey || key.ctrlKey || key.metaKey) return;
+        const options = [...group.querySelectorAll('[role="radio"]')].filter(option => !option.disabled);
+        const at = options.indexOf(key.target.closest('[role="radio"]'));
+        const next = options[(at + step + options.length) % options.length];
+        if (!next) return;
+        key.preventDefault();
+        next.click();
+      });
+      roveTabStops(root);
     }
   });
 }

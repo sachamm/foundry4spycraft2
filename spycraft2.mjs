@@ -34,7 +34,6 @@ import { registerMigrationSettings, runWorldMigrations } from "./module/migratio
 import { registerMissionsGate } from "./module/apps/gc/missions/gate.mjs";
 import { registerMissionChoices } from "./module/apps/gc/missions/choices.mjs";
 import { registerMissionOps } from "./module/apps/gc/missions/ops.mjs";
-import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
 import "./module/apps/gc/missions/console/start/index.mjs";
 import { registerMissionOpDialogs } from "./module/apps/gc/missions/ops-dialogs.mjs";
 import { installSeasonOps } from "./module/apps/gc/missions/seasons-ops.mjs";
@@ -42,9 +41,10 @@ import { registerMissionGuide } from "./module/apps/gc/missions/console/guide/gu
 import { registerConsoleKeybindings } from "./module/apps/gc/missions/console/console-keys.mjs";
 import { registerMissionMaps } from "./module/apps/gc/missions/maps.mjs";
 import { registerMissionMapsDirectory } from "./module/apps/gc/missions/maps-directory.mjs";
-import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mjs";
 import * as missionReaders from "./module/apps/gc/missions/access.mjs";
 import { installMissionYear } from "./module/apps/gc/missions/dates.mjs";
+import { registerStorySceneOps } from "./module/apps/gc/missions/plans/next-story-scene-ops.mjs";
+import { registerPlayView } from "./module/apps/gc/missions/console/play/play.mjs";
 import { registerOwnershipHooks } from "./module/apps/gc/missions/ownership-hooks.mjs";
 import "./module/apps/gc/missions/console/wrapup/view.mjs";
 import { pinOwnerApprovalsDefault } from "./module/approvals.mjs";
@@ -303,10 +303,10 @@ Hooks.once("init", () => {
   installSeasonOps();
   registerMissionGuide();
   registerOwnershipHooks();
-  registerStorySceneOps();
-  registerPlayView();
   registerConsoleKeybindings();
   registerMissionSummaryPage();
+  registerStorySceneOps();
+  registerPlayView();
   registerGCConsoleTab();
   registerGCTableSetup();
   registerMissionMaps();

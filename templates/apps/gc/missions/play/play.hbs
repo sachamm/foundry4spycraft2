@@ -20,7 +20,8 @@
   {{#each intel.handouts}}<p class="gc-play-line"><span class="gc-play-text">{{text}}{{#if shown}} <span class="gc-note">{{shown}}</span>{{/if}}</span>
     {{#if empty}}<button type="button" class="sc2-action" data-action="openHandout" data-id="{{id}}">{{@root.t.open}}</button>{{else}}
     <button type="button" class="sc2-action" data-action="showHandout" data-id="{{id}}">{{@root.t.show}}</button>{{/if}}</p>{{/each}}
-  {{#if intel.more}}<p class="gc-play-line gc-note">{{intel.more}}</p>{{/if}}
+  {{#if intel.more}}<p class="gc-play-line"><span class="gc-play-text gc-note">{{intel.more}}</span>
+    <button type="button" class="sc2-action" data-action="openMissionJournal">{{t.openJournal}}</button></p>{{/if}}
   <p class="gc-play-line"><span class="gc-play-text" data-tooltip="{{intel.gearTooltip}}">{{intel.gear}}</span></p>
   <p class="gc-play-line"><span class="gc-play-text">{{intel.qualities}}</span></p>
   {{else}}

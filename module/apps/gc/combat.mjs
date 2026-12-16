@@ -2240,6 +2240,8 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
   });
   if (!ok) return null;
   const unrecorded = unrecordedOpposition(fight);
+  // The story scene the fight was in, read before the offer below: another GC may begin the next one meanwhile.
+  const foughtIn = missionsNextEnabled() ? (fightHandoff.scene?.() ?? null) : null;
   await fight.delete();
   ui.notifications.info(
     rounds > 0
@@ -2277,9 +2279,22 @@ export async function endFight(fight = game.combat, { waitingDamage = () => [] }
     if (Array.isArray(chosen))
       for (const actor of unrecorded) if (!picked.includes(actor)) notOffered.add(oppositionKey(actor));
     let count = 0;
-    for (const actor of picked) if (await recordAntagonist(actor, { encountered: true })) count++;
-    // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the switch-over.
-    if (count && missionsNextEnabled()) await fightHandoff.added?.(picked);
+    // GC Console plan 4.3: the added NPCs are listed in the story scene being played, Faced. Dark until the
+    // switch-over. With a story scene kept, "met" comes from that scene's Faced state (the hand-off marks it, and
+    // marks it met itself when the scene is no longer played), so clearing Faced or an Undo takes it away again.
+    const viaScene = !!foughtIn && !!fightHandoff.added;
+    for (const actor of picked) if (await recordAntagonist(actor, { encountered: !viaScene })) count++;
+    if (count && missionsNextEnabled()) {
+      const marked = await Promise.resolve(fightHandoff.added?.(picked, foughtIn)).catch(() => 0);
+      // The story scene could not take them (it ended, or the write failed): they are marked met as today, so no
+      // XP is lost, and the GC is told where to set Faced by hand.
+      if (viaScene && !marked) {
+        await markAntagonistsFaced(picked);
+        ui.notifications.warn(
+          loc`The added NPCs could not be marked Faced in the story scene; they count as met. Set Faced in All at stake if needed.`
+        );
+      }
+    }
     if (count) ui.notifications.info(loc`${count} added to mission XP, under Antagonists.`);
   }
   return true;

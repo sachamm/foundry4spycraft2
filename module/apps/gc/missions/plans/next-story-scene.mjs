@@ -231,6 +231,8 @@ export function nextStorySceneChanges(current, args = {}) {
     const title = String(args.next.extra.title ?? "").trim() || loc`Extra story scene`;
     scenes[toId] = { ...defaultStoryScene("standard"), sort, title, extra: true };
     undo.created = true;
+    // As made, so its Undo can tell a story scene the GC has planned further since.
+    undo.createdAs = planText(scenes[toId]);
   }
   const ranDramatic = scenes[toId].kind === "dramatic" && args.dramatic !== false;
   // A dramatic scene bought with GC dice (p.398) is paid by a step of this operation, so its Undo can refund it.
@@ -254,6 +256,9 @@ export function nextStorySceneChanges(current, args = {}) {
   const clockTo =
     Number.isFinite(args.clockTo) && !/flashback/i.test(String(scenes[toId].style ?? "")) ? args.clockTo : null;
   const label = storySceneLabel({ ...record, storyScenes: scenes }, toId);
+  // Names this step: one Undo note and one dramatic payment however often its effects run; the confirm's own token
+  // keeps a step taken again after an Undo apart from the first (its receipts are new ones).
+  const stamp = `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}:${args.confirm ?? ""}`;
   return {
     record: { ...patch, storyScenes: scenes },
     mirror: "now",
@@ -266,7 +271,7 @@ export function nextStorySceneChanges(current, args = {}) {
             sceneState: { storySceneId: toId, dramatic: ranDramatic, source: ranDramatic ? "scripted" : null }
           }
         },
-        ...(paidCost ? [{ effect: "storySceneDramatic", args: { cost: paidCost } }] : []),
+        ...(paidCost ? [{ effect: "storySceneDramatic", args: { cost: paidCost, stamp } }] : []),
         ...(mapId ? [{ effect: "storySceneMap", args: { sceneId: mapId } }] : []),
         ...(clockTo !== null ? [{ effect: "storySceneClock", args: { to: clockTo } }] : []),
         {
@@ -274,13 +279,13 @@ export function nextStorySceneChanges(current, args = {}) {
           args: {
             label,
             undo,
+            stamp,
             period: args.scenePeriod ?? null,
             sceneState: current.sceneState ?? null,
-            // What the map and clock steps moved from, so the note can put them back, and what they moved to:
-            // Undo puts back only what still stands as this step left it.
+            // What the map step moved from, so the note can put it back, and what map and clock moved to: Undo puts
+            // back only what still stands as this step left it. The clock step itself notes what it moved from.
             mapId: mapId ? (args.mapBefore ?? null) : null,
             mapAfter: mapId,
-            clockTo: clockTo !== null && Number.isFinite(args.clockFrom) ? args.clockFrom : null,
             clockAfter: clockTo
           }
         }
@@ -289,6 +294,26 @@ export function nextStorySceneChanges(current, args = {}) {
     result: { toId, label, ranDramatic }
   };
 }
+
+/**
+ * A row's entry with the marks a Next story scene changed put back. A mark that no longer reads what that step
+ * left was corrected since, and is kept. A note from before marks kept `after` puts every kept mark back.
+ */
+function restoreMarks(entry, mark) {
+  const out = { ...entry };
+  const kept = key => !!mark.after && (entry[key] ?? null) !== (mark.after[key] ?? null);
+  for (const [key, value] of Object.entries(mark.before ?? {})) if (!kept(key)) out[key] = value;
+  for (const key of mark.absent ?? []) if (!kept(key)) delete out[key];
+  return out;
+}
+
+/** A story scene's plan (everything but `played`), as text that reads the same whatever the key order. */
+const planText = scene =>
+  JSON.stringify(
+    Object.entries(scene ?? {})
+      .filter(([key]) => key !== "played")
+      .sort(([a], [b]) => a.localeCompare(b))
+  );
 
 /** Two `played` records with the same count, marks and row states. */
 function samePlayed(a, b) {
@@ -314,6 +339,7 @@ export function undoNextStorySceneChanges(current, args = {}) {
     throw new Refusal(loc`A later story scene has begun since, so that Next story scene can no longer be taken back.`);
   if (missionState(record) !== "active")
     throw new Refusal(loc`${endedLine(record.name)} Resume it before taking back a Next story scene.`);
+  if (current.fight) throw new Refusal(loc`A fight is on. End it before taking back a Next story scene.`);
   // Ended and resumed since: End closed the new story scene and may have counted it, which this note does not hold.
   if (to.played.closed === true)
     throw new Refusal(
@@ -326,18 +352,28 @@ export function undoNextStorySceneChanges(current, args = {}) {
       loc`${storySceneLabel(record, undo.fromId)} was changed since, so that Next story scene can no longer be taken back.`
     );
   // Marks the new story scene gave (a fight that faced an NPC, a Done) go with it.
-  const given = missionRows(record).filter(row => to.played.rows?.[row.key] === CLOSING[row.kind]);
-  if (undo.created) delete scenes[undo.toId];
+  // A mark that was already set by other means when the row was closed there (`had`) stays.
+  const given = missionRows(record).filter(
+    row => to.played.rows?.[row.key] === CLOSING[row.kind] && !to.played.had?.[row.key]
+  );
+  // An extra story scene made by that step goes with it, unless it was planned further since: then it stays in
+  // the plan, unplayed.
+  if (undo.created && (!undo.createdAs || planText(to) === undo.createdAs)) delete scenes[undo.toId];
   else scenes[undo.toId] = { ...to, played: null };
   if (undo.fromId && scenes[undo.fromId]) scenes[undo.fromId] = { ...scenes[undo.fromId], played: undo.fromPlayed };
   let patch = { storyScenes: scenes };
   for (const row of given) {
+    // A mark that no longer reads what the story scenes give it was corrected by hand since: it is kept.
+    const expected = markOf(record.storyScenes, row);
+    const reads = (mark, value) =>
+      typeof value === "boolean" ? !!row.entry[mark] === value : (row.entry[mark] ?? null) === (value ?? null);
+    if (!Object.entries(expected).every(([mark, value]) => reads(mark, value))) continue;
     const now = findRow({ ...record, ...patch }, row.kind, row.key);
     patch = { ...patch, ...withEntry({ ...record, ...patch }, now, markOf(scenes, row)) };
   }
   for (const mark of undo.marks ?? []) {
     const list = patch[mark.list] ?? record[mark.list] ?? [];
-    patch[mark.list] = list.map(entry => (rowKey(entry) === mark.key ? { ...entry, ...mark.before } : entry));
+    patch[mark.list] = list.map(entry => (rowKey(entry) === mark.key ? restoreMarks(entry, mark) : entry));
   }
   if (undo.scenesPlayed) patch.scenesPlayed = Math.max(0, (Number(record.scenesPlayed) || 0) - undo.scenesPlayed);
   return {
@@ -347,7 +383,17 @@ export function undoNextStorySceneChanges(current, args = {}) {
       then: [
         { effect: "storySceneRevert", args: { period: args.period ?? null, sceneState: args.sceneState ?? null } },
         ...(Number(args.dramaticPaid) > 0
-          ? [{ effect: "storySceneRefund", args: { amount: Number(args.dramaticPaid) } }]
+          ? [
+              {
+                effect: "storySceneRefund",
+                args: {
+                  amount: Number(args.dramaticPaid),
+                  label: storySceneLabel(record, undo.toId),
+                  stamp: args.stamp ?? undo.toId,
+                  session: args.dramaticSession ?? null
+                }
+              }
+            ]
           : []),
         ...(args.mapId
           ? [{ effect: "storySceneMap", args: { sceneId: args.mapId, onlyFrom: args.mapAfter ?? null } }]
@@ -360,6 +406,58 @@ export function undoNextStorySceneChanges(current, args = {}) {
     result: { fromId: undo.fromId ?? null }
   };
 }
+
+/**
+ * The Undo note a step already left: not done, the same operation and stamp. An effect that runs again (a repair
+ * after its note was posted but before that was recorded) reuses it instead of posting a second.
+ * Only a GC's note counts: chat flags are anyone's to write, and a player's must not stand in for the real one.
+ * @param {Iterable<{ id: string, note: object, authorIsGM: boolean }>} notes  chat messages' `missionUndo` flags
+ */
+export function findUndoNote(notes, op, stamp) {
+  if (!stamp) return null;
+  for (const { id, note, authorIsGM } of notes ?? [])
+    if (authorIsGM === true && note && !note.done && note.op === op && note.args?.stamp === stamp) return id ?? true;
+  return null;
+}
+
+/**
+ * How far the clock step moves the game clock from `now`: forward only toward `to`; a step back only down to `to`,
+ * and only while the clock still reads `onlyFrom` (what the step it takes back set). 0: nothing moves.
+ */
+export function clockMove(now, { to, back = false, onlyFrom = null }) {
+  if (Number.isFinite(onlyFrom) && now !== onlyFrom) return 0;
+  return Number.isFinite(to) && (back ? now > to : now < to) ? to - now : 0;
+}
+
+/**
+ * The forward clock step of Next story scene, run or run again (a repair), as `{ before, by, after }`: the pending
+ * notes to write before moving (null: none), the seconds to move, and the notes to write after. `notes.clockFrom`
+ * is where this step's own move began (null: it moved nothing), `notes.clockMoved` that the step is done. A repair
+ * that finds the origin said but the move not confirmed, with the clock already at the target, cannot tell whose
+ * move that was: the Undo note then takes nothing back.
+ */
+export function clockStepPlan(notes = {}, now, args) {
+  if (notes.clockMoved) return { before: null, by: 0, after: null };
+  const by = clockMove(now, args);
+  if (notes.clockFrom !== undefined && !by)
+    return { before: null, by: 0, after: { ...notes, clockFrom: null, clockMoved: true } };
+  // From where the clock stands now: only this step's own move is taken back.
+  const from = by ? now : null;
+  const before = notes.clockFrom === from ? null : { ...notes, clockFrom: from };
+  return { before, by, after: { ...notes, clockFrom: from, clockMoved: true } };
+}
+
+/**
+ * Undo's refund as a pool receipt (`reviewUndoGCDice`): the pool keeps one receipt per `sourceUuid`, written with
+ * the credit itself, so a repair after any other dice change still finds it and never credits twice.
+ */
+export const refundReceipt = ({ stamp, amount, session, reason }) => ({
+  sourceUuid: `missionUndo:${stamp}`,
+  count: amount,
+  session: String(session),
+  credit: true,
+  note: reason
+});
 
 /**
  * Whether an Undo note may be run: a GC wrote it, it is not done, and it names an allowed operation with plain-object
