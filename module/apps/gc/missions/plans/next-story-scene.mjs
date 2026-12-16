@@ -281,6 +281,7 @@ export function nextStorySceneChanges(current, args = {}) {
   const stamp = `${toId}:${scenes[toId].played.order}:${args.at ?? ""}:${args.session ?? ""}:${args.confirm ?? ""}`;
   // This play of the story scene, so a placing's Undo never touches a later play of it (after an Undo and replay).
   scenes[toId].played.play = stamp;
+  undo.play = stamp;
   return {
     record: { ...patch, storyScenes: scenes },
     mirror: "now",
@@ -392,6 +393,8 @@ export function undoNextStorySceneChanges(current, args = {}) {
   const to = scenes[undo.toId];
   if (record && undo.run && undo.run !== missionRun(record))
     throw new Refusal(loc`That note is from another run of the mission, so it can no longer be taken back.`);
+  if (to?.played && undo.play !== undefined && (to.played.play ?? "") !== undo.play)
+    throw new Refusal(loc`That story scene was played again since, so that note can no longer be taken back.`);
   if (!record || storySceneInPlay(record, current.sceneState) !== undo.toId || !to?.played)
     throw new Refusal(loc`A later story scene has begun since, so that Next story scene can no longer be taken back.`);
   if (missionState(record) !== "active")

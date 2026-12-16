@@ -456,8 +456,8 @@ export async function addNpcToScene({ uuid = null } = {}) {
     const viaScene = foughtIn
       ? await Promise.resolve(
           recorded
-            ? fightHandoff.added([actor], foughtIn, placedRun)
-            : fightHandoff.faced?.([actor], foughtIn, placedRun)
+            ? fightHandoff.added([actor], foughtIn, placedRun, placedPlay)
+            : fightHandoff.faced?.([actor], foughtIn, placedRun, placedPlay)
         ).catch(() => 0)
       : 0;
     // No story scene took it (none played, or the write failed): marked met as today, so no XP is lost.

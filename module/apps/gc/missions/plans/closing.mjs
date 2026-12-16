@@ -262,7 +262,9 @@ export const endedLine = name => loc`${name || loc`The mission`} has ended.`;
 /** Which run of the mission something was drawn for: a copy or a later run keeps the same scene ids and row keys. */
 export const missionRun = record => `${record?.recordId ?? ""}:${record?.startedAt ?? ""}`;
 /** What a drawn row sends as `shownIn`: the story scene it was drawn for, in that run. */
-export const shownKey = (record, sceneId) => (sceneId ? `${sceneId}@${missionRun(record)}` : "");
+// With the play of that story scene: a row drawn before an Undo and replay of it is refused.
+export const shownKey = (record, sceneId) =>
+  sceneId ? `${sceneId}@${missionRun(record)}@${record?.storyScenes?.[sceneId]?.played?.play ?? ""}` : "";
 
 /**
  * The `setRowState` operation (4.3): one row's state in a played story scene, by default the one being played.
@@ -283,10 +285,13 @@ export function rowStateChanges(record, args = {}, sceneState = {}) {
   if (args.run && args.run !== missionRun(record))
     throw new Refusal(loc`The mission in play changed before that could be saved.`);
   if (args.shownIn) {
-    const [shownScene, run] = String(args.shownIn).split("@");
+    const [shownScene, run, play] = String(args.shownIn).split("@");
     if (run !== undefined && run !== missionRun(record))
       throw new Refusal(loc`The mission in play changed since that row was shown. Look again, then choose.`);
-    if (shownScene !== storySceneInPlay(record, sceneState))
+    if (
+      shownScene !== storySceneInPlay(record, sceneState) ||
+      (play !== undefined && play !== (record.storyScenes?.[shownScene]?.played?.play ?? ""))
+    )
       throw new Refusal(loc`Another story scene has begun since that row was shown. Look again, then choose.`);
   }
   const sceneId = args.sceneId ?? sceneState?.storySceneId ?? null;
@@ -449,7 +454,7 @@ export function closeStoryScene(record, sceneId, { counted = true, rows = {} } =
  * @param {{ keys: string[], list?: boolean, sceneId?: string|null }} args
  * @returns {object|null} a top-level record patch, or null when nothing changes
  */
-export function facedChanges(record, { keys = [], list = false, sceneId: foughtIn, run } = {}, sceneState = {}) {
+export function facedChanges(record, { keys = [], list = false, sceneId: foughtIn, run, play } = {}, sceneState = {}) {
   if (!record || missionState(record) !== "active") return null;
   // Asked for in another run of the mission (a copy or a later run keeps the same keys): refused.
   if (run && run !== missionRun(record))
@@ -474,6 +479,9 @@ export function facedChanges(record, { keys = [], list = false, sceneId: foughtI
       : null;
   }
   const scene = record.storyScenes[sceneId];
+  // Asked for one play of that story scene: after an Undo and replay, the replay is not credited.
+  if (play !== undefined && (scene.played.play ?? "") !== play)
+    throw new Refusal(loc`That story scene was played again since, so its Faced state is left as it is.`);
   const states = wanted
     .filter(row => scene.played.rows?.[row.key] !== "faced")
     .filter(row => row.full || !closedElsewhere(record, row, sceneId))

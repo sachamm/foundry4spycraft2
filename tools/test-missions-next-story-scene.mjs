@@ -8,8 +8,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { digestOf } from "../module/apps/gc/missions/ops-core.mjs";
 import { completeMissionRecord } from "../module/apps/gc/missions/record.mjs";
-import { ranDramaticChanges, rowStateChanges } from "../module/apps/gc/missions/plans/closing.mjs";
-import { nextStorySceneLines } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
+import { facedChanges, ranDramaticChanges, rowStateChanges } from "../module/apps/gc/missions/plans/closing.mjs";
+import { nextStorySceneLines, undoNextStorySceneChanges } from "../module/apps/gc/missions/plans/next-story-scene.mjs";
 import { begun, mission } from "./lib/missions-story-fixture.mjs";
 
 const playing = { storySceneId: "a2", dramatic: false };
@@ -50,4 +50,8 @@ test("a placing's Undo is refused once its story scene was taken back and played
   assert.ok(rowStateChanges(record, unface, playing));
   record.storyScenes.a2.played = { ...record.storyScenes.a2.played, play: "a2:2::s1:y" };
   assert.throws(() => rowStateChanges(record, unface, playing), /played again/);
+  // So are a fight's Faced write and a Next story scene Undo note from the first play.
+  assert.throws(() => facedChanges(record, { keys: ["kray"], sceneId: "a2", play: "a2:2::s1:x" }), /played again/);
+  const note = { undo: { toId: "a2", play: "a2:2::s1:x" } };
+  assert.throws(() => undoNextStorySceneChanges({ record, sceneState: playing }, note), /played again/);
 });
