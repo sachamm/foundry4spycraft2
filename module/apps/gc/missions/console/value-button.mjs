@@ -340,8 +340,10 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears) {
       // Left by a press: the write waits until that press's click is through (see `watchPresses`).
       const wait = afterPress(button.ownerDocument);
       if (wait) await wait;
-      // The field written is the one of this figure in place now (a redraw meanwhile draws it from what it knew).
-      const target = controlNow(root, wrap, name, scope) ?? wrap;
+      // The field written is the one of this figure in place now (a redraw meanwhile draws it from what it knew). With
+      // no control of this scope left (the wrapper reused for another mission) nothing is written into another
+      // mission's field: a callback gets no control and writes by its scope; a field-only figure has nowhere to go.
+      const target = controlNow(root, wrap, name, scope);
       if (value === null) await (onClear ? onClear(name, target, scope) : setField(target, null));
       else await (onSet ? onSet(name, value, target, scope) : setField(target, value));
     } catch (error) {
@@ -390,6 +392,12 @@ function typeOver(button, { onSet, onClear, min }, busy, root, clears) {
 
 const wired = new WeakMap();
 
+/** Whether the focus is in a field the GC types into (a deferred opening must not take it). */
+function editing(doc) {
+  const active = doc?.activeElement;
+  return !!active && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName ?? ""));
+}
+
 /**
  * Wire every value button inside `root`. Safe to call again after a redraw: the listener goes on `root` once, and a
  * later call's callbacks and minimum replace the earlier ones.
@@ -403,6 +411,8 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
   // The figures being saved, by name (to the write): kept here on the root, which outlives the view's redraws.
   const busy = new Map(),
     clears = new Set();
+  // Counts the figure clicks, so an opening that waited for a save knows whether a later click came first.
+  let asks = 0;
   root.addEventListener("click", event => {
     const { onSet, onClear, min } = wired.get(root);
     const button = event.target?.closest?.("[data-value-button], [data-value-clear]");
@@ -419,14 +429,15 @@ export function wireValueButtons(root, { onSet = null, onClear = null, min = 0 }
       if (before) return;
       // A write still waiting for this click (another figure closed by the same press) goes first, and is waited for:
       // a view or dialog that redraws on it then draws this figure again, and the field opens on the figure as drawn.
+      // The opening is dropped if the GC clicked another figure meanwhile, or is typing somewhere else.
       const doc = button.ownerDocument;
+      const ask = ++asks;
       if (waitingWrites.get(doc)?.size) {
         const others = [...busy.values()];
         flushWrites(doc);
         return Promise.allSettled(others).then(() => {
-          const now = button.isConnected
-            ? button
-            : controlNow(root, null, name, scope)?.querySelector("[data-value-button]");
+          if (ask !== asks || editing(doc)) return;
+          const now = controlNow(root, wrap, name, scope)?.querySelector("[data-value-button]");
           if (now && !busy.get(busyKey(scope, name))) typeOver(now, { onSet, onClear, min }, busy, root, clears);
         });
       }

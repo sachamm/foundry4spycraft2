@@ -904,3 +904,52 @@ test("a press held on a control that redraws the dialog from its own state still
   await expect(dialog.locator('input[type="hidden"][name="gcDice"]')).toHaveValue("12");
   await expect(dialog.locator("button.gc-value")).toHaveText("12");
 });
+
+test("a field left by a press that reuses its control for another mission writes nothing into that mission", async ({
+  page
+}) => {
+  const dialog = await open(page, { callbacks: false, scope: "m1" });
+  await page.evaluate(() => {
+    const content = document.querySelector(".dialog-content");
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "next-mission";
+    next.textContent = "Next mission";
+    content.append(next);
+    // The press moves the view to mission m2 in place: the same control now holds m2's figure.
+    next.addEventListener("pointerdown", () => {
+      const wrap = content.querySelector(".gc-value-wrap");
+      wrap.dataset.valueScope = "m2";
+      wrap.querySelector('input[type="hidden"]').value = "7";
+    });
+  });
+  await dialog.locator("button.gc-value").click();
+  await page.keyboard.type("12");
+  await dialog.locator("button.next-mission").click();
+  await page.waitForTimeout(50);
+  expect(await page.evaluate(() => document.querySelector('.gc-value-wrap input[type="hidden"]').value)).toBe("7");
+  expect(await page.evaluate(() => globalThis.__changes)).toEqual([]);
+});
+
+test("a figure opening that waited for another's save is dropped once the GC types somewhere else", async ({
+  page
+}) => {
+  const dialog = await open(page, { slow: true, two: true });
+  await page.evaluate(() => {
+    const note = document.createElement("input");
+    note.type = "text";
+    note.className = "note";
+    document.querySelector(".dialog-content").append(note);
+  });
+  await dialog.locator('button.gc-value[data-name="gcDice"]').click();
+  await page.keyboard.type("12");
+  // The click on Base XP waits for the Dice save before opening; the GC moves on to the note meanwhile.
+  await dialog.locator('button.gc-value[data-name="baseXp"]').click();
+  await dialog.locator("input.note").click();
+  await page.keyboard.type("ok");
+  await expect.poll(() => page.evaluate(() => globalThis.__calls)).toEqual([["set", "gcDice", 12]]);
+  await page.waitForTimeout(50);
+  await expect(dialog.locator("input.note")).toBeFocused();
+  await expect(dialog.locator("input.gc-value-field")).toHaveCount(0);
+  expect(await dialog.locator("input.note").inputValue()).toBe("ok");
+});
