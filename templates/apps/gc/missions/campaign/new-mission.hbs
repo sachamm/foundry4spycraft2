@@ -1,0 +1,36 @@
+{{!-- New mission (docs/design/gc-console.md 6.2). Every string comes from new-mission-dialog.mjs. --}}
+<div class="spycraft2-roll-options gc-mission-dialog">
+  <div class="gc-mission-id">
+    <label>{{t.name}} <input type="text" name="name" value="" maxlength="120" required data-sc2-first autocomplete="off"></label>
+    <label class="gc-mission-code">{{t.code}} <input type="text" name="code" value="" maxlength="6" autocomplete="off" aria-describedby="{{uid}}-code-hint"></label>
+  </div>
+  <p class="hint" id="{{uid}}-code-hint">{{t.codeHint}}</p>
+  <label>{{t.copyFrom}} <select name="copyFrom">{{#each copies}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+  <label><span class="gc-label-text">{{t.season}} <span class="gc-term" tabindex="0" role="note" aria-label="{{terms.season}}" data-tooltip="{{terms.season}}">?</span></span>
+    <select name="seasonId" aria-describedby="{{uid}}-season-hint">{{#each seasons}}<option value="{{value}}"{{#if selected}} selected{{/if}}
+      {{#if needsYear}} data-needs-year="true"{{/if}}>{{label}}</option>{{/each}}</select></label>
+  <p class="hint" id="{{uid}}-season-hint">{{t.seasonHint}}</p>
+  <fieldset class="gc-mission-date">
+    <legend>{{t.date}}</legend>
+    <label>{{t.year}} <input type="number" name="year" min="1" max="9999" step="1" inputmode="numeric"></label>
+    <label>{{t.month}} <select name="month">{{#each months}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+    <label>{{t.day}} <input type="number" name="day" min="1" max="31" step="1" inputmode="numeric"></label>
+  </fieldset>
+  <label><span class="gc-label-text">{{t.caliber}} <span class="gc-term" tabindex="0" role="note" aria-label="{{terms.caliber}}" data-tooltip="{{terms.caliber}}">?</span></span>
+    <select name="caliber" aria-describedby="{{uid}}-caliber-hint">{{#each calibers}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+  <p class="hint" id="{{uid}}-caliber-hint">{{t.caliberHint}}</p>
+  <fieldset class="gc-mission-team">
+    <legend>{{t.team}}</legend>
+    {{#if noAgents}}<p class="hint">{{t.noAgents}}</p>{{/if}}
+    {{#each agents}}<label><input type="checkbox" name="team.{{id}}" data-level="{{level}}"{{#if ticked}} checked{{/if}}> {{label}}{{#if note}}
+      <span class="hint">{{note}}</span>{{/if}}</label>{{/each}}
+  </fieldset>
+  <div class="gc-mission-threat">
+    <p><b>{{t.threat}}</b> <span class="gc-term" tabindex="0" role="note" aria-label="{{terms.threat}}" data-tooltip="{{terms.threat}}">?</span>
+      <span class="gc-mission-threat-line" role="status">{{threat}}</span></p>
+    <details><summary>{{t.adjust}}</summary>
+      <label>{{t.adjustLabel}} <select name="threatAdjust">{{#each adjusts}}<option value="{{value}}"{{#if selected}} selected{{/if}}>{{label}}</option>{{/each}}</select></label>
+    </details>
+  </div>
+  <label><input type="checkbox" name="mapsFolder" checked> {{t.mapsFolder}}</label>
+</div>

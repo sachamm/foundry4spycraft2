@@ -288,7 +288,9 @@ test("step 2 puts the keyboard in Prep's quick-add field", async ({ page }) => {
   await page.locator('.gc-guide-next [data-action="guideStep"]').click();
   await expect(page.locator('[data-guide-target="quickAdd"]')).toBeFocused();
   await expect(page.locator(".gc-shell")).toHaveAttribute("data-view", "prep");
-  await expect(page.locator(".gc-guide-hint")).toHaveText("Make dramatic is in a row's menu.");
+  await expect(page.locator(".gc-guide-hint")).toHaveText(
+    "Make dramatic is in a row's menu. Or skip planning: Start works with just a name."
+  );
 });
 
 test("Skip ticks the map step; a fold lasts through a redraw", async ({ page }) => {
@@ -348,20 +350,26 @@ test("Close takes the guide away, says how to get it back, and Show brings it ba
   await expect(page.locator(".gc-primary")).toHaveCount(0);
 });
 
-test("a mission in play: the guide stays in Prep only, and goes once a story scene has been played", async ({
+test("Start closes the guide for good, read from the mission in play even when its journal is stale", async ({
   page
 }) => {
-  const early = paperMoon(twoScenes);
-  early.record.state = "active";
-  await openGuide(page, [early], { view: "prep", missionId: "pm" });
-  await expect(page.locator(".gc-guide summary")).toHaveText("First mission guide: 3 of 6 done");
-  await page.evaluate(() => globalThis.__app.showView("campaign"));
-  await expect(page.locator(".gc-guide")).toHaveCount(0);
+  await openGuide(page, [paperMoon(twoScenes)], { view: "prep", missionId: "pm" });
+  await expect(page.locator(".gc-guide")).toBeVisible();
+  // Start writes the setting first; the journal's copy is mirrored later and still reads Planned.
   await page.evaluate(async () => {
-    globalThis.game.journal[0].flags.spycraft2.mission.storyScenes.a.played = { order: 2 };
+    const planned = globalThis.game.journal[0].flags.spycraft2.mission;
+    await globalThis.game.settings.set("spycraft2", "mission", {
+      ...planned,
+      missionId: "pm",
+      state: "active",
+      active: true
+    });
     await new Promise(resolve => setTimeout(resolve, 10));
     await globalThis.__app.showView("prep", { missionId: "pm" });
   });
+  expect(await page.evaluate(() => globalThis.game.journal[0].flags.spycraft2.mission.state)).toBe("planned");
+  await expect(page.locator(".gc-guide")).toHaveCount(0);
+  await page.evaluate(() => globalThis.__app.showView("campaign"));
   await expect(page.locator(".gc-guide")).toHaveCount(0);
 });
 
