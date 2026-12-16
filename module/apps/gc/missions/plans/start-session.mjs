@@ -32,6 +32,7 @@ export function timeOfDay(ms, offsetMinutes = 0) {
 /** "GC dice: 3 present + 2 × Caliber II = 7", with a note when more are present than the team holds. */
 export function gcDiceTotal(present, caliber, team = 0) {
   const text = loc`GC dice: ${present} present + 2 × Caliber ${caliberLabel(caliber)} = ${present + 2 * caliber}.`;
+  if (!present) return `${text} ${loc`Check: nobody present.`}`;
   return team && present > team
     ? `${text} ${loc`That is more than the team's ${team} ${countNoun(team, loc`agent`, loc`agents`)}: count guests only.`}`
     : text;

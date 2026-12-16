@@ -35,6 +35,41 @@ import { storySceneShort } from "../shell-view.mjs";
 import { confirmKeyLabel, consoleDialog } from "../shell.mjs";
 import { startChoices, startDialogHtml, startDialogModel } from "./start-view.mjs";
 
+/**
+ * A figure typed in place (plan v18 19.1): the value button becomes a number field, focused and selected. Enter or
+ * leaving the field keeps the figure (the preview is drawn again with it); Esc keeps the old one.
+ */
+function typeOver(button, redraw) {
+  const name = button.dataset.name,
+    hidden = button.parentElement?.querySelector(`input[type="hidden"][name="${CSS.escape(name)}"]`),
+    field = document.createElement("input");
+  Object.assign(field, { type: "number", min: "0", step: "1", value: button.textContent.trim() });
+  field.className = "gc-value-field";
+  field.dataset.sc2EnterOwn = "true";
+  field.setAttribute("aria-label", button.getAttribute("aria-label") ?? "");
+  let done = false;
+  const finish = keep => {
+    if (done) return;
+    done = true;
+    const typed = field.value.trim();
+    if (keep && hidden && typed !== "" && Number.isSafeInteger(Number(typed)) && Number(typed) >= 0)
+      hidden.value = String(Number(typed));
+    redraw(`[data-start="value"][data-name="${CSS.escape(name)}"]`);
+  };
+  field.addEventListener("keydown", event => {
+    if (event.key !== "Enter" && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(event.key === "Enter");
+  });
+  // The field's own change must not redraw the preview a second time.
+  field.addEventListener("change", event => event.stopPropagation());
+  field.addEventListener("blur", () => finish(true));
+  button.replaceWith(field);
+  field.focus();
+  field.select();
+}
+
 let waiting = null;
 export const waitingStart = () => waiting;
 export const forgetWaitingStart = () => (waiting = null);
@@ -102,6 +137,12 @@ export async function openStartMission(journalId, app = globalThis.ui?.gc) {
           const button = event.target?.closest?.("[data-start]");
           if (!button) return;
           const { start, key, agent, field } = button.dataset;
+          if (start === "value") return typeOver(button, redraw);
+          if (start === "clearValue") {
+            const hidden = form?.querySelector(`input[type="hidden"][name="${CSS.escape(button.dataset.name)}"]`);
+            if (hidden) hidden.value = "";
+            return redraw(`[data-start="value"][data-name="${CSS.escape(button.dataset.name)}"]`);
+          }
           if (start === "instead" || start === "prep") {
             choices = startChoices(formValues(form));
             leave = { start, key };
@@ -215,10 +256,9 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     rejectClose: false,
     ok: { label: loc`Begin session` },
     content: `<div class="gc-start"><ul>${plan.lines.map(line => `<li>${esc(line)}</li>`).join("")}</ul>
-      <label data-tooltip="${esc(playerAttendanceHint())}">${esc(loc`Player characters present`)} <input type="number" name="present" min="1" step="1" value="${plan.present}" /></label>
+      <label data-tooltip="${esc(playerAttendanceHint())}">${esc(loc`Player characters present`)} <input type="number" name="present" min="0" step="1" value="${plan.present}" /></label>
       ${caliberField}
       <p class="gc-note" data-gc-dice-total aria-live="polite">${esc(gcDiceTotal(plan.present, plan.caliber.value, team.length))}</p></div>`,
-    validate: values => (!(Number(values.present) >= 1) ? loc`At least one player character must be present.` : ""),
     render(event, dialog) {
       const root = dialog?.element ?? event?.target,
         total = root?.querySelector?.("[data-gc-dice-total]");
@@ -241,7 +281,9 @@ export async function openBeginSession(app = globalThis.ui?.gc) {
     ui.notifications?.warn(loc`The mission or the session changed while this was open. Look again, then begin.`);
     return openBeginSession(app);
   }
-  const present = Math.max(1, Math.trunc(Number(input.present)) || plan.present),
+  // The GC's count stands, none included (a rule warns, never refuses: plan v18 19); a blank keeps the suggestion.
+  const typed = String(input.present ?? "").trim(),
+    present = typed === "" ? plan.present : Math.max(0, Math.trunc(Number(typed)) || 0),
     caliber = plan.caliber.choose
       ? Math.min(5, Math.max(1, Math.trunc(Number(input.caliber)) || 1))
       : plan.caliber.value;

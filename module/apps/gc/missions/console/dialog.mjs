@@ -13,7 +13,8 @@
  * confirm button when it is not `data-action="ok"`): a plain Enter never confirms. Ctrl+Enter
  * (⌘+Enter on macOS), a click on the confirm button, or Enter or Space on that button once focused, do; a plain
  * Enter anywhere else writes `hint` to the footer's status line. Put `data-sc2-first` on what should take the
- * focus first (never the confirm button), and name the keys with `confirmKeyLabel()`.
+ * focus first (never the confirm button), and name the keys with `confirmKeyLabel()`. A field marked
+ * `data-sc2-enter-own` (a figure typed in place) handles its own plain Enter.
  *
  * After a redraw of a dialog's content, `refocusConsoleDialog(element, { step, action })` puts the focus back: the
  * same `data-step`, else the filled button, else the same action, else the dialog's heading. On a deliberate
@@ -79,6 +80,8 @@ export function wireConsoleDialog(element, deliberate = null) {
         }
         return;
       }
+      // A field that takes its own Enter (a figure typed in place, plan v18 19.1) is left to it.
+      if (event.target?.closest?.("[data-sc2-enter-own]")) return;
       // A button, a fold or a link activates itself; a textarea takes its new line.
       if (event.target?.closest?.("button, summary, a[href]") || event.target?.tagName === "TEXTAREA") return;
       event.preventDefault();

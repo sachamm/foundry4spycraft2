@@ -23,6 +23,7 @@ import { gmRecipients } from "../../ui.mjs";
 import { missionJournals, missionRecordOf } from "../access.mjs";
 import { clockDate, dateLabel } from "../dates.mjs";
 import { digestOf, registerMissionEffect, registerMissionOp } from "../ops.mjs";
+import { showToPlayers } from "../ownership.mjs";
 import { startOperation } from "./start-op.mjs";
 import { caliberLabel, startDigestLines, startPlan } from "./start.mjs";
 
@@ -75,8 +76,17 @@ const plainAgent = actor => ({
   sessionDice: sessionDiceApplied(actor.flags?.[SYSTEM]?.sessionDiceAdjusted, String(periods().session ?? "initial"))
 });
 
+/** The Intel Phase's Briefing page, and whether it has any words (read as the Mission summary reads it). */
+function briefingOf(record, journalId) {
+  const intel = Object.values(record?.storyScenes ?? {}).find(scene => scene?.kind === "intel"),
+    page = intel?.notesPageId ? game.journal?.get(journalId)?.pages?.get(intel.notesPageId) : null;
+  if (!page) return null;
+  const words = String(page.text?.content ?? "").replace(/<[^>]*>|&nbsp;/g, " ");
+  return { pageId: page.id, hasText: Boolean(words.trim()) };
+}
+
 /** What `startPlan` reads from this world beyond the mission settings (see `start.mjs`). */
-export function startWorld(record) {
+export function startWorld(record, journalId = null) {
   const team = record?.team ?? [],
     agents = [...(game.actors ?? [])]
       .filter(actor => actor.type === "agent" && !actor.system?.companionOf?.ownerUuid)
@@ -98,6 +108,7 @@ export function startWorld(record) {
     viewedMap: game.scenes?.active?.name ?? null,
     timers: sharedTimers().length,
     owed: owedSource() ?? [],
+    briefing: briefingOf(record, journalId),
     readiness: {
       clock,
       mapIds: [...(game.scenes ?? [])].map(scene => scene.id),
@@ -294,7 +305,7 @@ const daysBefore = (calendar, year, month) => {
 };
 
 const host = {
-  world: current => startWorld(current.record),
+  world: current => startWorld(current.record, current.journalId),
   period: () => String(periods().mission ?? "initial"),
   startPeriod: () => startUsagePeriod("mission"),
   // The plain mission usage period: rewards, their guard and the award ledger are keyed by it.
@@ -400,6 +411,11 @@ const host = {
   async activateMap(sceneId) {
     const scene = game.scenes?.get(sceneId);
     if (scene && !scene.active) await scene.activate();
+  },
+  /** G's Show to players: readable for every player, kept in their Journal, opened on their screens. */
+  async showBriefing(journalId, pageId) {
+    const page = game.journal?.get(journalId)?.pages?.get(pageId);
+    if (page) await showToPlayers(page);
   }
 };
 
